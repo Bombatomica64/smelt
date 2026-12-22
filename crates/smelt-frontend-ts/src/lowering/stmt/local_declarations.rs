@@ -117,6 +117,11 @@ impl ModuleBuilder<'_> {
         statements: &[Statement<'_>],
         body: &mut Body,
     ) -> Result<(), SmeltError> {
+        // A parameter a class evaluated more than once shares with this body
+        // lives in a cell (`decls::shared_bindings`), as a `let` would.
+        for (name, span) in self.source_facts.parameters_of(statements).to_vec() {
+            self.share_binding_with_classes(&name, span, body)?;
+        }
         self.predeclare_forward_referenced_locals_where(statements, body, false, None, |_, _| true)
     }
 
@@ -854,6 +859,9 @@ impl ModuleBuilder<'_> {
             }
             for update in deferred_updates {
                 body.push_stmt_to_block(block, update);
+            }
+            for binding in declarator.id.get_binding_identifiers() {
+                self.share_binding_with_classes(binding.name.as_str(), binding.span, body)?;
             }
             if stored_pattern {
                 self.store_declared_slots(declarator, body, block);

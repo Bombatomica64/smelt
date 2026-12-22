@@ -523,9 +523,23 @@ impl ModuleBuilder<'_> {
                                     &mut field_body,
                                     this.span(value.span().start, value.span().end),
                                 );
-                                let value = this.expression(value, &mut field_body);
+                                let lowered = this.expression(value, &mut field_body);
                                 this.restore_scratch_evaluation_frame(frame_binding);
-                                Self::expr_ty(&field_body, value?)
+                                match lowered {
+                                    Ok(lowered) => Self::expr_ty(&field_body, lowered),
+                                    // The initializer may read what is not
+                                    // lowered yet, the class's own statics
+                                    // first (`value = Counter.start`: the
+                                    // class is bound once its fields are
+                                    // typed); then only the checker knows the
+                                    // field's type. The constructor lowers the
+                                    // initializer itself once the class exists.
+                                    Err(error) => {
+                                        let key = property.key.span();
+                                        this.checker_binding_type(key.start, key.end)
+                                            .ok_or(error)?
+                                    }
+                                }
                             } else {
                                 return Err(SmeltError::unsupported(
                                     this.span(property.span.start, property.span.end),

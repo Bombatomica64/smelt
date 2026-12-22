@@ -141,16 +141,16 @@ fn a_let_read_before_its_first_assignment_is_refused() -> Result<(), String> {
 fn a_reader_stored_or_passed_before_the_assignment_is_refused() -> Result<(), String> {
     let named = |line: usize| {
         format!(
-            "`{}` can be called from line {line} on, where it is used as a value, and the \
-             binding is not assigned on every path to there",
+            "`{}` is used as a value, so code Smelt does not follow can call it from line \
+             {line} on, and the binding is not assigned on every path to there",
             "reader"
         )
     };
     ensure_eq!(
         refusal(ts!("function reader(): number { return w; }\n\
-             const handlers: Array<() => number> = [reader];\nvar w = 9;\n\
-             console.log(handlers[0]!());\n"))?,
-        ((1, 36), message("w", (3, 5), &named(2)))
+             const handlers: Array<() => number> = [reader];\n\
+             console.log(handlers[0]!());\nvar w = 9;\n"))?,
+        ((1, 36), message("w", (4, 5), &named(3)))
     );
     ensure_eq!(
         refusal(ts!(
@@ -197,16 +197,15 @@ fn an_assignment_on_some_paths_only_is_refused() -> Result<(), String> {
         )
     );
     ensure_eq!(
-        refusal(ts!(
-            "let label: string;\nfor (const s of [\"p\", \"q\"]) { label = s; }\n\
-             function lab(): string { return label; }\nconsole.log(lab());\n"
-        ))?,
+        refusal(ts!("let label: string;\nconst names: string[] = [];\n\
+             for (const s of names) { label = s; }\n\
+             function lab(): string { return label; }\nconsole.log(lab());\n"))?,
         (
-            (3, 33),
+            (4, 33),
             message(
                 "label",
                 (1, 5),
-                "the statement at line 4 runs it on a path that has not assigned it yet"
+                "the statement at line 5 runs it on a path that has not assigned it yet"
             )
         )
     );
@@ -367,4 +366,266 @@ fn an_unproven_read_in_a_context_defined_on_undefined_is_accepted() -> Result<()
          if (s) { console.log(s); }\n\
          try { console.log(s.length); } catch { console.log(\"thrown\"); }\n\
          }\nf();\nvar x: number = 5;\nvar s: string = \"t\";\n"))
+}
+
+/// An `async` initializer: awaited, its whole body has run; not awaited, only
+/// what it surely assigns before anything can throw or wait (proof 2).
+#[test]
+fn an_async_initializer_proves_what_has_run_when_the_read_runs() -> Result<(), String> {
+    let get = "function get(): number { return y; }\n";
+    accepted(&format!(
+        "export {{}};\nlet y: number;\nasync function init(): Promise<void> {{ await Promise.resolve(); y = 1; }}\n\
+         {get}await init();\nconsole.log(get());\n"
+    ))?;
+    accepted(&format!(
+        "export {{}};\nlet y: number;\nasync function init(): Promise<void> {{ y = 2; await Promise.resolve(); }}\n\
+         {get}const pending = init();\nconsole.log(get());\nawait pending;\n"
+    ))?;
+    accepted(&format!(
+        "export {{}};\nlet y: number;\nlet z: string;\n\
+         async function initY(): Promise<void> {{ await Promise.resolve(); y = 3; }}\n\
+         const initZ = async (): Promise<void> => {{ await Promise.resolve(); z = \"z\"; }};\n\
+         {get}function getZ(): string {{ return z; }}\n\
+         await Promise.all([initY(), initZ()]);\nconsole.log(get(), getZ());\n"
+    ))?;
+    Ok(())
+}
+
+/// What an `async` initializer leaves unproven is refused: a read before the
+/// promise is awaited of what it assigns after an `await` or after code that
+/// may throw (the throw rejects the promise, and the caller goes on), an
+/// assignment on one branch, an error caught around the `await`, a
+/// parameter that can throw before the body starts, and a write of a `let`
+/// before its declaration has run (which throws).
+#[test]
+fn what_an_async_initializer_may_not_have_assigned_is_refused() -> Result<(), String> {
+    let get = "function get(): number { return y; }\n";
+    let statement = |line: usize| {
+        format!("the statement at line {line} runs it on a path that has not assigned it yet")
+    };
+    for (source, at) in [
+        (
+            format!(
+                "export {{}};\nlet y: number;\nasync function init(): Promise<void> {{ await Promise.resolve(); y = 1; }}\n\
+                 {get}const pending = init();\nconsole.log(get());\nawait pending;\n"
+            ),
+            6,
+        ),
+        (
+            format!(
+                "export {{}};\nlet y: number;\nfunction fail(): void {{ throw new Error(\"no\"); }}\n\
+                 async function init(): Promise<void> {{ fail(); y = 1; await Promise.resolve(); }}\n\
+                 {get}const pending = init();\nconsole.log(get());\npending.catch(() => {{}});\n"
+            ),
+            7,
+        ),
+        (
+            format!(
+                "export {{}};\nlet y: number;\nasync function init(flag: boolean): Promise<void> {{ if (flag) {{ y = 1; }} }}\n\
+                 {get}await init(Date.now() < 0);\nconsole.log(get());\n"
+            ),
+            6,
+        ),
+        (
+            format!(
+                "export {{}};\nlet y: number;\n\
+                 async function init(): Promise<void> {{ if (Date.now() > 0) {{ throw new Error(\"no\"); }} y = 1; }}\n\
+                 {get}try {{ await init(); }} catch {{ console.log(\"caught\"); }}\nconsole.log(get());\n"
+            ),
+            6,
+        ),
+        // A parameter's default, or a destructured parameter, runs before the
+        // body and can throw, which rejects the promise before the first
+        // assignment.
+        (
+            format!(
+                "export {{}};\nvar y: number;\nfunction boom(): number {{ throw new Error(\"p\"); }}\n\
+                 async function init(p: number = boom()): Promise<void> {{ y = 2; await null; console.log(p); }}\n\
+                 {get}const pending = init();\npending.catch(() => {{}});\nconsole.log(get());\n"
+            ),
+            8,
+        ),
+        (
+            format!(
+                "export {{}};\nvar y: number;\nconst options: {{ size: number }} = JSON.parse(\"null\");\n\
+                 async function init({{ size }}: {{ size: number }}): Promise<void> {{ y = 2; await null; console.log(size); }}\n\
+                 {get}const pending = init(options);\npending.catch(() => {{}});\nconsole.log(get());\n"
+            ),
+            8,
+        ),
+        // `Promise.allSettled` goes on whether or not an initializer rejected.
+        (
+            format!(
+                "export {{}};\nlet y: number;\n\
+                 async function init(): Promise<void> {{ if (Date.now() > 0) {{ throw new Error(\"no\"); }} y = 1; }}\n\
+                 {get}await Promise.allSettled([init()]);\nconsole.log(get());\n"
+            ),
+            6,
+        ),
+    ] {
+        ensure_eq!(
+            refusal(&source)?,
+            (
+                read_at(&source, "function get", "y"),
+                message("y", (2, 5), &statement(at))
+            )
+        );
+    }
+    let early = "export {};\nasync function init(): Promise<void> { y = 1; await Promise.resolve(); }\n\
+                 const pending = init();\nlet y: number;\n\
+                 function get(): number { return y; }\nconsole.log(get());\n\
+                 pending.catch(() => { console.log(\"rejected\"); });\n";
+    ensure_eq!(
+        refusal(early)?,
+        (
+            read_at(early, "function get", "y"),
+            message("y", (4, 5), &statement(6))
+        )
+    );
+    Ok(())
+}
+
+/// A `const` holding an arrow or a function expression is followed like a
+/// function declaration (proof 2); a `let` holding one may be reassigned, so
+/// a call of it proves nothing.
+#[test]
+fn a_const_function_is_followed_and_a_let_one_is_not() -> Result<(), String> {
+    accepted(
+        "let y: number;\nconst set = (v: number): void => { y = v; };\n\
+         const setTwice = function (v: number): void { set(v * 2); };\n\
+         function get(): number { return y; }\nset(7);\nconsole.log(get());\nsetTwice(4);\nconsole.log(get());\n",
+    )?;
+    let reassigned = "let y: number;\nlet set = (v: number): void => { y = v; };\n\
+                      function get(): number { return y; }\n\
+                      set = (v: number): void => { console.log(v); };\nset(7);\nconsole.log(get());\n";
+    ensure_eq!(
+        refusal(reassigned)?,
+        (
+            read_at(reassigned, "function get", "y"),
+            message(
+                "y",
+                (1, 5),
+                "the statement at line 6 runs it on a path that has not assigned it yet"
+            )
+        )
+    );
+    Ok(())
+}
+
+/// A function stored or registered before the assignment and called after
+/// it: storing runs nothing (proof 4).
+#[test]
+fn a_function_stored_before_the_assignment_and_called_after_it_is_accepted() -> Result<(), String> {
+    accepted(ts!("function reader(): number { return w; }\n\
+         const handlers: Array<() => number> = [reader];\nvar w = 9;\n\
+         console.log(handlers[0]!());\n"))?;
+    accepted(ts!(
+        "let y: number;\nconst listeners: Array<() => void> = [];\n\
+         function on(listener: () => void): void { listeners.push(listener); }\n\
+         function show(): number { return y; }\non(() => { console.log(show()); });\n\
+         function twice(): number { return y * 2; }\n\
+         on(() => { console.log(twice()); });\ny = 3;\n\
+         for (const listener of listeners) { listener(); }\n"
+    ))
+}
+
+/// A callee that may call what it is handed at once, a collection that can
+/// be given a method of its own, or an `await` before the assignment: the
+/// function may run there.
+#[test]
+fn a_function_that_may_run_before_the_assignment_is_refused() -> Result<(), String> {
+    let named = |function: &str, line: usize| {
+        format!(
+            "`{function}` is used as a value, so code Smelt does not follow can call it from \
+             line {line} on, and the binding is not assigned on every path to there"
+        )
+    };
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nfunction on(listener: () => number): void { console.log(listener()); }\nfunction show(): number { return y; }\non(show);\ny = 3;\n"
+        ))?,
+        ((3, 34), message("y", (1, 5), &named("show", 4)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => number> = [];\n\
+             function on(listener: () => number): void { listeners.push(listener); }\n\
+             function show(): number { return y; }\non(show);\n\
+             listeners.forEach((listener) => console.log(listener()));\ny = 3;\n"
+        ))?,
+        ((4, 34), message("y", (1, 5), &named("show", 6)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => number> = [];\n\
+             listeners.push = (...items: Array<() => number>): number => items[0]!();\n\
+             function show(): number { return y; }\nlisteners.push(show);\ny = 3;\n"
+        ))?,
+        ((4, 34), message("y", (1, 5), &named("show", 5)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "export {};\nlet y: number;\nlet stored: (() => number) | undefined;\n\
+             function show(): number { return y; }\nstored = show;\n\
+             await null;\ny = 3;\nconsole.log(stored());\n"
+        ))?,
+        ((4, 34), message("y", (2, 5), &named("show", 6)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => void> = [];\n\
+             function on(listener: () => void): void { listeners.push(listener); }\n\
+             function show(): number { return y; }\non(() => { console.log(show()); });\n\
+             listeners.forEach((listener) => listener());\ny = 3;\n"
+        ))?,
+        (
+            (4, 34),
+            message(
+                "y",
+                (1, 5),
+                "the statement at line 6 runs it on a path that has not assigned it yet"
+            )
+        )
+    );
+    Ok(())
+}
+
+/// A loop whose body runs at least once assigns what its first iteration
+/// does; one that may run zero times, or leave before the assignment, does
+/// not (proof 1).
+#[test]
+fn a_loop_assigns_only_when_its_first_iteration_surely_assigns() -> Result<(), String> {
+    accepted(ts!(
+        "let total: number;\nfor (const n of [4, 5]) { total = n; }\n\
+         function report(): number { return total; }\nconsole.log(report());\n"
+    ))?;
+    accepted(ts!(
+        "let last: number;\nfor (let i = 0; i < 3; i++) { last = i; }\n\
+         function report(): number { return last; }\nconsole.log(report());\n"
+    ))?;
+    let refused = |head: &str| {
+        format!(
+            "let total: number;\n{head}\nfunction report(): number {{ return total; }}\n\
+             console.log(report());\n"
+        )
+    };
+    for head in [
+        "for (const n of [] as number[]) { total = n; }",
+        "for (let i = 0; i < 0; i++) { total = i; }",
+        "for (const n of [4, 5]) { if (n > 3) { break; } total = n; }",
+        "for (const n of [4, 5]) { if (n > 3) { continue; } total = n; }",
+    ] {
+        ensure_eq!(
+            refusal(&refused(head))?,
+            (
+                (3, 36),
+                message(
+                    "total",
+                    (1, 5),
+                    "the statement at line 4 runs it on a path that has not assigned it yet"
+                )
+            )
+        );
+    }
+    Ok(())
 }

@@ -361,6 +361,10 @@ pub struct HirCtx {
     /// The per-evaluation statics of each class that needs them, by owner class
     /// (`lowering::decls::evaluation_statics`).
     pub(crate) evaluation_statics: HashMap<smelt_hir::Symbol, EvaluationStatics>,
+    /// Each binding cell, by the field holding its value
+    /// (`lowering::decls::shared_bindings`).
+    pub(crate) binding_cells:
+        HashMap<smelt_hir::Symbol, crate::lowering::decls::shared_bindings::BindingCell>,
     /// Each statics frame class, to its owner class.
     pub(crate) evaluation_frames: HashMap<smelt_hir::Symbol, smelt_hir::Symbol>,
     /// The module global holding the statics frame of each module-level
@@ -734,6 +738,7 @@ impl HirCtx {
             evaluation_markers: HashMap::new(),
             early_read_checks: HashMap::new(),
             evaluation_statics: HashMap::new(),
+            binding_cells: HashMap::new(),
             evaluation_frames: HashMap::new(),
             module_class_frames: HashMap::new(),
             const_literals: Published::default(),

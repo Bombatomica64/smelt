@@ -5634,5 +5634,189 @@ fn erased_alias_record_literal() -> TestResult {
 #[test]
 fn mapped_typeof_narrowing() -> TestResult {
     verified_program("mapped_typeof_narrowing", &[])?;
+/// Assigning an always-present value (`list = [1, 2]`, `words = s.split(..)`)
+/// to a `T | undefined` local narrows later reads to `T`, as `tsc` types them:
+/// `join`, `slice`, `map`, `push` and a string method run on the value, at
+/// module level and in a function. A value that may be absent (`maybe(0)`)
+/// keeps the optional (near-miss). Type preservation, on the same source: the
+/// locals keep their declared `Option<SmeltList<..>>` storage.
+#[test]
+fn assignment_narrows_optional() -> TestResult {
+    let program = verified_program("assignment_narrows_optional", &[])?;
+    for expected in [
+        "let mut words: Option<SmeltList<JsString>>",
+        "let mut list: Option<SmeltList<f64>>",
+        "fn local() -> JsString",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// `p.catch(h)` settles with `p`'s value or the handler's, so its value is
+/// their union when they differ: `Promise.all([..3..]).catch(e => [-1, n])`
+/// keeps the handler's two elements instead of padding them into the
+/// receiver's three-element tuple, a string recovery of a number promise
+/// stays a string, and `p.then(f, h)` joins the same way. A handler of the
+/// receiver's own type keeps that type (near-miss). Type preservation, on the
+/// same source: the joins are typed unions, never `SmeltUnknown`.
+#[test]
+fn promise_continuation_join() -> TestResult {
+    let program = verified_program("promise_continuation_join", &[])?;
+    for expected in [
+        "let failed: SmeltUnion",
+        "let word: SmeltUnion",
+        "let same: f64",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("let failed: SmeltUnknown")
+            && !program.contains("let word: SmeltUnknown"),
+        "the continuation joins must stay typed",
+    )
+}
+
+/// A class value stored where an object type is expected (`const ref:
+/// { version: number } = Config`, a two-field type, an `unknown` cast to a
+/// `Record`) reads the class's static fields, as the same value passed to an
+/// interface-typed parameter already did; a plain object of that type is the
+/// near-miss. Type preservation, on the same source: the locals keep their
+/// typed `SmeltRecord<JsString, f64>` storage.
+#[test]
+fn class_value_as_object_type() -> TestResult {
+    let program = verified_program("class_value_as_object_type", &[])?;
+    for expected in [
+        "let ref_: SmeltRecord<JsString, f64>",
+        "let sides: SmeltRecord<JsString, f64>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A class evaluated once per loop iteration whose members read and write a
+/// binding declared outside the loop and reassigned there (a `let`, a `var`,
+/// a destructured `let`, a parameter, at module level and in functions) shares
+/// that one binding with the enclosing code and every other evaluation, as
+/// JavaScript's closures do: the binding lives in a cell. The near-miss, a
+/// binding only a function shares, keeps its plain local. Type preservation,
+/// on the same source: each cell holds the binding at its declared type.
+#[test]
+fn class_shares_outer_binding() -> TestResult {
+    let program = verified_program("class_shares_outer_binding", &[])?;
+    for (name, ty) in [
+        ("prefix", "JsString"),
+        ("tail", "f64"),
+        ("w", "f64"),
+        ("z", "JsString"),
+        ("shared", "JsString"),
+        ("total", "f64"),
+    ] {
+        let field = format!("__smelt_cell_{name}_");
+        ensure(
+            program.lines().any(|line| {
+                line.trim_start().starts_with(&field) && line.ends_with(&format!(": {ty},"))
+            }),
+            format!("the cell of `{name}` must hold `{ty}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("plain__smelt_cell"),
+        "a binding no per-evaluation class shares keeps its local",
+    )
+}
+
+/// An unannotated instance field whose initializer reads its own class's
+/// static (`value = Counter.start`, in a template, through a class
+/// expression's inner name, beside a base's static) is typed by the checker
+/// while the class is not yet bound, and the constructor reads the static
+/// when each instance is made, so a later `Counter.start = 20` shows in the
+/// next instance. The annotated field is the near-miss. Type preservation, on
+/// the same source: each field keeps its concrete type.
+#[test]
+fn field_initializer_reads_own_static() -> TestResult {
+    let program = verified_program("field_initializer_reads_own_static", &[])?;
+    for expected in [
+        "    value: f64,",
+        "    next: f64,",
+        "    label: JsString,",
+        "    corners: f64,",
+        "    text: JsString,",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Module bindings an `async` initializer assigns, read once its promise is
+/// awaited, before its first `await` when it is not, and after
+/// `await Promise.all([...])`.
+#[test]
+fn absent_read_async_initializer() -> TestResult {
+    verify_node_parity("absent_read_async_initializer")
+}
+
+/// A call of a `const` arrow or function expression, here and through an
+/// import, is followed like a call of a function declaration.
+#[test]
+fn absent_read_const_function() -> TestResult {
+    verify_node_parity_with("absent_read_const_function", &["state.ts"])
+}
+
+/// Functions stored or registered before the assignment they read and called
+/// after it: storing runs nothing, nor does a function that only stores.
+#[test]
+fn absent_read_stored_callbacks() -> TestResult {
+    verify_node_parity("absent_read_stored_callbacks")
+}
+
+/// Loops known to run their body at least once assign what their first
+/// iteration assigns.
+#[test]
+fn absent_read_loops() -> TestResult {
+    verify_node_parity("absent_read_loops")
+}
+
+/// A closure local called directly with fewer or more arguments than its own
+/// signature names keeps the arguments written (`local_callable.rs`): `tsc`
+/// accepts `pair(1)` for `const pair: AnyFn = (a, b) => ..` because the call
+/// goes through the declared `(...args: number[]) => number`. Each argument
+/// binds its parameter by position, a surplus one goes, and an omitted one is
+/// `undefined`, which a TypeScript `number` holds as the number hole
+/// (`missing_argument_value`). Main passed NO argument at all and padded each
+/// parameter with `0.0`: `pair(1)` printed `0` where Node prints `NaN`, and
+/// `first(4, 5, 6)` printed `0` for `4`. And an arrow's own rest past the
+/// signature's list rest is that list (`(a, ...more) =>` binds `more:
+/// number[]`), where main erased it to `SmeltList<SmeltUnknown>`. Type
+/// preservation: `own` is `Rc<dyn Fn(f64, SmeltList<f64>) -> f64>`.
+#[test]
+fn rest_signature_direct_calls() -> TestResult {
+    let program = verified_program("rest_signature_direct_calls", &[])?;
+    for spelling in [
+        "let own: ::std::rc::Rc<dyn Fn(f64, SmeltList<f64>) -> f64>;",
+        "(pair)(1.0, smelt_number_hole())",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("SmeltList<SmeltUnknown>"),
+        format!("no rest list is erased:\n{program}"),
+    )?;
     Ok(())
 }

@@ -22,6 +22,11 @@ mod implicit_any;
 mod inferred_types;
 mod inherited_statics;
 pub(in crate::lowering) mod overload_bodies;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds the binding cells; `pub` here would be an unreachable_pub"
+)]
+pub(crate) mod shared_bindings;
 pub(in crate::lowering) mod super_call;
 pub(in crate::lowering) mod types_iface;
 mod virtual_methods;

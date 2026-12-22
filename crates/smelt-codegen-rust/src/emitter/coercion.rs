@@ -34,6 +34,29 @@ use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
 use smelt_hir::FunctionType;
 
 impl FunctionEmitter<'_> {
+    /// Rust text copying the erased object `smelt_values` into a typed
+    /// dictionary, one `entry` (over `smelt_key`/`smelt_value`) per own
+    /// enumerable property.
+    ///
+    /// A class value's static fields live in their storage, not in the
+    /// object's store (which holds its `name` and static methods): in a
+    /// program with class values the copy goes through
+    /// `smelt_object_property_record`, which adds them to the store's
+    /// entries, so `const v: { version: number } = Config` reads
+    /// `Config.version` and `(Config as Record<string, F>)["make"]` still
+    /// finds the static method.
+    fn erased_object_entries_copy(&self, entry: &str) -> String {
+        if self.context.demand().has(Need::ClassValue) {
+            format!(
+                "{{ let smelt_copy = smelt_object_property_record(smelt_values); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| {entry})) }}"
+            )
+        } else {
+            format!(
+                "SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| {entry}))"
+            )
+        }
+    }
+
     /// Whether two MIR types render to the SAME Rust type.
     ///
     /// Type identity in MIR is finer-grained than Rust representation: several
@@ -1054,15 +1077,17 @@ impl FunctionEmitter<'_> {
                 // record: the record stays one object, and the dictionary's
                 // reads and writes are the record's. Any other object is its
                 // own store and is copied entry by entry, as before.
+                let copied = self.erased_object_entries_copy("(smelt_key, {item_text})")
+                    .replace("{item_text}", item_text);
                 let object_view = if crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
                     format!(
-                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {item_text}))) }}",
+                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {copied} }}",
                         erased_item = erased_item.delimited()
                     )
                 } else {
-                    format!("SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {item_text})))")
+                    copied
                 };
                 Ok(shared.wrap(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {object_view}, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), {item_text})).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| {{ let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), {item_text}) }}).collect(), _ => SmeltRecord::new() }}", text = text.delimited()
@@ -1073,8 +1098,10 @@ impl FunctionEmitter<'_> {
                     self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?,
                 );
                 let item_text = shared.use_text();
+                let copied = self.erased_object_entries_copy("(smelt_key.to_string_lossy(), {item_text})")
+                    .replace("{item_text}", item_text);
                 Ok(shared.wrap(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key.to_string_lossy(), {item_text}))), SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (smelt_index.to_string(), {item_text})).collect(), SmeltUnknown::String(smelt_value) => smelt_value.code_point_strings().into_iter().enumerate().map(|(smelt_index, smelt_ch)| {{ let smelt_value = SmeltUnknown::String(smelt_ch); (smelt_index.to_string(), {item_text}) }}).collect(), _ => SmeltRecord::new() }}", text = text.delimited()
+                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {copied}, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (smelt_index.to_string(), {item_text})).collect(), SmeltUnknown::String(smelt_value) => smelt_value.code_point_strings().into_iter().enumerate().map(|(smelt_index, smelt_ch)| {{ let smelt_value = SmeltUnknown::String(smelt_ch); (smelt_index.to_string(), {item_text}) }}).collect(), _ => SmeltRecord::new() }}", text = text.delimited()
                 )))))
             }
             // A property-key record reads its keys back through the inverse of

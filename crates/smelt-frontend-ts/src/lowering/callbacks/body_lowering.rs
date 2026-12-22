@@ -183,8 +183,21 @@ impl ModuleBuilder<'_> {
             let ty = annotated
                 .or_else(|| {
                     contextual_function.map(|function| {
-                        if function.rest == Some(rest_index)
-                            && let Some(rest_ty) = function.params.get(rest_index)
+                        // A contextual rest at the arrow's own rest position
+                        // is its type. Past a contextual LIST rest, the
+                        // arrow's rest collects the remaining elements of that
+                        // same list: `(a, ...more) =>` at `(...args:
+                        // number[]) => number` binds `more: number[]`, as
+                        // TypeScript types it (the union below finds no
+                        // parameter after the rest and erased the element).
+                        if let Some(signature_rest) = function.rest
+                            && signature_rest <= rest_index
+                            && let Some(rest_ty) = function.params.get(signature_rest)
+                            && (signature_rest == rest_index
+                                || matches!(
+                                    self.ctx.krate.types.get(*rest_ty),
+                                    Some(Type::List(_))
+                                ))
                         {
                             return *rest_ty;
                         }
