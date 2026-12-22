@@ -150,12 +150,18 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
+        // A future answer injected whole into a union result that holds it
+        // as an arm (`Later` adapted to `(..) => string | Promise<string>`)
+        // is a plain wrap: nothing is awaited, so it adapts like any value.
+        let future_into_union_arm = self
+            .concrete_union_members(target_function.return_ty)
+            .is_some_and(|members| members.contains(&source_function.return_ty));
         if source == target
             || !self.can_adapt_rendered_function_value(source, target)
-            || matches!(
+            || (matches!(
                 self.mir.types.get(source_function.return_ty),
                 Some(Type::Future(_))
-            )
+            ) && !future_into_union_arm)
             || matches!(
                 self.mir.types.get(target_function.return_ty),
                 Some(Type::Future(_))
