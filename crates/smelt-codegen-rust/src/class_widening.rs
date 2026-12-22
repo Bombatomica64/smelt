@@ -190,31 +190,19 @@ pub(crate) fn widened_classes(
 }
 
 /// Whether a handle of widened class type `ty` may hold a converting view:
-/// its arguments mention the erased type or a type parameter (a generic body
-/// may be instantiated at an erased argument). A handle at known arguments
-/// (`Parser<f64>`) holds a cell built at them, or the root a narrowing
-/// unwrapped.
+/// every handle of a widened class may. A widened class is one the program
+/// names at erased arguments (`widened_classes`), and an object BUILT there
+/// (`new Box(x)` with `x: unknown`) reaches a handle at known arguments
+/// (`Box<number>`) whenever the source narrows it, for instance through an
+/// overload's declared result: that handle is a view of the erased cell, so
+/// a write through it reaches the object. A handle at known arguments used to
+/// be taken for a cell built at them, and the narrowing panicked.
 pub(crate) fn handle_may_be_view(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     ty: TypeId,
 ) -> bool {
-    let Some(Type::Class { name, args }) = mir.types.get(ty) else {
-        return false;
-    };
-    if !context.is_widened_class(*name) {
-        return false;
-    }
-    let mut seen = HashSet::new();
-    context
-        .type_param_elision()
-        .retain_carried(*name, args.iter().collect())
-        .into_iter()
-        .any(|arg| {
-            let mut params = HashSet::new();
-            crate::generic_bindings::collect_type_param_occurrences(mir, *arg, &mut params);
-            !params.is_empty() || mentions_unknown(mir, *arg, &mut seen)
-        })
+    matches!(mir.types.get(ty), Some(Type::Class { name, .. }) if context.is_widened_class(*name))
 }
 
 /// One field of a widened class as its accessors spell it.
@@ -789,9 +777,9 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
 }
 
 /// The instantiations of widened `class` a placeholder can exist at: every
-/// concrete one the program names whose carried arguments mention the erased
-/// type (`Parser<SmeltUnknown>`). A conversion into any other instantiation
-/// finds the object's own cell or reports the gap; it never builds a view.
+/// concrete one the program names, at erased arguments (`Parser<SmeltUnknown>`)
+/// or at known ones (`Parser<f64>`, holding a cell built at erased arguments
+/// that the program narrowed, see `handle_may_be_view`).
 pub(crate) fn viewable_instantiations(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
@@ -809,14 +797,14 @@ pub(crate) fn viewable_instantiations(
         let carried = context
             .type_param_elision()
             .retain_carried(*name, args.iter().collect());
+        // A handle at known arguments is viewable too (see
+        // `handle_may_be_view`); one still naming a type parameter is the
+        // generic impl, not an instantiation.
         let mut params = HashSet::new();
-        let mut seen = HashSet::new();
-        let mut erased = false;
         for arg in &carried {
             crate::generic_bindings::collect_type_param_occurrences(mir, **arg, &mut params);
-            erased |= mentions_unknown(mir, **arg, &mut seen);
         }
-        if !erased || !params.is_empty() {
+        if !params.is_empty() {
             continue;
         }
         let Ok(id) = u32::try_from(index) else {

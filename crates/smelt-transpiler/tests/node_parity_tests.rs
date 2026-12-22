@@ -6005,3 +6005,33 @@ fn union_callee_dispatch() -> TestResult {
     }
     Ok(())
 }
+
+/// An object built at an erased type argument (`new Box(x)` with `x:
+/// unknown`) and narrowed to a known one (an overload's `Box<number>`
+/// result, `as Box<number>`) is the same object: the known handle is a
+/// converting view of the erased cell, so a write through it reaches the
+/// object and `===` holds (`handle_may_be_view`, `viewable_instantiations`).
+/// Main took a handle at known arguments for a cell built at them, and the
+/// narrowing panicked ("cannot answer this access through its converting
+/// view").
+///
+/// Behaviour, against Node: writes through the narrowed handles, read back
+/// through the originals. Type preservation: the narrowed values stay typed
+/// (`Vec<Box_<f64>>`, `Box_<f64>`), and `Box_<f64>` is an instantiation a view
+/// can exist at. Planted defect (2026-12-22, restored after): views only at
+/// erased arguments again panics at the first narrowing.
+#[test]
+fn narrowed_generic_instance() -> TestResult {
+    let program = verified_program("narrowed_generic_instance", &[])?;
+    for spelling in [
+        "let mut known: Box_<f64>",
+        "let mut l: Vec<Box_<f64>>",
+        "smelt_self == ::std::any::TypeId::of::<Box_<f64>>()",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
