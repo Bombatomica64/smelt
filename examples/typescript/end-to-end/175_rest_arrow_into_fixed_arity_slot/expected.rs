@@ -899,6 +899,12 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
     static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
@@ -5240,12 +5246,12 @@ impl Ctx {
     if _smelt_tmp_3 {
     _smelt_tmp_5 = JsString::new() + &data;
     _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from(":");
-    _smelt_tmp_7 = match detail { SmeltUnion2::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_7 = match detail { SmeltUnion2::M1(value) => value, SmeltUnion2::M0(_) => smelt_throw_union_arm("number", "string") };
     _smelt_tmp_4 = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     } else {
     _smelt_tmp_9 = JsString::new() + &data;
     _smelt_tmp_10 = _smelt_tmp_9 + &JsString::from(":");
-    _smelt_tmp_11 = match detail { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_11 = match detail { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_12 = _smelt_tmp_11.to_upper_case();
     _smelt_tmp_4 = _smelt_tmp_10 + &_smelt_tmp_12;
     }

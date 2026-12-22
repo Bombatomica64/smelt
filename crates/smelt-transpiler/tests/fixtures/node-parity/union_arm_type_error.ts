@@ -49,6 +49,11 @@ async function run(): Promise<void> {
     report("in try", error);
   }
   try {
+    console.log((target.label as string).toUpperCase());
+  } catch (error) {
+    report("asserted", error);
+  }
+  try {
     console.log(upper());
   } catch (error) {
     report("function", error);

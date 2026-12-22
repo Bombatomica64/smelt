@@ -904,6 +904,12 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5086,11 +5092,11 @@ pub(crate) fn render(value: SmeltUnion7) -> JsString {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_1: bool = matches!(value, SmeltUnion7::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match value { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match value { SmeltUnion7::M0(value) => value, SmeltUnion7::M1(_) => smelt_throw_union_arm("string", "boolean") };
     _smelt_tmp_3 = JsString::from("s:") + &_smelt_tmp_2;
     return _smelt_tmp_3;
     } else {
-    _smelt_tmp_4 = match value { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match value { SmeltUnion7::M1(value) => value, SmeltUnion7::M0(_) => smelt_throw_union_arm("boolean", "string") };
     _smelt_tmp_5 = JsString::from("b:") + &JsString::from(_smelt_tmp_4.to_string());
     return _smelt_tmp_5;
     }

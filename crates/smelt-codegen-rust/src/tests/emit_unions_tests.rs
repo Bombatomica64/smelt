@@ -1125,3 +1125,47 @@ export function total(pair: [number, number]): number {
         "{source}"
     );
 }
+
+/// Inside `try`, a union value bound at a type that drops one of its arms
+/// converts on a call terminator, so the excluded arm's `TypeError` reaches the
+/// `catch`; bound at `unknown`, which holds every arm, it cannot throw and
+/// stays a plain assignment.
+#[test]
+fn a_union_narrowed_inside_try_reaches_the_catch_and_a_widened_one_is_not_guarded() {
+    let source = source_for(
+        r#"
+function widen(value: string | number): string {
+  try {
+    const held: unknown = value;
+    return typeof held;
+  } catch (e) {
+    return "caught";
+  }
+}
+function narrow(value: string | number): string {
+  try {
+    const text: string = value as string;
+    return text;
+  } catch (e) {
+    return "caught";
+  }
+}
+console.log(widen("a"), narrow(1));
+"#,
+    );
+    let body = |name: &str| {
+        let start = source
+            .find(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("no `{name}`: {source}"));
+        let rest = &source[start..];
+        rest[..rest.find("\n}\n").unwrap_or(rest.len())].to_owned()
+    };
+    let narrow = body("narrow");
+    assert!(narrow.contains("catch_unwind"), "{narrow}");
+    assert!(
+        narrow.contains("(_) => smelt_throw_union_arm(\"string\", \"number\")"),
+        "{narrow}"
+    );
+    let widen = body("widen");
+    assert!(!widen.contains("catch_unwind"), "{widen}");
+}

@@ -904,6 +904,12 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_VIRTUAL_MS: ::std::cell::Cell<u64> = const { ::std::cell::Cell::new(0) };
     static SMELT_TIMER_EPOCH: ::std::cell::Cell<Option<::std::time::Instant>> = const { ::std::cell::Cell::new(None) };
@@ -6389,16 +6395,16 @@ smelt_local.block_on(&smelt_runtime, async move {
     entry = _smelt_tmp_64.borrow().get(_smelt_tmp_65).cloned().unwrap_or_else(|| SmeltUnion12::M0(JsString::new()));
     _smelt_tmp_68 = matches!(entry, SmeltUnion12::M0(_));
     if _smelt_tmp_68 {
-    _smelt_tmp_69 = match entry { SmeltUnion12::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_69 = match entry { SmeltUnion12::M0(value) => value, SmeltUnion12::M1(_) => smelt_throw_union_arm("string", "File") };
     let _ = { println!("{} {}", JsString::from("text"), _smelt_tmp_69); };
     } else {
-    _smelt_tmp_71 = match entry.clone() { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_71 = match entry.clone() { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_72 = JsString::from(_smelt_tmp_71.file_name());
-    _smelt_tmp_73 = match entry.clone() { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_73 = match entry.clone() { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_74 = JsString::from(_smelt_tmp_73.blob_type());
-    _smelt_tmp_75 = match entry.clone() { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_75 = match entry.clone() { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_76 = _smelt_tmp_75.size();
-    _smelt_tmp_77 = match entry { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_77 = match entry { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     let mut _smelt_tmp_78: SmeltFuture<JsString> = { let smelt_blob = _smelt_tmp_77.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_79 = _smelt_tmp_78.await?;
     let _ = { println!("{} {} {} {} {}", JsString::from("file"), _smelt_tmp_72, _smelt_tmp_74, smelt_console_number(_smelt_tmp_76), _smelt_tmp_79); };
@@ -6447,16 +6453,16 @@ smelt_local.block_on(&smelt_runtime, async move {
     value_2 = __smelt_for_item_2.1.clone();
     _smelt_tmp_111 = matches!(value_2, SmeltUnion12::M0(_));
     if _smelt_tmp_111 {
-    _smelt_tmp_112 = match value_2 { SmeltUnion12::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_112 = match value_2 { SmeltUnion12::M0(value) => value, SmeltUnion12::M1(_) => smelt_throw_union_arm("string", "File") };
     let _ = { println!("{} {} {}", name_2, JsString::from("text"), _smelt_tmp_112); };
     } else {
-    _smelt_tmp_114 = match value_2.clone() { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_114 = match value_2.clone() { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_115 = JsString::from(_smelt_tmp_114.file_name());
-    _smelt_tmp_116 = match value_2.clone() { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_116 = match value_2.clone() { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_117 = JsString::from(_smelt_tmp_116.blob_type());
-    _smelt_tmp_118 = match value_2.clone() { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_118 = match value_2.clone() { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     _smelt_tmp_119 = _smelt_tmp_118.size();
-    _smelt_tmp_120 = match value_2 { SmeltUnion12::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_120 = match value_2 { SmeltUnion12::M1(value) => value, SmeltUnion12::M0(_) => smelt_throw_union_arm("File", "string") };
     let mut _smelt_tmp_121: SmeltFuture<JsString> = { let smelt_blob = _smelt_tmp_120.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_blob.to_text())) })) };
     _smelt_tmp_122 = _smelt_tmp_121.await?;
     let _ = { println!("{} {} {} {} {} {}", name_2, JsString::from("file"), _smelt_tmp_115, _smelt_tmp_117, smelt_console_number(_smelt_tmp_119), _smelt_tmp_122); };

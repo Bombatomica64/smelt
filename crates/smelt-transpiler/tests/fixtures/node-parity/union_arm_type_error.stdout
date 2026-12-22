@@ -3,6 +3,7 @@ undefined
 4
 4 2 7
 in try true TypeError
+asserted true TypeError
 function true TypeError
 closure true TypeError
 getter true TypeError

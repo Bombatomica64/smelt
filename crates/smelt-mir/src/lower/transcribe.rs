@@ -219,9 +219,23 @@ impl LoweringCtx<'_> {
         let ExprKind::UnknownCast { value, target } = &expr.kind else {
             return false;
         };
-        self.hir_expr(*value).is_ok_and(|source| {
-            source.ty != *target && matches!(self.krate.types.get(source.ty), Some(Type::Union(_)))
-        })
+        self.hir_expr(*value)
+            .is_ok_and(|source| self.union_drops_arm(source.ty, *target))
+    }
+
+    /// Whether converting a value of `from` to `to` can find it in an arm `to`
+    /// excludes: `from` is a union, and `to` is neither the carrier nor a union
+    /// holding each of its arms. Only such a conversion can throw.
+    pub(super) fn union_drops_arm(&self, from: TypeId, to: TypeId) -> bool {
+        let Some(Type::Union(arms)) = self.krate.types.get(from) else {
+            return false;
+        };
+        from != to
+            && match self.krate.types.get(to) {
+                Some(Type::Unknown) => false,
+                Some(Type::Union(held)) => !arms.iter().all(|arm| held.contains(arm)),
+                _ => true,
+            }
     }
 
     /// Whether a value of `ty` is, or directly contains, a generated record.
@@ -247,8 +261,7 @@ impl LoweringCtx<'_> {
     ) -> Result<Operand, LowerError> {
         let erased_record =
             self.krate.types.get(from) == Some(&Type::Unknown) && self.type_holds_record(to);
-        let union_narrowed =
-            from != to && matches!(self.krate.types.get(from), Some(Type::Union(_)));
+        let union_narrowed = self.union_drops_arm(from, to);
         if self.current_exception_handler().is_none() || !(erased_record || union_narrowed) {
             return Ok(value);
         }
