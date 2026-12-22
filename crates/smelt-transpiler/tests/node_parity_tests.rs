@@ -6019,3 +6019,15 @@ fn union_arm_by_value() -> TestResult {
     )?;
     Ok(())
 }
+/// A list spread into fixed parameters binds them by position, erased or not,
+/// on the named-function, method, and closure paths alike.
+#[test]
+fn list_spread_into_fixed_params() -> TestResult {
+    let program = verified_program("list_spread_into_fixed_params", &[])?;
+    ensure(
+        !program.contains(
+            "into_live_smelt_unknown(), SmeltUnknown::Undefined, SmeltUnknown::Undefined)",
+        ),
+        format!("a spread list was passed whole as the first argument:\n{program}"),
+    )
+}

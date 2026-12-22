@@ -564,8 +564,16 @@ impl ModuleBuilder<'_> {
         // Spreads are expanded before the positional walk: a spread of
         // a tuple contributes one argument PER ELEMENT, so the mapping
         // from source arguments to parameters is only positional after
-        // expansion. See `lowering::spread_arguments`.
+        // expansion. See `lowering::spread_arguments`. A list spread binds
+        // the fixed parameters it covers to its elements, as for every other
+        // fixed-arity callee.
         let expanded = self.expanded_call_arguments(&call.arguments, body)?;
+        let expanded = if rest.is_none() {
+            let fixed_params = params.get(..fixed_param_count).unwrap_or_default();
+            self.distribute_trailing_list_spread(expanded, fixed_params, body)?
+        } else {
+            expanded
+        };
         let fixed_arguments = expanded
             .iter()
             .copied()

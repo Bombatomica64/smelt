@@ -90,12 +90,13 @@ impl ModuleBuilder<'_> {
     ///
     /// One spread is distributed, wherever it is written: the fixed arguments
     /// after it keep the parameters they end on, so `func(...args, n)` covers the
-    /// parameters before `n`. Only into TYPED parameters: a callee whose covered parameters are erased (`any`,
-    /// es-toolkit's `IsEqualCustomizer`) is called through the erased
-    /// packed-argument path, which spreads the list at run time, so per-element
-    /// reads there would only add erased values. Any other shape is returned
-    /// unchanged; an operand that turns out not to be a list is returned as the
-    /// single already-lowered argument it was before.
+    /// parameters before `n`. Erased parameters (`any`) are covered too: every
+    /// caller of this function emits a fixed-arity call, so a spread left
+    /// unexpanded binds the whole list to one parameter (`three(...nums)` for
+    /// `(a: any, b: any, c: any)` printed `1,2,3NaN` where Node prints `7`).
+    /// Any other shape is returned unchanged; an operand that turns out not to
+    /// be a list is returned as the single already-lowered argument it was
+    /// before.
     pub(in crate::lowering) fn distribute_trailing_list_spread<'a>(
         &mut self,
         mut arguments: Vec<CallArg<'a>>,
@@ -117,11 +118,7 @@ impl ModuleBuilder<'_> {
             .get(position..params.len().saturating_sub(trailing))
             .unwrap_or_default();
         let covered = covered_params.len();
-        if covered == 0
-            || covered_params
-                .iter()
-                .any(|param| matches!(self.ctx.krate.types.get(*param), Some(Type::Unknown)))
-        {
+        if covered == 0 {
             return Ok(arguments);
         }
         let after = arguments.split_off(position.saturating_add(1));
