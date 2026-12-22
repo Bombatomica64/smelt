@@ -290,11 +290,9 @@ impl LoweringCtx<'_> {
     /// pending.
     ///
     /// A JavaScript `async` function that returns a promise settles with what
-    /// that promise settles with, and never hands the promise object out
-    /// (`Promise<Promise<T>>` does not exist). So the promise is awaited here, at
-    /// the exit: after every `finally`, and with no handler, because the `catch`
-    /// around `try { return p }` does not see `p` reject. A promise that may be
-    /// absent (`Promise<T> | undefined`) leaves with its own absence first.
+    /// that promise settles with ([`Terminator::Return`]). One that may be absent
+    /// (`Promise<T> | undefined`) leaves with its own absence first, so what is
+    /// returned here is a promise or is not one, never "maybe".
     ///
     /// Python's `async def` returns a coroutine as the value it is.
     pub(super) fn leave_with(&mut self, value: Operand, ty: TypeId) -> Result<(), LowerError> {
@@ -303,9 +301,10 @@ impl LoweringCtx<'_> {
             && self.function.language == Language::TypeScript;
         let types = &self.krate.types;
         let (present_ty, undefined, null) = type_normalize::peel_optional(types, types.stored(ty));
-        let Some(&Type::Future(settled_ty)) = types.get(present_ty).filter(|_| adopts) else {
+        let may_be_absent = undefined || null;
+        if !(adopts && may_be_absent && matches!(types.get(present_ty), Some(Type::Future(_)))) {
             return self.terminate(Terminator::Return(value));
-        };
+        }
         let span = self.block()?.span;
         for (admitted, absent) in [(undefined, Constant::Undefined), (null, Constant::None)] {
             if !admitted {
@@ -328,13 +327,8 @@ impl LoweringCtx<'_> {
             self.terminate(Terminator::Return(Operand::Const(absent)))?;
             self.switch_to(else_block);
         }
-        let promise = if undefined || null {
-            self.assign_temp(present_ty, span, Rvalue::Use(value))?
-        } else {
-            value
-        };
-        let settled = self.assign_temp(settled_ty, span, Rvalue::Await(promise))?;
-        self.terminate(Terminator::Return(settled))
+        let promise = self.assign_temp(present_ty, span, Rvalue::Use(value))?;
+        self.terminate(Terminator::Return(promise))
     }
 
     /// Terminates the current block with a `break` or `continue` of the

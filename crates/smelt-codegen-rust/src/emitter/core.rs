@@ -86,6 +86,10 @@ impl<'mir> FunctionEmitter<'mir> {
             borrowed_callback_locals: HashSet::new(),
             closure_loops: RefCell::new(Vec::new()),
             by_reference_param_locals: HashSet::new(),
+            settles_returns: function.is_async
+                && !function.is_generator
+                && !matches!(function.origin, HirOrigin::ClassConstructor { .. })
+                && !matches!(mir.types.get(function.return_ty), Some(Type::Future(_))),
             caches: render_state::AnalysisCaches::default(),
             conversions: render_state::ConversionGuards::default(),
             none_ty,

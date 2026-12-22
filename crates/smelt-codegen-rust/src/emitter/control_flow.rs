@@ -884,6 +884,23 @@ impl FunctionEmitter<'_> {
 }
 
 impl FunctionEmitter<'_> {
+    /// What returning `operand` settles the body's promise with: the awaited
+    /// promise and its type. `None` when it is no promise, or this body hands
+    /// promises out (`Self::settles_returns`).
+    pub(super) fn settled_return(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<(RustExpr, TypeId)>, EmitError> {
+        let Some(&Type::Future(settled_ty)) = self.mir.types.get(self.operand_ty(operand)?) else {
+            return Ok(None);
+        };
+        if !self.settles_returns {
+            return Ok(None);
+        }
+        let awaited = self.operand_expr(operand)?.postfix(".await?");
+        Ok(Some((awaited, settled_ty)))
+    }
+
     /// A `return`, with the adoption and wrapping the function kind asks of it.
     fn emit_return_terminator(
         &self,
@@ -892,6 +909,24 @@ impl FunctionEmitter<'_> {
     ) -> Result<(), EmitError> {
         let body_return_ty = self.body_return_ty();
         let operand = self.returned_operand(returned)?;
+        if let Some((settled, settled_ty)) = self.settled_return(operand)? {
+            self.binding_uses.record_early_return();
+            if body_return_ty == self.none_ty {
+                out.push_str(&format!(
+                    "    {};\n    return Ok(());\n",
+                    settled.delimited()
+                ));
+            } else {
+                let value = self.rendered_at_type(
+                    &settled,
+                    settled_ty,
+                    body_return_ty,
+                    &self.render_scope(),
+                )?;
+                out.push_str(&format!("    return Ok({});\n", value.delimited()));
+            }
+            return Ok(());
+        }
         if matches!(self.function.origin, HirOrigin::ClassConstructor { .. }) {
             if self.function.can_throw {
                 self.binding_uses.record_early_return();

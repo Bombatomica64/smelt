@@ -5232,10 +5232,8 @@ impl Request {
 use super::*;
 
 pub(crate) async fn report(req: Request) -> Result<f64, Box<dyn std::error::Error>> {
-    let _smelt_tmp_2: f64;
     let _smelt_tmp_1 = SmeltFuture::from_future_primed(Box::pin(without_length(req, true)));
-    _smelt_tmp_2 = _smelt_tmp_1.await?;
-    return Ok(_smelt_tmp_2);
+    return Ok(_smelt_tmp_1.await?);
 }
 
 pub(crate) async fn without_length(req: Request, strip: bool) -> Result<f64, Box<dyn std::error::Error>> {

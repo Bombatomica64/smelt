@@ -45,3 +45,20 @@ fn async_returned_promises() -> TestResult {
         format!("the inferred return is the settled type: {declared:?}"),
     )
 }
+
+/// Behaviour, against Node: the exit decides what is awaited, wherever it is. A
+/// `return p` inside a loop or a branch, in a `void` body, or past a `finally`
+/// settles its promise there, and the plain exits beside it await nothing.
+///
+/// Type preservation, on the same source: a settled promise is returned
+/// straight from its exit, with no erased value on the way.
+#[test]
+fn async_returned_promise_exits() -> TestResult {
+    let program = verified_program("async_returned_promise_exits", &[])?;
+    ensure(
+        !program
+            .lines()
+            .any(|line| line.contains("let _smelt_tmp") && line.contains("SmeltUnknown")),
+        format!("the exits keep their types:\n{program}"),
+    )
+}
