@@ -278,7 +278,7 @@ impl ModuleBuilder<'_> {
         let mut init_body = Body::new(None, span);
         let name = init_body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(definition.name.clone())), ty: str_ty, span });
         let value = init_body.push_expr(HirExpr { kind: ExprKind::Literal(definition.value.clone()), ty: value_ty, span });
-        let member = init_body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args: vec![name, value] }, ty: class_ty, span });
+        let member = init_body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args: vec![name, value], type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE }, ty: class_ty, span });
         init_body.push_stmt(HirStmt::Return(Some(member)));
         let body_id = self.ctx.krate.push_body(init_body);
         let spelled = format!("{}${}", class_name.replace('.', "$"), definition.name);
@@ -445,7 +445,7 @@ impl ModuleBuilder<'_> {
         }
         let value = self.expression(value_arg, body)?;
         let callee_ty = self.item_expr_type(enum_class.lookup);
-        let callee = body.push_expr(HirExpr { kind: ExprKind::Item(enum_class.lookup), ty: callee_ty, span });
+        let callee = body.push_expr(HirExpr { kind: ExprKind::Item(enum_class.lookup, smelt_hir::TypeArguments::SYNTHESIZED_USE), ty: callee_ty, span });
         let class_ty = self.intern_type(Type::Class { name: enum_class.class, args: Vec::new() });
         Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Call { callee, args: vec![value] }, ty: class_ty, span })))
     }

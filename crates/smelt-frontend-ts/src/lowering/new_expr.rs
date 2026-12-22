@@ -107,7 +107,11 @@ impl ModuleBuilder<'_> {
             args: Vec::new(),
         });
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::New { class: name, args },
+            kind: ExprKind::New {
+                class: name,
+                args,
+                type_args: self.source_type_args(new_expr.span),
+            },
             ty,
             span: self.span(new_expr.span.start, new_expr.span.end),
         })))
@@ -148,14 +152,18 @@ impl ModuleBuilder<'_> {
                 name: class,
                 args: Vec::new(),
             });
-            return Ok(Self::static_dispatch_expr(
-                class,
-                smelt_hir::StaticMember::Construct,
-                args,
+            let type_args = self.source_type_args(new_expr.span);
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::StaticDispatch {
+                    receiver: None,
+                    class,
+                    member: smelt_hir::StaticMember::Construct,
+                    type_args,
+                    args,
+                },
                 ty,
                 span,
-                body,
-            ));
+            }));
         }
         if let Some(expr) = self.construct_like_expression(new_expr, body)? {
             return Ok(expr);
@@ -244,6 +252,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: class_name,
                         args,
+                        type_args: self.source_type_args(new_expr.span),
                     },
                     ty,
                     span: self.span(new_expr.span.start, new_expr.span.end),
@@ -432,6 +441,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::New {
                     class: scoped_name,
                     args,
+                    type_args: self.source_type_args(new_expr.span),
                 },
                 ty,
                 span: self.span(new_expr.span.start, new_expr.span.end),
@@ -458,6 +468,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: class_name,
                         args,
+                        type_args: self.source_type_args(new_expr.span),
                     },
                     ty,
                     span: self.span(new_expr.span.start, new_expr.span.end),
@@ -535,6 +546,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: class_name,
                         args,
+                        type_args: self.source_type_args(new_expr.span),
                     },
                     ty,
                     span: self.span(new_expr.span.start, new_expr.span.end),
@@ -634,6 +646,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: class_name,
                 args,
+                type_args: self.source_type_args(new_expr.span),
             },
             ty,
             span: self.span(new_expr.span.start, new_expr.span.end),
@@ -1293,6 +1306,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::New {
                     class: class_symbol,
                     args: arg_exprs,
+                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                 },
                 ty: class_ty,
                 span,

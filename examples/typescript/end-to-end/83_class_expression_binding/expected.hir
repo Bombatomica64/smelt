@@ -43,7 +43,7 @@ module examples/typescript/end-to-end/83_class_expression_binding/input.ts (Modu
     #30: String = Add #25, #29
     #31: None = @14(console_log)
     #32: None = call #31(#30)
-    #33: Boxed<Float> = new Boxed()
+    #33: Boxed<Float> = new Boxed<#12 = type 5>()
     #34: String = "generic: "
     #35: Boxed<Float> = %2
     #36: fn(Float) -> Float = #35.push

@@ -234,25 +234,14 @@ impl ModuleBuilder<'_> {
         members: StructuralMembers,
         span: smelt_hir::Span,
     ) -> smelt_hir::ItemId {
+        let interface = self.synthesized_interface(name, type_params, &members, span);
+        let item = self.ctx.krate.upsert_interface(interface);
         let StructuralMembers {
-            mut fields,
-            methods,
             call_signatures,
             construct_signatures,
             index_value_ty,
-            decode_facts,
+            ..
         } = members;
-        self.add_interface_method_fields(&mut fields, &methods);
-        self.add_interface_call_signature_field(&mut fields, &call_signatures);
-        let item = self.ctx.krate.upsert_interface(Interface {
-            name,
-            span,
-            type_params,
-            extends: Vec::new(),
-            fields,
-            methods,
-            decode_facts,
-        });
         self.interfaces.register_lowered(LoweredInterface {
             name,
             name_text: name_text.to_owned(),
@@ -280,6 +269,61 @@ impl ModuleBuilder<'_> {
                 .insert(name, index_value_ty);
         }
         item
+    }
+
+    /// Declare the interface of a synthesized object shape, unless an equal
+    /// shape already did. A shape only a type argument names is recorded as
+    /// mentioned and declares nothing.
+    pub(in crate::lowering) fn declare_synthesized_interface(
+        &mut self,
+        name: smelt_hir::Symbol,
+        name_text: String,
+        type_params: Vec<TypeParamDef>,
+        members: StructuralMembers,
+    ) {
+        if self.find_interface(name).is_some() {
+            return;
+        }
+        let span = self.span(0, 0);
+        if !self.ctx.krate.types.is_mentioning() {
+            let item = self.register_callable_object_interface(
+                name,
+                &name_text,
+                type_params,
+                members,
+                span,
+            );
+            self.items.insert(name_text, item);
+            return;
+        }
+        let shapes = &self.ctx.krate.mentioned_shapes;
+        if !shapes.iter().any(|shape| shape.name == name) {
+            let shape = self.synthesized_interface(name, type_params, &members, span);
+            self.ctx.krate.mentioned_shapes.push(shape);
+        }
+    }
+
+    /// The interface with `members`, its methods and call signatures stored as
+    /// fields.
+    fn synthesized_interface(
+        &mut self,
+        name: smelt_hir::Symbol,
+        type_params: Vec<TypeParamDef>,
+        members: &StructuralMembers,
+        span: smelt_hir::Span,
+    ) -> Interface {
+        let mut fields = members.fields.clone();
+        self.add_interface_method_fields(&mut fields, &members.methods);
+        self.add_interface_call_signature_field(&mut fields, &members.call_signatures);
+        Interface {
+            name,
+            span,
+            type_params,
+            extends: Vec::new(),
+            fields,
+            methods: members.methods.clone(),
+            decode_facts: members.decode_facts.clone(),
+        }
     }
 
     /// Lower an anonymous callable-object surface to its interface class type.
@@ -332,17 +376,7 @@ impl ModuleBuilder<'_> {
         let minted = self.anonymous_callable_object_name(&members);
         let name = self.intern_synthesized_type_name(&minted);
         let name_text = minted.as_str().to_owned();
-        if self.find_interface(name).is_none() {
-            let span = self.span(0, 0);
-            let item = self.register_callable_object_interface(
-                name,
-                &name_text,
-                Vec::new(),
-                members,
-                span,
-            );
-            self.items.insert(name_text, item);
-        }
+        self.declare_synthesized_interface(name, name_text, Vec::new(), members);
         Some(self.ctx.krate.types.intern(Type::Class {
             name,
             args: Vec::new(),

@@ -559,7 +559,7 @@ impl<'a> Program<'a> {
             return;
         };
         let declared: Option<Vec<TypeId>> = match callee {
-            Callee::Static(id) | Callee::BaseInit(id) => self.params.get(id).cloned(),
+            Callee::Static(id, _) | Callee::BaseInit(id) => self.params.get(id).cloned(),
             Callee::Indirect(function) => {
                 match whole_local_ty(locals, function).and_then(|ty| self.mir.types.get(ty)) {
                     Some(Type::Function(signature)) => Some(signature.params.clone()),

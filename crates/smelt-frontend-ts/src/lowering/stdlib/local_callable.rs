@@ -202,11 +202,7 @@ impl ModuleBuilder<'_> {
         let mut callee = if optional_call || callee_ty == function_ty {
             callee
         } else {
-            body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: callee },
-                ty: function_ty,
-                span: self.span(callee_ident.span.start, callee_ident.span.end),
-            })
+            self.callee_as_function(callee, function_ty, call, body)
         };
         let call_return_ty = if optional_call {
             self.optional_chain_result_type(function.return_ty)

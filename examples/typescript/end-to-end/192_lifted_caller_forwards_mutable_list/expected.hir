@@ -13,7 +13,7 @@ module examples/typescript/end-to-end/192_lifted_caller_forwards_mutable_list/in
     #4: List<Float> = [#0, #1, #2, #3]
     #5: Float = 3.0
     #6: fn(Float, Float) -> Float = closure BodyId(3) captures 0 -> Float
-    #7: fn(List<T>, fn(T, T) -> Float, Float) -> List<T> = @6(smallest_first)
+    #7: fn(List<T>, fn(T, T) -> Float, Float) -> List<T> = @6(smallest_first)<#16 = type 1>
     #8: List<Float> = call #7(#4, #6, #5)
     #9: String = ","
     #10: String = string_join #8, #9
@@ -24,7 +24,7 @@ module examples/typescript/end-to-end/192_lifted_caller_forwards_mutable_list/in
     #15: List<String> = [#13, #14]
     #16: Float = 2.0
     #17: fn(String, String) -> Float = closure BodyId(4) captures 0 -> Float
-    #18: fn(List<T>, fn(T, T) -> Float, Float) -> List<T> = @6(smallest_first)
+    #18: fn(List<T>, fn(T, T) -> Float, Float) -> List<T> = @6(smallest_first)<#16 = type 22>
     #19: List<String> = call #18(#15, #17, #16)
     #20: String = ","
     #21: String = string_join #19, #20

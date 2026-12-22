@@ -75,7 +75,7 @@ module examples/typescript/end-to-end/214_rest_slot_spreads_into_a_wider_rest/in
     #62: Optional<Callable> = #61[#63]
     #63: String = "k"
     #64: Optional<Callable> = %2
-    #65: Callable = present #64 else "undefined is not a function"
+    #65: Callable = present #64 else "fromRecord is not a function"
     #66: fn(String, ...List<Float>) -> String = assert_type #65
     #67: String = "rec"
     #68: Float = 4.0

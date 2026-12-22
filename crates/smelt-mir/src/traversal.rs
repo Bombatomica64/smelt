@@ -349,7 +349,7 @@ macro_rules! walk_terminator_operands {
                 match callee {
                     Callee::Indirect(operand) => $visit(operand),
                     Callee::Op(op, _) => op.$op_reads(&mut $visit),
-                    Callee::Static(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
+                    Callee::Static(_, _) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
                 }
                 for arg in args {
                     $visit(arg);

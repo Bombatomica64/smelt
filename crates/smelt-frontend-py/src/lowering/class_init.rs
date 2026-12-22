@@ -515,8 +515,7 @@ return_ty: class_ty,
             let constructed = body.push_expr(HirExpr {
                 kind: ExprKind::New {
                     class: base_sym,
-                    args,
-                },
+                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
                 ty: base_ty,
                 span,
             });

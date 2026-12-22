@@ -18,9 +18,9 @@
 
 use std::collections::HashMap;
 
-use smelt_ts_model::{OverloadCall, TsTypeKind};
+use smelt_ts_model::{FileInstantiations, Instantiation, OverloadCall, TsTypeKind};
 use tsrs_ast::{self as ast, Kind, Node, SourceFile, Symbol};
-use tsrs_checker::{SignatureKind, Type};
+use tsrs_checker::{ContextFlags, SignatureKind, Type};
 use tsrs_core::P;
 
 use crate::convert::Converter;
@@ -269,6 +269,108 @@ pub(crate) fn collect_overload_calls(
         }
     }
     calls
+}
+
+/// The type arguments of every generic call and `new` in `file`, as the checker
+/// resolved them, and the slot of every generic function used as a value.
+pub(crate) fn collect_instantiations(
+    converter: &mut Converter<'_>,
+    file: P<SourceFile>,
+) -> (FileInstantiations, FileTypes) {
+    let mut found = FileInstantiations::new();
+    let mut slots = FileTypes::new();
+    let mut work: Vec<P<Node>> = vec![file.as_node()];
+    while let Some(node) = work.pop() {
+        push_children_in_order(node, &mut work);
+        if matches!(
+            node.kind(),
+            Kind::Identifier | Kind::PropertyAccessExpression
+        ) && is_value_position(node)
+            && let Some(key) = span_key(file.text(), node)
+            && let Some(slot) = generic_value_slot(converter, node)
+        {
+            slots.insert(key, slot);
+        }
+        if !matches!(node.kind(), Kind::CallExpression | Kind::NewExpression) {
+            continue;
+        }
+        let Some(key) = span_key(file.text(), node) else {
+            continue;
+        };
+        let signature = converter.checker().get_resolved_signature_exported(node);
+        let types = converter
+            .checker()
+            .get_type_arguments_for_resolved_signature(signature);
+        let declared = signature.target().unwrap_or(signature).type_parameters();
+        if types.is_empty() || types.len() != declared.len() {
+            continue;
+        }
+        let arguments = declared
+            .iter()
+            .zip(types)
+            .map(|(&parameter, ty)| {
+                let name = converter.checker().type_to_string_exported(parameter);
+                (name, converter.convert_root(ty))
+            })
+            .collect();
+        found.insert(
+            key,
+            Instantiation {
+                arguments,
+                overload: signature.declaration().is_some_and(is_overload),
+            },
+        );
+    }
+    (found, slots)
+}
+
+/// The function type of the slot taking the generic function `node` names
+/// (`TsTypeFacts::generic_value_slot`): the type its context asks for, when
+/// that is a function with one signature of its own types. A callee has no
+/// context, and a slot that is itself generic instantiates nothing.
+fn generic_value_slot(converter: &mut Converter<'_>, node: P<Node>) -> Option<crate::TsTypeId> {
+    if !ast::is_expression_node(node) {
+        return None;
+    }
+    let ty = converter.checker().get_type_at_location(node);
+    let [declared] = converter
+        .checker()
+        .get_signatures_of_type_exported(ty, SignatureKind::Call)
+    else {
+        return None;
+    };
+    if declared.type_parameters().is_empty() {
+        return None;
+    }
+    // `identity<number>` says it in place; otherwise the context does.
+    let spelled = node
+        .parent()
+        .filter(|parent| parent.kind() == Kind::ExpressionWithTypeArguments);
+    let expected = match spelled {
+        Some(parent) => converter.checker().get_type_at_location(parent),
+        None => converter
+            .checker()
+            .get_contextual_type_exported(node, ContextFlags::None)?,
+    };
+    let slot = converter.checker().get_non_nullable_type(expected);
+    match converter
+        .checker()
+        .get_signatures_of_type_exported(slot, SignatureKind::Call)
+    {
+        [only] if only.type_parameters().is_empty() => Some(converter.convert_root(slot)),
+        _ => None,
+    }
+}
+
+/// Whether `declaration` is one overload signature of several declarations.
+fn is_overload(declaration: P<Node>) -> bool {
+    matches!(
+        declaration.kind(),
+        Kind::FunctionDeclaration | Kind::MethodDeclaration | Kind::Constructor
+    ) && declaration.body().is_none()
+        && declaration
+            .symbol()
+            .is_some_and(|symbol| symbol.declarations().len() > 1)
 }
 
 /// The instantiation the generic function value of `call` takes where it is

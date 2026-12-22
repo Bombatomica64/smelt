@@ -188,7 +188,7 @@ impl Flows<'_> {
     /// The parameter types of a call's callee, when they are known.
     fn callee_params(&self, callee: &smelt_mir::Callee) -> Vec<TypeId> {
         match callee {
-            smelt_mir::Callee::Static(function) | smelt_mir::Callee::BaseInit(function) => {
+            smelt_mir::Callee::Static(function, _) | smelt_mir::Callee::BaseInit(function) => {
                 usize::try_from(function.0)
                     .ok()
                     .and_then(|index| self.mir.functions.get(index))

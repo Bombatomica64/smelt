@@ -335,7 +335,7 @@ fn call_with_handler(read_in_catch: bool) -> Mir {
                 0,
                 Vec::new(),
                 Terminator::Call {
-                    callee: Callee::Static(FuncId(0)),
+                    callee: Callee::Static(FuncId(0), smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     args: Vec::new(),
                     dest: LocalId(0),
                     target: BlockId(1),
@@ -511,7 +511,7 @@ fn a_maybe_unbound_binding_is_written_only_by_assignment() {
                 0,
                 Vec::new(),
                 Terminator::Call {
-                    callee: Callee::Static(FuncId(0)),
+                    callee: Callee::Static(FuncId(0), smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     args: Vec::new(),
                     dest: LocalId(0),
                     target: BlockId(1),
@@ -703,4 +703,76 @@ fn globals_and_member_ids_are_range_checked() {
         &with_class,
         "method references unknown function FuncId(4)"
     ));
+}
+
+/// A call states one type argument per type parameter its callee declares, in
+/// the declared order. A pass that drops, repeats or reorders them would give
+/// a parameter another one's type.
+#[test]
+fn a_call_states_the_type_arguments_its_callee_declares() {
+    use smelt_hir::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};
+
+    let (first, second) = (Symbol(7), Symbol(8));
+    let resolved = |param, ty| TypeArgument {
+        param,
+        value: TypeArgumentValue::Resolved(ty),
+    };
+    let errors_at = |type_args: TypeArguments| {
+        let mut mir = program();
+        let mut callee = function(
+            vec![local(FLOAT, LocalKind::Temp)],
+            vec![block(
+                0,
+                Vec::new(),
+                Terminator::Return(Operand::Const(Constant::Float(0.0))),
+            )],
+        );
+        callee.type_params = [first, second]
+            .map(|name| smelt_hir::TypeParamDef {
+                name,
+                constraint: None,
+                default: None,
+                span: span(),
+                implicit_param: None,
+                callable_view: None,
+            })
+            .to_vec();
+        mir.push_function(callee);
+        mir.push_function(function(
+            vec![local(FLOAT, LocalKind::Temp)],
+            vec![
+                block(
+                    0,
+                    Vec::new(),
+                    Terminator::Call {
+                        callee: Callee::Static(FuncId(0), type_args),
+                        args: Vec::new(),
+                        dest: LocalId(0),
+                        target: BlockId(1),
+                        unwind: None,
+                    },
+                ),
+                block(1, Vec::new(), Terminator::Return(copy(0))),
+            ],
+        ));
+        validate(&mir)
+            .into_iter()
+            .filter(|found| found.message.contains("type arguments"))
+            .count()
+    };
+    let unknown = TypeArgument {
+        param: second,
+        value: TypeArgumentValue::Unresolved(UnresolvedTypeArgument::NotSpelled),
+    };
+    let float = resolved(first, FLOAT);
+
+    assert_eq!(errors_at(TypeArguments::Each(vec![float, unknown])), 0);
+    assert_eq!(errors_at(TypeArguments::NOT_ASKED), 1);
+    assert_eq!(errors_at(TypeArguments::Each(Vec::new())), 1);
+    assert_eq!(errors_at(TypeArguments::Each(vec![float])), 1);
+    assert_eq!(errors_at(TypeArguments::Each(vec![unknown, float])), 1);
+    assert_eq!(
+        errors_at(TypeArguments::Each(vec![float, unknown, float])),
+        1
+    );
 }

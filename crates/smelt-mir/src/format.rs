@@ -344,11 +344,12 @@ macro_rules! define_rvalue_text {
                 Rvalue::UnionMethod {
                     receiver,
                     method,
+                    type_args,
                     args,
                 } => {
                     let args_text = args.iter().map(operand_text).collect::<Vec<_>>().join(", ");
                     format!(
-                        "union_method {}.method{}({args_text})",
+                        "union_method {}.method{}{type_args}({args_text})",
                         operand_text(receiver),
                         method.0
                     )
@@ -357,11 +358,12 @@ macro_rules! define_rvalue_text {
                     receiver,
                     bound,
                     method,
+                    type_args,
                     args,
                 } => {
                     let args_text = args.iter().map(operand_text).collect::<Vec<_>>().join(", ");
                     format!(
-                        "bound_method<{}> {}.method{}({args_text})",
+                        "bound_method<{}> {}.method{}{type_args}({args_text})",
                         bound.0,
                         operand_text(receiver),
                         method.0
@@ -496,7 +498,7 @@ fn terminator_text(terminator: &Terminator) -> String {
 /// Formats a callee to human-readable text.
 fn callee_text(callee: &Callee) -> String {
     match callee {
-        Callee::Static(func) => format!("fn{}", func.0),
+        Callee::Static(func, type_args) => format!("fn{}{type_args}", func.0),
         Callee::BaseInit(func) => format!("init fn{}", func.0),
         Callee::Indirect(operand) => operand_text(operand),
         // The absent spelling is part of the callee but not part of the MIR

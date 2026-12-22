@@ -406,7 +406,7 @@ fn main (FuncId(27)) -> None throws
   bb22:
     %32 = call @console_log(move %30, move %31) -> bb23
   bb23:
-    %33 = call fn0(1.0, 2.0) -> bb24
+    %33 = call fn0<#34 = type 1>(1.0, 2.0) -> bb24
   bb24:
     %2 = closure_call copy %33.field33()
     %35 = closure_call copy %2.field33()
@@ -449,7 +449,7 @@ closure ClosureId(0) -> Pair<T>
     %1 user right: T
     %2 temp: Pair<T>
   bb0:
-    %2 = call fn0(copy %1, copy %0) -> bb1
+    %2 = call fn0<#34 = type 31>(copy %1, copy %0) -> bb1
   bb1:
     return move %2
 

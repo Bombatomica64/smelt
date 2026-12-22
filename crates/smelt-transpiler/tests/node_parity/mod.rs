@@ -4,6 +4,8 @@
 //! Tests appended to the end of `node_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod absent_callees;
+mod absent_values;
 mod async_functions;
 mod call_arguments;
 mod call_attribution;
@@ -15,4 +17,5 @@ mod list_identity;
 mod narrowed_optionals;
 mod optional_calls;
 mod overloaded_callables;
+mod stated_type_arguments;
 mod union_type_arguments;

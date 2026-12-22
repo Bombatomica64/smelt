@@ -269,7 +269,7 @@ fn measure_body(emitter: &FunctionEmitter<'_>, body: MirBody<'_>, counts: &mut T
                 match callee {
                     Callee::Indirect(operand) => read(operand),
                     Callee::Op(op, _) => op.reads(&mut read),
-                    Callee::Static(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
+                    Callee::Static(_, _) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
                 }
                 args.iter().for_each(&mut read);
             }

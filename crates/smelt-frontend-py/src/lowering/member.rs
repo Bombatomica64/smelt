@@ -29,7 +29,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let callee = body.push_expr(HirExpr {
-            kind: ExprKind::Item(item_id),
+            kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
             ty: self.item_expr_type(item_id),
             span: self.span(attr.range),
         });
@@ -94,7 +94,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let callee = body.push_expr(HirExpr {
-            kind: ExprKind::Item(item_id),
+            kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
             ty: self.item_expr_type(item_id),
             span: self.span(attr.range),
         });
@@ -197,7 +197,7 @@ impl ModuleBuilder<'_> {
         }
         let ty = self.item_expr_type(item_id);
         Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::Item(item_id),
+            kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
             ty,
             span,
         })))
@@ -232,8 +232,7 @@ impl ModuleBuilder<'_> {
                 Ok(Some(body.push_expr(HirExpr {
                     kind: ExprKind::New {
                         class: class_sym,
-                        args,
-                    },
+                        args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
                     ty: class_ty,
                     span,
                 })))
@@ -242,7 +241,7 @@ impl ModuleBuilder<'_> {
                 let function_item = function.clone();
                 let return_ty = function_item.return_ty;
                 let callee = body.push_expr(HirExpr {
-                    kind: ExprKind::Item(item_id),
+                    kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
                     ty: self.function_item_type(&function_item),
                     span: self.span(attr.range),
                 });
@@ -404,8 +403,9 @@ impl ModuleBuilder<'_> {
                 op: *op,
                 operand: Self::copy_pure_const_expr(source, *operand, body, span)?,
             },
-            ExprKind::New { class, args } if args.is_empty() => ExprKind::New {
+            ExprKind::New { class, type_args, args } if args.is_empty() => ExprKind::New {
                 class: *class,
+                type_args: type_args.clone(),
                 args: Vec::new(),
             },
             _ => return None,

@@ -1660,7 +1660,7 @@ impl Rewriter<'_> {
                     crate::Callee::Op(op, _) => {
                         op.reads_mut(|operand| self.rewrite_number_operand(operand, prelude));
                     }
-                    crate::Callee::Static(_)
+                    crate::Callee::Static(_, _)
                     | crate::Callee::Builtin(_)
                     | crate::Callee::BaseInit(_) => {}
                 }

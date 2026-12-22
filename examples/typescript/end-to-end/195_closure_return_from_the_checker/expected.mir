@@ -63,7 +63,7 @@ async fn main_ (FuncId(1)) -> None
     %22 = closure ClosureId(2) []
     %2 = move %22
     %23 = ["aab", "c"]
-    %24 = call fn0(move %23, move %2) -> bb3
+    %24 = call fn0<#0 = type 14, #1 = type 15>(move %23, move %2) -> bb3
   bb3:
     %4 = move %24
     %25 = len copy %4

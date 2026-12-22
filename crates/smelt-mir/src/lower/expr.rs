@@ -71,7 +71,7 @@ impl LoweringCtx<'_> {
                 self.switch_to(target);
                 Operand::Copy(Place::Local(dest))
             }
-            ExprKind::Item(_) => {
+            ExprKind::Item(_, _) => {
                 return Err(self.error(
                     "item expressions can only be used as callees",
                     Some(expr.span),
@@ -228,7 +228,7 @@ impl LoweringCtx<'_> {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let target = self.function.push_block(expr.span);
                     self.terminate(Terminator::Call {
-                        callee: Callee::Static(getter),
+                        callee: Callee::Static(getter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                         args: vec![receiver_operand],
                         dest,
                         target,
@@ -317,12 +317,14 @@ impl LoweringCtx<'_> {
             ExprKind::OptionalMethod {
                 receiver,
                 method,
+                type_args,
                 args,
             } => {
                 if let Some(result) = self.lower_optional_method_with_unwind(
                     &super::optional_call::OptionalMethodCall {
                         receiver: *receiver,
                         method: *method,
+                        type_args,
                         args,
                         result_ty: expr.ty,
                         span: expr.span,
@@ -342,6 +344,7 @@ impl LoweringCtx<'_> {
                     Rvalue::OptionalMethod {
                         receiver: receiver_operand,
                         method: *method,
+                        type_args: type_args.clone(),
                         args: lowered_args,
                     },
                 )?
@@ -650,6 +653,7 @@ impl LoweringCtx<'_> {
             ExprKind::Method {
                 receiver,
                 method,
+                type_args,
                 args,
             } => {
                 let receiver_operand = self.lower_expr(*receiver)?;
@@ -666,6 +670,7 @@ impl LoweringCtx<'_> {
                             receiver: receiver_operand,
                             bound,
                             method: *method,
+                            type_args: type_args.clone(),
                             args: lowered_args,
                         },
                     )?
@@ -682,6 +687,7 @@ impl LoweringCtx<'_> {
                         Rvalue::UnionMethod {
                             receiver: receiver_operand,
                             method: *method,
+                            type_args: type_args.clone(),
                             args: lowered_args,
                         },
                     )?
@@ -710,7 +716,7 @@ impl LoweringCtx<'_> {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let target = self.function.push_block(expr.span);
                     self.terminate(Terminator::Call {
-                        callee: Callee::Static(callee_id),
+                        callee: Callee::Static(callee_id, type_args.clone()),
                         args: lowered_args,
                         dest,
                         target,
@@ -720,7 +726,11 @@ impl LoweringCtx<'_> {
                     Operand::Copy(Place::Local(dest))
                 }
             }
-            ExprKind::New { class, args } => {
+            ExprKind::New {
+                class,
+                type_args,
+                args,
+            } => {
                 let lowered_args = args
                     .iter()
                     .map(|arg| self.lower_expr(*arg))
@@ -739,7 +749,7 @@ impl LoweringCtx<'_> {
                 let dest = self.push_temp(expr.ty, expr.span);
                 let target = self.function.push_block(expr.span);
                 self.terminate(Terminator::Call {
-                    callee: Callee::Static(callee_id),
+                    callee: Callee::Static(callee_id, type_args.clone()),
                     args: lowered_args,
                     dest,
                     target,
@@ -826,11 +836,10 @@ impl LoweringCtx<'_> {
                     return Ok(result);
                 }
                 let callee_ty = self.hir_expr(*callee)?.ty;
-                let callee_operand = self.lower_expr(*callee)?;
-                let lowered_args = args
-                    .iter()
-                    .map(|arg| self.lower_expr(*arg))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let super::optional_call::CalledValue {
+                    callee: callee_operand,
+                    args: lowered_args,
+                } = self.lower_called_value(*callee, args, expr.span)?;
                 let dest = self.push_temp(expr.ty, expr.span);
                 // A throwing callee is routed through the terminator call path so
                 // its `?`/unwind is modeled. An optional callee (`f?.(..)` typed
@@ -1020,7 +1029,7 @@ impl LoweringCtx<'_> {
     /// Lowers a callee expression to a MIR callee.
     pub(super) fn lower_callee(&self, expr_id: ExprId) -> Result<Callee, LowerError> {
         let expr = self.hir_expr(expr_id)?.clone();
-        let ExprKind::Item(item_id) = expr.kind else {
+        let ExprKind::Item(item_id, type_args) = expr.kind else {
             return Err(self.error(
                 "only direct item calls can lower to MIR yet",
                 Some(expr.span),
@@ -1047,7 +1056,7 @@ impl LoweringCtx<'_> {
         } else if name == smelt_hir::PANIC_THROW_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::PanicThrow))
         } else if let Some(function_id) = self.item_functions.get(&item_id).copied() {
-            Ok(Callee::Static(function_id))
+            Ok(Callee::Static(function_id, type_args))
         } else {
             Err(self.error(
                 format!("function `{name}` is not resolvable to MIR yet"),
@@ -1495,7 +1504,7 @@ impl LoweringCtx<'_> {
             kind,
             ExprKind::Literal(_)
                 | ExprKind::Local(_)
-                | ExprKind::Item(_)
+                | ExprKind::Item(_, _)
                 | ExprKind::GlobalGet { .. }
                 | ExprKind::Closure(_)
                 | ExprKind::Lambda { .. }

@@ -232,7 +232,7 @@ fn visit_copies(mir: &Mir, locals: &[LocalDecl], block: &BasicBlock, found: &mut
         }
     }
     if let Some(Terminator::Call {
-        callee: Callee::Static(function),
+        callee: Callee::Static(function, _),
         args,
         ..
     }) = &block.terminator

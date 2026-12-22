@@ -2,9 +2,9 @@
 //! operands, places, callees and locals used by structural validation and the
 //! definite-assignment checker.
 
-use crate::{Callee, GlobalProjection, Mir, MirBody, Operand, Place, Rvalue};
+use crate::{BodyOwner, Callee, GlobalProjection, Mir, MirBody, Operand, Place, Rvalue};
 
-use super::{ValidationError, error, local_index};
+use super::{ValidationError, error, local_index, owner_name};
 
 /// Validate that IDs referenced by an rvalue point to existing MIR entities.
 pub(super) fn validate_rvalue_exists(
@@ -121,7 +121,27 @@ pub(super) fn validate_callee_exists(
     errors: &mut Vec<ValidationError>,
 ) {
     match callee {
-        Callee::Static(func) | Callee::BaseInit(func) => {
+        Callee::Static(func, type_args) => match mir.function(*func) {
+            Some(function) => {
+                if !type_args.fit(mir.own_type_params(function)) {
+                    errors.push(error(format!(
+                        "{} calls {} at type arguments {type_args}, which are not one per type parameter it declares, in order",
+                        owner_name(mir, body.owner),
+                        owner_name(mir, BodyOwner::Function(*func)),
+                    )));
+                }
+                for ty in type_args.types() {
+                    if mir.types.get(ty).is_none() {
+                        errors.push(error(format!(
+                            "a type argument of {} references unknown type {ty:?}",
+                            owner_name(mir, BodyOwner::Function(*func)),
+                        )));
+                    }
+                }
+            }
+            None => errors.push(error(format!("call references unknown function {func:?}"))),
+        },
+        Callee::BaseInit(func) => {
             if mir.function(*func).is_none() {
                 errors.push(error(format!("call references unknown function {func:?}")));
             }

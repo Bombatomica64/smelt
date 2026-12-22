@@ -15,7 +15,7 @@ module examples/typescript/end-to-end/179_inherited_members_of_generic_bases/inp
     %2 const nums: Nums
     %3 const parser: Parser<Float>
   exprs
-    #0: Leaf = new Leaf()
+    #0: Leaf = new Leaf<#23 = type 4>()
     #1: Leaf = %0
     #2: fn(List<String>) -> Float = #1.push
     #3: Leaf = %0
@@ -45,7 +45,7 @@ module examples/typescript/end-to-end/179_inherited_members_of_generic_bases/inp
     #27: String = string_join #25, #26
     #28: None = @21(console_log)
     #29: None = call #28(#27)
-    #30: Nums = new Nums()
+    #30: Nums = new Nums<#23 = type 1>()
     #31: Nums = %2
     #32: fn(Float) -> Float = #31.push
     #33: Nums = %2
@@ -65,7 +65,7 @@ module examples/typescript/end-to-end/179_inherited_members_of_generic_bases/inp
     #47: String = string_join #45, #46
     #48: None = @22(console_log)
     #49: None = call #48(#47)
-    #50: YearParser = new YearParser()
+    #50: YearParser = new YearParser<#23 = type 1>()
     #51: Parser<Float> = %3
     #52: fn(String) -> Float = #51.run
     #53: Parser<Float> = %3

@@ -164,21 +164,12 @@ impl ModuleBuilder<'_> {
                     .intern(Type::TypeParam { name: param.name })
             })
             .collect();
-        if self.find_interface(name).is_none() {
-            let members = StructuralMembers {
-                fields,
-                decode_facts,
-                ..Default::default()
-            };
-            let item = self.register_callable_object_interface(
-                name,
-                &name_text,
-                type_params,
-                members,
-                span,
-            );
-            self.items.insert(name_text, item);
-        }
+        let members = StructuralMembers {
+            fields,
+            decode_facts,
+            ..Default::default()
+        };
+        self.declare_synthesized_interface(name, name_text, type_params, members);
         self.ctx.krate.types.intern(Type::Class { name, args })
     }
 
@@ -240,16 +231,7 @@ impl ModuleBuilder<'_> {
                     .intern(Type::TypeParam { name: param.name })
             })
             .collect();
-        if self.find_interface(name).is_none() {
-            let item = self.register_callable_object_interface(
-                name,
-                &name_text,
-                type_params,
-                members,
-                span,
-            );
-            self.items.insert(name_text, item);
-        }
+        self.declare_synthesized_interface(name, name_text, type_params, members);
         Ok(Some(
             self.ctx.krate.types.intern(Type::Class { name, args }),
         ))

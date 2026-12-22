@@ -569,6 +569,7 @@ impl ModuleBuilder<'_> {
                             receiver,
                             method,
                             args: Vec::new(),
+                            type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                         },
                         ty: ancestor.frame_ty,
                         span,
@@ -590,6 +591,7 @@ impl ModuleBuilder<'_> {
                         receiver,
                         method: self.frame_level_method(evaluation.depth),
                         args: Vec::new(),
+                        type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                     },
                     ty: evaluation.frame_ty,
                     span,
@@ -646,6 +648,7 @@ impl ModuleBuilder<'_> {
                             receiver,
                             method,
                             args: Vec::new(),
+                            type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                         },
                         ty: ancestor.frame_ty,
                         span,
@@ -1234,6 +1237,7 @@ impl ModuleBuilder<'_> {
                             receiver: base_frame,
                             method: name,
                             args: Vec::new(),
+                            type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                         },
                         ty: frame_ty,
                         span,
@@ -1409,6 +1413,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::New {
                     class: evaluation.owner,
                     args,
+                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                 },
                 ty: owner_ty,
                 span,
@@ -1555,6 +1560,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: evaluation.frame,
                 args: Vec::new(),
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
             },
             ty: evaluation.frame_ty,
             span,
@@ -1999,6 +2005,7 @@ impl ModuleBuilder<'_> {
                     receiver: frame,
                     method,
                     args: source_args,
+                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                 },
                 ty,
                 span,
@@ -2007,7 +2014,11 @@ impl ModuleBuilder<'_> {
         let mut args = vec![frame];
         args.extend(source_args);
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::New { class: owner, args },
+            kind: ExprKind::New {
+                class: owner,
+                args,
+                type_args: self.source_type_args(new_expr.span),
+            },
             ty,
             span,
         })))

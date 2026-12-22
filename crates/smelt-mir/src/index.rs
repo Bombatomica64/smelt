@@ -175,7 +175,7 @@ impl Mir {
             for (position, function) in self.functions.iter().enumerate() {
                 for block in &function.blocks {
                     if let Some(Terminator::Call {
-                        callee: Callee::Static(target),
+                        callee: Callee::Static(target, _),
                         ..
                     }) = &block.terminator
                     {
@@ -367,7 +367,7 @@ mod tests {
             span(),
         );
         function.blocks[0].terminator = callee.map(|target| Terminator::Call {
-            callee: Callee::Static(FuncId(target)),
+            callee: Callee::Static(FuncId(target), smelt_hir::TypeArguments::SYNTHESIZED_USE),
             args: Vec::new(),
             dest: LocalId(0),
             target: BlockId(0),

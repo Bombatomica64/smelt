@@ -1019,6 +1019,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Requires: normalized types. Establishes: every type an inherited member
     // copy is emitted at is in the table, so its declaration is emitted.
     passes::inherited_types::intern_inherited_member_types(mir);
+    // Requires: every type the program spells is in the table. Establishes: a
+    // static call states one type argument per type parameter of its callee, in
+    // order, each the spelled type where there is one.
+    mir.align_type_arguments();
     // The passes above rewrote tables a by-name lookup may already have
     // indexed; the index is rebuilt on first use from the MIR as it now is.
     mir.clear_index();

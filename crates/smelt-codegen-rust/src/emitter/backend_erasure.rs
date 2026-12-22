@@ -166,7 +166,7 @@ impl FunctionEmitter<'_> {
         let mut found: Option<smelt_mir::FuncId> = None;
         for block in &self.function.blocks {
             let Some(smelt_mir::Terminator::Call {
-                callee: smelt_mir::Callee::Static(target),
+                callee: smelt_mir::Callee::Static(target, _),
                 ..
             }) = &block.terminator
             else {

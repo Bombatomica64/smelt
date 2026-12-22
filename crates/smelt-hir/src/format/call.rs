@@ -82,7 +82,7 @@ macro_rules! define_expr_text {
             match &expr.kind {
                 ExprKind::Literal(literal) => literal_text(literal),
                 ExprKind::Local(local) => local_ref(*local),
-                ExprKind::Item(item) => item_ref(krate, *item),
+                ExprKind::Item(item, type_args) => format!("{}{type_args}", item_ref(krate, *item)),
                 ExprKind::GlobalGet { item } => format!("global_get {}", item_ref(krate, *item)),
                 ExprKind::GlobalSet { item, value } => {
                     format!("global_set {} = {}", item_ref(krate, *item), expr_ref(*value))
@@ -163,16 +163,25 @@ fn call_like_expr_text(krate: &Crate, expr: &Expr) -> String {
         ExprKind::Method {
             receiver,
             method,
+            type_args,
             args,
         } => {
             let method_name = krate.symbols.get(*method).unwrap_or("<unknown>");
             let arg_text = expr_list_text(args);
-            format!("{}.{}({arg_text})", expr_ref(*receiver), method_name)
+            format!(
+                "{}.{}{type_args}({arg_text})",
+                expr_ref(*receiver),
+                method_name
+            )
         }
-        ExprKind::New { class, args } => {
+        ExprKind::New {
+            class,
+            type_args,
+            args,
+        } => {
             let class_name = krate.symbols.get(*class).unwrap_or("<unknown>");
             let arg_text = expr_list_text(args);
-            format!("new {class_name}({arg_text})")
+            format!("new {class_name}{type_args}({arg_text})")
         }
         ExprKind::BaseConstructorInit {
             base,

@@ -838,7 +838,7 @@ impl ModuleBuilder<'_> {
         }
         let mut expr = self.expression(arg, body)?;
         let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
-        if let ExprKind::Item(item) = body.exprs[index].kind {
+        if let ExprKind::Item(item, _) = body.exprs[index].kind {
             expr = self.function_item_closure(item, expr, Some(expected_param_tys), body)?;
         }
         let Some(Type::Function(function)) =
@@ -974,7 +974,7 @@ impl ModuleBuilder<'_> {
         for &param_ty in defaulted_tys {
             args.push(closure_body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: param_ty, span }));
         }
-        let callee = closure_body.push_expr(HirExpr { kind: ExprKind::Item(item), ty: item_ty, span });
+        let callee = closure_body.push_expr(HirExpr { kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED), ty: item_ty, span });
         let call = closure_body.push_expr(HirExpr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,

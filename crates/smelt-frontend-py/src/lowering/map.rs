@@ -309,7 +309,7 @@ impl ModuleBuilder<'_> {
             }
             let ty = self.item_expr_type(item_id);
             return Ok(body.push_expr(HirExpr {
-                kind: ExprKind::Item(item_id),
+                kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
                 ty,
                 span,
             }));
