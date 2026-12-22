@@ -102,7 +102,10 @@ impl ModuleBuilder<'_> {
                 .and_then(|function| function.params.get(index))
                 .is_none()
                 && self.closure_param_default(param).is_some();
-            let ty = if param.optional || omittable_default {
+            let ty = if param.optional
+                || omittable_default
+                || self.omitted_through_contextual_rest(param, index, contextual_function, ty)
+            {
                 smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
             } else {
                 ty
@@ -2120,5 +2123,30 @@ impl ModuleBuilder<'_> {
             Self::binding_pattern_names(&declarator.id, &mut binding_names);
             names.extend(binding_names);
         }
+    }
+
+    /// Whether a fixed parameter of an arrow can be left out by a caller of the
+    /// signature the arrow is typed against: it sits at or past that
+    /// signature's rest parameter, so `const pair: (...args: string[]) =>
+    /// string = (a, b) => ..` may be called as `pair("x")`, and `b` is then
+    /// `undefined` (`docs/null-and-undefined.md`: a value that can be absent
+    /// is an `Option`). A default replaces the absence, and a type that holds
+    /// `undefined` itself needs no layer: the number hole, the erased value,
+    /// and a type parameter's `smelt_missing()`.
+    fn omitted_through_contextual_rest(
+        &self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+        index: usize,
+        contextual_function: Option<&FunctionType>,
+        ty: smelt_hir::TypeId,
+    ) -> bool {
+        contextual_function
+            .and_then(|function| function.rest)
+            .is_some_and(|rest| rest <= index)
+            && self.closure_param_default(param).is_none()
+            && !matches!(
+                self.ctx.krate.types.get(ty),
+                Some(Type::Float | Type::Unknown | Type::TypeParam { .. } | Type::Optional(..))
+            )
     }
 }
