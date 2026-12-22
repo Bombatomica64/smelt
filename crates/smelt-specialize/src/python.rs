@@ -598,21 +598,25 @@ mod tests {
     /// this module's definition; an import path makes a package importable.
     #[test]
     fn guest_imports_logging_guarded_subclasses_and_import_paths() -> Result<(), String> {
-        let Some(python) = discovered_python() else {
+        let interpreters = guest_interpreters();
+        if interpreters.is_empty() {
             return missing_prerequisite(
                 "guest_imports_logging_guarded_subclasses_and_import_paths",
                 "python3 interpreter",
             );
-        };
-        let source = "import logging\nimport socket\nclass _Connection(socket.socket):\n    pass\nfrom logging import root\nfrom extlib import LIMIT\nvalue: int = LIMIT\n";
-        let output = run_source_guest(&python, source, &[("extlib", "LIMIT = 7\n")])?;
-        let names = binding_names(&output)?;
-        if names.iter().any(|name| name == "value") && !names.iter().any(|name| name == "root") {
-            return Ok(());
         }
-        Err(format!(
-            "expected `value` and no imported `root`, got {names:?}"
-        ))
+        for python in interpreters {
+            let source = "import logging\nimport socket\nclass _Connection(socket.socket):\n    pass\nfrom logging import root\nfrom extlib import LIMIT\nvalue: int = LIMIT\n";
+            let output = run_source_guest(&python, source, &[("extlib", "LIMIT = 7\n")])?;
+            let names = binding_names(&output)?;
+            if !names.iter().any(|name| name == "value") || names.iter().any(|name| name == "root")
+            {
+                return Err(format!(
+                    "expected `value` and no imported `root`, got {names:?}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// A module that imports `asyncio` loads, although `CPython` ships parts of
@@ -620,32 +624,89 @@ mod tests {
     /// local socket pair, which connects to nothing.
     #[test]
     fn guest_runs_an_event_loop() -> Result<(), String> {
-        let Some(python) = discovered_python() else {
+        let interpreters = guest_interpreters();
+        if interpreters.is_empty() {
             return missing_prerequisite("guest_runs_an_event_loop", "python3 interpreter");
-        };
-        let source = "import asyncio\nasync def answer() -> int:\n    await asyncio.sleep(0)\n    return 7\nvalue: int = asyncio.run(answer())\n";
-        let output = run_source_guest(&python, source, &[])?;
-        let names = binding_names(&output)?;
-        if names.iter().any(|name| name == "value") {
-            return Ok(());
         }
-        Err(format!("expected `value`, got {names:?}"))
+        for python in interpreters {
+            let source = "import asyncio\nasync def answer() -> int:\n    await asyncio.sleep(0)\n    return 7\nvalue: int = asyncio.run(answer())\n";
+            let output = run_source_guest(&python, source, &[])?;
+            let names = binding_names(&output)?;
+            if !names.iter().any(|name| name == "value") {
+                return Err(format!(
+                    "{}: expected `value`, got {names:?}",
+                    python.display()
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// An extension module that is not the interpreter's own stays rejected.
     #[test]
     fn guest_still_rejects_foreign_extensions() -> Result<(), String> {
-        let Some(python) = discovered_python() else {
+        let interpreters = guest_interpreters();
+        if interpreters.is_empty() {
             return missing_prerequisite(
                 "guest_still_rejects_foreign_extensions",
                 "python3 interpreter",
             );
-        };
-        let source = "import importlib.util\nspec = importlib.util.spec_from_file_location('foreign', '/nowhere/foreign.so')\nmodule = importlib.util.module_from_spec(spec)\n";
-        let output = run_source_guest(&python, source, &[])?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if output.status.success() || !stderr.contains("'native-extension:foreign.so'") {
-            return Err(format!("a foreign extension was loaded:\n{stderr}"));
+        }
+        for python in interpreters {
+            let source = "import importlib.util\nspec = importlib.util.spec_from_file_location('foreign', '/nowhere/foreign.so')\nmodule = importlib.util.module_from_spec(spec)\n";
+            let output = run_source_guest(&python, source, &[])?;
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if output.status.success() || !stderr.contains("'native-extension:foreign.so'") {
+                return Err(format!("a foreign extension was loaded:\n{stderr}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// `ctypes` runs any native code, so where its extension is a file it stays
+    /// refused although it is the interpreter's own, as CPython's test
+    /// extensions do. A build that links it in loads it without passing a
+    /// guard, and keeps doing so.
+    #[test]
+    fn guest_rejects_ctypes_where_it_is_a_file() -> Result<(), String> {
+        const TEST: &str = "guest_rejects_ctypes_where_it_is_a_file";
+        let interpreters = guest_interpreters();
+        if interpreters.is_empty() {
+            return missing_prerequisite(TEST, "python3 interpreter");
+        }
+        for python in interpreters {
+            for (module, extension) in [("ctypes", "_ctypes"), ("_testcapi", "_testcapi")] {
+                let probe = std::process::Command::new(&python)
+                    .args(["-I", "-S", "-c"])
+                    .arg(format!(
+                        "import importlib.util as u; s = u.find_spec('{extension}'); print(s.origin if s else 'absent')"
+                    ))
+                    .output()
+                    .map_err(|error| error.to_string())?;
+                let origin = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
+                if origin == "absent" {
+                    crate::prereq::report_skip(&format!(
+                        "{TEST}: {} has no `{extension}`",
+                        python.display()
+                    ));
+                    continue;
+                }
+                let output = run_source_guest(&python, &format!("import {module}\n"), &[])?;
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if origin == "built-in" {
+                    crate::prereq::report_skip(&format!(
+                        "{TEST}: {} links `{extension}` in, so no file is loaded",
+                        python.display()
+                    ));
+                    if !output.status.success() {
+                        return Err(format!("a linked-in `{extension}` was refused:\n{stderr}"));
+                    }
+                } else if output.status.success()
+                    || !stderr.contains(&format!("'native-extension:{extension}."))
+                {
+                    return Err(format!("`{origin}` was loaded:\n{stderr}"));
+                }
+            }
         }
         Ok(())
     }
@@ -654,20 +715,23 @@ mod tests {
     /// became a class, directly or through a subclass.
     #[test]
     fn guest_still_rejects_sockets() -> Result<(), String> {
-        let Some(python) = discovered_python() else {
+        let interpreters = guest_interpreters();
+        if interpreters.is_empty() {
             return missing_prerequisite("guest_still_rejects_sockets", "python3 interpreter");
-        };
-        for source in [
-            "import socket\nconnection = socket.socket()\n",
-            "import socket\nclass Mine(socket.socket):\n    pass\nconnection = Mine()\n",
-            "import socket\nconnection = socket.create_connection(('127.0.0.1', 9))\n",
-        ] {
-            let output = run_source_guest(&python, source, &[])?;
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            if output.status.success() || !stderr.contains("'network'") {
-                return Err(format!(
-                    "a socket was opened at definition time:\n{source}\n{stderr}"
-                ));
+        }
+        for python in interpreters {
+            for source in [
+                "import socket\nconnection = socket.socket()\n",
+                "import socket\nclass Mine(socket.socket):\n    pass\nconnection = Mine()\n",
+                "import socket\nconnection = socket.create_connection(('127.0.0.1', 9))\n",
+            ] {
+                let output = run_source_guest(&python, source, &[])?;
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if output.status.success() || !stderr.contains("'network'") {
+                    return Err(format!(
+                        "a socket was opened at definition time:\n{source}\n{stderr}"
+                    ));
+                }
             }
         }
         Ok(())
@@ -841,6 +905,19 @@ mod tests {
     /// interpreter is found rather than skipped.
     fn discovered_python() -> Option<PathBuf> {
         crate::prereq::locate_executable("python3", &["/usr/bin/python3", "/usr/local/bin/python3"])
+    }
+
+    /// Every interpreter a guard has to hold on: the discovered one, and the
+    /// system's. A distribution's CPython ships many extension modules as files
+    /// where a standalone build links them in, and only a file passes the
+    /// guard.
+    fn guest_interpreters() -> Vec<PathBuf> {
+        let system = PathBuf::from("/usr/bin/python3");
+        let mut found: Vec<PathBuf> = discovered_python().into_iter().collect();
+        if system.is_file() && !found.contains(&system) {
+            found.push(system);
+        }
+        found
     }
 
     /// Returns the hard-sandbox backend when it can actually enforce a policy.

@@ -60,11 +60,29 @@ impl FunctionEmitter<'_> {
         };
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{dict_text}.get({key_text}){cloned}.ok_or_else(|| smelt_py_key_error({key_text}))",
+                "{dict_text}.get({key_text}){cloned}.ok_or_else(|| smelt_py_key_error({raised}))",
                 dict_text = dict_text.tight(),
-                key_text = key_text.delimited()
+                key_text = key_text.delimited(),
+                raised = self.raised_key_text(&key_text, *key_ty)?
             ))),
             *value_ty,
+        ))
+    }
+
+    /// The argument of the `KeyError` a missing key raises: `reference`, a
+    /// reference to the key, or for a function, which has no text of its own
+    /// at run time, what `repr` says of its identity.
+    fn raised_key_text(
+        &self,
+        reference: &RustExpr,
+        key_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
+            return Ok(reference.delimited().to_string());
+        }
+        Ok(format!(
+            "&{{ let smelt_repr = format!(\"<function at {{:#x}}>\", {key}); SmeltPyExceptionArg {{ text: smelt_repr.clone(), repr: smelt_repr }} }}",
+            key = self.function_reference_key(reference, key_ty)?
         ))
     }
 
@@ -94,9 +112,10 @@ impl FunctionEmitter<'_> {
         let remove = self.dict_remove_method(dict_ty, *key_ty);
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let smelt_key = {key_text}; {dict_text}.{remove}(&smelt_key).ok_or_else(|| smelt_py_key_error(&smelt_key)) }}",
+                "{{ let smelt_key = {key_text}; {dict_text}.{remove}(&smelt_key).ok_or_else(|| smelt_py_key_error({raised})) }}",
                 key_text = key_text.delimited(),
-                dict_text = dict_text.tight()
+                dict_text = dict_text.tight(),
+                raised = self.raised_key_text(&RustExpr::loose("&smelt_key"), *key_ty)?
             ))),
             *value_ty,
         ))

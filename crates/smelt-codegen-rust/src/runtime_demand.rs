@@ -718,6 +718,11 @@ impl RuntimeDemand {
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir, generics);
         demand.scan_types(mir, &reachable);
+        // A function re-wrapped at another callable type is still that
+        // function, which the erased runtime's identity links say.
+        if crate::function_identity::compares_adapted_functions(mir, &reachable) {
+            demand.add(Need::Unknown);
+        }
         for function in &mir.functions {
             demand.scan_body_in(
                 function.language,
@@ -1209,6 +1214,12 @@ impl RuntimeDemand {
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
                 Type::Dict(key, _) if crate::emitter::dict_key_uses_smelt_record(mir, *key) => {
                     self.add(Need::Record);
+                }
+                // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
+                // too: its keys and values stay typed, its text is in the
+                // carrier's block.
+                Type::Dict(key, _) if crate::emitter::dict_key_uses_js_key_map(mir, *key) => {
+                    self.add(Need::Unknown);
                 }
                 Type::Generator { .. } => self.add(Need::Generator),
                 Type::Optional(inner, absence) => {

@@ -934,6 +934,9 @@ impl ModuleBuilder<'_> {
     /// function with a `*args`/`**kwargs` tail is refused: the callback caller
     /// passes positional values only, and their packing is not modelled here.
     ///
+    /// Every reference to one function is one value (`handler is on_open`): the
+    /// closure names its item, and the code generator keeps one per item.
+    ///
     /// `received` is the types of the values the closure will be called with,
     /// where the context says. They bind the type parameters of a generic
     /// function (`identity` passed for a `Callable[[int], int]` is
@@ -1019,7 +1022,7 @@ impl ModuleBuilder<'_> {
                 body: body_id,
                 name: None,
                 length: None,
-                function_item: None,
+                function_item: Some(item),
                 this_binding: smelt_hir::ClosureThis::Own,
                 span,
             }),

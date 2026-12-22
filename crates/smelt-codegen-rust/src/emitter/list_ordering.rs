@@ -413,6 +413,14 @@ impl FunctionEmitter<'_> {
         // list's shared backing buffer.
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
         let item_text = self.operand_expr(item)?;
+        if let Some((needle, matches)) =
+            self.function_member_search(&RustExpr::path("smelt_item"), *item_ty, item)?
+        {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().position(|smelt_item| {matches}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}",
+                list_text = list_text.tight()
+            )));
+        }
         if self.list_item_uses_same_value_zero(*item_ty) {
             if self.mir.types.get(*item_ty) == Some(&Type::Float) {
                 return Ok(RustExpr::atom(format!(

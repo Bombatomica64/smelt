@@ -1016,6 +1016,12 @@ def reject_operation(name: str) -> typing.NoReturn:
     )
 
 
+# Extension modules of CPython that run native code a program gives them
+# (`ctypes`), poke the interpreter's internals (its own test modules), or read
+# another process's memory: a Python-level guard means nothing past them.
+UNGUARDABLE_EXTENSIONS = ("_ctypes", "_test", "_xxtestfuzz", "_remote_debugging")
+
+
 def rejecting_new_sockets(cls: type) -> type:
     """A subclass of `cls` that refuses to open a socket.
 
@@ -1079,18 +1085,24 @@ def install_guards(allowed_environment: set[str], allowed_extensions: set[str]) 
     def audit(event: str, arguments: tuple[object, ...]) -> None:
         """Reject dynamically loaded native extensions not on the allowlist.
 
-        The interpreter's own extension modules (`asyncio` loads
-        `_interpreters`) are part of CPython, whether a distribution links them
-        in or ships them as files.
+        The interpreter's own extension modules are part of CPython, whether a
+        distribution links them in or ships them as files, and `asyncio` loads
+        some; only `UNGUARDABLE_EXTENSIONS` still need the allowlist.
+
+        One of them, `_interpreters`, gives code a second interpreter, which has
+        none of these guards. They catch what a definition does by accident;
+        what holds against code that goes around them is the operating-system
+        sandbox the guest runs in.
         """
         if event != "import" or len(arguments) < 2:
             return
         filename = arguments[1]
         if not isinstance(filename, str):
             return
-        if filename.endswith((".so", ".pyd", ".dylib")) and pathlib.Path(filename).parent != own_extensions:
+        if filename.endswith((".so", ".pyd", ".dylib")):
             identity = pathlib.Path(filename).name
-            if identity not in allowed_extensions:
+            own = pathlib.Path(filename).parent == own_extensions and not identity.startswith(UNGUARDABLE_EXTENSIONS)
+            if not own and identity not in allowed_extensions:
                 reject_operation(f"native-extension:{identity}")
 
     sys.addaudithook(audit)

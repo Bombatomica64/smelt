@@ -74,10 +74,11 @@ impl FunctionEmitter<'_> {
         // own `==`. Other value-typed elements compare by JS value and
         // reference-typed elements structurally.
         let Some(from_index_operand) = from_index else {
-            if let Some(compare) = self.function_identity_compare(element_ty) {
+            if let Some((needle, matches)) =
+            self.function_member_search(&RustExpr::path("smelt_item"), element_ty, item)?
+        {
                 return Ok(RustExpr::atom(format!(
-                    "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| {compare}(smelt_item, &smelt_needle)).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
-                    item_text = item_text.delimited(),
+                    "{{ let smelt_needle = {needle}; {borrowed_list_text}.iter().{method_name}(|smelt_item| {matches}).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
                     borrowed_list_text = borrowed_list_text.tight()
                 )));
             }
@@ -1103,6 +1104,14 @@ impl FunctionEmitter<'_> {
         // list's shared backing buffer.
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
         let item_text = self.operand_expr(item)?;
+        if let Some((needle, matches)) =
+            self.function_member_search(&RustExpr::path("smelt_item"), *item_ty, item)?
+        {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().filter(|smelt_item| {matches}).count() as i64 }}",
+                list_text = list_text.tight()
+            )));
+        }
         if self.list_item_uses_same_value_zero(*item_ty) {
             if self.mir.types.get(*item_ty) == Some(&Type::Float) {
                 return Ok(RustExpr::atom(format!(

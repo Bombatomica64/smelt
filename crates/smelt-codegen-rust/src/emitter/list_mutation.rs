@@ -795,6 +795,15 @@ impl FunctionEmitter<'_> {
         // removal takes its write borrow of the same shared buffer.
         let list_read = list_read_expr(&list_text);
         let list_mut = list_write_expr(&list_text);
+        if let Some((needle, matches)) =
+            self.function_member_search(&RustExpr::path("smelt_item"), *item_ty, item)?
+        {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; let smelt_remove_index = {list_read}.iter().position(|smelt_item| {matches}); match smelt_remove_index {{ Some(smelt_found) => {{ {list_mut}.remove(smelt_found); Ok(()) }} None => Err(smelt_py_value_error(\"list.remove(x): x not in list\")) }} }}",
+                list_read = list_read.tight(),
+                list_mut = list_mut.tight()
+            )));
+        }
         if self.list_item_uses_same_value_zero(*item_ty) {
             if self.mir.types.get(*item_ty) == Some(&Type::Float) {
                 return Ok(RustExpr::atom(format!(
