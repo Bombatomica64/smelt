@@ -52,6 +52,27 @@
 // (`iter()`, the set-algebra helpers), because a borrow out of the `RefCell`
 // cannot outlive its guard.
 // @smelt:item SmeltJsSet when unknown
+//~ How a `Set` tests membership: SameValueZero between two members, the
+//~ hash-index key consistent with it, and an optional lossless integer key.
+//~ A value that erases (`IntoSmeltUnknown`) tests through its erasure's
+//~ overridable member methods, as it always has. A typed function
+//~ (`Rc<dyn Fn(..)>`) is a member by reference identity, the identity typed
+//~ `===` compares (`Rc::ptr_eq`), with no erasure: JavaScript's `Set` holds a
+//~ function as the object it is.
+pub trait SmeltJsMember: Clone {
+    fn js_same_member(&self, other: &Self) -> bool;
+    fn js_member_hash_key(&self) -> Option<u64>;
+    fn js_member_integer_key(&self) -> Option<i32> { None }
+}
+impl<T: Clone + IntoSmeltUnknown> SmeltJsMember for T {
+    fn js_same_member(&self, other: &Self) -> bool { self.smelt_same_member(other) }
+    fn js_member_hash_key(&self) -> Option<u64> { self.smelt_member_hash_key() }
+    fn js_member_integer_key(&self) -> Option<i32> { self.smelt_integer_key() }
+}
+impl<F: ?Sized> SmeltJsMember for ::std::rc::Rc<F> {
+    fn js_same_member(&self, other: &Self) -> bool { Self::ptr_eq(self, other) }
+    fn js_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&(Self::as_ptr(self).cast::<()>() as usize))) }
+}
 pub struct SmeltJsSet<T> {
     id: usize,
     //~ Whether this is a `WeakSet` (see `SmeltJsMap::weak`): an instance of
@@ -174,15 +195,15 @@ impl<T> SmeltJsSetStore<T> {
     fn new() -> Self { Self { entries: Vec::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new()) } }
 }
 
-impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
+impl<T: SmeltJsMember> SmeltJsSetStore<T> {
     //~ Never size an allocation from the magnitude of an input number.
     //~ The inclusive span must fit within the input length, even when the
     //~ endpoints have opposite signs. abs_diff cannot overflow at i32::MIN.
     fn dense(items: &[T]) -> Option<Self> {
-        let first = items.first()?.smelt_integer_key()?;
+        let first = items.first()?.js_member_integer_key()?;
         let (mut low, mut high) = (first, first);
         for item in items {
-            let key = item.smelt_integer_key()?;
+            let key = item.js_member_integer_key()?;
             low = low.min(key);
             high = high.max(key);
             if low.abs_diff(high) as usize >= items.len() { return None; }
@@ -190,7 +211,7 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
         let mut words = vec![0_u64; low.abs_diff(high) as usize / 64 + 1];
         let mut entries = Vec::new();
         for item in items {
-            let offset = low.abs_diff(item.smelt_integer_key()?) as usize;
+            let offset = low.abs_diff(item.js_member_integer_key()?) as usize;
             let word = &mut words[offset / 64];
             let bit = 1_u64 << (offset % 64);
             if *word & bit == 0 {
@@ -207,12 +228,12 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
     //~ to the ordinary index instead of shifting or extending a sparse range.
     fn try_append_dense(&mut self, value: &T) -> bool {
         if self.entries.is_empty() {
-            let Some(first) = value.smelt_integer_key() else { return false };
+            let Some(first) = value.js_member_integer_key() else { return false };
             self.index = SmeltSetIndex::Dense { first, words: vec![1] };
             return true;
         }
         let SmeltSetIndex::Dense { first, words } = &mut self.index else { return false };
-        let Some(key) = value.smelt_integer_key() else { return false };
+        let Some(key) = value.js_member_integer_key() else { return false };
         let offset = first.abs_diff(key) as usize;
         //~ Allow one missing key per member. Divide before comparing so
         //~ even the full i32 span fits on a 32-bit host.
@@ -227,7 +248,7 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
         if matches!(self.index, SmeltSetIndex::Dense { .. }) {
             let mut index = SmeltJsSlotIndex::new();
             for (slot, item) in self.entries.iter().enumerate() {
-                index.remember(slot, item.smelt_member_hash_key());
+                index.remember(slot, item.js_member_hash_key());
             }
             self.index = SmeltSetIndex::General(index);
         }
@@ -237,9 +258,9 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
 
     fn contains(&self, value: &T, hash: impl FnOnce() -> Option<u64>) -> bool {
         match &self.index {
-            SmeltSetIndex::General(index) => index.slots(hash()).iter().any(|slot| self.entries[*slot].smelt_same_member(value)),
+            SmeltSetIndex::General(index) => index.slots(hash()).iter().any(|slot| self.entries[*slot].js_same_member(value)),
             SmeltSetIndex::Dense { first, words } => {
-                let Some(key) = value.smelt_integer_key() else { return false };
+                let Some(key) = value.js_member_integer_key() else { return false };
                 if key < *first { return false; }
                 let offset = first.abs_diff(key) as usize;
                 words.get(offset / 64).is_some_and(|word| word & (1_u64 << (offset % 64)) != 0)
@@ -249,9 +270,9 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSetStore<T> {
 
     fn position(&self, value: &T, hash: Option<u64>) -> Option<usize> {
         match &self.index {
-            SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries[*slot].smelt_same_member(value)),
+            SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries[*slot].js_same_member(value)),
             //~ A delete shifts every later slot anyway. Scan only on a hit.
-            SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.iter().position(|item| item.smelt_same_member(value))).flatten(),
+            SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.iter().position(|item| item.js_same_member(value))).flatten(),
         }
     }
 }
@@ -289,9 +310,9 @@ impl<T> SmeltJsSet<T> {
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
 
-impl<T: Clone + IntoSmeltUnknown> SmeltJsSet<T> {
+impl<T: SmeltJsMember> SmeltJsSet<T> {
     //~ The hash-index key of `value`, or `None` when it has no hashable identity.
-    fn member_key(value: &T) -> Option<u64> { value.smelt_member_hash_key() }
+    fn member_key(value: &T) -> Option<u64> { value.js_member_hash_key() }
     //~ A NEW set with the same members in the same order: its own id and its
     //~ own store, so later writes to either set leave the other unchanged.
     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
@@ -337,14 +358,14 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsSet<T> {
 }
 
 impl<T> Default for SmeltJsSet<T> { fn default() -> Self { Self::new() } }
-impl<T: Clone + IntoSmeltUnknown, const N: usize> From<[T; N]> for SmeltJsSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
-impl<T: Clone + IntoSmeltUnknown> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
+impl<T: SmeltJsMember, const N: usize> From<[T; N]> for SmeltJsSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
+impl<T: SmeltJsMember> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
 //~ Taking the members by value reclaims the store when this handle is the
 //~ last one and copies them only when it is not, so the `T: Clone` bound is
 //~ the price of the shared store (every generated element type is `Clone`).
 impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { smelt_js_set_into_members(self.store).into_iter() } }
 impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.clone().into_iter() } }
-impl<T: Clone + IntoSmeltUnknown> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
+impl<T: SmeltJsMember> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
 /// Take the members out of a set store, reusing them when this is the last handle.
 fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries, Err(shared) => shared.borrow().entries.clone() } }
