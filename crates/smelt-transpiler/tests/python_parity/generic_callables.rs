@@ -70,19 +70,20 @@ const SIGNATURES: &[(&str, &str)] = &[
 /// What a call binds a type parameter to applies to every occurrence of the
 /// parameter in the declaration, the parameters and result of a `Callable`
 /// included (`check(value: T, pred: Callable[[T], bool])` called as `check(2,
-/// positive)`). Main refused every such call.
+/// positive)`).
 ///
 /// Behaviour, against `CPython`: two instantiations in one program, a callback
 /// returning `T`, callable aliases (assigned, `TypeAlias`, PEP 695, and an
 /// alias of an alias), quoted annotations, a constrained `TypeVar`, defaults
 /// of the generic function and of the callback, an exception the callback
-/// raises, an argument of a subclass, and a `T` that is `int | float`. A generic callback keeps a type
-/// parameter of its own, whether or not it is spelled like the callee's.
+/// raises, an argument of a subclass, and a `T` that is `int | float`. A
+/// generic callback keeps a type parameter of its own, whether or not it is
+/// spelled like the callee's.
 ///
 /// Type preservation: each function is emitted generic, its value and its
 /// callable over the same parameter, and no callable takes an erased value.
 /// Planted defect (2026-12-22, restored after): leaving callables out of
-/// `instantiate` has the fixture's generic calls refused, as on main.
+/// `instantiate` has every generic call of the fixture refused.
 #[test]
 fn generic_callables() -> TestResult {
     let program = verified_program("generic_callables")?;

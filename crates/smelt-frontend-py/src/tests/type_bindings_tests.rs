@@ -122,6 +122,9 @@ fn arguments_meet_at_the_type_accepting_both() -> TestResult {
 }
 
 /// A disagreement is reported, not settled by the first argument.
+///
+/// `pair(1, "x")` and `pair(1, 2.5)` are a known gap, not the rule: they are
+/// valid Python, where `T` is the union of the two.
 #[test]
 fn disagreeing_arguments_are_refused() -> TestResult {
     for call in [
