@@ -34,7 +34,15 @@ impl ModuleBuilder<'_> {
             return Ok(selected);
         }
         let value = self.expression(&binary.left, body)?;
-        self.instanceof_test(value, binary.left.span(), &binary.right, binary.span, body)
+        let test =
+            self.instanceof_test(value, binary.left.span(), &binary.right, binary.span, body)?;
+        if body
+            .expr_at(test)
+            .is_some_and(|test| matches!(test.kind, ExprKind::Literal(_)))
+        {
+            self.keep_folded_operand(value, &binary.left, body);
+        }
+        Ok(test)
     }
 
     /// Build the `instanceof` predicate of an already lowered `value`.
@@ -528,6 +536,7 @@ impl ModuleBuilder<'_> {
                 Some(Type::Optional(..) | Type::None(_))
             ) && self.checker_absent_is_null(body, value, argument_span.start, argument_span.end)
             {
+                self.keep_folded_operand(value, &unary.argument, body);
                 let check = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(false)),
                     ty: bool_ty,
@@ -582,6 +591,7 @@ impl ModuleBuilder<'_> {
                     body,
                 )));
             }
+            self.keep_folded_operand(value, &unary.argument, body);
             let matches_kind = self.type_matches_typeof(value_ty, "undefined");
             let result = if matches!(
                 binary.operator,
@@ -615,11 +625,14 @@ impl ModuleBuilder<'_> {
         {
             let span = self.span(binary.span.start, binary.span.end);
             let check = match self.ctx.krate.types.get(value_ty).cloned() {
-                Some(Type::None(_)) => Some(body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::Bool(true)),
-                    ty: bool_ty,
-                    span,
-                })),
+                Some(Type::None(_)) => {
+                    self.keep_folded_operand(value, &unary.argument, body);
+                    Some(body.push_expr(Expr {
+                        kind: ExprKind::Literal(Literal::Bool(true)),
+                        ty: bool_ty,
+                        span,
+                    }))
+                }
                 Some(Type::Optional(inner, _)) => {
                     let absent = body.push_expr(Expr {
                         kind: ExprKind::UnknownIs {
@@ -630,11 +643,14 @@ impl ModuleBuilder<'_> {
                         span,
                     });
                     Some(match self.static_typeof_match(inner, &expected) {
-                        Some(true) => body.push_expr(Expr {
-                            kind: ExprKind::Literal(Literal::Bool(true)),
-                            ty: bool_ty,
-                            span,
-                        }),
+                        Some(true) => {
+                            self.keep_folded_operand(value, &unary.argument, body);
+                            body.push_expr(Expr {
+                                kind: ExprKind::Literal(Literal::Bool(true)),
+                                ty: bool_ty,
+                                span,
+                            })
+                        }
                         Some(false) => absent,
                         None => {
                             let present = body.push_expr(Expr {
@@ -691,6 +707,7 @@ impl ModuleBuilder<'_> {
             return Ok(Some(present));
         }
         if let Some(matches_kind) = self.static_typeof_match(value_ty, &expected) {
+            self.keep_folded_operand(value, &unary.argument, body);
             let result = if matches!(
                 binary.operator,
                 BinaryOperator::StrictInequality | BinaryOperator::Inequality

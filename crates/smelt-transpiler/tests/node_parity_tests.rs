@@ -6101,3 +6101,46 @@ fn loop_class_per_iteration_binding() -> TestResult {
         "a binding the body never writes keeps its plain copy",
     )
 }
+
+/// A branch whose condition the types or a literal decide is the branch the
+/// program takes, as in JavaScript: `typeof tick() === "string"` still calls
+/// `tick`, as do `Array.isArray(tick())` and `box() instanceof Box` when their
+/// answers are folded, a `var` declared in a dead block is assigned after it,
+/// and the dead arms of `?:`, `&&` and `||` are skipped. Type preservation:
+/// the arm the constant condition never takes is not lowered, so none of its
+/// temporaries (the conversions of a value typed `never` there) is declared.
+#[test]
+fn constant_branch_not_lowered() -> TestResult {
+    let program = verified_program("constant_branch_not_lowered", &[])?;
+    for function in ["fn describe(", "fn kind("] {
+        let body = program
+            .split(function)
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .ok_or_else(|| format!("`{function}` is emitted"))?;
+        for line in body.lines() {
+            // A declaration without a value is assigned later, by the arm
+            // that computes it; one with a value already ran.
+            let Some(name) = Some(line.trim_start())
+                .filter(|declaration| !declaration.contains(" = "))
+                .and_then(|declaration| declaration.strip_prefix("let "))
+                .map(|rest| rest.trim_start_matches("mut "))
+                .and_then(|rest| rest.split(':').next())
+                .filter(|name| name.starts_with("_smelt_tmp_"))
+            else {
+                continue;
+            };
+            let uses = body
+                .match_indices(name)
+                .filter(|(at, _)| {
+                    !body[at + name.len()..].starts_with(|next: char| next.is_ascii_digit())
+                })
+                .count();
+            ensure(
+                uses > 1,
+                format!("`{name}` is declared for an arm that never runs:\n{body}"),
+            )?;
+        }
+    }
+    Ok(())
+}

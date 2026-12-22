@@ -89,8 +89,7 @@ export function describeHandler(handler: () => void): string {
     assert_eq!(
         rust_fn(&source, "describe_handler"),
         r#"fn describe_handler(handler: &dyn Fn() -> ()) -> JsString {
-let _smelt_tmp_1: ();
-_smelt_tmp_1 = handler();
+let _smelt_tmp_1: () = handler();
 return JsString::from("yes");
 }"#
     );

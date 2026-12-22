@@ -513,6 +513,10 @@ impl LoweringCtx<'_> {
         else_hir: Option<smelt_hir::BlockId>,
     ) -> Result<(), LowerError> {
         let lowered_cond = self.lower_expr(cond)?;
+        if let Some(taken) = constant_condition(&lowered_cond) {
+            let live = if taken { Some(then_hir) } else { else_hir };
+            return self.lower_live_arm(live);
+        }
         let then_span = self.hir_block(then_hir)?.span;
         let else_span = if let Some(block) = else_hir {
             self.hir_block(block)?.span
@@ -543,6 +547,28 @@ impl LoweringCtx<'_> {
             self.switch_to(else_mir);
         }
 
+        Ok(())
+    }
+
+    /// Lowers the one arm of an `if` whose condition is a constant (`live`,
+    /// `None` when the condition skips an absent `else`) and continues after
+    /// the statement.
+    ///
+    /// The other arm is not lowered: the emitted condition is the same
+    /// constant, so its code could never run, and lowering it would only
+    /// create the locals and conversions of a block typed for values that
+    /// never reach it. The condition itself was lowered, so a test with side
+    /// effects still runs. Nothing the dead arm declares disappears: every
+    /// binding of the function is allocated up front (`LoweringCtx::locals`),
+    /// a `var` read after the statement included, and a function declared in
+    /// the arm is scoped to the arm.
+    fn lower_live_arm(&mut self, live: Option<smelt_hir::BlockId>) -> Result<(), LowerError> {
+        if let Some(block) = live {
+            self.lower_block_stmts(block)?;
+        }
+        let after = self.function.push_block(self.block()?.span);
+        self.terminate_if_open(Terminator::Goto(after))?;
+        self.switch_to(after);
         Ok(())
     }
 
@@ -1269,4 +1295,14 @@ const fn is_loop_stmt(stmt: &HirStmt) -> bool {
             | HirStmt::WhileUpdateBlock { .. }
             | HirStmt::For { .. }
     )
+}
+
+/// The value of a branch condition Smelt lowered to a boolean constant: the
+/// types or a literal decided it (`typeof n === "string"` on a `number`,
+/// `if (false)`), and the emitted test would be that constant.
+pub(super) fn constant_condition(cond: &Operand) -> Option<bool> {
+    match cond {
+        Operand::Const(Constant::Bool(value)) => Some(*value),
+        Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => None,
+    }
 }

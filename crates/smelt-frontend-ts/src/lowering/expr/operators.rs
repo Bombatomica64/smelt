@@ -936,6 +936,26 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Keeps the effects of `operand`, lowered from `source`, when the check
+    /// over it folded to a constant that no longer reads it: the source still
+    /// evaluates the operand (`typeof tick() === "string"` calls `tick`, and
+    /// so does `Array.isArray(tick())`). Naming the answer from the type does
+    /// not make the operand's effects go away.
+    pub(in crate::lowering) fn keep_folded_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        source: &Expression<'_>,
+        body: &mut Body,
+    ) {
+        if body
+            .expr_at(operand)
+            .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
+            || runs_code(source)
+        {
+            self.push_stmt_to_sink(body, Stmt::Expr(operand));
+        }
+    }
+
     /// Lower JavaScript `typeof value` to a string result when used as a value.
     pub(in crate::lowering) fn typeof_expression(
         &mut self,
@@ -1020,14 +1040,7 @@ impl ModuleBuilder<'_> {
         // and the primitive arms of `switch (typeof a)` dead (see es-toolkit
         // `isEqualWith`). Only fold when the type pins a single spelling.
         if let Some(kind) = self.typeof_type_name(operand_ty) {
-            // Naming the type does not make the operand's effects go away.
-            if body
-                .expr_at(operand)
-                .is_some_and(|value| matches!(value.kind, ExprKind::Block(_)))
-                || runs_code(&unary.argument)
-            {
-                self.push_stmt_to_sink(body, Stmt::Expr(operand));
-            }
+            self.keep_folded_operand(operand, &unary.argument, body);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(kind.to_owned())),
                 ty,

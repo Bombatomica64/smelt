@@ -1574,6 +1574,9 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             })));
         };
+        if let Some(source) = argument.as_expression() {
+            self.keep_folded_operand(value, source, body);
+        }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::Bool(is_array)),
             ty,

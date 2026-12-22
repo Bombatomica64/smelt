@@ -124,6 +124,17 @@ impl LoweringCtx<'_> {
             } => {
                 let cond_operand = self.lower_expr(*cond)?;
                 let dest = self.push_temp(expr.ty, expr.span);
+                // A constant condition lowers only the arm it selects, as an
+                // `if` does (`lower_live_arm`); `a && b` and `a || b` are this
+                // expression with `a` as the condition.
+                if let Some(taken) = super::stmt::constant_condition(&cond_operand) {
+                    let live = self.lower_expr(if taken { *then_expr } else { *else_expr })?;
+                    self.block_mut()?.statements.push(Statement::Assign {
+                        dest,
+                        value: Rvalue::Use(live),
+                    });
+                    return Ok(Operand::Copy(Place::Local(dest)));
+                }
                 let then_block = self.function.push_block(expr.span);
                 let else_block = self.function.push_block(expr.span);
                 self.terminate(Terminator::Switch {
