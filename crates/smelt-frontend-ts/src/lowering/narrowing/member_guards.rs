@@ -48,10 +48,14 @@ impl ModuleBuilder<'_> {
         {
             return Some((name.to_owned(), ty));
         }
+        // The array arms of a union, an optional one's too: an array is
+        // never `undefined`, so `Array.isArray(v)` on `number | string[] |
+        // undefined` leaves `string[]`.
         if let Some(ty) = local_ty
-            && let Some(members) = self.filtered_union_members(ty, |union_member| {
-                matches!(union_member, Type::List(_) | Type::Tuple(_))
-            })
+            && let Some(members) = self.filtered_union_members(
+                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0,
+                |union_member| matches!(union_member, Type::List(_) | Type::Tuple(_)),
+            )
         {
             let narrowed = self.intern_filtered_union(members)?;
             return Some((name.to_owned(), narrowed));

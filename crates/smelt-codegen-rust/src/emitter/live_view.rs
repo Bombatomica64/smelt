@@ -137,6 +137,39 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
     found
 }
 
+/// Whether the program converts an erased value to a typed JavaScript
+/// dictionary (`const o: { version: number } = Config`). In a program with
+/// class values such a dictionary may be a view of a class
+/// (`SmeltClassStatics` in the runtime), which the live-view runtime reads
+/// and writes.
+pub(crate) fn program_reads_erased_as_dicts(mir: &Mir) -> bool {
+    let strip = |mut ty: TypeId| {
+        while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
+            ty = *inner;
+        }
+        ty
+    };
+    let typed_dict = |ty: TypeId| {
+        matches!(
+            mir.types.get(strip(ty)),
+            Some(Type::Dict(key, value))
+                if matches!(mir.types.get(*key), Some(Type::String | Type::PropKey))
+                    && mir.types.get(*value) != Some(&Type::Unknown)
+        )
+    };
+    let erased = |ty: TypeId| {
+        matches!(
+            mir.types.get(strip(ty)),
+            Some(Type::Unknown | Type::TypeParam { .. })
+        )
+    };
+    let mut found = false;
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        found |= erased(source) && typed_dict(slot);
+    });
+    found
+}
+
 /// Whether the record named `name` is a live record (see the module docs).
 pub(crate) fn is_live_record(_mir: &Mir, context: &EmitContext, name: Symbol) -> bool {
     context.is_live_record(name)
