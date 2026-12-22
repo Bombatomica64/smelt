@@ -301,6 +301,14 @@ impl ModuleBuilder<'_> {
         {
             return !matches!(self.ctx.krate.types.get(actual), Some(Type::None(_)));
         }
+        // A function key is the function it denotes, whatever its spelling
+        // (`tsc` checked it is assignable): codegen adapts it to the key type
+        // and the runtime compares the adapter by the function's identity.
+        if matches!(self.ctx.krate.types.get(expected), Some(Type::Function(_)))
+            && matches!(self.ctx.krate.types.get(actual), Some(Type::Function(_)))
+        {
+            return true;
+        }
         // A property-key record takes ANY key: JavaScript converts whatever is
         // used as a key with `ToPropertyKey`, and so does codegen at the site.
         if matches!(self.ctx.krate.types.get(expected), Some(Type::PropKey)) {

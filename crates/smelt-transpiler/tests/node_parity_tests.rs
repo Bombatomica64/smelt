@@ -6038,3 +6038,10 @@ fn list_spread_into_fixed_params() -> TestResult {
 fn surplus_arguments_evaluated() -> TestResult {
     verified_program("surplus_arguments_evaluated", &[]).map(|_| ())
 }
+
+/// A function key or member is found by its identity even when stored through
+/// an adapter to the collection's function type.
+#[test]
+fn function_key_lookup() -> TestResult {
+    verified_program("function_key_lookup", &[]).map(|_| ())
+}
