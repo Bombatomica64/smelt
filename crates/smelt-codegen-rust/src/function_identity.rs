@@ -71,7 +71,7 @@ use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, Callee, Constant, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// The Rust name of the hidden function-identity field.
@@ -259,6 +259,9 @@ fn operand_ty(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<Type
 /// erased runtime. While the program's functions all have one type, no adapter
 /// between two of them exists and the pointer alone is the answer, so such a
 /// program does not carry the runtime for its comparisons.
+///
+/// Both sides have to hold a function: `handler is None` and
+/// `handler === undefined` ask whether there is one, not which one it is.
 pub(crate) fn compares_adapted_functions(
     mir: &Mir,
     reachable: &crate::reachable_types::ReachableTypes,
@@ -275,14 +278,16 @@ pub(crate) fn compares_adapted_functions(
         blocks.iter().any(|block| {
             block_operations(block)
                 .filter_map(identity_operands)
-                .flatten()
-                .filter_map(|operand| compared_type(mir, locals, operand))
-                .any(|ty| {
-                    crate::classes::type_holds_function(
-                        mir,
-                        ty,
-                        crate::classes::NominalStorage::Opaque,
-                    )
+                .any(|operands| {
+                    operands.into_iter().all(|operand| {
+                        compared_type(mir, locals, operand).is_some_and(|ty| {
+                            crate::classes::type_holds_function(
+                                mir,
+                                ty,
+                                crate::classes::NominalStorage::Opaque,
+                            )
+                        })
+                    })
                 })
         })
     };
@@ -313,14 +318,15 @@ pub(crate) fn block_operations(block: &BasicBlock) -> impl Iterator<Item = &Rval
 }
 
 /// The operands `value` tests against each other, or `None` when it is not an
-/// equality or a search. A set and a dict keyed by functions carry the
-/// registry for their keys already.
+/// equality or a search, or tests against an absent literal (`=== undefined`,
+/// `is None`), which no function is. A set and a dict keyed by functions carry
+/// the registry for their keys already.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "single-shape recogniser: only an equality and a list or tuple search compare values"
 )]
 pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
-    match value {
+    let operands = match value {
         Rvalue::Binary { op, lhs, rhs } if op.is_equality() => Some([lhs, rhs]),
         Rvalue::ListContains { list, item }
         | Rvalue::ListCount { list, item }
@@ -329,7 +335,15 @@ pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
         | Rvalue::ListSearch { list, item, .. } => Some([list, item]),
         Rvalue::TupleContains { tuple, item } => Some([tuple, item]),
         _ => None,
-    }
+    };
+    operands.filter(|operands| {
+        !operands.iter().any(|operand| {
+            matches!(
+                operand,
+                Operand::Const(Constant::Undefined | Constant::None)
+            )
+        })
+    })
 }
 
 /// The key `value` looks up in a set or a dict, or `None` when it is no such

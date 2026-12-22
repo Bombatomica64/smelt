@@ -54,3 +54,21 @@ fn function_identity_one_type() -> TestResult {
         format!("a comparison brought the erased runtime in:\n{program}"),
     )
 }
+
+/// Behaviour, against `CPython`: a program with two callable types, one held
+/// through an adapter, that only asks whether there is a function (`is None`,
+/// `== None`) in a local, a parameter, a call result and a field.
+///
+/// Layout, on the same source: presence is not identity, so the program does
+/// not carry the erased runtime.
+///
+/// Planted defect (2026-12-22, restored after): the demand scan asking for the
+/// registry when *any* operand holds a function.
+#[test]
+fn function_presence() -> TestResult {
+    let program = verified_program("function_presence")?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("a presence test brought the erased runtime in:\n{program}"),
+    )
+}

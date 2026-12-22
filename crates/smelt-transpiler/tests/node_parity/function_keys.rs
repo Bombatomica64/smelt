@@ -34,3 +34,21 @@ fn function_key_lookup_alone() -> TestResult {
 fn function_identity_adapted() -> TestResult {
     verified_program("function_identity_adapted", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a program with two callable types that only tests
+/// functions for presence (`=== undefined`, `=== null`).
+///
+/// Layout, on the same source: presence is not identity, so the program does
+/// not carry the erased runtime and a tested callback stays borrowed.
+#[test]
+fn function_presence() -> TestResult {
+    let program = verified_program("function_presence", &[])?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("a presence test brought the erased runtime in:\n{program}"),
+    )?;
+    ensure(
+        program.contains("fn run(step: &dyn Fn(f64) -> f64"),
+        format!("a callback tested for presence is no longer borrowed:\n{program}"),
+    )
+}
