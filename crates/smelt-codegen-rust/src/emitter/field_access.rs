@@ -284,8 +284,14 @@ impl FunctionEmitter<'_> {
             // both — `impl Borrow<T> for T` and `impl Borrow<T> for &T` — with
             // the target fixed by the helper's parameter type, so neither shape
             // needs its own emission.
-            return Ok(RustExpr::chain(format!(
-                "smelt_get_unknown_field(::std::borrow::Borrow::borrow(&{scrutinee}), {field_name:?})"
+            //
+            // The read is the carrier's own (`&SmeltUnknown`), so a receiver
+            // typed `T` reaches it only erased: the generic trial counts it.
+            return Ok(RustExpr::chain(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "smelt_get_unknown_field(::std::borrow::Borrow::borrow(&{scrutinee}), {field_name:?})"
+                ),
             )));
         }
         if matches!(

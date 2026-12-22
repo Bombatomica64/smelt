@@ -222,6 +222,13 @@ impl<'mir> FunctionEmitter<'mir> {
     /// every conversion between a `T` and the carrier still records its use,
     /// and the trial's other checks (whole-`T` bound conversions, erased seams
     /// that would copy a container of `T`) still judge it.
+    ///
+    /// The rule leans on every such `T` site counting itself: before it, an
+    /// unrelated touch elsewhere in the body demoted the function and hid a
+    /// site that did not. Two such sites count now: an optional-chained
+    /// member read off a `T` (the read is the carrier's own) and an optional
+    /// `T` parameter read at `T` (its absence is `undefined` only in the
+    /// carrier, so the render requests the demotion outright).
     fn trial_boundary_over(
         &self,
         locals: &[LocalId],
