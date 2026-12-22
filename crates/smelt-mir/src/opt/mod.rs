@@ -21,7 +21,7 @@ mod list_ascending_fill;
 mod list_copy_elision;
 mod move_on_last_use;
 mod rest_call_fusion;
-mod shared_locals;
+pub mod shared_locals;
 mod temp_copy_forwarding;
 mod unobserved_receiver_bind;
 
