@@ -70,7 +70,7 @@ impl IntoSmeltUnknown for &SmeltSymbol { fn into_smelt_unknown(self) -> SmeltUnk
 //~ A checked cast: an erased value that is not a symbol is a type error the
 //~ source's own annotation ruled out, and it keeps the placeholder rather
 //~ than inventing a symbol from a string.
-impl SmeltFromUnknown for SmeltSymbol { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "symbol"; /*@end*/ fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Symbol(spelling) => Self(spelling), _ => Self::default() } } }
+impl SmeltFromUnknown for SmeltSymbol { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "symbol"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Symbol(spelling) => Self(spelling), _ => Self::default() } } }
 impl SmeltJsKeyEq for SmeltSymbol { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsStrictEq for SmeltSymbol { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
