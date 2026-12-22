@@ -514,13 +514,13 @@ fn smelt_list_release_orphans() {
     }
 }
 
-/// The message of the `TypeError` of a typed list that holds a value of another kind.
-fn smelt_list_foreign(expected: &str, actual: &str) -> String { format!("Smelt list cast: expected {expected}, got {actual}") }
+/// The `TypeError` of a typed list that holds a value of another kind.
+fn smelt_list_foreign(expected: &str, actual: &str) -> SmeltPanic { SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt list cast: expected {expected}, got {actual}") } }
 
 /// Throw the `TypeError` of a typed list that holds a value of another kind.
 #[cold]
 #[inline(never)]
-fn smelt_list_throw(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: smelt_list_foreign(expected, actual) }) }
+fn smelt_list_throw(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_list_foreign(expected, actual)) }
 
 impl SmeltUnknown {
     /// The JavaScript kind of this value, as a `TypeError` names it.
@@ -610,5 +610,5 @@ fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>
 // @smelt:item smelt_list_check when unknown & list_links & list_check
 /// The `TypeError` the next use of `list` would throw, answered instead, so the
 /// `try` that use stands in catches it.
-fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|(expected, actual)| smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(smelt_list_foreign(expected, actual).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|(expected, actual)| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); smelt_throw(smelt_panic_error_value(&smelt_list_foreign(expected, actual))) }) }
 // @smelt:item-end

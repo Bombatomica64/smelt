@@ -119,16 +119,18 @@ impl FunctionEmitter<'_> {
                 .local()
                 .is_some_and(|local| self.local_is_vec_list(local));
         let place = self.operand_borrow_expr(list)?;
-        let text = match self.mir.types.get(self.operand_ty(list)?) {
-            Some(Type::List(_)) if linked => {
-                RustExpr::chain(format!("smelt_list_check(&{})", place.tight()))
-            }
-            Some(Type::Optional(inner, _))
-                if linked && matches!(self.mir.types.get(*inner), Some(Type::List(_))) =>
-            {
-                place.postfix(".as_ref().map_or(Ok(()), smelt_list_check)".to_owned())
-            }
-            _ => RustExpr::atom("Ok::<(), Box<dyn ::std::error::Error>>(())"),
+        let ty = self.operand_ty(list)?;
+        let is_list = |ty| matches!(self.mir.types.get(ty), Some(Type::List(_)));
+        let is_optional_list = matches!(
+            self.mir.types.get(ty),
+            Some(Type::Optional(inner, _)) if is_list(*inner)
+        );
+        let text = if linked && is_list(ty) {
+            RustExpr::chain(format!("smelt_list_check(&{})", place.tight()))
+        } else if linked && is_optional_list {
+            place.postfix(".as_ref().map_or(Ok(()), smelt_list_check)")
+        } else {
+            RustExpr::atom("Ok::<(), Box<dyn ::std::error::Error>>(())")
         };
         Ok((call::RenderedCall::propagating_in_place(text), self.none_ty))
     }

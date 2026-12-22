@@ -20,6 +20,9 @@
 //! cannot be linked and is never checked.
 //!
 //! A use inside a call needs nothing: the attempt around the call catches it.
+//! An operation that looks inside a value (`rows.join()`, `JSON.stringify(box)`)
+//! can meet a foreign value in a list no place names, so inside a `try` it is
+//! made such a call itself.
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,7 +40,7 @@ use crate::{
 
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
-use super::checked_reads::{Check, insert_checks};
+use super::checked_reads::{Check, guard_statement, insert_checks};
 
 /// A list as a body names it. A place base is always a local, so a list
 /// further in is read through a temporary of its own.
@@ -85,7 +88,7 @@ pub(in crate::lower) fn check_list_reads(
     if facts.handler_marks.values().all(HandlerMarks::is_empty) {
         return Ok(());
     }
-    let list_fields = typed_list_fields(mir);
+    let fields = record_fields(mir);
     let none_ty = mir.types.intern(Type::UNDEFINED);
     let Mir {
         functions,
@@ -123,7 +126,7 @@ pub(in crate::lower) fn check_list_reads(
             types,
             locals,
             private: private_lists(locals, blocks),
-            list_fields: &list_fields,
+            fields: &fields,
         };
         let sites = check_sites(&body, blocks, entry, marks);
         insert_sites(locals, blocks, marks, sites, none_ty).map_err(|message| LowerError {
@@ -213,56 +216,51 @@ fn handed_on(value: &Rvalue) -> Vec<LocalId> {
     handed
 }
 
-/// Every `(record, field)` whose field holds a list of typed elements, an
-/// inherited field under each record that has it.
-fn typed_list_fields(mir: &Mir) -> HashSet<(Symbol, Symbol)> {
-    let mut parents: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
-    let mut fields: HashSet<(Symbol, Symbol)> = HashSet::new();
-    let records = mir
-        .classes
-        .iter()
-        .map(|class| {
-            let bases = class
+/// The declared type of every field of each record, inherited ones included.
+type RecordFields = HashMap<Symbol, HashMap<Symbol, TypeId>>;
+
+/// The [`RecordFields`] of the program's classes and interfaces.
+fn record_fields(mir: &Mir) -> RecordFields {
+    let mut parents: Vec<(Symbol, Symbol)> = Vec::new();
+    let mut fields: RecordFields = HashMap::new();
+    for class in &mir.classes {
+        parents.extend(
+            class
                 .base
                 .iter()
                 .chain(&class.extra_bases)
-                .copied()
-                .collect();
-            (class.name, bases, &class.fields)
-        })
-        .chain(mir.interfaces.iter().map(|interface| {
-            let bases = interface.extends.iter().map(|base| base.parent).collect();
-            (interface.name, bases, &interface.fields)
-        }));
-    for (record, bases, own) in records {
-        parents.insert(record, bases);
-        for field in own {
-            let mut ty = field.ty;
-            while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
-                ty = *inner;
-            }
-            if matches!(mir.types.get(ty), Some(Type::List(item)) if is_typed_element(&mir.types, *item))
-            {
-                fields.insert((record, field.name));
-            }
-        }
+                .map(|base| (class.name, *base)),
+        );
+        fields
+            .entry(class.name)
+            .or_default()
+            .extend(class.fields.iter().map(|field| (field.name, field.ty)));
+    }
+    for interface in &mir.interfaces {
+        parents.extend(
+            interface
+                .extends
+                .iter()
+                .map(|base| (interface.name, base.parent)),
+        );
+        fields
+            .entry(interface.name)
+            .or_default()
+            .extend(interface.fields.iter().map(|field| (field.name, field.ty)));
     }
     loop {
-        let inherited: Vec<(Symbol, Symbol)> = parents
-            .iter()
-            .flat_map(|(record, bases)| bases.iter().map(move |base| (*record, *base)))
-            .flat_map(|(record, base)| {
-                fields
-                    .iter()
-                    .filter(move |(owner, _)| *owner == base)
-                    .map(move |(_, field)| (record, *field))
-            })
-            .filter(|inherited| !fields.contains(inherited))
-            .collect();
-        if inherited.is_empty() {
+        let mut grew = false;
+        for (record, base) in &parents {
+            let inherited = fields.get(base).cloned().unwrap_or_default();
+            let own = fields.entry(*record).or_default();
+            for (field, ty) in inherited {
+                grew |= !own.contains_key(&field);
+                own.entry(field).or_insert(ty);
+            }
+        }
+        if !grew {
             return fields;
         }
-        fields.extend(inherited);
     }
 }
 
@@ -279,32 +277,92 @@ struct ListUses<'a> {
     locals: &'a [LocalDecl],
     /// The lists no other code can write ([`private_lists`]).
     private: HashSet<LocalId>,
-    /// The record fields holding a typed list ([`typed_list_fields`]).
-    list_fields: &'a HashSet<(Symbol, Symbol)>,
+    /// The fields of the program's records.
+    fields: &'a RecordFields,
 }
 
 impl ListUses<'_> {
-    /// The type of `local`, without its optional wrappers.
-    fn local_ty(&self, local: LocalId) -> Option<&Type> {
-        let mut ty = self.locals.get(local.index())?.ty;
+    /// `ty` without its optional wrappers.
+    fn present(&self, mut ty: TypeId) -> TypeId {
         while let Some(Type::Optional(inner, _)) = self.types.get(ty) {
             ty = *inner;
         }
-        self.types.get(ty)
+        ty
+    }
+
+    /// The type of the value `place` names, without its optional wrappers.
+    fn place_ty(&self, place: ListPlace) -> Option<TypeId> {
+        let (ListPlace::Local(base) | ListPlace::Field(base, _)) = place;
+        let base_ty = self.present(self.locals.get(base.index())?.ty);
+        let ListPlace::Field(_, field) = place else {
+            return Some(base_ty);
+        };
+        let Some(Type::Class { name, .. }) = self.types.get(base_ty) else {
+            return None;
+        };
+        Some(self.present(*self.fields.get(name)?.get(&field)?))
     }
 
     /// Whether `place` names a list a check settles: a typed one other code can
     /// reach.
     fn is_checked(&self, place: ListPlace) -> bool {
-        match place {
-            ListPlace::Local(local) => {
-                matches!(self.local_ty(local), Some(Type::List(item)) if is_typed_element(self.types, *item))
-                    && !self.private.contains(&local)
-            }
-            ListPlace::Field(base, field) => match self.local_ty(base) {
-                Some(Type::Class { name, .. }) => self.list_fields.contains(&(*name, field)),
-                _ => false,
-            },
+        let typed = matches!(
+            self.place_ty(place).and_then(|ty| self.types.get(ty)),
+            Some(Type::List(item)) if is_typed_element(self.types, *item)
+        );
+        typed && !matches!(place, ListPlace::Local(local) if self.private.contains(&local))
+    }
+
+    /// Whether `statement` looks inside a value that holds a typed list below
+    /// the value itself.
+    fn looks_inside(&self, statement: &Statement) -> bool {
+        let Statement::Assign { value, .. } = statement else {
+            return false;
+        };
+        let operands = if let Rvalue::Binary {
+            op: BinOp::Add | BinOp::Eq | BinOp::NotEq | BinOp::JsLooseEq | BinOp::JsLooseNotEq,
+            lhs,
+            rhs,
+        } = value
+        {
+            vec![lhs, rhs]
+        } else if let Rvalue::StringJoin { items: operand, .. }
+        | Rvalue::ListFlat { list: operand, .. }
+        | Rvalue::PrimitiveCast { operand, .. }
+        | Rvalue::StructuredClone { operand, .. }
+        | Rvalue::JsonStringify { value: operand, .. } = value
+        {
+            vec![operand]
+        } else {
+            return false;
+        };
+        operands
+            .into_iter()
+            .filter_map(Operand::place)
+            .filter_map(ListPlace::of)
+            .filter_map(|place| self.place_ty(place))
+            .any(|ty| match self.types.get(ty) {
+                Some(Type::List(item)) => self.holds_typed_list(*item, &mut HashSet::new()),
+                _ => self.holds_typed_list(ty, &mut HashSet::new()),
+            })
+    }
+
+    /// Whether a value of type `ty` is or holds a typed list.
+    fn holds_typed_list(&self, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+        if !seen.insert(ty) {
+            return false;
+        }
+        match self.types.get(ty) {
+            Some(Type::List(item)) if is_typed_element(self.types, *item) => true,
+            Some(Type::Function(_)) | None => false,
+            Some(Type::Class { name, .. }) => self.fields.get(name).is_some_and(|fields| {
+                fields
+                    .values()
+                    .any(|field| self.holds_typed_list(*field, seen))
+            }),
+            Some(other) => other
+                .children()
+                .any(|child| self.holds_typed_list(child, seen)),
         }
     }
 
@@ -372,7 +430,10 @@ impl ListUses<'_> {
 
     /// Whether a write through `local` can put any value in a list.
     fn may_name_erased_list(&self, local: LocalId) -> bool {
-        match self.local_ty(local) {
+        match self
+            .place_ty(ListPlace::Local(local))
+            .and_then(|ty| self.types.get(ty))
+        {
             Some(Type::List(item)) => !is_typed_element(self.types, *item),
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) | None => true,
             Some(_) => false,
@@ -396,13 +457,14 @@ impl ListUses<'_> {
         let Some(dest) = statement.defs() else {
             return;
         };
-        let holds_settled = statement.value().is_some_and(|value| match value {
-            Rvalue::Use(operand) => operand
+        let holds_settled = if let Some(Rvalue::Use(operand)) = statement.value() {
+            operand
                 .place()
                 .and_then(ListPlace::of)
-                .is_some_and(|source| settled.contains(&source)),
-            other => rvalue_mints_fresh_list(other),
-        });
+                .is_some_and(|source| settled.contains(&source))
+        } else {
+            statement.value().is_some_and(rvalue_mints_fresh_list)
+        };
         settled.retain(|place| match place {
             ListPlace::Local(local) | ListPlace::Field(local, _) => *local != dest,
         });
@@ -424,37 +486,44 @@ fn indexed_lists(operand: &Operand, used: &mut Vec<ListPlace>) {
 /// only compares by identity, tests the kind of, stores or hands on keeps its
 /// elements unread.
 fn element_operands(value: &Rvalue) -> Vec<&Operand> {
-    match value {
+    if matches!(
+        value,
         Rvalue::Binary {
             op: BinOp::JsStrictEq | BinOp::JsStrictNotEq | BinOp::StrictEq | BinOp::StrictNotEq,
             ..
-        }
-        | Rvalue::Unary {
-            op: UnaryOp::Not, ..
-        }
-        | Rvalue::TypeofValue { .. }
-        | Rvalue::UnknownIs { .. }
-        | Rvalue::UnionArmTest { .. }
-        | Rvalue::InstanceOf { .. } => Vec::new(),
-        Rvalue::ListContains { list, .. }
-        | Rvalue::ListCount { list, .. }
-        | Rvalue::ListIndex { list, .. }
-        | Rvalue::ListSearch { list, .. }
-        | Rvalue::ListRemove { list, .. } => vec![list],
-        Rvalue::SetUpdate { other, .. } | Rvalue::DictUpdate { other, .. } => vec![other],
-        Rvalue::ListIterator { list, .. } => vec![list],
-        Rvalue::PrimitiveCast { operand, .. } => vec![operand],
-        other => rvalue_value_uses(other)
-            .into_iter()
-            .filter(|(_, usage)| {
-                matches!(
-                    usage,
-                    ValueUse::Looked | ValueUse::Mutated | ValueUse::Called
-                )
-            })
-            .map(|(operand, _)| operand)
-            .collect(),
+        } | Rvalue::Unary {
+            op: UnaryOp::Not,
+            ..
+        } | Rvalue::TypeofValue { .. }
+            | Rvalue::UnknownIs { .. }
+            | Rvalue::UnionArmTest { .. }
+            | Rvalue::InstanceOf { .. }
+    ) {
+        return Vec::new();
     }
+    if let Rvalue::ListContains { list: read, .. }
+    | Rvalue::ListCount { list: read, .. }
+    | Rvalue::ListIndex { list: read, .. }
+    | Rvalue::ListSearch { list: read, .. }
+    | Rvalue::ListRemove { list: read, .. }
+    | Rvalue::ListIterator { list: read, .. }
+    | Rvalue::SetUpdate { other: read, .. }
+    | Rvalue::DictUpdate { other: read, .. }
+    | Rvalue::OptionalIndex { receiver: read, .. }
+    | Rvalue::PrimitiveCast { operand: read, .. } = value
+    {
+        return vec![read];
+    }
+    rvalue_value_uses(value)
+        .into_iter()
+        .filter(|(_, usage)| {
+            matches!(
+                usage,
+                ValueUse::Looked | ValueUse::Mutated | ValueUse::Called
+            )
+        })
+        .map(|(operand, _)| operand)
+        .collect()
 }
 
 /// One use to check: before which statement of which block, and which lists.
@@ -463,9 +532,20 @@ struct CheckSite {
     block: BlockId,
     /// The statement's index, or the statement count for the terminator.
     position: usize,
-    /// The lists to settle, in reading order.
-    lists: Vec<ListPlace>,
+    /// What the use needs.
+    need: CheckNeed,
 }
+
+/// What a use of a list needs so that its throw reaches the handler.
+enum CheckNeed {
+    /// A check of each of these lists first, in reading order.
+    Settle(Vec<ListPlace>),
+    /// The statement itself as a call with the handler's unwind edge.
+    Guard,
+}
+
+/// A position of a block, and what the use there needs, if anything.
+type BlockUse = (usize, Option<CheckNeed>);
 
 /// Every use inside a `try` of a list that may hold a foreign value.
 fn check_sites(
@@ -478,37 +558,41 @@ fn check_sites(
     let mut sites = Vec::new();
     for block in blocks {
         let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
-        let mut visit = |position: usize, used: Vec<ListPlace>, settled: &Settled| {
-            if marks.at(block.id, position).is_none() {
-                return;
-            }
-            let mut lists: Vec<ListPlace> = Vec::new();
-            for list in used {
-                if !settled.contains(&list) && !lists.contains(&list) {
-                    lists.push(list);
-                }
-            }
-            if !lists.is_empty() {
-                sites.push(CheckSite {
-                    block: block.id,
-                    position,
-                    lists,
-                });
-            }
-        };
+        let mut uses: Vec<BlockUse> = Vec::new();
         for (position, statement) in block.statements.iter().enumerate() {
-            visit(position, body.used_by_statement(statement), &settled);
+            let need = if body.looks_inside(statement) {
+                Some(CheckNeed::Guard)
+            } else {
+                unsettled(body.used_by_statement(statement), &settled)
+            };
+            uses.push((position, need));
             body.step(statement, &mut settled);
         }
         if let Some(terminator) = &block.terminator {
-            visit(
-                block.statements.len(),
-                body.used_by_terminator(terminator),
-                &settled,
-            );
+            let need = unsettled(body.used_by_terminator(terminator), &settled);
+            uses.push((block.statements.len(), need));
         }
+        sites.extend(uses.into_iter().filter_map(|(position, need)| {
+            marks.at(block.id, position)?;
+            Some(CheckSite {
+                block: block.id,
+                position,
+                need: need?,
+            })
+        }));
     }
     sites
+}
+
+/// The check the lists `used` need where only `settled` ones are safe.
+fn unsettled(used: Vec<ListPlace>, settled: &Settled) -> Option<CheckNeed> {
+    let mut lists: Vec<ListPlace> = Vec::new();
+    for list in used {
+        if !settled.contains(&list) && !lists.contains(&list) {
+            lists.push(list);
+        }
+    }
+    (!lists.is_empty()).then_some(CheckNeed::Settle(lists))
 }
 
 /// The lists settled where each block starts: those settled at the end of
@@ -592,8 +676,17 @@ fn insert_sites(
     sites.sort_by_key(|site| std::cmp::Reverse((site.block.0, site.position)));
     for site in sites {
         let unwind = marks.at(site.block, site.position);
-        let mut checks = Vec::with_capacity(site.lists.len());
-        for list in site.lists {
+        let first_new = blocks.len();
+        let lists = match site.need {
+            CheckNeed::Settle(lists) => lists,
+            CheckNeed::Guard => {
+                let tail = guard_statement(locals, blocks, site.block, site.position, unwind)?;
+                marks.split(site.block, site.position.saturating_add(1), first_new, tail);
+                continue;
+            }
+        };
+        let mut checks = Vec::with_capacity(lists.len());
+        for list in lists {
             let (ListPlace::Local(local) | ListPlace::Field(local, _)) = list;
             let span = locals
                 .get(local.index())
@@ -615,9 +708,11 @@ fn insert_sites(
                 dest,
             });
         }
-        let first_new = blocks.len();
         let tail = insert_checks(blocks, site.block, site.position, checks, unwind)?;
         marks.split(site.block, site.position, first_new, tail);
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

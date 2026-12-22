@@ -5,7 +5,8 @@
 //! block, and the last block holds the rest of the original one.
 
 use crate::{
-    BasicBlock, BlockId, Callee, ExceptionHandler, LocalId, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, Callee, ExceptionHandler, LocalDecl, LocalId, Rvalue, Statement,
+    Terminator,
 };
 
 /// One check to insert: the operation, and the unit temporary it answers into.
@@ -60,6 +61,53 @@ pub(super) fn insert_checks(
     tail.statements.extend(rest);
     tail.terminator = terminator;
     Ok(current)
+}
+
+/// Makes statement `position` of `block`, an assignment to a local, a call whose
+/// throw goes to `unwind`. Answers the block now holding what followed it.
+///
+/// # Errors
+///
+/// The position holds no such assignment, or the body has too many blocks.
+pub(super) fn guard_statement(
+    locals: &[LocalDecl],
+    blocks: &mut Vec<BasicBlock>,
+    block: BlockId,
+    position: usize,
+    unwind: Option<ExceptionHandler>,
+) -> Result<BlockId, String> {
+    let next =
+        BlockId(u32::try_from(blocks.len()).map_err(|error| format!("too many blocks: {error}"))?);
+    let split = block_mut(blocks, block)?;
+    let span = split.span;
+    let mut rest = split
+        .statements
+        .split_off(position.min(split.statements.len()))
+        .into_iter();
+    let Some(Statement::Assign { dest, value }) = rest.next() else {
+        return Err(format!(
+            "statement {position} of block {} is no assignment",
+            block.0
+        ));
+    };
+    let ty = locals
+        .get(dest.index())
+        .ok_or_else(|| format!("local {} is out of range", dest.0))?
+        .ty;
+    let terminator = split.terminator.replace(Terminator::Call {
+        callee: Callee::Op(Box::new(value), Some(ty)),
+        args: Vec::new(),
+        dest,
+        target: next,
+        unwind,
+    });
+    blocks.push(BasicBlock {
+        id: next,
+        statements: rest.collect(),
+        terminator,
+        span,
+    });
+    Ok(next)
 }
 
 /// The block at `id`.
