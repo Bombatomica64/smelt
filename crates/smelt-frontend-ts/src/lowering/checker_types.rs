@@ -184,6 +184,35 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The checker's type of the value spelled at `span` when it has no
+    /// `undefined` or `null` in it and lowers without erasure.
+    ///
+    /// A value lowered against an optional slot carries the slot's
+    /// `Optional` type (`list = [1, 2]` into a `number[] | undefined` local
+    /// is an `Option` literal), which hides that the value itself is always
+    /// present. TypeScript narrows the variable to the value's own type after
+    /// such an assignment; this is that type. `None` when the checker has no
+    /// type there, the type may be absent, or it does not lower cleanly.
+    pub(in crate::lowering) fn checker_present_value_type(
+        &mut self,
+        span: oxc::span::Span,
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        let id = facts.type_id_at(&self.path, span.start, span.end)?;
+        let records_before = self.ctx.krate.erasures.len();
+        let lowered = self.respell_and_lower(facts, id, span.start, span.end);
+        if self.ctx.krate.erasures.len() != records_before {
+            self.ctx.krate.erasures.truncate(records_before);
+            return None;
+        }
+        lowered.filter(|ty| {
+            !matches!(
+                self.ctx.krate.types.get(*ty),
+                Some(Type::Optional(..) | Type::None(_) | Type::Unknown)
+            )
+        })
+    }
+
     /// The type TypeScript evolved for an unannotated `= []` variable whose
     /// declaration name spans `start..end`, lowered as if the source had
     /// written it as the annotation.

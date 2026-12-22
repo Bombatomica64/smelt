@@ -91,16 +91,44 @@ test file reaches run together, as entries of their own. A module lowered withou
 to the frontend) is walked alone.
 
 1. **Definite assignment at top level.** Both arms of an `if`/`else`, a `try` and its `catch` (or a `finally`),
-   every arm of a `switch` with a `default`. A loop body does not count: it may run zero times.
+   every arm of a `switch` with a `default`. A loop body counts only when the loop surely runs it once: `for … of` a
+   non-empty array literal with no spread, a `for` whose first test holds (none, a truthy literal, or a comparison of
+   numbers its head declares with literals or module `const`s hold), `while (true)`, and `do … while`. Then what the
+   first iteration assigns on every way it ends (completing, or an unlabeled `break` of the loop) counts after the
+   loop; a later iteration starts with at least as much assigned. A body with a `continue` or a label is not modeled,
+   and a `throw` leaves the loop altogether. Any other loop may run zero times and counts for nothing.
 
    ```ts
    let mode: string;
    if (flag) { mode = "a"; } else { mode = "b"; }
    function readMode(): string { return mode; } // proven
+   let last: number;
+   for (const n of [4, 5]) { last = n; }   // proven after the loop
+   for (const n of items) { last = n; }    // proves nothing: `items` may be empty
+   for (const n of [4, 5]) { if (n > 3) break; last = n; } // proves nothing: the `break` comes first
    ```
-2. **Initializer functions.** A direct call of a top-level function declaration is followed into its body,
-   transitively, also into another module (`setLevel(3)` through a named import, `state.setLevel(3)` through a namespace
-   import, through re-exports); what it assigns on every path that returns counts after the call.
+2. **Initializer functions.** A direct call of a top-level function declaration, or of the arrow or function
+   expression a `const` holds (a `const` cannot be reassigned; a `let set = …` can, so a call of it proves nothing), is
+   followed into its body, transitively, also into another module (`setLevel(3)` through a named import,
+   `state.setLevel(3)` through a namespace import, through re-exports); what it assigns on every path that returns counts
+   after the call.
+
+   An `async` callee returns to its caller at its first `await`, and a throw in it rejects the promise instead of
+   reaching the caller. So `await init()` counts what its whole body assigns (a rejection throws at the `await`, which
+   `try`/`catch` already accounts for), and so does `await Promise.all([initA(), initB()])` for each call it waits for
+   (not `Promise.allSettled`, which goes on after a rejection). A call that is not awaited counts only the assignments
+   of literals that lead the body, before anything that could throw or wait, and only to a `var` or to a `let` whose
+   declaration has already run (writing a `let` before that throws), and only when every parameter is a plain name
+   with no default or a literal one (a default or a destructured parameter runs first and can throw).
+
+   ```ts
+   let ready: number;
+   async function load(): Promise<void> { await fetchConfig(); ready = 1; }
+   await load();
+   console.log(getReady()); // proven
+   const pending = load();
+   console.log(getReady()); // refused: `ready` is assigned after the `await`
+   ```
 
    ```ts
    let x: number;
@@ -119,16 +147,33 @@ to the frontend) is walked alone.
    console.log(f(true)); // proven: f(true) returns before the read
    var x = 5;
    ```
-4. **When a function can run.** A function that is stored, passed, registered or otherwise named other than as a
-   directly called callee, in its own module or through an import, can run any time from the first place it is named,
-   with what is assigned there.
+4. **When a function can run.** A function used as a value (stored, passed, registered, or created as an arrow or
+   function expression), in its own module or through an import, runs only when some code calls it. Code the walk
+   follows calls it only by a followed direct call (2); any other code may call every function used as a value so far,
+   so each is walked as running, with what is assigned there, at every point where such code can run: a call the
+   walk does not follow (a method, a callback, a call through a variable or a parameter, a global), an `await`, a
+   member read or write (getters and setters), an operator that converts its operands, a destructuring, a read of a
+   global, `new`, a class declaration, and every construct the walk does not model. What that code is handed there
+   can run there too. Storing runs nothing: a variable assignment, an array or object literal, and `push`/`unshift`
+   on an array literal, `add` on a `new Set()`, `set` on a `new Map()`, held by a module `const` that no other module
+   can reach and that is only read through (`x.m(…)`, `x.length`, `x[i]`, `for (… of x)`; never a write of a member
+   of it, so it cannot be given a method of its own). A function used as a value in a loop body is walked where it
+   is used, because a later iteration can call it before that point. This assumes the built-in methods
+   (`Array.prototype.push`, `Promise.all`, …) are not replaced, as proof 2 does for `Promise.all`.
 
    ```ts
-   let x: number;
-   function get(): number { return x; }
-   x = 2;
-   const readers = [get]; // proven: named after the assignment
+   let level: number;
+   const listeners: Array<() => void> = [];
+   function on(listener: () => void): void { listeners.push(listener); }
+   function show(): void { console.log(getLevel()); }
+   on(show);       // stored, not run
+   level = 3;
+   listeners.forEach((listener) => listener()); // proven: the first call that can run `show` is here
    ```
+
+   A callee that calls what it is handed (`function on(f) { f(); }`), a callee the walk does not follow
+   (`setTimeout(show)`), and an `await` before the assignment all count as running it there, and the read stays
+   refused.
 5. **Functions the program does not call.** An exported function runs where the program calls or names it (2 and 4),
    whichever module does. A function an entry exports can also be called by code outside the program once every module
    has run, and one nothing in the program calls or names runs, if ever, then too: both are walked with what is
@@ -176,15 +221,15 @@ The diagnostic's note gives the way out: "Assign `x` where it is declared, or gi
 
 **Valid programs that are now refused**, and how to rewrite them:
 
-- *A callback stored before the assignment and called after it.* `const handlers = [onTick]; var w = 9;` refuses the
-  read of `w` in `onTick`. Move the declaration with its value above the place the callback is stored, or type the
-  binding `number | undefined`.
+- *A callback that code the walk does not follow may call before the assignment.* `[1].map(onTick); var w = 9;` or
+  `emitter.on("tick", onTick); await ready; w = 9;` refuses the read of `w` in `onTick`: the method or the `await`
+  can run it first. Move the assignment above that point, or type the binding `number | undefined`.
 - *A setter called only from a function the program does not call.* Code outside the program (an entry's export)
   can call the reader first. Initialize the binding at its declaration, or type it `number | undefined`.
-- *An assignment only in a loop body.* `for (const s of items) { label = s; }` proves nothing (the loop may run zero
-  times). Initialize before the loop.
-- *A call the walk does not follow* (a method, a callback, an `async` function, a call through a variable) assigns
-  nothing as far as the proof is concerned. Call a top-level function declaration directly, or initialize at the
+- *An assignment only in a loop body that may run zero times.* `for (const s of items) { label = s; }` proves
+  nothing. Initialize before the loop.
+- *A call the walk does not follow* (a method, a callback, a call through a variable) assigns nothing as far as the
+  proof is concerned. Call a top-level function declaration directly, or initialize at the
   declaration.
 
 Tests: `absent_reads.rs` (one test per proof, each with its refused counterpart, and the written parameter),
@@ -194,7 +239,9 @@ accepted ones),
 (the getter called before the setter, and the import cycle whose module runs the reader first), the
 `namespace-cycles` and `early-evaluation` import-binding fixtures (reads after a cross-module call, in a cycle), and the
 `absent_read_*` Node-parity fixtures (the proven programs, `absent_read_setter_in_another_module` for the call
-followed across modules, and `absent_read_defined_on_undefined` for every accepted context, compared with Node).
+followed across modules, `absent_read_async_initializer` and `absent_read_const_function` for the `async` and `const`
+callees, `absent_read_stored_callbacks` for functions stored and called later, `absent_read_loops` for loops that
+surely run, and `absent_read_defined_on_undefined` for every accepted context, compared with Node).
 
 Still open, outside this rule:
 

@@ -1156,16 +1156,16 @@ fn static_methods_bind_this_to_their_class() -> TestResult {
 }
 
 /// A per-evaluation class whose member reads a binding declared OUTSIDE the
-/// block the class is evaluated in, and reassigned, is refused with that
-/// reason (`SourceFacts::splits_capture`). The statics frame holds a captured
-/// binding only for the rest of the class's own block, so such a binding
-/// would keep a stale second copy: main generated a program that looped
-/// forever (`w++` wrote the frame's copy, `w < 2` read the outer one), in a
-/// function and, with module-level loops now per-evaluation, at module level.
-/// A binding of the class's own block (the iteration's `const`) stays
-/// supported, which `module_loop_class_evaluation` runs against Node.
+/// block the class is evaluated in, and reassigned (`SourceFacts::
+/// splits_capture`), shares that binding with the loop through a cell
+/// (`decls::shared_bindings`). A frame copy of it would go stale: main once
+/// generated a program that looped forever (`w++` wrote the frame's copy,
+/// `w < 2` read the outer one), and then refused the program. Node prints
+/// `0` and `1`, in a function and at module level. A binding of the class's
+/// own block (the iteration's `const`) stays a frame field, which
+/// `module_loop_class_evaluation` runs against Node.
 #[test]
-fn a_class_splitting_an_outer_mutable_binding_is_refused() -> TestResult {
+fn a_class_sharing_an_outer_mutable_binding_runs() -> TestResult {
     let looped = "let w = 0;\nwhile (w < 2) {\n  class Tag { read(): number { return w; } }\n  console.log(new Tag().read());\n  w++;\n}\n";
     let in_function = format!("function run(): void {{\n{looped}}}\nrun();\n");
     for (label, text) in [
@@ -1175,15 +1175,8 @@ fn a_class_splitting_an_outer_mutable_binding_is_refused() -> TestResult {
         let temp = TempProject::new()?;
         let root = temp.path();
         write_project(root, "main.ts", &[("main.ts", text.as_str())])?;
-        let Err(error) = smelt_in(root, &["build"]) else {
-            return Err(format!("{label}: the split capture was accepted").into());
-        };
-        ensure(
-            error.to_string().contains(
-                "a member of this class reads `w`, which is declared outside the block the class is evaluated in and reassigned",
-            ),
-            format!("{label}: {error}"),
-        )?;
+        let output = build_and_run(root)?;
+        ensure_eq(&output, &"0\n1\n".to_owned(), label)?;
     }
     Ok(())
 }

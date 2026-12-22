@@ -57,13 +57,20 @@ impl FunctionEmitter<'_> {
     /// erased parameter can tell the two apart: `p === undefined` and
     /// `String(p)` answered `null` for an omitted argument (ts-pattern's
     /// `select(...args: [keyOrPattern?, pattern?])` then read `args[1]` as a
-    /// pattern to match, and `P.select()` matched nothing). A typed parameter
-    /// keeps its ordinary default; an optional one is `None` either way.
+    /// pattern to match, and `P.select()` matched nothing). An optional one is
+    /// `None` either way.
+    ///
+    /// A typed parameter takes the `undefined` its type holds, as an array
+    /// hole does ([`Self::array_hole_value`]): a TypeScript `number` the number
+    /// hole (`const pair: AnyFn = (a, b) => a * 10 + b; pair(1)` computes
+    /// `NaN`, as Node does, where the default `0.0` computed `10`), an
+    /// in-scope type parameter `smelt_missing::<T>()`. A type with no
+    /// `undefined` of its own keeps its ordinary default.
     pub(super) fn missing_argument_value(&self, ty: TypeId) -> Result<RustExpr, EmitError> {
         if matches!(self.mir.types.get(ty), Some(Type::Unknown)) {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
-        self.default_value(ty)
+        self.array_hole_value(ty)
     }
 
     /// Gets the default value for a given type.

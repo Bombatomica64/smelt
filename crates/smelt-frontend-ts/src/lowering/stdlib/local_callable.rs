@@ -309,20 +309,19 @@ impl ModuleBuilder<'_> {
                     matches!(this.ctx.krate.types.get(*param), Some(Type::Optional(..)))
                 })
         };
+        // A call `tsc` accepted can still supply fewer arguments than the
+        // closure's own signature names, or more: `const pair: AnyFn = (a, b)
+        // => ..` for `type AnyFn = (...args: number[]) => number` is a local of
+        // the arrow's type `(f64, f64)`, called as `pair(1)` through the
+        // declared one. The arguments written are still the arguments: each
+        // binds its parameter by position, a surplus one goes (as through any
+        // other function value without a rest, `value_call_arguments`), and a
+        // missing one is `undefined`, which the emitter supplies
+        // (`closure_value_padding_expr`). This shortfall used to return an
+        // EMPTY argument list, so `pair(1)` passed nothing and printed `0`
+        // where Node prints `NaN`.
         let required_arg_count = self.closure_required_arg_count(&function, fixed_param_count);
-        if supplied_arg_count < required_arg_count
-            || (rest.is_none() && supplied_arg_count > function.params.len())
-        {
-            if rest.is_none() {
-                return Ok(Some(body.push_expr(Expr {
-                    kind: ExprKind::ClosureCall {
-                        callee,
-                        args: Vec::new(),
-                    },
-                    ty: call_return_ty,
-                    span: self.span(call.span.start, call.span.end),
-                })));
-            }
+        if rest.is_some() && supplied_arg_count < required_arg_count {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
                 "closure call argument count does not match closure parameters",
@@ -362,6 +361,12 @@ impl ModuleBuilder<'_> {
                 .copied()
                 .filter(|_| omittable(self, index))
             else {
+                // Without a rest list after them, the omitted parameters are
+                // the call's trailing ones: the emitter pads each with the
+                // `undefined` its type holds.
+                if rest.is_none() {
+                    break;
+                }
                 return Err(SmeltError::unsupported(
                     self.span(call.span.start, call.span.end),
                     "closure call argument count does not match closure parameters",
