@@ -303,8 +303,10 @@ fn attribute(
         lowering::lower_to_emittable_mir(&lowered.krate, smelt_mir::CompileOptions::default())?;
     let mut erasures = lowered.krate.erasures.clone();
     erasures.extend(emittable.settled);
-    let attributions = smelt_codegen_rust::attribute_calls(&emittable.mir, &erasures)?;
-    let measured = smelt_codegen_rust::measure_typedness(&emittable.mir)?;
+    let settled = smelt_codegen_rust::SettledProgram::of(&emittable.mir)?;
+    let program = settled.prepare()?;
+    let attributions = program.attribute_calls(&erasures)?;
+    let measured = program.measure_typedness()?;
     let counted = reconcile(&attributions.calls, &measured)?;
 
     let files = Files::of(lowered, base, packages);

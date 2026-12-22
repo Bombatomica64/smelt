@@ -1,0 +1,149 @@
+//! A program ready for the Rust backend: settled MIR and its one final plan.
+//!
+//! ```text
+//! &Mir --SettledProgram::of--> SettledProgram --prepare--> PreparedProgram
+//!                                                             |- measure_typedness
+//!                                                             |- attribute_calls
+//!                                                             `- emit_crate_with_modules
+//! ```
+//!
+//! The representation plan is decided in [`SettledProgram::prepare`] and
+//! nowhere else, so a report and the crate it describes cannot disagree. The
+//! prepared program borrows its MIR: rewriting the MIR ends the borrow, and
+//! with it every use of the plan made for it.
+//!
+//! ```no_run
+//! # fn build(mut mir: smelt_mir::Mir) -> Result<(), smelt_codegen_rust::EmitError> {
+//! let settled = smelt_codegen_rust::SettledProgram::of(&mir)?;
+//! let prepared = settled.prepare()?;
+//! prepared.measure_typedness()?;
+//! mir.functions.clear();
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The same program with the rewrite before the last use does not compile:
+//!
+//! ```compile_fail,E0502
+//! # fn build(mut mir: smelt_mir::Mir) -> Result<(), smelt_codegen_rust::EmitError> {
+//! let settled = smelt_codegen_rust::SettledProgram::of(&mir)?;
+//! let prepared = settled.prepare()?;
+//! mir.functions.clear();
+//! prepared.measure_typedness()?;
+//! # Ok(())
+//! # }
+//! ```
+
+use std::borrow::Cow;
+
+use smelt_mir::Mir;
+
+use crate::emitter::call_attribution::{self, CallAttributions};
+use crate::emitter::plan::RepresentationPlan;
+use crate::emitter::typedness::{self, TypednessMeasurement};
+use crate::{EmitError, class_getter_slots, implicit_generics, settle_class_getter_slots};
+
+/// A program whose types are settled for emission: its implicit type
+/// parameters and argument lists (`implicit_generics`) decided, its class
+/// getter slots stored as accessors (`class_getter_slots`).
+pub struct SettledProgram<'mir> {
+    /// The settled program.
+    mir: Cow<'mir, Mir>,
+}
+
+impl<'mir> SettledProgram<'mir> {
+    /// Settle `mir`: borrowed when the transpiler already did
+    /// (`settle_implicit_generics`, `settle_argument_lists`,
+    /// `settle_class_getter_slots`), a settled copy otherwise, so codegen's
+    /// own callers emit the same program.
+    ///
+    /// # Errors
+    ///
+    /// Propagates an [`EmitError`] from the argument-list settle pass.
+    pub fn of(mir: &'mir Mir) -> Result<Self, EmitError> {
+        let settled = match implicit_generics::settled(mir)? {
+            Cow::Borrowed(implicit) => class_getter_slots::settled(implicit),
+            Cow::Owned(mut copy) => {
+                settle_class_getter_slots(&mut copy);
+                Cow::Owned(copy)
+            }
+        };
+        Ok(Self { mir: settled })
+    }
+
+    /// The settled program.
+    #[must_use]
+    pub fn mir(&self) -> &Mir {
+        &self.mir
+    }
+
+    /// Decide the program's final representation plan.
+    ///
+    /// # Errors
+    ///
+    /// Propagates an [`EmitError`] from a trial render.
+    pub fn prepare(&self) -> Result<PreparedProgram<'_>, EmitError> {
+        debug_assert!(
+            smelt_mir::validate(&self.mir).is_empty(),
+            "settling left invalid MIR: {:?}",
+            smelt_mir::validate(&self.mir)
+        );
+        Ok(PreparedProgram {
+            mir: &self.mir,
+            plan: RepresentationPlan::decide(&self.mir)?,
+        })
+    }
+}
+
+/// A settled program with the plan every consumer of it reads.
+pub struct PreparedProgram<'mir> {
+    /// The settled program.
+    mir: &'mir Mir,
+    /// Its final plan.
+    plan: RepresentationPlan,
+}
+
+impl<'mir> PreparedProgram<'mir> {
+    /// The settled program.
+    #[must_use]
+    pub const fn mir(&self) -> &'mir Mir {
+        self.mir
+    }
+
+    /// The final plan.
+    pub(crate) const fn plan(&self) -> &RepresentationPlan {
+        &self.plan
+    }
+
+    /// Measure how much of the program reaches Rust typed; see
+    /// [`crate::measure_typedness`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates an [`EmitError`] from rendering a type.
+    pub fn measure_typedness(&self) -> Result<TypednessMeasurement, EmitError> {
+        typedness::measure(self)
+    }
+
+    /// Explain every call of the program; see [`crate::attribute_calls`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates an [`EmitError`] from rendering a type.
+    pub fn attribute_calls(
+        &self,
+        erasures: &[smelt_hir::ErasureRecord],
+    ) -> Result<CallAttributions, EmitError> {
+        // Asking how a call would be instantiated can intern a type the
+        // program does not spell, which a later emission would then find: ask
+        // it of a copy. The plan names functions by id, so it holds for both.
+        let copy = self.mir.clone();
+        call_attribution::attribute(
+            &PreparedProgram {
+                mir: &copy,
+                plan: self.plan.clone(),
+            },
+            erasures,
+        )
+    }
+}

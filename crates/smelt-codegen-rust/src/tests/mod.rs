@@ -335,6 +335,7 @@ mod python_stdlib_spelling_tests;
 mod receiver_bound_slot_tests;
 mod reference_class_tests;
 mod rejoin_tests;
+mod representation_plan_tests;
 mod reserved_name_tests;
 mod runtime_demand_tests;
 mod runtime_manifest_tests;

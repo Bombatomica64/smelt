@@ -15,9 +15,11 @@ use crate::classes::{
 };
 use crate::contract::PRELUDE_END_MARKER;
 use crate::deps::GeneratedDep;
-use crate::emitter::{self, EmitContext, FunctionEmitter, GenericsDecided};
+use crate::emitter::plan::PlannedContext;
+use crate::emitter::{self, EmitContext, FunctionEmitter};
 use crate::gates::assert_runtime_symbols_defined;
 use crate::globals::emit_mutable_globals;
+use crate::prepared::{PreparedProgram, SettledProgram};
 use crate::program_types::emit_program_types;
 use crate::reference_storage::field_setter_host;
 use crate::runtime_demand::{self, GenericsCarrier, Need, RuntimeDemand};
@@ -44,9 +46,9 @@ pub fn emit_source_with_allocator(
     mir: &Mir,
     allocator: GeneratedAllocator,
 ) -> Result<String, EmitError> {
-    let settled_mir = crate::settled(mir)?;
+    let settled = SettledProgram::of(mir)?;
     let source = emit_root(
-        &settled_mir,
+        &settled.prepare()?,
         allocator,
         Vec::new(),
         |_function, _context| FreeFunctionHome::Root,
@@ -66,17 +68,18 @@ pub fn emit_source_with_allocator(
 /// runtime is first emitted without it (`GenericsCarrier::Speculative`). The
 /// result is kept when it names no part of the carrier and no runtime symbol it
 /// does not define; otherwise, or when that emission fails, the program is
-/// emitted again with the carrier demanded as before, so the answer never
-/// differs from the old one except by being carrier-free.
+/// emitted again with the carrier demanded. Both emissions read `program`'s one
+/// plan, so the retry changes what the runtime carries and no representation.
+/// A plan whose trials needed the carrier skips the attempt.
 pub(crate) fn emit_root(
-    mir: &Mir,
+    program: &PreparedProgram<'_>,
     allocator: GeneratedAllocator,
     startup: Vec<crate::startup::StartupBody>,
     mut route_free_function: impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
 ) -> Result<EmittedRoot, EmitError> {
-    if runtime_demand::has_generic_items(mir)
+    if program.plan().carrier() == GenericsCarrier::Speculative
         && let Ok(root) = emit_root_with(
-            mir,
+            program,
             allocator,
             startup.clone(),
             &mut route_free_function,
@@ -87,7 +90,7 @@ pub(crate) fn emit_root(
         return Ok(root);
     }
     emit_root_with(
-        mir,
+        program,
         allocator,
         startup,
         &mut route_free_function,
@@ -97,20 +100,15 @@ pub(crate) fn emit_root(
 
 /// [`emit_root`] under one generics policy.
 fn emit_root_with(
-    mir: &Mir,
+    program: &PreparedProgram<'_>,
     allocator: GeneratedAllocator,
     startup: Vec<crate::startup::StartupBody>,
     mut route_free_function: impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
     generics: GenericsCarrier,
 ) -> Result<EmittedRoot, EmitError> {
-    let mut context = EmitContext::new_with(mir, generics)?;
-    context.set_startup(startup);
-    // Decide, once, which free functions emit real Rust generics (signature
-    // safety plus a body-cleanliness trial) so the definition and every call
-    // site agree on the generic-vs-erased shape.
-    let generics_decided = context.populate_generic_functions(mir)?;
+    let context = PlannedContext::for_emission(program, generics, startup)?;
     let (header, body, module_functions, erasures) =
-        CrateBuilder::with_prelude(mir, &context, allocator, generics_decided)?
+        CrateBuilder::with_prelude(program.mir(), &context, allocator)?
             .emit_free_functions(&mut route_free_function)?
             .emit_class_impls()?
             .emit_bound_traits()?
@@ -194,8 +192,7 @@ struct HoistedItemsWritten;
 /// The crate root under construction, one type per phase.
 ///
 /// Each phase consumes the builder and returns it in the next phase, so an
-/// out-of-order call does not compile: construction needs the [`GenericsDecided`]
-/// proof, [`CrateBuilder::emit_bound_traits`] exists only after the class impls
+/// out-of-order call does not compile: construction needs a [`PlannedContext`], [`CrateBuilder::emit_bound_traits`] exists only after the class impls
 /// its trait impls delegate to, and [`CrateBuilder::flush_hoisted_items`] only
 /// after the last body that can mint an item. The builder owns the output text
 /// and the marker position, so a later phase cannot lose the prelude boundary it
@@ -242,9 +239,8 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
     /// Emit the runtime prelude and the prelude end marker.
     fn with_prelude(
         mir: &'a Mir,
-        context: &'a EmitContext,
+        context: &'a PlannedContext,
         allocator: GeneratedAllocator,
-        _generics_decided: GenericsDecided,
     ) -> Result<Self, EmitError> {
         let (mut out, needs_unknown) =
             emit_runtime_prelude(mir, context, allocator, context.demand())?;
