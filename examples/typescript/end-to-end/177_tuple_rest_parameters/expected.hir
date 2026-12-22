@@ -118,6 +118,7 @@ interned types
   t21 = Int
   t22 = fn(String, Optional<Float>, Optional<String>) -> String
   t23 = fn(String, Float, ...Bool) -> String
-  t24 = fn(String, ...Float) -> String
-  t25 = fn(String, Optional<Float>) -> String
-  t26 = fn(String, Float) -> String
+  t24 = fn(String, Float, Bool) -> String
+  t25 = fn(String, ...Float) -> String
+  t26 = fn(String, Optional<Float>) -> String
+  t27 = fn(String, Float) -> String
