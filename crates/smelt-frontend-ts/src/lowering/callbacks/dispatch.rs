@@ -30,10 +30,11 @@ impl ModuleBuilder<'_> {
         context: &'static str,
         body: &mut Body,
     ) -> Result<ClosureCallback, SmeltError> {
-        if let Some(local) = self.scope.lookup(name) {
-            let local_ty = Self::local_ty(body, local);
-            if let Some(Type::Function(function)) = self.ctx.krate.types.get(local_ty).cloned() {
-                let expr = self.identifier_expression(name, span_start, span_end, body)?;
+        if self.scope.lookup(name).is_some() {
+            let value = self.identifier_expression(name, span_start, span_end, body)?;
+            let span = self.span(span_start, span_end);
+            let (expr, function) = self.present_function_value(value, span, body);
+            if let Some(function) = function {
                 return Ok(ClosureCallback {
                     expr,
                     return_ty: function.return_ty,
@@ -180,7 +181,7 @@ impl ModuleBuilder<'_> {
     /// callbacks" while the identical `res.filter(Boolean)` lowered to the real
     /// builtin. Returns the name and its span, or `None` when the argument is
     /// not an assertion around a plain identifier.
-    fn callback_argument_asserted_identifier<'src>(
+    pub(in crate::lowering) fn callback_argument_asserted_identifier<'src>(
         argument: &'src Argument<'src>,
     ) -> Option<(&'src str, u32, u32)> {
         /// Strips type assertions and parentheses to reach a plain identifier, returning its name and span.
@@ -269,14 +270,16 @@ impl ModuleBuilder<'_> {
             }
             Err(error) => return Err(error),
         };
+        let span = self.span(argument.span().start, argument.span().end);
         if let Some(direct_expr) = direct {
-            let direct_ty = Self::expr_ty(body, direct_expr);
-            if let Some(Type::Function(function)) = self.ctx.krate.types.get(direct_ty).cloned() {
+            let (direct_expr, function) = self.present_function_value(direct_expr, span, body);
+            if let Some(function) = function {
                 return Ok(ClosureCallback {
                     expr: direct_expr,
                     return_ty: function.return_ty,
                 });
             }
+            let direct_ty = Self::expr_ty(body, direct_expr);
             if let Some(callback) = self.bound_callable_value_callback(
                 argument,
                 direct_expr,
@@ -284,13 +287,11 @@ impl ModuleBuilder<'_> {
                 expected_param_tys,
                 body,
             ) {
-                let span = self.span(argument.span().start, argument.span().end);
                 let return_ty = callback.ty;
                 let expr = self.forwarding_closure(callback, expected_param_tys, span, body)?;
                 return Ok(ClosureCallback { expr, return_ty });
             }
         } else {
-            let span = self.span(argument.span().start, argument.span().end);
             let callback = self.opaque_member_callback(expected_param_tys);
             let return_ty = callback.ty;
             let expr = self.forwarding_closure(callback, expected_param_tys, span, body)?;
@@ -298,12 +299,7 @@ impl ModuleBuilder<'_> {
         }
         let callback = self.forwarding_callback(argument, expected_param_tys, body)?;
         let return_ty = callback.ty;
-        let expr = self.forwarding_closure(
-            callback,
-            expected_param_tys,
-            self.span(argument.span().start, argument.span().end),
-            body,
-        )?;
+        let expr = self.forwarding_closure(callback, expected_param_tys, span, body)?;
         Ok(ClosureCallback { expr, return_ty })
     }
 
