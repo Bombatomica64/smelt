@@ -118,6 +118,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
     pub accessor_fields: Vec<(Symbol, Symbol)>,
+    /// [`smelt_hir::Crate::keyed_record_reads`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyed_record_reads: Vec<(TypeId, TypeId)>,
     /// Optional record fields whose key presence the program observes, as
     /// `(record name, field name)`, sorted by symbol id: stored as a three-state presence
     /// value instead of an `Option`; see [`crate::presence`].
@@ -204,6 +207,7 @@ impl Mir {
             symbols,
             names,
             accessor_fields: Vec::new(),
+            keyed_record_reads: Vec::new(),
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),

@@ -233,22 +233,15 @@ impl FunctionEmitter<'_> {
                 _ => {}
             }
         }
-        // `Number(d)` over a possibly-absent date: `undefined` is `NaN`.
-        if let Type::Optional(inner, _) = operand_type
-            && let Some(handle) = self.date_handle_expr(&RustExpr::path("smelt_date"), *inner)
-            && matches!(
-                (op, dest_type),
-                (
-                    smelt_hir::PrimitiveCastOp::ToFloat | smelt_hir::PrimitiveCastOp::ToJsNumber,
-                    Type::Float
-                )
+        if matches!(
+            (op, dest_type),
+            (
+                smelt_hir::PrimitiveCastOp::ToFloat | smelt_hir::PrimitiveCastOp::ToJsNumber,
+                Type::Float
             )
+        ) && let Some(number) = self.optional_js_number_expr(&operand_expr, operand_ty)?
         {
-            return Ok(RustExpr::atom(format!(
-                "({operand_expr}).as_ref().map_or(f64::NAN, |smelt_date| {handle}.get_time())",
-                operand_expr = operand_expr.delimited(),
-                handle = handle.tight()
-            )));
+            return Ok(number);
         }
         // A bigint converts without ever being rounded through anything but its
         // own nearest `f64` (`Number(2n ** 64n)`), and prints without its `n`
@@ -372,26 +365,6 @@ impl FunctionEmitter<'_> {
             (smelt_hir::PrimitiveCastOp::ParseFloat, Type::Float, Type::String | Type::PyStr) => Ok(RustExpr::chain(format!(
                 "smelt_parse_float(&{operand_expr})", operand_expr = operand_expr.tight()
             ))),
-            (smelt_hir::PrimitiveCastOp::ToFloat, Type::Float, Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Float)) =>
-            {
-                Ok(operand_expr.postfix(format!(".unwrap_or({})", self.absent_number_text(operand_ty))))
-            }
-            (smelt_hir::PrimitiveCastOp::ToFloat, Type::Float, Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Int)) =>
-            {
-                Ok(operand_expr.postfix(format!(".map_or({}, |value| value as f64)", self.absent_number_text(operand_ty))))
-            }
-            (smelt_hir::PrimitiveCastOp::ToFloat, Type::Float, Type::Optional(inner, _))
-                if matches!(
-                    self.mir.types.get(*inner),
-                    Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Never)
-                ) || self.is_erased_class_type(*inner) =>
-            {
-                Ok(operand_expr.postfix(self.carrier_format(self.carrier()?, format_args!(
-                    ".map_or({absent}, |smelt_value| match smelt_value {{ SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }})", absent = self.absent_number_text(operand_ty), smelt_bigint_arm = self.bigint_unknown_arm("SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value),")
-                ))))
-            }
             (
                 smelt_hir::PrimitiveCastOp::ToFloat,
                 Type::Float,
@@ -415,40 +388,11 @@ impl FunctionEmitter<'_> {
             (smelt_hir::PrimitiveCastOp::ToJsNumber, Type::Float, Type::String | Type::PyStr) => {
                 Ok(self.js_number_from_string_expr(&operand_expr))
             }
-            (smelt_hir::PrimitiveCastOp::ToJsNumber, Type::Float, Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Float)) =>
-            {
-                Ok(operand_expr.postfix(format!(".unwrap_or({})", self.absent_number_text(operand_ty))))
-            }
-            (smelt_hir::PrimitiveCastOp::ToJsNumber, Type::Float, Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Int)) =>
-            {
-                Ok(operand_expr.postfix(format!(".map_or({}, |value| value as f64)", self.absent_number_text(operand_ty))))
-            }
-            (smelt_hir::PrimitiveCastOp::ToJsNumber, Type::Float, Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::String | Type::PyStr)) =>
-            {
-                let conversion = self.js_number_from_string_expr(&RustExpr::path("smelt_value"));
-                Ok(operand_expr.postfix(format!(
-                    ".map_or({absent}, |smelt_value| {conversion})", absent = self.absent_number_text(operand_ty), conversion = conversion.delimited()
-                )))
-            }
             (
                 smelt_hir::PrimitiveCastOp::ToJsNumber,
                 Type::Float,
                 Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Never,
             ) => self.js_number_from_unknown_expr(&operand_expr),
-            (smelt_hir::PrimitiveCastOp::ToJsNumber, Type::Float, Type::Optional(inner, _))
-                if matches!(
-                    self.mir.types.get(*inner),
-                    Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Never)
-                ) || self.is_erased_class_type(*inner) =>
-            {
-                let conversion = self.js_number_from_unknown_expr(&RustExpr::path("smelt_value"))?;
-                Ok(operand_expr.postfix(format!(
-                    ".map_or({absent}, |smelt_value| {conversion})", absent = self.absent_number_text(operand_ty), conversion = conversion.delimited()
-                )))
-            }
             (smelt_hir::PrimitiveCastOp::ToJsNumber, Type::Float, Type::Class { .. })
                 if self.is_erased_class_type(operand_ty) =>
             {
@@ -574,6 +518,48 @@ pub(super) fn string_to_number_call(text: &RustExpr, js_text: bool) -> RustExpr 
 }
 
 impl FunctionEmitter<'_> {
+    /// `Number(value)` of an optional value of type `ty`: each absent layer is
+    /// its own number (`null` is `0`, `undefined` is `NaN`), and the present
+    /// value converts as its type does. `None` for a type that is not optional,
+    /// or whose present value is an object, which converts through its text.
+    fn optional_js_number_expr(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(Type::Optional(inner, _)) = self.mir.types.get(ty) else {
+            return Ok(None);
+        };
+        let absent = self.absent_number_text(ty);
+        if self.mir.types.get(*inner) == Some(&Type::Float) {
+            return Ok(Some(value.postfix(format!(".unwrap_or({absent})"))));
+        }
+        let present = RustExpr::path("smelt_value");
+        let number = match self.mir.types.get(*inner) {
+            Some(Type::Optional(..)) => match self.optional_js_number_expr(&present, *inner)? {
+                Some(number) => number,
+                None => return Ok(None),
+            },
+            Some(Type::Int) => RustExpr::opaque("smelt_value as f64"),
+            Some(Type::Bool) => RustExpr::loose("if smelt_value { 1.0 } else { 0.0 }"),
+            Some(Type::BigInt) => RustExpr::chain("smelt_bigint_to_number(&smelt_value)"),
+            Some(Type::String | Type::PyStr) => self.js_number_from_string_expr(&present),
+            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Never) => {
+                let erased = self.erase_concrete_union_expr(&present, *inner)?;
+                self.js_number_from_unknown_expr(&erased)?
+            }
+            _ if self.is_erased_class_type(*inner) => self.js_number_from_unknown_expr(&present)?,
+            _ => match self.date_handle_expr(&present, *inner) {
+                Some(date) => date.postfix(".get_time()"),
+                None => return Ok(None),
+            },
+        };
+        Ok(Some(value.postfix(format!(
+            ".map_or({absent}, |smelt_value| {number})",
+            number = number.delimited()
+        ))))
+    }
+
     /// The JavaScript number an absent optional of type `ty` converts to:
     /// `Number(null)` is `0`, `Number(undefined)` is `NaN`.
     fn absent_number_text(&self, ty: TypeId) -> &'static str {

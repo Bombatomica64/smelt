@@ -175,20 +175,18 @@ impl ModuleBuilder<'_> {
             | BinOp::Gte => true,
             BinOp::Add => [lhs, rhs].into_iter().all(|operand| {
                 let ty = Self::expr_ty(body, operand);
-                matches!(self.ctx.krate.types.get(ty), Some(Type::Float))
-                    || matches!(
-                        self.ctx.krate.types.get(ty),
-                        Some(Type::Optional(inner, _)) if matches!(self.ctx.krate.types.get(*inner), Some(Type::Float))
-                    )
+                let (present, ..) =
+                    smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+                matches!(self.ctx.krate.types.get(present), Some(Type::Float))
             }),
             _ => false,
         }
     }
 
     /// An operand of a numeric operator whose value is a `number` that may be
-    /// absent, converted the way JavaScript's `ToNumber` converts it: an
-    /// absent value is `undefined`, which is `NaN` (`undefined + 1`,
-    /// `undefined * 2` and `undefined < 3` are `NaN`, `NaN` and `false`).
+    /// absent, converted the way JavaScript's `ToNumber` converts it:
+    /// `undefined` is `NaN` (`undefined + 1`, `undefined * 2` and `undefined <
+    /// 3` are `NaN`, `NaN` and `false`), and `null` is `0`.
     ///
     /// TypeScript rejects arithmetic on a `number | undefined` it can see, so
     /// such an operand is a value the checker types `number` that can still
@@ -228,26 +226,19 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let ty = Self::expr_ty(body, operand);
-        let Some(&Type::Optional(inner, _)) = types.get(ty) else {
-            return operand;
-        };
-        if !matches!(types.get(inner), Some(Type::Float)) {
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(types, ty);
+        if present == ty || !matches!(types.get(present), Some(Type::Float)) {
             return operand;
         }
         let Some(span) = body.expr_at(operand).map(|expr| expr.span) else {
             return operand;
         };
-        let nan = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Float(f64::NAN)),
-            ty: inner,
-            span,
-        });
         body.push_expr(Expr {
-            kind: ExprKind::OptionalCoalesce {
-                optional: operand,
-                fallback: nan,
+            kind: ExprKind::PrimitiveCast {
+                op: smelt_hir::PrimitiveCastOp::ToJsNumber,
+                operand,
             },
-            ty: inner,
+            ty: present,
             span,
         })
     }

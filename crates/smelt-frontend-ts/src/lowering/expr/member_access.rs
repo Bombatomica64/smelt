@@ -1967,6 +1967,28 @@ impl ModuleBuilder<'_> {
             receiver
         };
         let optional_access = optional_access && Self::expr_ty(body, receiver) == receiver_ty;
+        // `o?.[key]` of a declared record is the read of the present record,
+        // and `undefined` without one.
+        let index_ty = Self::expr_ty(body, index);
+        if optional_access
+            && access_receiver_ty != receiver_ty
+            && let Some(ty) = self.keyof_record_read_type(access_receiver_ty, index_ty)
+        {
+            let present = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: receiver },
+                ty: access_receiver_ty,
+                span: self.span(member.object.span().start, member.object.span().end),
+            });
+            let read = body.push_expr(Expr {
+                kind: ExprKind::Index {
+                    receiver: present,
+                    index,
+                },
+                ty,
+                span: self.span(member.span.start, member.span.end),
+            });
+            return Ok(self.wrap_optional_receiver_method(receiver, read, member.span, body));
+        }
         if optional_access {
             let value_ty = self.index_type(access_receiver_ty)?;
             let ty = self.optional_chain_result_type(value_ty);

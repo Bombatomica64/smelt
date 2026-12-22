@@ -4,7 +4,7 @@ module examples/typescript/end-to-end/63_generic_init_union_arm/input.ts (Module
     type StatusCode = Float
     type HeadersInitLike = List<(String, String)> | Dict<String, String> | Headers
     interface InitLike<T extends Float = Float> fields [Public headers?: Optional<List<(String, String)> | Dict<String, String> | Headers>, Public status?: Optional<T>] methods []
-    type StatusOrInit = InitLike<T> | Response
+    type StatusOrInit = InitLike<Float> | Response
     fn header_of owner Module
     fn status_of owner Module
   locals
@@ -19,12 +19,12 @@ module examples/typescript/end-to-end/63_generic_init_union_arm/input.ts (Module
     #6: InitLike<Float> = {#0: #3, #4: #5}
     #7: InitLike<Float> = %0
     #8: String = "x-kind"
-    #9: fn(Float | Response | InitLike<Float>, String) -> String = @12(header_of)
+    #9: fn(Float | InitLike<Float> | Response, String) -> String = @12(header_of)
     #10: String = call #9(#7, #8)
     #11: None = @18(console_log)
     #12: None = call #11(#10)
     #13: InitLike<Float> = %0
-    #14: fn(Float | Response | InitLike<Float>) -> Float = @13(status_of)
+    #14: fn(Float | InitLike<Float> | Response) -> Float = @13(status_of)
     #15: Float = call #14(#13)
     #16: None = @19(console_log)
     #17: None = call #16(#15)
@@ -34,13 +34,13 @@ module examples/typescript/end-to-end/63_generic_init_union_arm/input.ts (Module
     #21: Dict<String, String> = {#19: #20}
     #22: Response = response_new body=#18 headers=#21
     #23: String = "x-kind"
-    #24: fn(Float | Response | InitLike<Float>, String) -> String = @12(header_of)
+    #24: fn(Float | InitLike<Float> | Response, String) -> String = @12(header_of)
     #25: String = call #24(#22, #23)
     #26: None = @20(console_log)
     #27: None = call #26(#25)
     #28: Float = 404.0
     #29: String = "x-kind"
-    #30: fn(Float | Response | InitLike<Float>, String) -> String = @12(header_of)
+    #30: fn(Float | InitLike<Float> | Response, String) -> String = @12(header_of)
     #31: String = call #30(#28, #29)
     #32: None = @21(console_log)
     #33: None = call #32(#31)
@@ -60,26 +60,23 @@ interned types
   t5 = Headers
   t6 = List<(String, String)> | Dict<String, String> | Headers
   t7 = T
-  t8 = InitLike<T>
+  t8 = InitLike<Float>
   t9 = Response
-  t10 = InitLike<T> | Response
+  t10 = InitLike<Float> | Response
   t11 = T
-  t12 = InitLike<Float>
-  t13 = Unknown
-  t14 = Dict<String, Unknown>
-  t15 = List<Unknown>
-  t16 = Response | InitLike<Float>
-  t17 = Float | Response | InitLike<Float>
-  t18 = fn(Float | Response | InitLike<Float>, String) -> String
-  t19 = fn(Float | Response | InitLike<Float>) -> Float
-  t20 = Optional<List<(String, String)> | Dict<String, String> | Headers>
-  t21 = Optional<T>
-  t22 = Optional<T>
-  t23 = Bool
-  t24 = None
-  t25 = Nullable<String>
-  t26 = Optional<Float>
-  t27 = String | Unknown
-  t28 = Optional<String | Unknown>
-  t29 = fn(Float | Response | InitLike<Float>, String) -> String
-  t30 = fn(Float | Response | InitLike<Float>) -> Float
+  t12 = Unknown
+  t13 = Dict<String, Unknown>
+  t14 = List<Unknown>
+  t15 = Float | InitLike<Float> | Response
+  t16 = fn(Float | InitLike<Float> | Response, String) -> String
+  t17 = fn(Float | InitLike<Float> | Response) -> Float
+  t18 = Optional<List<(String, String)> | Dict<String, String> | Headers>
+  t19 = Optional<T>
+  t20 = Optional<Float>
+  t21 = Bool
+  t22 = None
+  t23 = Nullable<String>
+  t24 = String | Unknown
+  t25 = Optional<String | Unknown>
+  t26 = fn(Float | InitLike<Float> | Response, String) -> String
+  t27 = fn(Float | InitLike<Float> | Response) -> Float

@@ -181,7 +181,7 @@ impl ModuleBuilder<'_> {
         let present = self.unary_bool_expr(smelt_hir::UnaryOp::Not, is_absent, span, body);
         let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let absent = body.push_expr(Expr {
-            kind: ExprKind::Literal(smelt_hir::Literal::None),
+            kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
             ty: none_ty,
             span: self.span(span.start, span.end),
         });
