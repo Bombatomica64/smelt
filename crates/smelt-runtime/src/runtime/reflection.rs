@@ -212,6 +212,9 @@ impl IntoSmeltUnknown for SmeltHostConstructor { fn into_smelt_unknown(self) -> 
 //~ object's name; anything else is not a host constructor, and recovers as
 //~ `Object` (TypeScript only lets a constructor-typed value reach here).
 impl SmeltFromUnknown for SmeltHostConstructor {
+    // @smelt:if list_links
+    const LIST_ITEM_KIND: &'static str = "function";
+    // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match &value { SmeltUnknown::Object(object) if object.contains_key("__smelt_builtin_namespace") => match object.get("name") { Some(SmeltUnknown::String(name)) => Self::named(&name.to_string_lossy()), _ => Self::default() }, _ => Self::default() }
     }

@@ -206,6 +206,12 @@ trait SmeltLiveList {
     fn grow_with_holes(&self, len: usize);
     //~ Whether the slot at `index` is a hole.
     fn is_hole(&self, index: usize) -> bool;
+    // @smelt:if list_links
+    //~ The erased buffer linked to the typed list (`smelt_list_sync`), for
+    //~ narrowing the view to an erased-element list. Linking asks nothing of
+    //~ the elements, and builds none: a record type has no empty value.
+    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>>;
+    // @smelt:end
 }
 
 //~ A typed list seen through a live erased array, with the conversion that erases each element.
@@ -222,7 +228,7 @@ struct SmeltLiveListWith<T, E> {
     erase: E,
 }
 
-impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown + 'static> SmeltLiveList for SmeltLiveListWith<T, E> {
+impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown /*@if list_links*/+ Clone /*@end*/+ 'static> SmeltLiveList for SmeltLiveListWith<T, E> {
     fn element_count(&self) -> usize { self.list.borrow().len() }
     fn element(&self, index: usize) -> Option<SmeltUnknown> { self.list.borrow().get(index).cloned().map(|value| smelt_list_slot_unknown(value, &self.erase)) }
     //~ The value converts before the write borrow, here and in `splice_elements`: it may be, or hold, this very list.
@@ -234,6 +240,9 @@ impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown + 'static> 
     fn holds(&self, value: &SmeltUnknown) -> bool { smelt_live_same_content(&(self.erase)(T::smelt_from_unknown(value.clone())), value, 0) }
     fn grow_with_holes(&self, len: usize) { let mut values = self.list.borrow_mut(); if len > values.len() { values.resize_with(len, smelt_list_hole::<T>); } }
     fn is_hole(&self, index: usize) -> bool { self.list.borrow().get(index).is_some_and(smelt_list_value_is_hole) }
+    // @smelt:if list_links
+    fn linked_storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { self.list.clone().into_linked_unknown_list(T::LIST_ITEM_KIND, self.erase.clone()).storage() }
+    // @smelt:end
 }
 
 //~ The value a hole of a `SmeltList<T>` is stored as.
@@ -284,7 +293,7 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     //~ Erase this list to a LIVE view: the erased array whose elements are this list's.
     fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(IntoSmeltUnknown::into_smelt_unknown) }
     //~ The live view, its elements erased by `erase` (see `SmeltLiveListWith`).
-    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(::std::rc::Rc::new(SmeltLiveListWith { list: self, erase }))))) }) }
+    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown /*@if list_links*/+ Clone /*@end*/+ 'static) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(::std::rc::Rc::new(SmeltLiveListWith { list: self, erase }))))) }) }
 }
 
 
@@ -503,8 +512,10 @@ fn smelt_list_release_orphans() {
 #[inline(never)]
 fn smelt_list_throw(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt list cast: expected {expected}, got {actual}") }) }
 
-/// The JavaScript kind of an erased value, as a `TypeError` names it.
-const fn smelt_list_kind(value: &SmeltUnknown) -> &'static str { match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Symbol(_) => "symbol", SmeltUnknown::Function(_) => "function", SmeltUnknown::Array(_) => "array", _ => "object" } }
+impl SmeltUnknown {
+    /// The JavaScript kind of this value, as a `TypeError` names it.
+    const fn list_item_kind(&self) -> &'static str { match self { Self::Undefined => "undefined", Self::Null => "null", Self::Bool(_) => "boolean", Self::Number(_) => "number", /*@if bigint*/Self::BigInt(_) => "bigint", /*@end*/Self::String(_) => "string", Self::Symbol(_) => "symbol", Self::Function(_) => "function", Self::Array(_) => "array", _ => "object" } }
+}
 
 /// Bring `target` to `source`'s length and copy `source[index]` across, each
 /// element converted by `convert`.
@@ -529,7 +540,7 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         let erased_address = ::std::rc::Rc::as_ptr(&erased).cast::<()>() as usize;
         let (typed_weak, erased_weak) = (::std::rc::Rc::downgrade(&typed), ::std::rc::Rc::downgrade(&erased));
         //~ One erased element at the typed element type, or its kind when it does not round-trip.
-        let narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> Result<T, &'static str>> = { let erase = ::std::rc::Rc::clone(&erase); ::std::rc::Rc::new(move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_kind(&value)) } }) };
+        let narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> Result<T, &'static str>> = { let erase = ::std::rc::Rc::clone(&erase); ::std::rc::Rc::new(move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(value.list_item_kind()) } }) };
         let pull_typed: ::std::rc::Rc<dyn Fn() -> SmeltListStep> = { let (typed_weak, erased_weak, narrow) = (typed_weak.clone(), erased_weak.clone(), ::std::rc::Rc::clone(&narrow)); ::std::rc::Rc::new(move || {
             let (Some(typed), Some(erased)) = (typed_weak.upgrade(), erased_weak.upgrade()) else { return SmeltListStep::Gone };
             let Ok(source) = erased.try_borrow() else { return SmeltListStep::Busy };
@@ -566,6 +577,11 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         });
         SmeltList::with_storage(self.id(), erased)
     }
+}
+
+impl SmeltList<SmeltUnknown> {
+    //~ This list as an element of an erased list: the same array, never a copy.
+    fn into_shared_unknown(self) -> SmeltUnknown { SmeltUnknown::Array(self.into()) }
 }
 
 /// The erased list `list` at a typed element: the typed list it is linked

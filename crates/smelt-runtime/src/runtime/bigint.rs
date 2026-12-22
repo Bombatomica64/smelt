@@ -92,7 +92,7 @@ fn smelt_bigint_to_string_radix(value: &::num_bigint::BigInt, radix: f64) -> Res
 //~ with `0n` for anything else.
 
 impl IntoSmeltUnknown for ::num_bigint::BigInt { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::BigInt(self) } }
-impl SmeltFromUnknown for ::num_bigint::BigInt { fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::BigInt(value) => value, SmeltUnknown::Number(value) => smelt_bigint_from_number(value).unwrap_or_default(), SmeltUnknown::Bool(value) => Self::from(i64::from(value)), SmeltUnknown::String(value) => smelt_bigint_from_string(&value.to_string_lossy()).unwrap_or_default(), _ => Self::default() } } }
+impl SmeltFromUnknown for ::num_bigint::BigInt { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "bigint"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::BigInt(value) => value, SmeltUnknown::Number(value) => smelt_bigint_from_number(value).unwrap_or_default(), SmeltUnknown::Bool(value) => Self::from(i64::from(value)), SmeltUnknown::String(value) => smelt_bigint_from_string(&value.to_string_lossy()).unwrap_or_default(), _ => Self::default() } } }
 //~ A bigint is a primitive: `Map`/`Set` membership (SameValueZero) and
 //~ `===` both compare it by value.
 impl SmeltJsKeyEq for ::num_bigint::BigInt { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }

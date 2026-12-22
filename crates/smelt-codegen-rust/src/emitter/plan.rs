@@ -91,15 +91,27 @@ impl RepresentationPlan {
     fn decide_with(mir: &Mir, carrier: GenericsCarrier) -> Result<Self, EmitError> {
         let mut context = EmitContext::new_with(mir, carrier)?;
         context.populate_generic_functions(mir)?;
-        let list_links = list_links::settle(mir, &context)?;
+        // Which lists are linked follows from which calls erase their callee's
+        // type parameters, and an argument's crossing reads whether it is
+        // linked: with a link, the calls are decided again under it. That
+        // changes how arguments cross, never which calls erase: the type
+        // arguments a call pins are read from the MIR's types, the emitted
+        // signatures and the generic functions decided above
+        // (`decide_call_monomorphization`), so the links stay settled.
+        let mut calls = call_decision::decide_calls(mir, &context)?;
+        let list_links = list_links::settle(mir, &context, &calls)?;
         if list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
+            context.linked_functions.clone_from(&list_links.functions);
+            let linked = call_decision::decide_calls(mir, &context)?;
+            debug_assert!(
+                call_decision::erase_the_same_calls(&calls, &linked),
+                "linking the program's lists changes which calls erase"
+            );
+            calls = linked;
         }
-        context.linked_functions.clone_from(&list_links.functions);
-        // Decided under the demand and links the emitter will have.
-        let calls = Rc::new(call_decision::decide_calls(mir, &context)?);
         Ok(Self {
-            calls,
+            calls: Rc::new(calls),
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
             list_links,
