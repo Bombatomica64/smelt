@@ -138,6 +138,20 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
+    /// The bounded generics of the impls of a union enum declaring `params`
+    /// (`<T: Clone + ..>`), empty without any.
+    pub(super) fn union_impl_generics(&self, params: &[Symbol]) -> Result<String, EmitError> {
+        if params.is_empty() {
+            return Ok(String::new());
+        }
+        let bounds = crate::classes::generated_type_param_bounds(self.context.demand());
+        let bounded = params
+            .iter()
+            .map(|param| Ok(format!("{}: {bounds}", self.union_type_param_name(*param)?)))
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(format!("<{}>", bounded.join(", ")))
+    }
+
     /// Render one union type parameter as a Rust identifier.
     fn union_type_param_name(&self, param: Symbol) -> Result<String, EmitError> {
         Ok(crate::names::type_param(self.symbol_name(param)?).into_string())
@@ -3247,24 +3261,7 @@ pub(crate) fn emit_union_definitions(
                     .join(", ")
             )
         };
-        let impl_generics = if params.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "<{}>",
-                params
-                    .iter()
-                    .map(|param| {
-                        Ok(format!(
-                            "{}: {}",
-                            emitter.union_type_param_name(*param)?,
-                            crate::classes::generated_type_param_bounds(context.demand())
-                        ))
-                    })
-                    .collect::<Result<Vec<_>, EmitError>>()?
-                    .join(", ")
-            )
-        };
+        let impl_generics = emitter.union_impl_generics(&params)?;
         // `Default`'s body constructs the FIRST member's default, and a member
         // is routinely another generated type whose own `Default` carries the
         // crate bound set (`classes::GENERATED_TYPE_PARAM_BOUNDS`) — a
