@@ -32,6 +32,9 @@ impl IntoSmeltUnknown for JsNull {
 //~ A value un-erased at the bare `null` type was `null`: the static type is
 //~ the proof, as it is for `()`.
 impl SmeltFromUnknown for JsNull {
+    // @smelt:if list_links
+    const LIST_ITEM_KIND: &'static str = "null";
+    // @smelt:end
     fn smelt_from_unknown(_value: SmeltUnknown) -> Self {
         Self
     }
