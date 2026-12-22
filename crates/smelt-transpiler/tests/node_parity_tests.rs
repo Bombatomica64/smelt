@@ -5750,3 +5750,18 @@ fn field_initializer_reads_own_static() -> TestResult {
     }
     Ok(())
 }
+
+/// Module bindings an `async` initializer assigns, read once its promise is
+/// awaited, before its first `await` when it is not, and after
+/// `await Promise.all([...])`.
+#[test]
+fn absent_read_async_initializer() -> TestResult {
+    verify_node_parity("absent_read_async_initializer")
+}
+
+/// A call of a `const` arrow or function expression, here and through an
+/// import, is followed like a call of a function declaration.
+#[test]
+fn absent_read_const_function() -> TestResult {
+    verify_node_parity_with("absent_read_const_function", &["state.ts"])
+}
