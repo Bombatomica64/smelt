@@ -38,6 +38,49 @@ fn attribution(fixture: &str) -> TestResult<Value> {
     )?)?)
 }
 
+/// Every widened call of the `destination_instances` fixture states its own
+/// type and enters its callee at the destination's union.
+fn enters_at_the_destination(report: &Value) -> TestResult {
+    for (owner, callee, parameter) in [
+        ("main", "boxed", "T"),
+        ("returned", "boxed", "T"),
+        ("declared", "boxed", "T"),
+        ("chosen", "boxed", "T"),
+        ("fields", "boxed", "T"),
+        ("new Shelf", "boxed", "T"),
+        ("Shelf.put", "boxed", "T"),
+        ("pairs", "pair", "T"),
+        ("two", "both", "A"),
+        ("lists", "list", "T"),
+        ("records", "record", "T"),
+        ("direct", "new Box", "T"),
+        ("perhaps", "maybe", "T"),
+        ("fallback", "later", "T"),
+        ("methods", "Box.of", "U"),
+        ("methods", "Box.with", "U"),
+        ("bounded", "named", "T"),
+        ("promised", "boxed", "T"),
+    ] {
+        let argument = type_argument(report, owner, callee, parameter)?;
+        let stated = argument
+            .pointer("/stated/type/rust")
+            .and_then(Value::as_str);
+        ensure(
+            matches!(stated, Some("f64" | "JsString")),
+            format!("`{callee}` in `{owner}` states its own type: {argument:#}"),
+        )?;
+        let wider = argument
+            .pointer("/destination/taken/rust")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("`{callee}` in `{owner}` is not widened: {argument:#}"))?;
+        ensure(
+            wider.starts_with("SmeltUnion") && argument["rust"] == wider,
+            format!("`{callee}` in `{owner}` enters at the union: {argument:#}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A call whose arguments all enter by wrapping builds its object at the
 /// destination's type.
 ///
@@ -76,43 +119,7 @@ fn destination_instances() -> TestResult {
     )?;
 
     let report = attribution("destination_instances.ts")?;
-    for (owner, callee, parameter) in [
-        ("main", "boxed", "T"),
-        ("returned", "boxed", "T"),
-        ("declared", "boxed", "T"),
-        ("chosen", "boxed", "T"),
-        ("fields", "boxed", "T"),
-        ("new Shelf", "boxed", "T"),
-        ("Shelf.put", "boxed", "T"),
-        ("pairs", "pair", "T"),
-        ("two", "both", "A"),
-        ("lists", "list", "T"),
-        ("records", "record", "T"),
-        ("direct", "new Box", "T"),
-        ("perhaps", "maybe", "T"),
-        ("fallback", "later", "T"),
-        ("methods", "Box.of", "U"),
-        ("methods", "Box.with", "U"),
-        ("bounded", "named", "T"),
-        ("promised", "boxed", "T"),
-    ] {
-        let argument = type_argument(&report, owner, callee, parameter)?;
-        let stated = argument
-            .pointer("/stated/type/rust")
-            .and_then(Value::as_str);
-        ensure(
-            matches!(stated, Some("f64" | "JsString")),
-            format!("`{callee}` in `{owner}` states its own type: {argument:#}"),
-        )?;
-        let wider = argument
-            .pointer("/destination/taken/rust")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("`{callee}` in `{owner}` is not widened: {argument:#}"))?;
-        ensure(
-            wider.starts_with("SmeltUnion") && argument["rust"] == wider,
-            format!("`{callee}` in `{owner}` enters at the union: {argument:#}"),
-        )?;
-    }
+    enters_at_the_destination(&report)?;
     let own = type_argument(&report, "own", "boxed", "T")?;
     ensure(
         own["rust"] == "f64" && own["destination"].is_null(),
