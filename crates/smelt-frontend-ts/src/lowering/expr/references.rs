@@ -554,19 +554,19 @@ impl ModuleBuilder<'_> {
         // unwrap the backend renders as `.expect(..)`, and an `UnknownCast` off
         // the payload is the arm projection.
         //
-        // Only a NOMINAL CLASS arm takes this path here. A class member is
-        // rendered as an INHERENT Rust method call on the raw receiver text
-        // (`blob_op_expr` is `format!("{receiver}.file_name()")`), so the value
-        // has to already BE the arm. Other arm shapes reach their members
-        // through a type-directed coercion (`value_at_type`) that unwraps the
-        // payload itself, and their extra temporary would just hold an erased
-        // value. A list method also takes its receiver as it
-        // stands, and asks for the arm itself ([`Self::narrowed_list_receiver`]).
+        // Any narrowing to exactly ONE arm of the union takes this path: a
+        // member is often rendered on the raw receiver text (a class's
+        // inherent method, `blob_op_expr`'s `format!("{receiver}.file_name()")`,
+        // a number method's `smelt_number_to_fixed(receiver, ..)`), so the
+        // value has to already BE the arm. A narrowing to several arms keeps
+        // the payload for a type-directed coercion (`value_at_type`).
         if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty).cloned()
             && ty != inner
             && ty != base_ty
-            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+            && matches!(
+                self.ctx.krate.types.get(inner),
+                Some(Type::Union(arms)) if arms.contains(&ty)
+            )
         {
             return Ok(Self::projected_optional_arm(
                 local,

@@ -5847,3 +5847,34 @@ fn function_collection_members() -> TestResult {
     }
     Ok(())
 }
+
+/// A local declared as an optional union (`number | string | undefined`),
+/// narrowed to ONE arm by an assignment (`u = 5`, then `u = "x"`) or a guard
+/// (`typeof v === "number"`, `Array.isArray(v)`), reads as that arm: a number,
+/// string, boolean, interface or array method runs on the arm itself, as in
+/// Node. A guard leaving two arms (`wide`) is the near-miss and keeps the
+/// union. Type preservation, on the same source: the storage keeps its
+/// declared `Option<SmeltUnion..>`, and the guarded function reads every arm
+/// typed, with no `SmeltUnknown`.
+#[test]
+fn optional_union_arm_narrowing() -> TestResult {
+    let program = verified_program("optional_union_arm_narrowing", &[])?;
+    for expected in [
+        "let mut u: Option<SmeltUnion",
+        "fn describe(v: Option<SmeltUnion",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    let describe = program
+        .split("fn describe(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .ok_or("`describe` is emitted")?;
+    ensure(
+        !describe.contains("SmeltUnknown"),
+        format!("`describe` reads its arms typed:\n{describe}"),
+    )
+}
