@@ -82,10 +82,10 @@ use oxc::ast::ast::{
     ArrayExpression, ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression,
     AssignmentOperator, AssignmentTarget, BinaryExpression, BinaryOperator, BindingPattern,
     CallExpression, Class, ClassElement, Declaration, Expression, ForStatementInit,
-    ForStatementLeft,
-    FormalParameters, Function, FunctionBody, IdentifierReference, LogicalOperator,
-    ObjectPropertyKind, Program, PropertyKey, PropertyKind, SimpleAssignmentTarget, Statement,
-    StaticMemberExpression, UnaryOperator, VariableDeclarationKind,
+    ForStatementLeft, FormalParameters, Function, FunctionBody, IdentifierReference,
+    LogicalOperator, ObjectPropertyKind, Program, PropertyKey, PropertyKind,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, UnaryOperator,
+    VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::{AstNodes, Scoping, SemanticBuilder, SymbolId};
@@ -1529,7 +1529,9 @@ impl<'a, 's> Walker<'a, 's> {
             }
             // `while (true)` runs its body at least once.
             Statement::WhileStatement(statement)
-                if self.constant(&statement.test).is_some_and(|test| test.truthy())
+                if self
+                    .constant(&statement.test)
+                    .is_some_and(|test| test.truthy())
                     && plain_exits(&statement.body) =>
             {
                 self.first_iteration(&statement.body, assigned)
@@ -1791,10 +1793,7 @@ impl<'a, 's> Walker<'a, 's> {
                             set = self.expression(&property.value, set);
                         }
                         _ => {
-                            self.scan(
-                                |visitor| visitor.visit_object_property_kind(property),
-                                &set,
-                            );
+                            self.scan(|visitor| visitor.visit_object_property_kind(property), &set);
                         }
                     }
                 }

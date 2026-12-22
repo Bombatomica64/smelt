@@ -197,11 +197,9 @@ fn an_assignment_on_some_paths_only_is_refused() -> Result<(), String> {
         )
     );
     ensure_eq!(
-        refusal(ts!(
-            "let label: string;\nconst names: string[] = [];\n\
+        refusal(ts!("let label: string;\nconst names: string[] = [];\n\
              for (const s of names) { label = s; }\n\
-             function lab(): string { return label; }\nconsole.log(lab());\n"
-        ))?,
+             function lab(): string { return label; }\nconsole.log(lab());\n"))?,
         (
             (4, 33),
             message(
@@ -514,21 +512,21 @@ fn a_const_function_is_followed_and_a_let_one_is_not() -> Result<(), String> {
     Ok(())
 }
 
-
 /// A function stored or registered before the assignment and called after
 /// it: storing runs nothing (proof 4).
 #[test]
-fn a_function_stored_before_the_assignment_and_called_after_it_is_accepted()
--> Result<(), String> {
+fn a_function_stored_before_the_assignment_and_called_after_it_is_accepted() -> Result<(), String> {
     accepted(ts!("function reader(): number { return w; }\n\
          const handlers: Array<() => number> = [reader];\nvar w = 9;\n\
          console.log(handlers[0]!());\n"))?;
-    accepted(ts!("let y: number;\nconst listeners: Array<() => void> = [];\n\
+    accepted(ts!(
+        "let y: number;\nconst listeners: Array<() => void> = [];\n\
          function on(listener: () => void): void { listeners.push(listener); }\n\
          function show(): number { return y; }\non(() => { console.log(show()); });\n\
          function twice(): number { return y * 2; }\n\
          on(() => { console.log(twice()); });\ny = 3;\n\
-         for (const listener of listeners) { listener(); }\n"))
+         for (const listener of listeners) { listener(); }\n"
+    ))
 }
 
 /// A callee that may call what it is handed at once, a collection that can
@@ -543,33 +541,43 @@ fn a_function_that_may_run_before_the_assignment_is_refused() -> Result<(), Stri
         )
     };
     ensure_eq!(
-        refusal(ts!("let y: number;\nfunction on(listener: () => number): void { console.log(listener()); }\nfunction show(): number { return y; }\non(show);\ny = 3;\n"))?,
+        refusal(ts!(
+            "let y: number;\nfunction on(listener: () => number): void { console.log(listener()); }\nfunction show(): number { return y; }\non(show);\ny = 3;\n"
+        ))?,
         ((3, 34), message("y", (1, 5), &named("show", 4)))
     );
     ensure_eq!(
-        refusal(ts!("let y: number;\nconst listeners: Array<() => number> = [];\n\
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => number> = [];\n\
              function on(listener: () => number): void { listeners.push(listener); }\n\
              function show(): number { return y; }\non(show);\n\
-             listeners.forEach((listener) => console.log(listener()));\ny = 3;\n"))?,
+             listeners.forEach((listener) => console.log(listener()));\ny = 3;\n"
+        ))?,
         ((4, 34), message("y", (1, 5), &named("show", 6)))
     );
     ensure_eq!(
-        refusal(ts!("let y: number;\nconst listeners: Array<() => number> = [];\n\
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => number> = [];\n\
              listeners.push = (...items: Array<() => number>): number => items[0]!();\n\
-             function show(): number { return y; }\nlisteners.push(show);\ny = 3;\n"))?,
+             function show(): number { return y; }\nlisteners.push(show);\ny = 3;\n"
+        ))?,
         ((4, 34), message("y", (1, 5), &named("show", 5)))
     );
     ensure_eq!(
-        refusal(ts!("export {};\nlet y: number;\nlet stored: (() => number) | undefined;\n\
+        refusal(ts!(
+            "export {};\nlet y: number;\nlet stored: (() => number) | undefined;\n\
              function show(): number { return y; }\nstored = show;\n\
-             await null;\ny = 3;\nconsole.log(stored());\n"))?,
+             await null;\ny = 3;\nconsole.log(stored());\n"
+        ))?,
         ((4, 34), message("y", (2, 5), &named("show", 6)))
     );
     ensure_eq!(
-        refusal(ts!("let y: number;\nconst listeners: Array<() => void> = [];\n\
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => void> = [];\n\
              function on(listener: () => void): void { listeners.push(listener); }\n\
              function show(): number { return y; }\non(() => { console.log(show()); });\n\
-             listeners.forEach((listener) => listener());\ny = 3;\n"))?,
+             listeners.forEach((listener) => listener());\ny = 3;\n"
+        ))?,
         (
             (4, 34),
             message(
@@ -587,10 +595,14 @@ fn a_function_that_may_run_before_the_assignment_is_refused() -> Result<(), Stri
 /// not (proof 1).
 #[test]
 fn a_loop_assigns_only_when_its_first_iteration_surely_assigns() -> Result<(), String> {
-    accepted(ts!("let total: number;\nfor (const n of [4, 5]) { total = n; }\n\
-         function report(): number { return total; }\nconsole.log(report());\n"))?;
-    accepted(ts!("let last: number;\nfor (let i = 0; i < 3; i++) { last = i; }\n\
-         function report(): number { return last; }\nconsole.log(report());\n"))?;
+    accepted(ts!(
+        "let total: number;\nfor (const n of [4, 5]) { total = n; }\n\
+         function report(): number { return total; }\nconsole.log(report());\n"
+    ))?;
+    accepted(ts!(
+        "let last: number;\nfor (let i = 0; i < 3; i++) { last = i; }\n\
+         function report(): number { return last; }\nconsole.log(report());\n"
+    ))?;
     let refused = |head: &str| {
         format!(
             "let total: number;\n{head}\nfunction report(): number {{ return total; }}\n\
