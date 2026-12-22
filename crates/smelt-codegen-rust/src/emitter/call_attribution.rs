@@ -872,6 +872,7 @@ impl Attribution<'_> {
                 &slots,
                 &actual,
                 &caller.current_function_type_params(),
+                &|name| caller.is_union_arm_param(name),
             )
         });
         let mut found: Vec<TypeArgument> = arguments
@@ -940,7 +941,11 @@ impl Attribution<'_> {
                     .collect()
             })
             .unwrap_or_default();
-        let bindings = instance.map(|ty| bind_class_type_params(self.mir, &names, ty));
+        let bindings = instance.map(|ty| {
+            bind_class_type_params(self.mir, &names, ty, &|name| {
+                caller.is_union_arm_param(name)
+            })
+        });
         names
             .into_iter()
             .map(|name| {
