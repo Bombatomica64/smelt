@@ -263,6 +263,23 @@ impl SourceFacts {
             })
     }
 
+    /// Whether a class inside `span` reads `name` and `name` is written
+    /// inside `span`: a loop body (`span`) whose class captures the loop's
+    /// head binding and whose code writes it. The class's frame would hold
+    /// that iteration's binding while the loop still steps its own, so they
+    /// share one cell instead (`stmt::control_flow`, per-iteration copies).
+    pub(super) fn class_shares_written_binding(&self, name: &str, span: Span) -> bool {
+        let inside = |inner: Span| span.start <= inner.start && inner.end <= span.end;
+        self.class_bodies
+            .iter()
+            .any(|(class, class_body, _)| inside(*class) && self.mentions(*class_body, name))
+            && self.writes.get(name).is_some_and(|positions| {
+                positions
+                    .iter()
+                    .any(|position| span.start <= *position && *position < span.end)
+            })
+    }
+
     /// The names the parameters of the function whose body's statements are
     /// `statements` bind.
     pub(super) fn parameters_of(&self, statements: &[Statement<'_>]) -> &[(String, Span)] {
