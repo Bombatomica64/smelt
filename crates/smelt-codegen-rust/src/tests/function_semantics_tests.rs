@@ -93,7 +93,7 @@ let _smelt_tmp_3: Option<f64>;
 let _smelt_tmp_1: bool = arg.as_ref().is_some_and(|smelt_value| matches!(smelt_value, SmeltUnion3::M0(_)));
 let mut _smelt_tmp_2: f64 = 0.0;
 if _smelt_tmp_1 {
-_smelt_tmp_2 = arg.clone().map_or(0.0, |smelt_value| match smelt_value { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("number", "PlainInit"), SmeltUnion3::M2(_) => smelt_throw_union_arm("number", "Response") });
+_smelt_tmp_2 = arg.map(|smelt_value| match smelt_value { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("number", "PlainInit"), SmeltUnion3::M2(_) => smelt_throw_union_arm("number", "Response") }).expect("optional value was absent after narrowing");
 } else {
 _smelt_tmp_3 = arg.as_ref().and_then(|_smelt_value| match &_smelt_value { SmeltUnion3::M0(_) => None, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.status.clone(), SmeltUnion3::M2(smelt_union_arm) => Some(smelt_union_arm.status()) });
 _smelt_tmp_2 = _smelt_tmp_3.unwrap_or(200.0);

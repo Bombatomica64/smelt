@@ -342,6 +342,16 @@ impl ModuleBuilder<'_> {
             let item_ty = self
                 .checker_mixed_array_item_type(array.span, &items, body)
                 .unwrap_or_else(|| self.array_literal_item_type(&items, body));
+            // The checker does not say that a lookup may find nothing
+            // (`[counts[key], 5]`), and the list then holds `undefined`.
+            let item_ty = if items
+                .iter()
+                .any(|item| self.record_read_may_miss(body, *item))
+            {
+                smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, item_ty)
+            } else {
+                item_ty
+            };
             self.ctx.krate.types.intern(Type::List(item_ty))
         } else {
             let item_ty = self.erase_with(ErasureReason::MissingAnnotation, "empty array literal");

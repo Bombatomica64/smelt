@@ -471,15 +471,9 @@ impl FunctionEmitter<'_> {
             });
         }
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?) {
-            let value_text =
-                self.rendered_at_type(&RustExpr::path("smelt_value"), *inner, target, scope)?;
             let absence = self.optional_absence(self.operand_ty(operand)?);
-            let owned = self.operand_expr(operand)?.postfix(".clone()");
-            return Ok(self.mapped_payload(
-                &owned,
-                self.held_absence(target, absence, scope)?.as_ref(),
-                &value_text,
-            ));
+            let owned = self.operand_expr(operand)?;
+            return self.converted_payload(&owned, (*inner, absence), target, scope);
         }
         if matches!(self.mir.types.get(target), Some(Type::Function(_))) {
             return self.default_value(target);
@@ -1375,14 +1369,8 @@ impl FunctionEmitter<'_> {
             });
         }
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(source) {
-            let mapped_value =
-                self.rendered_at_type(&RustExpr::path("smelt_value"), *inner, target, scope)?;
-            return Ok(self.mapped_payload(
-                &smelt_owned_value,
-                self.held_absence(target, self.optional_absence(source), scope)?
-                    .as_ref(),
-                &mapped_value,
-            ));
+            let optional = (*inner, self.optional_absence(source));
+            return self.converted_payload(&smelt_owned_value, optional, target, scope);
         }
         self.rendered_across_containers(value_text, source, target, scope)
     }

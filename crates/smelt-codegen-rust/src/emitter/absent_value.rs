@@ -83,17 +83,33 @@ impl FunctionEmitter<'_> {
             .transpose()
     }
 
-    /// The payload of the optional `owned`, converted by `mapped` (which names
-    /// it `smelt_value`), with `absent` for its absent case, as
-    /// [`Self::held_absence`] answers it.
-    pub(super) fn mapped_payload(
+    /// The optional `owned`, of the payload type and absence `optional`,
+    /// converted to `target`.
+    ///
+    /// An absent value becomes what `target` holds for it
+    /// ([`Self::held_absence`]). With an erased payload the optional is an
+    /// erased value like any other, whose absent tag converts as one.
+    pub(super) fn converted_payload(
         &self,
         owned: &RustExpr,
-        absent: Option<&RustExpr>,
-        mapped: &RustExpr,
-    ) -> RustExpr {
+        optional: (TypeId, smelt_hir::Absence),
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let (payload, absence) = optional;
+        let absent = self.held_absence(target, absence, scope)?;
+        if absent.is_none() && matches!(self.mir.types.get(payload), Some(Type::Unknown)) {
+            let tag = RustExpr::atom(Self::absent_tag(absence));
+            let erased = owned.postfix(format!(
+                ".unwrap_or({})",
+                self.carrier_expr(self.carrier()?, &tag).delimited()
+            ));
+            return self.rendered_at_type(&erased, payload, target, scope);
+        }
+        let mapped =
+            self.rendered_at_type(&RustExpr::path("smelt_value"), payload, target, scope)?;
         let mapped = mapped.delimited();
-        match absent {
+        Ok(match absent {
             Some(absent) => owned.postfix(format!(
                 ".map_or({}, |smelt_value| {mapped})",
                 absent.delimited()
@@ -101,7 +117,7 @@ impl FunctionEmitter<'_> {
             None => owned
                 .postfix(format!(".map(|smelt_value| {mapped})"))
                 .postfix(PRESENT_AFTER_NARROWING),
-        }
+        })
     }
 
     /// The `Some(..)` an optional `target` holds `absence` as, when only an

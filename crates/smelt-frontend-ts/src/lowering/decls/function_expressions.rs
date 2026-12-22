@@ -58,7 +58,12 @@ impl ModuleBuilder<'_> {
         let ty = match &param.type_annotation {
             Some(annotation) => {
                 let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
-                self.presence_widened_param_type(param, annotated)
+                let widened = self.presence_widened_param_type(param, annotated);
+                if param.optional {
+                    smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, widened)
+                } else {
+                    widened
+                }
             }
             None => contextual,
         };

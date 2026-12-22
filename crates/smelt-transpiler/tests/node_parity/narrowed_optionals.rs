@@ -39,3 +39,20 @@ fn narrowed_optional_generics() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a value a presence test narrowed is passed to a
+/// function, a constructor and a method; and the reads nothing proves, which no
+/// default may stand in for: an omitted parameter before a defaulted one, a
+/// predicate returning an optional, and a missing key inside a list.
+///
+/// Type preservation, on the same source: the argument unwraps where it is
+/// passed, with no binding of its own.
+#[test]
+fn narrowed_optional_arguments() -> TestResult {
+    let program = verified_program("narrowed_optional_arguments", &[])?;
+    let table = program.function("table")?;
+    ensure(
+        table.contains("rows2(given"),
+        &format!("the narrowed list unwraps in the call:\n{table}"),
+    )
+}

@@ -1273,6 +1273,16 @@ impl FunctionEmitter<'_> {
             Some(Type::Generator { return_ty, .. }) if self.function.is_generator => *return_ty,
             _ => self.function.return_ty,
         };
+        // A predicate may return any value (`rows.filter((row) => row.ok)`): its
+        // caller tests what it returned, so an absent value is a `false`.
+        if matches!(self.mir.types.get(declared), Some(Type::Bool))
+            && matches!(
+                self.mir.types.get(self.operand_ty(operand)?),
+                Some(Type::Optional(..))
+            )
+        {
+            return Ok((self.truthy_operand_expr(operand)?, declared));
+        }
         let settled_ty = match self.mir.types.get(declared) {
             Some(Type::Future(item)) => *item,
             _ => declared,
