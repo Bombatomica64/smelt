@@ -722,31 +722,6 @@ impl Analysis<'_> {
         vec![Some(Interval { lo: None, hi: None }); self.candidates.locals.len()]
     }
 
-    /// Whether a throw in `block` enters the exception handler at `handler`.
-    fn unwinds_to(&self, block: usize, handler: usize) -> bool {
-        let Some(Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. }) =
-            &self.blocks[block].terminator
-        else {
-            return false;
-        };
-        unwind
-            .as_ref()
-            .is_some_and(|target| target.catch_block.0 as usize == handler)
-    }
-
-    /// The state a throw in `block` carries to its handler, starting from
-    /// `state`: the join of the states before and after each statement, since
-    /// the throw can leave the block between any two of them.
-    fn thrown_state(&self, block: usize, state: &State) -> State {
-        let mut current = state.clone()?;
-        let mut thrown = state.clone();
-        for statement in &self.blocks[block].statements {
-            self.apply(statement, &mut current);
-            thrown = join_state(&thrown, &Some(current.clone()));
-        }
-        thrown
-    }
-
     /// Reverse post-order of the blocks reachable from the entry.
     fn reverse_post_order(&self) -> Vec<usize> {
         let mut order = Vec::new();
@@ -865,9 +840,6 @@ impl Analysis<'_> {
             if state.is_none() {
                 continue;
             }
-            if self.unwinds_to(predecessor, block) {
-                incoming = join_state(&incoming, &self.thrown_state(predecessor, state));
-            }
             for (successor, edge) in self.edge_states(predecessor, state) {
                 if successor == block {
                     incoming = join_state(&incoming, &edge);
@@ -949,7 +921,9 @@ impl Analysis<'_> {
     /// The state along each outgoing edge of `block`.
     ///
     /// A `switch` on a comparison of candidates and constants refines both
-    /// edges; an edge whose refinement is empty is unreachable.
+    /// edges; an edge whose refinement is empty is unreachable. A throw leaves
+    /// through the terminator, after every statement, so a handler sees the
+    /// same state as the normal edge.
     fn edge_states(&self, block: usize, entry_state: &State) -> Vec<(usize, State)> {
         let exit = self.exit_state(block, entry_state);
         let Some(terminator) = &self.blocks[block].terminator else {
@@ -1823,7 +1797,8 @@ mod tests {
     }
 
     /// A counter the `try` steps below zero before the throw keeps its sign,
-    /// and one the handler moves without a bound keeps its `f64`.
+    /// one the handler moves without a bound keeps its `f64`, and a value
+    /// computed after the `catch` rejoins counts what the throw left behind.
     #[test]
     fn counter_moved_around_a_throw_keeps_what_the_handler_can_see() {
         let output = optimized(
@@ -1834,8 +1809,14 @@ mod tests {
              return s; }\n\
              function unbounded(xs: number[]): number { let i = 0; let s = 0; \
              while (s < 9) { try { s += risky(xs[i]); } catch { i = i + 1; } } return i; }\n\
-             console.log(signed([1, 5]), unbounded([1, 5]));\n",
+             function after(xs: number[]): number { let s = 0; \
+             for (let i = 0; i < xs.length; i++) { let j = i; \
+             try { j = j - 1; risky(xs[i]); j = j + 2; } catch { s += 1; } \
+             const before = j - 1; if (before >= 0) { s += xs[before]; } } \
+             return s; }\n\
+             console.log(signed([1, 5]), unbounded([1, 5]), after([1, 5]));\n",
         );
+        assert_eq!(binding_type(&output, "after", "before"), "i64", "{output}");
         assert_eq!(binding_type(&output, "signed", "j"), "i64", "{output}");
         assert_eq!(binding_type(&output, "unbounded", "i"), "Float", "{output}");
     }

@@ -491,9 +491,9 @@ impl From<String> for AbsentMessage {
 
 impl std::fmt::Display for AbsentMessage {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{:?}", self.message)?;
+        write!(formatter, "\"{}\"", self.message)?;
         if let Some(null) = &self.null {
-            write!(formatter, " or {null:?}")?;
+            write!(formatter, " or \"{null}\"")?;
         }
         Ok(())
     }

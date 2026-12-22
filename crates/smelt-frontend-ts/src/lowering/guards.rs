@@ -1410,7 +1410,7 @@ impl ModuleBuilder<'_> {
         } else {
             target
         };
-        let asserted = if value_ty == target {
+        let assertion = if value_ty == target {
             value
         } else {
             body.push_expr(Expr {
@@ -1420,9 +1420,9 @@ impl ModuleBuilder<'_> {
             })
         };
         if drops_absence {
-            self.note_asserted_present(asserted, body);
+            self.note_asserted_present(assertion, body);
         }
-        Ok(asserted)
+        Ok(assertion)
     }
 
     /// Return whether a TypeScript assertion is the runtime-erased `as const` form.

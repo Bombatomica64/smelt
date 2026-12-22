@@ -60,20 +60,22 @@ impl LoweringCtx<'_> {
         value: ExprId,
     ) -> Result<bool, LowerError> {
         let target_expr = self.hir_expr(target)?.clone();
-        let (receiver, index) = match target_expr.kind {
-            ExprKind::Field { receiver, .. } => (receiver, None),
-            ExprKind::Index { receiver, index } => (receiver, Some(index)),
-            _ => return Ok(false),
+        let (receiver, key) = if let ExprKind::Field { receiver, .. } = target_expr.kind {
+            (receiver, None)
+        } else if let ExprKind::Index { receiver, index } = target_expr.kind {
+            (receiver, Some(index))
+        } else {
+            return Ok(false);
         };
         let receiver_ty = self.hir_expr(receiver)?.ty;
         let is_handle = match self.krate.types.get(receiver_ty) {
-            Some(Type::Class { .. }) => index.is_none(),
+            Some(Type::Class { .. }) => key.is_none(),
             Some(Type::List(_) | Type::Dict(..)) => true,
             _ => false,
         };
         let runs_code = !self.evaluates_silently(value)?
-            || match index {
-                Some(index) => !self.evaluates_silently(index)?,
+            || match key {
+                Some(key_expr) => !self.evaluates_silently(key_expr)?,
                 None => false,
             };
         if !is_handle || !runs_code {
@@ -82,15 +84,15 @@ impl LoweringCtx<'_> {
         let Some(held) = self.hold_receiver(receiver)? else {
             return Ok(false);
         };
-        let index_operand = index.map(|index| self.lower_expr(index)).transpose()?;
+        let key_operand = key.map(|key_expr| self.lower_expr(key_expr)).transpose()?;
         let assigned = self.lower_assigned_value(target, value)?;
         let present = self.check_held_receiver(held)?;
         let base = self.materialize_operand_local(present, receiver_ty, target_expr.span)?;
-        let place = match (target_expr.kind, index_operand) {
+        let place = match (target_expr.kind, key_operand) {
             (ExprKind::Field { field, .. }, _) => Place::Field { base, field },
-            (_, Some(index_operand)) => Place::Index {
+            (_, Some(index)) => Place::Index {
                 base,
-                index: Box::new(index_operand),
+                index: Box::new(index),
                 negative: self.negative_index_policy(target_expr.span),
                 bounds: crate::IndexBounds::Total,
             },
@@ -112,10 +114,10 @@ impl LoweringCtx<'_> {
         if !self.evaluates_silently(index)?
             && let Some(held) = self.hold_receiver(receiver)?
         {
-            let index = self.lower_expr(index)?;
+            let key = self.lower_expr(index)?;
             return Ok(IndexedReceiver {
                 receiver: self.check_held_receiver(held)?,
-                index,
+                index: key,
             });
         }
         Ok(IndexedReceiver {
@@ -156,28 +158,31 @@ impl LoweringCtx<'_> {
     /// code and cannot throw.
     fn evaluates_silently(&self, expr: ExprId) -> Result<bool, LowerError> {
         let kind = &self.hir_expr(expr)?.kind;
-        Ok(match kind {
-            ExprKind::ListLit(items) | ExprKind::TupleLit(items) | ExprKind::SetLit(items) => {
-                for item in items {
-                    if !self.evaluates_silently(*item)? {
-                        return Ok(false);
-                    }
-                }
-                true
+        if let ExprKind::ListLit(items) | ExprKind::TupleLit(items) | ExprKind::SetLit(items) = kind
+        {
+            return self.all_evaluate_silently(items.iter().copied());
+        }
+        if let ExprKind::DictLit(entries) = kind {
+            return self
+                .all_evaluate_silently(entries.iter().flat_map(|&(key, value)| [key, value]));
+        }
+        if let ExprKind::Field { receiver, field } = kind {
+            return Ok(self.getter_function_of_field(*receiver, *field).is_none()
+                && self.evaluates_silently(*receiver)?);
+        }
+        self.argument_runs_no_code(expr)
+    }
+
+    /// [`Self::evaluates_silently`] for each of `exprs`.
+    fn all_evaluate_silently(
+        &self,
+        exprs: impl IntoIterator<Item = ExprId>,
+    ) -> Result<bool, LowerError> {
+        for expr in exprs {
+            if !self.evaluates_silently(expr)? {
+                return Ok(false);
             }
-            ExprKind::DictLit(entries) => {
-                for (key, value) in entries {
-                    if !self.evaluates_silently(*key)? || !self.evaluates_silently(*value)? {
-                        return Ok(false);
-                    }
-                }
-                true
-            }
-            ExprKind::Field { receiver, field } => {
-                self.getter_function_of_field(*receiver, *field).is_none()
-                    && self.evaluates_silently(*receiver)?
-            }
-            _ => self.argument_runs_no_code(expr)?,
-        })
+        }
+        Ok(true)
     }
 }
