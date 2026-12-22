@@ -468,7 +468,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::PanicRoute,
         ],
     ),
-    (Need::PyValueOps, &[Need::PyValue]),
+    // `a - b` of two sets makes a set whatever member types the two hold.
+    (Need::PyValueOps, &[Need::PyValue, Need::PrimSet]),
     (Need::PyTypedParams, &[Need::PyValue]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands

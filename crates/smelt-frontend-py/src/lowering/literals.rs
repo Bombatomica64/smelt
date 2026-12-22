@@ -1066,7 +1066,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let target_ty = Self::expr_ty(body, target);
-        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::Set(_))) {
+        // What a value of no static type holds decides the operator when it runs.
+        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::Set(_))) || self.is_python_value(Self::expr_ty(body, other)) {
             return Ok(None);
         }
         let set_op = match op {
@@ -1103,7 +1104,8 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<bool, SmeltError> {
         let target_ty = Self::expr_ty(body, target);
-        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::List(_))) {
+        // What a value of no static type holds decides the operator when it runs.
+        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::List(_))) || self.is_python_value(Self::expr_ty(body, other)) {
             return Ok(false);
         }
         let none_ty = self.intern_type(Type::UNDEFINED);

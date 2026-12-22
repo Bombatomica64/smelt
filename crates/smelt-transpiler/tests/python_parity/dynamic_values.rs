@@ -122,3 +122,32 @@ fn dynamic_values_carried_by_erased_generics() -> TestResult {
         format!("a carried value is converted by kind:\n{body}"),
     )
 }
+
+/// Behaviour, against `CPython`: `+=`, `-=`, `*=` and `/=` on a value of no
+/// static type. A `list`, `deque`, `Counter` or `set` changes in place under
+/// every name it has, a typed one included, a bounded `deque` keeps its bound
+/// and a `Counter` only its positive counts; a `tuple`, a `str` and a number
+/// are rebound; every other pair raises `CPython`'s error and changes nothing.
+///
+/// Type preservation: a typed container goes into the slot as itself.
+///
+/// Planted defect (2026-12-22, restored after): a `deque` without its in-place
+/// operators raises the `TypeError` of `deque + list` at the first `+=`.
+#[test]
+fn dynamic_in_place_operators() -> TestResult {
+    let program = verified_program("any_in_place")?;
+    for (name, container) in [
+        ("lists", "SmeltList<SmeltPyInt>"),
+        ("deques", "SmeltPyDeque<SmeltPyInt>"),
+        ("counters", "SmeltPyCounter<String>"),
+        ("sets", "SmeltPrimSet<SmeltPyInt>"),
+        ("floats", "SmeltJsSet<f64>"),
+    ] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            body.contains(container) && !body.contains("nknown"),
+            format!("`{name}` lost the type of its container:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

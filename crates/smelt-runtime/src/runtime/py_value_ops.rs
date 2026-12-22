@@ -8,7 +8,7 @@
 /// A binary operator of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-enum SmeltPyArithmetic { Add, Sub, Mul, Div }
+pub enum SmeltPyArithmetic { Add, Sub, Mul, Div }
 
 /// An ordering comparison of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,6 +34,14 @@ impl SmeltPyNumber {
 
 fn smelt_py_type_error(message: &str) -> Box<dyn ::std::error::Error> {
     SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&message.to_owned())]).into_error()
+}
+
+/// The name an operator's `TypeError` gives an operand's type.
+//~ `collections`' types written in C say their module; `Counter`, a Python
+//~ class, does not.
+fn smelt_py_operand_name(value: &SmeltPyValue) -> String {
+    let name = value.type_name();
+    if matches!(name, "deque" | "defaultdict" | "OrderedDict") { format!("collections.{name}") } else { name.to_owned() }
 }
 
 impl SmeltPyArithmetic {
@@ -78,33 +86,44 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
                 // @smelt:if smelt_list
                 (Some(SmeltPyParts::List(mut items)), Some(SmeltPyParts::List(more))) => { items.extend(more); return Ok(SmeltList::from(items).into_py_value()); }
                 // @smelt:end
+                // @smelt:if py_collections
+                (Some(SmeltPyParts::Deque(mut items, maxlen)), Some(SmeltPyParts::Deque(more, _))) => { items.extend(more); return Ok(SmeltPyDeque::bounded(items.into(), maxlen).into_py_value()); }
+                // @smelt:end
                 (Some(SmeltPyParts::Tuple(mut items)), Some(SmeltPyParts::Tuple(more))) => { items.extend(more); return Ok(smelt_py_tuple_value(items)); }
                 _ => {}
             }
-            if matches!(left.type_name(), "str" | "list" | "tuple") && suffix.is_empty() {
-                return Err(smelt_py_type_error(&format!("can only concatenate {0} (not \"{1}\") to {0}", left.type_name(), right.type_name())));
+            // @smelt:if py_collections
+            if let (Some(left), Some(right)) = (smelt_py_counts(left), smelt_py_counts(right)) { return Ok(left.plus(&right).into_py_value()); }
+            // @smelt:end
+            if matches!(left.type_name(), "str" | "list" | "tuple" | "deque") {
+                return Err(smelt_py_type_error(&format!("can only concatenate {0} (not \"{1}\") to {0}", left.type_name(), smelt_py_operand_name(right))));
             }
         }
         SmeltPyArithmetic::Mul => {
             let (sequence, count) = if SmeltPyNumber::of(left).is_some() { (right, left) } else { (left, right) };
-            let is_sequence = matches!(sequence, SmeltPyValue::Str(_)) || matches!(sequence.parts(), Some(SmeltPyParts::List(_) | SmeltPyParts::Tuple(_)));
+            let is_sequence = matches!(sequence, SmeltPyValue::Str(_)) || matches!(sequence.parts(), Some(SmeltPyParts::List(_) | SmeltPyParts::Tuple(_) /*@if py_collections*/| SmeltPyParts::Deque(..)/*@end*/));
             if is_sequence {
                 let Some(SmeltPyNumber::Int(count)) = SmeltPyNumber::of(count) else {
                     return Err(smelt_py_type_error(&format!("can't multiply sequence by non-int of type '{}'", count.type_name())));
                 };
                 let times = usize::try_from(count.to_size()?.max(0)).unwrap_or(0);
-                let repeat = |items: Vec<SmeltPyValue>| ::std::iter::repeat_n(items, times).flatten().collect::<Vec<_>>();
                 match (sequence, sequence.parts()) {
                     (SmeltPyValue::Str(text), _) => return Ok(SmeltPyValue::Str(text.repeat(times))),
                     // @smelt:if smelt_list
-                    (_, Some(SmeltPyParts::List(items))) => return Ok(SmeltList::from(repeat(items)).into_py_value()),
+                    (_, Some(SmeltPyParts::List(items))) => return Ok(SmeltList::from(smelt_py_repeated(&items, times)).into_py_value()),
                     // @smelt:end
-                    (_, Some(SmeltPyParts::Tuple(items))) => return Ok(smelt_py_tuple_value(repeat(items))),
+                    // @smelt:if py_collections
+                    (_, Some(SmeltPyParts::Deque(items, maxlen))) => return Ok(SmeltPyDeque::bounded(smelt_py_repeated(&items, times).into(), maxlen).into_py_value()),
+                    // @smelt:end
+                    (_, Some(SmeltPyParts::Tuple(items))) => return Ok(smelt_py_tuple_value(smelt_py_repeated(&items, times))),
                     _ => {}
                 }
             }
         }
         SmeltPyArithmetic::Sub => {
+            // @smelt:if py_collections
+            if let (Some(left), Some(right)) = (smelt_py_counts(left), smelt_py_counts(right)) { return Ok(left.minus(&right).into_py_value()); }
+            // @smelt:end
             // @smelt:if prim_set
             if let (Some(SmeltPyParts::Set(members)), Some(SmeltPyParts::Set(taken))) = (left.parts(), right.parts()) {
                 return Ok(members.into_iter().filter(|member| !taken.contains(member)).collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value());
@@ -113,7 +132,7 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
         }
         SmeltPyArithmetic::Div => {}
     }
-    Err(smelt_py_type_error(&format!("unsupported operand type(s) for {}{suffix}: '{}' and '{}'", op.text(), left.type_name(), right.type_name())))
+    Err(smelt_py_type_error(&format!("unsupported operand type(s) for {}{suffix}: '{}' and '{}'", op.text(), smelt_py_operand_name(left), smelt_py_operand_name(right))))
 }
 
 /// `left <op> right` of two dynamic values.
@@ -124,29 +143,126 @@ fn smelt_py_arithmetic(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &Smelt
 /// container is changed in place, so every other name of it sees the change.
 #[allow(dead_code)]
 fn smelt_py_arithmetic_in_place(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
-    // @smelt:if smelt_list
-    //~ `xs += ys` takes any iterable, where `xs + ys` takes a list.
-    let extended = match (op, left.parts(), right) {
-        (SmeltPyArithmetic::Add, Some(SmeltPyParts::List(_)), SmeltPyValue::Str(text)) => Some(text.chars().map(|character| SmeltPyValue::Str(character.to_string())).collect()),
-        (SmeltPyArithmetic::Add, Some(SmeltPyParts::List(_)), other) => match other.parts() {
-            Some(SmeltPyParts::Tuple(items) | SmeltPyParts::Set(items) /*@if py_collections*/| SmeltPyParts::Deque(items)/*@end*/) => Some(items),
-            Some(SmeltPyParts::Dict(entries)) => Some(entries.into_iter().map(|(key, _)| key).collect::<Vec<_>>()),
-            Some(SmeltPyParts::List(_)) => None,
-            None => return Err(smelt_py_type_error(&format!("'{}' object is not iterable", other.type_name()))),
-        },
-        _ => None,
-    };
-    let extended = extended.map(|items| SmeltList::from(items).into_py_value());
-    let right = extended.as_ref().unwrap_or(right);
-    // @smelt:end
-    let result = smelt_py_operate(op, left, right, "=")?;
-    let SmeltPyValue::Object(object) = left else { return Ok(result); };
-    match object.replace_contents(&result) {
-        None => Ok(result),
-        Some(true) => Ok(left.clone()),
-        Some(false) => Err(smelt_py_type_error(&format!("this {} is typed and cannot hold the new items", left.type_name()))),
+    if let SmeltPyValue::Object(object) = left && let Some(changed) = object.change_in_place(op, right) {
+        return if changed? { Ok(left.clone()) } else { Err(smelt_py_type_error(&format!("this {} is typed and cannot hold the new items", left.type_name()))) };
+    }
+    smelt_py_operate(op, left, right, "=")
+}
+
+/// A container's in-place operators: whether its typed store could hold the
+/// new items, or `None` for an operator that does not change it in place.
+//~ The items are all converted before the first is stored, so a container a
+//~ failed operator leaves behind is as it was, and `xs += xs` ends.
+type SmeltPyChange<T> = fn(&T, SmeltPyArithmetic, &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>>;
+
+/// The items iterating `value` gives.
+#[allow(dead_code)]
+fn smelt_py_iterated(value: &SmeltPyValue) -> Result<Vec<SmeltPyValue>, Box<dyn ::std::error::Error>> {
+    if let SmeltPyValue::Str(text) = value {
+        return Ok(text.chars().map(|character| SmeltPyValue::Str(character.to_string())).collect());
+    }
+    match value.parts() {
+        Some(SmeltPyParts::List(items) | SmeltPyParts::Tuple(items) | SmeltPyParts::Set(items) /*@if py_collections*/| SmeltPyParts::Deque(items, _)/*@end*/) => Ok(items),
+        Some(SmeltPyParts::Dict(entries)) => Ok(entries.into_iter().map(|(key, _)| key).collect()),
+        None => Err(smelt_py_type_error(&format!("'{}' object is not iterable", value.type_name()))),
     }
 }
+
+/// How often `sequence *= count` repeats it; `None` for a count that is no
+/// `int`, which the plain operator refuses.
+#[allow(dead_code)]
+fn smelt_py_repetitions(count: &SmeltPyValue) -> Option<Result<usize, Box<dyn ::std::error::Error>>> {
+    let Some(SmeltPyNumber::Int(count)) = SmeltPyNumber::of(count) else { return None };
+    Some(count.to_size().map(|times| usize::try_from(times.max(0)).unwrap_or(0)))
+}
+
+/// `items`, `times` times over.
+fn smelt_py_repeated<T: Clone>(items: &[T], times: usize) -> Vec<T> { ::std::iter::repeat_n(items, times).flatten().cloned().collect() }
+
+/// The items of `value` at the item type of the container they go into.
+#[allow(dead_code)]
+fn smelt_py_typed_items<T: SmeltPyTyped>(value: &SmeltPyValue) -> Result<Option<Vec<T>>, Box<dyn ::std::error::Error>> {
+    Ok(smelt_py_iterated(value)?.iter().map(T::from_py_value).collect())
+}
+
+// @smelt:if smelt_list
+fn smelt_py_change_list<T: SmeltPyTyped>(list: &SmeltList<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+    match op {
+        //~ `xs += ys` takes any iterable, where `xs + ys` takes a list.
+        SmeltPyArithmetic::Add => Some(smelt_py_typed_items(right).map(|items| items.map(|items| list.clone().borrow_mut().extend(items)).is_some())),
+        SmeltPyArithmetic::Mul => smelt_py_repetitions(right).map(|times| times.map(|times| {
+            let items = smelt_py_repeated(&list.borrow(), times);
+            *list.clone().borrow_mut() = items;
+            true
+        })),
+        SmeltPyArithmetic::Sub | SmeltPyArithmetic::Div => None,
+    }
+}
+// @smelt:end
+/// `members` without those `op right` takes out; `None` when `right` is no set
+/// or `op` is not `-`.
+//~ Compared as Python values: `{1.0}` takes the `1` out of a `set[int]`.
+#[allow(dead_code)]
+fn smelt_py_members_kept<T: SmeltPyTyped>(members: impl Iterator<Item = T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Vec<T>> {
+    let (SmeltPyArithmetic::Sub, Some(SmeltPyParts::Set(taken))) = (op, right.parts()) else { return None };
+    let taken = taken.into_iter().collect::<::std::collections::HashSet<SmeltPyValue>>();
+    Some(members.filter(|member| !taken.contains(&member.clone().into_py_value())).collect())
+}
+// @smelt:if prim_set
+fn smelt_py_change_set<T: SmeltPyTyped + Eq + ::std::hash::Hash>(set: &SmeltPrimSet<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+    let members = set.store.borrow().entries.clone();
+    let kept = smelt_py_members_kept(members.into_iter(), op, right)?;
+    let mut set = set.clone();
+    set.clear();
+    set.extend(kept);
+    Some(Ok(true))
+}
+// @smelt:end
+// @smelt:if js_keyed
+fn smelt_py_change_js_set<T: SmeltPyTyped + SmeltJsMember>(set: &SmeltJsSet<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+    let kept = smelt_py_members_kept(set.iter(), op, right)?;
+    let mut set = set.clone();
+    set.clear();
+    set.extend(kept);
+    Some(Ok(true))
+}
+// @smelt:end
+// @smelt:if py_collections
+fn smelt_py_change_deque<T: SmeltPyTyped + PartialEq>(deque: &SmeltPyDeque<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+    match op {
+        SmeltPyArithmetic::Add => Some(smelt_py_typed_items(right).map(|items| items.map(|items| items.into_iter().for_each(|item| deque.append(item))).is_some())),
+        SmeltPyArithmetic::Mul => smelt_py_repetitions(right).map(|times| times.map(|times| {
+            let items = deque.store.borrow().items.iter().cloned().collect::<Vec<T>>();
+            deque.clear();
+            smelt_py_repeated(&items, times).into_iter().for_each(|item| deque.append(item));
+            true
+        })),
+        SmeltPyArithmetic::Sub | SmeltPyArithmetic::Div => None,
+    }
+}
+
+/// The counts of a `Counter`; `None` for any other value.
+fn smelt_py_counts(value: &SmeltPyValue) -> Option<SmeltPyCounter<SmeltPyValue>> { SmeltPyCounter::from_py_value(value) }
+
+//~ `c += d` and `c -= d` count `d` in or out, then drop every count that is
+//~ not positive, `c`'s own included. `d` may be any mapping of counts.
+fn smelt_py_change_counter<K: SmeltPyTyped + Eq + ::std::hash::Hash>(counter: &SmeltPyCounter<K>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+    if !matches!(op, SmeltPyArithmetic::Add | SmeltPyArithmetic::Sub) { return None; }
+    let Some(SmeltPyParts::Dict(entries)) = right.parts() else {
+        let message = format!("'{}' object has no attribute 'items'", smelt_py_operand_name(right));
+        return Some(Err(SmeltPyException::new(&["AttributeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&message)]).into_error()));
+    };
+    let counts = entries.iter().map(|(key, count)| Some((K::from_py_value(key)?, SmeltPyInt::from_py_value(count)?))).collect::<Option<Vec<_>>>();
+    let Some(counts) = counts else { return Some(Ok(false)) };
+    let mut store = counter.store.borrow_mut();
+    for (key, count) in counts {
+        let total = store.entry(key).or_default();
+        *total = if op == SmeltPyArithmetic::Add { &*total + &count } else { &*total - &count };
+    }
+    store.retain(|_, count| *count > SmeltPyInt::Small(0));
+    Some(Ok(true))
+}
+// @smelt:end
 
 /// A tuple whose length is only known at run time.
 #[derive(Clone)]
@@ -159,7 +275,7 @@ fn smelt_py_tuple_value(items: Vec<SmeltPyValue>) -> SmeltPyValue {
         parts: |tuple| SmeltPyParts::Tuple(tuple.0.to_vec()),
         shown: None,
         identity: |_| None,
-        replace: None,
+        change: None,
     })
 }
 
@@ -202,6 +318,6 @@ fn smelt_py_order(order: SmeltPyOrder, left: &SmeltPyValue, right: &SmeltPyValue
         }
         _ => {}
     }
-    Err(smelt_py_type_error(&format!("'{}' not supported between instances of '{}' and '{}'", order.text(), left.type_name(), right.type_name())))
+    Err(smelt_py_type_error(&format!("'{}' not supported between instances of '{}' and '{}'", order.text(), smelt_py_operand_name(left), smelt_py_operand_name(right))))
 }
 // @smelt:item-end
