@@ -761,10 +761,8 @@ impl FunctionEmitter<'_> {
         &self,
         function: &MirFunction,
         index: usize,
-        arg: &Operand,
         pinned: Option<&CallMonomorphization>,
     ) -> Result<StaticArgumentKind, EmitError> {
-        let _ = arg;
         let Some(param) = function.params.get(index).copied() else {
             return Ok(StaticArgumentKind::AsIs);
         };
@@ -1115,7 +1113,7 @@ impl FunctionEmitter<'_> {
 
 /// The concrete instantiation one static call site pins on a generic callee.
 ///
-/// Produced by [`FunctionEmitter::static_call_monomorphization`] and consumed by
+/// Produced by [`FunctionEmitter::decide_call_monomorphization`] and consumed by
 /// both halves of the same call: the argument rendering and the type the call
 /// expression is claimed to produce. Sharing one decision between them is what
 /// keeps the two sides from disagreeing — a monomorphized argument with an
@@ -1157,7 +1155,7 @@ fn callback_return_fits(
 
 /// Whether every type parameter `callback_ty` mentions is pinned at this call
 /// site by some NON-callback position whose declared type matches its argument
-/// exactly under `bindings` (see `static_call_monomorphization`, check 5).
+/// exactly under `bindings` (see `decide_call_monomorphization`, check 5).
 fn type_params_pinned_by_values(
     mir: &Mir,
     declared: &[TypeId],

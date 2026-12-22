@@ -106,7 +106,7 @@ Planted defects, each of which fails a test (recorded 2026-12-05):
   caller expects back (`FunctionEmitter::type_param_reaches_rust`); and a
   call binds only the class parameters the method's signature spells, so a
   `Context` whose arguments default to `any` no longer demotes the call
-  (`static_call_monomorphization`). Checked by
+  (`decide_call_monomorphization`). Checked by
   `generic_method_unrelated_erasure` and
   `generic_erased_flows_into_type_param`; a live record (`emitter::live_view`)
   also writes its JSON from its cell while no view has opened its shape

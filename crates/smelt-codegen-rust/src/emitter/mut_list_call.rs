@@ -75,7 +75,7 @@ impl FunctionEmitter<'_> {
         // handle callees whose callback parameters mention none of the type
         // parameters the callee actually emits. When one does, decline the
         // adapter and let the ordinary call path — which computes
-        // `static_call_monomorphization` and threads those bindings into every
+        // `decide_call_monomorphization` and threads those bindings into every
         // callback renderer — emit the call instead.
         if !callee_generics.is_empty()
             && target_tys.iter().any(|&target_ty| {
@@ -226,7 +226,7 @@ impl FunctionEmitter<'_> {
             } else if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
                 // No call-site bindings on this path: the mutable-list adapter
                 // runs its OWN unifier (`mut_list_adapter_arg`) rather than
-                // `static_call_monomorphization`. Two unifiers deciding one call
+                // `decide_call_monomorphization`. Two unifiers deciding one call
                 // site is the §4.1 hazard, so this path never guesses a
                 // substitution. The guard above makes that safe rather than
                 // merely hopeful: it already declined the adapter for any callee

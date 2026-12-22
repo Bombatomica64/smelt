@@ -22,27 +22,19 @@
 //! predicate is pure apart from returning `Result`, so classifying in this order
 //! reaches the same decision at the same cost as the original chain.
 //!
-//! There is a SECOND, shorter argument ladder in the same emitter: the
-//! rest-parameter pre-pass in [`super::call`], which renders the fixed arguments
-//! that precede a trailing erased-list parameter. It has only three rungs
-//! (borrowed callback, mutable reference, value) and deliberately lacks the
-//! callee-generic, monomorphization-passthrough and demoting-erased rungs, so it
-//! is NOT the same function and cannot share this classifier without changing
-//! emitted bytes.
+//! A member's arguments, a rest function's and a constructor's are decided by
+//! their own shorter ladders ([`FunctionEmitter::decide_call_arguments`]), into
+//! the same [`StaticArgumentKind`], so one function renders them all.
 //!
-//! And a THIRD: `call::static_call_mut_list_adapter`, the convert-in-place
-//! adapter, recognisable by the `smelt_mut_call_result` wrapper it emits. It
-//! intercepts most `&mut` LIST arguments before this classifier is ever reached
-//! and carries its own argument loop and its own unifier
-//! (`mut_list_adapter_arg`). It is easy to miss precisely because it runs
-//! earlier: a precedence test written without accounting for it passes under
-//! reversed precedence, because the adapter — not this ladder — emitted the
-//! call. `static_call_arg_precedence_tests` documents how its fixtures make the
-//! adapter decline so the contested argument actually reaches this classifier.
-//!
-//! Two untotalized ladders remain, then, not one. Neither can share this
-//! classifier byte-inertly; both are named here so the next person does not
-//! have to rediscover them.
+//! One ladder is still outside: `mut_list_call::static_call_mut_list_adapter`,
+//! the convert-in-place adapter, recognisable by the `smelt_mut_call_result`
+//! wrapper it emits. It takes most `&mut` LIST arguments before this classifier
+//! is reached and carries its own argument loop and its own unifier
+//! (`mut_list_adapter_arg`). It is easy to miss because it runs earlier: a
+//! precedence test written without accounting for it passes under reversed
+//! precedence, because the adapter emitted the call, not this ladder.
+//! `static_call_arg_precedence_tests` documents how its fixtures make the
+//! adapter decline so the contested argument reaches this classifier.
 
 use super::call_generics::CallMonomorphization;
 use super::*;
@@ -535,10 +527,8 @@ impl FunctionEmitter<'_> {
                     .collect::<Result<_, _>>()
                     .map(positional)
             }
-            HirOrigin::ClassStaticMethod { .. } => args
-                .iter()
-                .enumerate()
-                .map(|(index, arg)| self.static_method_argument_kind(function, index, arg, pinned))
+            HirOrigin::ClassStaticMethod { .. } => (0..args.len())
+                .map(|index| self.static_method_argument_kind(function, index, pinned))
                 .collect::<Result<_, _>>()
                 .map(positional),
             HirOrigin::Body(_) => self.free_call_arguments(function, args, pinned),
