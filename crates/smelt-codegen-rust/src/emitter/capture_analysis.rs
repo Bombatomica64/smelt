@@ -307,6 +307,11 @@ impl FunctionEmitter<'_> {
                     && self.function.id.0 != u32::MAX
                     && self.function.params.contains(local)
                     && self.parameter_needs_mutable_reference(*local)
+                    && !self.links_mutable_argument(
+                        self.place_ty(place)?,
+                        target,
+                        callee_emission_scope,
+                    )
                 {
                     return self.place_expr(place);
                 }
@@ -367,6 +372,24 @@ impl FunctionEmitter<'_> {
             Operand::Const(_) => self.value_at_type(operand, target)?,
         };
         Ok(RustExpr::loose(format!("&mut {text}", text = text.tight())))
+    }
+
+    /// Whether a list of type `arg_ty` reaches a `&mut` parameter of type
+    /// `target` as its linked erased view (`crate::list_links`). The view is a
+    /// list of its own that shares the caller's elements, so a reference this
+    /// function was handed is not passed on: it has the other element type.
+    fn links_mutable_argument(
+        &self,
+        arg_ty: TypeId,
+        target: TypeId,
+        callee_emission_scope: Option<&HashSet<Symbol>>,
+    ) -> bool {
+        // A type parameter the callee emits is bound by the argument itself.
+        if callee_emission_scope.is_some_and(|scope| self.type_mentions_any(target, scope)) {
+            return false;
+        }
+        matches!(self.mir.types.get(arg_ty), Some(Type::List(item))
+            if self.links_list_to_unknown(*item, target, &self.render_scope()))
     }
 
     /// Whether a `&mut` list argument and the callee's list parameter are the

@@ -46,6 +46,7 @@ run("nested flat", () => { const xs = nested(); try { return `read ${xs.flat().l
 run("json", () => { const box: Box = { items: row() }; try { return `read ${JSON.stringify(box)}`; } catch { return "caught"; } });
 run("clone", () => { const box: Box = { items: row() }; try { return `read ${structuredClone(box).items.length}`; } catch { return "caught"; } });
 run("field", () => { const box: Box = { items: row() }; try { return `read ${box.items.length}`; } catch { return "caught"; } });
+run("undefined at null", () => { const xs: (number | null)[] = [1, null]; put(xs, undefined); try { return `read ${xs.length}`; } catch { return "caught"; } });
 // Neither comparing a list, asking its kind nor storing it reads an element.
 run("identity", () => { const xs = row(); try { return `kept ${xs === xs} ${typeof xs} ${Array.isArray(xs)} ${!xs}`; } catch { return "CAUGHT"; } });
 run("stored", () => { const xs = row(); try { const held = { xs }; const all = [xs]; return `kept ${Object.keys(held).length + all.length}`; } catch { return "CAUGHT"; } });
