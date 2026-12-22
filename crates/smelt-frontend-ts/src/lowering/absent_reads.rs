@@ -1672,8 +1672,21 @@ impl<'a, 's> Walker<'a, 's> {
     /// The candidates the leading statements of an `async` callee's body
     /// surely assign before anything can throw or wait: plain assignments of
     /// literals to a `var`, or to a `let` whose declaration has run (writing
-    /// one before it throws).
+    /// one before it throws), after parameters that cannot throw.
     fn synchronous_prefix(&self, callee: Callee<'a>) -> Vec<Binding> {
+        // The parameters are bound first, and a throw there rejects the
+        // promise before the body starts: only plain names, with no default
+        // or a literal one, cannot throw.
+        let parameters = callee.params();
+        let plain = parameters.items.iter().all(|parameter| {
+            matches!(parameter.pattern, BindingPattern::BindingIdentifier(_))
+                && parameter.initializer.as_ref().is_none_or(|init| is_inert(init))
+        }) && parameters.rest.as_ref().is_none_or(|rest| {
+            matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_))
+        });
+        if !plain {
+            return Vec::new();
+        }
         let statements: &[Statement<'a>] = match callee {
             Callee::Function(function) => match &function.body {
                 Some(body) => &body.statements,

@@ -395,8 +395,9 @@ fn an_async_initializer_proves_what_has_run_when_the_read_runs() -> Result<(), S
 /// What an `async` initializer leaves unproven is refused: a read before the
 /// promise is awaited of what it assigns after an `await` or after code that
 /// may throw (the throw rejects the promise, and the caller goes on), an
-/// assignment on one branch, an error caught around the `await`, and a
-/// write of a `let` before its declaration has run (which throws).
+/// assignment on one branch, an error caught around the `await`, a
+/// parameter that can throw before the body starts, and a write of a `let`
+/// before its declaration has run (which throws).
 #[test]
 fn what_an_async_initializer_may_not_have_assigned_is_refused() -> Result<(), String> {
     let get = "function get(): number { return y; }\n";
@@ -433,6 +434,25 @@ fn what_an_async_initializer_may_not_have_assigned_is_refused() -> Result<(), St
                  {get}try {{ await init(); }} catch {{ console.log(\"caught\"); }}\nconsole.log(get());\n"
             ),
             6,
+        ),
+        // A parameter's default, or a destructured parameter, runs before the
+        // body and can throw, which rejects the promise before the first
+        // assignment.
+        (
+            format!(
+                "export {{}};\nvar y: number;\nfunction boom(): number {{ throw new Error(\"p\"); }}\n\
+                 async function init(p: number = boom()): Promise<void> {{ y = 2; await null; console.log(p); }}\n\
+                 {get}const pending = init();\npending.catch(() => {{}});\nconsole.log(get());\n"
+            ),
+            8,
+        ),
+        (
+            format!(
+                "export {{}};\nvar y: number;\nconst options: {{ size: number }} = JSON.parse(\"null\");\n\
+                 async function init({{ size }}: {{ size: number }}): Promise<void> {{ y = 2; await null; console.log(size); }}\n\
+                 {get}const pending = init(options);\npending.catch(() => {{}});\nconsole.log(get());\n"
+            ),
+            8,
         ),
         // `Promise.allSettled` goes on whether or not an initializer rejected.
         (
