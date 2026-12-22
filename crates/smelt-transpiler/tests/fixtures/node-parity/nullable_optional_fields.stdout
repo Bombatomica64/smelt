@@ -1,0 +1,18 @@
+size
+note
+2 false true
+limit
+id
+2 true false
+{ limit: null } null undefined
+{} undefined false
+{ limit: 5 } 6
+{ a: null, b: 1 } true 2
+{"size":1,"limit":null,"id":7} {"limit":5}
+6 7 8 30
+{ only: 7, limit: 7, may: 7 }
+14
+6 -7
+5
+1 NaN 0
+NaN

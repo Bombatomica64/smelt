@@ -24,13 +24,14 @@
 //!
 //! # Scope
 //!
-//! The record declares no method, accessor or index signature (`keyof` then
-//! names only its data fields), every field type is a plain type (no optional
-//! or union field, whose read type the union would have to flatten), and the
-//! union of the field types is one the frontend interned. Every other receiver
-//! keeps the existing index-read lowering. A key outside the record's fields
-//! is unreachable for a program TypeScript accepted, so it panics with the
-//! key, rather than inventing an `undefined` the read type cannot hold.
+//! The frontend states the read's type for each record it types such a read of
+//! (`smelt_hir::Crate::keyed_record_reads`): `S[keyof S]`, optional and union
+//! properties joined in. It states none for a record with a method, an index
+//! signature, or an erased or generic property, and every such receiver keeps
+//! the existing index-read lowering, as does one with an accessor. A key
+//! outside the record's fields is unreachable for a program TypeScript
+//! accepted, so it panics with the key, rather than inventing an `undefined`
+//! the read type cannot hold.
 
 use crate::rust::RustExpr;
 use smelt_hir::{Type, TypeId};
@@ -40,7 +41,7 @@ use super::{EmitError, FunctionEmitter};
 
 /// The decided read: the type it yields and the fields it dispatches over.
 pub(super) struct ClassKeyedRead {
-    /// The type the read yields: the one field type, or their union.
+    /// The type the read yields: the join of the field types.
     pub(super) read_ty: TypeId,
     /// The data fields a key can name, in declaration order.
     fields: Vec<MirField>,
@@ -70,34 +71,21 @@ impl FunctionEmitter<'_> {
         let Some(record_fields) = self.structural_record_fields(base_ty) else {
             return Ok(None);
         };
+        let Some(read_ty) = self
+            .mir
+            .keyed_record_reads
+            .iter()
+            .find_map(|(record, read)| (*record == base_ty).then_some(*read))
+        else {
+            return Ok(None);
+        };
         let mut fields = Vec::new();
-        let mut field_tys: Vec<TypeId> = Vec::new();
         for field in record_fields {
             let key = self.symbol_source_name(field.name)?;
-            if key.starts_with('#') || key.starts_with("__smelt") {
-                continue;
+            if !key.starts_with('#') && !key.starts_with("__smelt") {
+                fields.push(field);
             }
-            if matches!(
-                self.mir.types.get(field.ty),
-                None | Some(
-                    Type::Optional(..) | Type::Union(_) | Type::Unknown | Type::TypeParam { .. }
-                )
-            ) {
-                return Ok(None);
-            }
-            if !field_tys.contains(&field.ty) {
-                field_tys.push(field.ty);
-            }
-            fields.push(field);
         }
-        let read_ty = match field_tys.as_slice() {
-            [] => return Ok(None),
-            [single] => *single,
-            _ => match self.mir.types.lookup(&Type::Union(field_tys)) {
-                Some(union) => union,
-                None => return Ok(None),
-            },
-        };
         Ok(Some(ClassKeyedRead { read_ty, fields }))
     }
 

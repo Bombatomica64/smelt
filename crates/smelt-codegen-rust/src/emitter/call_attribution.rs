@@ -54,8 +54,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use super::call_decision::StaticCall;
 use serde::{Deserialize, Serialize};
-use smelt_hir::{ErasureRecord, Span, Symbol, Type, TypeArgumentValue, TypeId};
+use smelt_hir::{ErasureRecord, Span, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId};
 use smelt_mir::{
     BodyOwner, Callee, ClosureId, FuncId, HirOrigin, LocalId, LocalKind, Mir, MirBody, MirClosure,
     MirFunction, Operand, Place, Rvalue, Statement, Terminator,
@@ -76,6 +77,8 @@ use crate::type_substitution::TypeSubstitution;
 
 /// The runtime type an erased value is carried in.
 const CARRIER: &str = "SmeltUnknown";
+/// The type arguments of a call whose source states none.
+static NOT_ASKED: TypeArguments = TypeArguments::NOT_ASKED;
 
 /// A type as the generated Rust spells it, and how typed it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -874,7 +877,12 @@ impl Attribution<'_> {
         };
         // The emitter's own answer, when the call pins the callee.
         let pinned = caller
-            .call_monomorphization(function, &operands, dest_ty)
+            .call_monomorphization(StaticCall {
+                function,
+                args: &operands,
+                dest: dest_ty,
+                stated: site.type_args.unwrap_or(&NOT_ASKED),
+            })
             .ok()
             .flatten();
         let actual: Vec<Option<TypeId>> =

@@ -21,19 +21,35 @@
 //! While the trials run, which callees are generic is still open, so a trial
 //! render decides each part when it asks for it and nothing is kept.
 //!
-//! # What is not decided here
+//! # Which type arguments
 //!
-//! `mut_list_call`'s convert-in-place adapter still matches a mutable list
-//! against its parameter itself, and a call it takes does not read
-//! [`CallDecision::arguments`].
+//! The ones the source's checker resolved, where a call states them
+//! (`FunctionEmitter::decide_call_monomorphization`): `put<T>(m: Map<string,
+//! T>, value: T)` called with a `Map<string, number | string>` and a `1` is
+//! `T = number | string`, which neither argument decides alone.
 
 use std::collections::HashMap;
+
+use smelt_hir::TypeArguments;
 
 use super::*;
 use crate::emitter::call_generics::CallMonomorphization;
 use crate::emitter::inherited_render::{ClassBodyRole, class_bodies};
 use crate::emitter::static_call_args::CallArguments;
 use crate::emitter::typedness::closure_owners;
+
+/// One static call as it is written: what every part of its decision reads.
+#[derive(Clone, Copy)]
+pub(super) struct StaticCall<'call> {
+    /// The function called.
+    pub(super) function: &'call MirFunction,
+    /// The arguments passed, a method's receiver first.
+    pub(super) args: &'call [Operand],
+    /// The type of the place the result goes to, where it is known.
+    pub(super) dest: Option<TypeId>,
+    /// The type arguments the source's checker resolved.
+    pub(super) stated: &'call TypeArguments,
+}
 
 /// The scope a call is written in, as far as its decision reads it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -58,8 +74,12 @@ pub(crate) struct CallKey {
     /// Each argument's type, and whether it is a place rather than a constant.
     args: Vec<(TypeId, bool)>,
     /// The destination's type, for a callee with a type parameter that only
-    /// its return spells; no other decision reads it.
+    /// its return spells and for a generic class's constructor; no other
+    /// decision reads it.
     dest: Option<TypeId>,
+    /// The callee's type parameters the call states a type for
+    /// (`FunctionEmitter::stated_type_arguments`).
+    stated: Vec<(Symbol, TypeId)>,
 }
 
 /// One call's decision. A part that cannot be decided keeps its error for the
@@ -111,13 +131,32 @@ pub(super) fn any_failed(decisions: &CallDecisions) -> bool {
 }
 
 impl FunctionEmitter<'_> {
-    /// The key of the call `function(args)` written here.
-    fn call_key(
-        &self,
-        function: &MirFunction,
-        args: &[Operand],
-        dest_ty: Option<TypeId>,
-    ) -> Result<CallKey, EmitError> {
+    /// The static call `callee(args)` makes; `None` for a callee of any other
+    /// kind.
+    pub(super) fn static_call_of<'call>(
+        &'call self,
+        callee: &'call Callee,
+        args: &'call [Operand],
+        dest: Option<TypeId>,
+    ) -> Result<Option<StaticCall<'call>>, EmitError> {
+        let Callee::Static(id, stated) = callee else {
+            return Ok(None);
+        };
+        let function = self
+            .mir
+            .function(*id)
+            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+        Ok(Some(StaticCall {
+            function,
+            args,
+            dest,
+            stated,
+        }))
+    }
+
+    /// The key of `call`, written here.
+    fn call_key(&self, call: StaticCall<'_>) -> Result<CallKey, EmitError> {
+        let function = call.function;
         let mut type_params: Vec<Symbol> =
             self.current_function_type_params().into_iter().collect();
         type_params.sort_unstable_by_key(|name| name.0);
@@ -128,8 +167,9 @@ impl FunctionEmitter<'_> {
             .map(|(name, ty)| (*name, *ty))
             .collect();
         inherited.sort_unstable_by_key(|(name, _)| name.0);
-        let reads_dest =
-            !crate::generic_lifting::return_only_type_params(self.mir, function).is_empty();
+        let reads_dest = matches!(function.origin, HirOrigin::ClassConstructor { .. })
+            && !self.mir.own_type_params(function).is_empty()
+            || !crate::generic_lifting::return_only_type_params(self.mir, function).is_empty();
         Ok(CallKey {
             scope: CallerScope {
                 type_params,
@@ -137,109 +177,97 @@ impl FunctionEmitter<'_> {
                 demotable: matches!(self.function.origin, HirOrigin::Body(_)),
             },
             callee: function.id,
-            args: args
+            args: call
+                .args
                 .iter()
                 .map(|arg| Ok((self.operand_ty(arg)?, arg.place().is_some())))
                 .collect::<Result<_, EmitError>>()?,
-            dest: dest_ty.filter(|_| reads_dest),
+            dest: call.dest.filter(|_| reads_dest),
+            stated: self.stated_type_arguments(call),
         })
     }
 
-    /// The plan's decision for the call `function(args)`; `None` while the
-    /// plan is still being made.
-    fn planned_call(
-        &self,
-        function: &MirFunction,
-        args: &[Operand],
-        dest_ty: Option<TypeId>,
-    ) -> Result<Option<&CallDecision>, EmitError> {
+    /// The plan's decision for `call`; `None` while the plan is still being
+    /// made.
+    fn planned_call(&self, call: StaticCall<'_>) -> Result<Option<&CallDecision>, EmitError> {
         let Some(decisions) = self.context.call_decisions.as_ref() else {
             return Ok(None);
         };
-        let found = decisions.get(&self.call_key(function, args, dest_ty)?);
+        let found = decisions.get(&self.call_key(call)?);
         debug_assert!(
             found.is_some(),
             "the plan holds no decision for the call of `{}` in `{}`",
-            self.function_rust_name(function).unwrap_or_default(),
+            self.function_rust_name(call.function).unwrap_or_default(),
             self.function_rust_name(self.function).unwrap_or_default(),
         );
         Ok(found)
     }
 
-    /// The type arguments the call `function(args)` pins on its callee; `None`
-    /// when it does not pin all of them and passes erased values instead.
+    /// The type arguments `call` pins on its callee; `None` when it does not
+    /// pin all of them and passes erased values instead.
     pub(super) fn call_monomorphization(
         &self,
-        function: &MirFunction,
-        args: &[Operand],
-        dest_ty: Option<TypeId>,
+        call: StaticCall<'_>,
     ) -> Result<Option<CallMonomorphization>, EmitError> {
         // A callee with no Rust generics of its own has nothing to pin.
-        if self.callee_free_function_type_params(function).is_empty() {
+        if self
+            .callee_free_function_type_params(call.function)
+            .is_empty()
+        {
             return Ok(None);
         }
-        match self.planned_call(function, args, dest_ty)? {
+        match self.planned_call(call)? {
             Some(decision) => decision.monomorphization.clone(),
-            None => self.decide_call_monomorphization(function, args, dest_ty),
+            None => self.decide_call_monomorphization(call),
         }
     }
 
-    /// How each argument of `function(args)` crosses into it.
-    pub(super) fn call_arguments(
-        &self,
-        function: &MirFunction,
-        args: &[Operand],
-        dest_ty: Option<TypeId>,
-    ) -> Result<CallArguments, EmitError> {
-        if let Some(decision) = self.planned_call(function, args, dest_ty)? {
+    /// How each argument of `call` crosses into its callee.
+    pub(super) fn call_arguments(&self, call: StaticCall<'_>) -> Result<CallArguments, EmitError> {
+        if let Some(decision) = self.planned_call(call)? {
             return decision.arguments.clone();
         }
-        let pinned = self.decide_call_monomorphization(function, args, dest_ty)?;
-        self.decide_call_arguments(function, args, pinned.as_ref())
+        let pinned = self.decide_call_monomorphization(call)?;
+        self.decide_call_arguments(call, pinned.as_ref())
     }
 
-    /// The type the emitted call `function(args)` evaluates to.
+    /// The type the emitted `call` evaluates to, whose result goes to a
+    /// `dest_ty`.
     pub(super) fn static_call_result_ty(
         &self,
-        function: &MirFunction,
-        args: &[Operand],
+        call: StaticCall<'_>,
         dest_ty: TypeId,
     ) -> Result<TypeId, EmitError> {
-        let result = match self.planned_call(function, args, Some(dest_ty))? {
+        let result = match self.planned_call(call)? {
             Some(decision) => decision.result.clone(),
             None => self
-                .decide_call_monomorphization(function, args, Some(dest_ty))
-                .and_then(|pinned| self.decide_call_result(function, args, pinned.as_ref())),
+                .decide_call_monomorphization(call)
+                .and_then(|pinned| self.decide_call_result(call, pinned.as_ref())),
         }?;
         Ok(result.unwrap_or(dest_ty))
     }
 
     /// Decide every part of one call.
-    fn decide_call(
-        &self,
-        function: &MirFunction,
-        args: &[Operand],
-        dest_ty: Option<TypeId>,
-    ) -> CallDecision {
-        let monomorphization = self.decide_call_monomorphization(function, args, dest_ty);
+    fn decide_call(&self, call: StaticCall<'_>) -> CallDecision {
+        let monomorphization = self.decide_call_monomorphization(call);
         let pinned = monomorphization.as_ref().map(Option::as_ref);
         CallDecision {
             arguments: pinned
                 .map_err(Clone::clone)
-                .and_then(|site| self.decide_call_arguments(function, args, site)),
+                .and_then(|site| self.decide_call_arguments(call, site)),
             result: pinned
                 .map_err(Clone::clone)
-                .and_then(|site| self.decide_call_result(function, args, site)),
+                .and_then(|site| self.decide_call_result(call, site)),
             monomorphization,
         }
     }
 
     /// Decide every static call of this body into `decisions`.
     fn decide_body_calls(&self, decisions: &mut CallDecisions) -> Result<(), EmitError> {
-        let mut decide = |callee: &MirFunction, args: &[Operand], dest_ty| {
+        let mut decide = |call: StaticCall<'_>| {
             decisions
-                .entry(self.call_key(callee, args, dest_ty)?)
-                .or_insert_with(|| self.decide_call(callee, args, dest_ty));
+                .entry(self.call_key(call)?)
+                .or_insert_with(|| self.decide_call(call));
             Ok::<(), EmitError>(())
         };
         for block in &self.function.blocks {
@@ -250,14 +278,23 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             match callee {
-                Callee::Static(id, _) => {
+                Callee::Static(id, stated) => {
                     let Some(function) = self.mir.function(*id) else {
                         continue;
                     };
-                    decide(function, args, Some(self.local_decl(*dest)?.ty))?;
+                    let call = StaticCall {
+                        function,
+                        args,
+                        dest: Some(self.local_decl(*dest)?.ty),
+                        stated,
+                    };
+                    decide(call)?;
                     // Rendered again, erased, where its one reader erases it.
                     if self.function_call_result_dead_when_erased(*dest)? {
-                        decide(function, args, Some(self.type_id(Type::Unknown)?))?;
+                        decide(StaticCall {
+                            dest: Some(self.type_id(Type::Unknown)?),
+                            ..call
+                        })?;
                     }
                 }
                 Callee::Op(operation, _) => {
@@ -266,12 +303,18 @@ impl FunctionEmitter<'_> {
                         class,
                         member,
                         args: dispatched,
+                        type_args: stated,
                         ..
                     } = &**operation
                         && let Some(target) =
                             self.static_dispatch_target(receiver.unwrap_or(*class), *member)
                     {
-                        decide(target, dispatched, None)?;
+                        decide(StaticCall {
+                            function: target,
+                            args: dispatched,
+                            dest: None,
+                            stated,
+                        })?;
                     }
                 }
                 Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}

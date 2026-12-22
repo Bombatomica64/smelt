@@ -31,7 +31,7 @@ use oxc::allocator::{Allocator, Box as ArenaBox, GetAllocator, Vec as ArenaVec};
 use oxc::ast::ast::{
     AssignmentTarget, AssignmentTargetMaybeDefault, AssignmentTargetProperty,
     AssignmentTargetPropertyProperty, AssignmentTargetWithDefault, BindingIdentifier,
-    BindingPattern, BindingProperty, Class, ClassElement, ClassType, Declaration,
+    BindingPattern, BindingProperty, ChainElement, Class, ClassElement, ClassType, Declaration,
     ExportDeclaration, ExportDefaultDeclarationKind, Expression, IdentifierName,
     IdentifierReference, MemberExpression, ObjectProperty, Program, PropertyKey,
     SimpleAssignmentTarget, Statement, TSEnumDeclaration, TSImportEqualsDeclaration,
@@ -1548,26 +1548,34 @@ pub(crate) fn split_declarations<'a>(
     }
 }
 
-/// Spell each `ns["name"]` of `program` as `ns.name` where `ns` is a dotted name
-/// that `names_namespace` says names a namespace object (`M["x"]` through
-/// `import * as M`, `A.B["w"]` of an imported `namespace A.B`), and `"name"`
-/// is a constant string that is an identifier name: a literal, a template
-/// without substitutions, or a `const` bound to one (`A[key]`).
+/// Spell each `x["name"]` of `program` as `x.name` where `"name"` is a constant
+/// string that is an identifier name and `x` has that member, and each
+/// `{ ["name"]: local }` that destructures one as `{ name: local }`.
 ///
-/// A string key reads and writes the property `.name` does, whatever the
-/// object; on a namespace the dotted spelling is the one every path from a
-/// namespace to its member (a read, a call, an assignment) resolves.
+/// A string key reads, writes, calls and deletes the property `.name` does,
+/// whatever the object. The dotted spelling is the one lowering resolves to the
+/// member's own storage and type, on every path; a computed key is a lookup.
 ///
-/// `ns` is the module's binding, by symbol: a parameter, local, catch or loop
-/// binding spelled like it is another object, whose missing key reads
-/// `undefined`, and keeps its computed key.
-pub(crate) fn name_literal_namespace_keys<'a>(
+/// `x` has the member when
+///
+/// * `declared_key` names the one the checker resolved the access to
+///   ([`smelt_ts_model::TsTypeFacts::declared_key`]). An index signature's keys
+///   stay lookups;
+/// * or `x` is a dotted name that `names_namespace` says names a namespace
+///   object (`M["x"]` through `import * as M`, `A.B["w"]` of an imported
+///   `namespace A.B`), and the key is a literal, a template without
+///   substitutions, or a `const` bound to one (`A[key]`). It is the module's
+///   binding, by symbol: a parameter, local, catch or loop binding spelled like
+///   it is another object.
+pub(crate) fn name_constant_keys<'a, 'k>(
     program: &mut Program<'a>,
     allocator: &'a Allocator,
     names_namespace: impl Fn(&str) -> bool,
+    declared_key: impl Fn(oxc::span::Span) -> Option<&'k str>,
 ) {
-    let mut candidates = NamespaceKeyCandidates {
+    let mut candidates = ConstantKeyCandidates {
         names_namespace: &names_namespace,
+        declared_key: &declared_key,
         found: false,
     };
     candidates.visit_program(program);
@@ -1580,9 +1588,10 @@ pub(crate) fn name_literal_namespace_keys<'a>(
         .into_scoping();
     let mut constants = StringConstants(HashMap::new());
     constants.visit_program(program);
-    let mut keys = LiteralNamespaceKeys {
+    let mut keys = ConstantKeys {
         builder: AstBuilder::new(allocator),
         names_namespace,
+        declared_key,
         scoping: &scoping,
         constants: constants.0,
     };
@@ -1636,20 +1645,24 @@ impl<'a> Visit<'a> for StringConstants {
     }
 }
 
-/// Whether a module has a string key off a dotted name that names a namespace,
-/// before [`name_literal_namespace_keys`] resolves the names it found.
-struct NamespaceKeyCandidates<'f, F> {
+/// Whether a module has a constant key that may name a member, before [`name_constant_keys`] resolves the names it found.
+struct ConstantKeyCandidates<'f, F, K> {
     /// Whether a dotted name names a namespace object.
     names_namespace: &'f F,
+    /// The declared member an access names, by its span.
+    declared_key: &'f K,
     /// Whether one was found.
     found: bool,
 }
 
-impl<'a, F: Fn(&str) -> bool> Visit<'a> for NamespaceKeyCandidates<'_, F> {
+impl<'a, 'k, F: Fn(&str) -> bool, K: Fn(oxc::span::Span) -> Option<&'k str>> Visit<'a>
+    for ConstantKeyCandidates<'_, F, K>
+{
     fn visit_computed_member_expression(
         &mut self,
         member: &oxc::ast::ast::ComputedMemberExpression<'a>,
     ) {
+        self.found |= (self.declared_key)(member.span).is_some();
         self.found |= matches!(
             member.expression.without_parentheses(),
             Expression::StringLiteral(_)
@@ -1658,40 +1671,65 @@ impl<'a, F: Fn(&str) -> bool> Visit<'a> for NamespaceKeyCandidates<'_, F> {
         ) && dotted(&member.object).is_some_and(|path| (self.names_namespace)(&path));
         walk::walk_computed_member_expression(self, member);
     }
+
+    fn visit_binding_property(&mut self, property: &BindingProperty<'a>) {
+        self.found |= property.computed
+            && (self.declared_key)(oxc::span::GetSpan::span(&property.key)).is_some();
+        walk::walk_binding_property(self, property);
+    }
 }
 
-/// What [`name_literal_namespace_keys`] rewrites with.
-struct LiteralNamespaceKeys<'a, 's, F> {
+/// What [`name_constant_keys`] rewrites with.
+struct ConstantKeys<'a, 's, F, K> {
     /// Builds the new nodes.
     builder: AstBuilder<'a>,
     /// Whether a dotted name names a namespace object.
     names_namespace: F,
+    /// The declared member an access names, by its span.
+    declared_key: K,
     /// The module's bindings, which decide what the root of a dotted name is.
     scoping: &'s Scoping,
     /// The `const` bindings holding a constant string, by symbol.
     constants: HashMap<SymbolId, String>,
 }
 
-impl<'a, F: Fn(&str) -> bool> LiteralNamespaceKeys<'a, '_, F> {
-    /// The property `member` reads as a static member, when it is a string key
-    /// off a namespace.
+impl<'a, 'k, F: Fn(&str) -> bool, K: Fn(oxc::span::Span) -> Option<&'k str>>
+    ConstantKeys<'a, '_, F, K>
+{
+    /// The property `member` accesses as a static member, when its key is a
+    /// constant that names one.
     fn property(
         &self,
         member: &oxc::ast::ast::ComputedMemberExpression<'a>,
     ) -> Option<IdentifierName<'a>> {
-        let text = constant_key(&member.expression, Some(self.scoping), &self.constants)?;
-        let span = oxc::span::GetSpan::span(&member.expression);
-        (!member.optional
-            && oxc::syntax::identifier::is_identifier_name(&text)
-            && self.module_root(&member.object)
-            && dotted(&member.object).is_some_and(|path| (self.names_namespace)(&path)))
-        .then(|| {
+        let text = match (self.declared_key)(member.span) {
+            Some(declared) => declared.to_owned(),
+            None => self.namespace_member(member)?,
+        };
+        self.name(&text, oxc::span::GetSpan::span(&member.expression))
+    }
+
+    /// `text` as the name of a member at `span`, when it can be spelled as one.
+    fn name(&self, text: &str, span: oxc::span::Span) -> Option<IdentifierName<'a>> {
+        oxc::syntax::identifier::is_identifier_name(text).then(|| {
             IdentifierName::new(
                 span,
-                oxc::ast::ast::Str::from_str_in(&text, &self.builder.allocator()),
+                oxc::ast::ast::Str::from_str_in(text, &self.builder.allocator()),
                 &self.builder,
             )
         })
+    }
+
+    /// The constant key of `member`, when its object is a namespace.
+    fn namespace_member(
+        &self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'a>,
+    ) -> Option<String> {
+        let text = constant_key(&member.expression, Some(self.scoping), &self.constants)?;
+        (!member.optional
+            && self.module_root(&member.object)
+            && dotted(&member.object).is_some_and(|path| (self.names_namespace)(&path)))
+        .then_some(text)
     }
 
     /// Whether the identifier a dotted name starts at is no binding nested in
@@ -1720,18 +1758,48 @@ impl<'a, F: Fn(&str) -> bool> LiteralNamespaceKeys<'a, '_, F> {
     }
 }
 
-impl<'a, F: Fn(&str) -> bool> VisitMut<'a> for LiteralNamespaceKeys<'a, '_, F> {
+impl<'a, 'k, F: Fn(&str) -> bool, K: Fn(oxc::span::Span) -> Option<&'k str>> VisitMut<'a>
+    for ConstantKeys<'a, '_, F, K>
+{
     fn visit_expression(&mut self, expression: &mut Expression<'a>) {
         walk_mut::walk_expression(self, expression);
         if let Expression::ComputedMemberExpression(member) = expression
             && let Some(property) = self.property(member)
         {
-            let (span, object) = (member.span, self.object(member));
+            let (span, optional, object) = (member.span, member.optional, self.object(member));
             *expression = Expression::new_static_member_expression(
                 span,
                 object,
                 property,
-                false,
+                optional,
+                &self.builder,
+            );
+        }
+    }
+
+    fn visit_binding_property(&mut self, property: &mut BindingProperty<'a>) {
+        walk_mut::walk_binding_property(self, property);
+        let span = oxc::span::GetSpan::span(&property.key);
+        if property.computed
+            && let Some(name) = (self.declared_key)(span).and_then(|text| self.name(text, span))
+        {
+            property.key =
+                PropertyKey::StaticIdentifier(ArenaBox::new_in(name, &self.builder.allocator()));
+            property.computed = false;
+        }
+    }
+
+    fn visit_chain_element(&mut self, element: &mut ChainElement<'a>) {
+        walk_mut::walk_chain_element(self, element);
+        if let ChainElement::ComputedMemberExpression(member) = element
+            && let Some(property) = self.property(member)
+        {
+            let (span, optional, object) = (member.span, member.optional, self.object(member));
+            *element = ChainElement::new_static_member_expression(
+                span,
+                object,
+                property,
+                optional,
                 &self.builder,
             );
         }
@@ -1742,12 +1810,12 @@ impl<'a, F: Fn(&str) -> bool> VisitMut<'a> for LiteralNamespaceKeys<'a, '_, F> {
         if let SimpleAssignmentTarget::ComputedMemberExpression(member) = target
             && let Some(property) = self.property(member)
         {
-            let (span, object) = (member.span, self.object(member));
+            let (span, optional, object) = (member.span, member.optional, self.object(member));
             *target = SimpleAssignmentTarget::new_static_member_expression(
                 span,
                 object,
                 property,
-                false,
+                optional,
                 &self.builder,
             );
         }
@@ -1758,12 +1826,12 @@ impl<'a, F: Fn(&str) -> bool> VisitMut<'a> for LiteralNamespaceKeys<'a, '_, F> {
         if let AssignmentTarget::ComputedMemberExpression(member) = target
             && let Some(property) = self.property(member)
         {
-            let (span, object) = (member.span, self.object(member));
+            let (span, optional, object) = (member.span, member.optional, self.object(member));
             *target = AssignmentTarget::new_static_member_expression(
                 span,
                 object,
                 property,
-                false,
+                optional,
                 &self.builder,
             );
         }

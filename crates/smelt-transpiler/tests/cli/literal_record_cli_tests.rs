@@ -271,14 +271,15 @@ fn literal_with_observed_identity_keeps_its_identity() -> TestResult {
 }
 
 /// A literal whose key set or key order is observed keeps the map. `scores`
-/// is written through a computed key, the use a struct gets wrong.
+/// is written through a computed key, the use a struct gets wrong. `named` is
+/// written through a constant that names one property, which is that property.
 #[test]
 fn literal_with_observed_keys_stays_a_map() -> TestResult {
     verify_fixture(
         "keys-stay-a-map",
         &Lowering {
             maps: &["counters", "scores", "settings", "listed", "mixed"],
-            structs: &[],
+            structs: &["named"],
             typed: &[],
             receivers_typed: false,
         },

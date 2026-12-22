@@ -71,10 +71,12 @@
 use std::collections::HashMap;
 
 use oxc::ast::ast::{
-    Argument, TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator, UnaryOperator,
+    Argument, Expression, TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator,
+    UnaryOperator,
 };
 use oxc::ast_visit::{Visit, walk};
-use smelt_hir::{ErasureReason, Symbol, Type, TypeId, TypeParamDef};
+use oxc::span::GetSpan;
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Symbol, Type, TypeId, TypeParamDef};
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
@@ -259,7 +261,7 @@ impl ModuleBuilder<'_> {
                     if unary.operator == UnaryOperator::UnaryNegation =>
                 {
                     match &unary.argument {
-                        oxc::ast::ast::Expression::NumericLiteral(literal) => {
+                        Expression::NumericLiteral(literal) => {
                             Some(Self::numeric_property_key_name(-literal.value))
                         }
                         _ => None,
@@ -445,9 +447,9 @@ impl ModuleBuilder<'_> {
     ///
     /// A record that declares a method is left alone (`keyof` then names a
     /// member the property table does not list), and so is one with an index
-    /// signature, which keeps its own keyed store, and one with an optional,
-    /// union, erased or generic property, which the backend rule does not
-    /// dispatch over (its read stays the erased one). Without an index signature
+    /// signature, which keeps its own keyed store, and one with an erased or
+    /// generic property, whose join says nothing (its read stays the erased
+    /// one). Without an index signature
     /// TypeScript accepts a computed read of a record only with a key typed
     /// as its keys, so a `string` key here is a `keyof` key.
     pub(in crate::lowering) fn keyof_record_read_type(
@@ -472,36 +474,68 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let records_before = self.ctx.krate.erasures.len();
-        let span = self.erasure_anchor;
-        // The backend dispatches only over plain fields (no optional, union,
-        // erased or generic one, whose read type the union would flatten);
-        // the read is typed exactly when it can render it, so the two agree.
-        let plain = self
-            .record_source(object, span)
-            .ok()
-            .flatten()
-            .is_some_and(|source| {
-                source.fields.iter().all(|field| {
-                    !field.optional
-                        && !matches!(
-                            self.ctx.krate.types.get(field.ty),
-                            None | Some(
-                                Type::Optional(..)
-                                    | Type::Union(_)
-                                    | Type::Unknown
-                                    | Type::TypeParam { .. }
-                                    | Type::Mapped(_)
-                            )
-                        )
-                })
-            });
-        let read = if plain {
-            self.indexed_access_of(object, key, None)
-        } else {
-            None
-        };
+        let read = self.indexed_access_of(object, key, None).filter(|read| {
+            // An arm that is a type parameter has no generated union.
+            !self.flatten_union_member_types(*read).iter().any(|arm| {
+                matches!(
+                    self.ctx.krate.types.get(*arm),
+                    Some(Type::TypeParam { .. } | Type::Mapped(_))
+                )
+            })
+        });
         self.ctx.krate.erasures.truncate(records_before);
-        read
+        let read = read?;
+        let entry = (object, read);
+        if !self.ctx.krate.keyed_record_reads.contains(&entry) {
+            self.ctx.krate.keyed_record_reads.push(entry);
+        }
+        Some(read)
+    }
+
+    /// `lowered`, the value of `expression`, at the type of the properties its
+    /// key names, where it is typed as the join of all of the record's.
+    ///
+    /// `S[K]` lowers to that join (`keyof_record_read_type`), in a read
+    /// `s[key]` and in the result of a function that returns one. TypeScript
+    /// knows more where the key is known better: `read("size")` is a `number`
+    /// for `read<K extends keyof S>(key: K): S[K]`, and so is `s[key]` for a
+    /// `key: "size" | "count"`. The value is read as that arm of the join.
+    pub(in crate::lowering) fn keyed_read_at_named_property(
+        &mut self,
+        expression: &Expression<'_>,
+        lowered: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let joined = Self::expr_ty(body, lowered);
+        if !matches!(
+            expression,
+            Expression::CallExpression(_) | Expression::ComputedMemberExpression(_)
+        ) || !self
+            .ctx
+            .krate
+            .keyed_record_reads
+            .iter()
+            .any(|(_, read)| *read == joined)
+        {
+            return lowered;
+        }
+        let span = expression.span();
+        let records_before = self.ctx.krate.erasures.len();
+        let named = self
+            .checker_call_type(span.start, span.end)
+            .filter(|named| {
+                *named != joined
+                    && self.says_something(*named)
+                    && self.type_accepts_all_of(joined, *named)
+            });
+        self.ctx.krate.erasures.truncate(records_before);
+        named.map_or(lowered, |ty| {
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: lowered },
+                ty,
+                span: self.span(span.start, span.end),
+            })
+        })
     }
 
     /// The type a read of `field` produces: optional when the property may be

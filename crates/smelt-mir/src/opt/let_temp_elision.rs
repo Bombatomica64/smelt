@@ -524,6 +524,7 @@ mod tests {
             symbols: smelt_hir::SymbolInterner::default(),
             names: smelt_hir::OriginalNameTable::default(),
             accessor_fields: Vec::default(),
+            keyed_record_reads: Vec::default(),
             presence_fields: Vec::default(),
             json_extras_records: Vec::default(),
             inherited_member_types: Vec::new(),

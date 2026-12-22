@@ -551,7 +551,14 @@ pub fn to_hir_with_options(
             })
             .collect());
     }
-    link_module(&mut program, shapes, &allocator, path, ctx);
+    link_module(
+        &mut program,
+        shapes,
+        &allocator,
+        path,
+        ctx,
+        options.ts_facts,
+    );
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // A module's generic function constants are the functions they name.
@@ -713,7 +720,7 @@ pub fn predeclare_type_declarations_with_facts(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
-    link_module(&mut program, shapes, &allocator, path, ctx);
+    link_module(&mut program, shapes, &allocator, path, ctx, ts_facts);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // A module's generic function constants are the functions they name.
@@ -819,7 +826,14 @@ pub fn declare_early_bindings(
     }
     let allocator = Allocator::default();
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
-    link_module(&mut program, shapes, &allocator, path, ctx);
+    link_module(
+        &mut program,
+        shapes,
+        &allocator,
+        path,
+        ctx,
+        options.ts_facts,
+    );
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     let mut builder = module_builder(source, file_id, path, ctx, options);
     builder.read_program_facts(&program);
@@ -850,22 +864,27 @@ fn module_builder<'ctx>(
 
 /// Record the imports and exports of the module at `path` in the module graph,
 /// and write its exports as exports of their declarations
-/// ([`module_graph::export_declarations`]).
+/// ([`module_graph::export_declarations`]) and its accesses of declared
+/// members by their names ([`module_shapes::name_constant_keys`]).
 fn link_module<'a>(
     program: &mut Program<'a>,
     shapes: ModuleShapes,
     allocator: &'a Allocator,
     path: &str,
     ctx: &mut HirCtx,
+    checker: Option<&smelt_ts_model::TsTypeFacts>,
 ) {
     let mut record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
     let key = ModuleKey::of_path(path);
     if let Some(recorded) = ctx.module_graph.module(&key) {
         record.adopt_graph_facts(recorded);
     }
-    module_shapes::name_literal_namespace_keys(program, allocator, |dotted| {
-        ctx.module_graph.names_namespace(&key, dotted)
-    });
+    module_shapes::name_constant_keys(
+        program,
+        allocator,
+        |dotted| ctx.module_graph.names_namespace(&key, dotted),
+        |access| checker?.declared_key(path, access.start, access.end),
+    );
     let reads = ctx.early_reads.reads.get(&key);
     module_graph::export_declarations(
         program,

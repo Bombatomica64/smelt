@@ -194,7 +194,10 @@ impl FunctionEmitter<'_> {
             Callee::Op(op, Some(ty)) => Ok(self.rvalue_expr_for_dest(op, *ty)?.into()),
             Callee::Op(op, None) => Ok(self.fallible_op_call(op, dest_ty)?.text),
             Callee::BaseInit(func) => self.base_initializer_call(*func, args),
-            Callee::Static(func, _) => self.static_call(*func, args, dest_ty),
+            Callee::Static(..) => match self.static_call_of(callee, args, dest_ty)? {
+                Some(call) => self.static_call(call),
+                None => Err(EmitError::new("a static call names its function")),
+            },
             Callee::Indirect(indirect_callee) => self.indirect_call(indirect_callee, args),
         }
     }
@@ -427,9 +430,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(call_text);
         }
-        if let Callee::Static(func, _) = callee
-            && let Some(adapter) = self.static_call_mut_list_adapter(*func, args, dest_ty)?
-        {
+        if let Some(adapter) = self.static_call_mut_list_adapter(callee, args, dest_ty)? {
             return Ok(adapter);
         }
         // Seam 2 (`emitter::seam_assertions`): the argument half of this call
@@ -492,14 +493,10 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         (source_ty, dest_ty): (TypeId, TypeId),
     ) -> Result<Option<UnionReturn>, EmitError> {
-        let Callee::Static(func, _) = callee else {
+        let Some(call) = self.static_call_of(callee, args, Some(dest_ty))? else {
             return Ok(None);
         };
-        let function = self
-            .mir
-            .functions
-            .get(id_index(func.0, "function index does not fit usize")?)
-            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+        let function = call.function;
         let declared = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
@@ -517,7 +514,7 @@ impl FunctionEmitter<'_> {
         // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
         // so `project_union_value` routes that arm's value by its runtime
         // tag instead of reading it as excluded.
-        let bindings = match self.call_monomorphization(function, args, Some(dest_ty))? {
+        let bindings = match self.call_monomorphization(call)? {
             Some(pinned) if [source_ty, returned].contains(&pinned.return_ty) => pinned.bindings,
             Some(_) => return Ok(None),
             None => CalleeTypeParamBindings::all_erased(
@@ -572,18 +569,14 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         (source_ty, dest_ty): (TypeId, TypeId),
     ) -> Result<Option<(TypeId, CalleeTypeParamBindings)>, EmitError> {
-        let Callee::Static(func, _) = callee else {
+        let Some(call) = self.static_call_of(callee, args, Some(dest_ty))? else {
             return Ok(None);
         };
-        let function = self
-            .mir
-            .functions
-            .get(id_index(func.0, "function index does not fit usize")?)
-            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+        let function = call.function;
         if !self.callee_emits_generics(function.id) {
             return Ok(None);
         }
-        let Some(pinned) = self.call_monomorphization(function, args, Some(dest_ty))? else {
+        let Some(pinned) = self.call_monomorphization(call)? else {
             return Ok(None);
         };
         if pinned.return_ty != source_ty {
@@ -625,14 +618,10 @@ impl FunctionEmitter<'_> {
             // The initializer answers the receiver it was handed, which is the
             // derived instance the destination holds.
             Callee::BaseInit(_) => dest_ty,
-            Callee::Static(func, _) => {
-                let function = self
-                    .mir
-                    .functions
-                    .get(id_index(func.0, "function index does not fit usize")?)
-                    .ok_or_else(|| EmitError::new("call references an unknown function"))?;
-                self.static_call_result_ty(function, args, dest_ty)?
-            }
+            Callee::Static(..) => match self.static_call_of(callee, args, Some(dest_ty))? {
+                Some(call) => self.static_call_result_ty(call, dest_ty)?,
+                None => dest_ty,
+            },
             Callee::Indirect(_) | Callee::Builtin(_) | Callee::Op(..) => {
                 self.call_source_ty(callee, Some(dest_ty))?
             }
@@ -906,20 +895,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// A direct call of a function this program defines.
-    pub(super) fn static_call(
-        &self,
-        func: FuncId,
-        args: &[Operand],
-        dest_ty: Option<TypeId>,
-    ) -> Result<RenderedCall, EmitError> {
-        let function = self
-            .mir
-            .functions
-            .get(id_index(func.0, "function index does not fit usize")?)
-            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+    pub(super) fn static_call(&self, call: StaticCall<'_>) -> Result<RenderedCall, EmitError> {
+        let StaticCall { function, args, .. } = call;
         if let HirOrigin::ClassConstructor { class, .. } = function.origin {
             let class_name = self.type_rust_name(class)?;
-            let arguments = self.call_arguments(function, args, dest_ty)?;
+            let arguments = self.call_arguments(call)?;
             let mut rendered_args = self.render_call_arguments(&arguments, function, args, None)?;
             for param in function.params.iter().skip(args.len()) {
                 let target_ty = self.function_local_decl(function, *param)?.ty;
@@ -954,7 +934,7 @@ impl FunctionEmitter<'_> {
             // the receiver's own method and slot hold.
             let super_copy = match self.mir.types.get(self.operand_ty(receiver)?) {
                 Some(Type::Class { name, .. })
-                    if self.context.is_super_call(self.mir, *name, func) =>
+                    if self.context.is_super_call(self.mir, *name, function.id) =>
                 {
                     crate::classes::super_copy_name(self.context, function)
                 }
@@ -975,12 +955,12 @@ impl FunctionEmitter<'_> {
             // decision types the call's result (`call_emitted_source_ty`),
             // and each argument renders at its parameter with the call's
             // bindings applied, so `U` is the caller's concrete type.
-            let pinned = self.call_monomorphization(function, args, dest_ty)?;
+            let pinned = self.call_monomorphization(call)?;
             let mut rendered_args = self.render_call_arguments(
-                &self.call_arguments(function, args, dest_ty)?,
+                &self.call_arguments(call)?,
                 function,
                 rest,
-                pinned.as_ref().map(|call| &call.bindings),
+                pinned.as_ref().map(|instance| &instance.bindings),
             )?;
             // A parameter the call OMITS is padded with its default, the
             // way the static-method and free-function arms already pad
@@ -1022,31 +1002,31 @@ impl FunctionEmitter<'_> {
                 Vec::new()
             };
             let arg_values = rendered_args.join(", ");
-            let call = receiver_text.postfix(format!(".{method_name}({arg_values})"));
-            let call = if prebound.is_empty() {
-                call
+            let invoked = receiver_text.postfix(format!(".{method_name}({arg_values})"));
+            let rendered = if prebound.is_empty() {
+                invoked
             } else {
                 RustExpr::atom(format!(
-                    "{{ {} {call} }}",
+                    "{{ {} {invoked} }}",
                     prebound.join(" "),
-                    call = call.delimited()
+                    invoked = invoked.delimited()
                 ))
             };
             if self.inherited_self_call_is_infallible(function, receiver) {
                 return Ok(RenderedCall::propagating(RustExpr::atom(format!(
                     "Ok::<_, Box<dyn std::error::Error>>({})",
-                    call.delimited()
+                    rendered.delimited()
                 ))));
             }
             return Ok(RenderedCall::propagating_if(
-                call,
+                rendered,
                 self.call_is_throwing(function),
             ));
         }
         if let HirOrigin::ClassStaticMethod { class, .. } = function.origin {
-            return self.class_static_method_call(function, class, args, None, dest_ty);
+            return self.class_static_method_call(call, class, None);
         }
-        self.static_call_positional(args, function, dest_ty)
+        self.static_call_positional(call)
     }
 
     /// `Class.staticMethod(args)`: the receiver-free associated function
@@ -1058,12 +1038,11 @@ impl FunctionEmitter<'_> {
     /// call through its own name.
     pub(super) fn class_static_method_call(
         &self,
-        function: &MirFunction,
+        call: StaticCall<'_>,
         class: Symbol,
-        args: &[Operand],
         receiver: Option<Symbol>,
-        dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
+        let StaticCall { function, args, .. } = call;
         // `Class.staticMethod(args)` lowers to the receiver-free
         // associated function `Class::staticMethod(args)`. Arguments
         // are coerced to the emitted parameter types like any other
@@ -1072,12 +1051,8 @@ impl FunctionEmitter<'_> {
         let method_name = static_method_rust_name(self.context, function.id)?;
         // A static method declaring its own Rust generics
         // (`static create<T>(v: T)`) monomorphizes like a free function.
-        let mut rendered_args = self.render_call_arguments(
-            &self.call_arguments(function, args, dest_ty)?,
-            function,
-            args,
-            None,
-        )?;
+        let mut rendered_args =
+            self.render_call_arguments(&self.call_arguments(call)?, function, args, None)?;
         for param in function.params.iter().skip(args.len()) {
             let target_ty = self.function_local_decl(function, *param)?.ty;
             rendered_args.push(self.missing_argument_value(target_ty)?);
@@ -1102,12 +1077,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// A call whose callee takes its arguments by position: rest and default parameters filled in.
-    fn static_call_positional(
-        &self,
-        args: &[Operand],
-        function: &MirFunction,
-        dest_ty: Option<TypeId>,
-    ) -> Result<RenderedCall, EmitError> {
+    fn static_call_positional(&self, call: StaticCall<'_>) -> Result<RenderedCall, EmitError> {
+        let StaticCall { function, args, .. } = call;
         let rust_function_name = self.function_rust_name(function)?;
         let emitted_params =
             self.emitted_function_param_types(&self.emitted_signature_key(function)?)?;
@@ -1116,8 +1087,8 @@ impl FunctionEmitter<'_> {
         // callee at the caller's concrete types (arguments pass through,
         // the call's type is the substituted return) or it does not
         // (everything erases).
-        let monomorphization = self.call_monomorphization(function, args, dest_ty)?;
-        let arguments = self.call_arguments(function, args, dest_ty)?;
+        let monomorphization = self.call_monomorphization(call)?;
+        let arguments = self.call_arguments(call)?;
         let mut rendered_args = self.render_call_arguments(
             &arguments,
             function,
