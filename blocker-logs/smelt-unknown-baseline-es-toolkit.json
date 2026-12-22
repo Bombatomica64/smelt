@@ -1,10 +1,10 @@
 {
   "version": 1,
   "files_scanned": 744,
-  "total": 45906,
+  "total": 45909,
   "category_totals": {
-    "avoidable-erasure": 12411,
-    "legitimate-boundary": 30829,
+    "avoidable-erasure": 12412,
+    "legitimate-boundary": 30831,
     "runtime-prelude": 2666
   },
   "shapes": [
@@ -10706,6 +10706,13 @@
     },
     {
       "category": "avoidable-erasure",
+      "shape": "let result: Option<bool> = (_smelt_tmp_N)(&(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().and_then(|smelt_value| match smelt_value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, smelt_value => Some(SmeltUnionN::from_smelt_unknown((smelt_value).into_smelt_unknown())) }), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)));",
+      "occurrences": 5,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/isEqualWith.rs:36"
+    },
+    {
+      "category": "avoidable-erasure",
       "shape": "let signal: Option<SmeltUnknown> = __paramN.signal.clone();",
       "occurrences": 5,
       "files": 5,
@@ -13223,13 +13230,6 @@
       "occurrences": 4,
       "files": 1,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/rest_spec.rs:10"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let result: Option<bool> = (_smelt_tmp_N)(&(closure_arg_N.into_smelt_unknown_with(|smelt_value| smelt_value)), &(SmeltUnknown::Undefined), None, &(SmeltUnknown::Undefined), &(SmeltUnknown::Undefined), &(SmeltUnknown::Undefined));",
-      "occurrences": 4,
-      "files": 1,
-      "example": "target/compat-repos/es-toolkit/dist-smelt/src/isEqualWith.rs:36"
     },
     {
       "category": "avoidable-erasure",
@@ -20083,6 +20083,13 @@
       "occurrences": 2,
       "files": 2,
       "example": "target/compat-repos/es-toolkit/dist-smelt/src/isEqualWith_1.rs:146"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "let result: Option<bool> = (_smelt_tmp_N)(&(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().and_then(|smelt_value| match smelt_value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, smelt_value => Some(SmeltUnionN::from_smelt_unknown((smelt_value).into_smelt_unknown())) }), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)), &(closure_arg_N.borrow().get({ let smelt_normalized = N as iN; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnknown::Undefined)));",
+      "occurrences": 2,
+      "files": 1,
+      "example": "target/compat-repos/es-toolkit/dist-smelt/src/isEqualWith.rs:36"
     },
     {
       "category": "legitimate-boundary",
@@ -44220,7 +44227,7 @@
         {
           "files": "library",
           "source_files": 559,
-          "avoidable_occurrences": 5646,
+          "avoidable_occurrences": 5647,
           "records": 2848,
           "avoidable": 2398,
           "avoidable_except_explicit_any": 1290,

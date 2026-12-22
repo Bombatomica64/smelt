@@ -104,7 +104,7 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
 | es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14672 | 471 | 6456 | 29.9% |
-|  | reads | 399 | 58 | 935 | 67.2% |
+|  | reads | 399 | 58 | 941 | 67.3% |
 |  | calls | 2328 | 77 | 1046 | 30.3% |
 | remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14925 | 522 | 6575 | 29.9% |
 |  | reads | 335 | 33 | 782 | 68.0% |
@@ -135,7 +135,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160909 | 7788 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2666 | 30829 | 12411 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2666 | 30831 | 12412 | blocking, may only fall |
 | remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2323 | 48594 | 12420 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2649 | 33099 | 7526 | blocking, may only fall |
 <!-- results:unknown:end -->
@@ -368,7 +368,7 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 82.56% |
+| Functions | 82.57% |
 | Lines | 85.03% |
 | Regions | 78.84% |
 | Branches | 73.75% |
@@ -377,7 +377,7 @@ label.
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 92.33% | 87.81% | 76.46% |
+| `smelt-codegen-rust` | 92.36% | 87.82% | 76.46% |
 | `smelt-frontend-py` | 88.77% | 84.06% | 73.68% |
 | `smelt-frontend-ts` | 92.96% | 87.21% | 75.81% |
 | `smelt-hir` | 89.32% | 83.54% | 74.37% |
@@ -385,12 +385,13 @@ label.
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
 | `smelt-runtime` | 37.05% | 44.76% | 44.37% |
-| `smelt-specialize` | 71.31% | 79.71% | 62.50% |
+| `smelt-specialize` | 71.31% | 79.82% | 62.50% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
 | `smelt-transpiler` | 85.02% | 83.84% | 73.36% |
 | `smelt-ts-model` | 93.94% | 95.04% | 50.00% |
 | `smelt-ts-types` | 88.31% | 91.89% | 86.73% |
 <!-- COVERAGE:END -->
+
 
 
 
