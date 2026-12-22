@@ -333,3 +333,4 @@ mod specialization_tests;
 mod sweep_round3_tests;
 #[cfg(feature = "ty")]
 mod ty_resolution_tests;
+mod type_bindings_tests;

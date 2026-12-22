@@ -61,9 +61,9 @@ impl FunctionEmitter<'_> {
     /// Whether a nested list (an element of type `ty` of another list) must be
     /// erased by [`Self::erase_rendered`] rather than by its storage type's
     /// `IntoSmeltUnknown`, which copies it: the inner list is typed and has a
-    /// live view, so
-    /// `rows[0].push(5)` through the erased handle is the caller's `rows[0]`, or
-    /// it holds functions, whose erasure is an adapter and not an impl.
+    /// live view, so `rows[0].push(5)` through the erased handle is the caller's
+    /// `rows[0]`, or it holds functions, whose erasure is an adapter and not an
+    /// impl.
     pub(super) fn nested_list_has_its_own_erasure(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::List(item))
             if !self.list_items_render_as_unknown(ty, &self.render_scope())

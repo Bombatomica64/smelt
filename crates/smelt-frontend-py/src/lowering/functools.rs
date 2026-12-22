@@ -772,10 +772,6 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let required = function.required_params.unwrap_or(function.params.len());
-        let mut type_params = Vec::new();
-        for param in &function.params {
-            self.collect_type_param_names(param.ty, &mut type_params);
-        }
         let params = function
             .params
             .iter()
@@ -789,7 +785,7 @@ impl ModuleBuilder<'_> {
         Some(PartialTarget::Function {
             params,
             return_ty: function.return_ty,
-            generic: !function.type_params.is_empty() || !type_params.is_empty(),
+            generic: !function.type_params.is_empty(),
         })
     }
 

@@ -817,17 +817,8 @@ impl ModuleBuilder<'_> {
                                 })
                             })
                             .collect::<Vec<_>>();
-                        // A Python callee's type parameters are the ones its
-                        // parameter types mention (it declares none in HIR).
-                        let mut type_params = function
-                            .type_params
-                            .iter()
-                            .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
-                            .collect::<Vec<_>>();
-                        for param in &params {
-                            self.collect_type_param_names(*param, &mut type_params);
-                        }
-                        let args = self.callable_call_args(
+                        let type_params = function.type_params.iter().map(|param| param.name).collect::<Vec<_>>();
+                        let (args, instantiation) = self.instantiated_call_args(
                             call,
                             body,
                             &CallableCallSignature {
@@ -842,12 +833,7 @@ impl ModuleBuilder<'_> {
                         )?;
                         // A generic callee's result is its return type under
                         // the parameters this call solved.
-                        let call_ty = if type_params.is_empty() {
-                            return_ty
-                        } else {
-                            let solved = std::mem::take(&mut self.last_call_substitutions);
-                            self.substitute_alias_params(return_ty, &solved)
-                        };
+                        let call_ty = self.instantiate(return_ty, &instantiation);
                         return Ok(Some(body.push_expr(HirExpr {
                             kind: ExprKind::Call { callee, args },
                             ty: call_ty,
@@ -1094,13 +1080,26 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower and validate Python call arguments for a statically typed callable.
+    /// Lower and validate Python call arguments for a callable that declares
+    /// no type parameters of its own.
     fn callable_call_args(
         &mut self,
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
         signature: &CallableCallSignature<'_>,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        self.instantiated_call_args(call, body, signature).map(|(args, _)| args)
+    }
+
+    /// Lower and validate Python call arguments for a statically typed
+    /// callable, with what this call binds the callee's type parameters to.
+    fn instantiated_call_args(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        body: &mut Body,
+        signature: &CallableCallSignature<'_>,
+    ) -> Result<(Vec<smelt_hir::ExprId>, Instantiation), SmeltError> {
+        let mut instantiation = Instantiation::new(signature.type_params.to_vec());
         let span = self.span(call.range());
         let supplied_positional_count = call.arguments.args.len();
         if signature.param_names.is_none()
@@ -1142,7 +1141,7 @@ impl ModuleBuilder<'_> {
             .take(packed_param_start)
             .enumerate()
             .map(|(index, arg)| {
-                let hint = signature.params.get(index).copied().filter(|param| !self.mentions_type_params(*param, signature.type_params));
+                let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
                 self.expression_with_hint(arg, body, hint)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -1175,7 +1174,7 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            let hint = signature.params.get(index).copied().filter(|param| !self.mentions_type_params(*param, signature.type_params));
+            let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
             fixed_args[index] = Some(self.expression_with_hint(&keyword.value, body, hint)?);
         }
         if signature.kwarg.is_none() && !extra_keywords.is_empty() {
@@ -1185,6 +1184,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let mut args = Vec::with_capacity(signature.params.len());
+        let passed: Vec<bool> = fixed_args.iter().map(Option::is_some).collect();
         for (index, supplied) in fixed_args.into_iter().enumerate() {
             if let Some(arg) = supplied {
                 args.push(arg);
@@ -1201,52 +1201,56 @@ impl ModuleBuilder<'_> {
             };
             args.push(default);
         }
-        // A module function passed where the callee takes a callable
-        // (`apply(add, 5)`) is a value there: the forwarding closure every
-        // other value position of a `def` gets (`function_item_closure`).
-        for arg in &mut args {
-            let index = usize::try_from(arg.0).unwrap_or(usize::MAX);
-            if let ExprKind::Item(item) = body.exprs[index].kind
-                && matches!(self.item_ref(item), Item::Function(_))
-            {
-                let item_span = Self::expr_span(body, *arg);
-                *arg = self.function_item_closure(item, *arg, item_span, body)?;
+        let packed_args = signature
+            .vararg
+            .map(|meta| {
+                let packed = call
+                    .arguments
+                    .args
+                    .iter()
+                    .skip(meta.index)
+                    .map(|arg| self.expression(arg, body))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok::<_, SmeltError>((meta.item_ty, packed))
+            })
+            .transpose()?;
+        // What the call says about the callee's type parameters: the type of
+        // each value it passes. A parameter left to its default says nothing.
+        for (index, param) in signature.params.iter().enumerate().take(args.len()) {
+            if passed[index] && self.module_function_argument(args[index], body).is_none() {
+                let supplied = Self::expr_ty(body, args[index]);
+                self.collect_type_evidence(*param, supplied, EvidencePosition::Lower, &mut instantiation);
             }
         }
-        if let Some(meta) = signature.vararg {
-            let packed_args = call
-                .arguments
-                .args
-                .iter()
-                .skip(meta.index)
-                .map(|arg| self.expression(arg, body))
-                .collect::<Result<Vec<_>, _>>()?;
-            let rest_ty = self.intern_type(Type::List(meta.item_ty));
+        if let Some((item_ty, packed)) = &packed_args {
+            for arg in packed {
+                let supplied = Self::expr_ty(body, *arg);
+                self.collect_type_evidence(*item_ty, supplied, EvidencePosition::Lower, &mut instantiation);
+            }
+        }
+        self.solve_type_evidence(&mut instantiation);
+        self.callback_arguments(&mut args, signature, &mut instantiation, body)?;
+        if let Some((item_ty, packed)) = packed_args {
+            let item = self.instantiate(item_ty, &instantiation);
+            let rest_ty = self.intern_type(Type::List(item));
             args.push(body.push_expr(HirExpr {
-                kind: ExprKind::ListLit(packed_args),
+                kind: ExprKind::ListLit(packed),
                 ty: rest_ty,
                 span,
             }));
         }
         if let Some(meta) = signature.kwarg {
-            args.push(self.kwargs_argument(&extra_keywords, meta.value_ty, span, body)?);
+            let value_ty = self.instantiate(meta.value_ty, &instantiation);
+            args.push(self.kwargs_argument(&extra_keywords, value_ty, span, body)?);
         }
-        // A generic callee's parameters are solved from the arguments, and the
-        // arguments checked against the solved types.
-        let mut solved = HashMap::new();
-        if !signature.type_params.is_empty() {
-            for (arg, expected) in args.iter().zip(signature.params) {
-                let supplied = Self::expr_ty(body, *arg);
-                self.solve_type_params(*expected, supplied, signature.type_params, &mut solved);
-            }
-        }
+        // Each argument is checked against its parameter as this call
+        // instantiates it.
         let expected_types = signature
             .params
             .iter()
-            .map(|param| self.substitute_alias_params(*param, &solved))
+            .map(|param| self.instantiate(*param, &instantiation))
             .collect::<Vec<_>>();
-        self.last_call_substitutions = solved;
-        for (arg, expected) in args.iter_mut().zip(&expected_types) {
+        for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
             let supplied = Self::expr_ty(body, *arg);
             // An argument to a TypeScript function crosses into TypeScript's
             // view of its text (`smelt_hir::language_view`).
@@ -1275,26 +1279,10 @@ impl ModuleBuilder<'_> {
                 *arg = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *expected, span: arg_span });
                 continue;
             }
-            // A value is an `Optional` of its own type (a defaulted parameter).
-            // A value of one arm of an optional union is a value of the
-            // optional (`int` for `int | str | None`).
-            let optional_of_supplied = matches!(self.ctx.krate.types.get(*expected), Some(Type::Optional(inner, _))
-                if *inner == supplied
-                    || matches!(self.ctx.krate.types.get(*inner), Some(Type::Union(arms)) if arms.contains(&supplied)));
-            // A value of one arm is a value of the union declaring that arm.
-            let arm_of_union = matches!(self.ctx.krate.types.get(*expected), Some(Type::Union(arms)) if arms.contains(&supplied));
-            // A subclass instance is an instance of each of its bases; the
-            // code generator upcasts it to the base's handle, as it does for
-            // an annotated assignment (`b: Base = Leaf()`).
-            let subclass_of_expected = matches!(
-                (self.ctx.krate.types.get(*expected), self.ctx.krate.types.get(supplied)),
-                (Some(&Type::Class { name: base, args: ref base_args }), Some(&Type::Class { name: leaf, args: ref leaf_args }))
-                    if base_args.is_empty() && leaf_args.is_empty() && self.class_extends(leaf, base)
-            );
-            if supplied != *expected
-                && !optional_of_supplied
-                && !arm_of_union
-                && !subclass_of_expected
+            // A value is an `Optional` of its own type (a defaulted
+            // parameter), of the union declaring its type as an arm, and an
+            // instance of each of its class's bases.
+            if !self.is_value_of(supplied, *expected)
                 && !self.structurally_conforms(*expected, supplied)
             {
                 return Err(SmeltError::unsupported(
@@ -1305,119 +1293,84 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
+            // An argument for a parameter that mentions `T` enters the call at
+            // the type this call gives it (a `Dog` for `T = Animal` is an
+            // `Animal`), so that every argument agrees on what `T` is.
+            if supplied != *expected && expected != declared {
+                let arg_span = Self::expr_span(body, *arg);
+                *arg = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: *arg }, ty: *expected, span: arg_span });
+            }
         }
-        Ok(args)
+        Ok((args, instantiation))
     }
 
-    /// Add the names of the type parameters `ty` mentions to `names`.
-    fn collect_type_param_names(&self, ty: TypeId, names: &mut Vec<String>) {
-        match self.ctx.krate.types.get(ty).cloned() {
-            Some(Type::TypeParam { name }) => {
-                if let Some(text) = self.ctx.krate.symbols.get(name)
-                    && !names.iter().any(|known| known == text)
-                {
-                    names.push(text.to_owned());
-                }
-            }
-            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item)) => {
-                self.collect_type_param_names(item, names);
-            }
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                self.collect_type_param_names(key, names);
-                self.collect_type_param_names(value, names);
-            }
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                for item in items {
-                    self.collect_type_param_names(item, names);
-                }
-            }
-            Some(Type::Function(function)) => {
-                for param in &function.params {
-                    self.collect_type_param_names(*param, names);
-                }
-                self.collect_type_param_names(function.return_ty, names);
-            }
-            _ => {}
+    /// The module function `arg` names, when the argument is one.
+    fn module_function_argument(&self, arg: smelt_hir::ExprId, body: &Body) -> Option<ItemId> {
+        let index = usize::try_from(arg.0).unwrap_or(usize::MAX);
+        match body.exprs.get(index)?.kind {
+            ExprKind::Item(item) if matches!(self.item_ref(item), Item::Function(_)) => Some(item),
+            _ => None,
         }
     }
 
-    /// Whether `ty` mentions one of `params` (a callee's type parameters).
-    fn mentions_type_params(&self, ty: TypeId, params: &[String]) -> bool {
-        if params.is_empty() {
-            return false;
-        }
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => {
-                self.ctx.krate.symbols.get(*name).is_some_and(|text| params.iter().any(|param| param == text))
+    /// Whether the module function `arg`, passed for `param`, can say its own
+    /// types: it is not generic, or the call already binds what it receives.
+    fn callback_is_typed(&self, arg: smelt_hir::ExprId, param: TypeId, instantiation: &Instantiation, body: &Body) -> bool {
+        let generic = self
+            .module_function_argument(arg, body)
+            .is_some_and(|item| matches!(self.item_ref(item), Item::Function(function) if !function.type_params.is_empty()));
+        !generic
+            || match self.ctx.krate.types.get(param) {
+                Some(Type::Function(function)) => {
+                    !function.params.iter().any(|received| self.mentions_unbound(*received, instantiation))
+                }
+                _ => true,
             }
-            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item)) => {
-                self.mentions_type_params(*item, params)
-            }
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                self.mentions_type_params(*key, params) || self.mentions_type_params(*value, params)
-            }
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.clone().iter().any(|item| self.mentions_type_params(*item, params))
-            }
-            Some(Type::Function(function)) => {
-                let (fn_params, fn_return) = (function.params.clone(), function.return_ty);
-                fn_params.iter().any(|param| self.mentions_type_params(*param, params))
-                    || self.mentions_type_params(fn_return, params)
-            }
-            _ => false,
-        }
     }
 
-    /// Solve `params` (a callee's type parameters, by name) by matching the
-    /// declared `expected` type against the `supplied` argument type, the
-    /// first binding winning.
-    fn solve_type_params(
-        &self,
-        expected: TypeId,
-        supplied: TypeId,
-        params: &[String],
-        solved: &mut HashMap<String, TypeId>,
-    ) {
-        let (Some(expected_ty), Some(supplied_ty)) =
-            (self.ctx.krate.types.get(expected).cloned(), self.ctx.krate.types.get(supplied).cloned())
-        else {
-            return;
-        };
-        match (expected_ty, supplied_ty) {
-            (Type::TypeParam { name }, _) => {
-                if let Some(text) = self.ctx.krate.symbols.get(name)
-                    && params.iter().any(|param| param == text)
-                {
-                    solved.entry(text.to_owned()).or_insert(supplied);
-                }
+    /// Turn each module function passed where the callee takes a callable
+    /// (`apply(add, 5)`) into a value there: the forwarding closure every
+    /// other value position of a `def` gets (`function_item_closure`), at the
+    /// parameter types it is called with.
+    ///
+    /// A generic function has no types of its own to offer (`identity` is
+    /// `T -> T` for a `T` nobody but it knows), so it waits until the other
+    /// arguments bind what it receives, and then says what it returns:
+    /// `apply(identity, 2)` binds `U` to `int` through it. One whose
+    /// parameters nothing binds is passed at its declared types.
+    fn callback_arguments(
+        &mut self,
+        args: &mut [smelt_hir::ExprId],
+        signature: &CallableCallSignature<'_>,
+        instantiation: &mut Instantiation,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let mut callbacks: Vec<usize> = (0..args.len())
+            .filter(|&index| self.module_function_argument(args[index], body).is_some())
+            .collect();
+        while !callbacks.is_empty() {
+            let ready = callbacks
+                .iter()
+                .position(|&index| self.callback_is_typed(args[index], signature.params[index], instantiation, body));
+            let index = callbacks.remove(ready.unwrap_or(0));
+            let arg = args[index];
+            let Some(item) = self.module_function_argument(arg, body) else {
+                continue;
+            };
+            let param = signature.params[index];
+            let expected = self.instantiate(param, instantiation);
+            let received = match self.ctx.krate.types.get(expected) {
+                Some(Type::Function(function)) if ready.is_some() => Some(function.params.clone()),
+                _ => None,
+            };
+            args[index] = self.function_item_closure(item, arg, received.as_deref(), body)?;
+            if ready.is_some() {
+                let supplied = Self::expr_ty(body, args[index]);
+                self.collect_type_evidence(param, supplied, EvidencePosition::Lower, instantiation);
+                self.solve_type_evidence(instantiation);
             }
-            (Type::List(expected_item), Type::List(supplied_item))
-            | (Type::Set(expected_item), Type::Set(supplied_item))
-            | (Type::Optional(expected_item, _), Type::Optional(supplied_item, _))
-            | (Type::Future(expected_item), Type::Future(supplied_item)) => {
-                self.solve_type_params(expected_item, supplied_item, params, solved);
-            }
-            (Type::Optional(expected_item, _), _) => self.solve_type_params(expected_item, supplied, params, solved),
-            (Type::Dict(expected_key, expected_value), Type::Dict(supplied_key, supplied_value))
-            | (Type::JsMap(expected_key, expected_value), Type::JsMap(supplied_key, supplied_value)) => {
-                self.solve_type_params(expected_key, supplied_key, params, solved);
-                self.solve_type_params(expected_value, supplied_value, params, solved);
-            }
-            (Type::Tuple(expected_items), Type::Tuple(supplied_items)) if expected_items.len() == supplied_items.len() => {
-                for (expected_item, supplied_item) in expected_items.into_iter().zip(supplied_items) {
-                    self.solve_type_params(expected_item, supplied_item, params, solved);
-                }
-            }
-            (Type::Function(expected_fn), Type::Function(supplied_fn))
-                if expected_fn.params.len() == supplied_fn.params.len() =>
-            {
-                for (expected_param, supplied_param) in expected_fn.params.iter().zip(&supplied_fn.params) {
-                    self.solve_type_params(*expected_param, *supplied_param, params, solved);
-                }
-                self.solve_type_params(expected_fn.return_ty, supplied_fn.return_ty, params, solved);
-            }
-            _ => {}
         }
+        Ok(())
     }
 
     /// Packs Python keyword arguments into the lowered `**kwargs` dictionary argument.
