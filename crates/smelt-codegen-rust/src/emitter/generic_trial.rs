@@ -866,7 +866,7 @@ impl<'mir> FunctionEmitter<'mir> {
                         return Ok(false);
                     }
                     Some(Terminator::Call {
-                        callee: Callee::Static(callee, _),
+                        callee: Callee::Static(callee, stated),
                         args,
                         dest,
                         ..
@@ -883,11 +883,12 @@ impl<'mir> FunctionEmitter<'mir> {
                         // erased callee takes them.
                         if self.callee_emits_generics(*callee)
                             && self
-                                .call_monomorphization(
-                                    callee_fn,
+                                .call_monomorphization(StaticCall {
+                                    function: callee_fn,
                                     args,
-                                    self.local_decl(*dest).ok().map(|local| local.ty),
-                                )?
+                                    dest: self.local_decl(*dest).ok().map(|local| local.ty),
+                                    stated,
+                                })?
                                 .is_some()
                         {
                             continue;
