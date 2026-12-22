@@ -7,7 +7,8 @@
 //! lowered here:
 //!
 //! - a receiver whose PRESENT type keys a builtin rule (`string | undefined`,
-//!   a record's `Object.prototype` call): the call is lowered once with the
+//!   a record's `Object.prototype` call) or is erased (an optional host object):
+//!   the call is lowered once with the
 //!   receiver narrowed to that type and wrapped as `present ? call : undefined`;
 //! - an ERASED receiver or callee: tag tests on the tested value, the call in
 //!   the present arm;
@@ -27,7 +28,7 @@ use smelt_hir::{Body, Expr, ExprKind, Type};
 use std::collections::HashMap;
 
 impl ModuleBuilder<'_> {
-    /// Lower `local?.method(..)` on an absent-able STRING or ARRAY local.
+    /// Lower `local?.method(..)` on an absent-able STRING, ARRAY or erased local.
     ///
     /// The builtin method handlers are keyed on the receiver's static type, and
     /// `string | undefined` is not `string`, so `base?.at(-1)` fell through to
@@ -78,7 +79,9 @@ impl ModuleBuilder<'_> {
     /// Whether a call through `?.` on a receiver whose present type is `ty`
     /// is lowered by narrowing the receiver to `ty` and wrapping the call
     /// (`optional_builtin_receiver_call`): the builtin method handlers keyed
-    /// on `ty` ([`Self::builtin_keyed_receiver_type`]), and a record's
+    /// on `ty` ([`Self::builtin_keyed_receiver_type`]), an erased receiver
+    /// (`signal?.addEventListener(..)` on an `AbortSignal | undefined`, whose
+    /// member would otherwise be read off the absent value), and a record's
     /// `Object.prototype` call (`maybe?.toString()`, see
     /// `record_object_prototype_call`), which names no own property of the
     /// record and so has no field to read off it.
@@ -87,7 +90,7 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         call: &oxc::ast::ast::CallExpression<'_>,
     ) -> bool {
-        if self.builtin_keyed_receiver_type(ty) {
+        if self.builtin_keyed_receiver_type(ty) || self.erased_object_type(ty) {
             return true;
         }
         let Expression::StaticMemberExpression(member) = &call.callee else {
@@ -102,6 +105,19 @@ impl ModuleBuilder<'_> {
         }
         let method = self.intern_source_name(property);
         !self.receiver_owns_member(ty, method)
+    }
+
+    /// Whether a value of type `ty` is held erased: `unknown`, or a named
+    /// object type this program declares nowhere and no Rust runtime type backs
+    /// (`AbortSignal`).
+    fn erased_object_type(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Unknown) => true,
+            Some(Type::Class { .. }) => {
+                !self.declared_class_type(ty) && !self.concrete_stdlib_class_type(ty)
+            }
+            _ => false,
+        }
     }
 
     /// Whether the builtin method handlers are keyed on a receiver of type

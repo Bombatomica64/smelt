@@ -757,11 +757,10 @@ impl ModuleBuilder<'_> {
     /// accepts, where that is wider than the annotation.
     ///
     /// A parameter of a function in an `as any` object accepts any value
-    /// (`unchecked_params`, the erased type). An annotated object type (a
-    /// record, a list, a set or a map) is `Option` when the body tests the
-    /// parameter for presence (`presence_tested_locals`): such a function
+    /// (`unchecked_params`, the erased type). A parameter annotated as a
+    /// record is `Option` when the body tests the parameter for presence (`presence_tested_locals`): such a function
     /// accepts an absent value whatever its annotation says (`if (!obj) return
-    /// {}`), and the object has no way to hold one. A use of the parameter as an
+    /// {}`), and a record has no way to hold one. A use of the parameter as an
     /// object where the test does not cover it throws on an absent one.
     pub(in crate::lowering) fn presence_widened_param_type(
         &mut self,

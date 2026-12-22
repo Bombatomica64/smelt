@@ -174,7 +174,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` names a stdlib class backed by a concrete Rust runtime
     /// type (`StdlibClass::has_concrete_runtime_type`).
-    fn concrete_stdlib_class_type(&self, ty: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn concrete_stdlib_class_type(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
             if self
                 .ctx
