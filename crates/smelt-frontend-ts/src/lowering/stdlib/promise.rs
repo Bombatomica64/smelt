@@ -724,11 +724,7 @@ impl ModuleBuilder<'_> {
                     self.erase_with(ErasureReason::MissingAnnotation, "promise callback result")
                 }
             };
-            let joined = if rejected_result_ty == callback_result_ty {
-                callback_result_ty
-            } else {
-                self.erased_join(&[callback_result_ty, rejected_result_ty])
-            };
+            let joined = self.continuation_join(callback_result_ty, rejected_result_ty);
             let output_ty = self.ctx.krate.types.intern(Type::Future(joined));
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::AsyncOp {
@@ -740,7 +736,15 @@ impl ModuleBuilder<'_> {
             })));
         }
         let (op, output_ty) = if method == "catch" {
-            (AsyncOp::Catch, receiver_ty)
+            // `p.catch(onRejected)` settles with `p`'s value or the handler's,
+            // so it is `Promise<T | U>` (TypeScript's lib types it so): the
+            // receiver's value type alone would force the handler's `[-1, n]`
+            // into `p`'s three-element tuple.
+            let joined = self.continuation_join(inner_ty, callback_result_ty);
+            (
+                AsyncOp::Catch,
+                self.ctx.krate.types.intern(Type::Future(joined)),
+            )
         } else if method == "finally" {
             // The outcome passes through unchanged, so the type does too.
             (AsyncOp::Finally, receiver_ty)
@@ -761,6 +765,27 @@ impl ModuleBuilder<'_> {
             ty: output_ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// The value type of a promise settled by one of two continuations
+    /// answering `first` and `second`: that type when they agree, else their
+    /// union as an annotation `A | B` lowers it, and erased only when an arm
+    /// already is.
+    fn continuation_join(
+        &mut self,
+        first: smelt_hir::TypeId,
+        second: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        if first == second {
+            return first;
+        }
+        if [first, second]
+            .iter()
+            .any(|arm| self.ctx.krate.types.get(*arm) == Some(&Type::Unknown))
+        {
+            return self.erased_join(&[first, second]);
+        }
+        self.union_of_member_types(&[first, second])
     }
 
     /// Lower array entries passed to a `Promise.*` combinator.
