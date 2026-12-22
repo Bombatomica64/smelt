@@ -425,6 +425,9 @@ pub(crate) struct EmitContext {
     polymorphic_classes: HashSet<Symbol>,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
+    /// The widened classes the program builds an object of at erased
+    /// arguments ([`crate::class_widening::built_at_erased_arguments`]).
+    built_at_erased_arguments: HashSet<Symbol>,
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
@@ -582,6 +585,11 @@ impl EmitContext {
         let type_param_elision = crate::generic_elision::compute(mir);
         let widened_classes =
             crate::class_widening::widened_classes(mir, &reference_classes, &type_param_elision);
+        let built_at_erased_arguments = crate::class_widening::built_at_erased_arguments(
+            mir,
+            &widened_classes,
+            &type_param_elision,
+        );
         // Every declared item's Rust name, decided once by identity; see
         // `crate::names`. Declarations and references both read it.
         let mut names = crate::names::RustNames::plan(mir, none_ty, &reference_classes)?;
@@ -685,6 +693,7 @@ impl EmitContext {
                 .collect(),
             polymorphic_classes,
             widened_classes,
+            built_at_erased_arguments,
             structural_views,
             cycle_plan,
             live_records: live_view::live_records(mir, &reference_classes, &demand),
@@ -947,6 +956,12 @@ impl EmitContext {
     /// Whether the class named `symbol` is widened ([`crate::class_widening`]).
     pub(crate) fn is_widened_class(&self, symbol: Symbol) -> bool {
         self.widened_classes.contains(&symbol)
+    }
+
+    /// Whether the program builds an object of widened class `symbol` at
+    /// erased arguments ([`crate::class_widening::built_at_erased_arguments`]).
+    pub(crate) fn is_built_at_erased_arguments(&self, symbol: Symbol) -> bool {
+        self.built_at_erased_arguments.contains(&symbol)
     }
 
     /// Return whether instances of the class named `symbol` carry the hidden

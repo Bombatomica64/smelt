@@ -39,8 +39,9 @@
 //!   and override dispatch see the constructed class.
 //! - **Fields** are read and written through the handle's accessors
 //!   (`smelt_read_<f>`/`smelt_write_<f>`) on every handle that may be a
-//!   placeholder: its arguments mention `SmeltUnknown` or a type parameter
-//!   ([`handle_may_be_view`]). On a real cell an accessor is the record's own
+//!   placeholder: its arguments mention `SmeltUnknown` or a type parameter, or
+//!   the program builds an object of the class at erased arguments, which a
+//!   narrowing hands out at known ones ([`handle_may_be_view`]). On a real cell an accessor is the record's own
 //!   `Ref`/`RefMut` after one inline slot test; on a placeholder it converts
 //!   the source's field through the erased carrier with the class's own
 //!   per-field adapters, which keep `null` and `undefined` apart, and the write
@@ -65,10 +66,10 @@
     reason = "widening helpers are shared by the storage emitters and the function emitter"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{Mir, MirClass};
+use smelt_mir::{Callee, HirOrigin, Mir, MirClass, Terminator};
 
 use crate::classes::find_class;
 
@@ -189,20 +190,142 @@ pub(crate) fn widened_classes(
     widened
 }
 
+/// The widened classes the program builds an object of at erased
+/// arguments: a constructor call (of the class or of a subclass) whose
+/// carried arguments for the class mention the erased type, or a type
+/// parameter an instantiation may bind to it (`new Box(x)` with `x: unknown`).
+///
+/// Only such an object reaches a handle at known arguments as a converting
+/// view: narrowing a view of an object built at known arguments
+/// (`wide as Parser<number>`) unwraps to that object's own cell.
+pub(crate) fn built_at_erased_arguments(
+    mir: &Mir,
+    widened: &HashSet<Symbol>,
+    elision: &crate::generic_elision::TypeParamElision,
+) -> HashSet<Symbol> {
+    let mut built = HashSet::new();
+    for body in mir.bodies() {
+        for block in body.blocks {
+            let Some(Terminator::Call {
+                callee: Callee::Static(func),
+                dest,
+                ..
+            }) = &block.terminator
+            else {
+                continue;
+            };
+            let Some(HirOrigin::ClassConstructor { class, .. }) =
+                mir.function(*func).map(|function| function.origin)
+            else {
+                continue;
+            };
+            let Some(Type::Class { name, args }) = body
+                .local_decl(*dest)
+                .and_then(|decl| mir.types.get(decl.ty))
+            else {
+                continue;
+            };
+            let Some(constructed) = find_class(mir, *name).filter(|_| *name == class) else {
+                continue;
+            };
+            let own: HashMap<Symbol, TypeId> = constructed
+                .type_params
+                .iter()
+                .map(|param| param.name)
+                .zip(args.iter().copied())
+                .collect();
+            let mut ancestor = Some(constructed);
+            while let Some(current) = ancestor {
+                if widened.contains(&current.name) && !built.contains(&current.name) {
+                    let inherited = if current.name == class {
+                        HashMap::new()
+                    } else {
+                        crate::classes::inherited_type_substitution(mir, class, current.name)
+                    };
+                    let declared = current
+                        .type_params
+                        .iter()
+                        .map(|param| {
+                            if current.name == class {
+                                own.get(&param.name).copied()
+                            } else {
+                                inherited.get(&param.name).copied()
+                            }
+                        })
+                        .collect::<Option<Vec<_>>>();
+                    // An ancestor argument the walk cannot name is taken as
+                    // possibly erased.
+                    let erased = declared.is_none_or(|declared| {
+                        elision
+                            .retain_carried(current.name, declared)
+                            .into_iter()
+                            .any(|ty| may_be_erased(mir, ty, &own))
+                    });
+                    if erased {
+                        built.insert(current.name);
+                    }
+                }
+                ancestor = current.base.and_then(|base| find_class(mir, base));
+            }
+        }
+    }
+    built
+}
+
+/// Whether `ty`, written over the constructed class's parameters bound by
+/// `own`, may be the erased type: it mentions it, or names a parameter whose
+/// argument does, or a type parameter of the enclosing code, which an
+/// instantiation may bind to it.
+fn may_be_erased(mir: &Mir, ty: TypeId, own: &HashMap<Symbol, TypeId>) -> bool {
+    let mut seen = HashSet::new();
+    if mentions_unknown(mir, ty, &mut seen) {
+        return true;
+    }
+    let mut params = HashSet::new();
+    crate::generic_bindings::collect_type_param_occurrences(mir, ty, &mut params);
+    params.into_iter().any(|param| {
+        own.get(&param).is_none_or(|arg| {
+            let mut inner = HashSet::new();
+            crate::generic_bindings::collect_type_param_occurrences(mir, *arg, &mut inner);
+            !inner.is_empty() || mentions_unknown(mir, *arg, &mut seen)
+        })
+    })
+}
+
 /// Whether a handle of widened class type `ty` may hold a converting view:
-/// every handle of a widened class may. A widened class is one the program
-/// names at erased arguments (`widened_classes`), and an object BUILT there
-/// (`new Box(x)` with `x: unknown`) reaches a handle at known arguments
-/// (`Box<number>`) whenever the source narrows it, for instance through an
-/// overload's declared result: that handle is a view of the erased cell, so
-/// a write through it reaches the object. A handle at known arguments used to
-/// be taken for a cell built at them, and the narrowing panicked.
+/// its arguments mention the erased type or a type parameter (a generic body
+/// may be instantiated at an erased argument), or the program builds an
+/// object of the class at erased arguments ([`built_at_erased_arguments`]).
+/// Such an object (`new Box(x)` with `x: unknown`) reaches a handle at known
+/// arguments (`Box<number>`) whenever the source narrows it, for instance
+/// through an overload's declared result, and that handle is a view of the
+/// erased cell. Otherwise a handle at known arguments (`Parser<f64>`) holds a
+/// cell built at them, or the root a narrowing unwrapped, and keeps the
+/// direct record path.
 pub(crate) fn handle_may_be_view(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     ty: TypeId,
 ) -> bool {
-    matches!(mir.types.get(ty), Some(Type::Class { name, .. }) if context.is_widened_class(*name))
+    let Some(Type::Class { name, args }) = mir.types.get(ty) else {
+        return false;
+    };
+    if !context.is_widened_class(*name) {
+        return false;
+    }
+    if context.is_built_at_erased_arguments(*name) {
+        return true;
+    }
+    let mut seen = HashSet::new();
+    context
+        .type_param_elision()
+        .retain_carried(*name, args.iter().collect())
+        .into_iter()
+        .any(|arg| {
+            let mut params = HashSet::new();
+            crate::generic_bindings::collect_type_param_occurrences(mir, *arg, &mut params);
+            !params.is_empty() || mentions_unknown(mir, *arg, &mut seen)
+        })
 }
 
 /// One field of a widened class as its accessors spell it.
@@ -777,9 +900,12 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
 }
 
 /// The instantiations of widened `class` a placeholder can exist at: every
-/// concrete one the program names, at erased arguments (`Parser<SmeltUnknown>`)
-/// or at known ones (`Parser<f64>`, holding a cell built at erased arguments
-/// that the program narrowed, see `handle_may_be_view`).
+/// concrete one the program names at erased arguments
+/// (`Parser<SmeltUnknown>`), and every one at known arguments (`Box<f64>`)
+/// when the program builds an object of the class at erased arguments
+/// ([`built_at_erased_arguments`]), which a narrowing hands out there. A
+/// conversion into any other instantiation finds the object's own cell or
+/// reports the gap; it never builds a view.
 pub(crate) fn viewable_instantiations(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
@@ -797,14 +923,14 @@ pub(crate) fn viewable_instantiations(
         let carried = context
             .type_param_elision()
             .retain_carried(*name, args.iter().collect());
-        // A handle at known arguments is viewable too (see
-        // `handle_may_be_view`); one still naming a type parameter is the
-        // generic impl, not an instantiation.
         let mut params = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut erased = false;
         for arg in &carried {
             crate::generic_bindings::collect_type_param_occurrences(mir, **arg, &mut params);
+            erased |= mentions_unknown(mir, **arg, &mut seen);
         }
-        if !params.is_empty() {
+        if !params.is_empty() || !(erased || context.is_built_at_erased_arguments(class)) {
             continue;
         }
         let Ok(id) = u32::try_from(index) else {
