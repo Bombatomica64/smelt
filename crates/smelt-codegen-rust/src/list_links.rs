@@ -43,10 +43,10 @@
 //!
 //! A function crosses as an erased adapter that records the typed callable it
 //! wraps (`smelt_register_function_origin`), so converting it back answers the
-//! same `Rc`. The link's runtime converts elements through `IntoSmeltUnknown`
-//! and `SmeltFromUnknown`, which no runtime impl can give `Rc<dyn Fn(..)>` (the
-//! adapter of a function erased code wrote depends on the signature), so the
-//! program implements both for each function type inside a linked element.
+//! same `Rc`. The link's runtime narrows elements through `SmeltFromUnknown`,
+//! which no runtime impl can give `Rc<dyn Fn(..)>` (the adapter of a function
+//! erased code wrote depends on the signature), so the program implements it for
+//! each function type inside a linked element.
 //!
 //! # Requirements
 //!
@@ -77,7 +77,8 @@ use smelt_mir::{
     BasicBlock, Callee, HirOrigin, LocalDecl, Mir, MirFunction, Operand, Place, Terminator,
 };
 
-use crate::emitter::EmitContext;
+use crate::EmitError;
+use crate::emitter::{EmitContext, FunctionEmitter};
 
 use crate::rust::RustExpr;
 
@@ -106,18 +107,28 @@ pub(crate) fn program_links_lists(mir: &Mir) -> bool {
 }
 
 /// The element types of every list the program hands to an erased-element
-/// slot: an `unknown[]` slot ([`program_links_lists`]), or a `T[]` parameter
-/// whose `T` its callee keeps erased (see the module comment).
+/// slot: an `unknown[]` slot ([`program_links_lists`]) or one of a union with no
+/// enum (`FunctionEmitter::list_items_are_erased`), or a `T[]` parameter whose `T` its callee keeps erased (see the module comment).
 ///
 /// Read after `EmitContext::populate_generic_functions`, whose answer it asks.
 /// An argument whose type this cannot resolve without rendering (a projection
 /// it does not model) is left out, so that call keeps the copy.
-fn elements_at_erased_slots(mir: &Mir, context: &EmitContext) -> HashSet<TypeId> {
+fn elements_at_erased_slots(
+    mir: &Mir,
+    context: &EmitContext,
+) -> Result<HashSet<TypeId>, EmitError> {
     let mut elements = HashSet::new();
+    let Some(host) = mir.functions.first() else {
+        return Ok(elements);
+    };
+    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
     crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
         if let (Some(Type::List(from)), Some(Type::List(to))) =
             (mir.types.get(source), mir.types.get(slot))
-            && links_elements(mir, *from, *to)
+            // A type parameter's slot is the callee's question, asked below.
+            && !matches!(mir.types.get(*to), Some(Type::TypeParam { .. }))
+            && emitter.is_erased_list_slot(slot)
+            && links_source(mir, *from)
         {
             elements.insert(*from);
         }
@@ -135,7 +146,7 @@ fn elements_at_erased_slots(mir: &Mir, context: &EmitContext) -> HashSet<TypeId>
             collect_erased_generic_elements(mir, context, locals, block, &mut elements);
         }
     }
-    elements
+    Ok(elements)
 }
 
 /// [`elements_at_erased_slots`] for the call ending one block.
@@ -187,19 +198,19 @@ pub(crate) struct SettledLinks {
     pub(crate) links: bool,
     /// The function types inside the linked elements. A function's erasure
     /// records the typed callable it wraps, so each converts back to the same
-    /// `Rc`; the program gives them the conversion traits the link's runtime
+    /// `Rc`; the program gives them the inbound conversion the link's runtime
     /// asks of an element (`emitter::emit_linked_function_impls`).
     pub(crate) functions: HashSet<TypeId>,
 }
 
 /// Decide the program's links (see [`SettledLinks`]): an element is linked when
 /// it round-trips through the erased carrier, its functions included.
-pub(crate) fn settle(mir: &Mir, context: &EmitContext) -> SettledLinks {
+pub(crate) fn settle(mir: &Mir, context: &EmitContext) -> Result<SettledLinks, EmitError> {
     let mut settled = SettledLinks {
         links: false,
         functions: HashSet::new(),
     };
-    for element in elements_at_erased_slots(mir, context) {
+    for element in elements_at_erased_slots(mir, context)? {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);
         if crate::emitter::record_coercion::type_round_trips_with(mir, context, element, &functions)
@@ -208,7 +219,7 @@ pub(crate) fn settle(mir: &Mir, context: &EmitContext) -> SettledLinks {
             settled.functions.extend(functions);
         }
     }
-    settled
+    Ok(settled)
 }
 
 /// The function types a value of type `ty` holds in its own representation: a

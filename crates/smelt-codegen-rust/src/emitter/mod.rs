@@ -345,7 +345,7 @@ pub(crate) struct EmitContext {
     /// What this program demands of the runtime, computed once.
     demand: RuntimeDemand,
     /// See [`Self::linked_functions`].
-    linked_functions: std::collections::HashSet<TypeId>,
+    linked_functions: HashSet<TypeId>,
     /// Which frames must discard the `this` channel's receiver at entry
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
@@ -665,7 +665,7 @@ impl EmitContext {
             union_return_bindings: ::std::cell::RefCell::default(),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
-            linked_functions: ::std::collections::HashSet::new(),
+            linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             erased_arguments: ::std::cell::RefCell::default(),
             generic_functions: RefCell::new(HashSet::new()),
@@ -737,17 +737,22 @@ impl EmitContext {
     /// linked elements hold. Which callees
     /// keep `T` erased is known only once the generics are decided, and still
     /// before any body renders, so every rendering choice reads this one demand.
-    pub(crate) fn settle_list_links(&mut self, mir: &Mir, _decided: &GenericsDecided) {
-        let settled = crate::list_links::settle(mir, self);
+    pub(crate) fn settle_list_links(
+        &mut self,
+        mir: &Mir,
+        _decided: &GenericsDecided,
+    ) -> Result<(), EmitError> {
+        let settled = crate::list_links::settle(mir, self)?;
         if settled.links && !self.demand.has(Need::ListLinks) {
             self.demand = self.demand.with_need(Need::ListLinks);
         }
         self.linked_functions = settled.functions;
+        Ok(())
     }
 
     /// The function types the program converts both ways because a linked list
     /// holds them (`crate::list_links::SettledLinks`).
-    pub(crate) const fn linked_functions(&self) -> &std::collections::HashSet<TypeId> {
+    pub(crate) const fn linked_functions(&self) -> &HashSet<TypeId> {
         &self.linked_functions
     }
 

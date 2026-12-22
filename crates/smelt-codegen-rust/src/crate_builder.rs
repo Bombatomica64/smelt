@@ -109,7 +109,7 @@ fn emit_root_with(
     // safety plus a body-cleanliness trial) so the definition and every call
     // site agree on the generic-vs-erased shape.
     let generics_decided = context.populate_generic_functions(mir)?;
-    context.settle_list_links(mir, &generics_decided);
+    context.settle_list_links(mir, &generics_decided)?;
     let (header, body, module_functions, erasures) =
         CrateBuilder::with_prelude(mir, &context, allocator, generics_decided)?
             .emit_free_functions(&mut route_free_function)?

@@ -403,7 +403,13 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
         Some(Type::Class { name, args }) => {
             let name = *name;
             let generated = mir.has_class(name) || mir.has_interface(name);
-            if context.is_reference_class(name) {
+            // Stored as the carrier itself (`Function`, `Error`): nothing to
+            // convert either way.
+            if matches!(mode, Recovery::RoundTrip(_))
+                && crate::classes::class_name_renders_erased(mir, name)
+            {
+                true
+            } else if context.is_reference_class(name) {
                 mode != Recovery::Plain && generated && args.iter().all(|arg| recurse(*arg))
             } else {
                 generated || (mode == Recovery::Field && host_class_recovers(mir, name))

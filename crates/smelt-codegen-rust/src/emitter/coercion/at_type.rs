@@ -462,6 +462,7 @@ impl FunctionEmitter<'_> {
             let value_text = if matches!(self.mir.types.get(*source_item), Some(Type::List(_)))
                 && self.has_dynamic_shape(*target_item)
                 && self.concrete_union_members(*target_item).is_none()
+                && !self.nested_list_has_its_own_erasure(*source_item)
             {
                 self.carrier_expr(
                     self.carrier()?,
@@ -809,7 +810,8 @@ impl FunctionEmitter<'_> {
             let source_item = *source_item;
             let target_item = *target_item;
             let element_text = if matches!(self.mir.types.get(source_item), Some(Type::List(_)))
-                && (self.has_dynamic_shape(target_item))
+                && self.has_dynamic_shape(target_item)
+                && !self.nested_list_has_its_own_erasure(source_item)
             {
                 self.carrier_expr(
                     self.carrier()?,
