@@ -108,8 +108,9 @@ pub(crate) fn program_links_lists(mir: &Mir) -> bool {
 }
 
 /// The element types of every list the program hands to an erased-element
-/// slot: an `unknown[]` slot ([`program_links_lists`]) or one of a union with no
-/// enum (`FunctionEmitter::list_items_are_erased`), or a `T[]` parameter whose `T` its callee keeps erased (see the module comment).
+/// slot: an `unknown[]` slot ([`program_links_lists`]), one of a union with no
+/// enum (`FunctionEmitter::list_items_are_erased`), or a `T[]` parameter whose
+/// `T` its callee keeps erased (see the module comment).
 ///
 /// Read after `EmitContext::populate_generic_functions`, whose answer it asks.
 /// An argument whose type this cannot resolve without rendering (a projection
