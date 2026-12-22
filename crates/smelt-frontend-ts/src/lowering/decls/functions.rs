@@ -10,7 +10,6 @@ use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
-use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, LocalDecl,
     Param, Span, Type,
@@ -754,27 +753,16 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the checker reads `param`'s annotation as an object type with
-    /// named properties.
-    fn annotation_is_named_object_type(&self, param: &oxc::ast::ast::FormalParameter<'_>) -> bool {
-        let (Some(annotation), Some(facts)) = (&param.type_annotation, self.ts_facts) else {
-            return false;
-        };
-        let span = GetSpan::span(&annotation.type_annotation);
-        facts
-            .type_node_at(&self.path, span.start, span.end)
-            .is_some_and(|ty| matches!(&ty.kind, smelt_ts_model::TsTypeKind::Object(object) if !object.properties.is_empty()))
-    }
-
     /// The type a parameter annotated `ty` takes: what the function really
     /// accepts, where that is wider than the annotation.
     ///
     /// A parameter of a function in an `as any` object accepts any value
-    /// (`unchecked_params`, the erased type). An annotated record type is
-    /// `Option` when the body tests the parameter for presence
-    /// (`presence_tested_locals`): such a function accepts an absent value
-    /// whatever its annotation says, and a record struct has no way to hold
-    /// one.
+    /// (`unchecked_params`, the erased type). An annotated object type (a
+    /// record, a list, a set or a map) is `Option` when the body tests the
+    /// parameter for presence (`presence_tested_locals`): such a function
+    /// accepts an absent value whatever its annotation says (`if (!obj) return
+    /// {}`), and the object has no way to hold one. A use of the parameter as an
+    /// object where the test does not cover it throws on an absent one.
     pub(in crate::lowering) fn presence_widened_param_type(
         &mut self,
         param: &oxc::ast::ast::FormalParameter<'_>,
@@ -794,24 +782,24 @@ impl ModuleBuilder<'_> {
                 "parameter of a function in an `as any` object",
             );
         }
-        let tested = matches!(
-            &param.pattern,
-            BindingPattern::BindingIdentifier(binding)
-                if self.presence_widened_bindings.contains_key(&binding.span.start)
-        );
-        // A `Dict` here is either a record struct (an object type with named
-        // properties, spelled inline or through an alias) or a real `Record`,
-        // which holds no fields to miss and keeps its plain ABI. The name of an
-        // alias that already admits `null` is not a record item either.
-        let record = match self.ctx.krate.types.get(ty) {
+        let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
+            return ty;
+        };
+        if !self.presence_widened_bindings.contains_key(&binding.span.start) {
+            return ty;
+        }
+        // The name of an alias that already admits `null` is not a record item.
+        let object = match self.ctx.krate.types.get(ty) {
             Some(Type::Class { name, .. }) => {
                 let item = *name;
                 self.find_interface(item).is_some() || self.class_by_symbol(item).is_some()
             }
-            Some(Type::Dict(..)) => self.annotation_is_named_object_type(param),
+            Some(Type::Dict(..)) => true,
             _ => false,
         };
-        if tested && record {
+        if object {
+            let declaration = self.span(binding.span.start, binding.span.end);
+            self.note_absent_local(declaration);
             self.ctx
                 .krate
                 .types
