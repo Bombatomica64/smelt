@@ -4,6 +4,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::spread_arguments::CallArg;
 use oxc::ast::ast::{Argument, Expression};
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, Type};
 
@@ -193,7 +194,7 @@ impl ModuleBuilder<'_> {
         // that is then called unconditionally, so `f?.(..)` would wrongly yield
         // `null` instead of `undefined`. The `Option<Function>` callee lets the
         // emitter render the short-circuiting `callee.map(|f| f(..))`.
-        let callee = if optional_call || callee_ty == function_ty {
+        let mut callee = if optional_call || callee_ty == function_ty {
             callee
         } else {
             body.push_expr(Expr {
@@ -285,10 +286,13 @@ impl ModuleBuilder<'_> {
             let expanded = self.expanded_call_arguments(&call.arguments, body)?;
             let fixed_params = function.params.get(..fixed_param_count).unwrap_or_default();
             let expanded = self.distribute_trailing_list_spread(expanded, fixed_params, body)?;
+            let mut expanded = expanded.into_iter();
             let mut args = Vec::with_capacity(fixed_param_count);
-            for argument in expanded.into_iter().take(fixed_param_count) {
+            for argument in expanded.by_ref().take(fixed_param_count) {
                 args.push(self.lower_call_arg(argument, None, body)?);
             }
+            let span = self.span(call.span.start, call.span.end);
+            self.thread_dropped_arguments(&mut callee, &mut args, expanded, span, body)?;
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: call_return_ty,
@@ -353,6 +357,15 @@ impl ModuleBuilder<'_> {
                 self.argument_with_hint(arg, body, hint)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if rest.is_none() {
+            let dropped = call
+                .arguments
+                .iter()
+                .skip(fixed_param_count)
+                .map(CallArg::Source);
+            let span = self.span(call.span.start, call.span.end);
+            self.thread_dropped_arguments(&mut callee, &mut args, dropped, span, body)?;
+        }
         for index in supplied_arg_count..fixed_param_count {
             // An omitted optional parameter receives `undefined`.
             let Some(param_ty) = function
@@ -562,6 +575,7 @@ impl ModuleBuilder<'_> {
     /// exists, matching JavaScript's excess-argument semantics.
     pub(in crate::lowering) fn typed_under_applied_closure_arguments(
         &mut self,
+        callee: &mut smelt_hir::ExprId,
         function: &FunctionType,
         arguments: &[Argument<'_>],
         call_span: oxc::span::Span,
@@ -618,9 +632,9 @@ impl ModuleBuilder<'_> {
             // No rest slot: surplus arguments are evaluated for their side
             // effects and discarded, exactly as JavaScript ignores extra call
             // arguments.
-            for argument in arguments.iter().skip(fixed_param_count) {
-                let _ = self.argument(argument, body)?;
-            }
+            let dropped = supplied.get(fixed_param_count..).unwrap_or_default();
+            let dropped = dropped.iter().copied().map(CallArg::Lowered);
+            self.thread_dropped_arguments(callee, &mut args, dropped, span, body)?;
         }
         Ok(args)
     }
