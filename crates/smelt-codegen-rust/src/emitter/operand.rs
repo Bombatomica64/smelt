@@ -276,6 +276,12 @@ impl FunctionEmitter<'_> {
         arg: &Operand,
         target_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
+            return Ok(RustExpr::loose(format!(
+                "&{}",
+                self.function_value_at_slot(arg, target_ty)?.tight()
+            )));
+        }
         if self.operand_ty(arg)? != target_ty {
             return Ok(RustExpr::loose(format!(
                 "&({})",
@@ -291,6 +297,27 @@ impl FunctionEmitter<'_> {
                 borrowed = borrowed.tight()
             )))
         }
+    }
+
+    /// A function value at the function type `ty`, pinned to that type.
+    ///
+    /// A function local initialized from a closure is declared without an
+    /// annotation and holds the closure's own `Rc<{closure}>`, which Rust
+    /// unsizes to `Rc<dyn Fn(..)>` only at a coercion site with a known
+    /// target. Two slots have none: a value behind a reference (`set.has(&g)`,
+    /// `map.get(&g)`), and an element of an array literal handed to a
+    /// trait-generic constructor (`SmeltJsSet::from([g.clone()])`). There the
+    /// value is bound at the slot's type first, the coercion site Rust needs.
+    pub(super) fn function_value_at_slot(
+        &self,
+        arg: &Operand,
+        ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_fn: {} = {}; smelt_fn }}",
+            self.rendered_type(ty)?,
+            self.value_at_type(arg, ty)?.delimited()
+        )))
     }
 
     /// Whether an operand's emitted Rust text is already a `&T`.
