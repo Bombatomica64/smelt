@@ -348,7 +348,7 @@ impl ModuleBuilder<'_> {
     /// * `type Result = Ok | Err` — the PEP 695 statement;
     /// * `Result = Union[Ok, Err]` / `Result = Ok | Err` — the pre-3.12 idiom,
     ///   accepted only when the right-hand side is itself a type expression
-    ///   (`Union[..]`/`Optional[..]` or a PEP 604 `|` chain), so an ordinary
+    ///   (`Union[..]`/`Optional[..]`/`Callable[..]` or a PEP 604 `|` chain), so an ordinary
     ///   value assignment is never mistaken for an alias.
     fn type_alias_parts(stmt: &Stmt) -> Option<(&str, &Expr)> {
         /// Whether an annotation names PEP 613's `TypeAlias`.
@@ -364,13 +364,13 @@ impl ModuleBuilder<'_> {
         /// Whether an expression is unambiguously a *type* expression.
         ///
         /// Only the forms that cannot appear as ordinary program data: a
-        /// `Union[..]`/`Optional[..]` subscript, or a PEP 604 `A | B` chain of
+        /// `Union[..]`/`Optional[..]`/`Callable[..]` subscript, or a PEP 604 `A | B` chain of
         /// type names.
         fn is_type_expression(value: &Expr) -> bool {
             match value {
                 Expr::Subscript(subscript) => matches!(
                     expr_type_name(&subscript.value),
-                    Some("Union" | "Optional")
+                    Some("Union" | "Optional" | "Callable")
                 ),
                 Expr::BinOp(binary) => {
                     binary.op == Operator::BitOr
@@ -427,6 +427,21 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `IntPred = Pred[int]`: the assignment of an alias of this module at
+    /// given arguments, which is an alias itself (a subscripted alias is never
+    /// program data).
+    fn alias_of_alias_parts<'a>(&self, stmt: &'a Stmt) -> Option<(&'a str, &'a Expr)> {
+        let Stmt::Assign(assign) = stmt else {
+            return None;
+        };
+        let ([Expr::Name(target)], Expr::Subscript(subscript)) = (assign.targets.as_slice(), assign.value.as_ref()) else {
+            return None;
+        };
+        expr_type_name(&subscript.value)
+            .is_some_and(|base| self.type_aliases.contains_key(base))
+            .then(|| (target.id.as_str(), assign.value.as_ref()))
+    }
+
     /// Register a module-level type alias, returning whether the statement was
     /// one.
     ///
@@ -439,13 +454,21 @@ impl ModuleBuilder<'_> {
     /// rather than reported: the alias then stays unresolved and any *use* of it
     /// reports at the use site, where the diagnostic points at real code.
     fn register_type_alias_statement(&mut self, stmt: &Stmt) -> bool {
-        let Some((name, value)) = Self::type_alias_parts(stmt) else {
+        let Some((name, value)) = Self::type_alias_parts(stmt).or_else(|| self.alias_of_alias_parts(stmt)) else {
             return false;
         };
         let name = name.to_owned();
-        let mut params = Vec::new();
-        self.collect_alias_params(value, &mut params);
-        if let Ok(ty) = self.annotation_to_hir(value) {
+        let mut param_names = match stmt {
+            Stmt::TypeAlias(alias) => Self::declared_type_param_names(alias.type_params.as_deref()),
+            _ => Vec::new(),
+        };
+        self.collect_alias_params(value, &mut param_names);
+        let params = param_names.iter().map(|param| self.intern_name(param)).collect();
+        // The alias's parameters are its own while its right-hand side lowers.
+        let enclosing = std::mem::replace(&mut self.function_type_params, param_names);
+        let aliased = self.annotation_to_hir(value);
+        self.function_type_params = enclosing;
+        if let Ok(ty) = aliased {
             self.type_aliases.insert(name, TypeAliasDef { ty, params });
         }
         true
@@ -472,9 +495,17 @@ impl ModuleBuilder<'_> {
                 self.collect_alias_params(&subscript.value, params);
                 self.collect_alias_params(&subscript.slice, params);
             }
-            Expr::Tuple(tuple) => {
-                for element in &tuple.elts {
+            Expr::Tuple(ruff_python_ast::ExprTuple { elts, .. })
+            // A callable's parameter list (`Callable[[A, B], R]`).
+            | Expr::List(ruff_python_ast::ExprList { elts, .. }) => {
+                for element in elts {
                     self.collect_alias_params(element, params);
+                }
+            }
+            // A quoted annotation names what its text does.
+            Expr::StringLiteral(text) => {
+                if let Ok(parsed) = ruff_python_parser::parse_expression(text.value.to_str()) {
+                    self.collect_alias_params(&parsed.into_syntax().body, params);
                 }
             }
             Expr::BinOp(binary) => {
@@ -506,86 +537,25 @@ impl ModuleBuilder<'_> {
             Expr::Tuple(tuple) => tuple.elts.iter().collect(),
             single => vec![single],
         };
-        let mut substitutions = HashMap::new();
+        let mut instantiation = Instantiation::new(alias.params.clone());
         for (param, arg) in alias.params.iter().zip(arg_exprs) {
             let arg_ty = self.annotation_to_hir(arg)?;
-            substitutions.insert(param.clone(), arg_ty);
+            instantiation.bound.insert(*param, arg_ty);
         }
-        Ok(Some(self.substitute_alias_params(alias.ty, &substitutions)))
+        Ok(Some(self.instantiate_alias(&alias, instantiation)))
     }
 
-    /// Replace an alias's parameter placeholders with concrete arguments.
-    ///
-    /// The Python frontend lowers an unresolved annotation name to an
-    /// argument-free `Type::Class` placeholder, so a parameter appears as a
-    /// class whose name matches. Only that shape is rewritten; every other type
-    /// is rebuilt with its children substituted.
-    fn substitute_alias_params(
-        &mut self,
-        ty: TypeId,
-        substitutions: &HashMap<String, TypeId>,
-    ) -> TypeId {
-        if substitutions.is_empty() {
-            return ty;
+    /// The type `alias` names at one use of it. A parameter the use does not
+    /// supply (`Pred` for `Pred[T]`) is an unknown type to Python, and stays
+    /// the unresolved name an annotation the module does not define lowers to:
+    /// it must not become a parameter of the function being annotated, even
+    /// one of the same name.
+    fn instantiate_alias(&mut self, alias: &TypeAliasDef, mut instantiation: Instantiation) -> TypeId {
+        for param in &alias.params {
+            let unresolved = self.intern_type(Type::Class { name: *param, args: Vec::new() });
+            instantiation.bound.entry(*param).or_insert(unresolved);
         }
-        let Some(kind) = self.ctx.krate.types.get(ty).cloned() else {
-            return ty;
-        };
-        let substitute_all = |builder: &mut Self, items: &[TypeId]| {
-            items
-                .iter()
-                .map(|item| builder.substitute_alias_params(*item, substitutions))
-                .collect::<Vec<_>>()
-        };
-        match kind {
-            Type::Class { name, args } => {
-                if args.is_empty()
-                    && let Some(param_name) = self.ctx.krate.symbols.get(name)
-                    && let Some(replacement) = substitutions.get(param_name)
-                {
-                    return *replacement;
-                }
-                let args = substitute_all(self, &args);
-                self.intern_type(Type::Class { name, args })
-            }
-            Type::TypeParam { name } => self
-                .ctx
-                .krate
-                .symbols
-                .get(name)
-                .and_then(|param_name| substitutions.get(param_name).copied())
-                .unwrap_or(ty),
-            Type::Union(items) => {
-                let items = substitute_all(self, &items);
-                self.intern_type(Type::Union(items))
-            }
-            Type::Tuple(items) => {
-                let items = substitute_all(self, &items);
-                self.intern_type(Type::Tuple(items))
-            }
-            Type::Optional(inner, _) => {
-                let inner = self.substitute_alias_params(inner, substitutions);
-                self.intern_type(Type::Optional(inner, smelt_hir::Absence::Undefined))
-            }
-            Type::List(item) => {
-                let item = self.substitute_alias_params(item, substitutions);
-                self.intern_type(Type::List(item))
-            }
-            Type::Set(item) => {
-                let item = self.substitute_alias_params(item, substitutions);
-                self.intern_type(Type::Set(item))
-            }
-            Type::Future(item) => {
-                let item = self.substitute_alias_params(item, substitutions);
-                self.intern_type(Type::Future(item))
-            }
-            Type::Dict(key, value) => {
-                let key = self.substitute_alias_params(key, substitutions);
-                let value = self.substitute_alias_params(value, substitutions);
-                self.intern_type(Type::Dict(key, value))
-            }
-            _ => ty,
-        }
+        self.instantiate(alias.ty, &instantiation)
     }
 
     /// Lower a bare name in annotation position (e.g. `int`, `str`, `MyClass`).
@@ -597,8 +567,9 @@ impl ModuleBuilder<'_> {
             return Ok(self.intern_type(Type::TypeParam { name: symbol }));
         }
         // A module-level type alias resolves to the type it names.
-        if let Some(alias) = self.type_aliases.get(name) {
-            return Ok(alias.ty);
+        if let Some(alias) = self.type_aliases.get(name).cloned() {
+            let bare = Instantiation::new(alias.params.clone());
+            return Ok(self.instantiate_alias(&alias, bare));
         }
         // Every builtin exception class shares one type (see
         // `py_exception_type`); a user exception class is an ordinary class.

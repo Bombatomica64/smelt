@@ -839,7 +839,7 @@ impl ModuleBuilder<'_> {
         let mut expr = self.expression(arg, body)?;
         let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
         if let ExprKind::Item(item) = body.exprs[index].kind {
-            expr = self.function_item_closure(item, expr, self.span(arg.range()), body)?;
+            expr = self.function_item_closure(item, expr, Some(expected_param_tys), body)?;
         }
         let Some(Type::Function(function)) =
             self.ctx.krate.types.get(Self::expr_ty(body, expr)).cloned()
@@ -915,13 +915,20 @@ impl ModuleBuilder<'_> {
     /// this forwarding closure, as a lambda argument already is one. A
     /// function with a `*args`/`**kwargs` tail is refused: the callback caller
     /// passes positional values only, and their packing is not modelled here.
+    ///
+    /// `received` is the types of the values the closure will be called with,
+    /// where the context says. They bind the type parameters of a generic
+    /// function (`identity` passed for a `Callable[[int], int]` is
+    /// `lambda x: identity(x)` over `int`), and a parameter past them that has
+    /// a default is left to it, as in any call that stops before it.
     fn function_item_closure(
         &mut self,
         item: ItemId,
         item_expr: smelt_hir::ExprId,
-        span: Span,
+        received: Option<&[TypeId]>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = Self::expr_span(body, item_expr);
         let item_ty = Self::expr_ty(body, item_expr);
         let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() else {
             return Err(SmeltError::unsupported(span, "only a function can be passed as a callback"));
@@ -932,30 +939,55 @@ impl ModuleBuilder<'_> {
                 "a callback function with a `*args` tail or an `async def` is not supported",
             ));
         }
+        let (type_params, has_variadics) = match self.item_ref(item) {
+            Item::Function(declared) => (
+                declared.type_params.iter().map(|param| param.name).collect(),
+                self.ctx.krate.symbols.get(declared.name).is_some_and(|name| self.function_variadics.contains_key(name)),
+            ),
+            _ => (Vec::new(), false),
+        };
+        let mut instantiation = Instantiation::new(type_params);
+        if let Some(received_tys) = received {
+            for (declared, supplied) in function.params.iter().zip(received_tys) {
+                self.collect_type_evidence(*declared, *supplied, EvidencePosition::Lower, &mut instantiation);
+            }
+            self.solve_type_evidence(&mut instantiation);
+        }
+        let required = function.required_params.unwrap_or(function.params.len());
+        let arity = match received {
+            Some(received_tys) if !has_variadics && (required..function.params.len()).contains(&received_tys.len()) => received_tys.len(),
+            _ => function.params.len(),
+        };
+        let param_tys: Vec<TypeId> = function.params.iter().map(|param| self.instantiate(*param, &instantiation)).collect();
+        let return_ty = self.instantiate(function.return_ty, &instantiation);
+        let (own_tys, defaulted_tys) = param_tys.split_at(arity);
         let mut closure_body = Body::new(None, span);
         let mut params = Vec::new();
         let mut args = Vec::new();
-        for (position, &param_ty) in function.params.iter().enumerate() {
+        for (position, &param_ty) in own_tys.iter().enumerate() {
             let name = self.intern_name(&format!("__callback_param_{position}"));
             let local = closure_body.push_local(LocalDecl { name: Some(name), ty: param_ty, mutable: false, span });
             closure_body.params.push(local);
             params.push(Param { name, local, ty: param_ty, span });
             args.push(closure_body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: param_ty, span }));
         }
+        for &param_ty in defaulted_tys {
+            args.push(closure_body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: param_ty, span }));
+        }
         let callee = closure_body.push_expr(HirExpr { kind: ExprKind::Item(item), ty: item_ty, span });
         let call = closure_body.push_expr(HirExpr {
             kind: ExprKind::Call { callee, args },
-            ty: function.return_ty,
+            ty: return_ty,
             span,
         });
         closure_body.blocks[0].tail = Some(call);
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.intern_type(Type::Function(FunctionType {
-            params: function.params.clone(),
+            params: own_tys.to_vec(),
             rest: None,
             required_params: None,
             mutable_params: Vec::new(),
-            return_ty: function.return_ty,
+            return_ty,
             is_async: false,
             may_throw: function.may_throw,
         }));
@@ -964,7 +996,7 @@ impl ModuleBuilder<'_> {
                 params,
                 rest: None,
                 required_params: None,
-                return_ty: function.return_ty,
+                return_ty,
                 captures: Vec::new(),
                 body: body_id,
                 name: None,
