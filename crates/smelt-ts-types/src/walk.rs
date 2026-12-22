@@ -336,17 +336,9 @@ pub(crate) fn collect_declared_keys(
     let mut work: Vec<P<Node>> = vec![file.as_node()];
     while let Some(node) = work.pop() {
         push_children_in_order(node, &mut work);
-        // Where the key's access stands, and what it is a key of.
-        let (at, object, key) = if node.kind() == Kind::ElementAccessExpression {
-            let access = node.as_element_access_expression();
-            (node, access.expression(), access.argument_expression())
-        } else if let Some((pattern, key)) = destructured_key(node) {
-            (key, pattern, key)
-        } else {
-            continue;
-        };
-        if let Some(span) = span_key(file.text(), at)
-            && let Some(name) = declared_key(converter, object, key)
+        if let Some(access) = KeyAccess::of(node)
+            && let Some(span) = span_key(file.text(), access.at)
+            && let Some(name) = declared_key(converter, access.object, access.key)
         {
             found.insert(span, name);
         }
@@ -354,16 +346,42 @@ pub(crate) fn collect_declared_keys(
     found
 }
 
-/// The pattern and the key expression of `computed`, when it is the key of a
-/// destructured property (`{ [key]: local }`).
-fn destructured_key(computed: P<Node>) -> Option<(P<Node>, P<Node>)> {
-    if computed.kind() != Kind::ComputedPropertyName {
-        return None;
+/// A key in brackets, and what it is a key of.
+struct KeyAccess {
+    /// The node whose span names the access.
+    at: P<Node>,
+    /// The object read, or the pattern that destructures it.
+    object: P<Node>,
+    /// The key expression.
+    key: P<Node>,
+}
+
+impl KeyAccess {
+    /// The access `node` is: `object[key]`, or the `[key]` of a destructured
+    /// property (`{ [key]: local }`).
+    fn of(node: P<Node>) -> Option<Self> {
+        if node.kind() == Kind::ElementAccessExpression {
+            let access = node.as_element_access_expression();
+            return Some(Self {
+                at: node,
+                object: access.expression(),
+                key: access.argument_expression(),
+            });
+        }
+        if node.kind() != Kind::ComputedPropertyName {
+            return None;
+        }
+        let element = node.parent()?;
+        if element.kind() != Kind::BindingElement {
+            return None;
+        }
+        let key = node.expression()?;
+        Some(Self {
+            at: key,
+            object: element.parent()?,
+            key,
+        })
     }
-    let element = computed.parent()?;
-    (element.kind() == Kind::BindingElement)
-        .then(|| Some((element.parent()?, computed.expression()?)))
-        .flatten()
 }
 
 /// The property `key` names on the value of `object`, when it is a constant
