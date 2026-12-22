@@ -10,12 +10,19 @@
 //!   a record's `Object.prototype` call): the call is lowered once with the
 //!   receiver narrowed to that type and wrapped as `present ? call : undefined`;
 //! - an ERASED receiver or callee: tag tests on the tested value, the call in
-//!   the present arm.
+//!   the present arm;
+//! - a callee that is a VALUE (`make()?.(x)`, `fns[0]?.(x)`, `(f ?? g)?.(x)`):
+//!   it is evaluated once and tested, and the present arm calls it.
+//!
+//! What follows an optional call in its chain (`f?.(x).length`) runs only where
+//! the call did ([`ModuleBuilder::chain_after_optional_call`]).
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
-use oxc::ast::ast::Expression;
+use crate::lowering::peel::{Wrappers, peel};
+use oxc::ast::ast::{ChainElement, Expression};
+use oxc::span::GetSpan;
 use smelt_hir::{Body, Expr, ExprKind, Type};
 use std::collections::HashMap;
 
@@ -129,68 +136,17 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let span = self.span(call.span.start, call.span.end);
-        let node = std::ptr::from_ref(&member.object).addr();
-        if self.pinned_nodes.iter().any(|(entry, _, _)| *entry == node) {
-            return Ok(None);
-        }
-        self.speculate(body, |this, body| {
-            let block = body.push_block(span);
-            let lowered = this.with_stmt_block(
-                block,
-                |this| -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-                    let receiver = this.expression(&member.object, body)?;
-                    let receiver_ty = Self::expr_ty(body, receiver);
-                    let Some(present_ty) = this.optional_present_type(receiver_ty) else {
-                        return Ok(None);
-                    };
-                    if !this.optional_receiver_rule_applies(present_ty, call) {
-                        return Ok(None);
-                    }
-                    let temp = body.push_local(smelt_hir::LocalDecl {
-                        name: Some(this.intern_synthesized_name("smelt_optional_receiver")),
-                        ty: receiver_ty,
-                        mutable: false,
-                        span,
-                    });
-                    let pat = body.push_pattern(smelt_hir::Pattern::Binding(temp));
-                    this.push_stmt_to_sink(
-                        body,
-                        smelt_hir::Stmt::Let {
-                            pat,
-                            ty: receiver_ty,
-                            value: Some(receiver),
-                        },
-                    );
-                    this.pinned_nodes.push((node, temp, present_ty));
-                    let op = this.lower_conditional_arm(body, span, |this, body| {
-                        this.call_expression(call, body)
-                    });
-                    this.pinned_nodes.pop();
-                    let op = op?;
-                    let temp_read = body.push_expr(Expr {
-                        kind: ExprKind::Local(temp),
-                        ty: receiver_ty,
-                        span,
-                    });
-                    Ok(Some(this.wrap_optional_receiver_method(
-                        temp_read, op, call.span, body,
-                    )))
-                },
-            )?;
-            let Some(conditional) = lowered else {
-                return Ok(None);
-            };
-            if let Some(entry) = body.block_at_mut(block) {
-                entry.tail = Some(conditional);
-            }
-            let ty = Self::expr_ty(body, conditional);
-            Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::Block(block),
-                ty,
-                span,
-            })))
-        })
+        self.unless_absent(
+            Tested::Value(&member.object),
+            "smelt_optional_receiver",
+            call.span,
+            body,
+            |this, receiver_ty| {
+                this.optional_present_type(receiver_ty)
+                    .filter(|present_ty| this.optional_receiver_rule_applies(*present_ty, call))
+            },
+            |this, body| this.call_expression(call, body),
+        )
     }
 
     /// Lower an optional call on an ERASED receiver: `receiver?.m(args)`,
@@ -311,62 +267,7 @@ impl ModuleBuilder<'_> {
                     let Some((tested, op)) = lowered? else {
                         return Ok(None);
                     };
-                    let bool_ty = this.ctx.krate.types.intern(Type::Bool);
-                    let mut reads = [Some(tested.first), Some(tested.second)].into_iter();
-                    let mut tag_check = |kind| {
-                        let read = reads.next().flatten().unwrap_or(tested.first);
-                        body.push_expr(Expr {
-                            kind: ExprKind::UnknownIs { value: read, kind },
-                            ty: bool_ty,
-                            span,
-                        })
-                    };
-                    let is_null = tag_check(smelt_hir::UnknownKind::Null);
-                    let is_undefined = tag_check(smelt_hir::UnknownKind::Undefined);
-                    let nullish = body.push_expr(Expr {
-                        kind: ExprKind::BinOp {
-                            op: smelt_hir::BinOp::Or,
-                            lhs: is_null,
-                            rhs: is_undefined,
-                        },
-                        ty: bool_ty,
-                        span,
-                    });
-                    let op_ty = Self::expr_ty(body, op);
-                    // An erased call stays erased: its absent arm is the
-                    // `undefined` tag, not an `Option`'s `None` (`null`).
-                    let result_ty =
-                        if matches!(this.ctx.krate.types.get(op_ty), Some(Type::Unknown)) {
-                            op_ty
-                        } else {
-                            this.optional_chain_result_type(op_ty)
-                        };
-                    // `?.` answers `undefined`, which an erased result spells
-                    // as the `undefined` tag (`Literal::None` would be `null`).
-                    let absent =
-                        if matches!(this.ctx.krate.types.get(result_ty), Some(Type::Unknown)) {
-                            body.push_expr(Expr {
-                                kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
-                                ty: result_ty,
-                                span,
-                            })
-                        } else {
-                            let none_ty = this.ctx.krate.types.intern(Type::UNDEFINED);
-                            body.push_expr(Expr {
-                                kind: ExprKind::Literal(smelt_hir::Literal::None),
-                                ty: none_ty,
-                                span,
-                            })
-                        };
-                    Ok(Some(body.push_expr(Expr {
-                        kind: ExprKind::Conditional {
-                            cond: nullish,
-                            then_expr: absent,
-                            else_expr: op,
-                        },
-                        ty: result_ty,
-                        span,
-                    })))
+                    Ok(Some(this.wrap_optional_erased_call(tested, op, span, body)))
                 },
             )?;
             let Some(conditional) = lowered else {
@@ -545,6 +446,357 @@ impl ModuleBuilder<'_> {
         Ok(Some((tested, op)))
     }
 
+    /// `op`, the call of an optional erased link, where the tested value is
+    /// neither `null` nor `undefined`; `undefined` otherwise.
+    fn wrap_optional_erased_call(
+        &mut self,
+        tested: TestedReads,
+        op: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let mut tag_check = |value, kind| {
+            body.push_expr(Expr {
+                kind: ExprKind::UnknownIs { value, kind },
+                ty: bool_ty,
+                span,
+            })
+        };
+        let is_null = tag_check(tested.first, smelt_hir::UnknownKind::Null);
+        let is_undefined = tag_check(tested.second, smelt_hir::UnknownKind::Undefined);
+        let nullish = body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: smelt_hir::BinOp::Or,
+                lhs: is_null,
+                rhs: is_undefined,
+            },
+            ty: bool_ty,
+            span,
+        });
+        let op_ty = Self::expr_ty(body, op);
+        // An erased call stays erased: its absent arm is the `undefined` tag,
+        // not an `Option`'s `None` (`null`).
+        let erased = matches!(self.ctx.krate.types.get(op_ty), Some(Type::Unknown));
+        let (result_ty, absent) = if erased {
+            let absent = Expr {
+                kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
+                ty: op_ty,
+                span,
+            };
+            (op_ty, absent)
+        } else {
+            let absent = Expr {
+                kind: ExprKind::Literal(smelt_hir::Literal::None),
+                ty: self.ctx.krate.types.intern(Type::UNDEFINED),
+                span,
+            };
+            (self.optional_chain_result_type(op_ty), absent)
+        };
+        let then_expr = body.push_expr(absent);
+        body.push_expr(Expr {
+            kind: ExprKind::Conditional {
+                cond: nullish,
+                then_expr,
+                else_expr: op,
+            },
+            ty: result_ty,
+            span,
+        })
+    }
+
+    /// Lower `callee?.(args)` for a callee that is a value rather than a name
+    /// or a named member: a call result, an element, a conditional, a logical
+    /// or an asserted expression.
+    ///
+    /// The callee is evaluated once into a local. Where it is neither `null`
+    /// nor `undefined`, the call is lowered as `callee(args)` is, with the
+    /// callee node answering a read of that local (`pinned_nodes`), so each
+    /// callee form keeps its own argument rules. A callee whose type has no
+    /// absent value is declined with nothing lowered.
+    pub(in crate::lowering) fn optional_value_callee_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if !call.optional
+            || matches!(
+                peel(&call.callee, Wrappers::Parens),
+                Expression::Identifier(_)
+                    | Expression::StaticMemberExpression(_)
+                    | Expression::PrivateFieldExpression(_)
+            )
+        {
+            return Ok(None);
+        }
+        self.unless_absent(
+            Tested::Callee(&call.callee),
+            "smelt_optional_callee",
+            call.span,
+            body,
+            |this, callee_ty| this.present_or_erased_type(callee_ty),
+            |this, body| this.call_expression(call, body),
+        )
+    }
+
+    /// Lower the chain `expression` where an optional call is followed by
+    /// further links (`f?.(x).length`, `o?.m(x).trim()`): those links run only
+    /// where the call did, since `?.` ends the whole chain. `None` when no such
+    /// call is below `expression`.
+    pub(in crate::lowering) fn chain_after_optional_call(
+        &mut self,
+        expression: &ChainElement<'_>,
+        body: &mut Body,
+        rest: &mut dyn FnMut(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let below = match expression {
+            ChainElement::CallExpression(call) => Some(&call.callee),
+            ChainElement::StaticMemberExpression(member) => Some(&member.object),
+            ChainElement::ComputedMemberExpression(member) => Some(&member.object),
+            ChainElement::PrivateFieldExpression(member) => Some(&member.object),
+            ChainElement::TSNonNullExpression(non_null) => Some(&non_null.expression),
+        };
+        self.after_optional_call(below, expression.span(), body, rest)
+    }
+
+    /// Lower `rest`, the links after the last optional call of the chain ending
+    /// at `below`, where that call ran ([`Self::chain_after_optional_call`]).
+    ///
+    /// A typed call is tested by its value: TypeScript refuses the next link on
+    /// a call that may itself answer an absent value, so an absent one is the
+    /// `?.`. An erased call may answer `undefined` from a present callee, where
+    /// the next link throws: there the value its `?.` tests decides.
+    fn after_optional_call(
+        &mut self,
+        below: Option<&Expression<'_>>,
+        source_span: oxc::span::Span,
+        body: &mut Body,
+        rest: &mut dyn FnMut(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some((link, tested)) = below.and_then(optional_call_link) else {
+            return Ok(None);
+        };
+        if let Some(lowered) = self.unless_absent(
+            Tested::Value(link),
+            "smelt_optional_link",
+            source_span,
+            body,
+            |this, link_ty| this.optional_present_type(link_ty),
+            &mut *rest,
+        )? {
+            return Ok(Some(lowered));
+        }
+        self.unless_absent(
+            tested,
+            "smelt_optional_callee",
+            source_span,
+            body,
+            |this, tested_ty| this.present_or_erased_type(tested_ty),
+            rest,
+        )
+    }
+
+    /// The value of `link`, which an earlier optional call of its chain ends too.
+    fn chain_link_value(
+        &mut self,
+        link: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let mut rest = |this: &mut Self, arena: &mut Body| this.expression(link, arena);
+        match self.after_optional_call(link_below(link), link.span(), body, &mut rest)? {
+            Some(value) => Ok(value),
+            None => self.expression(link, body),
+        }
+    }
+
+    /// Lower `op` where the value of `tested` is neither `null` nor
+    /// `undefined`, and `undefined` where it is.
+    ///
+    /// JavaScript evaluates the tested value ONCE, and what follows it only
+    /// when it is present. The lowering is exactly that: the value is stored in
+    /// a local named after `name`, and while `op` is lowered the node `tested`
+    /// answers a read of that local at the type `present` gives for the value's
+    /// type (`pinned_nodes`). `None`, with nothing lowered, when `present`
+    /// declines that type or `tested` is pinned already.
+    fn unless_absent(
+        &mut self,
+        tested: Tested<'_, '_>,
+        name: &str,
+        source_span: oxc::span::Span,
+        body: &mut Body,
+        present: impl FnOnce(&mut Self, smelt_hir::TypeId) -> Option<smelt_hir::TypeId>,
+        op: impl FnOnce(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if self.pinned_temp(tested.expression()).is_some() {
+            return Ok(None);
+        }
+        let span = self.span(source_span.start, source_span.end);
+        self.speculate(body, |this, body| {
+            let block = body.push_block(span);
+            let lowered = this.with_stmt_block(
+                block,
+                |this| -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+                    let pinned = this.pinned_nodes.len();
+                    if let Tested::Callee(callee) = tested {
+                        this.pin_member_receiver(callee, span, body)?;
+                    }
+                    let tested = tested.expression();
+                    let value = this.chain_link_value(tested, body)?;
+                    let value_ty = Self::expr_ty(body, value);
+                    let Some(present_ty) = present(this, value_ty) else {
+                        this.pinned_nodes.truncate(pinned);
+                        return Ok(None);
+                    };
+                    // An `unknown | undefined` value holds its absence as the
+                    // `Option`'s or as a tag; erased, it is always a tag.
+                    let erased =
+                        matches!(this.ctx.krate.types.get(present_ty), Some(Type::Unknown));
+                    let (value, value_ty) = if erased && value_ty != present_ty {
+                        let kind = ExprKind::TypeAssert { value };
+                        let ty = present_ty;
+                        (body.push_expr(Expr { kind, ty, span }), ty)
+                    } else {
+                        (value, value_ty)
+                    };
+                    let temp = this.stored_in_local(name, value, span, body);
+                    this.pinned_nodes
+                        .push((std::ptr::from_ref(tested).addr(), temp, present_ty));
+                    let arm = this.lower_conditional_arm(body, span, op);
+                    this.pinned_nodes.truncate(pinned);
+                    let arm = arm?;
+                    let read = |arena: &mut Body| {
+                        arena.push_expr(Expr {
+                            kind: ExprKind::Local(temp),
+                            ty: value_ty,
+                            span,
+                        })
+                    };
+                    let first = read(body);
+                    if !erased {
+                        return Ok(Some(this.wrap_optional_receiver_method(
+                            first,
+                            arm,
+                            source_span,
+                            body,
+                        )));
+                    }
+                    let second = read(body);
+                    let reads = TestedReads { first, second };
+                    Ok(Some(this.wrap_optional_erased_call(reads, arm, span, body)))
+                },
+            )?;
+            let Some(conditional) = lowered else {
+                return Ok(None);
+            };
+            if let Some(entry) = body.block_at_mut(block) {
+                entry.tail = Some(conditional);
+            }
+            let ty = Self::expr_ty(body, conditional);
+            Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::Block(block),
+                ty,
+                span,
+            })))
+        })
+    }
+
+    /// Store the receiver of the member `tested` in a local of its own, and pin
+    /// it there: a call through the tested member names its receiver again, and
+    /// evaluating it again could run code. A receiver that is a binding is
+    /// read again instead, which has no effect.
+    fn pin_member_receiver(
+        &mut self,
+        tested: &Expression<'_>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let Some(object) = member_receiver(tested) else {
+            return Ok(());
+        };
+        if self.pinned_temp(object).is_some()
+            || matches!(
+                peel(object, Wrappers::Transparent),
+                Expression::Identifier(_) | Expression::ThisExpression(_) | Expression::Super(_)
+            )
+        {
+            return Ok(());
+        }
+        let value = self.chain_link_value(object, body)?;
+        let ty = Self::expr_ty(body, value);
+        let temp = self.stored_in_local("smelt_optional_receiver", value, span, body);
+        self.pinned_nodes
+            .push((std::ptr::from_ref(object).addr(), temp, ty));
+        Ok(())
+    }
+
+    /// Store `value` in a new local named after `name`, in the current
+    /// statement block.
+    fn stored_in_local(
+        &mut self,
+        name: &str,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::LocalId {
+        let ty = Self::expr_ty(body, value);
+        let temp = body.push_local(smelt_hir::LocalDecl {
+            name: Some(self.intern_synthesized_name(name)),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(smelt_hir::Pattern::Binding(temp));
+        self.push_stmt_to_sink(
+            body,
+            smelt_hir::Stmt::Let {
+                pat,
+                ty,
+                value: Some(value),
+            },
+        );
+        temp
+    }
+
+    /// Call the member callee of `call` through the local it is pinned to:
+    /// an erased function with the member's object as its `this`. `None` when the
+    /// callee is not a pinned member.
+    pub(in crate::lowering) fn pinned_member_callee_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(object) = member_receiver(&call.callee) else {
+            return Ok(None);
+        };
+        let Some(callee) = self.pinned_read(&call.callee, body) else {
+            return Ok(None);
+        };
+        let callee_span = call.callee.span();
+        let callee_ty = Self::expr_ty(body, callee);
+        if !matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Unknown)) {
+            return self
+                .member_value_call(callee, callee_span, call, body)
+                .map(Some);
+        }
+        let receiver = self.expression(object, body)?;
+        let bound = body.push_expr(Expr {
+            kind: ExprKind::BindThis { callee, receiver },
+            ty: callee_ty,
+            span: self.span(callee_span.start, callee_span.end),
+        });
+        self.erased_value_call(bound, callee_span, call, body)
+            .map(Some)
+    }
+
+    /// [`Self::optional_present_type`], or `ty` itself when it is erased: such a
+    /// value is tested by its tag.
+    fn present_or_erased_type(&self, ty: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Unknown) => Some(ty),
+            _ => self.optional_present_type(ty),
+        }
+    }
+
     /// The present type of a `T | undefined` / `T | null` receiver type: the
     /// inner `T` of an `Optional`, or the one non-nullish arm of a union.
     fn optional_present_type(&self, ty: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
@@ -570,4 +822,66 @@ struct TestedReads {
     first: smelt_hir::ExprId,
     /// The read the `undefined` check takes.
     second: smelt_hir::ExprId,
+}
+
+/// The value a `?.` tests.
+#[derive(Clone, Copy)]
+enum Tested<'a, 'b> {
+    /// The callee of `callee?.()`, which is called afterwards: the receiver of a
+    /// member callee is its `this`.
+    Callee(&'a Expression<'b>),
+    /// Any other value.
+    Value(&'a Expression<'b>),
+}
+
+impl<'a, 'b> Tested<'a, 'b> {
+    /// The expression that yields the value.
+    const fn expression(self) -> &'a Expression<'b> {
+        match self {
+            Self::Callee(expression) | Self::Value(expression) => expression,
+        }
+    }
+}
+
+/// The last optional call of the chain ending at `expression`, and the value its
+/// `?.` tests: `f?.(x)` and `f`, or `o?.m(x)` and `o`.
+fn optional_call_link<'a, 'b>(
+    expression: &'a Expression<'b>,
+) -> Option<(&'a Expression<'b>, Tested<'a, 'b>)> {
+    if let Expression::CallExpression(call) = expression {
+        if call.optional {
+            return Some((expression, Tested::Callee(&call.callee)));
+        }
+        let object = match &call.callee {
+            Expression::StaticMemberExpression(member) if member.optional => Some(&member.object),
+            Expression::ComputedMemberExpression(member) if member.optional => Some(&member.object),
+            Expression::PrivateFieldExpression(member) if member.optional => Some(&member.object),
+            _ => None,
+        };
+        if let Some(object) = object {
+            return Some((expression, Tested::Value(object)));
+        }
+    }
+    optional_call_link(link_below(expression)?)
+}
+
+/// The object of a member read (`o` of `o.m`, `o[k]` and `(o.m)`).
+fn member_receiver<'a>(expression: &'a Expression<'a>) -> Option<&'a Expression<'a>> {
+    match peel(expression, Wrappers::Parens) {
+        Expression::StaticMemberExpression(member) => Some(&member.object),
+        Expression::ComputedMemberExpression(member) => Some(&member.object),
+        _ => None,
+    }
+}
+
+/// The expression the chain link `expression` is applied to.
+fn link_below<'a, 'b>(expression: &'a Expression<'b>) -> Option<&'a Expression<'b>> {
+    match expression {
+        Expression::CallExpression(call) => Some(&call.callee),
+        Expression::StaticMemberExpression(member) => Some(&member.object),
+        Expression::ComputedMemberExpression(member) => Some(&member.object),
+        Expression::PrivateFieldExpression(member) => Some(&member.object),
+        Expression::TSNonNullExpression(non_null) => Some(&non_null.expression),
+        _ => None,
+    }
 }
