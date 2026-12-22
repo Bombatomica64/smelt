@@ -971,6 +971,43 @@ impl FunctionEmitter<'_> {
                 value_text = value_text.delimited()
             ))));
         }
+        // A union of functions called through the one signature their
+        // shared parameters give (`Sync | Later` called as `(input: string)
+        // => string | Promise<string>`, see the frontend's
+        // `shared_parameters_call_signature`): whichever arm the value holds
+        // converts to that signature, its answer injected into the result
+        // union. No arm is excluded.
+        if let Some(Type::Function(target_function)) = self.mir.types.get(target)
+            && source_members.iter().all(|member| {
+                matches!(
+                    self.mir.types.get(*member),
+                    Some(Type::Function(arm)) if arm.params == target_function.params
+                        && arm.rest == target_function.rest
+                )
+            })
+        {
+            let arms = source_members
+                .iter()
+                .enumerate()
+                .map(|(index, member)| {
+                    let converted = self.rendered_at_type(
+                        &RustExpr::path("value"),
+                        *member,
+                        target,
+                        &self.render_scope(),
+                    )?;
+                    Ok(format!(
+                        "{source_name}::M{index}(value) => {converted}",
+                        converted = converted.delimited()
+                    ))
+                })
+                .collect::<Result<Vec<_>, EmitError>>()?;
+            return Ok(Some(RustExpr::atom(format!(
+                "match {value_text} {{ {} }}",
+                arms.join(", "),
+                value_text = value_text.delimited()
+            ))));
+        }
         // Every arm that is the target: itself, or a callee arm at the
         // bindings of the call whose result this is (`run<T>(..): T | number`
         // at `T = number` gives two `f64` arms).

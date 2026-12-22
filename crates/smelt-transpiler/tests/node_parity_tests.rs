@@ -5979,3 +5979,29 @@ fn async_function_union_arm() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A call through a union of function types that take the same parameters
+/// (`Sync | Later`, `((n: number) => Small) | ((n: number) => Named)`) runs
+/// whichever arm the value holds and answers the union of the arms' results
+/// (`shared_parameters_call_signature`, and `project_union_value` converting
+/// each arm to that signature). Main typed the call by the FIRST arm: a
+/// `Later` value panicked ("union guard selected an excluded member"), and
+/// reading a field only the second arm's class has did not compile.
+///
+/// Behaviour, against Node: each handler's answer, a promise awaited, and
+/// the class each maker built. Type preservation: each call result is a
+/// generated union, never the first arm's type or `SmeltUnknown`. Planted
+/// defect (2026-12-22, restored after): answering the first arm again
+/// (`shared_parameters_call_signature` returning `None`) fails the build.
+#[test]
+fn union_callee_dispatch() -> TestResult {
+    let program = verified_program("union_callee_dispatch", &[])?;
+    for local in ["out", "made"] {
+        let declared = format!("let {local}: SmeltUnion");
+        ensure(
+            program.contains(&declared),
+            format!("`{local}` is the union of the arms' results:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
