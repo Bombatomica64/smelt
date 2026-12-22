@@ -134,8 +134,8 @@ fn elements_at_erased_slots(
             }
         });
     });
-    for (callee, args) in crate::emitter::erased_calls(calls) {
-        let Some(callee) = mir.function(callee) else {
+    for (callee_id, args) in crate::emitter::erased_calls(calls) {
+        let Some(callee) = mir.function(callee_id) else {
             continue;
         };
         for (parameter, arg) in callee.params.iter().zip(args) {
@@ -164,16 +164,16 @@ fn for_each_list_slot(
     slot: TypeId,
     visit: &mut impl FnMut(TypeId, TypeId, TypeId),
 ) {
-    let source = present(mir, source);
-    let slot = present(mir, slot);
-    let Some(Type::List(from)) = mir.types.get(source) else {
+    let list = present(mir, source);
+    let place = present(mir, slot);
+    let Some(Type::List(from)) = mir.types.get(list) else {
         return;
     };
-    match mir.types.get(slot) {
-        Some(Type::List(to)) => visit(*from, slot, *to),
-        Some(Type::Union(arms)) if !arms.contains(&source) => {
+    match mir.types.get(place) {
+        Some(Type::List(to)) => visit(*from, place, *to),
+        Some(Type::Union(arms)) if !arms.contains(&list) => {
             for arm in arms {
-                for_each_list_slot(mir, source, *arm, visit);
+                for_each_list_slot(mir, list, *arm, visit);
             }
         }
         _ => {}
