@@ -31,5 +31,5 @@ hold.
 ## Ratchets and baselines
 
 - [ ] If this regenerates a corpus, the `smelt-unknown-report` delta is included
-      (see `## SmeltUnknown enforcement` in `AGENTS.md`).
+      (see "Adding an erasure" in `docs/zero-avoidable-erasure.md`).
 - [ ] `cargo clippy --all-targets` and `cargo test` were run locally.

@@ -230,7 +230,7 @@ impl<'a> TypeSubstitution<'a> {
     /// `Erased` is a decision, not a fallthrough. Without call-site bindings a
     /// callee type parameter has no concrete instantiation to spell here, and
     /// the runtime unknown carrier is the correct rendering for that erased
-    /// interop boundary (CLAUDE.md, "SmeltUnknown boundaries"). This introduces
+    /// interop boundary (docs/zero-avoidable-erasure.md). This introduces
     /// no new erasure: it is exactly the answer the previous
     /// `scoped_type_params.contains(name)` test produced.
     ///
