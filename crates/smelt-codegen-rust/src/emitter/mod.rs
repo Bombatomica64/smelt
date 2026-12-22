@@ -727,6 +727,19 @@ impl EmitContext {
         &self.demand
     }
 
+    /// Adds [`Need::ListLinks`] when some call hands a typed list to a `T[]`
+    /// parameter its callee keeps erased
+    /// (`crate::list_links::calls_link_erased_generic_lists`). Which callees
+    /// keep `T` erased is known only once the generics are decided, and still
+    /// before any body renders, so every rendering choice reads this one demand.
+    pub(crate) fn settle_list_links(&mut self, mir: &Mir, _decided: &GenericsDecided) {
+        if !self.demand.has(Need::ListLinks)
+            && crate::list_links::calls_link_erased_generic_lists(mir, self)
+        {
+            self.demand = self.demand.with_need(Need::ListLinks);
+        }
+    }
+
     /// Capture everything a body render writes into this shared context, so a
     /// TRIAL render can be rolled back (see [`ContextCheckpoint`]).
     pub(crate) fn checkpoint(&self) -> ContextCheckpoint<'_> {

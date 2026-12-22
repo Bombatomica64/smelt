@@ -305,7 +305,8 @@ declare_needs! {
     /// Live erased views of typed JavaScript dictionaries (`SmeltLiveDict`):
     /// a `Record<string, V>` handed to an `any`/`unknown` slot is that object.
     LiveDicts,
-    /// A typed list converted to an `unknown[]` slot, linked to it rather than
+    /// A typed list converted to an erased-element slot (`unknown[]`, or the
+    /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
     /// Typed deep equality of generated records (`SmeltDeepEq`,
@@ -483,6 +484,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::AbsentRead, &[Need::PanicRoute]),
     (Need::UnionArmExcluded, &[Need::PanicRoute]),
+    // A typed list linked to an erased view throws a `TypeError` when it
+    // would have to hold a value of another kind (`smelt_list_throw`).
+    (Need::ListLinks, &[Need::LiveArrays, Need::Unknown, Need::PanicRoute]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,
@@ -702,8 +706,6 @@ impl RuntimeDemand {
         // through the erased carrier and the live view's element rules.
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
-            demand.add(Need::LiveArrays);
-            demand.add(Need::Unknown);
         }
         // A typed JavaScript dictionary handed to an erased slot is a live
         // view of itself (`emitter::live_view::program_erases_dicts`).
