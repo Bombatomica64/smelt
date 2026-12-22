@@ -962,7 +962,7 @@ impl FunctionEmitter<'_> {
             ));
         }
         if let HirOrigin::ClassStaticMethod { class, .. } = function.origin {
-            return self.class_static_method_call(function, class, args, None);
+            return self.class_static_method_call(function, class, args, None, dest_ty);
         }
         self.static_call_positional(args, function, dest_ty)
     }
@@ -980,6 +980,7 @@ impl FunctionEmitter<'_> {
         class: Symbol,
         args: &[Operand],
         receiver: Option<Symbol>,
+        dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         // `Class.staticMethod(args)` lowers to the receiver-free
         // associated function `Class::staticMethod(args)`. Arguments
@@ -990,7 +991,7 @@ impl FunctionEmitter<'_> {
         // A static method declaring its own Rust generics
         // (`static create<T>(v: T)`) monomorphizes like a free function.
         let mut rendered_args = self.render_call_arguments(
-            &self.call_arguments(function, args, None)?,
+            &self.call_arguments(function, args, dest_ty)?,
             function,
             args,
             None,
