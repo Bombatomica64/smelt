@@ -651,9 +651,11 @@ impl FunctionEmitter<'_> {
         // value already of this very union is no such value: it is at the
         // target, and wrapping it again would nest the union in its own `T`
         // arm (`SmeltUnionN::M0(<SmeltUnionN value>.into_smelt_unknown())`).
+        // A mapped arm over that `T` (`Partial<T>`) stores `T`'s values and
+        // renders as the same carrier, so the value goes there alike.
         if source != target
             && let Some(index) = members.iter().position(|member| {
-            matches!(self.mir.types.get(*member), Some(Type::TypeParam { name }) if !scope.spells(*name))
+            matches!(self.mir.types.get(self.mir.types.stored(*member)), Some(Type::TypeParam { name }) if !scope.spells(*name))
         }) {
             let erased = self.erase_rendered(value_text, source)?;
             return Ok(Some(RustExpr::opaque(format!(

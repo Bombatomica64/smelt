@@ -6152,3 +6152,19 @@ fn union_narrowed_past_named_arms() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A record passed to an erased generic's `Partial<T> | string` parameter goes
+/// into the mapped arm, which holds `T`'s values as the erased carrier, as it
+/// would into a bare `T` arm. The callee stays erased (it writes its list
+/// through an `unknown[]` alias), so the call site builds the union: the
+/// parameter keeps its union enum and the program compiles and prints what
+/// Node prints.
+#[test]
+fn mapped_arm_injection() -> TestResult {
+    let program = verified_program("mapped_arm_injection", &[])?;
+    ensure(
+        program.contains("fn key_count(items: SmeltList<SmeltUnknown>, value: SmeltUnion"),
+        format!("`keyCount` is no longer the erased callee this pins:\n{program}"),
+    )?;
+    Ok(())
+}
