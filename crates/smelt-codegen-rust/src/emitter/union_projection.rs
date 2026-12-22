@@ -156,7 +156,7 @@ impl FunctionEmitter<'_> {
         let source_ty = self.local_decl(p.source)?.ty;
         let members = self.concrete_union_members(source_ty).unwrap_or_default();
         let excluded =
-            self.excluded_union_arms(&name, &members, |index| p.arms.contains(&index), p.target);
+            self.excluded_union_arms(&name, members, |index| p.arms.contains(&index), p.target);
         Ok(format!(
             "match &{} {{ {}{excluded} }}",
             self.local_value(p.source)?.tight(),

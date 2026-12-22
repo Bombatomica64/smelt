@@ -219,8 +219,8 @@ impl LoweringCtx<'_> {
         let ExprKind::UnknownCast { value, target } = &expr.kind else {
             return false;
         };
-        self.hir_expr(*value).is_ok_and(|value| {
-            value.ty != *target && matches!(self.krate.types.get(value.ty), Some(Type::Union(_)))
+        self.hir_expr(*value).is_ok_and(|source| {
+            source.ty != *target && matches!(self.krate.types.get(source.ty), Some(Type::Union(_)))
         })
     }
 

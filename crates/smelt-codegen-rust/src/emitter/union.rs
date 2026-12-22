@@ -7,6 +7,7 @@
 use super::*;
 use crate::rust::RustExpr;
 use crate::rust::RustType;
+use std::fmt::Write as _;
 
 /// Return the stable generated Rust name for an interned union type.
 pub(crate) fn union_name(ty: TypeId) -> String {
@@ -932,7 +933,7 @@ impl FunctionEmitter<'_> {
             }
             let fallback = self.excluded_union_arms(
                 &source_name,
-                &source_members,
+                source_members,
                 |index| {
                     let pattern = format!("{source_name}::M{index}(");
                     arms.iter().any(|arm| arm.starts_with(&pattern))
@@ -1042,7 +1043,7 @@ impl FunctionEmitter<'_> {
             .join(", ");
         let fallback = self.excluded_union_arms(
             &source_name,
-            &source_members,
+            source_members,
             |index| {
                 matching.contains(&index) || widened.contains(&index) || erased.contains(&index)
             },
@@ -1071,18 +1072,20 @@ impl FunctionEmitter<'_> {
         covered: impl Fn(usize) -> bool,
         target: TypeId,
     ) -> String {
-        let expected = self.js_type_name(target);
-        source_members
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| !covered(*index))
-            .map(|(index, member)| {
-                format!(
-                    ", {source_name}::M{index}(_) => smelt_throw_union_arm({expected:?}, {actual:?})",
-                    actual = self.js_type_name(*member)
-                )
-            })
-            .collect()
+        let expected_name = self.js_type_name(target);
+        let expected = expected_name.escape_default();
+        let mut arms = String::new();
+        for (index, member) in source_members.iter().enumerate() {
+            if !covered(index) {
+                let actual_name = self.js_type_name(*member);
+                let actual = actual_name.escape_default();
+                let _ = write!(
+                    arms,
+                    ", {source_name}::M{index}(_) => smelt_throw_union_arm(\"{expected}\", \"{actual}\")"
+                );
+            }
+        }
+        arms
     }
 
     /// The JavaScript name of what a value of `ty` is, for an error message:
