@@ -1801,9 +1801,9 @@ impl<T: Clone + IntoSmeltUnknown> SmeltJsMember for T {
     fn js_member_hash_key(&self) -> Option<u64> { self.smelt_member_hash_key() }
     fn js_member_integer_key(&self) -> Option<i32> { self.smelt_integer_key() }
 }
-impl<F: ?Sized> SmeltJsMember for ::std::rc::Rc<F> {
-    fn js_same_member(&self, other: &Self) -> bool { Self::ptr_eq(self, other) }
-    fn js_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&(Self::as_ptr(self).cast::<()>() as usize))) }
+impl<F: ?Sized + 'static> SmeltJsMember for ::std::rc::Rc<F> {
+    fn js_same_member(&self, other: &Self) -> bool { smelt_same_function_identity(self, other) }
+    fn js_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&smelt_canonical_function_identity(self).key())) }
 }
 pub struct SmeltJsSet<T> {
     id: usize,
@@ -2062,7 +2062,7 @@ impl SmeltJsKeyEq for bool { fn same_js_key(&self, other: &Self) -> bool { self 
 impl SmeltJsKeyEq for i64 { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsKeyEq for f64 { fn js_integer_key(&self) -> Option<i32> { self.smelt_integer_key() } fn same_js_key(&self, other: &Self) -> bool { (self.is_nan() && other.is_nan()) || self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) } }
 impl<K, V> SmeltJsKeyEq for SmeltRecord<K, V> { fn same_js_key(&self, other: &Self) -> bool { self.id == other.id } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } }
-impl<F: ?Sized> SmeltJsKeyEq for ::std::rc::Rc<F> { fn same_js_key(&self, other: &Self) -> bool { Self::ptr_eq(self, other) } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(Self::as_ptr(self).cast::<()>() as usize))) } }
+impl<F: ?Sized + 'static> SmeltJsKeyEq for ::std::rc::Rc<F> { fn same_js_key(&self, other: &Self) -> bool { smelt_same_function_identity(self, other) } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&smelt_canonical_function_identity(self).key())) } }
 
 pub trait SmeltJsStrictEq {
     fn js_strict_eq(&self, other: &Self) -> bool;

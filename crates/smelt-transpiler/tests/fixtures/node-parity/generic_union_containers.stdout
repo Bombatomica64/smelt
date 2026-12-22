@@ -1,0 +1,15 @@
+true 1
+b
+true 2
+s 2
+true false
+true 4
+[ 's', 1 ] [ 1, 's' ] [ 't', true ]
+[ 1, 2 ] 2
+[ 'u', 1 ] [ 'n', 1 ] [ 'v', 1 ]
+[ 'u', undefined, 1 ] [ 'n', undefined, 1 ] [ 'v', undefined, 1 ]
+[ 'u', null, 1 ] [ 'n', null, 1 ] [ 'v', null, 1 ]
+[ 1, 1 ] [ null, 1 ] [ undefined, 1 ]
+[ 1, undefined, 1 ] [ null, undefined, 1 ] [ undefined, undefined, 1 ]
+[ 1, null, 1 ] [ null, null, 1 ] [ undefined, null, 1 ]
+true 6
