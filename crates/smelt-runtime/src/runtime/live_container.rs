@@ -381,6 +381,10 @@ struct SmeltListLinkEnd {
     //~ A strong handle on this end's buffer while it holds writes the other
     //~ side has not pulled (see the item comment).
     held: Option<::std::rc::Rc<dyn ::std::any::Any>>,
+    //~ Whether the other side refused this held side's writes (a value its
+    //~ element cannot hold) since the last of them: pulling them again would
+    //~ convert the whole buffer to the same answer.
+    refused: ::std::cell::Cell<bool>,
     //~ Copy this side's element `index` (`usize::MAX`: none) and any change of
     //~ length to the other side. The O(1) path of an index store or a push, so
     //~ a loop alternating between the two handles never converts the whole list.
@@ -418,7 +422,7 @@ fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, writ
 
 /// `smelt_list_sync` for the buffer at `address`, which may be linked.
 fn smelt_list_sync_at(address: usize, write: bool) {
-    let Some((state, side, other, expected, over, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { let last = end.state.get(); (::std::rc::Rc::clone(&end.state), end.side, end.other, end.expected, end.is_over(), (last != 0 && last != end.side).then(|| ::std::rc::Rc::clone(&end.pull))) })) else { return };
+    let Some((state, side, other, expected, over, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { if write { end.refused.set(false); } let last = end.state.get(); (::std::rc::Rc::clone(&end.state), end.side, end.other, end.expected, end.is_over(), (last != 0 && last != end.side).then(|| ::std::rc::Rc::clone(&end.pull))) })) else { return };
     if over { smelt_list_unlink(address, other); return; }
     if let Some(pull) = pull {
         match pull() {
@@ -436,7 +440,7 @@ fn smelt_list_sync_at(address: usize, write: bool) {
 fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) {
     if ::std::rc::Rc::weak_count(values) == 0 { return; }
     let address = ::std::rc::Rc::as_ptr(values).cast::<()>() as usize;
-    let Some((state, side, other, mirror)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| (::std::rc::Rc::clone(&end.state), end.side, end.other, ::std::rc::Rc::clone(&end.mirror)))) else { return };
+    let Some((state, side, other, mirror)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { end.refused.set(false); (::std::rc::Rc::clone(&end.state), end.side, end.other, ::std::rc::Rc::clone(&end.mirror)) })) else { return };
     match mirror(index) {
         SmeltListStep::Done => {}
         SmeltListStep::Gone => smelt_list_unlink(address, other),
@@ -481,13 +485,14 @@ fn smelt_list_release_orphans() {
     let age = SMELT_LIST_HELD_AGE.with(::std::cell::Cell::get) + 1;
     if age < SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) { SMELT_LIST_HELD_AGE.with(|at| at.set(age)); return; }
     SMELT_LIST_HELD_AGE.with(|at| at.set(0));
-    let orphans = SMELT_LIST_LINKS.with(|links| { let links = links.borrow(); SMELT_LIST_HELD.with(|held| held.borrow().iter().filter_map(|address| links.get(address).map(|end| (*address, end))).filter(|(_, end)| end.held.as_ref().is_some_and(|buffer| ::std::rc::Rc::strong_count(buffer) == 1)).filter_map(|(address, end)| links.get(&end.other).map(|other| (address, end.other, ::std::rc::Rc::clone(&end.state), ::std::rc::Rc::clone(&other.pull)))).collect::<Vec<_>>()) });
+    let orphans = SMELT_LIST_LINKS.with(|links| { let links = links.borrow(); SMELT_LIST_HELD.with(|held| held.borrow().iter().filter_map(|address| links.get(address).map(|end| (*address, end))).filter(|(_, end)| end.held.as_ref().is_some_and(|buffer| ::std::rc::Rc::strong_count(buffer) == 1) && (!end.refused.get() || end.is_over())).filter_map(|(address, end)| links.get(&end.other).map(|other| (address, end.other, ::std::rc::Rc::clone(&end.state), ::std::rc::Rc::clone(&other.pull)))).collect::<Vec<_>>()) });
     for (address, other, state, pull) in orphans {
         match pull() {
             SmeltListStep::Done => { state.set(0); smelt_list_hold(address, false); }
             SmeltListStep::Gone => smelt_list_unlink(address, other),
+            SmeltListStep::Busy => {}
             // The other side throws when it next uses the list, or is gone by then.
-            SmeltListStep::Busy | SmeltListStep::Foreign(_) => {}
+            SmeltListStep::Foreign(_) => SMELT_LIST_LINKS.with(|links| if let Some(end) = links.borrow().get(&address) { end.refused.set(true); }),
         }
     }
 }
@@ -555,8 +560,8 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         smelt_list_sweep_links();
         SMELT_LIST_LINKS.with(|links| {
             let mut links = links.borrow_mut();
-            links.insert(typed_address, SmeltListLinkEnd { state: ::std::rc::Rc::clone(&state), side: 1, other: erased_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any.clone(), own: typed_any.clone(), held: None, mirror: mirror_typed, pull: pull_typed });
-            links.insert(erased_address, SmeltListLinkEnd { state, side: 2, other: typed_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any, own: erased_any, held: None, mirror: mirror_erased, pull: pull_erased });
+            links.insert(typed_address, SmeltListLinkEnd { state: ::std::rc::Rc::clone(&state), side: 1, other: erased_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any.clone(), own: typed_any.clone(), held: None, refused: ::std::cell::Cell::new(false), mirror: mirror_typed, pull: pull_typed });
+            links.insert(erased_address, SmeltListLinkEnd { state, side: 2, other: typed_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any, own: erased_any, held: None, refused: ::std::cell::Cell::new(false), mirror: mirror_erased, pull: pull_erased });
         });
         SmeltList::with_storage(self.id(), erased)
     }

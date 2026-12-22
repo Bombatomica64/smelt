@@ -245,6 +245,7 @@ pub(crate) use capture_analysis::parameter_is_mutable_reference;
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use core::terminator_successors;
 pub(crate) use json_decode::emit_json_decoders;
+pub(crate) use list_link::emit_linked_function_impls;
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;
@@ -343,6 +344,8 @@ pub(crate) struct EmitContext {
     erased_arguments: crate::generic_lifting::ErasedArgumentMemo,
     /// What this program demands of the runtime, computed once.
     demand: RuntimeDemand,
+    /// See [`Self::linked_functions`].
+    linked_functions: std::collections::HashSet<TypeId>,
     /// Which frames must discard the `this` channel's receiver at entry
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
@@ -662,6 +665,7 @@ impl EmitContext {
             union_return_bindings: ::std::cell::RefCell::default(),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
+            linked_functions: ::std::collections::HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             erased_arguments: ::std::cell::RefCell::default(),
             generic_functions: RefCell::new(HashSet::new()),
@@ -727,17 +731,24 @@ impl EmitContext {
         &self.demand
     }
 
-    /// Adds [`Need::ListLinks`] when some call hands a typed list to a `T[]`
-    /// parameter its callee keeps erased
-    /// (`crate::list_links::calls_link_erased_generic_lists`). Which callees
+    /// Settles the program's list links (`crate::list_links::settle`): adds
+    /// [`Need::ListLinks`] when some call hands a typed list to a `T[]`
+    /// parameter its callee keeps erased, and records the function types the
+    /// linked elements hold. Which callees
     /// keep `T` erased is known only once the generics are decided, and still
     /// before any body renders, so every rendering choice reads this one demand.
     pub(crate) fn settle_list_links(&mut self, mir: &Mir, _decided: &GenericsDecided) {
-        if !self.demand.has(Need::ListLinks)
-            && crate::list_links::calls_link_erased_generic_lists(mir, self)
-        {
+        let settled = crate::list_links::settle(mir, self);
+        if settled.links && !self.demand.has(Need::ListLinks) {
             self.demand = self.demand.with_need(Need::ListLinks);
         }
+        self.linked_functions = settled.functions;
+    }
+
+    /// The function types the program converts both ways because a linked list
+    /// holds them (`crate::list_links::SettledLinks`).
+    pub(crate) const fn linked_functions(&self) -> &std::collections::HashSet<TypeId> {
+        &self.linked_functions
     }
 
     /// Capture everything a body render writes into this shared context, so a

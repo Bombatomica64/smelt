@@ -4,6 +4,42 @@
 use super::*;
 use crate::rust::RustExpr;
 
+/// The conversion impls of the function types a linked list holds
+/// (`crate::list_links`, "Functions as elements"): the erasure and extraction
+/// every other site inlines, once per callable type, so a tuple or a nested
+/// list of functions converts through the traits too.
+pub(crate) fn emit_linked_function_impls(
+    mir: &Mir,
+    context: &EmitContext,
+) -> Result<String, EmitError> {
+    let mut output = String::new();
+    let Some(host) = mir.functions.first() else {
+        return Ok(output);
+    };
+    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    let scope = RenderScope::lexical(HashSet::new());
+    // Two source signatures may share one Rust type, which takes one impl.
+    let mut emitted = HashSet::new();
+    let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
+    functions.sort_unstable_by_key(|function| function.0);
+    for function in functions {
+        let target = emitter
+            .rust_type(*function, false, &TypeSubstitution::erased())?
+            .into_string();
+        if !emitted.insert(target.clone()) {
+            continue;
+        }
+        let erased = emitter.erase_rendered(&RustExpr::path("self"), *function)?;
+        let extracted = emitter.extract_rendered(&RustExpr::path("value"), *function, &scope)?;
+        output.push_str(&format!(
+            "impl IntoSmeltUnknown for {target} {{\n    fn into_smelt_unknown(self) -> SmeltUnknown {{ {erased} }}\n}}\nimpl SmeltFromUnknown for {target} {{\n    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
+            erased = erased.delimited(),
+            extracted = extracted.delimited(),
+        ));
+    }
+    Ok(output)
+}
+
 impl FunctionEmitter<'_> {
     /// Whether a list of `source_item`s converted to the list type `target`,
     /// rendered in `scope`, is linked to it (`crate::list_links`): the program

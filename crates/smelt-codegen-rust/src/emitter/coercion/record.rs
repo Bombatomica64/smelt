@@ -302,7 +302,19 @@ pub(crate) fn type_supports_from_unknown(mir: &Mir, context: &EmitContext, ty: T
 /// from an erased object would fork the cell it was read from), which is why
 /// this is a separate question.
 pub(crate) fn type_round_trips_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip)
+    type_round_trips_with(mir, context, ty, context.linked_functions())
+}
+
+/// [`type_round_trips_unknown`] when the program converts the function types
+/// `functions` both ways (`crate::list_links::SettledLinks`): a function comes
+/// back as the typed callable its erasure recorded.
+pub(crate) fn type_round_trips_with(
+    mir: &Mir,
+    context: &EmitContext,
+    ty: TypeId,
+    functions: &HashSet<TypeId>,
+) -> bool {
+    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip(functions))
 }
 
 /// Whether a record FIELD of type `ty` is restored when its record is rebuilt
@@ -321,11 +333,12 @@ pub(crate) fn field_recovers_from_unknown(mir: &Mir, context: &EmitContext, ty: 
 
 /// Which values [`rebuilds_from_unknown`] admits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Recovery {
+enum Recovery<'functions> {
     /// Values holding no reference record ([`type_supports_from_unknown`]).
     Plain,
-    /// Reference records too ([`type_round_trips_unknown`]).
-    RoundTrip,
+    /// Reference records too, and the functions of this set
+    /// ([`type_round_trips_with`]).
+    RoundTrip(&'functions HashSet<TypeId>),
     /// Host values too ([`field_recovers_from_unknown`]).
     Field,
 }
@@ -359,7 +372,7 @@ fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
 
 /// The one recursion behind [`type_supports_from_unknown`],
 /// [`type_round_trips_unknown`] and [`field_recovers_from_unknown`].
-fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Recovery) -> bool {
+fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Recovery<'_>) -> bool {
     let recurse = |inner: TypeId| rebuilds_from_unknown(mir, context, inner, mode);
     match mir.types.get(ty) {
         Some(
@@ -372,6 +385,9 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
             | Type::TypeParam { .. },
         ) => true,
         Some(Type::Symbol | Type::BigInt) => mode == Recovery::Field,
+        Some(Type::Function(_)) => {
+            matches!(mode, Recovery::RoundTrip(functions) if functions.contains(&ty))
+        }
         // A class is recoverable only when *this* program generates it, because
         // that is what emits `SmeltFromUnknown`. `Type::Class` also names
         // runtime builtins, which this program does not generate, so they are
