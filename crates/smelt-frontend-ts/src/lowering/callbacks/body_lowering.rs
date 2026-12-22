@@ -188,6 +188,19 @@ impl ModuleBuilder<'_> {
                         {
                             return *rest_ty;
                         }
+                        // Past a contextual list rest, the arrow's own rest
+                        // collects the remaining elements of that same list:
+                        // `(a, ...more) =>` at `(...args: number[]) =>
+                        // number` binds `more: number[]`, as TypeScript types
+                        // it (the union below finds no parameter after the
+                        // rest and erased the element).
+                        if let Some(contextual_rest) = function.rest
+                            && contextual_rest < rest_index
+                            && let Some(rest_ty) = function.params.get(contextual_rest)
+                            && matches!(self.ctx.krate.types.get(*rest_ty), Some(Type::List(_)))
+                        {
+                            return *rest_ty;
+                        }
                         // The element type is the union of the remaining
                         // parameters' types, FLAT: a parameter that is itself
                         // a union (`detail: number | string`) contributes its
