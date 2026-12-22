@@ -97,8 +97,11 @@ pub(super) struct FinallyClause {
 /// read would have gone. Lowering knows it at the moment it appends the
 /// statement, so it writes it down here.
 ///
-/// The marks are positions as lowering appended them; they are read once, by
-/// that pass, before anything else rewrites the body.
+/// The list checks (`passes::list_checks`) need it too, for the same reason.
+///
+/// The marks are positions as lowering appended them; those two passes read
+/// them before anything else rewrites the body, and the first one to split a
+/// block says so ([`HandlerMarks::split`]).
 #[derive(Debug, Clone, Default)]
 pub(super) struct HandlerMarks {
     /// Per block, each statement index at which the handler changed, with the
@@ -130,6 +133,43 @@ impl HandlerMarks {
             .get(&block)
             .and_then(|marks| marks.iter().take_while(|(start, _)| *start <= index).last())
             .and_then(|(_, handler)| *handler)
+    }
+
+    /// Whether no statement of the body runs under a handler.
+    pub(super) fn is_empty(&self) -> bool {
+        self.blocks
+            .values()
+            .flatten()
+            .all(|(_, handler)| handler.is_none())
+    }
+
+    /// Follows a split of `block` at `position`: what stood there now starts
+    /// block `tail`, and the blocks made from `first_new` up to it hold only a
+    /// terminator that runs under the position's handler.
+    pub(super) fn split(
+        &mut self,
+        block: BlockId,
+        position: usize,
+        first_new: usize,
+        tail: BlockId,
+    ) {
+        let handler = self.at(block, position);
+        let mut moved = vec![(0, handler)];
+        if let Some(marks) = self.blocks.get_mut(&block) {
+            moved.extend(
+                marks
+                    .iter()
+                    .filter(|(start, _)| *start > position)
+                    .map(|(start, later)| (start.saturating_sub(position), *later)),
+            );
+            marks.retain(|(start, _)| *start <= position);
+        }
+        for index in first_new..tail.index() {
+            if let Ok(id) = u32::try_from(index) {
+                self.blocks.insert(BlockId(id), vec![(0, handler)]);
+            }
+        }
+        self.blocks.insert(tail, moved);
     }
 }
 

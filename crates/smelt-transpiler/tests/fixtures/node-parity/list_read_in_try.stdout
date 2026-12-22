@@ -1,0 +1,9 @@
+caught TypeError
+finally,TypeError
+inner TypeError,outer TypeError
+2 3 TypeError
+closure TypeError
+field TypeError
+store TypeError
+2.0 false
+await TypeError

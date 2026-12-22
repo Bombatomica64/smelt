@@ -216,14 +216,15 @@ impl FunctionEmitter<'_> {
             });
         }
         let suspends = rendered.suspends();
+        let in_place = rendered.runs_in_place();
         let call = rendered.into_call();
         Ok(Attempt {
-            // A call that awaits runs in place, outside any `catch_unwind`: its
-            // `Result` is its only failure channel.
-            result: if suspends { call } else { panic_guarded(&call) },
+            // A call that awaits, or that cannot panic, runs in place, outside
+            // any `catch_unwind`: its `Result` is its only failure channel.
+            result: if in_place { call } else { panic_guarded(&call) },
             value: self.fallible_result_value(callee, args, ty, suspends)?,
             dest_type,
-            failures: if suspends {
+            failures: if in_place {
                 Failures::Error
             } else {
                 Failures::ErrorOrPanic

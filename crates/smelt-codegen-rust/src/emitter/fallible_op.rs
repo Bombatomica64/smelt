@@ -529,6 +529,7 @@ impl FunctionEmitter<'_> {
             Rvalue::BindingCheck { binding, unbound } => {
                 self.binding_check_call(binding, *unbound)?
             }
+            Rvalue::ListCheck { list } => self.list_check_call(list)?,
             Rvalue::PythonListRead { list, index } => {
                 let list_ty = self.operand_ty(list)?;
                 let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
