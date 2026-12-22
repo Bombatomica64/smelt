@@ -1,0 +1,41 @@
+// A list spread into fixed parameters binds them by position, whatever their
+// types, on every fixed-arity call path.
+type AnyFn = (...args: any[]) => any;
+const three: AnyFn = (a, b, c) => a + b * c;
+const nums = [1, 2, 3];
+console.log(three(...nums), nums.length);
+console.log(three(1, ...nums));
+const short = [4];
+console.log(three(...short));
+const long = [1, 2, 3, 4, 5];
+console.log(three(...long));
+let built: number[] = [];
+for (let i = 1; i <= 3; i++) built.push(i);
+console.log(three(...built));
+
+function declared(a: any, b: any, c: any): any {
+  return a + b * c;
+}
+console.log(declared(...(built as [any, any, any])));
+
+class Box {
+  scale(a: any, b: any, c: any): any {
+    return a + b * c;
+  }
+}
+console.log(new Box().scale(...(built as [any, any, any])));
+
+const local = (a: any, b: any, c: any) => a + b * c;
+console.log(local(...(built as [any, any, any])));
+
+// Near misses: typed parameters, a tuple spread, and a rest parameter.
+type NumFn = (...args: number[]) => number;
+const typed: NumFn = (a, b, c) => a + b * c;
+console.log(typed(...built));
+const tuple: [number, number, number] = [2, 3, 4];
+console.log(three(...tuple));
+const sum: AnyFn = (...xs) => xs.length;
+console.log(sum(...built), sum(0, ...built));
+const words = ["a", "b"];
+const join: AnyFn = (x, y) => `${x}-${y}`;
+console.log(join(...words));
