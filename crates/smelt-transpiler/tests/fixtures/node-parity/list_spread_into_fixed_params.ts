@@ -50,9 +50,8 @@ console.log(triple(...parts, "b", "c"), triple(...parts, 7));
 
 // A rest list forwarded with a trailing argument: the trailing value is read
 // only when the list is shorter than the parameters before it.
-function forward(func: (a: unknown, b: unknown, n: number) => unknown): (...args: unknown[]) => unknown {
-  const n = 2;
-  return (...args) => func(...args, n);
+function forward(n: number): (...args: unknown[]) => unknown {
+  return (...args) => triple(...args, n);
 }
-const shown = forward((a, b, n) => `${String(a)}|${String(b)}|${String(n)}`);
+const shown = forward(2);
 console.log(shown("x"), shown("x", "y"), shown("x", "y", "z"));
