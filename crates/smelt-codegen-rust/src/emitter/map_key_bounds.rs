@@ -78,7 +78,12 @@ fn key_chain(
                     continue;
                 }
                 let bindings = generic_bindings::collect_bindings_in_scope(
-                    mir, function, caller, args, &scope,
+                    mir,
+                    function,
+                    caller,
+                    args,
+                    &scope,
+                    &|_| false,
                 );
                 let TypeParamBinding::Concrete(ty) = bindings.get(name)? else {
                     return None;

@@ -14,7 +14,7 @@ use std::fs;
 
 use common::{
     TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_with_env, ensure, ensure_eq,
-    ensure_node_agrees, ensure_node_agrees_in_zone, smelt_in, workspace_root,
+    ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn, smelt_in, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
@@ -3834,15 +3834,6 @@ fn any_slot_identity() -> TestResult {
 #[test]
 fn move_on_last_use() -> TestResult {
     verify_node_parity("move_on_last_use")
-}
-
-/// The body of the generated function `name` in `program`.
-fn generated_fn<'program>(program: &'program str, name: &str) -> TestResult<&'program str> {
-    program
-        .split(&format!("fn {name}("))
-        .nth(1)
-        .and_then(|rest| rest.split("\n}\n").next())
-        .ok_or_else(|| format!("no `{name}` in the generated program").into())
 }
 
 /// A list the function's own frame owns is a plain `Vec<T>`, built into the
