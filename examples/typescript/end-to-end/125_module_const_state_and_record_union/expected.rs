@@ -911,6 +911,12 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 /// object.
 fn smelt_throw_absent(message: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
 
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5577,7 +5583,7 @@ fn main() {
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_23));
     } else {
     }
-    _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
+    _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, SmeltUnion9::M0(_) => smelt_throw_union_arm("array", "string") });
     _smelt_tmp_25 = { let smelt_push_item = value.unwrap_or_else(|| JsString::new()); _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
     results.insert(name.clone().map_or(JsString::new(), |smelt_value| smelt_value.clone()), SmeltUnion9::M1(_smelt_tmp_24));
     } else {

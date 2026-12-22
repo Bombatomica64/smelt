@@ -130,11 +130,11 @@ fn the_impls_compare_field_with_field_at_the_records_own_types() {
     for expected in [
         "impl SmeltDeepEq for Team {",
         "let (smelt_left, smelt_right) = (self, other);",
-        "smelt_live_deep_eq(smelt_left.lead.clone(), smelt_right.lead.clone()) && (smelt_left.size == smelt_right.size || (smelt_left.size.is_nan() && smelt_right.size.is_nan()))",
+        "(smelt_live_deep_eq(smelt_left.lead.clone(), smelt_right.lead.clone()) && (smelt_left.size == smelt_right.size || (smelt_left.size.is_nan() && smelt_right.size.is_nan())))",
         "SmeltDeepEq for Box_<T> where T: SmeltDeepEq {",
         "if ::std::rc::Rc::ptr_eq(&self.0, &other.0) { return true; }",
         "if let Some(smelt_answer) = smelt_seen.enter(::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize, ::std::rc::Rc::as_ptr(&other.0).cast::<()>() as usize) { return smelt_answer; }",
-        "let smelt_equal = SmeltDeepEq::smelt_deep_eq(&smelt_left.value, &smelt_right.value, smelt_seen) && (smelt_left.label == smelt_right.label);",
+        "let smelt_equal = (SmeltDeepEq::smelt_deep_eq(&smelt_left.value, &smelt_right.value, smelt_seen) && (smelt_left.label == smelt_right.label));",
         "smelt_seen.leave();",
         ".all(|(smelt_left_item, smelt_right_item)| smelt_deep_eq(&smelt_left_item, &smelt_right_item))",
     ] {

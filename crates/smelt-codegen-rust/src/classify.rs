@@ -771,20 +771,69 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
                 .class_named(name)
                 .is_some_and(|class| class.type_params.is_empty()))
     };
+    let mut viewed = Vec::new();
     for_each_record_flow(mir, |name, slot| {
         let view_slot = matches!(
             mir.types.get(slot),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Dict(_, _))
         );
         if view_slot && liftable(name) {
-            references.insert(name);
+            viewed.push(name);
         }
     });
     for_each_record_beside_an_erased_container(mir, |name| {
         if liftable(name) {
-            references.insert(name);
+            viewed.push(name);
         }
     });
+    // A record seen through an erased view hands out the records its fields
+    // hold through that same view: `merge(target, source)` reads
+    // `target.a`, merges `source.a` into it and writes it back, and the
+    // nested object must be the one the caller's `target.a` is, or the keys
+    // merged into it land on a snapshot. So the records held by a viewed
+    // record's fields (at any depth of their element types) are viewed too.
+    while let Some(name) = viewed.pop() {
+        if !references.insert(name) {
+            continue;
+        }
+        let Some(interface) = mir
+            .interfaces
+            .iter()
+            .find(|interface| interface.name == name)
+        else {
+            continue;
+        };
+        for field in crate::classes::effective_interface_fields(mir, interface) {
+            for_each_held_record(mir, field.ty, 0, &mut |held| {
+                if liftable(held) && !references.contains(&held) {
+                    viewed.push(held);
+                }
+            });
+        }
+    }
+}
+
+/// Call `held(record)` for every record type a value of type `ty` holds by
+/// value: `ty` itself or, at any depth, its element types. A function's
+/// signature is not looked into.
+fn for_each_held_record(
+    mir: &Mir,
+    ty: smelt_hir::TypeId,
+    depth: usize,
+    held: &mut impl FnMut(Symbol),
+) {
+    if depth > 8 {
+        return;
+    }
+    match mir.types.get(ty) {
+        Some(Type::Class { name, .. }) => held(*name),
+        Some(Type::Function(_)) | None => {}
+        Some(other) => {
+            for child in other.children() {
+                for_each_held_record(mir, child, depth.saturating_add(1), held);
+            }
+        }
+    }
 }
 
 /// Whether a value of type `ty` holds, at any depth of its element types, a

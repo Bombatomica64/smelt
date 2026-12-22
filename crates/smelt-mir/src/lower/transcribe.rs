@@ -143,6 +143,9 @@ impl LoweringCtx<'_> {
         {
             *rebound = true;
         }
+        if self.narrows_union(expr) {
+            return self.place_source_call_op(expr.ty, expr.span, value);
+        }
         if !value.is_fallible() {
             return self.place_callback_op(expr.ty, expr.span, value);
         }
@@ -209,6 +212,32 @@ impl LoweringCtx<'_> {
         matches!(value, Rvalue::UnknownCast { target, .. } if self.type_holds_record(*target))
     }
 
+    /// Whether `expr` casts a union value to a narrower type, which throws a
+    /// `TypeError` when the value sits in an arm the target excludes; inside a
+    /// `try` it needs the handler's unwind edge.
+    fn narrows_union(&self, expr: &Expr) -> bool {
+        let ExprKind::UnknownCast { value, target } = &expr.kind else {
+            return false;
+        };
+        self.hir_expr(*value)
+            .is_ok_and(|source| self.union_drops_arm(source.ty, *target))
+    }
+
+    /// Whether converting a value of `from` to `to` can find it in an arm `to`
+    /// excludes: `from` is a union, and `to` is neither the carrier nor a union
+    /// holding each of its arms. Only such a conversion can throw.
+    pub(super) fn union_drops_arm(&self, from: TypeId, to: TypeId) -> bool {
+        let Some(Type::Union(arms)) = self.krate.types.get(from) else {
+            return false;
+        };
+        from != to
+            && match self.krate.types.get(to) {
+                Some(Type::Unknown) => false,
+                Some(Type::Union(held)) => !arms.iter().all(|arm| held.contains(arm)),
+                _ => true,
+            }
+    }
+
     /// Whether a value of `ty` is, or directly contains, a generated record.
     fn type_holds_record(&self, ty: TypeId) -> bool {
         self.krate.types.get(ty).is_some_and(|kind| {
@@ -219,8 +248,10 @@ impl LoweringCtx<'_> {
     }
 
     /// `value` at `to`: inside a `try`, an erased value bound where a record is
-    /// declared converts HERE, on a call terminator, so that its throw reaches
-    /// the handler. Elsewhere the coercion at the assignment does it.
+    /// declared, or a union value bound at a narrower type (whose excluded arms
+    /// throw a `TypeError`), converts HERE, on a call terminator, so that its
+    /// throw reaches the handler. Elsewhere the coercion at the assignment does
+    /// it.
     pub(super) fn erased_conversion_in_try(
         &mut self,
         value: Operand,
@@ -228,10 +259,10 @@ impl LoweringCtx<'_> {
         to: TypeId,
         span: Span,
     ) -> Result<Operand, LowerError> {
-        if self.current_exception_handler().is_none()
-            || self.krate.types.get(from) != Some(&Type::Unknown)
-            || !self.type_holds_record(to)
-        {
+        let erased_record =
+            self.krate.types.get(from) == Some(&Type::Unknown) && self.type_holds_record(to);
+        let union_narrowed = self.union_drops_arm(from, to);
+        if self.current_exception_handler().is_none() || !(erased_record || union_narrowed) {
             return Ok(value);
         }
         self.place_source_call_op(to, span, Rvalue::UnknownCast { value, target: to })

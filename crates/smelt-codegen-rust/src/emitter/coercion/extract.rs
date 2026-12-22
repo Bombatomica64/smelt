@@ -149,7 +149,7 @@ impl FunctionEmitter<'_> {
     /// `SmeltFromUnknown` impl. This is the conversion for a program whose type
     /// table lacks what the string-dict adapter needs; a record default in its
     /// place would drop every field the value holds.
-    fn generated_record_from_unknown_expr(
+    pub(super) fn generated_record_from_unknown_expr(
         &self,
         text: &RustExpr,
         target: TypeId,

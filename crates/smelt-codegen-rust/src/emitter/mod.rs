@@ -827,6 +827,24 @@ impl EmitContext {
         self.minted.console_inspect_used.get()
     }
 
+    /// Record that the program being written uses `need`, one of
+    /// [`crate::runtime_demand::EMITTED_NEEDS`]: the prelude, settled after
+    /// the last body, carries it.
+    pub(crate) fn note_emitted_need(&self, need: Need) {
+        debug_assert!(
+            crate::runtime_demand::EMITTED_NEEDS.contains(&need),
+            "{need:?} is read by rendering choices, so only the scan may demand it"
+        );
+        let needs = &self.minted.emitted_needs;
+        needs.set(needs.get().with_need(need));
+    }
+
+    /// The scan's demand with every need the written program recorded
+    /// ([`Self::note_emitted_need`]): what the runtime prelude carries.
+    pub(crate) fn settled_demand(&self) -> RuntimeDemand {
+        self.demand.union(self.minted.emitted_needs.get())
+    }
+
     /// Whether the crate carries a JavaScript `bigint`, and therefore the
     /// `SmeltUnknown::BigInt` tag.
     pub(crate) const fn needs_bigint(&self) -> bool {

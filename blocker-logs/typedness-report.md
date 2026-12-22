@@ -317,6 +317,18 @@ writes: new keys go to its open shape, and no declared key changes type. `merge.
 `toMerged` specs keep the dictionary: their merged sources give a declared key another type, which
 no struct field holds. Typing them needs the field widened to the merged value types.
 
+The merged record type closes the rest: a declared key a callee merges with a value of another
+type is typed for both (`a: number[] | null`, nested records of both shapes' keys, optional for
+`undefined`), and `toEqual` on two values of one object-literal record type compares them typed.
+es-toolkit goes from 6,506 to 6,456 erased values and from 940 to 935 erased reads:
+`merge.spec.ts` 85 -> 76, `mergeWith.spec.ts` 84 -> 77, `toMerged.spec.ts` 93 -> 75 values and
+16 -> 11 reads, all at or below their pre-#691 counts (80, 77, 81/11); `clone.spec.ts` 60 -> 58,
+`omitBy.spec.ts` and `pickBy.spec.ts` 9 -> 3, `pick.spec.ts` 8 -> 6. Remeda goes from 6,623 to
+6,584 erased values: `setPath.test.ts` 34 -> 16, `evolve.test.ts` 78 -> 66, `mergeDeep.test.ts`
+31 -> 27, `clone.test.ts` 129 -> 127, `swapProps.test.ts` 7 -> 5 and `hasProp.test.ts` 24 -> 23.
+`hasProp.test.ts` stays one above its pre-#691 22: the 22 came from casting the target to the
+source's record type, a copy that broke the result's identity. Hono is unchanged.
+
 ## Limits
 
 - Counts are per MIR entry, not per source expression: an optimization that

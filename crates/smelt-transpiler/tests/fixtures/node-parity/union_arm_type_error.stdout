@@ -1,0 +1,14 @@
+undefined
+9
+4
+4 2 7
+in try true TypeError
+asserted true TypeError
+function true TypeError
+closure true TypeError
+getter true TypeError
+async true TypeError
+finally true TypeError
+finally ran true
+y 2
+done

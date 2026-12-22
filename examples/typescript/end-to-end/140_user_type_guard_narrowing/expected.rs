@@ -904,6 +904,12 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5161,11 +5167,11 @@ impl Checker {
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_2: bool = self.is_raw(request.clone());
     if _smelt_tmp_2 {
-    _smelt_tmp_3 = match request { SmeltUnion3::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
     _smelt_tmp_4 = JsString::from("this-raw ") + &JsString::from(smelt_number_to_string(_smelt_tmp_3.raw));
     return _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = match request { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
     _smelt_tmp_6 = JsString::from("this-req ") + &_smelt_tmp_5.url;
     return _smelt_tmp_6;
     }
@@ -5207,11 +5213,11 @@ pub(crate) fn describe(request: SmeltUnion3) -> JsString {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_1: bool = is_raw(request.clone());
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match request { SmeltUnion3::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
     _smelt_tmp_3 = JsString::from("raw ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2.raw));
     return _smelt_tmp_3;
     } else {
-    _smelt_tmp_4 = match request { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
     _smelt_tmp_5 = JsString::from("req ") + &_smelt_tmp_4.url;
     return _smelt_tmp_5;
     }
@@ -5224,11 +5230,11 @@ pub(crate) fn describe_arrow(request: SmeltUnion3) -> JsString {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_1: bool = is_req__module_main(request.clone());
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match request { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
     _smelt_tmp_3 = JsString::from("req ") + &_smelt_tmp_2.url;
     return _smelt_tmp_3;
     } else {
-    _smelt_tmp_4 = match request { SmeltUnion3::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
     _smelt_tmp_5 = JsString::from("raw ") + &JsString::from(smelt_number_to_string(_smelt_tmp_4.raw));
     return _smelt_tmp_5;
     }
@@ -5244,11 +5250,11 @@ pub(crate) fn early_return(request: SmeltUnion3) -> JsString {
     let _smelt_tmp_1: bool = is_raw(request.clone());
     _smelt_tmp_2 = !(_smelt_tmp_1);
     if _smelt_tmp_2 {
-    _smelt_tmp_3 = match request { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
     _smelt_tmp_4 = JsString::from("req ") + &_smelt_tmp_3.url;
     return _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = match request { SmeltUnion3::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
     _smelt_tmp_6 = _smelt_tmp_5.raw + 1.0;
     _smelt_tmp_7 = JsString::from("raw ") + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
     return _smelt_tmp_7;
@@ -5274,21 +5280,21 @@ pub(crate) fn length_or(value: SmeltUnion15, big: bool) -> f64 {
     let _smelt_tmp_3: bool = if _smelt_tmp_2 { big } else { false };
     let mut _smelt_tmp_4: bool = false;
     if _smelt_tmp_3 {
-    _smelt_tmp_5 = match value.clone() { SmeltUnion15::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match value.clone() { SmeltUnion15::M0(value) => value, SmeltUnion15::M1(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_6 = _smelt_tmp_5.len() as f64;
     _smelt_tmp_4 = _smelt_tmp_6 > 2.0;
     } else {
     _smelt_tmp_4 = false;
     }
     if _smelt_tmp_4 {
-    _smelt_tmp_8 = match value { SmeltUnion15::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match value { SmeltUnion15::M0(value) => value, SmeltUnion15::M1(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_9 = _smelt_tmp_8.len() as f64;
     return _smelt_tmp_9;
     } else {
     let _smelt_tmp_10: bool = is_string(value.clone());
     _smelt_tmp_11 = !(_smelt_tmp_10);
     if _smelt_tmp_11 {
-    _smelt_tmp_12 = match value { SmeltUnion15::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_12 = match value { SmeltUnion15::M1(value) => value, SmeltUnion15::M0(_) => smelt_throw_union_arm("number", "string") };
     _smelt_tmp_13 = _smelt_tmp_12 * 10.0;
     return _smelt_tmp_13;
     } else {
@@ -5304,11 +5310,11 @@ pub(crate) fn describe_method(checker: Checker, request: SmeltUnion3) -> JsStrin
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_2: bool = checker.is_raw(request.clone());
     if _smelt_tmp_2 {
-    _smelt_tmp_3 = match request { SmeltUnion3::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
     _smelt_tmp_4 = JsString::from("m-raw ") + &JsString::from(smelt_number_to_string(_smelt_tmp_3.raw));
     return _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = match request { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
     _smelt_tmp_6 = JsString::from("m-req ") + &_smelt_tmp_5.url;
     return _smelt_tmp_6;
     }
@@ -5326,11 +5332,11 @@ pub(crate) fn describe_local(request: SmeltUnion3) -> JsString {
     let local_is_raw = _smelt_tmp_2.clone();
     let _smelt_tmp_3: bool = (local_is_raw)(request.clone());
     if _smelt_tmp_3 {
-    _smelt_tmp_4 = match request { SmeltUnion3::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
     _smelt_tmp_5 = JsString::from("l-raw ") + &JsString::from(smelt_number_to_string(_smelt_tmp_4.raw));
     return _smelt_tmp_5;
     } else {
-    _smelt_tmp_6 = match request { SmeltUnion3::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_6 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
     _smelt_tmp_7 = JsString::from("l-req ") + &_smelt_tmp_6.url;
     return _smelt_tmp_7;
     }
@@ -5348,7 +5354,7 @@ pub(crate) fn asserted(request: SmeltUnion3) -> Result<f64, Box<dyn std::error::
     let _smelt_tmp_2: RawReq;
     let _smelt_tmp_3: f64;
     let _ = assert_raw(request.clone())?;
-    _smelt_tmp_2 = match request { SmeltUnion3::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
     _smelt_tmp_3 = _smelt_tmp_2.raw * 2.0;
     return Ok(_smelt_tmp_3);
 }
