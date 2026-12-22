@@ -454,8 +454,8 @@ fn smelt_list_hold(address: usize, hold: bool) {
 
 /// Record that the ends at `addresses` are held (`hold`) or no longer are.
 fn smelt_list_held_changed(addresses: &[usize], hold: bool) {
-    let count = SMELT_LIST_HELD.with(|held| { let mut held = held.borrow_mut(); for address in addresses { if hold { held.insert(*address); } else { held.remove(address); } } held.len() });
-    SMELT_LIST_HELD_COUNT.with(|held| held.set(count));
+    let count = SMELT_LIST_HELD.with(|ends| { let mut ends = ends.borrow_mut(); for address in addresses { if hold { ends.insert(*address); } else { ends.remove(address); } } ends.len() });
+    SMELT_LIST_HELD_COUNT.with(|total| total.set(count));
 }
 
 /// Drop both ends of the link between `address` and `other`.
@@ -498,7 +498,7 @@ fn smelt_list_release_orphans() {
 fn smelt_list_throw(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt list cast: expected {expected}, got {actual}") }) }
 
 /// The JavaScript kind of an erased value, as a `TypeError` names it.
-fn smelt_list_kind(value: &SmeltUnknown) -> &'static str { match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Symbol(_) => "symbol", SmeltUnknown::Function(_) => "function", SmeltUnknown::Array(_) => "array", _ => "object" } }
+const fn smelt_list_kind(value: &SmeltUnknown) -> &'static str { match value { SmeltUnknown::Undefined => "undefined", SmeltUnknown::Null => "null", SmeltUnknown::Bool(_) => "boolean", SmeltUnknown::Number(_) => "number", SmeltUnknown::String(_) => "string", SmeltUnknown::Symbol(_) => "symbol", SmeltUnknown::Function(_) => "function", SmeltUnknown::Array(_) => "array", _ => "object" } }
 
 /// Bring `target` to `source`'s length and copy `source[index]` across, each
 /// element converted by `convert`.
@@ -570,7 +570,7 @@ fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>
     let list: SmeltList<SmeltUnknown> = list.into();
     let address = ::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize;
     let linked = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).filter(|end| end.side == 2).and_then(|end| end.typed.upgrade()));
-    if let Some(Ok(typed)) = linked.map(|typed| typed.downcast::<::std::cell::RefCell<Vec<T>>>()) { return SmeltList::with_storage(list.id(), typed); }
+    if let Some(Ok(typed)) = linked.map(::std::rc::Rc::downcast::<::std::cell::RefCell<Vec<T>>>) { return SmeltList::with_storage(list.id(), typed); }
     SmeltList::with_id(list.id(), list.into_iter().map(convert).collect())
 }
 // @smelt:item-end
