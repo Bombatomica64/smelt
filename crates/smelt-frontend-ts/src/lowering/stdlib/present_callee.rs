@@ -91,8 +91,10 @@ fn callee_text(callee: &Expression<'_>, source: &str) -> String {
 /// `h[key]`); `None` for a property name, and for a string (`h["run"]`), which
 /// Node names as one.
 fn bracketed_name(span: oxc::span::Span, source: &str) -> Option<&str> {
-    let before = source.get(..span.start as usize)?.trim_end();
-    let key = source.get(span.start as usize..span.end as usize)?;
+    let start = usize::try_from(span.start).ok()?;
+    let end = usize::try_from(span.end).ok()?;
+    let before = source.get(..start)?.trim_end();
+    let key = source.get(start..end)?;
     let key = key.trim_matches(|text: char| text == '(' || text == ')' || text.is_whitespace());
     (before.ends_with('[') && !key.starts_with(['"', '\'', '`'])).then_some(key)
 }

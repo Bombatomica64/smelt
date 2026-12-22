@@ -398,11 +398,11 @@ fn declared_key(
     let ty = converter.checker().get_type_at_location(key);
     // A binding or a literal reads without an effect, and so does an enum's
     // member; any other member may be an accessor.
-    let effect_free = match key.kind() {
-        Kind::Identifier | Kind::StringLiteral | Kind::NoSubstitutionTemplateLiteral => true,
-        Kind::PropertyAccessExpression => ty.flags().intersects(TypeFlags::EnumLiteral),
-        _ => false,
-    };
+    let effect_free = matches!(
+        key.kind(),
+        Kind::Identifier | Kind::StringLiteral | Kind::NoSubstitutionTemplateLiteral
+    ) || (key.kind() == Kind::PropertyAccessExpression
+        && ty.flags().intersects(TypeFlags::EnumLiteral));
     if !effect_free || !ty.flags().intersects(TypeFlags::StringLiteral) {
         return None;
     }
