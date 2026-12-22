@@ -1,0 +1,5 @@
+arg 3 s 1! no!
+[ 'f', 6 ] [ 'x', 'x', 9 ] l 4 a undefined 1,x {"k":1,"j":"x"} 1,x
+d n undefined null m 7z 1c w nm 4
+{ value: 3, over: true } false
+p

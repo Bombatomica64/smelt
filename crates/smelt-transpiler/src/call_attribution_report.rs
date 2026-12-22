@@ -38,8 +38,8 @@ use std::{
 
 use serde::Serialize;
 use smelt_codegen_rust::{
-    CallAttribution, CallKind, CallTarget, CauseStage, KindCounts, StatedArgument, TypeArgument,
-    Typedness, TypednessMeasurement,
+    CallAttribution, CallKind, CallTarget, CauseStage, DestinationArgument, KindCounts,
+    StatedArgument, TypeArgument, Typedness, TypednessMeasurement,
 };
 use smelt_frontend_ts::camel_to_snake;
 use smelt_hir::FileId;
@@ -719,6 +719,11 @@ fn render_erased_implementations(out: &mut String, report: &CallAttributionRepor
 enum Agreement<'report> {
     /// The call enters it at the source's type.
     Same,
+    /// The call enters it at the wider type its destination asks for.
+    Destination,
+    /// The destination asks for a wider type, and the call keeps its own for
+    /// this reason.
+    KeptFromDestination(&'report str),
     /// The call enters it at another typed argument.
     AnotherType,
     /// The source's type is typed, and the call enters it erased.
@@ -737,6 +742,13 @@ impl<'report> Agreement<'report> {
         if let StatedArgument::Unresolved(reason) = stated {
             return Some(Self::NotStated(reason));
         }
+        match &argument.destination {
+            Some(DestinationArgument::Taken(_)) => return Some(Self::Destination),
+            Some(DestinationArgument::Kept { reason, .. }) => {
+                return Some(Self::KeptFromDestination(reason));
+            }
+            _ => {}
+        }
         let entered = &argument.ty;
         Some(if !argument.lifted {
             Self::NotGeneric
@@ -753,6 +765,14 @@ impl<'report> Agreement<'report> {
     fn label(&self) -> String {
         match self {
             Self::Same => "entered at the source's type".to_owned(),
+            Self::Destination => {
+                "entered at its destination's wider type, because every argument enters by \
+                 wrapping"
+                    .to_owned()
+            }
+            Self::KeptFromDestination(reason) => {
+                format!("its destination asks for a wider type, not taken: {reason}")
+            }
             Self::AnotherType => "entered at another type".to_owned(),
             Self::EnteredErased => "entered erased".to_owned(),
             Self::NotGeneric => "the implementation is not generic over it".to_owned(),
