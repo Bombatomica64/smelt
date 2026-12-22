@@ -255,13 +255,13 @@ pub(crate) fn class_bodies<'mir>(
     class: &MirClass,
 ) -> Result<Vec<ClassBody<'mir>>, EmitError> {
     let mut bodies = Vec::new();
-    let mut push = |id: FuncId, role: &dyn Fn(&MirFunction) -> Option<ClassBodyRole>| {
-        if let Some(function) = mir.function(id)
-            && let Some(role) = role(function)
+    let mut push = |id: FuncId, role_of: &dyn Fn(&MirFunction) -> Option<ClassBodyRole>| {
+        if let Some(declared) = mir.function(id)
+            && let Some(role) = role_of(declared)
         {
-            let function = crate::classes::substituted_inherited_member(mir, function, class.name)
+            let function = crate::classes::substituted_inherited_member(mir, declared, class.name)
                 .map_or(
-                    std::borrow::Cow::Borrowed(function),
+                    std::borrow::Cow::Borrowed(declared),
                     std::borrow::Cow::Owned,
                 );
             bodies.push(ClassBody { function, role });

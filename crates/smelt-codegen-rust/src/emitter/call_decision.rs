@@ -12,7 +12,7 @@
 //! # What identifies a call
 //!
 //! One body is rendered in several places (an inherited copy, a base
-//! initializer, a closure inside either), where the same MIR call can have
+//! initializer, a closure inside either, a function value's shared accessor), where the same MIR call can have
 //! another answer. So a call is found by what its decision depends on
 //! ([`CallKey`]), not by its position: two calls with one key have one answer.
 //!
@@ -168,13 +168,11 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: Option<TypeId>,
     ) -> Result<CallArguments, EmitError> {
-        match self.planned_call(function, args, dest_ty)? {
-            Some(decision) => decision.arguments.clone(),
-            None => {
-                let pinned = self.decide_call_monomorphization(function, args, dest_ty)?;
-                self.decide_call_arguments(function, args, pinned.as_ref())
-            }
+        if let Some(decision) = self.planned_call(function, args, dest_ty)? {
+            return decision.arguments.clone();
         }
+        let pinned = self.decide_call_monomorphization(function, args, dest_ty)?;
+        self.decide_call_arguments(function, args, pinned.as_ref())
     }
 
     /// The type the emitted call `function(args)` evaluates to.
@@ -205,10 +203,10 @@ impl FunctionEmitter<'_> {
         CallDecision {
             arguments: pinned
                 .map_err(Clone::clone)
-                .and_then(|pinned| self.decide_call_arguments(function, args, pinned)),
+                .and_then(|site| self.decide_call_arguments(function, args, site)),
             result: pinned
                 .map_err(Clone::clone)
-                .and_then(|pinned| self.decide_call_result(function, args, pinned)),
+                .and_then(|site| self.decide_call_result(function, args, site)),
             monomorphization,
         }
     }
@@ -216,10 +214,9 @@ impl FunctionEmitter<'_> {
     /// Decide every static call of this body into `decisions`.
     fn decide_body_calls(&self, decisions: &mut CallDecisions) -> Result<(), EmitError> {
         let mut decide = |callee: &MirFunction, args: &[Operand], dest_ty| {
-            let key = self.call_key(callee, args, dest_ty)?;
-            if !decisions.contains_key(&key) {
-                decisions.insert(key, self.decide_call(callee, args, dest_ty));
-            }
+            decisions
+                .entry(self.call_key(callee, args, dest_ty)?)
+                .or_insert_with(|| self.decide_call(callee, args, dest_ty));
             Ok::<(), EmitError>(())
         };
         for block in &self.function.blocks {
@@ -279,9 +276,19 @@ pub(super) fn decide_calls(mir: &Mir, context: &EmitContext) -> Result<CallDecis
             .flatten()
         {
             let function = FunctionEmitter::closure_function(mir, closure, None)?;
-            emitter
-                .child_for_closure(&function, &closure.captures)?
-                .decide_body_calls(&mut decisions)?;
+            let decide_closure = |calls: &mut CallDecisions| {
+                emitter
+                    .child_for_closure(&function, &closure.captures)?
+                    .decide_body_calls(calls)
+            };
+            decide_closure(&mut decisions)?;
+            // The wrapper of a function read as a value is rendered again in
+            // that function's shared accessor, a module-level item no type
+            // parameter is in scope of.
+            if closure.function_item_key.is_some() {
+                let _module_level = HoistedModuleItemScope::enter(emitter);
+                decide_closure(&mut decisions)?;
+            }
         }
         Ok::<(), EmitError>(())
     };

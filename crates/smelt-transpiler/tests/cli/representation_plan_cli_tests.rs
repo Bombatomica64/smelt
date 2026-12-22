@@ -81,12 +81,13 @@ fn settling_an_argument_list_decides_provisionally() -> TestResult {
 /// The plan decides every static call the emitter renders.
 ///
 /// One body is rendered in several places, each with an answer of its own, so
-/// the calls of a base initializer, an inherited method, a `super` copy and a
-/// closure inside an inherited method call a function no other body calls: a
-/// decision made for another body cannot stand in for theirs. A call without a
-/// decision trips the assertion in `call_decision::planned_call`. Planted
-/// defects (2026-12-22, restored after): leaving out any one of the four kinds
-/// of body fails this test.
+/// the calls of a base initializer, an inherited method, a `super` copy, a
+/// closure inside an inherited method and the shared accessor of a function
+/// stored on a generic class call a function no other body calls: a decision
+/// made for another body cannot stand in for theirs. A call without a decision
+/// trips the assertion in `call_decision::planned_call`. Planted defects
+/// (2026-12-22, restored after): leaving out any one of the five kinds of body
+/// fails this test.
 #[test]
 fn the_plan_decides_the_calls_of_every_emitted_body() -> TestResult {
     let made = decisions(
@@ -105,6 +106,14 @@ fn the_plan_decides_the_calls_of_every_emitted_body() -> TestResult {
          \x20 constructor() { super(1); }\n\
          \x20 override replaced(): number { return super.replaced() + 1; }\n\
          }\n\
+         type Found<T> = [[T, number][], string[]] | [[T, string][]];\n\
+         function fifth<T>(this: Holder<T>, key: string): Found<T> { return [[[this.value, key]]]; }\n\
+         class Holder<T> {\n\
+         \x20 value: T;\n\
+         \x20 constructor(value: T) { this.value = value; }\n\
+         \x20 find: typeof fifth<T> = fifth;\n\
+         }\n\
+         console.log(new Holder<string>(\"x\").find(\"k\").length);\n\
          const made = new Derived();\n\
          console.log(made.kept(), made.replaced(), made.each([1, 2]).length);\n",
     )?;
