@@ -163,8 +163,9 @@ impl LoweringCtx<'_> {
             return self.all_evaluate_silently(items.iter().copied());
         }
         if let ExprKind::DictLit(entries) = kind {
-            return self
-                .all_evaluate_silently(entries.iter().flat_map(|&(key, value)| [key, value]));
+            return self.all_evaluate_silently(
+                entries.iter().flat_map(|entry| <[ExprId; 2]>::from(*entry)),
+            );
         }
         if let ExprKind::Field { receiver, field } = kind {
             return Ok(self.getter_function_of_field(*receiver, *field).is_none()
