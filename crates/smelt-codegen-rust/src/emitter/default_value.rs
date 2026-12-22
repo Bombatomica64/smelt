@@ -120,9 +120,9 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 &RustExpr::atom("SmeltPropKeyRecord::new()"),
             )),
-            Type::Dict(key, _) if self.dict_uses_js_key_map(*key) => {
-                Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltJsMap::new()")))
-            }
+            Type::Dict(key, _) if self.dict_uses_js_key_map(*key) => Ok(RustExpr::atom(
+                self.js_map_dict_text(*key, format_args!("SmeltJsMap::new()"))?,
+            )),
             Type::Dict(_, _) => Ok(RustExpr::loose("::indexmap::IndexMap::new()")),
             Type::JsMap(_, _) => {
                 Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltJsMap::new()")))

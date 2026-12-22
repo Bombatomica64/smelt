@@ -1492,7 +1492,7 @@ impl FunctionEmitter<'_> {
         let source_rendered = self.rendered_type(self.place_ty(place)?)?.to_string();
         if !source_is_erased
             && uses_adapted_callback
-            && self.context.demand().has(Need::Unknown)
+            && self.context.demand().has(Need::FunctionIdentity)
             && source_rendered.starts_with("::std::rc::Rc<dyn Fn")
             && !source_rendered.contains('\'')
         {

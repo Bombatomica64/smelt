@@ -28,7 +28,7 @@
 // refcount and copies the stable `id`); `Debug` is hand-written below so the
 // store and its index stay invisible and the rendering keeps reading
 // `SmeltJsMap { id: 1, entries: [..] }`.
-// @smelt:item SmeltJsMap when unknown
+// @smelt:item SmeltJsMap when js_keyed
 #[derive(Clone)]
 pub struct SmeltJsMap<K, V> {
     id: usize,
@@ -228,6 +228,7 @@ impl<K: SmeltJsKeyEq + Clone, V: PartialEq + Clone> PartialEq for SmeltJsMap<K, 
     fn eq(&self, other: &Self) -> bool { let store = self.store.borrow(); store.entries.len() == other.store.borrow().entries.len() && store.entries.iter().all(|(key, value)| other.get(key).is_some_and(|other_value| other_value == *value)) }
 }
 impl<K: SmeltJsKeyEq + Clone, V: Eq + Clone> Eq for SmeltJsMap<K, V> {}
+// @smelt:if unknown
 //~ Erase a `Map` to a marker-bearing object: `{ __smelt_map: [[k, v], ...] }`
 //~ stamped with the map's stable `id`. This is the dynamic boundary adapter
 //~ — the only place a typed `SmeltJsMap` becomes a shapeless `SmeltUnknown`
@@ -245,4 +246,5 @@ impl<K: Clone, V: Clone> SmeltJsMap<K, V> {
     fn into_smelt_unknown_with(self, erase_key: &dyn Fn(K) -> SmeltUnknown, erase_value: &dyn Fn(V) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let pairs = self.store.borrow().entries.clone().into_iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakmap" } else { "__smelt_map" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), pairs)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 
+// @smelt:end
 // @smelt:item-end

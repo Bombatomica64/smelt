@@ -59,6 +59,13 @@ declare_needs! {
     /// a dynamic `JSON.parse`, a member read through a bound. The carrier counts
     /// as present in the program (see `FunctionEmitter::find_type_id`).
     ErasedAnswer,
+    /// The links that make every adapter of a function that function
+    /// (`smelt_link_function_identity`): keyed by the address of the callable,
+    /// so they hold no erased value.
+    FunctionIdentity,
+    /// The containers whose keys compare by JavaScript's SameValueZero, which
+    /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
+    JsKeyed,
     /// The identity-bearing `SmeltList<T>`.
     SmeltList,
     /// The `smelt_next_object_id` reference-identity counter.
@@ -417,6 +424,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[
             Need::SmeltList,
             Need::Record,
+            Need::FunctionIdentity,
+            Need::JsKeyed,
             Need::PanicRoute,
             Need::DepRegress,
             Need::DepChrono,
@@ -428,6 +437,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::SmeltList, &[Need::ObjectIds]),
+    // The key index hashes with the record store's hasher.
+    (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
@@ -727,9 +738,9 @@ impl RuntimeDemand {
         demand.scan_declarations(mir, generics);
         demand.scan_types(mir, &reachable);
         // A function re-wrapped at another callable type is still that
-        // function, which the erased runtime's identity links say.
+        // function, which the identity links say.
         if crate::function_identity::compares_adapted_functions(mir, &reachable) {
-            demand.add(Need::Unknown);
+            demand.add(Need::FunctionIdentity);
         }
         for function in &mir.functions {
             demand.scan_body_in(
@@ -1192,12 +1203,15 @@ impl RuntimeDemand {
                     self.add(Need::LiveContainers);
                     // A `Set` of non-primitives is `SmeltJsSet`, whose membership
                     // projects elements through `IntoSmeltUnknown`.
-                    let need = if module_hash_set_key_safe(mir, *item) {
-                        Need::PrimSet
+                    // A function is its own identity and is not erased.
+                    if module_hash_set_key_safe(mir, *item) {
+                        self.add(Need::PrimSet);
+                    } else if matches!(mir.types.get(*item), Some(Type::Function(_))) {
+                        self.add(Need::JsKeyed);
+                        self.add(Need::FunctionIdentity);
                     } else {
-                        Need::Unknown
-                    };
-                    self.add(need);
+                        self.add(Need::Unknown);
+                    }
                 }
                 // `SmeltJsMap` and `SmeltFuture` live in the carrier's block;
                 // an erased Map is a live view of the typed one.
@@ -1224,10 +1238,19 @@ impl RuntimeDemand {
                     self.add(Need::Record);
                 }
                 // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
-                // too: its keys and values stay typed, its text is in the
-                // carrier's block.
+                // of typed keys and values.
                 Type::Dict(key, _) if crate::emitter::dict_key_uses_js_key_map(mir, *key) => {
-                    self.add(Need::Unknown);
+                    self.add(if crate::emitter::js_map_key_is_typed(mir, *key) {
+                        Need::JsKeyed
+                    } else {
+                        Need::Unknown
+                    });
+                    if matches!(
+                        mir.types.get(mir.types.stored(*key)),
+                        Some(Type::Function(_))
+                    ) {
+                        self.add(Need::FunctionIdentity);
+                    }
                 }
                 Type::Generator { .. } => self.add(Need::Generator),
                 Type::Optional(inner, absence) => {

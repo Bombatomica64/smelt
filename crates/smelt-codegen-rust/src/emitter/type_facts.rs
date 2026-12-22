@@ -517,6 +517,16 @@ impl FunctionEmitter<'_> {
     }
 }
 
+/// Whether a `SmeltJsMap` key compares without its erased value: a function by
+/// the identity it shares with its adapters, a `float` by its own bits. Every
+/// other such key is erased, or has an `impl` written against the erased value.
+pub(crate) fn js_map_key_is_typed(mir: &Mir, key_ty: TypeId) -> bool {
+    matches!(
+        mir.types.get(mir.types.stored(key_ty)),
+        Some(Type::Float | Type::Function(_))
+    )
+}
+
 /// Returns whether a dictionary keyed by `key_ty` must use JavaScript `Map` key
 /// equality.
 ///
