@@ -163,6 +163,16 @@ pub(crate) fn has_python(mir: &Mir) -> bool {
         .any(|function| function.language == smelt_hir::Language::Python)
 }
 
+/// Whether the program has Python source and no other: each of its types is
+/// Python's, a `bool | float` as well.
+pub(crate) fn is_python(mir: &Mir) -> bool {
+    has_python(mir)
+        && mir
+            .functions
+            .iter()
+            .all(|function| function.language == smelt_hir::Language::Python)
+}
+
 /// The empty tuple, as a Rust type and as its value. Rust's `()` is `None` in a
 /// Python program, which can hold both in one union, so there the empty tuple
 /// is an array of no elements.

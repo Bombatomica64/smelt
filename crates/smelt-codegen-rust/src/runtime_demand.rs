@@ -1304,7 +1304,14 @@ impl RuntimeDemand {
         if crate::int_enums::has_int_enum(mir) {
             demand.add(Need::PyIntEnum);
         }
-        if !crate::object_text::object_text_classes(mir).is_empty() {
+        // A union writes the text of the member it holds.
+        let has_python_union = crate::stdlib::is_python(mir)
+            && mir
+                .types
+                .all()
+                .iter()
+                .any(|ty| matches!(ty, Type::Union(_)));
+        if has_python_union || !crate::object_text::object_text_classes(mir).is_empty() {
             demand.add(Need::PyRepr);
         }
         // A class's `__str__`/`__repr__` is called through its `SmeltPyRepr`

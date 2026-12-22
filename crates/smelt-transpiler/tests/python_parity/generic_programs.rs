@@ -1,0 +1,65 @@
+//! Programs of generic functions and classes, many to a fixture: a name two of
+//! them bind carries the program's own suffix.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// The functions of `program` that take or give a value of no static type.
+/// The bounds of a type parameter name the conversions, not such a value.
+fn erased_functions(program: &str) -> Vec<&str> {
+    program
+        .lines()
+        .filter_map(|line| line.strip_prefix("pub(crate) fn "))
+        .filter(|signature| {
+            let typed = signature
+                .replace("IntoSmeltUnknown", "")
+                .replace("SmeltFromUnknown", "");
+            typed.contains("SmeltUnknown")
+        })
+        .filter_map(|signature| signature.split(['<', '(']).next())
+        .collect()
+}
+
+/// Checks the output of fixture `name` against `CPython`, and that of its
+/// functions only `erased` take or give a value of no static type.
+fn typed_program(name: &str, erased: &[&str]) -> TestResult {
+    let program = verified_program(name)?;
+    let found = erased_functions(&program);
+    ensure(
+        found == erased,
+        format!("{name}: {found:?} are erased, not {erased:?}"),
+    )
+}
+
+/// Behaviour, against `CPython`: a builtin, a class, a bound, a static and an
+/// unbound method, a callable instance and a `partial` passed where a callable
+/// is wanted. The receiver and what a `partial` holds are those of the moment
+/// it is made. Types: only a callable at `T` held in a list or an optional
+/// is still erased.
+#[test]
+fn callables_named_as_values() -> TestResult {
+    typed_program("generic_callables_named_as_values", &["fs", "opt"])
+}
+
+/// Behaviour, against `CPython`: lambdas before and after what they receive, by
+/// keyword, at a method, returned, handed on and async; arguments run in the
+/// order they are written in.
+#[test]
+fn lambdas_take_their_types_from_the_call() -> TestResult {
+    typed_program("generic_lambdas", &["hof_hof_lam", "hof_hof_named"])
+}
+
+/// Behaviour, against `CPython`: arguments of several types keep each value as
+/// it is (`pair(1, 2.5)` is `[1, 2.5]`); defaults of type parameters; `*args`
+/// and `**kwargs` of a type parameter, and unpacked arguments.
+#[test]
+fn slots_and_joins() -> TestResult {
+    typed_program("generic_slots_and_joins", &[])
+}
+
+/// Behaviour, against `CPython`: aliases with parameters, recursive functions
+/// and classes, generic dataclasses, and the collections of a type parameter.
+#[test]
+fn aliases_and_classes() -> TestResult {
+    typed_program("generic_aliases_and_classes", &[])
+}

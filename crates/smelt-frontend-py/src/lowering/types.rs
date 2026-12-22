@@ -65,6 +65,9 @@ impl ModuleBuilder<'_> {
                     // (equal-or-narrower) description of it. Follow `ty`.
                     Some(inferred_ty)
                         if inferred_ty != declared
+                            // A body without a `return` of a value, where the
+                            // annotation takes no `None`, never ends.
+                            && !matches!(self.ctx.krate.types.get(inferred_ty), Some(Type::None(_)))
                             && owner == ReturnOwner::Function
                             && !self.contains_mutable_container(declared)
                             && !self.contains_mutable_container(inferred_ty)
@@ -316,6 +319,12 @@ impl ModuleBuilder<'_> {
             // PEP 604: `T | U`
             if b.op == Operator::BitOr {
                 self.bitor_annotation(annotation)
+            } else if b.op == Operator::MatMult
+                && let Expr::Name(param) = b.left.as_ref()
+                && self.function_type_params.iter().any(|known| *known == param.id.as_str())
+            {
+                // `ty` spells a type parameter with its owner: `T@Tree`.
+                self.name_annotation(param.id.as_str(), param.range)
             } else {
                 Err(SmeltError::unsupported(
                     self.span(annotation.range()),
@@ -585,6 +594,7 @@ impl ModuleBuilder<'_> {
             "LiteralString" if !self.items.contains_key(name) => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
             "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
+            "Never" | "NoReturn" if !self.items.contains_key(name) => Ok(self.intern_type(Type::Never)),
             // Any value at all. `object` says so; `Any` says nothing.
             "object" if !self.items.contains_key(name) => {
                 Ok(self.python_value(smelt_hir::ErasureReason::SourceUnknown, span, name))
@@ -703,7 +713,8 @@ impl ModuleBuilder<'_> {
             _ => {
                 // Generic class: `Foo[T, U]`
                 let sym = self.intern_name(type_name);
-                let args = self.type_arguments(&sub.slice)?;
+                let given = self.type_arguments(&sub.slice)?;
+                let args = if given.len() < self.class_params(sym).len() { self.completed_arguments(sym, given, span) } else { given };
                 Ok(self.intern_type(Type::Class { name: sym, args }))
             }
         }

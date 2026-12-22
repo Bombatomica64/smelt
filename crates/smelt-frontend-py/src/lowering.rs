@@ -168,6 +168,11 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The type parameters of each generic class of this module
     /// (`lowering/class_type_params.rs`).
     class_type_params: HashMap<Symbol, Vec<Symbol>>,
+    /// What the declaration of each type parameter of a class of this module
+    /// says of it, in the same order.
+    class_param_facts: HashMap<Symbol, Vec<TypeParamFacts>>,
+    /// What each module-level `TypeVar(..)` says of its parameter.
+    type_var_facts: HashMap<String, TypeParamFacts>,
     /// Module-level type aliases (`Result: TypeAlias = Ok | Err`) by source name.
     type_aliases: HashMap<String, TypeAliasDef>,
     /// Names declared by `TypeVar`/`ParamSpec`/`TypeVarTuple`, in source order.
@@ -415,6 +420,9 @@ struct CallableCallSignature<'a> {
     /// its arguments (`first([1])` binds `T` to `int`); empty when the callee
     /// is not generic.
     type_params: &'a [Symbol],
+    /// The type the callee declares that it returns, and the slot the result
+    /// goes in (`xs: list[float] = pair(1, 2.5)`).
+    destination: Option<(TypeId, TypeId)>,
 }
 
 /// A closure expression prepared for a callback-consuming Python API.
@@ -516,6 +524,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_rebound: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             class_type_params: HashMap::new(),
+            class_param_facts: HashMap::new(),
+            type_var_facts: HashMap::new(),
             type_aliases: HashMap::new(),
             type_param_names: Vec::new(),
             module_namespaces,
@@ -626,6 +636,11 @@ impl<'ctx> ModuleBuilder<'ctx> {
                 Stmt::ImportFrom(import) => self.record_import_from_aliases(import),
                 _ => {}
             }
+        }
+        // An annotation of a global may name an alias; pass 1 records each alias
+        // again, where every class it names is known.
+        for stmt in &module.body {
+            self.register_type_alias_statement(stmt);
         }
         self.declare_module_variables(module, &mut hir_module);
         let mut declared = vec![false; module.body.len()];
@@ -819,6 +834,8 @@ include!("lowering/exact_class_tests.rs");
 // The builtin `hash()`, and how an instance of a class hashes.
 include!("lowering/hashing.rs");
 include!("lowering/class_type_params.rs");
+// What the declaration of a type parameter says of it.
+include!("lowering/type_param_facts.rs");
 // Class-body variables: constants and live class-level storage.
 include!("lowering/class_variables.rs");
 // The values a class body gives its instances.
@@ -880,6 +897,10 @@ include!("lowering/literals.rs");
 include!("lowering/call.rs");
 // Collection constructor and list/set/dict helpers.
 include!("lowering/list.rs");
+// Classes, builtins and methods named as callbacks.
+include!("lowering/callable_references.rs");
+// `*xs` and `**d` at a call, and values only their slot types.
+include!("lowering/packed_arguments.rs");
 
 // Python lambdas and nested `def`s as closures.
 include!("lowering/closure.rs");
