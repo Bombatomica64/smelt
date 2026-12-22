@@ -7,6 +7,7 @@
 //! seam's verbs, never through a sibling adapter's internals.
 
 use super::*;
+use crate::emitter::absent_value::PRESENT_AFTER_NARROWING;
 use crate::erased_list_alias;
 use crate::rust::RustType;
 
@@ -124,8 +125,7 @@ impl FunctionEmitter<'_> {
         if source_layers == 2 && target_layers == 0 && !target_erased {
             // A read narrowed to the payload is present by construction, as
             // the one-layer narrowing asserts (`expect`).
-            let present =
-                value.postfix(".flatten().expect(\"optional value was absent after narrowing\")");
+            let present = value.postfix(".flatten()").postfix(PRESENT_AFTER_NARROWING);
             if source_base == target {
                 return Ok(Some(present));
             }
@@ -246,7 +246,7 @@ impl FunctionEmitter<'_> {
     /// Whether an optional's payload `ty` is the erased value where `scope`
     /// renders it, so it can hold an absent value as a tag: `unknown`, a type
     /// parameter the position cannot spell, or a union or class stored erased.
-    fn is_carrier_payload(&self, ty: TypeId, scope: &RenderScope) -> bool {
+    pub(in crate::emitter) fn is_carrier_payload(&self, ty: TypeId, scope: &RenderScope) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { name }) => !scope.spells(*name),
             _ => self.optional_inner_preserves_erased_singletons(ty),
@@ -463,35 +463,23 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?)
             && *inner == target
         {
-            // The operand's own owned value (a move is not copied), and a
-            // default built only on the absent path unless it is a scalar
-            // literal, which costs nothing to build.
-            let receiver = self.operand_expr(operand)?;
-            let default = self.default_value(target)?;
-            let unwrap = if matches!(
-                self.mir.types.get(target),
-                Some(Type::Float | Type::Int | Type::PyInt | Type::Bool)
-            ) {
-                format!(".unwrap_or({})", default.delimited())
-            } else {
-                format!(".unwrap_or_else(|| {})", default.delimited())
-            };
-            return Ok(receiver.postfix(unwrap));
+            let absence = self.optional_absence(self.operand_ty(operand)?);
+            let owned = self.operand_expr(operand)?;
+            return Ok(match self.held_absence(target, absence, scope)? {
+                Some(absent) => owned.postfix(format!(".unwrap_or({})", absent.delimited())),
+                None => owned.postfix(PRESENT_AFTER_NARROWING),
+            });
         }
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?) {
             let value_text =
                 self.rendered_at_type(&RustExpr::path("smelt_value"), *inner, target, scope)?;
-            // The optional's own absent value, at the target.
-            let absent =
-                self.absent_value_at(target, self.optional_absence(self.operand_ty(operand)?))?;
-            return Ok({
-                let receiver = self.operand_expr(operand)?;
-                receiver.postfix(format!(
-                    ".clone().map_or({}, |smelt_value| {value_text})",
-                    absent.delimited(),
-                    value_text = value_text.delimited()
-                ))
-            });
+            let absence = self.optional_absence(self.operand_ty(operand)?);
+            let owned = self.operand_expr(operand)?.postfix(".clone()");
+            return Ok(self.mapped_payload(
+                &owned,
+                self.held_absence(target, absence, scope)?.as_ref(),
+                &value_text,
+            ));
         }
         if matches!(self.mir.types.get(target), Some(Type::Function(_))) {
             return self.default_value(target);
@@ -1378,20 +1366,23 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(source)
             && *inner == target
         {
-            return Ok(smelt_owned_value.postfix(format!(
-                ".unwrap_or({})",
-                self.default_value(target)?.delimited()
-            )));
+            let absence = self.optional_absence(source);
+            return Ok(match self.held_absence(target, absence, scope)? {
+                Some(absent) => {
+                    smelt_owned_value.postfix(format!(".unwrap_or({})", absent.delimited()))
+                }
+                None => smelt_owned_value.postfix(PRESENT_AFTER_NARROWING),
+            });
         }
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(source) {
             let mapped_value =
                 self.rendered_at_type(&RustExpr::path("smelt_value"), *inner, target, scope)?;
-            return Ok(smelt_owned_value.postfix(format!(
-                ".map_or({}, |smelt_value| {mapped_value})",
-                self.absent_value_at(target, self.optional_absence(source))?
-                    .delimited(),
-                mapped_value = mapped_value.delimited()
-            )));
+            return Ok(self.mapped_payload(
+                &smelt_owned_value,
+                self.held_absence(target, self.optional_absence(source), scope)?
+                    .as_ref(),
+                &mapped_value,
+            ));
         }
         self.rendered_across_containers(value_text, source, target, scope)
     }

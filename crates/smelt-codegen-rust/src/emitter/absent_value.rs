@@ -30,6 +30,10 @@
 use super::*;
 use crate::console_inspect_prelude::param_inspector_name;
 
+/// Unwraps an optional whose target cannot be absent.
+pub(in crate::emitter) const PRESENT_AFTER_NARROWING: &str =
+    ".expect(\"optional value was absent after narrowing\")";
+
 impl FunctionEmitter<'_> {
     /// The Rust value of the absent value `absence` (a bare `null` or
     /// `undefined` source value) at the type `target`.
@@ -54,6 +58,49 @@ impl FunctionEmitter<'_> {
                 Some(payload) => Ok(payload),
                 None => self.default_value(target),
             },
+        }
+    }
+
+    /// The value a slot of type `target` holds for `absence`, or `None` when no
+    /// value of `target` is absent.
+    ///
+    /// An optional reaches such a slot only where the source proved it present
+    /// (a narrowing) or claimed it (an assertion), so its unwrapping has no
+    /// other value to give: it fails ([`PRESENT_AFTER_NARROWING`]).
+    pub(super) fn held_absence(
+        &self,
+        target: TypeId,
+        absence: smelt_hir::Absence,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let holds = self.is_carrier_payload(target, scope)
+            || matches!(
+                self.mir.types.get(target),
+                Some(Type::Optional(..) | Type::None(_))
+            );
+        holds
+            .then(|| self.absent_value_at(target, absence))
+            .transpose()
+    }
+
+    /// The payload of the optional `owned`, converted by `mapped` (which names
+    /// it `smelt_value`), with `absent` for its absent case, as
+    /// [`Self::held_absence`] answers it.
+    pub(super) fn mapped_payload(
+        &self,
+        owned: &RustExpr,
+        absent: Option<&RustExpr>,
+        mapped: &RustExpr,
+    ) -> RustExpr {
+        let mapped = mapped.delimited();
+        match absent {
+            Some(absent) => owned.postfix(format!(
+                ".map_or({}, |smelt_value| {mapped})",
+                absent.delimited()
+            )),
+            None => owned
+                .postfix(format!(".map(|smelt_value| {mapped})"))
+                .postfix(PRESENT_AFTER_NARROWING),
         }
     }
 

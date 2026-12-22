@@ -55,10 +55,10 @@ impl LoweringCtx<'_> {
             }
             ExprKind::Call { callee, args } => {
                 let callee_id = self.lower_callee(*callee)?;
-                let lowered_args = args
-                    .iter()
-                    .map(|arg| self.lower_expr(*arg))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let ExprKind::Item(function, _) = self.hir_expr(*callee)?.kind else {
+                    return Err(self.error("a direct call names a function", Some(expr.span)));
+                };
+                let lowered_args = self.lower_call_arguments(function, args)?;
                 let dest = self.push_temp(expr.ty, expr.span);
                 let target = self.function.push_block(expr.span);
                 self.terminate(Terminator::Call {
@@ -731,10 +731,14 @@ impl LoweringCtx<'_> {
                 type_args,
                 args,
             } => {
-                let lowered_args = args
-                    .iter()
-                    .map(|arg| self.lower_expr(*arg))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let constructor = self.hir_class(*class).and_then(|found| found.constructor);
+                let lowered_args = match constructor {
+                    Some(function) => self.lower_call_arguments(function, args)?,
+                    None => args
+                        .iter()
+                        .map(|arg| self.lower_expr(*arg))
+                        .collect::<Result<Vec<_>, _>>()?,
+                };
                 let Some(callee_id) = self.resolve_constructor(*class, expr.span)? else {
                     let dest = self.push_temp(expr.ty, expr.span);
                     self.block_mut()?.statements.push(Statement::Assign {
@@ -998,12 +1002,7 @@ impl LoweringCtx<'_> {
         // read narrowed to fewer layers but still optional (`x !== null`
         // leaves `T | undefined`) reads the local itself; its consumer
         // reshapes it at the use, with no extra binding.
-        let narrowed_layers = expr.ty != local_ty
-            && matches!(self.krate.types.get(local_ty), Some(Type::Optional(..)))
-            && !matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)))
-            && smelt_hir::type_normalize::peel_optional(&self.krate.types, local_ty).0
-                == smelt_hir::type_normalize::peel_optional(&self.krate.types, expr.ty).0;
-        if narrowed_layers
+        if self.drops_absence(local_ty, expr.ty)
             || matches!(self.krate.types.get(local_ty), Some(Type::Optional(inner, _)) if *inner == expr.ty)
         {
             let dest = self.push_temp(expr.ty, expr.span);
@@ -1014,6 +1013,84 @@ impl LoweringCtx<'_> {
             return Ok(Operand::Copy(Place::Local(dest)));
         }
         Ok(operand)
+    }
+
+    /// Whether a read at `read_ty` of a value of `stored_ty` leaves out its
+    /// absent cases (`T | null | undefined` read at `T`).
+    fn drops_absence(&self, stored_ty: TypeId, read_ty: TypeId) -> bool {
+        matches!(self.krate.types.get(stored_ty), Some(Type::Optional(..)))
+            && !matches!(self.krate.types.get(read_ty), Some(Type::Optional(..)))
+            && smelt_hir::type_normalize::peel_optional(&self.krate.types, stored_ty).0 == read_ty
+    }
+
+    /// The arguments of a call to the source function `function`.
+    fn lower_call_arguments(
+        &mut self,
+        function: smelt_hir::ItemId,
+        args: &[ExprId],
+    ) -> Result<Vec<Operand>, LowerError> {
+        let mut lowered = Vec::with_capacity(args.len());
+        for (position, arg) in args.iter().enumerate() {
+            let operand = match self.unwrapped_by_parameter(function, position, *arg)? {
+                Some(stored) => stored,
+                None => self.lower_expr(*arg)?,
+            };
+            lowered.push(operand);
+        }
+        Ok(lowered)
+    }
+
+    /// The optional local that argument `arg` of `function` reads narrowed to
+    /// its payload, when the parameter takes the bare payload.
+    ///
+    /// The argument's conversion to the parameter then unwraps the optional
+    /// itself (`f(x.expect(..))`), so the payload needs no binding of its own.
+    /// A parameter that can hold an absent value converts one differently from
+    /// the payload, and a receiver is borrowed rather than converted: those
+    /// take the narrowed value [`Self::local_read`] binds.
+    fn unwrapped_by_parameter(
+        &self,
+        function: smelt_hir::ItemId,
+        position: usize,
+        arg: ExprId,
+    ) -> Result<Option<Operand>, LowerError> {
+        let arg_expr = self.hir_expr(arg)?;
+        let ExprKind::Local(local) = arg_expr.kind else {
+            return Ok(None);
+        };
+        let smelt_hir::Item::Function(callee) = self.hir_item(function)? else {
+            return Ok(None);
+        };
+        let Some(param) = callee.params.get(position) else {
+            return Ok(None);
+        };
+        // A function value keeps its own argument rules (it may be borrowed).
+        let takes_payload = !matches!(
+            self.krate.types.get(param.ty),
+            None | Some(
+                Type::Unknown
+                    | Type::TypeParam { .. }
+                    | Type::Union(_)
+                    | Type::Mapped(_)
+                    | Type::Optional(..)
+                    | Type::None(_)
+                    | Type::Function(_)
+            )
+        );
+        let is_receiver = self.krate.symbols.get(param.name) == Some("this");
+        if !takes_payload
+            || is_receiver
+            || callee.rest == Some(position)
+            || self.volatile_locals.contains(self.body.id, local)
+        {
+            return Ok(None);
+        }
+        let Some(stored) = self.locals.get(&local).copied() else {
+            return Ok(None);
+        };
+        Ok(self
+            .drops_absence(self.mir_local(stored)?.ty, arg_expr.ty)
+            .then_some(Operand::Copy(Place::Local(stored))))
     }
 
     /// Resolve a mutable-global HIR item to its `Mir::globals` index.
