@@ -406,7 +406,10 @@ export function main(): number {
         "smelt_narrow_linked_list(",
         "fn smelt_list_sync<T>",
     ] {
-        assert!(source.contains(expected), "expected `{expected}` in:\n{source}");
+        assert!(
+            source.contains(expected),
+            "expected `{expected}` in:\n{source}"
+        );
     }
     assert!(
         !source.contains(".replace_all(smelt_mut_arg_0"),
@@ -431,8 +434,17 @@ export function main(): number {
 }
 ",
     );
-    for absent in ["smelt_list_sync", ".push_item(", "into_linked_", "smelt_narrow_linked_list", "SmeltListLinkEnd"] {
-        assert!(!source.contains(absent), "unexpected `{absent}` in:\n{source}");
+    for absent in [
+        "smelt_list_sync",
+        ".push_item(",
+        "into_linked_",
+        "smelt_narrow_linked_list",
+        "SmeltListLinkEnd",
+    ] {
+        assert!(
+            !source.contains(absent),
+            "unexpected `{absent}` in:\n{source}"
+        );
     }
 }
 
@@ -573,9 +585,21 @@ function wrap<T>(
         source.matches("__smelt_spread.borrow().get(").count() >= 2,
         "fixed callback spread calls should read the second fixed parameter from the rest vector: {source}"
     );
+    // The trailing `n` lands where the rest list's run-time length puts it, as
+    // in JS: it is appended to the spread vector after `args`, and the third
+    // parameter is read from that vector at index 2. With three or more `args`,
+    // `func` receives `args[2]`, not `n`.
     assert!(
-        source.contains("}, n)"),
-        "fixed callback spread calls should keep trailing scalar arguments after spread expansion: {source}"
+        source.contains("vec![SmeltUnknown::Number(n as f64)]")
+            && source.contains("let __smelt_spread: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_rest = ")
+            && source.contains("smelt_concat.extend(smelt_rest); smelt_concat });"),
+        "fixed callback spread calls should append trailing arguments to the spread vector after the rest: {source}"
+    );
+    assert!(
+        source.contains(
+            "__smelt_spread.borrow().get({ let smelt_normalized = 2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) })"
+        ),
+        "fixed callback spread calls should read the trailing parameter from the spread vector: {source}"
     );
 }
 

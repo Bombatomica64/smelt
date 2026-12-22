@@ -486,7 +486,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::UnionArmExcluded, &[Need::PanicRoute]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
-    (Need::ListLinks, &[Need::LiveArrays, Need::Unknown, Need::PanicRoute]),
+    (
+        Need::ListLinks,
+        &[Need::LiveArrays, Need::Unknown, Need::PanicRoute],
+    ),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,

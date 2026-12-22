@@ -4,5 +4,6 @@
 //! Tests appended to the end of `node_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod call_arguments;
 mod list_identity;
 mod overloaded_callables;

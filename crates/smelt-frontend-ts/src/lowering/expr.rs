@@ -3,7 +3,7 @@
 //! templates, `await`, literals, member access and value references).
 
 mod arguments;
-mod array_literals;
+pub(in crate::lowering) mod array_literals;
 mod awaits;
 pub(in crate::lowering) mod bound_methods;
 mod condition;

@@ -39,7 +39,12 @@ impl FunctionEmitter<'_> {
 
     /// The linked conversion of `list`, whose elements are `item`s, to an
     /// erased-element list; `element` erases one `smelt_value`.
-    pub(super) fn linked_list(&self, list: &RustExpr, item: TypeId, element: &RustExpr) -> RustExpr {
+    pub(super) fn linked_list(
+        &self,
+        list: &RustExpr,
+        item: TypeId,
+        element: &RustExpr,
+    ) -> RustExpr {
         crate::list_links::linked_list_expr(list, &self.js_type_name(item), element)
     }
 

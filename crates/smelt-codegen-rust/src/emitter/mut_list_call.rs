@@ -186,7 +186,9 @@ impl FunctionEmitter<'_> {
                         // plain `Vec` local is shared with nothing, so its
                         // converted copy is written back as before.
                         let Place::Local(local) = &place else {
-                            return Err(EmitError::new("mutable-list adapter place must be a local"));
+                            return Err(EmitError::new(
+                                "mutable-list adapter place must be a local",
+                            ));
                         };
                         if !self.local_is_vec_list(*local)
                             && self.links_list_to_unknown(
@@ -206,7 +208,10 @@ impl FunctionEmitter<'_> {
                                 arg_item,
                                 &erase,
                             );
-                            prelude.push_str(&format!("let mut {temp} = {linked}; ", linked = linked.delimited()));
+                            prelude.push_str(&format!(
+                                "let mut {temp} = {linked}; ",
+                                linked = linked.delimited()
+                            ));
                             rendered_args.push(format!("&mut {temp}"));
                             continue;
                         }
@@ -401,9 +406,10 @@ impl FunctionEmitter<'_> {
             && crate::list_links::links_source(self.mir, *dest_item)
             && self.list_erases_live(*dest_item)
         {
-            let element = self.carrier_format(self.carrier()?, format_args!(
-                "<{dest_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"
-            ));
+            let element = self.carrier_format(
+                self.carrier()?,
+                format_args!("<{dest_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
+            );
             return Ok(crate::list_links::linked_typed_list_expr(
                 value_text,
                 &RustExpr::atom(element),

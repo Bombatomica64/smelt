@@ -62,7 +62,9 @@
 )]
 
 use smelt_hir::{Type, TypeId};
-use smelt_mir::{BasicBlock, Callee, HirOrigin, LocalDecl, Mir, MirFunction, Operand, Place, Terminator};
+use smelt_mir::{
+    BasicBlock, Callee, HirOrigin, LocalDecl, Mir, MirFunction, Operand, Place, Terminator,
+};
 
 use crate::emitter::EmitContext;
 

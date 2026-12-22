@@ -241,7 +241,9 @@ impl FunctionEmitter<'_> {
             Place::Field { base, .. } => {
                 let base_ty = self.local_decl(*base).ok()?.ty;
                 match self.mir.types.get(base_ty) {
-                    Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => None,
+                    Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => {
+                        None
+                    }
                     Some(Type::Class { .. }) => Some(*base),
                     _ => None,
                 }

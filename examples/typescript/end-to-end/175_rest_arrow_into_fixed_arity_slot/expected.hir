@@ -8,8 +8,6 @@ module examples/typescript/end-to-end/175_rest_arrow_into_fixed_arity_slot/input
     %1 const respond: Respond
     %2 const one: List<String>
     %3 const two: List<String>
-    %4 const __smelt_spread: List<String>
-    %5 const __smelt_spread: List<String>
   exprs
     #0: Ctx = new Ctx()
     #1: Ctx = %0
@@ -36,10 +34,10 @@ module examples/typescript/end-to-end/175_rest_arrow_into_fixed_arity_slot/input
     #22: Ctx = %0
     #23: List<String> = %2
     #24: List<String> = %2
-    #25: List<String> = %4
+    #25: List<String> = %2
     #26: Int = 0
     #27: String = #25[#26]
-    #28: List<String> = %4
+    #28: List<String> = %2
     #29: Int = 1
     #30: String = #28[#29]
     #31: String = #22.direct(#27, #30)
@@ -48,10 +46,10 @@ module examples/typescript/end-to-end/175_rest_arrow_into_fixed_arity_slot/input
     #34: Ctx = %0
     #35: List<String> = %3
     #36: List<String> = %3
-    #37: List<String> = %5
+    #37: List<String> = %3
     #38: Int = 0
     #39: String = #37[#38]
-    #40: List<String> = %5
+    #40: List<String> = %3
     #41: Int = 1
     #42: String = #40[#41]
     #43: String = #34.direct(#39, #42)
@@ -63,9 +61,7 @@ module examples/typescript/end-to-end/175_rest_arrow_into_fixed_arity_slot/input
     s2: #14
     s3: let %2: List<String> = #16
     s4: let %3: List<String> = #19
-    s5: let %4: List<String> = #24
-    s6: let %5: List<String> = #36
-    s7: #45
+    s5: #45
 
 interned types
   t0 = String
