@@ -1,6 +1,7 @@
 //! Passing a list to a callee that mutates it: the adapter that writes the
 //! element back through the caller's place, whatever storage holds it.
 
+use super::call_generics::CallMonomorphization;
 use super::*;
 use crate::rust::{RustExpr, RustShape};
 
@@ -27,15 +28,14 @@ impl FunctionEmitter<'_> {
     /// leaving the ordinary call path untouched.
     pub(super) fn static_call_mut_list_adapter(
         &self,
-        func: FuncId,
+        callee: &Callee,
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let function = self
-            .mir
-            .functions
-            .get(id_index(func.0, "function index does not fit usize")?)
-            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+        let Some(call) = self.static_call_of(callee, args, Some(dest_ty))? else {
+            return Ok(None);
+        };
+        let function = call.function;
         // Throwing calls are emitted through a dedicated terminator path; keep
         // this adapter to the ordinary (non-throwing) statement path.
         if function.can_throw && !function.is_generator {
@@ -86,10 +86,18 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let caller_scope = self.current_function_type_params();
+        // The call's one instantiation. A call that pins none passes erased
+        // values, to a callee with Rust generics as to one without.
+        let pinned = self.call_monomorphization(call)?;
+        let site = MutListSite {
+            function,
+            generics: &callee_generics,
+            pinned: pinned.as_ref(),
+        };
         let mut needs_adapter = false;
         for (index, arg) in args.iter().enumerate() {
             if self
-                .mut_list_adapter_arg(function, index, arg, target_tys[index], &callee_generics)?
+                .mut_list_adapter_arg(&site, index, arg, target_tys[index])?
                 .is_some()
             {
                 needs_adapter = true;
@@ -102,38 +110,9 @@ impl FunctionEmitter<'_> {
         let mut prelude = String::new();
         let mut rendered_args = Vec::with_capacity(args.len());
         let mut writebacks = String::new();
-        // Set when an argument monomorphizes the callee's generics, recording the
-        // callee parameter type it instantiated and the concrete type it bound;
-        // the return conversion needs both.
-        let mut monomorphized_arg: Option<(TypeId, TypeId)> = None;
-        // What the monomorphized list arguments bind: `addAll<T>(xs: T[], ys:
-        // T[])` called with a `number[]` for the `&mut xs` binds `T = number`,
-        // so `ys` must be rendered at `number[]`. Rendered at the callee's
-        // unbound `T[]` it erases to `SmeltList<SmeltUnknown>`, which the
-        // instantiated `SmeltList<f64>` parameter rejects (E0308).
-        let mut monomorphized_declared = Vec::new();
-        let mut monomorphized_actual = Vec::new();
-        for (index, (arg, target_ty)) in args.iter().zip(&target_tys).enumerate() {
-            if let Some((place, MutListArgKind::Monomorphized)) =
-                self.mut_list_adapter_arg(function, index, arg, *target_ty, &callee_generics)?
-            {
-                monomorphized_declared.push(*target_ty);
-                monomorphized_actual.push(Some(self.place_ty(&place)?));
-            }
-        }
-        let list_bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
-            self.mir,
-            &callee_generics.iter().copied().collect::<Vec<_>>(),
-            &monomorphized_declared,
-            &monomorphized_actual,
-            &caller_scope,
-            &|name| self.is_union_arm_param(name),
-        );
         for (index, arg) in args.iter().enumerate() {
             let target_ty = target_tys[index];
-            if let Some((place, kind)) =
-                self.mut_list_adapter_arg(function, index, arg, target_ty, &callee_generics)?
-            {
+            if let Some((place, kind)) = self.mut_list_adapter_arg(&site, index, arg, target_ty)? {
                 let access = self.mut_list_place_access(&place)?;
                 let place_ty = self.place_ty(&place)?;
                 let temp = format!("smelt_mut_arg_{index}");
@@ -162,7 +141,6 @@ impl FunctionEmitter<'_> {
                             rendered_args.push(format!("&mut {temp}"));
                             writebacks.push_str(&format!("{} = {temp}; ", access.assign_target));
                         }
-                        monomorphized_arg = Some((target_ty, place_ty));
                     }
                     MutListArgKind::Erased => {
                         let arg_item = self.list_element_ty(place_ty)?;
@@ -263,58 +241,40 @@ impl FunctionEmitter<'_> {
                     }
                 }
             } else if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
-                // No call-site bindings on this path: the mutable-list adapter
-                // runs its OWN unifier (`mut_list_adapter_arg`) rather than
-                // `decide_call_monomorphization`. Two unifiers deciding one call
-                // site is the §4.1 hazard, so this path never guesses a
-                // substitution. The guard above makes that safe rather than
-                // merely hopeful: it already declined the adapter for any callee
-                // whose callback parameter mentions a type parameter the callee
-                // emits, so the callback reaching here has a declared type with
-                // nothing to substitute, and the caller's own lexical scope is
-                // the right (and unchanged) environment to render it in.
+                // The guard above declined the adapter for a callee whose
+                // callback parameter mentions a type parameter it emits, so the
+                // declared type has nothing to substitute and is rendered in
+                // the caller's own lexical scope.
                 rendered_args.push(
                     self.borrowed_function_argument_expr(arg, target_ty, None)?
                         .into_string(),
                 );
-            } else if matches!(self.mir.types.get(target_ty), Some(Type::TypeParam { .. }))
-                && self.type_mentions_any(target_ty, &callee_generics)
-            {
-                // A bare type parameter the callee emits as a real Rust generic
-                // takes the type the borrowed list beside it binds, so the value
-                // is rendered at that list's element type (an `unknown[]` list
-                // binds `T` to the erased value). With no such list, the
-                // argument's own type binds it.
-                let list_binding =
-                    args.iter()
-                        .zip(target_tys.iter())
-                        .find_map(|(other, other_target)| {
-                            let item = self.list_element_ty(*other_target).ok()?;
-                            (item == target_ty)
-                                .then(|| self.operand_ty(other).ok())
-                                .flatten()
-                                .and_then(|ty| self.list_element_ty(ty).ok())
-                        });
-                let bound_ty = match list_binding {
-                    Some(item) => item,
-                    None => self.operand_ty(arg)?,
-                };
-                rendered_args.push(self.value_at_type(arg, bound_ty)?.into_string());
-            } else {
+            } else if self.type_mentions_any(target_ty, &callee_generics) {
                 // A position spelling the callee's generics takes the type the
-                // monomorphized list arguments bound; one they leave unbound
-                // keeps its declared (erased) rendering.
-                let bound_target = if self.type_mentions_any(target_ty, &callee_generics) {
-                    crate::generic_bindings::substituted_type_id(
+                // call pins them to, or the erased value.
+                let bound = match &pinned {
+                    Some(instance) => crate::generic_bindings::substituted_type_id_interning(
                         self.mir,
                         target_ty,
-                        &list_bindings,
-                    )
-                    .unwrap_or(target_ty)
-                } else {
-                    target_ty
+                        &instance.bindings,
+                    ),
+                    None => None,
                 };
-                rendered_args.push(self.value_at_type(arg, bound_target)?.into_string());
+                rendered_args.push(
+                    match (bound, self.mir.types.get(target_ty)) {
+                        (Some(ty), _) => self.value_at_type(arg, ty)?,
+                        (None, Some(Type::TypeParam { name }))
+                            if !self.argument_binds_alone(function, index, *name)? =>
+                        {
+                            self.erase(arg)?
+                        }
+                        (None, Some(Type::TypeParam { .. })) => self.operand_expr(arg)?,
+                        (None, _) => self.value_at_type(arg, target_ty)?,
+                    }
+                    .into_string(),
+                );
+            } else {
+                rendered_args.push(self.value_at_type(arg, target_ty)?.into_string());
             }
         }
         let arg_values = rendered_args.join(", ");
@@ -326,44 +286,28 @@ impl FunctionEmitter<'_> {
         let return_ty = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
-        let dest_is_list = matches!(self.mir.types.get(dest_ty), Some(Type::List(_)));
-        let result_expr = match monomorphized_arg {
-            // The callee's declared return type is literally the parameter type
-            // this argument instantiated (`pullAt<T>(arr: T[]): T[]`), so at this
-            // call site the returned value already has the argument's own list
-            // type. Convert from that concrete type, not from the unbound generic
-            // (which renders as `SmeltUnknown` and would emit a bogus extraction
-            // against concrete elements). A non-list destination — a discarded
-            // (void) call — has nothing to convert to.
-            Some((param_ty, arg_ty)) if return_ty == param_ty && dest_is_list => self
-                .rendered_at_type(
-                    &RustExpr::path("smelt_mut_call_result"),
-                    arg_ty,
-                    dest_ty,
-                    &self.render_scope(),
-                )?,
-            // Any other return position that mentions the callee's generics is
-            // likewise monomorphized here, and the destination local already
-            // carries the substituted type from the frontend (the same reasoning
-            // `call_emitted_source_ty` applies to type-parameter returns), so the
-            // value passes through unchanged.
-            Some(_) if self.type_mentions_any(return_ty, &callee_generics) => {
-                RustExpr::path("smelt_mut_call_result")
+        let result = RustExpr::path("smelt_mut_call_result");
+        let result_expr = match &pinned {
+            // A discarded (void) call has nothing to convert.
+            Some(_)
+                if self.type_mentions_any(return_ty, &callee_generics)
+                    && self
+                        .mir
+                        .types
+                        .get(dest_ty)
+                        .is_some_and(Type::is_bare_absent) =>
+            {
+                result
             }
-            // A fully concrete return position from a generic callee needs the
-            // ordinary destination coercion.
-            Some(_) => self.rendered_at_type(
-                &RustExpr::path("smelt_mut_call_result"),
-                return_ty,
-                dest_ty,
-                &self.render_scope(),
-            )?,
-            None => self.mut_list_adapter_return_expr(
-                &RustExpr::path("smelt_mut_call_result"),
-                return_ty,
-                dest_ty,
-                &caller_scope,
-            )?,
+            // A return spelling the callee's generics is already the call's own
+            // instance of it.
+            Some(_) if self.type_mentions_any(return_ty, &callee_generics) => {
+                self.call_result_at(&result, callee, args, dest_ty)?
+            }
+            Some(_) => self.rendered_at_type(&result, return_ty, dest_ty, &self.render_scope())?,
+            None => {
+                self.mut_list_adapter_return_expr(&result, return_ty, dest_ty, &caller_scope)?
+            }
         };
         Ok(Some(RustExpr::atom(format!(
             "{{ {prelude}let smelt_mut_call_result = {rust_function_name}({arg_values}); {writebacks}{result_expr} }}",
@@ -441,12 +385,12 @@ impl FunctionEmitter<'_> {
     /// converted in and back out (`Erased`).
     fn mut_list_adapter_arg(
         &self,
-        function: &MirFunction,
+        site: &MutListSite<'_>,
         index: usize,
         arg: &Operand,
         target_ty: TypeId,
-        callee_generics: &HashSet<Symbol>,
     ) -> Result<Option<(Place, MutListArgKind)>, EmitError> {
+        let function = site.function;
         let Some(param) = function.params.get(index).copied() else {
             return Ok(None);
         };
@@ -469,14 +413,27 @@ impl FunctionEmitter<'_> {
         // Compare rendered element types: the MIR element types can be identical
         // (a shared `TypeParam`) while the caller keeps it generic and the callee
         // erases it. The callee renders its element with generics only when it
-        // emits real Rust generics, which is what `callee_generics` encodes.
+        // emits real Rust generics and this call pins them: one that does not
+        // instantiates the callee at the erased value.
+        let spelled = self.type_mentions_any(target_ty, site.generics);
+        let nothing_spelled = HashSet::new();
+        let emission = match site.pinned {
+            Some(_) => site.generics,
+            None => &nothing_spelled,
+        };
         let caller_scope = self.current_function_type_params();
         let arg_element =
             self.rust_type(*arg_item, false, &TypeSubstitution::lexical(&caller_scope))?;
+        if spelled && site.pinned.is_none() && arg_element.shape() == RustShape::Erased {
+            // An erased list is what such a callee takes: borrowed as it is.
+            // The ordinary call path compares the callee's own spelling, which
+            // names the generic.
+            return Ok(Some((place, MutListArgKind::Monomorphized)));
+        }
         let param_element = self.rust_type(
             *target_item,
             false,
-            &TypeSubstitution::callee_emission(callee_generics),
+            &TypeSubstitution::callee_emission(emission),
         )?;
         if arg_element.as_str() == param_element.as_str() {
             // Already invariance-compatible: the ordinary call path passes the
@@ -486,10 +443,16 @@ impl FunctionEmitter<'_> {
         // The callee emits real generics and this argument is exactly its generic
         // list shape instantiated, so Rust infers the type parameter from the
         // caller's concrete list and no element conversion is possible *or*
-        // wanted. This reuses the same instantiation rule the ordinary
-        // pass-through path uses for by-value generic arguments.
-        if !callee_generics.is_empty()
-            && self.generic_param_instantiated_by(arg_ty, target_ty, callee_generics)
+        // wanted.
+        if spelled
+            && site.pinned.is_some_and(|instance| {
+                crate::generic_bindings::substitution_matches(
+                    self.mir,
+                    target_ty,
+                    arg_ty,
+                    &instance.bindings,
+                )
+            })
         {
             return Ok(Some((place, MutListArgKind::Monomorphized)));
         }
@@ -598,6 +561,16 @@ impl FunctionEmitter<'_> {
             _ => Err(EmitError::new("expected a list type")),
         }
     }
+}
+
+/// The call whose mutable-list arguments are being adapted.
+struct MutListSite<'call> {
+    /// The callee.
+    function: &'call MirFunction,
+    /// The type parameters it emits as Rust generics.
+    generics: &'call HashSet<Symbol>,
+    /// What this call pins them to; `None` for a call that passes erased values.
+    pinned: Option<&'call CallMonomorphization>,
 }
 
 /// How a mutable-list argument needs its elements treated at a call site.

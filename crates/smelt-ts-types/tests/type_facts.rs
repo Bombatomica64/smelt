@@ -1015,3 +1015,48 @@ const spelled = /*g*/same<string>;
     assert_eq!(slot("/*g*/")?, at("(value: string) => string"));
     Ok(())
 }
+
+/// A bracket access or a destructured key names the declared property its
+/// constant string key does. A key that can be several strings, that may run
+/// code, or that only an index signature answers names none.
+#[test]
+fn a_constant_key_names_the_declared_property() -> Result<(), String> {
+    let source = r#"
+interface Shape { run?: () => void; size: number; tags: string[] }
+enum Keys { Size = "size" }
+declare const shape: Shape;
+declare const maybe: Shape | undefined;
+declare const open: Record<string, number>;
+declare const either: "run" | "size";
+declare const holder: { readonly key: "size" };
+declare function next(): "size";
+const NAME = "size";
+/*a*/shape["run"]; /*b*/shape[NAME]; /*c*/shape[(NAME)]; /*d*/shape[Keys.Size];
+/*e*/maybe?.["size"]; /*f*/shape.tags["length"];
+/*g*/shape[either]; /*h*/shape[next()]; /*i*/shape[holder.key]; /*j*/open["size"]; /*k*/open[NAME];
+const { [/*l*/NAME]: size, [/*m*/either]: other } = shape;
+/*n*/open["constructor"]; /*o*/shape["toString"];
+"#;
+    let facts = facts(source)?;
+    let key = |mark: &str, text: &str| -> Result<Option<&str>, String> {
+        let (_, start) = span_of(source, mark, 0)?;
+        let length = u32::try_from(text.len()).map_err(|error| error.to_string())?;
+        Ok(facts.declared_key(FILE, start, start.saturating_add(length)))
+    };
+    assert_eq!(key("/*a*/", "shape[\"run\"]")?, Some("run"));
+    assert_eq!(key("/*b*/", "shape[NAME]")?, Some("size"));
+    assert_eq!(key("/*c*/", "shape[(NAME)]")?, Some("size"));
+    assert_eq!(key("/*d*/", "shape[Keys.Size]")?, Some("size"));
+    assert_eq!(key("/*e*/", "maybe?.[\"size\"]")?, Some("size"));
+    assert_eq!(key("/*f*/", "shape.tags[\"length\"]")?, Some("length"));
+    assert_eq!(key("/*g*/", "shape[either]")?, None, "two keys");
+    assert_eq!(key("/*h*/", "shape[next()]")?, None, "a call runs code");
+    assert_eq!(key("/*i*/", "shape[holder.key]")?, None, "maybe a getter");
+    assert_eq!(key("/*j*/", "open[\"size\"]")?, None, "an index signature");
+    assert_eq!(key("/*k*/", "open[NAME]")?, None, "an index signature");
+    assert_eq!(key("/*l*/", "NAME")?, Some("size"));
+    assert_eq!(key("/*m*/", "either")?, None, "two keys");
+    assert_eq!(key("/*n*/", "open[\"constructor\"]")?, None, "inherited");
+    assert_eq!(key("/*o*/", "shape[\"toString\"]")?, None, "inherited");
+    Ok(())
+}

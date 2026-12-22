@@ -109,6 +109,26 @@ impl CalleeTypeParamBindings {
         self.bindings.insert(name, binding);
     }
 
+    /// Bind a declared parameter to `ty`, which the call states, whatever its
+    /// arguments say.
+    pub(crate) fn state(&mut self, name: Symbol, ty: TypeId) {
+        if let Some(binding) = self.bindings.get_mut(&name) {
+            *binding = TypeParamBinding::Concrete(ty);
+        }
+    }
+
+    /// Bind each parameter whose evidence conflicts to the type `stronger`
+    /// evidence gives it.
+    pub(crate) fn settle_conflicts_with(&mut self, stronger: &Self) {
+        for (name, binding) in &mut self.bindings {
+            if let (TypeParamBinding::Conflict { .. }, Some(TypeParamBinding::Concrete(ty))) =
+                (*binding, stronger.get(*name))
+            {
+                *binding = TypeParamBinding::Concrete(ty);
+            }
+        }
+    }
+
     /// Merge `other`'s evidence for each parameter this map declares, as one
     /// more observation of it (a conflicting binding stays a conflict).
     pub(crate) fn observe_all(&mut self, other: &Self) {
@@ -558,6 +578,76 @@ pub(crate) const fn converts_element_by_element(kind: &Type) -> bool {
             | Type::Optional(..)
             | Type::Future(_)
     )
+}
+
+/// Whether a value of type `source`, in a body written in `language`, is
+/// converted to `target` by wrapping it: the converted value is the same
+/// object, so nothing written to one is missing from the other.
+///
+/// A value enters a union that has its type as an arm, and an optional of a
+/// type it enters. A list, a map or a record of another element type is not
+/// wrapped but rebuilt, so it does not.
+pub(crate) fn injects(
+    mir: &Mir,
+    language: smelt_hir::Language,
+    source: TypeId,
+    target: TypeId,
+) -> bool {
+    if source == target {
+        return true;
+    }
+    let (Some(from), Some(to)) = (mir.types.get(source), mir.types.get(target)) else {
+        return false;
+    };
+    let enters = |arm: TypeId| injects(mir, language, source, arm);
+    match (from, to) {
+        (Type::None(absent), Type::Optional(present, absence)) => {
+            absent == absence || enters(*present)
+        }
+        (Type::Optional(held, absent), Type::Optional(present, absence)) => {
+            absent == absence && injects(mir, language, *held, *present) || enters(*present)
+        }
+        (_, Type::Optional(present, _)) => enters(*present),
+        (Type::Union(arms), Type::Union(_)) => {
+            arms.iter().all(|arm| injects(mir, language, *arm, target))
+        }
+        (_, Type::Union(arms)) => arms.iter().any(|arm| enters(*arm)),
+        // One JavaScript `number`, in two Rust types. A Python `int` and
+        // `float` are two types, and print differently.
+        (Type::Int | Type::FixedInt(_), Type::Float) => language == smelt_hir::Language::TypeScript,
+        _ => false,
+    }
+}
+
+/// Whether `declared` at `bindings` is a type whose absent values sit in other
+/// layers than in the Rust type the callee is instantiated at.
+///
+/// A callee's `T | null` is an `Option<T>` whose `None` is `null`. At `T =
+/// number | undefined` that is an `Option<Option<f64>>` with `null` outside,
+/// and the type `number | null | undefined` has `undefined` outside
+/// (`docs/null-and-undefined.md`): a value of one read as the other swaps the
+/// two.
+pub(crate) fn moves_absence(
+    mir: &Mir,
+    declared: TypeId,
+    bindings: &CalleeTypeParamBindings,
+) -> bool {
+    use smelt_hir::Absence;
+    let Some(kind) = mir.types.get(declared) else {
+        return false;
+    };
+    if let Type::Optional(inner, Absence::Null) = kind
+        && let Some(Type::TypeParam { name }) = mir.types.get(*inner)
+        && let Some(TypeParamBinding::Concrete(bound)) = bindings.get(*name)
+        && matches!(
+            mir.types.get(bound),
+            Some(Type::Optional(_, Absence::Undefined))
+        )
+    {
+        return true;
+    }
+    kind.children()
+        .any(|child| moves_absence(mir, child, bindings))
 }
 
 /// The type a call at `bindings` returns, for a callee declared to return

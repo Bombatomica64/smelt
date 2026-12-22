@@ -472,7 +472,14 @@ impl FunctionEmitter<'_> {
         class: Symbol,
         member: StaticMember,
         args: &[Operand],
+        stated: &smelt_hir::TypeArguments,
     ) -> Result<(RenderedCall, TypeId), EmitError> {
+        let site = |function| StaticCall {
+            function,
+            args,
+            dest: None,
+            stated,
+        };
         if let Some(named) = receiver {
             // A static method reached through a class that inherits it.
             let StaticMember::Call(method) = member else {
@@ -488,11 +495,11 @@ impl FunctionEmitter<'_> {
             let HirOrigin::ClassStaticMethod { class: owner, .. } = target.origin else {
                 return Err(EmitError::new("a static method is not a static method"));
             };
-            let call = self.class_static_method_call(target, owner, args, Some(named), None)?;
+            let call = self.class_static_method_call(site(target), owner, Some(named))?;
             // A static method with its own generics answers its type at this
             // call's instantiation, as a direct call does.
             let source_ty = self
-                .call_monomorphization(target, args, None)?
+                .call_monomorphization(site(target))?
                 .map_or(target.return_ty, |pinned| pinned.return_ty);
             return Ok((call, source_ty));
         }
@@ -512,9 +519,9 @@ impl FunctionEmitter<'_> {
                     let HirOrigin::ClassStaticMethod { class: owner, .. } = target.origin else {
                         return Err(EmitError::new("a static method is not a static method"));
                     };
-                    let call = self.class_static_method_call(target, owner, args, None, None)?;
+                    let call = self.class_static_method_call(site(target), owner, None)?;
                     let source_ty = self
-                        .call_monomorphization(target, args, None)?
+                        .call_monomorphization(site(target))?
                         .map_or(target.return_ty, |pinned| pinned.return_ty);
                     Ok((call, source_ty))
                 }
@@ -523,10 +530,7 @@ impl FunctionEmitter<'_> {
                         .and_then(|found| found.constructor)
                         .and_then(|id| self.function_by_id(id))
                         .ok_or_else(|| EmitError::new("`new this()` needs a constructor"))?;
-                    Ok((
-                        self.static_call(constructor.id, args, None)?,
-                        constructor.return_ty,
-                    ))
+                    Ok((self.static_call(site(constructor))?, constructor.return_ty))
                 }
                 StaticMember::Get(_) | StaticMember::Set(_) | StaticMember::ClassValue => {
                     Err(EmitError::new(
@@ -546,7 +550,7 @@ impl FunctionEmitter<'_> {
         let source_ty = match member {
             StaticMember::Call(method) => match self.implementing_static_method(class, method) {
                 Some(target) => self
-                    .call_monomorphization(target, args, None)?
+                    .call_monomorphization(site(target))?
                     .map_or(signature.ret_ty, |pinned| pinned.return_ty),
                 None => signature.ret_ty,
             },

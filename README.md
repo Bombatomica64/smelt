@@ -103,7 +103,7 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9423 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14672 | 471 | 6456 | 29.9% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14676 | 471 | 6456 | 29.9% |
 |  | reads | 399 | 58 | 941 | 67.3% |
 |  | calls | 2328 | 77 | 1046 | 30.3% |
 | remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14925 | 522 | 6575 | 29.9% |
@@ -135,8 +135,8 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160909 | 7788 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2678 | 30803 | 12406 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2335 | 48599 | 12414 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2675 | 30712 | 12365 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2332 | 48599 | 12412 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 76 | 2667 | 33098 | 7526 | blocking, may only fall |
 <!-- results:unknown:end -->
 
@@ -368,18 +368,18 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 83.01% |
-| Lines | 85.25% |
-| Regions | 79.19% |
-| Branches | 74.11% |
+| Functions | 83.05% |
+| Lines | 85.27% |
+| Regions | 79.21% |
+| Branches | 74.12% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 92.40% | 88.08% | 76.94% |
+| `smelt-codegen-rust` | 92.47% | 88.13% | 76.97% |
 | `smelt-frontend-py` | 89.04% | 84.29% | 73.93% |
-| `smelt-frontend-ts` | 93.05% | 87.41% | 76.08% |
+| `smelt-frontend-ts` | 93.07% | 87.41% | 76.09% |
 | `smelt-hir` | 89.84% | 84.28% | 75.15% |
 | `smelt-mir` | 93.65% | 92.88% | 79.73% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
@@ -391,6 +391,7 @@ label.
 | `smelt-ts-model` | 94.59% | 95.60% | 50.00% |
 | `smelt-ts-types` | 87.65% | 92.22% | 86.49% |
 <!-- COVERAGE:END -->
+
 
 
 

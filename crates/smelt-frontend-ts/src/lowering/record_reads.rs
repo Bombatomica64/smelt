@@ -57,12 +57,15 @@ impl ModuleBuilder<'_> {
     /// Record every expression of `program` used where JavaScript needs an
     /// object, before any body is lowered.
     pub(in crate::lowering) fn collect_object_positions(&mut self, program: &Program<'_>) {
-        let mut collector = ObjectPositions::default();
+        let mut collector = ObjectPositions {
+            source: &self.source,
+            positions: Vec::new(),
+        };
         collector.visit_program(program);
+        let positions = collector.positions;
         let file = self.file_id;
         self.ctx.record_reads.object_positions.extend(
-            collector
-                .positions
+            positions
                 .into_iter()
                 .map(|(span, position)| ((file, span.start, span.end), position)),
         );
@@ -603,13 +606,14 @@ impl ModuleBuilder<'_> {
 }
 
 /// AST visitor collecting the expressions used where JavaScript needs an object.
-#[derive(Default)]
-struct ObjectPositions {
+struct ObjectPositions<'source> {
+    /// The text of the module, as a call's error spells its callee.
+    source: &'source str,
     /// Each such expression's span, with what needs it.
     positions: Vec<(oxc::span::Span, ObjectPosition)>,
 }
 
-impl ObjectPositions {
+impl ObjectPositions<'_> {
     /// Record `expression` as needing an object, unless it is part of an
     /// optional chain: there an absent link short-circuits the whole chain.
     fn record(&mut self, expression: &Expression<'_>, object_use: ObjectUse) {
@@ -668,7 +672,7 @@ fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<&'a str> {
     .then(|| namespace.name.as_str())
 }
 
-impl<'a> Visit<'a> for ObjectPositions {
+impl<'a> Visit<'a> for ObjectPositions<'_> {
     /// The object of `object.name = value`: an absent one fails the write. (A
     /// compound assignment reads the member first.)
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
@@ -716,7 +720,7 @@ impl<'a> Visit<'a> for ObjectPositions {
         if !call.optional {
             self.record(
                 &call.callee,
-                ObjectUse::Other(not_a_function_message(&call.callee)),
+                ObjectUse::Other(not_a_function_message(&call.callee, self.source)),
             );
         }
         if let Some(host) = argument_member_reader(&call.callee)
