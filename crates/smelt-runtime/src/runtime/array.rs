@@ -234,8 +234,8 @@ impl SmeltArray {
     //~ argument in the other direction). Without this accessor the only way
     //~ back was `into_vec()`, which copies.
     //~ Another handle on this array's shared buffer.
-    //~ A live view has no erased buffer to share: it answers a detached snapshot.
-    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*//*@if live_arrays*/if let Some(live) = self.live_view() { return ::std::rc::Rc::new(::std::cell::RefCell::new(live.elements())); } /*@end*/::std::rc::Rc::clone(&self.values) }
+    //~ A live view has no erased buffer of its own: it answers the one linked to its typed list, or a detached snapshot in a program without links.
+    fn storage(&self) -> ::std::rc::Rc<::std::cell::RefCell<Vec<SmeltUnknown>>> { /*@if list_links*/smelt_list_sync(&self.values, false); if let Some(live) = self.live_view() { return live.linked_storage(); } /*@end*//*@if live_arrays & !list_links*/if let Some(live) = self.live_view() { return ::std::rc::Rc::new(::std::cell::RefCell::new(live.elements())); } /*@end*/::std::rc::Rc::clone(&self.values) }
     //~ Lend the elements to `f` in place, without copying the buffer: what a
     //~ read-only walk takes (`flat` clones each leaf straight into its result
     //~ instead of copying every nested buffer first). A live view lends a

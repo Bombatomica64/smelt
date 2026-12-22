@@ -71,6 +71,24 @@ impl FunctionEmitter<'_> {
             || self.holds_bare_function(ty)
     }
 
+    /// The erasure of `smelt_value`, a nested list of type `ty` that
+    /// [`Self::nested_list_has_its_own_erasure`] leaves to its storage type. A
+    /// list that already stores erased elements is the erased array: it is
+    /// shared where lists are linked, so `rows[0].push(5)` through either
+    /// handle of `rows` is one write.
+    pub(super) fn nested_list_boxed(&self, ty: TypeId) -> Result<RustExpr, EmitError> {
+        let shares = self.context.demand().has(Need::ListLinks)
+            && self.list_items_render_as_unknown(ty, &self.render_scope());
+        Ok(self.carrier_expr(
+            self.carrier()?,
+            &RustExpr::chain(if shares {
+                "smelt_value.into_shared_unknown()"
+            } else {
+                "smelt_value.into_smelt_unknown()"
+            }),
+        ))
+    }
+
     /// The method that erases a typed list of `item`s to its live view:
     /// `.into_live_smelt_unknown()`, or its `_with` twin handed the element
     /// erasure when `item` erases differently from its Rust storage type's impl
