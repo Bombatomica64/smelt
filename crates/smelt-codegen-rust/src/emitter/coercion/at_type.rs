@@ -90,8 +90,11 @@ impl FunctionEmitter<'_> {
     /// (`v.map(Some)`) and a `T | null` keeps its `None` inside
     /// (`Some(v)`). Out of it, the two absences meet in one `None`
     /// (`v.flatten()`), which is only reached where the source narrowed one
-    /// of them away. `None` when the layouts agree (the ordinary optional
-    /// rules apply) or when either side is not optional.
+    /// of them away. An erased payload holds the absent value its layer is not
+    /// as a tag, so there the two sides are matched value by value
+    /// ([`Self::absence_by_absence`]), also at one layer each. `None` when the
+    /// layouts agree (the ordinary optional rules apply) or when either side is
+    /// not optional.
     fn reshape_absence_layers(
         &self,
         value: &RustExpr,
@@ -128,6 +131,18 @@ impl FunctionEmitter<'_> {
             }
             return self
                 .rendered_at_type(&present, source_base, target, scope)
+                .map(Some);
+        }
+        let erased = |base| self.is_carrier_payload(base, scope);
+        let tag_changes_layer = match (source_layers, target_layers) {
+            (1, 1) => erased(target_base) && source_null != target_null,
+            (1, 2) => erased(source_base) && source_null,
+            (2, 1) => erased(target_base) && target_null,
+            _ => false,
+        };
+        if tag_changes_layer {
+            return self
+                .absence_by_absence(value, source, target, scope)
                 .map(Some);
         }
         if source_layers == 0 || target_layers == 0 || source_layers == target_layers {
@@ -181,6 +196,61 @@ impl FunctionEmitter<'_> {
                 mapped = mapped.delimited()
             ))
         }))
+    }
+
+    /// Convert an optional `value` whose absent value, or the one its erased
+    /// payload holds as a tag, lands on another layer of `target`.
+    ///
+    /// Each absent value is asked for at `target` by name. A `None` that is
+    /// `null` is a present `null` in an erased slot whose own `None` is
+    /// `undefined` (`given(n)` for `value?: T` and a `number | null`), and an
+    /// `undefined` payload is that slot's `None`. Mapping the payload alone
+    /// made both the target's `None`, or converted the tag as if it were a
+    /// value (`undefined` read as a number is `NaN`).
+    fn absence_by_absence(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::Optional(payload, absence)) = self.mir.types.get(source) else {
+            return Err(EmitError::new("an optional value has an optional type"));
+        };
+        let held = RustExpr::path("smelt_value");
+        let present = if self.is_carrier_payload(payload, scope) {
+            self.extract_rendered(&held, target, scope)?
+        } else {
+            self.rendered_at_type(&held, payload, target, scope)?
+        };
+        let absent = match self.mir.types.get(target) {
+            Some(&Type::Optional(slot, own))
+                if own != absence && self.is_carrier_payload(slot, scope) =>
+            {
+                let tag = RustExpr::atom(Self::absent_tag(absence));
+                RustExpr::chain(format!(
+                    "Some({})",
+                    self.carrier_expr(self.carrier()?, &tag).delimited()
+                ))
+            }
+            _ => self.absent_value_at(target, absence)?,
+        };
+        Ok(RustExpr::atom(format!(
+            "match {} {{ None => {}, Some(smelt_value) => {} }}",
+            value.delimited(),
+            absent.delimited(),
+            present.delimited()
+        )))
+    }
+
+    /// Whether an optional's payload `ty` is the erased value where `scope`
+    /// renders it, so it can hold an absent value as a tag: `unknown`, a type
+    /// parameter the position cannot spell, or a union or class stored erased.
+    fn is_carrier_payload(&self, ty: TypeId, scope: &RenderScope) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::TypeParam { name }) => !scope.spells(*name),
+            _ => self.optional_inner_preserves_erased_singletons(ty),
+        }
     }
 
     /// Optional rules of [`Self::value_at_type_in`].
