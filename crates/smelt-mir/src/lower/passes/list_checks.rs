@@ -456,10 +456,10 @@ impl ListUses<'_> {
     fn used_first(&self, block: &BasicBlock) -> Vec<ListPlace> {
         let mut used: Vec<ListPlace> = Vec::new();
         let mut defined: HashSet<LocalId> = HashSet::new();
-        let mut add = |places: Vec<ListPlace>, defined: &HashSet<LocalId>| {
+        let mut add = |places: Vec<ListPlace>, written: &HashSet<LocalId>| {
             for place in places {
                 let (ListPlace::Local(base) | ListPlace::Field(base, _)) = place;
-                if !defined.contains(&base) && !used.contains(&place) {
+                if !written.contains(&base) && !used.contains(&place) {
                     used.push(place);
                 }
             }
@@ -712,6 +712,9 @@ fn unsettled(used: Vec<ListPlace>, settled: &Settled) -> Option<CheckNeed> {
 /// that uses the lists.
 type EdgeChecks = HashMap<BlockId, (BlockId, Vec<ListPlace>)>;
 
+/// An edge into a block: where it comes from, and the lists settled along it.
+type EnteringEdge<'a> = (&'a BasicBlock, Settled);
+
 /// The checks that belong on the edges into a block rather than in it: of the
 /// lists the block uses first thing, when at least one edge already brings them
 /// settled. Every edge that does not must be a `goto`, which a check can precede
@@ -722,7 +725,7 @@ fn checks_on_edges(
     blocks: &[BasicBlock],
     marks: &HandlerMarks,
 ) -> EdgeChecks {
-    let mut entering: HashMap<BlockId, Vec<(&BasicBlock, Settled)>> = HashMap::new();
+    let mut entering: HashMap<BlockId, Vec<EnteringEdge<'_>>> = HashMap::new();
     for block in blocks {
         let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
         for statement in &block.statements {
