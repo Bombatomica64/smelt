@@ -1142,14 +1142,17 @@ impl FunctionEmitter<'_> {
             .filter(|(_, member)| self.union_member_matches_kind(**member, kind))
             .map(|(index, _)| format!("{union_enum_name}::M{index}(_)"))
             .collect::<Vec<_>>();
-        // A type-parameter arm (`T` of `T | [string, unknown]`) may hold a
-        // value of any kind, so its value answers: `Array.isArray(p)` is true
-        // for a `T` that is an array, as in JavaScript, not only for the
-        // tuple arm.
+        // A type-parameter arm (`T` of `T | [string, unknown]`), or a mapped
+        // one holding `T`'s values (`Partial<T>`), may hold a value of any
+        // kind, so its value answers: `Array.isArray(p)` is true for a `T`
+        // that is an array, as in JavaScript, not only for the tuple arm.
         let erased_arm = RustExpr::atom("smelt_arm.clone().into_smelt_unknown()");
         let mut dynamic = Vec::new();
         for (index, member) in members.iter().enumerate() {
-            if matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. })) {
+            if matches!(
+                self.mir.types.get(*member),
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
+            ) {
                 let check = self.tag_check_raw(&erased_arm, kind)?;
                 dynamic.push(format!("{union_enum_name}::M{index}(smelt_arm) => {check}"));
             }

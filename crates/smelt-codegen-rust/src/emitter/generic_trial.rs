@@ -932,7 +932,8 @@ impl<'mir> FunctionEmitter<'mir> {
 /// a snapshot of the object, not the object.
 fn whole_erased_slot(mir: &Mir, ty: TypeId) -> bool {
     let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-    match mir.types.get(payload) {
+    // A mapped arm (`Partial<T>`) holds `T`'s values and crosses as `T` does.
+    match mir.types.get(mir.types.stored(payload)) {
         Some(Type::Unknown | Type::TypeParam { .. }) => true,
         Some(Type::Union(members)) => members.iter().all(|member| {
             whole_erased_slot(mir, *member)

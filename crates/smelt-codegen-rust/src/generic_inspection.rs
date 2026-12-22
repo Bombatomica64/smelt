@@ -86,6 +86,51 @@ pub(crate) fn operand_is_bare_type_param(
     matches!(mir.types.get(payload), Some(Type::TypeParam { name: found }) if *found == name)
 }
 
+/// Whether `operand` reads a whole local typed as a union (or an optional of
+/// one) whose run-time kind reads `name` only through an erased copy of the
+/// value one arm holds.
+///
+/// Codegen answers `typeof u` and a kind test (`typeof u === "function"`,
+/// `Array.isArray(u)`) on a concrete union arm by arm: an arm whose type fixes
+/// its kind (`(item: T) => unknown` is a function, `T[]` an object) answers
+/// statically, and an arm holding a `T`'s value, the bare `T` or a mapped
+/// type over it (`Partial<T>`), answers from
+/// `smelt_arm.clone().into_smelt_unknown()` (`concrete_union_tag_check`,
+/// `arm_typeof_is_dynamic`). That is the module docs' question, asked of the
+/// one `T` value the arm holds. Any other arm that mentions `name`, one whose
+/// kind depends on a `T` it does not hold whole, keeps the rule from applying.
+pub(crate) fn union_kind_reads_arm_copies(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    operand: &Operand,
+    name: Symbol,
+) -> bool {
+    let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand else {
+        return false;
+    };
+    let Some(decl) = id_index(local.0, "local index does not fit usize")
+        .ok()
+        .and_then(|index| locals.get(index))
+    else {
+        return false;
+    };
+    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, decl.ty).0;
+    let Some(Type::Union(members)) = mir.types.get(payload) else {
+        return false;
+    };
+    members.iter().all(|member| {
+        !crate::generic_bindings::type_param_occurs(mir, *member, name)
+            || matches!(
+                mir.types.get(mir.types.stored(*member)),
+                Some(Type::TypeParam { name: found }) if *found == name
+            )
+            || mir
+                .types
+                .get(*member)
+                .is_some_and(|ty| ty.runtime_kind().is_some())
+    })
+}
+
 /// Whether `rvalue` moves a bare `T` value into a callable slot (`obj: T`
 /// narrowed by `typeof obj === "function"`, then bound or called).
 ///
@@ -222,7 +267,7 @@ pub(crate) fn is_scalar_inspection(
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
-        return bare(value);
+        return bare(value) || union_kind_reads_arm_copies(mir, locals, value, name);
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,

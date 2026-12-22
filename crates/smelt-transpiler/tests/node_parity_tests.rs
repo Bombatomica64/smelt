@@ -6168,3 +6168,27 @@ fn mapped_arm_injection() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A kind test or `typeof` on a union whose arms that mention `T` are the bare
+/// `T`, a mapped `Partial<T>`, or arms whose type fixes their kind (`T[]`)
+/// reads the `T` arm from an erased copy of the value it holds, so the
+/// function keeps `T`: `kindOf`, `shapeOf` and `objectOrNull` stay generic and
+/// answer as Node does, the `Partial<T>` arm included (an array held there is
+/// an array; the object returned is the caller's object). `appendLoose` writes
+/// the narrowed list through an `unknown[]` alias, which a copy would lose, so
+/// it stays erased.
+#[test]
+fn union_kind_arm_copies() -> TestResult {
+    let program = verified_program("union_kind_arm_copies", &[])?;
+    for name in ["kind_of", "shape_of", "object_or_null"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` lost its type parameter:\n{program}"),
+        )?;
+    }
+    ensure(
+        program.contains("fn append_loose(items: SmeltList<SmeltUnknown>"),
+        format!("`appendLoose` writes through an erased alias and must stay erased:\n{program}"),
+    )?;
+    Ok(())
+}

@@ -905,6 +905,17 @@ impl FunctionEmitter<'_> {
             let erased = self.erase(value)?;
             return self.extract_rendered(&erased, target, scope);
         }
+        // A whole `T` the scope carries as a real generic is no erased value
+        // either (`T` stored into `Partial<T> | null` tests the `T` for
+        // `null`): it erases through the `IntoSmeltUnknown` bound its
+        // signature declares, which the generic trial judges as a bound
+        // conversion.
+        if matches!(self.mir.types.get(source_ty), Some(Type::TypeParam { .. }))
+            && !self.renders_erased(source_ty)?
+        {
+            let erased = self.erase(value)?;
+            return self.extract_rendered(&erased, target, scope);
+        }
         let text = self.operand_expr(value)?;
         self.extract_rendered(&text, target, scope)
     }
