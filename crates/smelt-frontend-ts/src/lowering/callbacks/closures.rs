@@ -393,7 +393,7 @@ impl ModuleBuilder<'_> {
         }
         let hint_function = type_hint.and_then(|ty| {
             let ty = self
-                .function_member_type(ty)
+                .contextual_function_member_type(ty)
                 .unwrap_or_else(|| self.type_param_constraint_or_self(ty));
             match self.ctx.krate.types.get(ty) {
                 Some(Type::Function(function_ty)) => Some((ty, function_ty.clone())),

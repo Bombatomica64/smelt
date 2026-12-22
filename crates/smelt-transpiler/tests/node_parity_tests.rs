@@ -6168,5 +6168,56 @@ fn list_field_borrowed_mutably() -> TestResult {
             format!("expected `{expected}` in the generated program:\n{program}"),
         )?;
     }
+/// A statement whose values all mention none of the function's type
+/// parameters renders the same generic or erased, so its use of the erased
+/// carrier (a callback's `unknown` answer tested or serialized, an `any`
+/// walked by key) leaves `T` generic. Type preservation: those functions keep
+/// their generic signatures. A body that hands a list of `T` to the carrier,
+/// and writes through that alias, stays erased: the list sees the write.
+#[test]
+fn trial_type_param_free_carrier() -> TestResult {
+    let program = verified_program("trial_type_param_free_carrier", &[])?;
+    for name in ["count_truthy", "describe_all", "lookup"] {
+        ensure(
+            program.contains(&format!("fn {name}<")),
+            format!("`{name}` is not generic:\n{program}"),
+        )?;
+    }
+    ensure(
+        program.contains("fn push_marker(items: SmeltList<SmeltUnknown>)"),
+        format!("`push_marker` lifted its `T`:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// A closure written against an overloaded callable interface (`(..) =>
+/// .. as Mk`, `const mk: Mk = ..`) is typed by its own annotations and body:
+/// as in TypeScript, an overload set gives no contextual signature unless its
+/// overloads are one signature (`contextual_function_member_type`). Main
+/// typed it by the FIRST overload, so a closure building `Box<unknown>`
+/// returned a copy converted to `Box<number>` whatever the call (`mk("s",
+/// "hi").get()` read `NaN`), and a closure returning `Pair`, `Triple` or
+/// `Routes` from its branches did not compile.
+///
+/// Behaviour, against Node: each call answers the value the closure built,
+/// through every overload. Type preservation: no `Box<number>` is built from
+/// the closure's `Box<unknown>`, and the routing closure returns the union of
+/// its three classes. Planted defect (2026-12-22, restored after): reading
+/// the first overload again (`contextual_function_member_type` answering
+/// `function_member_type`) fails the build of the routing closure.
+#[test]
+fn overloaded_closure_context() -> TestResult {
+    let program = verified_program("overloaded_closure_context", &[])?;
+    for converted in ["Box_::<f64>::smelt_retarget(", "Box_ { v: match"] {
+        ensure(
+            !program.contains(converted),
+            format!("the closure's `Box<unknown>` is not converted to `Box<number>`:\n{program}"),
+        )?;
+    }
+    let routing = "closure_arg_1: SmeltList<::std::rc::Rc<dyn Fn(JsString) -> JsString>>| -> Result<SmeltUnion";
+    ensure(
+        program.contains(routing),
+        format!("the routing closure returns the union of its classes:\n{program}"),
+    )?;
     Ok(())
 }
