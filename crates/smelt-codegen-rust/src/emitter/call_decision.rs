@@ -89,6 +89,18 @@ pub(crate) fn erased_calls(
         .map(|(key, _)| (key.callee, key.args.iter().map(|(ty, _)| *ty)))
 }
 
+/// Whether two decisions of one program erase the same calls.
+pub(super) fn erase_the_same_calls(left: &CallDecisions, right: &CallDecisions) -> bool {
+    let erased = |decisions: &CallDecisions, key: &CallKey| {
+        decisions
+            .get(key)
+            .is_some_and(|decision| matches!(decision.monomorphization, Ok(None)))
+    };
+    left.keys()
+        .chain(right.keys())
+        .all(|key| erased(left, key) == erased(right, key))
+}
+
 /// Whether some part of some call could not be decided.
 pub(super) fn any_failed(decisions: &CallDecisions) -> bool {
     decisions.values().any(|decision| {

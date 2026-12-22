@@ -93,13 +93,22 @@ impl RepresentationPlan {
         context.populate_generic_functions(mir)?;
         // Which lists are linked follows from which calls erase their callee's
         // type parameters, and an argument's crossing reads whether it is
-        // linked: with a link, the calls are decided again under it.
+        // linked: with a link, the calls are decided again under it. That
+        // changes how arguments cross, never which calls erase: the type
+        // arguments a call pins are read from the MIR's types, the emitted
+        // signatures and the generic functions decided above
+        // (`decide_call_monomorphization`), so the links stay settled.
         let mut calls = call_decision::decide_calls(mir, &context)?;
         let list_links = list_links::settle(mir, &context, &calls)?;
         if list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
             context.linked_functions.clone_from(&list_links.functions);
-            calls = call_decision::decide_calls(mir, &context)?;
+            let linked = call_decision::decide_calls(mir, &context)?;
+            debug_assert!(
+                call_decision::erase_the_same_calls(&calls, &linked),
+                "linking the program's lists changes which calls erase"
+            );
+            calls = linked;
         }
         Ok(Self {
             calls: Rc::new(calls),

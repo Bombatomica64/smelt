@@ -328,6 +328,31 @@ impl FunctionEmitter<'_> {
         Ok(rendered_args.join(", "))
     }
 
+    /// The call of `smelt_function`, the present value of an optional callee
+    /// that cannot throw, and the type it answers.
+    ///
+    /// A function over an erased rest list (`(...args: any[]) => any`) is a
+    /// `SmeltErasedFunction`, called through its `call` method and always
+    /// answering the erased value, as [`Self::typed_closure_call_expr`] calls
+    /// one that is not optional. Any other function is an `Rc<dyn Fn>`.
+    pub(super) fn present_function_call(
+        &self,
+        function: &FunctionType,
+        rendered_args: &RustExpr,
+    ) -> Result<(RustExpr, TypeId), EmitError> {
+        let args = rendered_args.delimited();
+        if self.is_erased_unknown_rest_function(function) && !function.may_throw {
+            return Ok((
+                RustExpr::atom(format!("smelt_function.call({args})")),
+                self.type_id(Type::Unknown)?,
+            ));
+        }
+        Ok((
+            RustExpr::atom(format!("(smelt_function)({args})")),
+            function.return_ty,
+        ))
+    }
+
     /// Emits an optional first-class function call as an optional return value.
     pub(super) fn optional_indirect_call_expr_for_dest(
         &self,
@@ -343,14 +368,17 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(function)) = self.mir.types.get(*inner_callee_ty) else {
             return Ok(None);
         };
-        let Some(Type::Optional(inner_dest_ty, _)) = self.mir.types.get(dest_ty) else {
-            return Ok(None);
+        // An erased destination (`SmeltUnknown`) holds `undefined` itself, so an
+        // absent callee answers it there instead of `None`.
+        let (inner_dest_ty, dest_is_optional) = match self.mir.types.get(dest_ty) {
+            Some(Type::Optional(inner, _)) => (*inner, true),
+            _ => (dest_ty, false),
         };
 
         let callee_text = self.operand_expr(callee)?;
         let rendered_args = self.indirect_call_args_expr(function, args)?;
-        let raw_call = if self.function_value_call_is_fallible(function) {
-            if unwrap_errors {
+        let (raw_call, answer_ty) = if self.function_value_call_is_fallible(function) {
+            let raw_call = if unwrap_errors {
                 RustExpr::atom(format!(
                     "(smelt_function)({rendered_args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
                     rendered_args = rendered_args.delimited()
@@ -360,22 +388,29 @@ impl FunctionEmitter<'_> {
                     "(smelt_function)({rendered_args})?",
                     rendered_args = rendered_args.delimited()
                 ))
-            }
+            };
+            (raw_call, function.return_ty)
         } else {
-            RustExpr::atom(format!(
-                "(smelt_function)({rendered_args})",
-                rendered_args = rendered_args.delimited()
-            ))
+            self.present_function_call(function, &rendered_args)?
         };
-        let coerced_call = self.rendered_at_type(
-            &raw_call,
-            function.return_ty,
-            *inner_dest_ty,
-            &self.render_scope(),
-        )?;
-        Ok(Some(callee_text.postfix(format!(
+        let coerced_call =
+            self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
+        let mapped = callee_text.postfix(format!(
             ".clone().map(|smelt_function| {coerced_call})",
             coerced_call = coerced_call.delimited()
+        ));
+        if dest_is_optional {
+            return Ok(Some(mapped));
+        }
+        let undefined_text = self.rendered_at_type(
+            &self.carrier_expr(self.carrier()?, &RustExpr::undefined()),
+            self.type_id(Type::Unknown)?,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(Some(mapped.postfix(format!(
+            ".unwrap_or({undefined_text})",
+            undefined_text = undefined_text.delimited()
         ))))
     }
 
@@ -424,9 +459,10 @@ impl FunctionEmitter<'_> {
     /// evaluates to ([`Self::call_emitted_source_ty`]).
     ///
     /// A generic callee returning its own generic union (`pick<T>(..): T |
-    /// string`, `SmeltUnionN<T>`) evaluates to that enum at the call's
-    /// bindings; while the result converts, the bindings are in scope so the
-    /// `T` arm meets the destination's arm for the bound type.
+    /// string`, `SmeltUnionN<T>`), bare or inside a container, evaluates to
+    /// that enum at the call's bindings; while the result converts, the
+    /// bindings are in scope ([`Self::union_return`]) so the `T` arm meets the
+    /// destination's arm for the bound type.
     pub(super) fn call_result_at(
         &self,
         call_text: &RustExpr,
@@ -437,34 +473,58 @@ impl FunctionEmitter<'_> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
         let bridged =
             self.returned_callable_bridge(call_text, callee, args, (source_ty, dest_ty))?;
-        let bindings = if let Callee::Static(func) = callee
-            && self.generic_union_return(source_ty)
-        {
-            let function = self
-                .mir
-                .functions
-                .get(id_index(func.0, "function index does not fit usize")?)
-                .ok_or_else(|| EmitError::new("call references an unknown function"))?;
-            // A call that does not monomorphize the callee (it emits no
-            // generics, or this site demotes) evaluates to the declared union
-            // with every type-parameter arm holding the erased carrier
-            // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
-            // so `project_union_value` routes that arm's value by its runtime
-            // tag instead of reading it as excluded.
-            match self.call_monomorphization(function, args, Some(dest_ty))? {
-                Some(pinned) if pinned.return_ty == source_ty => Some(pinned.bindings),
-                Some(_) => None,
-                None => Some(CalleeTypeParamBindings::all_erased(
-                    function.type_params.iter().map(|param| param.name),
-                )),
-            }
-        } else {
-            None
-        };
-        let previous = self.context.union_return_bindings.replace(bindings);
+        let held = self.union_return(callee, args, (source_ty, dest_ty))?;
+        let previous = self.context.union_return.replace(held);
         let converted = self.rendered_at_type(&bridged, source_ty, dest_ty, &self.render_scope());
-        self.context.union_return_bindings.replace(previous);
+        self.context.union_return.replace(previous);
         converted
+    }
+
+    /// The declared return and bindings of a call whose callee returns its own
+    /// generic unions, `None` for any other call. `source_ty` is the type the
+    /// call evaluates to.
+    ///
+    /// The declaration decides: `pair<T>(..): T[]` returns no union of its own,
+    /// although its result at `T = T | number` holds one of the caller's.
+    fn union_return(
+        &self,
+        callee: &Callee,
+        args: &[Operand],
+        (source_ty, dest_ty): (TypeId, TypeId),
+    ) -> Result<Option<UnionReturn>, EmitError> {
+        let Callee::Static(func) = callee else {
+            return Ok(None);
+        };
+        let function = self
+            .mir
+            .functions
+            .get(id_index(func.0, "function index does not fit usize")?)
+            .ok_or_else(|| EmitError::new("call references an unknown function"))?;
+        let declared = self
+            .emitted_function_return_type(&self.emitted_signature_key(function)?)
+            .unwrap_or(function.return_ty);
+        if !self.returns_generic_union(declared) {
+            return Ok(None);
+        }
+        // An async callee's call evaluates to a future of its return.
+        let returned = match self.mir.types.get(source_ty) {
+            Some(Type::Future(output)) => *output,
+            _ => source_ty,
+        };
+        // A call that does not monomorphize the callee (it emits no
+        // generics, or this site demotes) evaluates to the declared union
+        // with every type-parameter arm holding the erased carrier
+        // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
+        // so `project_union_value` routes that arm's value by its runtime
+        // tag instead of reading it as excluded.
+        let bindings = match self.call_monomorphization(function, args, Some(dest_ty))? {
+            Some(pinned) if [source_ty, returned].contains(&pinned.return_ty) => pinned.bindings,
+            Some(_) => return Ok(None),
+            None => CalleeTypeParamBindings::all_erased(
+                function.type_params.iter().map(|param| param.name),
+            ),
+        };
+        Ok(Some(UnionReturn { declared, bindings }))
     }
 
     /// `call_text` at the ABI the caller holds, when the generic callee
