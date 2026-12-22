@@ -353,7 +353,9 @@ return;
 /// (`docs/design/record-identity.md`, step 2): the two are linked
 /// (`into_linked_unknown_list`), each element still erased by the same
 /// adapter, so JavaScript's one array holds; the element type of both sides is
-/// unchanged. The `unknown_list_views` Node-parity fixture checks the behavior.
+/// unchanged, and the link names the typed element's JavaScript kind for the
+/// `TypeError` a value of another kind written through the view raises. The
+/// `unknown_list_views` Node-parity fixture checks the behavior.
 #[test]
 fn emits_list_operand_item_coercion() {
     let source = source_for(
@@ -365,10 +367,85 @@ function widen(values: string[]): unknown[] {
     );
     assert_eq!(
         rust_items(&source, &["fn widen"]),
-        r"fn widen(values: SmeltList<JsString>) -> SmeltList<SmeltUnknown> {
-return { let smelt_l: SmeltList<_> = values.clone().into(); smelt_l.into_linked_unknown_list(|smelt_value| SmeltUnknown::String(smelt_value.into())) };
-}"
+        r#"fn widen(values: SmeltList<JsString>) -> SmeltList<SmeltUnknown> {
+return { let smelt_l: SmeltList<_> = values.clone().into(); smelt_l.into_linked_unknown_list("string", |smelt_value| SmeltUnknown::String(smelt_value.into())) };
+}"#
     );
+}
+
+/// A typed list passed to a generic that keeps `T` erased is linked, not
+/// copied: by value (the callee keeps it), through the `&mut` adapter (no
+/// write-back, the callee writes the caller's array), and handed back typed
+/// through the link (`smelt_narrow_linked_list`). Requirement
+/// (`crate::list_links`, "Erased generics"): the caller's list keeps its
+/// element type, and the callee its erased `T[]`.
+#[test]
+fn links_a_typed_list_to_an_erased_generic() {
+    let source = source_for(
+        r"
+function keep<T>(items: T[]): T[] {
+  void `${items[0]}`;
+  return items;
+}
+function grow<T>(items: T[], extra: T): void {
+  void `${extra}`;
+  items.push(extra);
+}
+export function main(): number {
+  const nums: number[] = [1, 2];
+  const back = keep(nums);
+  grow(nums, 3);
+  return back.length;
+}
+",
+    );
+    for expected in [
+        "fn keep(items: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>",
+        "fn grow(mut items: &mut SmeltList<SmeltUnknown>, extra: SmeltUnknown)",
+        "smelt_l.into_linked_unknown_list(\"number\", |smelt_value| SmeltUnknown::Number(smelt_value as f64))",
+        "smelt_narrow_linked_list(",
+        "fn smelt_list_sync<T>",
+    ] {
+        assert!(
+            source.contains(expected),
+            "expected `{expected}` in:\n{source}"
+        );
+    }
+    assert!(
+        !source.contains(".replace_all(smelt_mut_arg_0"),
+        "the `&mut` crossing still copies the list back:\n{source}"
+    );
+}
+
+/// Cost requirement: a program whose only generic calls lift `T` writes no
+/// link, so its lists render exactly as before: no link runtime, plain
+/// `push`, and no narrowing through a link.
+#[test]
+fn a_program_without_links_keeps_its_plain_list_code() {
+    let source = source_for(
+        r"
+function grow<T>(items: T[], extra: T): number {
+  items.push(extra);
+  return items.length;
+}
+export function main(): number {
+  const nums: number[] = [1, 2];
+  return grow(nums, 3);
+}
+",
+    );
+    for absent in [
+        "smelt_list_sync",
+        ".push_item(",
+        "into_linked_",
+        "smelt_narrow_linked_list",
+        "SmeltListLinkEnd",
+    ] {
+        assert!(
+            !source.contains(absent),
+            "unexpected `{absent}` in:\n{source}"
+        );
+    }
 }
 
 #[test]

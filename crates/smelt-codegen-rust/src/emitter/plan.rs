@@ -1,5 +1,7 @@
 //! The crate-wide representation plan: which free functions are emitted with
-//! real Rust generics, decided by [`EmitContext::populate_generic_functions`].
+//! real Rust generics, decided by [`EmitContext::populate_generic_functions`],
+//! and whether a call links a typed list to an erased one, which follows from
+//! it.
 //!
 //! The decision is asked for twice, by readers with different needs, and each
 //! gets its own type:
@@ -25,8 +27,9 @@ use super::EmitContext;
 use super::body_analyses::BodyAnalyses;
 use super::generic_trial::GenericDemotions;
 use crate::EmitError;
+use crate::list_links::calls_link_erased_generic_lists;
 use crate::prepared::PreparedProgram;
-use crate::runtime_demand::{self, GenericsCarrier};
+use crate::runtime_demand::{self, GenericsCarrier, Need};
 use crate::startup::StartupBody;
 
 /// The final representation decision of one settled program.
@@ -36,6 +39,11 @@ pub(crate) struct RepresentationPlan {
     generic_functions: HashSet<FuncId>,
     /// Why the trials behind that set demoted a function.
     demotions: GenericDemotions,
+    /// Whether some call hands a typed list to a `T[]` parameter its callee
+    /// keeps erased ([`calls_link_erased_generic_lists`]): the runtime then
+    /// carries [`Need::ListLinks`], as it does for a list that reaches an
+    /// `unknown[]` slot, which the demand finds without the plan.
+    links_erased_generic_lists: bool,
     /// The runtime the trials rendered against; see [`Self::carrier`].
     carrier: GenericsCarrier,
     /// What the trials worked out about the program's bodies.
@@ -79,9 +87,11 @@ impl RepresentationPlan {
     fn decide_with(mir: &Mir, carrier: GenericsCarrier) -> Result<Self, EmitError> {
         let context = EmitContext::new_with(mir, carrier)?;
         context.populate_generic_functions(mir)?;
+        let links_erased_generic_lists = calls_link_erased_generic_lists(mir, &context);
         Ok(Self {
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
+            links_erased_generic_lists,
             carrier,
             body_analyses: context.body_analyses,
         })
@@ -94,8 +104,10 @@ impl RepresentationPlan {
         if demand(GenericsCarrier::Speculative).ok() == demand(GenericsCarrier::Always).ok() {
             return true;
         }
-        Self::decide_with(&mir.clone(), GenericsCarrier::Always)
-            .is_ok_and(|with| with.generic_functions == self.generic_functions)
+        Self::decide_with(&mir.clone(), GenericsCarrier::Always).is_ok_and(|with| {
+            with.generic_functions == self.generic_functions
+                && with.links_erased_generic_lists == self.links_erased_generic_lists
+        })
     }
 
     /// The runtime the plan was decided against. Under
@@ -162,6 +174,9 @@ impl PlannedContext {
             .get_mut()
             .clone_from(&plan.demotions);
         context.body_analyses = Rc::clone(&plan.body_analyses);
+        if plan.links_erased_generic_lists {
+            context.demand = context.demand.with_need(Need::ListLinks);
+        }
         context.set_startup(startup);
         Ok(Self(context))
     }

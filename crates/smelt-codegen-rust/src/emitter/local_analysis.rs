@@ -141,7 +141,7 @@ impl FunctionEmitter<'_> {
                     .get(usize::try_from(function_id.0).unwrap_or(usize::MAX))
             {
                 for (arg, param) in args.iter().zip(&callee.params) {
-                    if let Some(local) = arg.local()
+                    if let Some(local) = self.local_lent_mutably_by(arg)
                         && self.parameter_needs_mutable_reference_in(callee, *param)
                     {
                         index.mutated.insert(local);
@@ -229,6 +229,27 @@ impl FunctionEmitter<'_> {
             _ => {}
         }
         locals
+    }
+
+    /// The local whose binding a `&mut` borrow of the argument `arg` borrows
+    /// mutably: the local itself, or the base of a field of a struct held by
+    /// value (`&mut box_.items` borrows `box_`). A field of a reference record
+    /// or class is reached through its shared cell, which needs no `mut`.
+    fn local_lent_mutably_by(&self, arg: &Operand) -> Option<LocalId> {
+        match arg.place()? {
+            Place::Local(local) => Some(*local),
+            Place::Field { base, .. } => {
+                let base_ty = self.local_decl(*base).ok()?.ty;
+                match self.mir.types.get(base_ty) {
+                    Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => {
+                        None
+                    }
+                    Some(Type::Class { .. }) => Some(*base),
+                    _ => None,
+                }
+            }
+            Place::Index { .. } | Place::Global { .. } => None,
+        }
     }
 
     /// The locals a call of the function value `callee` passes to its `&mut`

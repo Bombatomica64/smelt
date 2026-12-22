@@ -180,6 +180,42 @@ impl FunctionEmitter<'_> {
                         // caller's; naming it keeps that deliberate.
                         let temp_ty =
                             self.rust_type(target_ty, false, &TypeSubstitution::erased())?;
+                        // A list the program links is handed over as its
+                        // linked erased view: the callee writes the caller's
+                        // array, so nothing is written back, and a callee that
+                        // keeps the list sees the caller's later writes. A
+                        // plain `Vec` local is shared with nothing, so its
+                        // converted copy is written back as before.
+                        let Place::Local(local) = &place else {
+                            return Err(EmitError::new(
+                                "mutable-list adapter place must be a local",
+                            ));
+                        };
+                        if !self.local_is_vec_list(*local)
+                            && self.links_list_to_unknown(
+                                arg_item,
+                                target_ty,
+                                &self.callee_parameter_render_scope(function),
+                            )
+                        {
+                            let erase = self.rendered_at_type(
+                                &RustExpr::path("smelt_value"),
+                                arg_item,
+                                self.list_element_ty(target_ty)?,
+                                &self.callee_parameter_render_scope(function),
+                            )?;
+                            let linked = self.linked_list(
+                                &RustExpr::atom(access.read.clone()),
+                                arg_item,
+                                &erase,
+                            );
+                            prelude.push_str(&format!(
+                                "let mut {temp} = {linked}; ",
+                                linked = linked.delimited()
+                            ));
+                            rendered_args.push(format!("&mut {temp}"));
+                            continue;
+                        }
                         prelude.push_str(&self.carrier_format(self.carrier()?, format_args!(
                             "let mut {temp}: {temp_ty} = {}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<{temp_ty}>(); ",
                             access.read
@@ -365,6 +401,21 @@ impl FunctionEmitter<'_> {
         }
         let dest_elem =
             self.rust_type(*dest_item, false, &TypeSubstitution::lexical(caller_scope))?;
+        // A list the callee hands back may be the caller's own array, linked
+        // to it at the call: then it is that array, not a copy.
+        if self.context.demand().has(Need::ListLinks)
+            && crate::list_links::links_source(self.mir, *dest_item)
+            && self.list_erases_live(*dest_item)
+        {
+            let element = self.carrier_format(
+                self.carrier()?,
+                format_args!("<{dest_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
+            );
+            return Ok(crate::list_links::linked_typed_list_expr(
+                value_text,
+                &RustExpr::atom(element),
+            ));
+        }
         Ok(RustExpr::atom_on(&value_text, self.carrier_format(self.carrier()?, format_args!(
             "{value_text}.into_iter().map(|smelt_element| <{dest_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_element)).collect::<SmeltList<_>>()", value_text = value_text.tight()
         ))))

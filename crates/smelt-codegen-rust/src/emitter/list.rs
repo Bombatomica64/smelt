@@ -980,10 +980,29 @@ impl FunctionEmitter<'_> {
             let bind_text = bound_receiver.map_or_else(String::new, |bound| {
                 format!("let smelt_splice_list = {}; ", bound.delimited())
             });
+            // An item may read the receiver, under this name or another
+            // (`xs.splice(0, 0, ...xs)`, `xs.splice(0, 1, xs[1])`), so it is
+            // read before the write borrow. A constant or a local's own value
+            // reads no list.
+            let reads_storage = |item: &MirListSpliceItem| {
+                item.spread
+                    || !matches!(item.value, Operand::Const(_)) && item.value.local().is_none()
+            };
+            let (items_text, inserted) = if items.iter().any(reads_storage) {
+                (
+                    format!(
+                        "let smelt_splice_items = {}; ",
+                        replacement_text.delimited()
+                    ),
+                    RustExpr::path("smelt_splice_items"),
+                )
+            } else {
+                (String::new(), replacement_text)
+            };
             Ok(RustExpr::atom(format!(
-                "{{ {bind_text}let smelt_splice_len = {receiver_text}.len(); let smelt_splice_start = if {start_text} < 0.0 {{ smelt_splice_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_splice_len) }}; let smelt_splice_delete = (({delete_count_float_text}).max(0.0) as usize).min(smelt_splice_len.saturating_sub(smelt_splice_start)); {receiver_text}.splice(smelt_splice_start..smelt_splice_start + smelt_splice_delete, {replacement_text}).collect::<Vec<_>>() }}",
+                "{{ {bind_text}let smelt_splice_len = {receiver_text}.len(); let smelt_splice_start = if {start_text} < 0.0 {{ smelt_splice_len.saturating_sub((-{start_text}) as usize) }} else {{ ({start_text} as usize).min(smelt_splice_len) }}; let smelt_splice_delete = (({delete_count_float_text}).max(0.0) as usize).min(smelt_splice_len.saturating_sub(smelt_splice_start)); {items_text}{receiver_text}.splice(smelt_splice_start..smelt_splice_start + smelt_splice_delete, {inserted}).collect::<Vec<_>>() }}",
                 receiver_text = receiver_text.tight(),
-                replacement_text = replacement_text.delimited()
+                inserted = inserted.delimited()
             )))
         } else {
             Ok(RustExpr::atom(format!(

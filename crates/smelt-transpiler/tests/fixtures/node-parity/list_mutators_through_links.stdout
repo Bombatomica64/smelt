@@ -1,0 +1,49 @@
+push 4 3,1,2,7
+push spread 8 3,1,2,7,3,1,2,7
+pop 7 3,1,2,7,3,1,2
+shift 6 1,2,7,3,1,2
+splice 12 1,8,1,2,7,3,1,2,7,3,1,2
+reverse 12 2,1,3,7,2,1,3,7,2,1,8,1
+sort 12 1,1,1,1,2,2,2,3,3,7,7,8
+sort reading 12 8,7,7,3,3,2,2,2,1,1,1,1
+copyWithin 12 7,3,3,2,2,2,1,1,1,1,1,1
+fill 12 3,3,3,2,2,2,1,1,1,1,1,1
+index 12 3,3,3,2,2,2,1,1,1,1,1,1
+length 3 3,3,3
+unshift 5 9,3,3,3,3
+concat 10 5
+push 4 3,1,2,7
+push spread 8 3,1,2,7,3,1,2,7
+pop 7 3,1,2,7,3,1,2
+shift 6 1,2,7,3,1,2
+splice 12 1,7,1,2,7,3,1,2,7,3,1,2
+reverse 12 2,1,3,7,2,1,3,7,2,1,7,1
+sort 12 1,1,1,1,2,2,2,3,3,7,7,7
+copyWithin 12 1,1,2,2,2,3,3,7,7,7,7,7
+fill 12 1,1,2,2,2,3,3,7,7,7,7,7
+index 12 2,1,2,2,2,3,3,7,7,7,7,7
+length 3 2,1,2
+unshift 5 7,2,2,1,2
+typed 5 7,2,2,1,2
+push 4 c,a,b,d
+push spread 8 c,a,b,d,c,a,b,d
+pop 7 c,a,b,d,c,a,b
+shift 6 a,b,d,c,a,b
+splice 12 a,d,a,b,d,c,a,b,d,c,a,b
+reverse 12 b,a,c,d,b,a,c,d,b,a,d,a
+sort 12 a,a,a,a,b,b,b,c,c,d,d,d
+copyWithin 12 a,a,b,b,b,c,c,d,d,d,d,d
+fill 12 a,a,b,b,b,c,c,d,d,d,d,d
+index 12 b,a,b,b,b,c,c,d,d,d,d,d
+length 3 b,a,b
+unshift 5 d,b,b,a,b
+d,b,b,a,b
+own 18 1,1,1,1,1,1,1,1,2,2,2,2,2,2,2,4,4,4
+1 4,4,4,2,2,2,2,2,2,2,1,1,1,1,1,1,1,1
+4,2,2,2,2
+4,2,5,4,2,2,2,2
+4,2,8,2,5,4,2,2,2,2
+m,a,a,b,n,b
+1,2,1,2,1,1,1,2,1,2,1,1,1
+9,5,3,1|1,3,5,9|3,15,9
+1,2,3

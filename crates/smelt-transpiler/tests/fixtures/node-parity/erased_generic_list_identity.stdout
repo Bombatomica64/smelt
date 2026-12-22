@@ -1,0 +1,11 @@
+interleaved 10,2,3,4,5 5 10
+held twice 1,2,3,4 4 4 2
+chain 1,2,3,4 true true
+write while iterating 5 1,2,3,10,20
+splice 5,2,3 1,4
+length 2 5,2
+typed sort seen by the holder 1 3
+index store and reverse 3,2,7
+list in a record 1,2,5,6 4
+records 2 true 3
+strings ab
