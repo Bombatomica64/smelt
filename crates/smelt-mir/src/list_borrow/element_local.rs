@@ -316,7 +316,7 @@ impl Analysis<'_> {
                     Terminator::Call { callee, args, .. } => match callee {
                         // A call only lends its arguments; a callee taking
                         // one by value copies it there (codegen decides).
-                        Callee::Static(_) | Callee::Indirect(_) => {}
+                        Callee::Static(_, _) | Callee::Indirect(_) => {}
                         Callee::Op(value, _) => rvalue_owned_use(value, local, &mut note),
                         Callee::Builtin(_) | Callee::BaseInit(_) => {
                             if args.iter().any(names) {

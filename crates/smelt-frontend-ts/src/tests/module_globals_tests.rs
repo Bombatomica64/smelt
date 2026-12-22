@@ -876,7 +876,7 @@ export function lookup(key: string): number {
     ensure!(
         init.exprs
             .iter()
-            .any(|expr| matches!(expr.kind, ExprKind::Item(_))),
+            .any(|expr| matches!(expr.kind, ExprKind::Item(_, _))),
         "the initializer should call `double` as an item",
     );
     ensure!(

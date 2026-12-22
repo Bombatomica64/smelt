@@ -194,7 +194,7 @@ impl FunctionEmitter<'_> {
             Callee::Op(op, Some(ty)) => Ok(self.rvalue_expr_for_dest(op, *ty)?.into()),
             Callee::Op(op, None) => Ok(self.fallible_op_call(op, dest_ty)?.text),
             Callee::BaseInit(func) => self.base_initializer_call(*func, args),
-            Callee::Static(func) => self.static_call(*func, args, dest_ty),
+            Callee::Static(func, _) => self.static_call(*func, args, dest_ty),
             Callee::Indirect(indirect_callee) => self.indirect_call(indirect_callee, args),
         }
     }
@@ -427,7 +427,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(call_text);
         }
-        if let Callee::Static(func) = callee
+        if let Callee::Static(func, _) = callee
             && let Some(adapter) = self.static_call_mut_list_adapter(*func, args, dest_ty)?
         {
             return Ok(adapter);
@@ -492,7 +492,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         (source_ty, dest_ty): (TypeId, TypeId),
     ) -> Result<Option<UnionReturn>, EmitError> {
-        let Callee::Static(func) = callee else {
+        let Callee::Static(func, _) = callee else {
             return Ok(None);
         };
         let function = self
@@ -572,7 +572,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         (source_ty, dest_ty): (TypeId, TypeId),
     ) -> Result<Option<(TypeId, CalleeTypeParamBindings)>, EmitError> {
-        let Callee::Static(func) = callee else {
+        let Callee::Static(func, _) = callee else {
             return Ok(None);
         };
         let function = self
@@ -625,7 +625,7 @@ impl FunctionEmitter<'_> {
             // The initializer answers the receiver it was handed, which is the
             // derived instance the destination holds.
             Callee::BaseInit(_) => dest_ty,
-            Callee::Static(func) => {
+            Callee::Static(func, _) => {
                 let function = self
                     .mir
                     .functions
@@ -818,7 +818,7 @@ impl FunctionEmitter<'_> {
             ) => self.none_ty,
             Callee::Op(_, Some(ty)) => return Ok(*ty),
             Callee::Op(op, None) => return Ok(self.fallible_op_call(op, dest_ty)?.source_ty),
-            Callee::Static(func) | Callee::BaseInit(func) => {
+            Callee::Static(func, _) | Callee::BaseInit(func) => {
                 let function = self
                     .mir
                     .functions

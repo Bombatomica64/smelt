@@ -228,7 +228,7 @@ alias = add
     let item_expr = module_body
         .exprs
         .iter()
-        .find(|expr| matches!(expr.kind, ExprKind::Item(_)))
+        .find(|expr| matches!(expr.kind, ExprKind::Item(_, _)))
         .ok_or_else(|| "expected function item expression".to_owned())?;
     ensure(
         matches!(ctx.krate.types.get(item_expr.ty), Some(Type::Function(function)) if function.params.len() == 2),

@@ -184,12 +184,27 @@ fn analyze_on_checker_thread(
         overload_calls.insert(input.path.clone(), calls);
         consumed_instances.insert(input.path.clone(), collected.consumed_instances);
     }
+    // Last, over every file: asking for type arguments can make the checker
+    // create types, and the order it creates them in orders its unions.
+    let mut instantiations = HashMap::new();
+    let mut generic_value_slots = HashMap::new();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        let (calls, slots) = walk::collect_instantiations(&mut converter, file);
+        instantiations.insert(input.path.clone(), calls);
+        generic_value_slots.insert(input.path.clone(), slots);
+    }
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
         .with_evolved_arrays(evolved_arrays)
         .with_overload_calls(overload_calls)
-        .with_consumed_instances(consumed_instances))
+        .with_consumed_instances(consumed_instances)
+        .with_instantiations(instantiations)
+        .with_generic_value_slots(generic_value_slots))
 }
 
 /// Best-effort text of a thread panic payload.

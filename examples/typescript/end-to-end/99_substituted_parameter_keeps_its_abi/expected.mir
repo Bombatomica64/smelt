@@ -37,7 +37,7 @@ fn main (FuncId(1)) -> None throws
     %17 temp: String
     %18 temp: None
   bb0:
-    %2 = call fn0(1.0) -> bb1
+    %2 = call fn0<#1 = type 4>(1.0) -> bb1
   bb1:
     %0 = move %2
     %4 = closure_call copy %0.field3(2.0)
@@ -49,7 +49,7 @@ fn main (FuncId(1)) -> None throws
     %9 = string_join copy %0.field4, ","
     %10 = call @console_log(move %9) -> bb4
   bb4:
-    %11 = call fn0("a") -> bb5
+    %11 = call fn0<#1 = type 6>("a") -> bb5
   bb5:
     %1 = move %11
     %13 = closure_call copy %1.field3("b")

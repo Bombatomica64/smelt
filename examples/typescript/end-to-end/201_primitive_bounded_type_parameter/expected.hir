@@ -31,7 +31,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
   exprs
     #0: String = "b"
     #1: String = %0
-    #2: fn(String) -> String = @7(echo)
+    #2: fn(String) -> String = @7(echo)<#12 = type 0>
     #3: String = call #2(#1)
     #4: String = %1
     #5: fn(String) -> String = @13(describe)
@@ -39,7 +39,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #7: None = @24(console_log)
     #8: None = call #7(#6)
     #9: String = "a"
-    #10: fn(String) -> String = @7(echo)
+    #10: fn(String) -> String = @7(echo)<#12 = type 0>
     #11: String = call #10(#9)
     #12: fn(String) -> String = @13(describe)
     #13: String = call #12(#11)
@@ -48,14 +48,14 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #16: String = "a"
     #17: String = "b"
     #18: Bool = false
-    #19: fn(String, String, Bool) -> String = @8(pick)
+    #19: fn(String, String, Bool) -> String = @8(pick)<#12 = type 0>
     #20: String = call #19(#16, #17, #18)
     #21: fn(String) -> String = @13(describe)
     #22: String = call #21(#20)
     #23: None = @26(console_log)
     #24: None = call #23(#22)
     #25: String = %0
-    #26: fn(String) -> List<String> = @9(wrap)
+    #26: fn(String) -> List<String> = @9(wrap)<#12 = type 0>
     #27: List<String> = call #26(#25)
     #28: List<String> = %2
     #29: fn(String) -> String = closure BodyId(17) captures 0 -> String
@@ -65,7 +65,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #33: None = @27(console_log)
     #34: None = call #33(#32)
     #35: String = %0
-    #36: fn(String) -> SmeltRecord55750ecd7df14898 = @10(tagged)
+    #36: fn(String) -> SmeltRecord55750ecd7df14898 = @10(tagged)<#12 = type 0>
     #37: SmeltRecord55750ecd7df14898 = call #36(#35)
     #38: SmeltRecord55750ecd7df14898 = %3
     #39: String = #38.tag
@@ -76,7 +76,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #44: None = @28(console_log)
     #45: None = call #44(#41, #43)
     #46: String = "green"
-    #47: fn(String) -> String = @7(echo)
+    #47: fn(String) -> String = @7(echo)<#12 = type 0>
     #48: String = call #47(#46)
     #49: String = %4
     #50: fn(String) -> String = @14(paint)
@@ -87,14 +87,14 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #55: String = "red"
     #56: String = "green"
     #57: Bool = true
-    #58: fn(String, String, Bool) -> String = @8(pick)
+    #58: fn(String, String, Bool) -> String = @8(pick)<#12 = type 0>
     #59: String = call #58(#55, #56, #57)
     #60: fn(String) -> String = @14(paint)
     #61: String = call #60(#59)
     #62: None = @30(console_log)
     #63: None = call #62(#61)
     #64: Float = 2.0
-    #65: fn(Float) -> Float = @11(keep)
+    #65: fn(Float) -> Float = @11(keep)<#58 = type 1>
     #66: Float = call #65(#64)
     #67: Float = %5
     #68: fn(Float) -> String = @15(rank)
@@ -105,7 +105,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #73: None = @31(console_log)
     #74: None = call #73(#69, #72)
     #75: Bool = true
-    #76: fn(Bool) -> Bool = @12(flag)
+    #76: fn(Bool) -> Bool = @12(flag)<#59 = type 4>
     #77: Bool = call #76(#75)
     #78: Bool = %6
     #79: String = "yes"
@@ -113,17 +113,17 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #81: String = if #78 then #79 else #80
     #82: None = @32(console_log)
     #83: None = call #82(#81)
-    #84: fn(Optional<String>) -> String = @16(with_default)
+    #84: fn(Optional<String>) -> String = @16(with_default)<#12 = type 0>
     #85: String = call #84()
     #86: String = "y"
-    #87: fn(Optional<String>) -> String = @16(with_default)
+    #87: fn(Optional<String>) -> String = @16(with_default)<#12 = type 0>
     #88: String = call #87(#86)
     #89: None = @33(console_log)
     #90: None = call #89(#85, #88)
     #91: String = "a"
     #92: String = "b"
     #93: List<String> = [#91, #92]
-    #94: fn(List<String>) -> Dict<PropKey, Float> = @17(counts)
+    #94: fn(List<String>) -> Dict<PropKey, Float> = @17(counts)<#61 = type 0>
     #95: Dict<PropKey, Float> = call #94(#93)
     #96: Dict<String, Float> = %7
     #97: Float = #96.a
@@ -135,28 +135,28 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #103: None = @34(console_log)
     #104: None = call #103(#97, #100, #102)
     #105: String = "lit"
-    #106: fn(String) -> String = @7(echo)
+    #106: fn(String) -> String = @7(echo)<#12 = type 0>
     #107: String = call #106(#105)
     #108: String = %8
     #109: String = string_upper #108
     #110: Float = 3.0
-    #111: fn(Float) -> Float = @11(keep)
+    #111: fn(Float) -> Float = @11(keep)<#58 = type 1>
     #112: Float = call #111(#110)
     #113: Float = 1.0
     #114: Float = Add #112, #113
     #115: None = @35(console_log)
     #116: None = call #115(#109, #114)
     #117: String = "hi"
-    #118: fn(String) -> String = @18(shout)
+    #118: fn(String) -> String = @18(shout)<#12 = type 0>
     #119: String = call #118(#117)
     #120: Float = 21.0
-    #121: fn(Float) -> Float = @19(double)
+    #121: fn(Float) -> Float = @19(double)<#58 = type 1>
     #122: Float = call #121(#120)
     #123: Bool = true
-    #124: fn(Bool) -> Bool = @20(negate)
+    #124: fn(Bool) -> Bool = @20(negate)<#59 = type 4>
     #125: Bool = call #124(#123)
     #126: BigInt = 41n
-    #127: fn(BigInt) -> BigInt = @21(bump)
+    #127: fn(BigInt) -> BigInt = @21(bump)<#65 = type 31>
     #128: BigInt = call #127(#126)
     #129: None = @36(console_log)
     #130: None = call #129(#119, #122, #125, #128)
@@ -164,7 +164,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #132: Float = 2.0
     #133: List<Float> = [#131, #132]
     #134: String = "n"
-    #135: fn(List<T>, String) -> List<String> = @22(tag_all)
+    #135: fn(List<T>, String) -> List<String> = @22(tag_all)<#67 = type 1, #61 = type 0>
     #136: List<String> = call #135(#133, #134)
     #137: String = ","
     #138: String = string_join #136, #137

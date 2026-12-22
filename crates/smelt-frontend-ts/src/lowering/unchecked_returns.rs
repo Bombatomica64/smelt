@@ -165,7 +165,7 @@ impl ModuleBuilder<'_> {
             // passes no customizer, so its clone keeps its shape.
             ExprKind::Call { callee, args } => {
                 let recorded = Self::expr_of(body, *callee).is_some_and(|callee| {
-                    matches!(callee.kind, ExprKind::Item(item) if self.ctx.unchecked_generic_returns.contains(&item))
+                    matches!(callee.kind, ExprKind::Item(item, _) if self.ctx.unchecked_generic_returns.contains(&item))
                 });
                 recorded
                     && args

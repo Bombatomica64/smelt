@@ -415,10 +415,10 @@ fn main (FuncId(4)) -> None throws
     %129 = primitive_cast_js_number copy %2
     %130 = call @console_log("typeof:", "bigint", "bigint", "number") -> bb57
   bb57:
-    %131 = call fn3(copy %0, copy %2) -> bb58
+    %131 = call fn3<#3 = type 0>(copy %0, copy %2) -> bb58
   bb58:
     %132 = -1n
-    %133 = call fn3(1n, move %132) -> bb59
+    %133 = call fn3<#3 = type 0>(1n, move %132) -> bb59
   bb59:
     %134 = len move %133
     %135 = call @console_log("generic:", move %131, move %134) -> bb60

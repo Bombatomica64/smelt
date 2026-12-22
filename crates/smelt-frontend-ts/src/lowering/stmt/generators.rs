@@ -315,6 +315,7 @@ impl ModuleBuilder<'_> {
                     receiver: value,
                     method: iterator,
                     args: Vec::new(),
+                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
                 },
                 ty: generator_ty,
                 span,

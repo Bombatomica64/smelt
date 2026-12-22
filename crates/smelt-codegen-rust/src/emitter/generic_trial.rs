@@ -602,7 +602,7 @@ impl<'mir> FunctionEmitter<'mir> {
                         Terminator::Switch { .. } | Terminator::Match { .. }
                     );
                     let read_only_args: HashSet<usize> = if let Terminator::Call {
-                        callee: Callee::Static(callee),
+                        callee: Callee::Static(callee, _),
                         args,
                         ..
                     } = terminator
@@ -866,7 +866,7 @@ impl<'mir> FunctionEmitter<'mir> {
                         return Ok(false);
                     }
                     Some(Terminator::Call {
-                        callee: Callee::Static(callee),
+                        callee: Callee::Static(callee, _),
                         args,
                         dest,
                         ..

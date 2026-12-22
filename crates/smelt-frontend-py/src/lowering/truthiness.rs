@@ -170,7 +170,7 @@ impl ModuleBuilder<'_> {
             let return_ty = function.return_ty;
             let method_sym = function.name;
             let call = body.push_expr(HirExpr {
-                kind: ExprKind::Method { receiver: operand, method: method_sym, args: Vec::new() },
+                kind: ExprKind::Method { receiver: operand, method: method_sym, args: Vec::new(), type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE },
                 ty: return_ty,
                 span,
             });

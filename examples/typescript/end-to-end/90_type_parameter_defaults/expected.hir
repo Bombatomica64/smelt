@@ -16,7 +16,7 @@ module examples/typescript/end-to-end/90_type_parameter_defaults/input.ts (Modul
     #0: Bool = true
     #1: String = "one"
     #2: Float = 1.0
-    #3: Slot<Bool, String, Float> = new Slot(#0, #1, #2)
+    #3: Slot<Bool, String, Float> = new Slot<#25 = type 7, #26 = type 3, #27 = type 4>(#0, #1, #2)
     #4: Holder = new Holder(#3)
     #5: Holder = %0
     #6: fn() -> String = #5.describe
@@ -46,7 +46,7 @@ module examples/typescript/end-to-end/90_type_parameter_defaults/input.ts (Modul
     #30: None = call #29(#22, #26, #28)
     #31: String = "width"
     #32: Float = 42.0
-    #33: Config<String, Float> = new Config(#31, #32)
+    #33: Config<String, Float> = new Config<#36 = type 3, #37 = type 4>(#31, #32)
     #34: Config<String, Float> = %2
     #35: fn() -> String = #34.name
     #36: Config<String, Float> = %2
@@ -66,7 +66,7 @@ module examples/typescript/end-to-end/90_type_parameter_defaults/input.ts (Modul
     #50: Bool = false
     #51: Bool = true
     #52: List<Bool> = [#50, #51]
-    #53: Pair<Bool, List<Bool>> = new Pair(#49, #52)
+    #53: Pair<Bool, List<Bool>> = new Pair<#36 = type 7, #37 = type 23>(#49, #52)
     #54: Pair<Bool, List<Bool>> = %3
     #55: Bool = #54.head
     #56: Pair<Bool, List<Bool>> = %3

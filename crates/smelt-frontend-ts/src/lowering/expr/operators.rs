@@ -928,7 +928,7 @@ impl ModuleBuilder<'_> {
             _ => {
                 let ty = self.item_expr_type(item, span)?;
                 Ok(Some(body.push_expr(Expr {
-                    kind: ExprKind::Item(item),
+                    kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     ty,
                     span,
                 })))

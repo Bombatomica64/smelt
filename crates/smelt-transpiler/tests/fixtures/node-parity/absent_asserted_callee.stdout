@@ -1,0 +1,22 @@
+as present 2
+as absent true
+as null true
+bang present 4
+bang absent true
+bang null true
+field as true
+field bang true
+field full 6
+argument first true
+1
+held true
+void true
+pick(...) is not a function
+pick(...) is not a function
+h.step is not a function
+h.inner.deep is not a function
+table.a is not a function
+h.list is not a function
+this.go is not a function this[#hidden] is not a function
+f is not a function 2
+caught f is not a function 4 112f2f

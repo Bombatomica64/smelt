@@ -123,9 +123,14 @@ impl FunctionEmitter<'_> {
             }
             if let Some(Terminator::Call { callee, args, .. }) = &block.terminator {
                 return match callee {
-                    Callee::Static(function_id) => args.iter().enumerate().any(|(index, arg)| {
-                        Self::operand_originates_from_local(function, arg, local, &mut Vec::new())
-                            && self
+                    Callee::Static(function_id, _) => {
+                        args.iter().enumerate().any(|(index, arg)| {
+                            Self::operand_originates_from_local(
+                                function,
+                                arg,
+                                local,
+                                &mut Vec::new(),
+                            ) && self
                                 .mir
                                 .functions
                                 .get(usize::try_from(function_id.0).unwrap_or(usize::MAX))
@@ -139,7 +144,8 @@ impl FunctionEmitter<'_> {
                                     })
                                 })
                                 .unwrap_or(false)
-                    }),
+                        })
+                    }
                     Callee::Indirect(operand) => {
                         let callee_ty = match operand.place() {
                             Some(Place::Local(callee_local)) => self
@@ -964,7 +970,7 @@ impl FunctionEmitter<'_> {
             return true;
         }
         match callee {
-            Callee::Static(function_id) => args.iter().enumerate().any(|(index, arg)| {
+            Callee::Static(function_id, _) => args.iter().enumerate().any(|(index, arg)| {
                 Self::operand_originates_from_local_in_blocks(
                     &closure.blocks,
                     arg,

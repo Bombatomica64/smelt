@@ -1964,7 +1964,7 @@ fn host_flow_coerces_to_collection(
         return host_value_coerces_to_collection(mir, locals, operand, return_ty);
     }
     let Terminator::Call {
-        callee: Callee::Static(callee),
+        callee: Callee::Static(callee, _),
         args,
         ..
     } = terminator

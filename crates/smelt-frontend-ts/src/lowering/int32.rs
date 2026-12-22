@@ -1528,13 +1528,13 @@ impl ModuleBuilder<'_> {
                         continue;
                     };
                     let name = match body.exprs[callee.0 as usize].kind {
-                        ExprKind::Item(item) => {
+                        ExprKind::Item(item, _) => {
                             self.item_function(item).map(|f| self.source_symbol(f.name))
                         }
                         _ => None,
                     };
                     let names = match body.exprs[callee.0 as usize].kind {
-                        ExprKind::Item(item) => self.item_function(item).map_or_default(|f| {
+                        ExprKind::Item(item, _) => self.item_function(item).map_or_default(|f| {
                             f.params
                                 .iter()
                                 .map(|p| self.source_symbol(p.name))
@@ -1558,6 +1558,7 @@ impl ModuleBuilder<'_> {
                     receiver,
                     method,
                     args,
+                    ..
                 } => {
                     let receiver_ty = body.exprs[receiver.0 as usize].ty;
                     let Some((params, names, name)) = self.method_parameters(receiver_ty, method)
@@ -1576,7 +1577,7 @@ impl ModuleBuilder<'_> {
                         *args = converted;
                     }
                 }
-                ExprKind::New { class, args } => {
+                ExprKind::New { class, args, .. } => {
                     let Some(constructor) =
                         self.class_item(class).and_then(|class| class.constructor)
                     else {
@@ -1801,7 +1802,7 @@ impl ModuleBuilder<'_> {
         for (index, expr) in body.exprs.iter().enumerate() {
             let (params, function, used_at): (Vec<(String, TypeId)>, Option<String>, Span) =
                 match &expr.kind {
-                    ExprKind::Item(item)
+                    ExprKind::Item(item, _)
                         if !callees.contains(&ExprId(u32::try_from(index).unwrap_or(u32::MAX))) =>
                     {
                         let Some(function) = self.item_function(*item) else {

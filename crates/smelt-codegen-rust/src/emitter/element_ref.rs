@@ -331,7 +331,7 @@ impl FunctionEmitter<'_> {
             });
             let terminator_lends = match &block.terminator {
                 Some(Terminator::Call { callee, args, .. }) => match callee {
-                    Callee::Static(func) => args.iter().enumerate().any(|(index, arg)| {
+                    Callee::Static(func, _) => args.iter().enumerate().any(|(index, arg)| {
                         names(arg)
                             && self.function_by_id(*func).is_none_or(|target| {
                                 !matches!(target.origin, HirOrigin::Body(_))

@@ -13,7 +13,7 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #0: String = "option"
     #1: Float = 12.0
     #2: String | Float = assert_type #1
-    #3: Some<String | Float> = new Some(#2)
+    #3: Some<String | Float> = new Some<#12 = type 7>(#2)
     #4: Dict<String, None | Some<String | Float>> = {#0: #3}
     #5: Dict<String, None | Some<String | Float>> = %0
     #6: None | Some<String | Float> = #5.option
@@ -28,7 +28,7 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #15: None = call #14(#8, #13)
     #16: String = "a"
     #17: String | Float = assert_type #16
-    #18: Some<String | Float> = new Some(#17)
+    #18: Some<String | Float> = new Some<#12 = type 1>(#17)
     #19: None | Some<String | Float> = %1
     #20: fn() -> String = #19.describe
     #21: None | Some<String | Float> = %1
@@ -52,11 +52,11 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #39: None = call #38(#32, #37)
     #40: Float = 1.0
     #41: String | Float = assert_type #40
-    #42: Some<String | Float> = new Some(#41)
+    #42: Some<String | Float> = new Some<#12 = type 7>(#41)
     #43: None = new None()
     #44: String = "b"
     #45: String | Float = assert_type #44
-    #46: Some<String | Float> = new Some(#45)
+    #46: Some<String | Float> = new Some<#12 = type 1>(#45)
     #47: List<None | Some<String | Float>> = [#42, #43, #46]
     #48: List<None | Some<String | Float>> = %2
     #49: fn(None | Some<String | Float>, Int, List<None | Some<String | Float>>) -> String = closure BodyId(5) captures 0 -> String

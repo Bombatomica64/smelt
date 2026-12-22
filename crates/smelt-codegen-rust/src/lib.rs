@@ -141,7 +141,7 @@ pub use crate_builder::{emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};
 pub use emitter::call_attribution::{
     CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage, Implementation,
-    ImplementationKind, Slot, TypeArgument, TypeView,
+    ImplementationKind, Slot, StatedArgument, TypeArgument, TypeView,
 };
 pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMeasurement};
 /// Prelude helpers that alias an erased generic list into another erased slot.

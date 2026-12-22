@@ -47,7 +47,7 @@ impl FunctionEmitter<'_> {
                 && term.reads_local(local)
             {
                 let Terminator::Call {
-                    callee: Callee::Static(target),
+                    callee: Callee::Static(target, _),
                     args,
                     dest,
                     ..

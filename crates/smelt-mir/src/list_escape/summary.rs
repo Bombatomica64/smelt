@@ -409,7 +409,7 @@ fn static_callees(blocks: &[BasicBlock]) -> Vec<usize> {
         .iter()
         .filter_map(|block| match block.terminator.as_ref() {
             Some(Terminator::Call {
-                callee: Callee::Static(func),
+                callee: Callee::Static(func, _),
                 ..
             }) => usize::try_from(func.0).ok(),
             _ => None,

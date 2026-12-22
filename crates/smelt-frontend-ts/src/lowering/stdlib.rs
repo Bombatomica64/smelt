@@ -33,6 +33,7 @@ mod object_integrity;
 mod objects;
 pub(in crate::lowering) mod optional_call;
 mod overload_resolution;
+pub(in crate::lowering) mod present_callee;
 mod primitive_casts;
 mod promise;
 mod regexp;

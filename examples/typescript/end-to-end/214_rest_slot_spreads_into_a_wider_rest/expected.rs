@@ -5181,7 +5181,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_22 = __smelt_fn_typed_4_0();
     record = SmeltRecord::from([(JsString::from("k"), Callable { __smelt_call: { let smelt_callback = _smelt_tmp_22.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (smelt_callback)(smelt_arg0, { let mut smelt_rest_items = vec![]; smelt_rest_items.extend(smelt_arg1.borrow().iter().cloned().map(|smelt_rest_item| SmeltUnion6::M1(smelt_rest_item))); SmeltList::from(smelt_rest_items) })); smelt_adapted } })]);
     from_record = record.get(&JsString::from("k"));
-    _smelt_tmp_25 = from_record.unwrap_or_else(|| smelt_throw_absent("undefined is not a function"));
+    _smelt_tmp_25 = from_record.unwrap_or_else(|| smelt_throw_absent("fromRecord is not a function"));
     _smelt_tmp_26 = _smelt_tmp_25.__smelt_call.clone();
     _smelt_tmp_27 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0, 6.0]; smelt_list_items }));
     _smelt_tmp_28 = (_smelt_tmp_26)(JsString::from("rec"), _smelt_tmp_27);

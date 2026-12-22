@@ -81,6 +81,31 @@ pub struct TsTypeFacts {
     /// where it is consumed, keyed by the producing call's span (see
     /// [`Self::consumed_instance_type_id_at`]).
     consumed_instances: HashMap<String, FileTypes>,
+    /// Per input path, the type arguments of each generic call and `new`.
+    instantiations: HashMap<String, FileInstantiations>,
+    /// By input path, the slots of generic function values (see
+    /// [`Self::generic_value_slot`]).
+    generic_value_slots: HashMap<String, FileTypes>,
+}
+
+/// The type arguments the checker resolved for each generic call or `new` of a
+/// file, by its span.
+pub type FileInstantiations = HashMap<SpanKey, Instantiation>;
+
+/// The type arguments the checker resolved for one call or `new`: explicit,
+/// inferred or a default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "plain data built by the checker bridge in another crate"
+)]
+pub struct Instantiation {
+    /// Each type parameter the resolved signature declares, in order, with the
+    /// type it stands for. A constructor's are its class's.
+    pub arguments: Vec<(String, TsTypeId)>,
+    /// Whether that signature is one overload of several, whose type parameters
+    /// are not those of the implementation behind it.
+    pub overload: bool,
 }
 
 /// A call of an overload: the input path, the call's span, what it resolved to.
@@ -121,7 +146,42 @@ impl TsTypeFacts {
             evolved_arrays: HashMap::new(),
             overload_calls: HashMap::new(),
             consumed_instances: HashMap::new(),
+            instantiations: HashMap::new(),
+            generic_value_slots: HashMap::new(),
         }
+    }
+
+    /// Adds the type arguments of generic calls (see [`Self::instantiation`]).
+    #[must_use]
+    pub fn with_instantiations(mut self, found: HashMap<String, FileInstantiations>) -> Self {
+        self.instantiations = found;
+        self
+    }
+
+    /// The type arguments of the call or `new` spanning `start..end` in `path`;
+    /// `None` when the signature it resolved to declares no type parameter.
+    #[must_use]
+    pub fn instantiation(&self, path: &str, start: u32, end: u32) -> Option<&Instantiation> {
+        self.instantiations.get(path)?.get(&(start, end))
+    }
+
+    /// Adds the slots of generic function values (see
+    /// [`Self::generic_value_slot`]).
+    #[must_use]
+    pub fn with_generic_value_slots(mut self, slots: HashMap<String, FileTypes>) -> Self {
+        self.generic_value_slots = slots;
+        self
+    }
+
+    /// The function type of the slot that takes the generic function named at
+    /// `start..end` in `path` as a value (`identity` in `twice(2, identity)`:
+    /// `(value: number) => number`); `None` where nothing instantiates it.
+    #[must_use]
+    pub fn generic_value_slot(&self, path: &str, start: u32, end: u32) -> Option<TsTypeId> {
+        self.generic_value_slots
+            .get(path)?
+            .get(&(start, end))
+            .copied()
     }
 
     /// Adds the resolved calls of overloaded functions (see

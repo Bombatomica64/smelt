@@ -1,0 +1,77 @@
+//! The callee of a call whose value may be absent (`pick()!(x)`,
+//! `(o.f as F)(x)`): JavaScript throws a `TypeError` naming it.
+
+use oxc::ast::ast::{CallExpression, Expression};
+use smelt_hir::{Body, Expr, ExprId, ExprKind, TypeId};
+
+use crate::lowering::ModuleBuilder;
+use crate::lowering::js_text::js_str_text;
+
+impl ModuleBuilder<'_> {
+    /// `callee`, the callee of `call`, as the function type `function_ty` its
+    /// arguments are written against.
+    ///
+    /// One that may be absent is asserted present: calling it otherwise throws,
+    /// after the arguments ran (MIR orders the two). Any other type `callee`
+    /// has is converted.
+    pub(in crate::lowering) fn callee_as_function(
+        &self,
+        callee: ExprId,
+        function_ty: TypeId,
+        call: &CallExpression<'_>,
+        body: &mut Body,
+    ) -> ExprId {
+        let callee_ty = Self::expr_ty(body, callee);
+        let (present_ty, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, callee_ty);
+        let kind = if (undefined || null) && present_ty == function_ty {
+            ExprKind::PresentValue {
+                value: callee,
+                message: not_a_function_message(&call.callee),
+            }
+        } else {
+            ExprKind::TypeAssert { value: callee }
+        };
+        let span = Self::body_expr_span(body, callee);
+        body.push_expr(Expr {
+            kind,
+            ty: function_ty,
+            span,
+        })
+    }
+}
+
+/// The message of the `TypeError` for calling `callee` when it is no function.
+pub(in crate::lowering) fn not_a_function_message(callee: &Expression<'_>) -> String {
+    format!("{} is not a function", callee_text(callee))
+}
+
+/// `callee` as Node names it in that message: a path of names, with every call
+/// in it as `f(...)`, and `(intermediate value)` for what has no name.
+fn callee_text(callee: &Expression<'_>) -> String {
+    match callee.get_inner_expression() {
+        Expression::Identifier(name) => name.name.to_string(),
+        Expression::ThisExpression(_) => "this".to_owned(),
+        Expression::StaticMemberExpression(member) => {
+            format!(
+                "{}{}{}",
+                callee_text(&member.object),
+                if member.optional { "?." } else { "." },
+                member.property.name
+            )
+        }
+        Expression::PrivateFieldExpression(member) => {
+            format!("{}[#{}]", callee_text(&member.object), member.field.name)
+        }
+        Expression::ComputedMemberExpression(member) => {
+            let object = callee_text(&member.object);
+            match &member.expression {
+                Expression::StringLiteral(key) => format!("{object}.{}", js_str_text(key.value)),
+                Expression::NumericLiteral(key) => format!("{object}[{}]", key.value),
+                key => format!("{object}[{}]", callee_text(key)),
+            }
+        }
+        Expression::CallExpression(call) => format!("{}(...)", callee_text(&call.callee)),
+        _ => "(intermediate value)".to_owned(),
+    }
+}
