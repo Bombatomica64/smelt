@@ -5254,7 +5254,7 @@ impl Request {
     if !(_smelt_tmp_1) {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("no context".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
-    return Ok(self._context.clone().unwrap_or_else(|| JsString::new()));
+    return Ok(self._context.clone().expect("optional value was absent after narrowing"));
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

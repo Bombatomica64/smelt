@@ -819,15 +819,13 @@ pub(crate) fn count_plus_one(config: Config) -> f64 {
 
 pub(crate) fn inner_count(outer: Outer) -> f64 {
     let mut _smelt_tmp_3: f64;
-    let _smelt_tmp_5: Config;
     let inner: Option<Config> = outer.inner.clone();
     let _smelt_tmp_2: bool = inner.is_none();
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -2.0;
     } else {
-    _smelt_tmp_5 = inner.expect("optional value was absent after narrowing");
-    let _smelt_tmp_6: f64 = count_plus_one(_smelt_tmp_5);
-    _smelt_tmp_3 = _smelt_tmp_6;
+    let _smelt_tmp_5: f64 = count_plus_one(inner.expect("optional value was absent after narrowing"));
+    _smelt_tmp_3 = _smelt_tmp_5;
     }
     return _smelt_tmp_3;
 }

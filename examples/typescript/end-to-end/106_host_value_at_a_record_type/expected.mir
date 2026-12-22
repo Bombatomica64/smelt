@@ -32,18 +32,16 @@ fn describe_maybe (FuncId(1)) -> String
   locals
     %0 param init: Optional<Init>
     %1 temp: Bool
-    %2 temp: Init
-    %3 temp: String
+    %2 temp: String
   bb0:
     %1 = copy %0 == undefined
     switch move %1 ? bb1 : bb2
   bb1:
     return "absent"
   bb2:
-    %2 = move %0
-    %3 = call fn0(move %2) -> bb3
+    %2 = call fn0(move %0) -> bb3
   bb3:
-    return move %3
+    return move %2
 
 fn main (FuncId(2)) -> None
   locals

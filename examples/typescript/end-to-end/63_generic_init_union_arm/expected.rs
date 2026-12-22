@@ -5637,7 +5637,7 @@ pub(crate) fn status_of(arg: SmeltUnion17) -> f64 {
     _smelt_tmp_20 = match _smelt_tmp_15 { SmeltUnion16::M1(value) => value, SmeltUnion16::M0(_) => smelt_throw_union_arm("InitLike", "Response") };
     _smelt_tmp_17 = _smelt_tmp_20.status.clone();
     }
-    return _smelt_tmp_17.unwrap_or(0.0);
+    return _smelt_tmp_17.expect("optional value was absent after narrowing");
     } else {
     return 0.0;
     }
