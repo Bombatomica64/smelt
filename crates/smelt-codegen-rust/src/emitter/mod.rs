@@ -19,9 +19,9 @@ use literals::operand_mutation_root;
 use render_scope::RenderScope;
 use smelt_hir::{FileId, PropertyLookup, Span, Symbol, Type, TypeId};
 use smelt_mir::{
-    AbsentSpelling, BasicBlock, BuiltinFn, Callee, Constant, FuncId, HirOrigin, LocalDecl, LocalId,
-    LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField, MirFunction, MirListSpliceItem,
-    NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
+    AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, HirOrigin,
+    LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField, MirFunction,
+    MirListSpliceItem, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 use smelt_stdlib::runtime_symbols::markers::*;
 use std::{
@@ -1269,6 +1269,15 @@ impl EmitContext {
     /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
     pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
         self.body_analyses.list_borrow_facts(mir)
+    }
+
+    /// Whether some read of the optional `local` of `owner` at its payload type
+    /// is one no presence test proves (`v!`, `v as T`), so an absent value can
+    /// reach it. See [`smelt_mir::narrowing`].
+    pub(crate) fn asserts_optional(&self, mir: &Mir, owner: BodyOwner, local: LocalId) -> bool {
+        self.body_analyses
+            .asserted_optionals(mir)
+            .contains(owner, local)
     }
 
     /// Return whether the free function with `id` emits real Rust generics.
