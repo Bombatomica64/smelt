@@ -47,3 +47,12 @@ console.log(typed(...short, 4, 5), typed(...nums, 4), typed(2, ...short, 6));
 const parts: string[] = ["a"];
 const triple: AnyFn = (x, y, z) => `${x}|${y}|${z}`;
 console.log(triple(...parts, "b", "c"), triple(...parts, 7));
+
+// A rest list forwarded with a trailing argument: the trailing value is read
+// only when the list is shorter than the parameters before it.
+function forward(func: (a: unknown, b: unknown, n: number) => unknown): (...args: unknown[]) => unknown {
+  const n = 2;
+  return (...args) => func(...args, n);
+}
+const shown = forward((a, b, n) => `${String(a)}|${String(b)}|${String(n)}`);
+console.log(shown("x"), shown("x", "y"), shown("x", "y", "z"));
