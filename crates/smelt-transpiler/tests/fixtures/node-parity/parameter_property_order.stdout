@@ -1,0 +1,14 @@
+A { tag: 't', n: 1, count: 1 }
+B { n: 3, twice: 6 }
+C { tag: 't', n: 1, count: 1, own: 3, extra: '!' }
+{"tag":"t","n":1,"count":1} {"tag":"t","n":1,"count":1,"own":2,"extra":"!"}
+[ 'tag', 'n', 'count' ] [ 'tag', 'n', 'count', 'own', 'extra' ]
+[ [ 'n', 2 ], [ 'twice', 4 ] ]
+{ tag: 'u', n: 2, count: 2 }
+tag
+n
+count
+own
+extra
+Late { tag: 'arg', first: 'first', second: 'second' }
+[ 'arg', 'base', 'first', 'second', 'body arg' ]
