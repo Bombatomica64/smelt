@@ -108,7 +108,9 @@ mod binding_storage;
 mod borrowed_selector;
 pub(crate) mod bound_dispatch;
 mod call;
+pub(crate) mod call_attribution;
 mod call_generics;
+mod call_sites;
 mod callable_object;
 mod callback_handle;
 mod callback_signature;
@@ -390,6 +392,8 @@ pub(crate) struct EmitContext {
     /// [`EmitContext::populate_generic_functions`] and read through
     /// [`EmitContext::is_generic_function`].
     generic_functions: RefCell<HashSet<FuncId>>,
+    /// Why the trials behind that set demoted a function.
+    generic_demotions: RefCell<generic_trial::GenericDemotions>,
     /// Callback results used as Map keys, including through forwarding calls.
     map_key_bounds: HashSet<(FuncId, Symbol)>,
     /// The functions whose generic status the running trial asked about.
@@ -665,6 +669,7 @@ impl EmitContext {
             slot_functions: ::std::cell::OnceCell::new(),
             erased_arguments: ::std::cell::RefCell::default(),
             generic_functions: RefCell::new(HashSet::new()),
+            generic_demotions: RefCell::default(),
             map_key_bounds: map_key_bounds::plan(mir),
             generic_reads: RefCell::new(HashSet::new()),
             read_only_arguments: ::std::cell::OnceCell::new(),
@@ -1178,12 +1183,14 @@ impl EmitContext {
                         FunctionEmitter::trace_generic_trial_demotion(mir, function, demotion);
                     }
                 }
+                self.record_trial_demotions(true, &trials);
                 return Ok(next);
             }
             *self.generic_functions.borrow_mut() = next;
         }
         // Non-convergent: keep the first round's answer rather than an arbitrary
         // round of an oscillation.
+        self.record_trial_demotions(false, &trials);
         let historical = first_round.unwrap_or_default();
         self.generic_functions.borrow_mut().clone_from(&historical);
         Ok(historical)

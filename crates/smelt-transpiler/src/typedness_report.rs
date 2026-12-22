@@ -23,6 +23,9 @@
 //!   is how the examples corpus (`examples/typescript/end-to-end/*/input.ts`)
 //!   is measured without a Rust build.
 //!
+//! `--call-attribution` lowers the same inputs and explains their calls one by
+//! one instead ([`crate::call_attribution_report`]).
+//!
 //! Any other extension is an error, and so is an input that fails to lower:
 //! the report stops and names the input, rather than recording a program it
 //! could not measure. (An old report recorded such a program as `null` with
@@ -62,9 +65,11 @@ use serde::{Deserialize, Serialize};
 use smelt_codegen_rust::{KindCounts, TypednessCounts};
 
 use crate::{
-    CliResult, config_parser,
+    CliResult,
+    config::Config,
+    config_parser,
     file_sections::{FileKind, Groups, SourceFiles, display_relative, source_files},
-    lowering,
+    lowering::{self, LoweredCrate},
     report::{self, GatedOutcome, ReportFormat, Schema, SchemaVersion, push_fmt},
     source_files::{exclusion_base, manifest_relative_path},
 };
@@ -305,48 +310,94 @@ pub(crate) fn typedness_report(options: &TypednessReportOptions<'_>) -> CliResul
     })
 }
 
-/// Measure one input path.
-fn measure_input(path: &Path, defines: &[(String, String)]) -> CliResult<TypednessReport> {
-    if path.is_dir() {
-        let sidecar = std::iter::once(path.join(SIDECAR_FILE_NAME))
-            .chain(path.parent().map(|parent| parent.join(SIDECAR_FILE_NAME)))
-            .find(|candidate| candidate.is_file())
-            .ok_or_else(|| format!("`{}` holds no `{SIDECAR_FILE_NAME}`", path.display()))?;
-        return Ok(report::load_json(&sidecar, "")?);
-    }
-    let name = path.to_string_lossy().replace('\\', "/");
-    if path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-    {
-        return Ok(report::load_json(path, "")?);
-    }
-    if path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"))
-    {
-        return measure_manifest(path, defines)
-            .map_err(|error| format!("cannot measure manifest `{name}`: {error}").into());
-    }
-    // A single source program: the whole lowered crate is its record.
-    let record =
-        measure_source(&name).map_err(|error| format!("cannot measure `{name}`: {error}"))?;
-    // It has no manifest, so no file of it was selected as a test.
-    Ok(TypednessReport::from_programs(
-        BTreeMap::from([(ProgramKey::new(&name), record)]),
-        Some(BTreeSet::new()),
-    ))
+/// What an input path names; see the module docs, "Inputs".
+pub(crate) enum Input {
+    /// A sidecar already written, at this path.
+    Sidecar(PathBuf),
+    /// A manifest to lower.
+    Manifest,
+    /// A source program to lower.
+    Source,
 }
 
-/// Lower one source file in-process with its local imports and measure the
-/// whole crate. An unsupported extension and a lowering failure are errors.
+/// What `path` names.
+///
+/// # Errors
+///
+/// When it is a directory holding no sidecar.
+pub(crate) fn input_of(path: &Path) -> Result<Input, String> {
+    if path.is_dir() {
+        return std::iter::once(path.join(SIDECAR_FILE_NAME))
+            .chain(path.parent().map(|parent| parent.join(SIDECAR_FILE_NAME)))
+            .find(|candidate| candidate.is_file())
+            .map(Input::Sidecar)
+            .ok_or_else(|| format!("`{}` holds no `{SIDECAR_FILE_NAME}`", path.display()));
+    }
+    let has_extension = |wanted: &str| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
+    };
+    Ok(if has_extension("json") {
+        Input::Sidecar(path.to_path_buf())
+    } else if has_extension("toml") {
+        Input::Manifest
+    } else {
+        Input::Source
+    })
+}
+
+/// Read a sidecar.
+pub(crate) fn load_sidecar(path: &Path) -> Result<TypednessReport, String> {
+    report::load_json(path, "")
+}
+
+/// Measure one input path.
+fn measure_input(path: &Path, defines: &[(String, String)]) -> CliResult<TypednessReport> {
+    let name = path.to_string_lossy().replace('\\', "/");
+    match input_of(path)? {
+        Input::Sidecar(sidecar) => Ok(load_sidecar(&sidecar)?),
+        Input::Manifest => measure_manifest(path, defines)
+            .map_err(|error| format!("cannot measure manifest `{name}`: {error}").into()),
+        // A single source program: the whole lowered crate is its record.
+        Input::Source => {
+            let record = measure_source(&name)
+                .map_err(|error| format!("cannot measure `{name}`: {error}"))?;
+            // It has no manifest, so no file of it was selected as a test.
+            Ok(TypednessReport::from_programs(
+                BTreeMap::from([(ProgramKey::new(&name), record)]),
+                Some(BTreeSet::new()),
+            ))
+        }
+    }
+}
+
+/// Lower one source file in-process with its local imports. An unsupported
+/// extension and a lowering failure are errors.
+pub(crate) fn lower_source(name: &str) -> CliResult<LoweredCrate> {
+    lowering::ManifestLowering::for_file(name)?
+        .check()?
+        .into_measured()
+        .lower()
+}
+
+/// Lower one source file and measure the whole crate.
 fn measure_source(name: &str) -> CliResult<TypednessCounts> {
-    let lowered = lowering::ManifestLowering::for_file(name)?
+    let mir = lowering::lower_to_optimized_mir(&lower_source(name)?.krate)?;
+    Ok(smelt_codegen_rust::measure_typedness(&mir)?.total())
+}
+
+/// Lower a manifest in-process, `defines` over its own.
+pub(crate) fn lower_manifest(
+    manifest_path: &Path,
+    defines: &[(String, String)],
+) -> CliResult<(Config, LoweredCrate)> {
+    let mut config = config_parser::parse_path(manifest_path)?;
+    config.extend_defines(defines.iter().cloned());
+    let lowered = lowering::ManifestLowering::for_manifest(&config, manifest_path)?
         .check()?
         .into_measured()
         .lower()?;
-    let mir = lowering::lower_to_optimized_mir(&lowered.krate)?;
-    Ok(smelt_codegen_rust::measure_typedness(&mir)?.total())
+    Ok((config, lowered))
 }
 
 /// Lower a manifest in-process and measure every source file.
@@ -354,12 +405,7 @@ fn measure_manifest(
     manifest_path: &Path,
     defines: &[(String, String)],
 ) -> CliResult<TypednessReport> {
-    let mut config = config_parser::parse_path(manifest_path)?;
-    config.extend_defines(defines.iter().cloned());
-    let lowered = lowering::ManifestLowering::for_manifest(&config, manifest_path)?
-        .check()?
-        .into_measured()
-        .lower()?;
+    let (_, lowered) = lower_manifest(manifest_path, defines)?;
     let mir = lowering::lower_to_optimized_mir(&lowered.krate)?;
     let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     let files = source_files(&lowered.krate, &lowered.sources, manifest_dir);

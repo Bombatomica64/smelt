@@ -136,6 +136,11 @@ impl<'flags> Groups<'flags> {
             .map(|(name, _)| name.as_str())
     }
 
+    /// The name of the group `file` is in, [`UNGROUPED`] for none.
+    pub(crate) fn name_of(self, file: &str) -> &'flags str {
+        self.of(file).unwrap_or(UNGROUPED)
+    }
+
     /// Every group name once, in command-line order.
     fn names(self) -> Vec<&'flags str> {
         let mut names: Vec<&str> = Vec::new();

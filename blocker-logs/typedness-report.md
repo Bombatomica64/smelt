@@ -54,6 +54,58 @@ an error naming the input. Earlier versions recorded such a program as `null`
 and exited 0, so a new example that never lowered entered the baseline
 unjudged.
 
+## Which implementation a call enters
+
+The calls row classifies a call by its result. `const n: number = total(xs)`
+is a concrete call whether `total` is `fn(SmeltList<f64>) -> f64` or
+`fn(SmeltUnknown) -> SmeltUnknown` with the answer converted back, so the row
+cannot show that an implementation was erased or became typed again.
+
+`smelt typedness-report --call-attribution <manifest or source>` explains the
+same calls instead of counting them. It judges nothing and takes no baseline;
+the default report, the sidecar and the baselines do not change with it.
+
+For each call it gives the source position, the body it is in, how MIR spells
+it, the argument and result types, the class the calls row counts it under, and
+what it enters:
+
+| It enters | Meaning |
+| --- | --- |
+| concrete, generic | an implementation whose signature has no erased part at this call |
+| erased instance | a typed generic definition entered with an erased type argument |
+| erased | a definition whose own signature is erased |
+| runtime | a builtin or runtime operation of Smelt |
+| not known | a function value whose definition was not found (a parameter, a field). This says nothing about how typed it is; the type of the value called is given |
+
+An erased one comes with the first reason and the stage that decided it:
+`frontend` (erased before MIR), `lift-gate` (the type parameter cannot be a Rust
+generic), `body-trial` (the body did not render without the carrier),
+`forwarding` (a caller does not lift the bounded parameter it forwards),
+`type-rendering` (no typed Rust spelling) or `call-site` (this call's type
+arguments).
+
+- **Same calls**: both reports walk one enumeration
+  (`crates/smelt-codegen-rust/src/emitter/call_sites.rs`), and the breakdown
+  stops with an error if a file's calls do not add up to its counts. Calls the
+  counts leave out (a union's or optional's method, a construction through a
+  value) are listed apart.
+- **Only final decisions**: it reads settled MIR and the final generic decision,
+  so a discarded trial render leaves no trace.
+- **Sections**: `application`, `library` and `test`, divided by `--group`. A
+  manifest that takes in packages separates its own code (`application`) from
+  theirs (`library`).
+- **Sidecars** hold totals only and are shown as totals.
+- `--function NAME` lists the calls a function makes and the calls entering it.
+  `--format json` writes every call.
+
+```sh
+smelt typedness-report Smelt.toml --call-attribution --group 'compat=src/compat/**'
+smelt typedness-report Smelt.toml --call-attribution --function pipe
+```
+
+Do not use the number of calls entering an erased implementation as a count of
+erased results: the two overlap and neither contains the other.
+
 ## Ratchet
 
 A program is no less typed than its record when, for values, reads and calls,
