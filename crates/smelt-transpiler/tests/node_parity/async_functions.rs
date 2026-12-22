@@ -1,0 +1,47 @@
+//! `async` functions: what they await and what their promise settles with.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against Node: `await p`, and `return p` from an `async` function,
+/// of a promise that may be absent wait for the promise where there is one and
+/// answer its own absence (`null`, `undefined`) otherwise. Both ways suspend
+/// for a job turn, and a rejection reaches the enclosing `catch`.
+///
+/// Type preservation, on the same source: the settled value keeps its type, and
+/// an unannotated `async` callback's list is a list of promises, never erased.
+#[test]
+fn await_optional_promise() -> TestResult {
+    let program = verified_program("await_optional_promise", &[])?;
+    ensure(
+        program.contains("SmeltList<SmeltFuture<Option<f64>>>")
+            && !program
+                .lines()
+                .any(|line| line.contains("let _smelt_tmp") && line.contains("from_erased(")),
+        format!("the callback's promises keep their settled type:\n{program}"),
+    )?;
+    ensure(
+        program.contains("let mut v: Option<Option<f64>>"),
+        format!("both absences keep a layer of their own:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: an `async` body that returns a promise on some ways
+/// and a plain value on others settles with either, in a declaration, an arrow,
+/// a function expression, and a class or object method, annotated or not. The
+/// promise settles after `finally`, and its rejection leaves the function: the
+/// `catch` around `return p` does not see it.
+///
+/// Type preservation, on the same source: an unannotated body answers
+/// `number | null`, never a promise inside a promise.
+#[test]
+fn async_returned_promises() -> TestResult {
+    let program = verified_program("async_returned_promises", &[])?;
+    let declared = program
+        .lines()
+        .find(|line| line.contains("async fn declared"));
+    ensure(
+        declared.is_some_and(|line| line.contains("Result<Option<f64>,")),
+        format!("the inferred return is the settled type: {declared:?}"),
+    )
+}

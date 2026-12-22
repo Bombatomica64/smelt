@@ -22,6 +22,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn inferred_block_return_ty(
         &mut self,
         closure_body: &Body,
+        is_async: bool,
     ) -> Option<smelt_hir::TypeId> {
         let mut returned = Vec::new();
         for stmt in &closure_body.stmts {
@@ -34,7 +35,24 @@ impl ModuleBuilder<'_> {
         if returned.is_empty() {
             return Some(self.ctx.krate.types.intern(Type::Never));
         }
-        Some(self.joined_inferred_type(returned))
+        Some(self.joined_return_type(returned, is_async))
+    }
+
+    /// What a body whose `return`s have the types `returned` answers. An `async`
+    /// body settles with a returned promise, so that return contributes the
+    /// promise's settled type: `return slow(n)` beside `return null` answers
+    /// `number | null`, not a promise or `null`.
+    pub(in crate::lowering) fn joined_return_type(
+        &mut self,
+        mut returned: Vec<smelt_hir::TypeId>,
+        is_async: bool,
+    ) -> smelt_hir::TypeId {
+        if is_async {
+            for ty in &mut returned {
+                *ty = self.settled_type(*ty);
+            }
+        }
+        self.joined_inferred_type(returned)
     }
 
     /// Resolve the concrete generator signature active while lowering a body.

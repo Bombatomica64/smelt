@@ -22,9 +22,9 @@
 //! [`LoweringCtx::terminate_if_open`] is the "fall through unless the body
 //! already left" edge, and [`LoweringCtx::switch_to`] moves the cursor.
 
-use smelt_hir::BlockId as HirBlockId;
+use smelt_hir::{BinOp, BlockId as HirBlockId, Language, Type, TypeId, type_normalize};
 
-use crate::{BlockId, ExceptionHandler, GeneratorCleanup, Terminator};
+use crate::{BlockId, Constant, ExceptionHandler, GeneratorCleanup, Operand, Rvalue, Terminator};
 
 use super::LowerError;
 use super::context::LoweringCtx;
@@ -270,11 +270,71 @@ impl LoweringCtx<'_> {
     /// in a `finally` and returns from inside the `try`, so the stale entries
     /// made `isEqualWith({ constructor: [1] }, { constructor: ['1'] })` answer
     /// `true`.
-    pub(super) fn lower_return(&mut self, value: crate::Operand) -> Result<(), LowerError> {
-        if !self.run_pending_finalizers(0)? {
-            self.terminate(Terminator::Return(value))?;
+    ///
+    /// `ty` is the type of the returned expression, `None` for a bare `return`.
+    pub(super) fn lower_return(
+        &mut self,
+        value: Operand,
+        ty: Option<TypeId>,
+    ) -> Result<(), LowerError> {
+        if self.run_pending_finalizers(0)? {
+            return Ok(());
         }
-        Ok(())
+        match ty {
+            Some(ty) => self.leave_with(value, ty),
+            None => self.terminate(Terminator::Return(value)),
+        }
+    }
+
+    /// Leaves the body with `value`, of type `ty`, once no `finally` clause is
+    /// pending.
+    ///
+    /// A JavaScript `async` function that returns a promise settles with what
+    /// that promise settles with, and never hands the promise object out
+    /// (`Promise<Promise<T>>` does not exist). So the promise is awaited here, at
+    /// the exit: after every `finally`, and with no handler, because the `catch`
+    /// around `try { return p }` does not see `p` reject. A promise that may be
+    /// absent (`Promise<T> | undefined`) leaves with its own absence first.
+    ///
+    /// Python's `async def` returns a coroutine as the value it is.
+    pub(super) fn leave_with(&mut self, value: Operand, ty: TypeId) -> Result<(), LowerError> {
+        let adopts = self.function.is_async
+            && !self.function.is_generator
+            && self.function.language == Language::TypeScript;
+        let types = &self.krate.types;
+        let (present_ty, undefined, null) = type_normalize::peel_optional(types, types.stored(ty));
+        let Some(&Type::Future(settled_ty)) = types.get(present_ty).filter(|_| adopts) else {
+            return self.terminate(Terminator::Return(value));
+        };
+        let span = self.block()?.span;
+        for (admitted, absent) in [(undefined, Constant::Undefined), (null, Constant::None)] {
+            if !admitted {
+                continue;
+            }
+            let test = Rvalue::Binary {
+                op: BinOp::JsStrictEq,
+                lhs: value.clone(),
+                rhs: Operand::Const(absent.clone()),
+            };
+            let cond = self.assign_temp(self.loop_bool_ty, span, test)?;
+            let then_block = self.function.push_block(span);
+            let else_block = self.function.push_block(span);
+            self.terminate(Terminator::Switch {
+                cond,
+                then_block,
+                else_block,
+            })?;
+            self.switch_to(then_block);
+            self.terminate(Terminator::Return(Operand::Const(absent)))?;
+            self.switch_to(else_block);
+        }
+        let promise = if undefined || null {
+            self.assign_temp(present_ty, span, Rvalue::Use(value))?
+        } else {
+            value
+        };
+        let settled = self.assign_temp(settled_ty, span, Rvalue::Await(promise))?;
+        self.terminate(Terminator::Return(settled))
     }
 
     /// Terminates the current block with a `break` or `continue` of the

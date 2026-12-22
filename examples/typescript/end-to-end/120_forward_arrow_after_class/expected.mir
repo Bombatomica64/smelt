@@ -4,10 +4,12 @@ async fn report (FuncId(0)) -> Float
   locals
     %0 param req: Request
     %1 temp: Future<Float>
+    %2 temp: Float
   bb0:
     %1 = call fn4(move %0, true) -> bb1
   bb1:
-    return move %1
+    %2 = await move %1
+    return move %2
 
 fn all (FuncId(1)) -> Dict<String, String>
   locals

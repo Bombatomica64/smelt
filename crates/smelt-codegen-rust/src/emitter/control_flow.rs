@@ -892,50 +892,6 @@ impl FunctionEmitter<'_> {
     ) -> Result<(), EmitError> {
         let body_return_ty = self.body_return_ty();
         let operand = self.returned_operand(returned)?;
-        // `async function f(): Promise<T> { return p; }` ADOPTS `p` in
-        // JavaScript: the returned promise is awaited and `f`'s promise
-        // settles with *its* result, never with the promise object. Smelt
-        // used to route this through the ordinary return coercion, which
-        // saw a `Future<T>` flowing into a `T` slot and erased it with
-        // `SmeltPromise::from_future` — so `await f()` handed back the
-        // inner promise itself (`[object Promise]`) and a rejection inside
-        // it never surfaced at the caller. That is what made
-        // `withTimeout`, whose whole body is `return Promise.race([...])`,
-        // both resolve with the wrong value and never reject on timeout.
-        // Awaiting here is the general rule, not a promise-library
-        // special case: a `Promise<Promise<T>>` is unspellable in
-        // TypeScript, so an async body whose declared return type is not
-        // itself a future can only mean adoption.
-        if self.function.is_async
-            && !self.function.is_generator
-            && !matches!(self.function.origin, HirOrigin::ClassConstructor { .. })
-            && let Some(&Type::Future(item_ty)) = self.mir.types.get(self.operand_ty(operand)?)
-            && !matches!(self.mir.types.get(body_return_ty), Some(Type::Future(_)))
-        {
-            let future_text = self.operand_expr(operand)?;
-            out.push_str(&format!(
-                "    let smelt_adopted = {future_text}.await?;\n",
-                future_text = future_text.tight()
-            ));
-            if body_return_ty == self.none_ty {
-                out.push_str("    let _ = smelt_adopted;\n");
-                self.binding_uses.record_early_return();
-                out.push_str("    return Ok(());\n");
-            } else {
-                let value = self.rendered_at_type(
-                    &RustExpr::path("smelt_adopted"),
-                    item_ty,
-                    body_return_ty,
-                    &self.render_scope(),
-                )?;
-                self.binding_uses.record_early_return();
-                out.push_str(&format!(
-                    "    return Ok({value});\n",
-                    value = value.delimited()
-                ));
-            }
-            return Ok(());
-        }
         if matches!(self.function.origin, HirOrigin::ClassConstructor { .. }) {
             if self.function.can_throw {
                 self.binding_uses.record_early_return();
