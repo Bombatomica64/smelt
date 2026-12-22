@@ -410,10 +410,12 @@ impl ModuleBuilder<'_> {
             .collect::<Vec<_>>();
         return_tys.sort_unstable_by_key(|ty| ty.0);
         return_tys.dedup();
-        let return_ty = if let [single] = return_tys.as_slice() {
-            *single
-        } else {
-            unknown_ty
+        let return_ty = match return_tys.as_slice() {
+            [single] => *single,
+            [first, rest @ ..] => self
+                .shared_class_instantiation(*first, rest, unknown_ty)
+                .unwrap_or(unknown_ty),
+            [] => unknown_ty,
         };
         let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
         self.ctx.krate.types.intern(Type::Function(FunctionType {
@@ -425,6 +427,45 @@ impl ModuleBuilder<'_> {
             is_async: candidates.iter().all(|candidate| candidate.is_async),
             may_throw: false,
         }))
+    }
+
+    /// The one class every candidate return instantiates, with each type
+    /// argument kept where all candidates agree and `erased` where they
+    /// differ: `Hono<E1, S> | Hono<E2, S>` is a `Hono<_, S>` whichever overload
+    /// the call reaches. `None` when the returns are not one class.
+    fn shared_class_instantiation(
+        &mut self,
+        first: smelt_hir::TypeId,
+        rest: &[smelt_hir::TypeId],
+        erased: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(first).cloned() else {
+            return None;
+        };
+        let mut joined = args;
+        for other in rest {
+            let Some(Type::Class {
+                name: other_name,
+                args: other_args,
+            }) = self.ctx.krate.types.get(*other)
+            else {
+                return None;
+            };
+            if *other_name != name || other_args.len() != joined.len() {
+                return None;
+            }
+            for (slot, arg) in joined.iter_mut().zip(other_args) {
+                if slot != arg {
+                    *slot = erased;
+                }
+            }
+        }
+        Some(
+            self.ctx
+                .krate
+                .types
+                .intern(Type::Class { name, args: joined }),
+        )
     }
 
     /// Return whether a call-signature overload can accept `arg_count` arguments.
