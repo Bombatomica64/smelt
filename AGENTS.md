@@ -1,5 +1,7 @@
-Only what the repository cannot tell you. The bar for the output: `README.md`, "North star". When a value may be erased:
-`docs/zero-avoidable-erasure.md`.
+Only what the repository cannot tell you.
+
+The bar for every design decision: what would a team of engineers write if they ported this codebase to Rust by hand?
+Details: `README.md`, "North star". When a value may be erased: `docs/zero-avoidable-erasure.md`.
 
 ## How Lorenzo wants it
 - Never reject or descope a feature without asking first, however hard it is. A "not supported" diagnostic is a rejection.
