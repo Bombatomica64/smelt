@@ -230,11 +230,15 @@ fn smelt_py_change_js_set<T: SmeltPyTyped + SmeltJsMember>(set: &SmeltJsSet<T>, 
 // @smelt:if py_collections
 fn smelt_py_change_deque<T: SmeltPyTyped + PartialEq>(deque: &SmeltPyDeque<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
     match op {
-        SmeltPyArithmetic::Add => Some(smelt_py_typed_items(right).map(|items| items.map(|items| items.into_iter().for_each(|item| deque.append(item))).is_some())),
+        SmeltPyArithmetic::Add => Some(smelt_py_typed_items(right).map(|items| {
+            let Some(items) = items else { return false };
+            for item in items { deque.append(item); }
+            true
+        })),
         SmeltPyArithmetic::Mul => smelt_py_repetitions(right).map(|times| times.map(|times| {
             let items = deque.store.borrow().items.iter().cloned().collect::<Vec<T>>();
             deque.clear();
-            smelt_py_repeated(&items, times).into_iter().for_each(|item| deque.append(item));
+            for item in smelt_py_repeated(&items, times) { deque.append(item); }
             true
         })),
         SmeltPyArithmetic::Sub | SmeltPyArithmetic::Div => None,
