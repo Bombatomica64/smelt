@@ -488,6 +488,36 @@ impl FunctionEmitter<'_> {
                 value_text = value_text.delimited()
             ))));
         }
+        // An `async` function is the function returning its promise: `const
+        // slow: Later = async (input) => input` keeps the async flag in its
+        // type, and the union's `Later` arm (`(input: string) =>
+        // Promise<string>`) is that same value. The flag does not change the
+        // emitted callable, so the one arm equal to the source but for it
+        // holds the value, converted to the arm's spelling.
+        if let Some(Type::Function(function)) = self.mir.types.get(source)
+            && function.is_async
+            && let [index] = members
+                .iter()
+                .enumerate()
+                .filter(|(_, member)| {
+                    matches!(
+                        self.mir.types.get(**member),
+                        Some(Type::Function(arm)) if !arm.is_async
+                            && smelt_hir::FunctionType { is_async: true, ..arm.clone() } == *function
+                    )
+                })
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>()
+                .as_slice()
+            && let Some(arm) = members.get(*index).copied()
+        {
+            let coerced = self.rendered_at_type(value_text, source, arm, scope)?;
+            return Ok(Some(RustExpr::opaque(format!(
+                "{}::M{index}({coerced})",
+                union_name(target),
+                coerced = coerced.delimited()
+            ))));
+        }
         // A member that is itself a generated union (`number | ResponseOrInit`
         // where `ResponseOrInit = ResponseInit | Response`, kept as its own
         // enum) holds the source as one of ITS exact arms: wrap twice. Only an
