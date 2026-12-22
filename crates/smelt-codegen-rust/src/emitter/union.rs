@@ -1085,6 +1085,9 @@ impl FunctionEmitter<'_> {
                 );
             }
         }
+        if !arms.is_empty() {
+            self.context.note_emitted_need(Need::UnionArmExcluded);
+        }
         arms
     }
 

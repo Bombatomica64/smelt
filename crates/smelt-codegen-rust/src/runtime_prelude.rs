@@ -23,13 +23,12 @@
 
 use smelt_mir::Mir;
 use smelt_runtime::order::Entry;
-#[cfg(test)]
 use smelt_runtime::order::ORDER;
 use smelt_runtime::source::{RenderedLine, holds, item_enabled, render_item};
 
 use crate::crate_builder::CRATE_HEADER;
 use crate::emitter::{self, EmitContext};
-use crate::runtime_demand::Need;
+use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::CodeWriter;
 use crate::{EmitError, GeneratedAllocator, stdlib};
 
@@ -48,8 +47,10 @@ pub(crate) fn emit_entries(
     entries: &[Entry],
     mir: &Mir,
     context: &EmitContext,
+    demand: &RuntimeDemand,
 ) -> Result<(), EmitError> {
-    let flags = |name: &str| flag(context, name).unwrap_or(false);
+    let facts = ProgramFacts::of(context);
+    let flags = |name: &str| flag_for(demand, facts, name).unwrap_or(false);
     for entry in entries {
         match entry {
             Entry::Item(name) if item_enabled(name, &flags) => {
@@ -239,11 +240,7 @@ pub(crate) fn flag(context: &EmitContext, name: &str) -> Option<bool> {
 
 /// Answers a flag named by a runtime marker from a closed `demand` and the
 /// program's other `facts`, or `None` for a name nothing answers.
-pub(crate) fn flag_for(
-    demand: &crate::runtime_demand::RuntimeDemand,
-    facts: ProgramFacts,
-    name: &str,
-) -> Option<bool> {
+pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
     match name {
         // A generated object keeps its origin slot for two different reasons.
         // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
@@ -453,9 +450,9 @@ pub(crate) fn emit_runtime_prelude(
     mir: &Mir,
     context: &EmitContext,
     allocator: GeneratedAllocator,
+    demand: &RuntimeDemand,
 ) -> Result<(String, bool), EmitError> {
     let mut writer = CodeWriter::new();
-    let demand = context.demand();
     let needs_unknown = demand.has(Need::Unknown);
     for line in CRATE_HEADER.lines() {
         writer.line(line);
@@ -469,12 +466,12 @@ pub(crate) fn emit_runtime_prelude(
         writer.line("static SMELT_GLOBAL_ALLOCATOR: ::mimalloc::MiMalloc = ::mimalloc::MiMalloc;");
         writer.blank_line();
     }
-    emit_entries(&mut writer, smelt_runtime::order::ORDER, mir, context)?;
+    emit_entries(&mut writer, ORDER, mir, context, demand)?;
     if !context.weak_receivers().is_empty() {
         emitter::weak_receiver::emit_prelude(
             &mut writer,
             needs_unknown,
-            context.demand().has(Need::ErasedFunction),
+            demand.has(Need::ErasedFunction),
             context.weak_receivers().has_emitter_fields(),
         );
     }

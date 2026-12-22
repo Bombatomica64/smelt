@@ -121,7 +121,7 @@ fn emit_root_with(
         body,
         module_functions,
         erasures,
-        dependencies: generated_deps(context.demand()),
+        dependencies: generated_deps(&context.settled_demand()),
         carries_carrier: context.demand().has(Need::Unknown),
     })
 }
@@ -215,6 +215,9 @@ struct CrateBuilder<'a, Phase> {
     needs_unknown: bool,
     /// The functions routed out of the crate root, as (module, text).
     module_functions: Vec<(String, String)>,
+    /// The allocator the prelude installs, kept to settle it after the last
+    /// body ([`CrateBuilder::settle_prelude`]).
+    allocator: GeneratedAllocator,
     /// The phase this builder is in; carries no data.
     phase: PhantomData<Phase>,
 }
@@ -229,6 +232,7 @@ impl<'a, Phase> CrateBuilder<'a, Phase> {
             prelude_end: self.prelude_end,
             needs_unknown: self.needs_unknown,
             module_functions: self.module_functions,
+            allocator: self.allocator,
             phase: PhantomData,
         }
     }
@@ -242,7 +246,8 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
         allocator: GeneratedAllocator,
         _generics_decided: GenericsDecided,
     ) -> Result<Self, EmitError> {
-        let (mut out, needs_unknown) = emit_runtime_prelude(mir, context, allocator)?;
+        let (mut out, needs_unknown) =
+            emit_runtime_prelude(mir, context, allocator, context.demand())?;
 
         // Stable sentinel marking the end of the fixed runtime prelude and the start
         // of program-specific code. Tooling (`smelt smelt-unknown-report`) keys on
@@ -272,6 +277,7 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
             prelude_end,
             needs_unknown,
             module_functions: Vec::new(),
+            allocator,
             phase: PhantomData,
         })
     }
@@ -734,11 +740,32 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
         Ok(())
     }
 
+    /// Render the prelude again when the written program uses a runtime
+    /// family the scan did not demand
+    /// ([`crate::runtime_demand::EMITTED_NEEDS`]): the prelude written first
+    /// carried the scan's demand, and those needs gate runtime items only, so
+    /// the text above the marker is all that changes.
+    fn settle_prelude(&mut self) -> Result<(), EmitError> {
+        let settled = self.context.settled_demand();
+        if settled == *self.context.demand() {
+            return Ok(());
+        }
+        let (mut prelude, _) =
+            emit_runtime_prelude(self.mir, self.context, self.allocator, &settled)?;
+        while prelude.ends_with('\n') {
+            prelude.pop();
+        }
+        self.out.replace_range(..self.prelude_end, &prelude);
+        self.prelude_end = prelude.len();
+        Ok(())
+    }
+
     /// Close the crate root: the `util.inspect` splice and the `fn main`
     /// fallback, then the finished text and the backend's erasure records.
     fn finish(mut self) -> Result<FinishedRoot, EmitError> {
         self.splice_console_inspect()?;
         self.emit_main_fallback()?;
+        self.settle_prelude()?;
         let body = self.out.split_off(CRATE_HEADER.len());
         Ok((
             self.out,
