@@ -10,6 +10,7 @@
 
 use crate::classes::{NominalStorage, type_holds_function};
 use crate::generic_bindings::CalleeTypeParamBindings;
+use call_decision::StaticCall;
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
@@ -413,7 +414,7 @@ pub(crate) struct EmitContext {
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
-    call_decisions: Option<std::rc::Rc<call_decision::CallDecisions>>,
+    call_decisions: Option<std::rc::Rc<CallDecisions>>,
     /// Class symbols emitted as reference classes (handle newtype over
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.

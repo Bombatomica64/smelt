@@ -268,16 +268,21 @@ impl FunctionEmitter<'_> {
         };
         // Rung 2: a concrete argument bound to one of the callee's own generic
         // type parameters (`identity(3)` against `x: T`).
-        if matches!(
-            self.mir.types.get(target_ty),
-            Some(Type::TypeParam { name })
-                if free_function_type_params.contains(name)
-        ) {
+        if let Some(Type::TypeParam { name }) = self.mir.types.get(target_ty)
+            && free_function_type_params.contains(name)
+        {
             let source_ty = self.operand_ty(arg)?;
+            if let Some(crate::generic_bindings::TypeParamBinding::Concrete(bound)) =
+                callee_bindings.and_then(|bindings| bindings.get(*name))
+                && bound != source_ty
+            {
+                return Ok(StaticArgumentKind::AtType(bound));
+            }
             let pins_a_type = callee_bindings.is_none()
                 && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, &|name| {
                     self.is_union_arm_param(name)
-                });
+                })
+                && !self.argument_binds_alone(function, index, *name)?;
             return Ok(if pins_a_type {
                 StaticArgumentKind::Erased
             } else {
@@ -350,6 +355,16 @@ impl FunctionEmitter<'_> {
             && substitution_matches(self.mir, target_ty, source_ty, bindings)
         {
             return Ok(StaticArgumentKind::MonomorphizingPassthrough { source_ty });
+        }
+        // Rung 5b: the same parameter where the argument is a value of another
+        // type, which the call converts to the instantiated one.
+        if let Some(bindings) = callee_bindings
+            && self.type_mentions_any(target_ty, free_function_type_params)
+            && let Some(bound) = crate::generic_bindings::substituted_type_id_interning(
+                self.mir, target_ty, bindings,
+            )
+        {
+            return Ok(StaticArgumentKind::AtType(bound));
         }
         // Rung 6: the caller's and the callee's renderings of one shared
         // `TypeId` disagree, so emit the demotion signal instead of a
@@ -503,17 +518,17 @@ impl FunctionEmitter<'_> {
     /// has no crossing of its own.
     pub(super) fn decide_call_arguments(
         &self,
-        function: &MirFunction,
-        args: &[Operand],
+        call: StaticCall<'_>,
         pinned: Option<&CallMonomorphization>,
     ) -> Result<CallArguments, EmitError> {
+        let StaticCall { function, args, .. } = call;
         let positional = |kinds| CallArguments {
             layout: ArgumentLayout::Positional,
             kinds,
         };
         match function.origin {
             HirOrigin::ClassConstructor { .. } => self
-                .constructor_argument_kinds(function, args)
+                .constructor_argument_kinds(call)
                 .map(positional),
             HirOrigin::ClassMethod { .. } => {
                 let (receiver, rest) = args

@@ -592,8 +592,11 @@ impl FunctionEmitter<'_> {
                 class,
                 member,
                 args: dispatch_args,
+                type_args,
                 ..
-            } => self.static_dispatch_call(*receiver, *class, *member, dispatch_args)?,
+            } => {
+                self.static_dispatch_call(*receiver, *class, *member, dispatch_args, type_args)?
+            }
             Rvalue::ListIndex { list, item } => (
                 RenderedCall::propagating(self.list_index_expr(list, item)?),
                 self.type_id(Type::Int)?,
