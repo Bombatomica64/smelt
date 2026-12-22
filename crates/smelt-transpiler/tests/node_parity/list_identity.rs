@@ -115,6 +115,19 @@ fn list_foreign_read_in_try() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: erased code writes `undefined`, `null` or another
+/// record into a list of records. The write goes through, and the first typed
+/// read of a missing record throws into the `try` it stands in.
+/// Type preservation, on the same source: the list keeps its record type.
+#[test]
+fn list_missing_record_in_try() -> TestResult {
+    let program = verified_program("list_missing_record_in_try", &[])?;
+    ensure(
+        program.contains("users: SmeltList<User>"),
+        format!("the list lost its element type:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: `structuredClone`, `JSON.stringify`, `flat`,
 /// `String` and a spread, each right after erased code wrote to the list, see
 /// the write.

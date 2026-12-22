@@ -359,7 +359,6 @@ impl SmeltArray {
 //~ reused while the entry exists.
 
 //~ How bringing one side of a link up to date went.
-#[derive(Clone, Copy)]
 enum SmeltListStep {
     //~ In step.
     Done,
@@ -367,8 +366,8 @@ enum SmeltListStep {
     Busy,
     //~ A buffer is gone: the link is over.
     Gone,
-    //~ The erased side holds a value of this JavaScript kind, which the typed element cannot hold.
-    Foreign(&'static str),
+    //~ The erased side holds a value the typed element cannot hold: the error the typed side's next use throws.
+    Foreign(SmeltPanic),
 }
 
 struct SmeltListLinkEnd {
@@ -378,8 +377,6 @@ struct SmeltListLinkEnd {
     side: u8,
     //~ The other end's buffer address.
     other: usize,
-    //~ The JavaScript kind of the typed element, for the `TypeError`.
-    expected: &'static str,
     //~ The erased side's buffer, which a second conversion of the same typed
     //~ list hands out again: one array has one erased view.
     erased: ::std::rc::Weak<::std::cell::RefCell<Vec<SmeltUnknown>>>,
@@ -432,20 +429,19 @@ fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, writ
 
 /// `smelt_list_sync` for the buffer at `address`, which may be linked.
 fn smelt_list_sync_at(address: usize, write: bool) {
-    if let Err((expected, actual)) = smelt_list_settle(address, write) { smelt_list_throw(expected, actual); }
+    if let Err(error) = smelt_list_settle(address, write) { smelt_list_throw(error); }
 }
 
-/// Bring the buffer at `address` up to date, or answer the JavaScript kinds of
-/// its element and of the value written through the other side that it cannot
-/// hold.
-fn smelt_list_settle(address: usize, write: bool) -> Result<(), (&'static str, &'static str)> {
-    let Some((state, side, other, expected, over, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { if write { end.refused.set(false); } let last = end.state.get(); (::std::rc::Rc::clone(&end.state), end.side, end.other, end.expected, end.is_over(), (last != 0 && last != end.side).then(|| ::std::rc::Rc::clone(&end.pull))) })) else { return Ok(()) };
+/// Bring the buffer at `address` up to date, or answer the error of a value
+/// written through the other side that its element cannot hold.
+fn smelt_list_settle(address: usize, write: bool) -> Result<(), SmeltPanic> {
+    let Some((state, side, other, over, pull)) = SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|end| { if write { end.refused.set(false); } let last = end.state.get(); (::std::rc::Rc::clone(&end.state), end.side, end.other, end.is_over(), (last != 0 && last != end.side).then(|| ::std::rc::Rc::clone(&end.pull))) })) else { return Ok(()) };
     if over { smelt_list_unlink(address, other); return Ok(()); }
     if let Some(pull) = pull {
         match pull() {
             SmeltListStep::Done => { state.set(0); smelt_list_hold(other, false); }
             SmeltListStep::Gone => { smelt_list_unlink(address, other); return Ok(()); }
-            SmeltListStep::Foreign(actual) => return Err((expected, actual)),
+            SmeltListStep::Foreign(error) => return Err(error),
             SmeltListStep::Busy => {}
         }
     }
@@ -521,7 +517,18 @@ fn smelt_list_foreign(expected: &str, actual: &str) -> SmeltPanic { SmeltPanic {
 /// Throw the `TypeError` of a typed list that holds a value of another kind.
 #[cold]
 #[inline(never)]
-fn smelt_list_throw(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_list_foreign(expected, actual)) }
+fn smelt_list_throw(error: SmeltPanic) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(error) }
+
+/// Run `step`, which converts erased elements to the typed element. A value
+/// whose own conversion throws (`undefined` at a record) is one the element
+/// cannot hold like any other, so the throw is answered: the code that runs a
+/// step may be the erased side writing, or a use of an unrelated list.
+fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep {
+    smelt_panic_catch_enter();
+    let stepped = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(step));
+    smelt_panic_catch_leave();
+    stepped.unwrap_or_else(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => SmeltListStep::Foreign(*error), Err(other) => ::std::panic::resume_unwind(other) } })
+}
 
 impl SmeltUnknown {
     /// The JavaScript kind of this value, as a `TypeError` names it.
@@ -530,11 +537,11 @@ impl SmeltUnknown {
 
 /// Bring `target` to `source`'s length and copy `source[index]` across, each
 /// element converted by `convert`.
-fn smelt_list_mirror_into<S: Clone, D>(source: &[S], target: &mut Vec<D>, index: usize, convert: &dyn Fn(S) -> Result<D, &'static str>) -> SmeltListStep {
+fn smelt_list_mirror_into<S: Clone, D>(source: &[S], target: &mut Vec<D>, index: usize, convert: &dyn Fn(S) -> Result<D, SmeltPanic>) -> SmeltListStep {
     if source.len() < target.len() { target.truncate(source.len()); }
     let start = target.len();
-    for value in source.iter().skip(start) { match convert(value.clone()) { Ok(converted) => target.push(converted), Err(actual) => return SmeltListStep::Foreign(actual) } }
-    if index < start && let (Some(value), Some(slot)) = (source.get(index), target.get_mut(index)) { match convert(value.clone()) { Ok(converted) => *slot = converted, Err(actual) => return SmeltListStep::Foreign(actual) } }
+    for value in source.iter().skip(start) { match convert(value.clone()) { Ok(converted) => target.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+    if index < start && let (Some(value), Some(slot)) = (source.get(index), target.get_mut(index)) { match convert(value.clone()) { Ok(converted) => *slot = converted, Err(error) => return SmeltListStep::Foreign(error) } }
     SmeltListStep::Done
 }
 
@@ -550,15 +557,16 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         let erased = ::std::rc::Rc::new(::std::cell::RefCell::new(typed.borrow().iter().cloned().map(|value| smelt_list_slot_unknown(value, &*erase)).collect::<Vec<_>>()));
         let erased_address = ::std::rc::Rc::as_ptr(&erased).cast::<()>() as usize;
         let (typed_weak, erased_weak) = (::std::rc::Rc::downgrade(&typed), ::std::rc::Rc::downgrade(&erased));
-        //~ One erased element at the typed element type, or its kind when it does not round-trip.
-        let narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> Result<T, &'static str>> = { let erase = ::std::rc::Rc::clone(&erase); ::std::rc::Rc::new(move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(value.list_item_kind()) } }) };
+        //~ One erased element at the typed element type, or the error when it does not round-trip.
+        let narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> Result<T, SmeltPanic>> = { let erase = ::std::rc::Rc::clone(&erase); ::std::rc::Rc::new(move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) } }) };
         let pull_typed: ::std::rc::Rc<dyn Fn() -> SmeltListStep> = { let (typed_weak, erased_weak, narrow) = (typed_weak.clone(), erased_weak.clone(), ::std::rc::Rc::clone(&narrow)); ::std::rc::Rc::new(move || {
             let (Some(typed), Some(erased)) = (typed_weak.upgrade(), erased_weak.upgrade()) else { return SmeltListStep::Gone };
             let Ok(source) = erased.try_borrow() else { return SmeltListStep::Busy };
-            let mut values = Vec::with_capacity(source.len());
-            for value in source.iter() { match narrow(value.clone()) { Ok(held) => values.push(held), Err(actual) => return SmeltListStep::Foreign(actual) } }
-            drop(source);
-            typed.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| { *target = values; SmeltListStep::Done })
+            smelt_list_typed_step(|| {
+                let mut values = Vec::with_capacity(source.len());
+                for value in source.iter() { match narrow(value.clone()) { Ok(held) => values.push(held), Err(error) => return SmeltListStep::Foreign(error) } }
+                typed.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| { *target = values; SmeltListStep::Done })
+            })
         }) };
         let pull_erased: ::std::rc::Rc<dyn Fn() -> SmeltListStep> = { let (typed_weak, erased_weak, erase) = (typed_weak.clone(), erased_weak.clone(), ::std::rc::Rc::clone(&erase)); ::std::rc::Rc::new(move || {
             let (Some(typed), Some(erased)) = (typed_weak.upgrade(), erased_weak.upgrade()) else { return SmeltListStep::Gone };
@@ -575,7 +583,7 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         let mirror_erased: ::std::rc::Rc<dyn Fn(usize) -> SmeltListStep> = { let (typed_weak, erased_weak) = (typed_weak.clone(), erased_weak.clone()); ::std::rc::Rc::new(move |index| {
             let (Some(typed), Some(erased)) = (typed_weak.upgrade(), erased_weak.upgrade()) else { return SmeltListStep::Gone };
             let (Ok(source), Ok(mut target)) = (erased.try_borrow(), typed.try_borrow_mut()) else { return SmeltListStep::Busy };
-            smelt_list_mirror_into(&source, &mut target, index, &*narrow)
+            smelt_list_typed_step(|| smelt_list_mirror_into(&source, &mut target, index, &*narrow))
         }) };
         let typed_any: ::std::rc::Weak<dyn ::std::any::Any> = typed_weak;
         let erased_any: ::std::rc::Weak<dyn ::std::any::Any> = erased_weak;
@@ -583,8 +591,8 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         smelt_list_sweep_links();
         SMELT_LIST_LINKS.with(|links| {
             let mut links = links.borrow_mut();
-            links.insert(typed_address, SmeltListLinkEnd { state: ::std::rc::Rc::clone(&state), side: 1, other: erased_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any.clone(), own: typed_any.clone(), held: None, refused: ::std::cell::Cell::new(false), mirror: mirror_typed, pull: pull_typed });
-            links.insert(erased_address, SmeltListLinkEnd { state, side: 2, other: typed_address, expected, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any, own: erased_any, held: None, refused: ::std::cell::Cell::new(false), mirror: mirror_erased, pull: pull_erased });
+            links.insert(typed_address, SmeltListLinkEnd { state: ::std::rc::Rc::clone(&state), side: 1, other: erased_address, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any.clone(), own: typed_any.clone(), held: None, refused: ::std::cell::Cell::new(false), mirror: mirror_typed, pull: pull_typed });
+            links.insert(erased_address, SmeltListLinkEnd { state, side: 2, other: typed_address, erased: ::std::rc::Rc::downgrade(&erased), typed: typed_any, own: erased_any, held: None, refused: ::std::cell::Cell::new(false), mirror: mirror_erased, pull: pull_erased });
         });
         SmeltList::with_storage(self.id(), erased)
     }
@@ -611,5 +619,5 @@ fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>
 // @smelt:item smelt_list_check when unknown & list_links & list_check
 /// The `TypeError` the next use of `list` would throw, answered instead, so the
 /// `try` that use stands in catches it.
-fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|(expected, actual)| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); smelt_throw(smelt_panic_error_value(&smelt_list_foreign(expected, actual))) }) }
+fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|error| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); smelt_throw(smelt_panic_error_value(&error)) }) }
 // @smelt:item-end
