@@ -53,6 +53,25 @@ enum EvidencePosition {
     Upper,
 }
 
+/// An argument of a call whose type parameters are being solved.
+#[derive(Clone, Copy)]
+enum CallArgument<'call> {
+    /// An expression that has a type of its own.
+    Lowered(smelt_hir::ExprId),
+    /// A lambda for a callable that mentions a parameter yet to be bound.
+    Lambda(&'call ruff_python_ast::ExprLambda),
+}
+
+impl CallArgument<'_> {
+    /// The lowered expression, unless the argument is a waiting lambda.
+    const fn lowered(self) -> Option<smelt_hir::ExprId> {
+        match self {
+            Self::Lowered(expr) => Some(expr),
+            Self::Lambda(_) => None,
+        }
+    }
+}
+
 impl EvidencePosition {
     /// The position inside a callable's parameter list.
     const fn flipped(self) -> Self {
@@ -217,7 +236,7 @@ impl ModuleBuilder<'_> {
     /// receives is what that callback accepts. Evidence the binding does not
     /// satisfy is not dropped: the argument it came from then fails the check
     /// against its instantiated parameter.
-    fn solve_type_evidence(&self, instantiation: &mut Instantiation) {
+    fn solve_type_evidence(&mut self, instantiation: &mut Instantiation) {
         for param in instantiation.params.clone() {
             let at = |wanted: EvidencePosition| {
                 instantiation
@@ -227,36 +246,58 @@ impl ModuleBuilder<'_> {
                     .map(|(_, _, ty)| *ty)
                     .collect::<Vec<_>>()
             };
-            let absent = instantiation.absent.iter().find(|(name, _)| *name == param);
-            let binding = at(EvidencePosition::Exact)
-                .first()
-                .copied()
-                .or_else(|| self.common_type(&at(EvidencePosition::Lower)))
-                .or_else(|| at(EvidencePosition::Upper).first().copied())
-                .or_else(|| absent.map(|(_, ty)| *ty));
+            let exact = at(EvidencePosition::Exact).first().copied();
+            let lower = at(EvidencePosition::Lower);
+            let upper = at(EvidencePosition::Upper).first().copied();
+            let absent = instantiation.absent.iter().find(|(name, _)| *name == param).map(|(_, ty)| *ty);
+            let binding = exact.or_else(|| self.common_type(&lower)).or(upper).or(absent);
             if let Some(binding_ty) = binding {
                 instantiation.bound.insert(param, binding_ty);
             }
         }
     }
 
-    /// The one of `types` that every other is a value of: the base beside a
-    /// class extending it, `int | None` beside `int`. The first when there is
-    /// none, which the argument that disagrees with it then fails against.
+    /// The type every value of one of `types` has: the one that accepts all the
+    /// others (the base beside a class extending it, `int | None` beside
+    /// `int`), else the union of those no other accepts, as a type checker
+    /// joins `1` and `"x"` to `int | str`.
     ///
-    /// `ty` would join `1` and `"x"` to the new union `int | str`; only a union
-    /// one of the arguments already has is found here.
-    fn common_type(&self, types: &[TypeId]) -> Option<TypeId> {
-        types
-            .iter()
-            .copied()
-            .find(|candidate| types.iter().all(|ty| self.is_value_of(*ty, *candidate)))
-            .or_else(|| types.first().copied())
+    /// An untyped value has no arm to be: the first type stands, and the
+    /// argument that disagrees with it then fails its check.
+    fn common_type(&mut self, types: &[TypeId]) -> Option<TypeId> {
+        let first = *types.first()?;
+        let mut arms: Vec<TypeId> = Vec::new();
+        for ty in types {
+            if arms.iter().any(|arm| self.is_value_of(*ty, *arm)) {
+                continue;
+            }
+            arms.retain(|arm| !self.is_value_of(*arm, *ty));
+            arms.push(*ty);
+        }
+        // `None` is the absence of the joined type, not an arm of it.
+        if arms.len() > 1
+            && let Some((absence, present)) = self.without_none(&arms)
+        {
+            let joined = self.common_type(&present)?;
+            return Some(smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, joined, absence));
+        }
+        if let [only] = arms.as_slice() {
+            return Some(*only);
+        }
+        if arms.iter().any(|arm| matches!(self.ctx.krate.types.get(*arm), Some(Type::Unknown | Type::Never) | None)) {
+            return Some(first);
+        }
+        let union = self.intern_type(Type::Union(arms));
+        Some(smelt_hir::type_normalize::normalize_type(
+            &mut self.ctx.krate.types,
+            union,
+            smelt_hir::type_normalize::NormalizeOptions::default(),
+        ))
     }
 
     /// Whether a value of type `value` is one of type `target` with its own
-    /// representation kept: the same type, an arm of the union or optional
-    /// `target`, or a subclass instance (the code generator upcasts it to the
+    /// representation kept: the same type, an arm or some of the arms of the
+    /// union or optional `target`, or a subclass instance (the code generator upcasts it to the
     /// base's handle, as it does for `b: Base = Leaf()`).
     fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
         if value == target {
@@ -264,9 +305,11 @@ impl ModuleBuilder<'_> {
         }
         let types = &self.ctx.krate.types;
         match (types.get(target), types.get(value)) {
+            (Some(Type::Optional(inner, _)), Some(Type::Optional(held, _))) => self.is_value_of(*held, *inner),
             (Some(Type::Optional(inner, _)), value_ty) => {
                 value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner)
             }
+            (Some(Type::Union(arms)), Some(Type::Union(held))) => held.iter().all(|arm| arms.contains(arm)),
             (Some(Type::Union(arms)), _) => arms.contains(&value),
             (
                 Some(Type::Class { name: base, args: base_args }),

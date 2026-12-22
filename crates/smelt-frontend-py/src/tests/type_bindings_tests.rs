@@ -121,18 +121,46 @@ fn arguments_meet_at_the_type_accepting_both() -> TestResult {
     Ok(())
 }
 
+/// Arguments no one type of theirs accepts bind `T` to the union of their
+/// types, and each enters the call at it; `None` makes that type optional.
+#[test]
+fn arguments_with_no_common_type_join() -> TestResult {
+    for (call, optional) in [
+        ("pair(1, \"x\")", false),
+        ("pair(1, 2.5)", false),
+        ("pair([1], [\"x\"])", false),
+        ("pair(maybe, \"x\")", true),
+    ] {
+        let (args, _) = call_types(call)?;
+        ensure(
+            matches!(args.as_slice(), [left, right] if left == right
+                && matches!(left, Type::Optional(..)) == optional
+                && matches!(left, Type::Optional(..) | Type::Union(_))),
+            format!("`{call}` passes both arguments at their union: {args:?}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A lambda is typed by the call it is passed to, whichever argument comes
+/// first, and its result binds the callee's other parameter.
+#[test]
+fn lambda_takes_the_types_it_receives() -> TestResult {
+    let (args, result) = call_types("apply(lambda n: str(n), 2)")?;
+    ensure_eq(&result, &Type::PyStr, "the result of the lambda's call")?;
+    ensure(
+        matches!(args.first(), Some(Type::Function(function)) if function.params.len() == 1),
+        format!("the lambda is passed as a function: {args:?}"),
+    )
+}
+
 /// A disagreement is reported, not settled by the first argument.
-///
-/// `pair(1, "x")` and `pair(1, 2.5)` are a known gap, not the rule: they are
-/// valid Python, where `T` is the union of the two.
 #[test]
 fn disagreeing_arguments_are_refused() -> TestResult {
     for call in [
         "check(2, short)",
         "check(\"a\", positive)",
-        "pair(1, \"x\")",
-        "pair(1, 2.5)",
-        "pair([1], [\"x\"])",
+        "check(2, lambda n: \"x\")",
     ] {
         let source = format!("{DECLARATIONS}\ndef run() -> None:\n    result = {call}\n");
         let mut ctx = HirCtx::new();

@@ -505,7 +505,7 @@ impl ModuleBuilder<'_> {
                  (annotate the assignment target or call parameter)",
             ));
         };
-        let Some(Type::Function(function)) = self.ctx.krate.types.get(hint).cloned() else {
+        let Some(function) = self.callable_type(hint).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
                 "lambda expressions require a `Callable[...]`/function-typed context",

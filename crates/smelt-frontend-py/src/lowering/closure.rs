@@ -351,8 +351,18 @@ impl ModuleBuilder<'_> {
             this.scope.local_callbacks = callbacks;
             this.expression_with_hint(closure.body, &mut closure_body, closure.expected_return)
         })?;
-        let return_ty = Self::expr_ty(&closure_body, tail);
-        closure_body.blocks[0].tail = Some(tail);
+        // A body of a narrower type than the callable's result returns it at
+        // that result (`lambda: 1` for a `Callable[[], int | None]`).
+        let answered = Self::expr_ty(&closure_body, tail);
+        let (returned, return_ty) = match closure.expected_return {
+            Some(expected) if expected != answered && self.is_value_of(answered, expected) => {
+                let tail_span = Self::expr_span(&closure_body, tail);
+                let widened = HirExpr { kind: ExprKind::TypeAssert { value: tail }, ty: expected, span: tail_span };
+                (closure_body.push_expr(widened), expected)
+            }
+            _ => (tail, answered),
+        };
+        closure_body.blocks[0].tail = Some(returned);
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.intern_type(Type::Function(FunctionType {
             params: closure.params.to_vec(),

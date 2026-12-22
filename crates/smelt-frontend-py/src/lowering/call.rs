@@ -1140,10 +1140,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .take(packed_param_start)
             .enumerate()
-            .map(|(index, arg)| {
-                let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
-                self.expression_with_hint(arg, body, hint)
-            })
+            .map(|(index, arg)| self.call_argument(arg, signature.params.get(index).copied(), &instantiation, body))
             .collect::<Result<Vec<_>, _>>()?;
         let mut fixed_args = vec![None; packed_param_start];
         for (index, arg) in positional.into_iter().enumerate() {
@@ -1174,8 +1171,7 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
-            fixed_args[index] = Some(self.expression_with_hint(&keyword.value, body, hint)?);
+            fixed_args[index] = Some(self.call_argument(&keyword.value, signature.params.get(index).copied(), &instantiation, body)?);
         }
         if signature.kwarg.is_none() && !extra_keywords.is_empty() {
             return Err(SmeltError::unsupported(
@@ -1183,11 +1179,11 @@ impl ModuleBuilder<'_> {
                 format!("{} call has an unknown keyword argument", signature.label),
             ));
         }
-        let mut args = Vec::with_capacity(signature.params.len());
+        let mut supplied_args = Vec::with_capacity(signature.params.len());
         let passed: Vec<bool> = fixed_args.iter().map(Option::is_some).collect();
         for (index, supplied) in fixed_args.into_iter().enumerate() {
             if let Some(arg) = supplied {
-                args.push(arg);
+                supplied_args.push(arg);
                 continue;
             }
             let Some(default) = signature.defaults.get(index).and_then(|default| *default) else {
@@ -1199,7 +1195,7 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             };
-            args.push(default);
+            supplied_args.push(CallArgument::Lowered(default));
         }
         let packed_args = signature
             .vararg
@@ -1216,9 +1212,12 @@ impl ModuleBuilder<'_> {
             .transpose()?;
         // What the call says about the callee's type parameters: the type of
         // each value it passes. A parameter left to its default says nothing.
-        for (index, param) in signature.params.iter().enumerate().take(args.len()) {
-            if passed[index] && self.module_function_argument(args[index], body).is_none() {
-                let supplied = Self::expr_ty(body, args[index]);
+        for (index, param) in signature.params.iter().enumerate().take(supplied_args.len()) {
+            if let CallArgument::Lowered(arg) = supplied_args[index]
+                && passed[index]
+                && self.module_function_argument(arg, body).is_none()
+            {
+                let supplied = Self::expr_ty(body, arg);
                 self.collect_type_evidence(*param, supplied, EvidencePosition::Lower, &mut instantiation);
             }
         }
@@ -1229,7 +1228,7 @@ impl ModuleBuilder<'_> {
             }
         }
         self.solve_type_evidence(&mut instantiation);
-        self.callback_arguments(&mut args, signature, &mut instantiation, body)?;
+        let mut args = self.callback_arguments(&supplied_args, signature, &mut instantiation, body)?;
         if let Some((item_ty, packed)) = packed_args {
             let item = self.instantiate(item_ty, &instantiation);
             let rest_ty = self.intern_type(Type::List(item));
@@ -1277,6 +1276,12 @@ impl ModuleBuilder<'_> {
             {
                 let arg_span = body.exprs.get(usize::try_from(arg.0).unwrap_or(usize::MAX)).map_or(span, |expr| expr.span);
                 *arg = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *expected, span: arg_span });
+                // Where the parameter's type comes from this call, the `None`
+                // enters as a value of it: a bare constant would say `T` is
+                // `None`, against the other arguments.
+                if expected != declared {
+                    *arg = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: *arg }, ty: *expected, span: arg_span });
+                }
                 continue;
             }
             // A value is an `Optional` of its own type (a defaulted
@@ -1313,64 +1318,152 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the module function `arg`, passed for `param`, can say its own
-    /// types: it is not generic, or the call already binds what it receives.
-    fn callback_is_typed(&self, arg: smelt_hir::ExprId, param: TypeId, instantiation: &Instantiation, body: &Body) -> bool {
-        let generic = self
-            .module_function_argument(arg, body)
-            .is_some_and(|item| matches!(self.item_ref(item), Item::Function(function) if !function.type_params.is_empty()));
-        !generic
-            || match self.ctx.krate.types.get(param) {
-                Some(Type::Function(function)) => {
-                    !function.params.iter().any(|received| self.mentions_unbound(*received, instantiation))
-                }
-                _ => true,
-            }
+    /// The callable a parameter of type `ty` takes: `Callable[..]`, or the one
+    /// of a `Callable[..] | None`.
+    fn callable_type(&self, ty: TypeId) -> Option<&FunctionType> {
+        match self.ctx.krate.types.get(ty)? {
+            Type::Function(function) => Some(function),
+            Type::Optional(inner, _) => self.callable_type(*inner),
+            _ => None,
+        }
     }
 
-    /// Turn each module function passed where the callee takes a callable
-    /// (`apply(add, 5)`) into a value there: the forwarding closure every
-    /// other value position of a `def` gets (`function_item_closure`), at the
-    /// parameter types it is called with.
+    /// Lower one argument of a call against the parameter it is passed for, or
+    /// keep a lambda until the call binds what it receives.
+    ///
+    /// The parameter's type is the argument's expected-type hint once it
+    /// mentions no type parameter this call has yet to bind. A lambda has no
+    /// types of its own, so for such a parameter it waits for the other
+    /// arguments (`callback_arguments`).
+    fn call_argument<'call>(
+        &mut self,
+        arg: &'call Expr,
+        param: Option<TypeId>,
+        instantiation: &Instantiation,
+        body: &mut Body,
+    ) -> Result<CallArgument<'call>, SmeltError> {
+        let hint = param.filter(|ty| !self.mentions_unbound(*ty, instantiation));
+        if let Expr::Lambda(lambda) = arg
+            && hint.is_none()
+            && param.is_some_and(|ty| self.callable_type(ty).is_some())
+        {
+            return Ok(CallArgument::Lambda(lambda));
+        }
+        self.expression_with_hint(arg, body, hint).map(CallArgument::Lowered)
+    }
+
+    /// Whether the callback `arg`, passed for `param`, can say its own types: a
+    /// function that is not generic, or one the call already binds what it
+    /// receives.
+    fn callback_is_typed(&self, arg: CallArgument<'_>, param: TypeId, instantiation: &Instantiation, body: &Body) -> bool {
+        let waits = match arg {
+            CallArgument::Lambda(_) => true,
+            CallArgument::Lowered(expr) => self
+                .module_function_argument(expr, body)
+                .is_some_and(|item| matches!(self.item_ref(item), Item::Function(function) if !function.type_params.is_empty())),
+        };
+        !waits
+            || self.callable_type(param).is_none_or(|function| {
+                !function.params.iter().any(|received| self.mentions_unbound(*received, instantiation))
+            })
+    }
+
+    /// Turn each callback passed where the callee takes a callable into a
+    /// value there: a module function (`apply(add, 5)`) into the forwarding
+    /// closure every other value position of a `def` gets
+    /// (`function_item_closure`), a lambda into its closure, both at the
+    /// parameter types they are called with.
     ///
     /// A generic function has no types of its own to offer (`identity` is
-    /// `T -> T` for a `T` nobody but it knows), so it waits until the other
-    /// arguments bind what it receives, and then says what it returns:
-    /// `apply(identity, 2)` binds `U` to `int` through it. One whose
-    /// parameters nothing binds is passed at its declared types.
+    /// `T -> T` for a `T` nobody but it knows), and neither has a lambda, so
+    /// each waits until the other arguments bind what it receives, and then
+    /// says what it returns: `apply(identity, 2)` and `apply(lambda x: x, 2)`
+    /// bind `U` to `int` through it. A generic function whose parameters
+    /// nothing binds is passed at its declared types.
     fn callback_arguments(
         &mut self,
-        args: &mut [smelt_hir::ExprId],
+        supplied: &[CallArgument<'_>],
         signature: &CallableCallSignature<'_>,
         instantiation: &mut Instantiation,
         body: &mut Body,
-    ) -> Result<(), SmeltError> {
-        let mut callbacks: Vec<usize> = (0..args.len())
-            .filter(|&index| self.module_function_argument(args[index], body).is_some())
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        let mut args: Vec<Option<smelt_hir::ExprId>> = supplied.iter().map(|arg| arg.lowered()).collect();
+        let mut callbacks: Vec<usize> = (0..supplied.len())
+            .filter(|&index| supplied[index].lowered().is_none_or(|arg| self.module_function_argument(arg, body).is_some()))
             .collect();
         while !callbacks.is_empty() {
             let ready = callbacks
                 .iter()
-                .position(|&index| self.callback_is_typed(args[index], signature.params[index], instantiation, body));
+                .position(|&index| self.callback_is_typed(supplied[index], signature.params[index], instantiation, body));
             let index = callbacks.remove(ready.unwrap_or(0));
-            let arg = args[index];
-            let Some(item) = self.module_function_argument(arg, body) else {
-                continue;
-            };
             let param = signature.params[index];
-            let expected = self.instantiate(param, instantiation);
-            let received = match self.ctx.krate.types.get(expected) {
-                Some(Type::Function(function)) if ready.is_some() => Some(function.params.clone()),
-                _ => None,
-            };
-            args[index] = self.function_item_closure(item, arg, received.as_deref(), body)?;
-            if ready.is_some() {
-                let supplied = Self::expr_ty(body, args[index]);
-                self.collect_type_evidence(param, supplied, EvidencePosition::Lower, instantiation);
-                self.solve_type_evidence(instantiation);
+            match supplied[index] {
+                CallArgument::Lambda(lambda) => {
+                    let closure = self.lambda_argument(lambda, param, instantiation, body)?;
+                    args[index] = Some(closure.expr);
+                    // Only what the lambda returns is news: it receives what
+                    // this call told it to.
+                    if let Some(function) = self.callable_type(param) {
+                        self.collect_type_evidence(function.return_ty, closure.return_ty, EvidencePosition::Lower, instantiation);
+                    }
+                }
+                CallArgument::Lowered(arg) => {
+                    let Some(item) = self.module_function_argument(arg, body) else {
+                        continue;
+                    };
+                    let expected = self.instantiate(param, instantiation);
+                    let received = ready.and_then(|_| self.callable_type(expected)).map(|function| function.params.clone());
+                    let closure = self.function_item_closure(item, arg, received.as_deref(), body)?;
+                    args[index] = Some(closure);
+                    if ready.is_none() {
+                        continue;
+                    }
+                    self.collect_type_evidence(param, Self::expr_ty(body, closure), EvidencePosition::Lower, instantiation);
+                }
+            }
+            self.solve_type_evidence(instantiation);
+        }
+        // A lambda's result can widen what the lambda itself receives
+        // (`twice(2, lambda x: x / 2)` makes `T` an `int | float`), or what
+        // another one does: one lowered at a narrower type is lowered again at
+        // the types the whole call settled on.
+        for (index, arg) in supplied.iter().enumerate() {
+            if let (CallArgument::Lambda(lambda), Some(lowered)) = (arg, args[index])
+                && let expected = self.instantiate(signature.params[index], instantiation)
+                && !self.is_value_of(Self::expr_ty(body, lowered), expected)
+            {
+                args[index] = Some(self.lambda_argument(lambda, signature.params[index], instantiation, body)?.expr);
             }
         }
-        Ok(())
+        Ok(args.into_iter().flatten().collect())
+    }
+
+    /// Lower a lambda passed for `param` at the types `instantiation` gives it.
+    fn lambda_argument(
+        &mut self,
+        lambda: &ruff_python_ast::ExprLambda,
+        param: TypeId,
+        instantiation: &Instantiation,
+        body: &mut Body,
+    ) -> Result<LoweredClosure, SmeltError> {
+        let Some(declared) = self.callable_type(param).cloned() else {
+            return Err(SmeltError::unsupported(
+                self.span(lambda.range),
+                "lambda expressions require a `Callable[...]`/function-typed context",
+            ));
+        };
+        // Asked of the types as declared: a binding may itself be a type
+        // parameter of the caller.
+        if declared.params.iter().any(|received| self.mentions_unbound(*received, instantiation)) {
+            return Err(SmeltError::unsupported(
+                self.span(lambda.range),
+                "nothing in this call says what type the lambda's parameters have",
+            ));
+        }
+        let received: Vec<TypeId> = declared.params.iter().map(|ty| self.instantiate(*ty, instantiation)).collect();
+        let returned = (!self.mentions_unbound(declared.return_ty, instantiation))
+            .then(|| self.instantiate(declared.return_ty, instantiation));
+        self.lambda_closure(lambda, &received, returned, body)
     }
 
     /// Packs Python keyword arguments into the lowered `**kwargs` dictionary argument.
