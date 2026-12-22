@@ -904,11 +904,14 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Raise an error that is only its class and message.
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); ::std::panic::panic_any(error) }
+
 /// Throw the `TypeError` of a union value held in an arm its target type
 /// excludes.
 #[cold]
 #[inline(never)]
-fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
 
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };

@@ -351,8 +351,10 @@ impl SmeltArray {
 //~ list throws a `TypeError` naming both kinds (`smelt_list_throw`): the typed
 //~ code observes a value its static type excludes, which is the rule a union
 //~ arm the static type excludes follows (`smelt_throw_union_arm`). The erased
-//~ side keeps the value and goes on as JavaScript does. A slot left empty
-//~ past the end reads back as the typed list's hole (`smelt_list_hole`).
+//~ side keeps the value and goes on as JavaScript does. `undefined`, which is
+//~ also what a slot left empty past the end holds, is the hole of a `number[]`
+//~ (`smelt_list_hole`) and a value like any other elsewhere: an element
+//~ type that excludes it throws.
 //~
 //~ The table keys are buffer addresses. Each entry holds `Weak` handles on
 //~ both buffers, which keeps their allocations (so the addresses) from being
@@ -517,7 +519,7 @@ fn smelt_list_foreign(expected: &str, actual: &str) -> SmeltPanic { SmeltPanic {
 /// Throw the `TypeError` of a typed list that holds a value of another kind.
 #[cold]
 #[inline(never)]
-fn smelt_list_throw(error: SmeltPanic) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(error) }
+fn smelt_list_throw(error: SmeltPanic) -> ! { smelt_panic_raise(error) }
 
 /// Run `step`, which converts erased elements to the typed element. A value
 /// whose own conversion throws (`undefined` at a record) is one the element
@@ -557,8 +559,10 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         let erased = ::std::rc::Rc::new(::std::cell::RefCell::new(typed.borrow().iter().cloned().map(|value| smelt_list_slot_unknown(value, &*erase)).collect::<Vec<_>>()));
         let erased_address = ::std::rc::Rc::as_ptr(&erased).cast::<()>() as usize;
         let (typed_weak, erased_weak) = (::std::rc::Rc::downgrade(&typed), ::std::rc::Rc::downgrade(&erased));
+        //~ Only a `number` has a value for a hole (`smelt_list_hole`).
+        let holds_holes = ::std::any::TypeId::of::<T>() == ::std::any::TypeId::of::<f64>();
         //~ One erased element at the typed element type, or the error when it does not round-trip.
-        let narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> Result<T, SmeltPanic>> = { let erase = ::std::rc::Rc::clone(&erase); ::std::rc::Rc::new(move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) } }) };
+        let narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> Result<T, SmeltPanic>> = { let erase = ::std::rc::Rc::clone(&erase); ::std::rc::Rc::new(move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) } }) };
         let pull_typed: ::std::rc::Rc<dyn Fn() -> SmeltListStep> = { let (typed_weak, erased_weak, narrow) = (typed_weak.clone(), erased_weak.clone(), ::std::rc::Rc::clone(&narrow)); ::std::rc::Rc::new(move || {
             let (Some(typed), Some(erased)) = (typed_weak.upgrade(), erased_weak.upgrade()) else { return SmeltListStep::Gone };
             let Ok(source) = erased.try_borrow() else { return SmeltListStep::Busy };

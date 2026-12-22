@@ -851,7 +851,8 @@ impl ModuleBuilder<'_> {
     /// Lower a call whose callee is a local closure or function-typed local.
     ///
     /// The local hides a module function or class of the same name, as Python
-    /// resolves the name.
+    /// resolves the name. An optional callback (`Callable[[T], bool] | None`)
+    /// is called where a test proved it present, at its narrowed type.
     fn local_callable_call(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -861,7 +862,9 @@ impl ModuleBuilder<'_> {
         let Some(local) = self.scope.locals.get(name).copied() else {
             return Ok(None);
         };
-        let local_ty = Self::local_ty(body, local);
+        let local_ty = self
+            .readable_narrowing(local, body)
+            .unwrap_or_else(|| Self::local_ty(body, local));
         let Some(Type::Function(function)) = self.ctx.krate.types.get(local_ty).cloned() else {
             return Ok(None);
         };
@@ -948,7 +951,7 @@ impl ModuleBuilder<'_> {
         if matches!(call.func.as_ref(), Expr::Name(_)) {
             return Ok(None);
         }
-        let callee = self.expression(&call.func, body)?;
+        let callee = self.callable_operand(&call.func, body, None)?;
         let callee_ty = Self::expr_ty(body, callee);
         let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() else {
             return Ok(None);
@@ -1140,7 +1143,7 @@ impl ModuleBuilder<'_> {
             .enumerate()
             .map(|(index, arg)| {
                 let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
-                self.expression_with_hint(arg, body, hint)
+                self.callable_operand(arg, body, hint)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut fixed_args = vec![None; packed_param_start];
@@ -1173,7 +1176,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
             let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
-            fixed_args[index] = Some(self.expression_with_hint(&keyword.value, body, hint)?);
+            fixed_args[index] = Some(self.callable_operand(&keyword.value, body, hint)?);
         }
         if signature.kwarg.is_none() && !extra_keywords.is_empty() {
             return Err(SmeltError::unsupported(

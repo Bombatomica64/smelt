@@ -53,6 +53,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("JsNull"),
     Entry::Item("SmeltHostText"),
     Entry::Item("SmeltPanic"),
+    Entry::Item("smelt_panic_raise"),
     Entry::Item("smelt_throw_absent"),
     Entry::Item("smelt_throw_union_arm"),
     Entry::Item("SMELT_DATE_NOW"),

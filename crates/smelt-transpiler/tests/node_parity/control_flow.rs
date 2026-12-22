@@ -20,3 +20,11 @@ fn try_body_ends_with_loop() -> TestResult {
         format!("the `catch` blocks several calls share are written once:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: after a `catch` that binds nothing, an error the
+/// runtime raises itself (a list holding a value its type excludes, a member of
+/// a missing entry) is caught as itself, not as the error caught before.
+#[test]
+fn catch_without_binding() -> TestResult {
+    verified_program("catch_without_binding", &[]).map(drop)
+}

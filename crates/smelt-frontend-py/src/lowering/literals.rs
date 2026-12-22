@@ -15,7 +15,23 @@ impl ModuleBuilder<'_> {
     /// Lower an expression with an optional expected type hint, in Python's
     /// view: a value carrying TypeScript text (it comes from a TypeScript
     /// module) is converted to Python's ([`Self::in_own_language_view`]).
+    ///
+    /// A module function is a value here, the closure that forwards to it
+    /// ([`Self::function_value`]).
     fn expression_with_hint(
+        &mut self,
+        expr: &Expr,
+        body: &mut Body,
+        type_hint: Option<TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let lowered = self.callable_operand(expr, body, type_hint)?;
+        self.function_value(lowered, type_hint, body)
+    }
+
+    /// [`Self::expression_with_hint`], with a module function left as the item
+    /// it names: for a callee, and for a callback argument, which becomes a
+    /// value only once the call knows what the callback receives.
+    fn callable_operand(
         &mut self,
         expr: &Expr,
         body: &mut Body,
@@ -136,7 +152,7 @@ impl ModuleBuilder<'_> {
             Expr::UnaryOp(u) => self.unary_expression(u, body),
 
             // --- Conditional expression: `a if cond else b` ---
-            Expr::If(if_expr) => self.if_expression(if_expr, body),
+            Expr::If(if_expr) => self.if_expression(if_expr, body, type_hint),
 
             Expr::Call(call) => self.call_expression_with_hint(call, body, type_hint),
 
@@ -505,7 +521,9 @@ impl ModuleBuilder<'_> {
                  (annotate the assignment target or call parameter)",
             ));
         };
-        let Some(Type::Function(function)) = self.ctx.krate.types.get(hint).cloned() else {
+        // Where a callback may be absent, a lambda is the present one.
+        let (callable, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(callable).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
                 "lambda expressions require a `Callable[...]`/function-typed context",
@@ -868,17 +886,19 @@ impl ModuleBuilder<'_> {
         Ok(body.push_expr(HirExpr { kind: ExprKind::PyFormatDynamic { value: shown, spec }, ty, span }))
     }
 
-    /// Lower a Python conditional expression (`then if cond else else_`).
+    /// Lower a Python conditional expression (`then if cond else else_`). What
+    /// its context expects is what each branch is expected to be.
     fn if_expression(
         &mut self,
         if_expr: &ruff_python_ast::ExprIf,
         body: &mut Body,
+        type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let cond = self.python_condition(&if_expr.test, body)?;
         // Each branch reads what the test proves, as an `if` statement's do.
         let facts = self.narrowing_facts(&if_expr.test, body);
-        let then_expr = self.with_narrowings(&facts.then_facts, |this| this.expression(&if_expr.body, body))?;
-        let else_expr = self.with_narrowings(&facts.else_facts, |this| this.expression(&if_expr.orelse, body))?;
+        let then_expr = self.with_narrowings(&facts.then_facts, |this| this.expression_with_hint(&if_expr.body, body, type_hint))?;
+        let else_expr = self.with_narrowings(&facts.else_facts, |this| this.expression_with_hint(&if_expr.orelse, body, type_hint))?;
         // Branches of different types make the expression their union, as
         // `ty` types it (`node if found else None` is `Node | None`): each
         // branch's value is stored at that type where the branch ends.

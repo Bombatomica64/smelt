@@ -2393,6 +2393,7 @@ impl ModuleBuilder<'_> {
         // A fresh function scope, restored on every exit (see `with_fn_scope`).
         let (fn_body, params, deferred) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
             let mut fn_body = Body::new(None, span);
+            this.scope.returned = Some(declared_return_ty);
             let mut params: Vec<Param> = Vec::new();
 
             // Add the implicit receiver local for use inside the method body.

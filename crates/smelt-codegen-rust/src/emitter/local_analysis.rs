@@ -130,6 +130,20 @@ impl FunctionEmitter<'_> {
                     index.mutated.insert(mutated);
                 }
             }
+            // An operation that can raise (Python's `d.pop(k)`) borrows its
+            // receiver mutably only where the container's own methods take
+            // `&mut self`: every dict but a `SmeltRecord`.
+            if let Some(Terminator::Call {
+                callee: Callee::Op(op, None),
+                ..
+            }) = &block.terminator
+                && let Some(root) = mutated_binding_root(op)
+                && let Ok(decl) = self.local_decl(root)
+                && let Some(Type::Dict(key_ty, _)) = self.mir.types.get(decl.ty)
+                && !self.dict_uses_smelt_record(*key_ty)
+            {
+                index.mutated.insert(root);
+            }
             if let Some(Terminator::Call {
                 callee: Callee::Static(function_id, _),
                 args,

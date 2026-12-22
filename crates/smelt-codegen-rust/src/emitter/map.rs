@@ -259,11 +259,6 @@ impl FunctionEmitter<'_> {
         // so borrow the place where no coercion is needed.
         let key_text = self.dict_key_reference_expr(key, *key_ty)?;
         if let Some(default_operand) = default {
-            if self.operand_ty(default_operand)? != *value_ty {
-                return Err(EmitError::new(
-                    "dict get default must match the dict value type",
-                ));
-            }
             if dest_ty != *value_ty {
                 return Err(EmitError::new(
                     "dict get destination with default must match the dict value type",
@@ -292,7 +287,7 @@ impl FunctionEmitter<'_> {
             };
             return Ok(get_text.postfix(format!(
                 ".unwrap_or({})",
-                self.operand_expr(default_operand)?.delimited()
+                self.value_at_type(default_operand, *value_ty)?.delimited()
             )));
         }
         if dest_ty == *value_ty
@@ -389,11 +384,6 @@ impl FunctionEmitter<'_> {
                 "dict setdefault key must match the dict key type",
             ));
         }
-        if self.operand_ty(default)? != *value_ty {
-            return Err(EmitError::new(
-                "dict setdefault default must match the dict value type",
-            ));
-        }
         if dest_ty != *value_ty {
             return Err(EmitError::new(
                 "dict setdefault destination must match the dict value type",
@@ -406,7 +396,7 @@ impl FunctionEmitter<'_> {
         };
         let dict_text = self.local_mut_value(*local)?;
         let key_text = self.operand_expr(key)?;
-        let default_text = self.operand_expr(default)?;
+        let default_text = self.value_at_type(default, *value_ty)?;
         if self.map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty)
             || self.map_op_uses_js_key_map(self.operand_ty(dict)?, *key_ty)
         {
@@ -841,13 +831,6 @@ impl FunctionEmitter<'_> {
                 "dict pop destination must match the dict value type",
             ));
         }
-        if let Some(default_operand) = default
-            && self.operand_ty(default_operand)? != *value_ty
-        {
-            return Err(EmitError::new(
-                "dict pop default must match the dict value type",
-            ));
-        }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = dict else {
             return Err(EmitError::new(
                 "dict pop receiver must be a mutable local for now",
@@ -857,7 +840,7 @@ impl FunctionEmitter<'_> {
         let key_text = self.operand_expr(key)?;
         let remove = self.dict_remove_method(dict_ty, *key_ty);
         if let Some(default_operand) = default {
-            let default_text = self.operand_expr(default_operand)?;
+            let default_text = self.value_at_type(default_operand, *value_ty)?;
             Ok(dict_text.postfix(format!(
                 ".{remove}(&{key_text}).unwrap_or({default_text})",
                 key_text = key_text.tight(),
