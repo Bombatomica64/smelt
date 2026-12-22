@@ -98,6 +98,10 @@ pub(crate) struct MintedItems {
     /// Erasures `rust_type` decided in the backend (erased generics and
     /// unions, unresolved classes, `never`); see `emitter::backend_erasure`.
     pub(crate) backend_erasures: RefCell<Vec<smelt_hir::ErasureRecord>>,
+    /// The runtime needs the written program uses beyond the scan's
+    /// ([`crate::runtime_demand::EMITTED_NEEDS`]), closed; the crate builder
+    /// settles the prelude with them once the last body is written.
+    pub(crate) emitted_needs: ::std::cell::Cell<crate::runtime_demand::RuntimeDemand>,
 }
 
 /// What [`MintedItems`] held at one point, cheaply: the keys of each table,
@@ -118,6 +122,8 @@ pub(super) struct MintedMark {
     console_inspect_used: bool,
     /// Length of `backend_erasures`.
     backend_erasures: usize,
+    /// `emitted_needs`.
+    emitted_needs: crate::runtime_demand::RuntimeDemand,
 }
 
 /// Removes every entry of `table` whose key `kept` does not hold.
@@ -141,6 +147,7 @@ impl MintedItems {
             record_adapter_helpers,
             console_inspect_used,
             backend_erasures,
+            emitted_needs,
         } = self;
         MintedMark {
             function_item_accessors: function_item_accessors.borrow().keys().copied().collect(),
@@ -158,6 +165,7 @@ impl MintedItems {
             record_adapter_helpers: record_adapter_helpers.borrow().keys().cloned().collect(),
             console_inspect_used: console_inspect_used.get(),
             backend_erasures: backend_erasures.borrow().len(),
+            emitted_needs: emitted_needs.get(),
         }
     }
 
@@ -177,6 +185,7 @@ impl MintedItems {
             record_adapter_helpers,
             console_inspect_used,
             backend_erasures,
+            emitted_needs,
         } = self;
         retain_keys(function_item_accessors, &mark.function_item_accessors);
         retain_keys(
@@ -193,6 +202,7 @@ impl MintedItems {
         backend_erasures
             .borrow_mut()
             .truncate(mark.backend_erasures);
+        emitted_needs.set(mark.emitted_needs);
     }
 
     /// Put back the state in `saved`.
@@ -208,6 +218,7 @@ impl MintedItems {
             record_adapter_helpers,
             console_inspect_used,
             backend_erasures,
+            emitted_needs,
         } = saved;
         self.function_item_accessors
             .replace(function_item_accessors.into_inner());
@@ -222,6 +233,7 @@ impl MintedItems {
         self.console_inspect_used
             .set(console_inspect_used.into_inner());
         self.backend_erasures.replace(backend_erasures.into_inner());
+        self.emitted_needs.set(emitted_needs.into_inner());
     }
 }
 

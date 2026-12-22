@@ -904,6 +904,12 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5175,12 +5181,12 @@ pub(crate) fn describe(slot: SmeltUnion4) -> JsString {
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_1: bool = matches!(slot, SmeltUnion4::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match slot { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match slot { SmeltUnion4::M0(value) => value, SmeltUnion4::M1(_) => smelt_throw_union_arm("number", "array") };
     _smelt_tmp_3 = JsString::from(smelt_number_to_string(_smelt_tmp_2));
     _smelt_tmp_4 = JsString::from("number:") + &_smelt_tmp_3;
     return _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(match slot { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
+    _smelt_tmp_5 = Into::<SmeltList<_>>::into(match slot { SmeltUnion4::M1(value) => value, SmeltUnion4::M0(_) => smelt_throw_union_arm("array", "number") });
     _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: i64, _arg1: &SmeltList<(JsString, f64)>| {
     let _smelt_tmp_1: JsString = closure_arg_0.0.clone();
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
@@ -5219,12 +5225,12 @@ pub(crate) fn total(rows: SmeltUnion7) -> JsString {
     let mut _smelt_tmp_15: JsString;
     let _smelt_tmp_3: bool = matches!(rows, SmeltUnion7::M0(_));
     if _smelt_tmp_3 {
-    _smelt_tmp_4 = match rows { SmeltUnion7::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match rows { SmeltUnion7::M0(value) => value, SmeltUnion7::M1(_) => smelt_throw_union_arm("string", "array") };
     _smelt_tmp_5 = JsString::from("text:") + &_smelt_tmp_4;
     return _smelt_tmp_5;
     }
     sum = 0.0;
-    _smelt_tmp_6 = Into::<SmeltList<_>>::into(match rows { SmeltUnion7::M1(value) => value, _ => unreachable!("union guard selected an excluded member") });
+    _smelt_tmp_6 = Into::<SmeltList<_>>::into(match rows { SmeltUnion7::M1(value) => value, SmeltUnion7::M0(_) => smelt_throw_union_arm("array", "string") });
     _smelt_tmp_7 = 0;
     loop {
     _smelt_tmp_8 = _smelt_tmp_6.len();

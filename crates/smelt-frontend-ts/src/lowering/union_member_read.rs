@@ -63,6 +63,8 @@ enum ArmRead {
     Field(TypeId),
     /// A modeled `Response` data property, read through its runtime accessor.
     Response(ResponseOp, TypeId),
+    /// `length` of a string or list arm: its length, a number.
+    Len(TypeId),
 }
 
 impl ArmRead {
@@ -70,7 +72,7 @@ impl ArmRead {
     fn ty(&self, none_ty: TypeId) -> TypeId {
         match self {
             Self::Absent => none_ty,
-            Self::Field(ty) | Self::Response(_, ty) => *ty,
+            Self::Field(ty) | Self::Response(_, ty) | Self::Len(ty) => *ty,
         }
     }
 }
@@ -139,6 +141,19 @@ impl ModuleBuilder<'_> {
         if plans
             .iter()
             .all(|(_, _, read)| matches!(read, ArmRead::Absent))
+        {
+            return Ok(None);
+        }
+        // A `length` every arm carries is read off each arm directly by the
+        // existing lowering; the dispatch is for an arm that has none (a
+        // number held where TypeScript declares a string), which answers
+        // `undefined`.
+        if plans
+            .iter()
+            .any(|(_, _, read)| matches!(read, ArmRead::Len(_)))
+            && !plans
+                .iter()
+                .any(|(_, _, read)| matches!(read, ArmRead::Absent))
         {
             return Ok(None);
         }
@@ -232,6 +247,17 @@ impl ModuleBuilder<'_> {
             };
             let ty = self.response_op_result_type(op);
             return Some(ArmRead::Response(op, ty));
+        }
+        // A string or a list answers `length` with its length. Its other
+        // members are methods, which a read does not dispatch here.
+        if matches!(
+            self.ctx.krate.types.get(arm_ty),
+            Some(Type::String | Type::List(_))
+        ) {
+            if self.ctx.krate.symbols.get(field)? != "length" {
+                return None;
+            }
+            return Some(ArmRead::Len(self.ctx.krate.types.intern(Type::Float)));
         }
         match self.ctx.krate.types.get(arm_ty).cloned()? {
             // A record's every string key is a member, so the read is the
@@ -401,6 +427,18 @@ impl ModuleBuilder<'_> {
                         receiver: projected,
                         field,
                     },
+                    ty: *ty,
+                    span,
+                }))
+            }
+            ArmRead::Len(ty) => {
+                let projected = body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value: receiver },
+                    ty: arm_ty,
+                    span,
+                });
+                Ok(body.push_expr(Expr {
+                    kind: ExprKind::Len { operand: projected },
                     ty: *ty,
                     span,
                 }))

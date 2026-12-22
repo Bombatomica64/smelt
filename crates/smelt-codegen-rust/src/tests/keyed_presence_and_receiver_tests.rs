@@ -441,7 +441,7 @@ export async function hash(data: ArrayBufferView | ArrayBuffer): Promise<number>
 ",
     );
     assert!(
-        !source.contains("union guard selected an excluded member"),
+        !source.contains("(_) => smelt_throw_union_arm("),
         "{source}"
     );
     assert!(source.contains("(value) => value.to_bytes()"), "{source}");

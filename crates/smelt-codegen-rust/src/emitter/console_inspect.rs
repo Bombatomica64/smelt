@@ -315,6 +315,7 @@ pub(crate) fn emit_console_inspect_support(
         smelt_runtime::order::CONSOLE_INSPECT,
         mir,
         context,
+        &context.settled_demand(),
     )?;
     let mut text = writer.finish();
     let records = inspect_records(mir, context);

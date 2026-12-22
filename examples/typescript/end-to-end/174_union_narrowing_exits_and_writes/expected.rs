@@ -904,6 +904,12 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5493,18 +5499,18 @@ pub(crate) fn describe(shape: SmeltUnion4) -> JsString {
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_1: bool = matches!(shape.clone(), SmeltUnion4::M0(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = match shape { SmeltUnion4::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match shape { SmeltUnion4::M0(value) => value, SmeltUnion4::M1(_) => smelt_throw_union_arm("Circle", "Square"), SmeltUnion4::M2(_) => smelt_throw_union_arm("Circle", "string") };
     _smelt_tmp_3 = JsString::from("circle ") + &JsString::from(smelt_number_to_string(_smelt_tmp_2.radius));
     return _smelt_tmp_3;
     } else {
-    _smelt_tmp_4 = match shape.clone() { SmeltUnion4::M1(value) => SmeltUnion15::M0(value), SmeltUnion4::M2(value) => SmeltUnion15::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_4 = match shape.clone() { SmeltUnion4::M1(value) => SmeltUnion15::M0(value), SmeltUnion4::M2(value) => SmeltUnion15::M1(value), SmeltUnion4::M0(_) => smelt_throw_union_arm("Square | string", "Circle") };
     _smelt_tmp_5 = matches!(_smelt_tmp_4, SmeltUnion15::M0(_));
     if _smelt_tmp_5 {
-    _smelt_tmp_6 = match shape { SmeltUnion4::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_6 = match shape { SmeltUnion4::M1(value) => value, SmeltUnion4::M0(_) => smelt_throw_union_arm("Square", "Circle"), SmeltUnion4::M2(_) => smelt_throw_union_arm("Square", "string") };
     _smelt_tmp_7 = JsString::from("square ") + &JsString::from(smelt_number_to_string(_smelt_tmp_6.side));
     return _smelt_tmp_7;
     } else {
-    _smelt_tmp_8 = match shape { SmeltUnion4::M2(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match shape { SmeltUnion4::M2(value) => value, SmeltUnion4::M0(_) => smelt_throw_union_arm("string", "Circle"), SmeltUnion4::M1(_) => smelt_throw_union_arm("string", "Square") };
     _smelt_tmp_9 = _smelt_tmp_8.to_upper_case();
     _smelt_tmp_10 = JsString::from("named ") + &_smelt_tmp_9;
     return _smelt_tmp_10;
@@ -5528,10 +5534,10 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     let _smelt_tmp_1: bool = matches!(shape.clone(), Some(SmeltUnion6::M0(_)));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = shape.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_3 = match _smelt_tmp_2 { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match _smelt_tmp_2 { SmeltUnion6::M0(value) => value, SmeltUnion6::M1(_) => smelt_throw_union_arm("Circle", "Square") };
     _smelt_tmp_4 = 3.0 * _smelt_tmp_3.radius;
     _smelt_tmp_5 = shape.expect("optional value was absent after narrowing");
-    _smelt_tmp_6 = match _smelt_tmp_5 { SmeltUnion6::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_6 = match _smelt_tmp_5 { SmeltUnion6::M0(value) => value, SmeltUnion6::M1(_) => smelt_throw_union_arm("Circle", "Square") };
     _smelt_tmp_7 = _smelt_tmp_4 * _smelt_tmp_6.radius;
     return _smelt_tmp_7;
     } else {
@@ -5541,9 +5547,9 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     _smelt_tmp_9 = 0.0;
     } else {
     _smelt_tmp_10 = shape.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_11 = match _smelt_tmp_10 { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_11 = match _smelt_tmp_10 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("Square", "Circle") };
     _smelt_tmp_12 = shape.expect("optional value was absent after narrowing");
-    _smelt_tmp_13 = match _smelt_tmp_12 { SmeltUnion6::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_13 = match _smelt_tmp_12 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("Square", "Circle") };
     _smelt_tmp_9 = _smelt_tmp_11.side * _smelt_tmp_13.side;
     }
     return _smelt_tmp_9;
@@ -5556,14 +5562,14 @@ pub(crate) fn normalize(mut input: SmeltUnion10) -> JsString {
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_1: JsString = match &input { SmeltUnion10::M0(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)), SmeltUnion10::M1(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion10::M2(smelt_union_arm) => JsString::from(smelt_union_arm.href()) };
     input = SmeltUnion10::M1(_smelt_tmp_1);
-    let _smelt_tmp_3: JsString = match input.clone() { SmeltUnion10::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    let _smelt_tmp_3: JsString = match input.clone() { SmeltUnion10::M1(value) => value, SmeltUnion10::M0(_) => smelt_throw_union_arm("string", "number"), SmeltUnion10::M2(_) => smelt_throw_union_arm("string", "URL") };
     let _smelt_tmp_4: JsString = JsString::from("http");
     let _smelt_tmp_5: bool = _smelt_tmp_3.starts_with(&_smelt_tmp_4);
     let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
-    _smelt_tmp_6 = match input { SmeltUnion10::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_6 = match input { SmeltUnion10::M1(value) => value, SmeltUnion10::M0(_) => smelt_throw_union_arm("string", "number"), SmeltUnion10::M2(_) => smelt_throw_union_arm("string", "URL") };
     } else {
-    _smelt_tmp_8 = match input { SmeltUnion10::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match input { SmeltUnion10::M1(value) => value, SmeltUnion10::M0(_) => smelt_throw_union_arm("string", "number"), SmeltUnion10::M2(_) => smelt_throw_union_arm("string", "URL") };
     _smelt_tmp_9 = { let smelt_value = &_smelt_tmp_8; let smelt_target_len = 3.0 as usize; let smelt_pad = &JsString::from("0"); let smelt_current_len = smelt_value.len(); if smelt_current_len >= smelt_target_len || smelt_pad.is_empty() { smelt_value.to_owned() } else { let smelt_needed = smelt_target_len - smelt_current_len; let smelt_padding: JsString = smelt_pad.repeat(smelt_needed.div_ceil(smelt_pad.len())).slice(0, smelt_needed); smelt_padding + smelt_value } };
     _smelt_tmp_6 = JsString::from("#") + &_smelt_tmp_9;
     }
@@ -5580,16 +5586,16 @@ pub(crate) fn widen(flag: bool) -> JsString {
     let mut value: SmeltUnion17 = SmeltUnion17::M0(7.0);
     if flag {
     value = SmeltUnion17::M1(JsString::from("seven"));
-    _smelt_tmp_2 = match value.clone() { SmeltUnion17::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_2 = match value.clone() { SmeltUnion17::M1(value) => value, SmeltUnion17::M0(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_3)); };
     }
     _smelt_tmp_5 = matches!(value, SmeltUnion17::M1(_));
     let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
-    _smelt_tmp_6 = match value { SmeltUnion17::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_6 = match value { SmeltUnion17::M1(value) => value, SmeltUnion17::M0(_) => smelt_throw_union_arm("string", "number") };
     } else {
-    _smelt_tmp_8 = match value { SmeltUnion17::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match value { SmeltUnion17::M0(value) => value, SmeltUnion17::M1(_) => smelt_throw_union_arm("number", "string") };
     _smelt_tmp_9 = _smelt_tmp_8 + 1.0;
     _smelt_tmp_6 = JsString::from("n=") + &JsString::from(smelt_number_to_string(_smelt_tmp_9));
     }

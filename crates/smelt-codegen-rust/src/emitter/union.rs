@@ -7,6 +7,7 @@
 use super::*;
 use crate::rust::RustExpr;
 use crate::rust::RustType;
+use std::fmt::Write as _;
 
 /// Return the stable generated Rust name for an interned union type.
 pub(crate) fn union_name(ty: TypeId) -> String {
@@ -930,11 +931,15 @@ impl FunctionEmitter<'_> {
                     );
                 }
             }
-            let fallback = if arms.len() == source_members.len() {
-                String::new()
-            } else {
-                ", _ => unreachable!(\"union guard selected an excluded member\")".to_owned()
-            };
+            let fallback = self.excluded_union_arms(
+                &source_name,
+                source_members,
+                |index| {
+                    let pattern = format!("{source_name}::M{index}(");
+                    arms.iter().any(|arm| arm.starts_with(&pattern))
+                },
+                target,
+            );
             return Ok(Some(RustExpr::atom(format!(
                 "match {value_text} {{ {}{fallback} }}",
                 arms.join(", "),
@@ -1036,20 +1041,86 @@ impl FunctionEmitter<'_> {
             .chain(erased_arms)
             .collect::<Vec<_>>()
             .join(", ");
-        let fallback = if matching
-            .len()
-            .saturating_add(widened.len())
-            .saturating_add(erased.len())
-            == source_members.len()
-        {
-            String::new()
-        } else {
-            ", _ => unreachable!(\"union guard selected an excluded member\")".to_owned()
-        };
+        let fallback = self.excluded_union_arms(
+            &source_name,
+            source_members,
+            |index| {
+                matching.contains(&index) || widened.contains(&index) || erased.contains(&index)
+            },
+            target,
+        );
         Ok(Some(RustExpr::atom(format!(
             "match {value_text} {{ {arms}{fallback} }}",
             value_text = value_text.delimited()
         ))))
+    }
+
+    /// The match arms of a union value the projection to `target` excludes
+    /// (every arm `covered` rejects), each throwing JavaScript's `TypeError`
+    /// through `smelt_throw_union_arm` with the target's and the arm's
+    /// JavaScript type names. Empty when every arm is covered.
+    ///
+    /// Every projection of a union spells its excluded arms here. A narrowing
+    /// the program proved never reaches them; a cast nothing proved does (a
+    /// record field a callee merged a value of another type into, still read
+    /// at the type TypeScript declares), and the program can catch the error
+    /// as it would the one JavaScript throws at the value's first use.
+    pub(super) fn excluded_union_arms(
+        &self,
+        source_name: &str,
+        source_members: &[TypeId],
+        covered: impl Fn(usize) -> bool,
+        target: TypeId,
+    ) -> String {
+        let expected_name = self.js_type_name(target);
+        let expected = expected_name.escape_default();
+        let mut arms = String::new();
+        for (index, member) in source_members.iter().enumerate() {
+            if !covered(index) {
+                let actual_name = self.js_type_name(*member);
+                let actual = actual_name.escape_default();
+                let _ = write!(
+                    arms,
+                    ", {source_name}::M{index}(_) => smelt_throw_union_arm(\"{expected}\", \"{actual}\")"
+                );
+            }
+        }
+        if !arms.is_empty() {
+            self.context.note_emitted_need(Need::UnionArmExcluded);
+        }
+        arms
+    }
+
+    /// The JavaScript name of what a value of `ty` is, for an error message:
+    /// its `typeof` answer, `array` for a list, `null` or `undefined` for an
+    /// absence, and the arms of a union or optional joined with ` | `.
+    fn js_type_name(&self, ty: TypeId) -> String {
+        match self.mir.types.get(ty) {
+            Some(Type::Union(members)) => members
+                .iter()
+                .map(|member| self.js_type_name(*member))
+                .collect::<Vec<_>>()
+                .join(" | "),
+            Some(Type::Optional(inner, absence)) => {
+                format!("{} | {}", self.js_type_name(*inner), absence.js_text())
+            }
+            Some(Type::None(absence)) => absence.js_text().to_owned(),
+            // A declared class or interface by its source name; a record the
+            // compiler named for an object literal is just an object.
+            Some(Type::Class { name, .. })
+                if let Some(source) = self.mir.symbols.get(*name)
+                    && !source.starts_with("Smelt")
+                    && !source.starts_with("__") =>
+            {
+                source.to_owned()
+            }
+            Some(other) => match other.runtime_kind() {
+                Some(smelt_hir::UnknownKind::Array) => "array".to_owned(),
+                Some(kind) => kind.typeof_name().to_owned(),
+                None => "value".to_owned(),
+            },
+            None => "value".to_owned(),
+        }
     }
 
     /// Emit a discriminant check for concrete union members of one JS kind.

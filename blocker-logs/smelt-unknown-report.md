@@ -333,6 +333,59 @@ generated enum, `dropRightWhile`'s `string | number | symbol | T` temporary, now
 `T` arm. Remeda and hono are unchanged. The `erased-union` record of that temporary leaves
 `smelt-erasure.json`; radash's `zipToObject` lifts `K` (four `erased-generic` records fewer).
 
+A declared key a callee merges with a value of another type is now typed for both: the literal's
+record struct is built from the call's instantiated `T & S`, each field widened to its own and its
+merged types together (`merge({ a: null }, { a: [1, 2, 3] })` gives `a: number[] | null`, a nested
+object of another shape gives a nested record of both shapes' keys, and `undefined` makes the field
+optional). Only keys the checker does not list keep the dictionary. A record held in a field of a
+record seen through an erased view is now a reference record, so `merge` writing `target.a.b`
+through the view writes the caller's record and not a copy. A field-less record arm of a union
+decoded from `SmeltUnknown` now adopts the object through the record's own adapter, where it built
+an empty record and dropped the keys. `toEqual` on two values of one object-literal record type
+compares them typed (`SmeltDeepEq`, or through their live views) and no longer erases both
+operands; nominal classes still erase. `Object.assign` onto a dictionary converts each entry as it
+copies it, with no copy of the whole source at the target's type in between. es-toolkit's
+avoidable count falls from 12,513 to 12,411 (-102: the `merge`, `mergeWith` and `toMerged` specs'
+targets, sources and results are typed records again; -83 of it is erased dictionary literals and
+locals now typed, -19 the erased calls they crossed). Legitimate rises from 29,587 to 30,829
+(+1,242), all of it boundary code, measured per file and per shape against main: (b) +1,202 is the
+generated adapters of the newly typed types: 31 more record types carry the full set (62, was 31:
+`smelt_field_set` with one checked arm per field, `smelt_field_get`, `smelt_field_entries`, the live
+view, `into_smelt_unknown`, `smelt_from_unknown`), 15 more `__smelt_from_unknown_record_N` decoders
+(54, was 39) and 7 more concrete unions with their `from_smelt_unknown` / `into_smelt_unknown`
+(66, was 59); (a) +40 is the same calls as before, relabelled: es-toolkit's `any`-typed `merge`,
+`mergeWith`, `toMerged`, `omitBy` and `pickBy` now take a typed record through
+`into_smelt_unknown` and give it back through the record's `smelt_from_unknown`, where they took
+and gave an erased dictionary counted avoidable; (c) real new erasure is zero: no new value is
+typed `SmeltUnknown`. The typedness report agrees: erased values 6,506 -> 6,456 (-50), erased
+reads 940 -> 935. Total: 42,100 -> 43,240. Remeda's avoidable count falls from 12,469 to 12,432 (-37,
+`evolve`, `setPath`, `mergeDeep`, `swapProps` tests) and legitimate from 48,906 to 48,593 (-313).
+Hono's avoidable count is unchanged at 7,526; legitimate rises from 33,077 to 33,099 (+22): the
+records held by a viewed record's fields are now references, which re-shapes their generated
+erased views. Remeda's `hasProp.test.ts` keeps one erased value more than before #691 (23, not 22):
+the `Object.assign` result is the `Record<string, unknown>` target itself; the 22 came from a cast
+of the target to the source's record type, a copy that broke the result's identity.
+A union field read is narrowed to the checker's type at the read only when flow analysis narrowed
+it: a type equal to the property's declared type on the receiver is no narrowing, so a merged
+field (`label: string | number` where TypeScript still declares `label: string`) keeps its union
+at the read, where it was asserted to `string` and panicked on the number. The corpora are
+unchanged by it. The examples corpus's legitimate count rises from 7,696 to 7,788 (+92, avoidable
+stays 0): in `209_json_typed_writer` and `211_nested_record_field_shares_its_name` the records held
+by a viewed record's fields are now reference records, and each gains the live erased view's typed
+field setter (`smelt_field_set`, one checked arm per field: +36 string, +24 number and +19 object
+field arms, +6 setters; the other +7 are view construction and decoding statements, net of the
+copies they replace).
+A union value converted to a type that excludes the arm it holds (a merged field read at the type
+TypeScript declares, `target.label.toUpperCase()` on the number `Object.assign` wrote) throws
+JavaScript's `TypeError` through the panic route (`smelt_throw_union_arm`, message `Smelt union
+cast: expected <type>, got <type>`) where it aborted with `unreachable!`. It adds no `SmeltUnknown`:
+the corpora's counts are unchanged by it, and their generated code differs from main only in the
+excluded arms' text (`_ => unreachable!(..)` becomes one `M<i>(_) => smelt_throw_union_arm(..)`
+per excluded arm), the runtime item (only in a crate that writes such an arm: the emitter records
+the need as it writes one, and the prelude is settled after the last body), and inside `try` the one conversion that drops an arm in
+es-toolkit's `unset` (`path as PropertyKey`, in three files), which now runs on the handler's unwind
+edge so that its throw reaches the `catch`, beside the merged-record change above.
+
 The example programs are small and hand-audited, so the examples corpus holds **zero** avoidable
 erasure, and any appearing there is a lowering regression with a readable reproduction.
 

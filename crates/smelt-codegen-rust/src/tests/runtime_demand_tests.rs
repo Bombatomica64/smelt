@@ -5,6 +5,7 @@
 //! a debug build, so a missing edge fails these tests by name.
 
 use super::*;
+use crate::runtime_demand::EMITTED_NEEDS;
 
 /// Returns the demand of TypeScript `source`.
 fn demand_of(ts: &str) -> RuntimeDemand {
@@ -286,4 +287,50 @@ fn a_generic_item_that_converts_its_parameter_keeps_the_carrier() {
             "a converted `T` needs the carrier:\n{source}"
         );
     }
+}
+
+#[test]
+fn emitted_needs_close_over_themselves() {
+    // The prelude is settled with these after the last body: a need they
+    // require outside the list could be one a rendering choice read before.
+    for need in EMITTED_NEEDS {
+        let demand = RuntimeDemand::closed_over(&[*need]);
+        for required in Need::ALL {
+            assert!(
+                !demand.has(*required) || EMITTED_NEEDS.contains(required),
+                "{need:?} requires {required:?}, which only the scan may demand"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_program_that_excludes_a_union_arm_carries_its_type_error() {
+    // A union read whole spells no excluded arm, so the throw is not
+    // emitted (the panic route comes with the union's carrier either way).
+    let whole = source_for(
+        r#"
+function show(value: string | number): void {
+  console.log(value);
+}
+show("a");
+"#,
+    );
+    assert!(!whole.contains("fn smelt_throw_union_arm"), "{whole}");
+    // An assertion that drops the number arm throws on it, so the crate
+    // carries the throw and the panic route it raises through.
+    let narrowed = source_for(
+        r#"
+function text(value: string | number): string {
+  return value as string;
+}
+console.log(text("a"));
+"#,
+    );
+    assert!(
+        narrowed.contains("(_) => smelt_throw_union_arm(\"string\", \"number\")"),
+        "{narrowed}"
+    );
+    assert!(narrowed.contains("fn smelt_throw_union_arm"), "{narrowed}");
+    assert!(narrowed.contains("struct SmeltPanic"), "{narrowed}");
 }

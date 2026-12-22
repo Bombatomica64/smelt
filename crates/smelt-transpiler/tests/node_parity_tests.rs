@@ -5133,11 +5133,12 @@ fn function_length_residuals() -> TestResult {
 /// one value type, then of another) and into a nested object; a later write to
 /// a declared field seen through the grown object.
 ///
-/// Type preservation, on the same source: `counts`, `point` and `scores` are
-/// record structs (never `SmeltRecord<JsString, _>` or `SmeltUnknown`),
-/// `grown` is `counts`' own struct; `bag`, `target` (grown only with numbers,
-/// which its dictionary holds), `slot` and `outer` (a declared key merged with
-/// a value of another type, which no field holds) keep their dictionaries.
+/// Type preservation, on the same source: `counts`, `point`, `scores`, `slot`
+/// and `outer` are record structs (never `SmeltRecord<JsString, _>` or
+/// `SmeltUnknown`; `slot` and `outer`, a declared key merged with a value of
+/// another type, are typed for both: `merged_record_widening`), `grown` is
+/// `counts`' own struct; `bag` and `target` (grown only with numbers, which
+/// its dictionary holds) keep their dictionaries.
 #[test]
 fn open_record_growth() -> TestResult {
     let program = verified_program("open_record_growth", &[])?;
@@ -5160,7 +5161,7 @@ fn open_record_growth() -> TestResult {
             Some(rest.split([';', ' ']).next()?.to_owned())
         })
     };
-    for record in ["counts", "point", "scores"] {
+    for record in ["counts", "point", "scores", "slot", "outer"] {
         let ty = declared(record).ok_or_else(|| format!("missing `{record}`"))?;
         ensure(
             ty.starts_with("SmeltRecord") && !ty.contains('<'),
@@ -5171,7 +5172,7 @@ fn open_record_growth() -> TestResult {
         declared("grown") == declared("counts"),
         "`grown` is not `counts`' record",
     )?;
-    for dictionary in ["bag", "target", "slot", "outer"] {
+    for dictionary in ["bag", "target"] {
         let ty = declared(dictionary);
         ensure(
             ty.as_ref()
@@ -5886,5 +5887,135 @@ fn tuple_rest_overload_calls() -> TestResult {
             .any(|line| line.trim_start().starts_with(&declared));
         ensure(typed, format!("missing `{declared}`:\n{program}"))?;
     }
+    Ok(())
+}
+
+/// A literal a callee merges declared keys of other types into is typed for
+/// both: its record struct's field holds what the literal declares and what
+/// the merge writes (`{ a: null }` merged with `{ a: number[] }` is
+/// `{ a: null | number[] }`), a nested object merged with nested objects is
+/// such a record in turn, and keys only the merge adds live in the open shape.
+///
+/// Behaviour, against Node: es-toolkit `merge.spec`'s three cases (a null field
+/// merged with an array, an empty object with an array and a new key, nested
+/// objects of other shapes merged in place), a source holding `undefined`, a
+/// shallow `Object.assign` replacing a string with a number, a mixed literal
+/// whose number field becomes a string; each read after the merge sees it.
+///
+/// Type preservation, on the same source: every target is a record struct
+/// (never `SmeltRecord<JsString, _>`) none of whose fields is erased, and
+/// `target1`'s field is `Option<SmeltList<f64>>`.
+#[test]
+fn merged_record_widening() -> TestResult {
+    let program = verified_program("merged_record_widening", &[])?;
+    // The bindings are `run`'s locals; the runtime modules declare locals of
+    // the same names, and `dist/src` is read in directory order.
+    let start = program
+        .find("fn run()")
+        .ok_or("missing the emitted `run`")?;
+    let run = program.get(start..).unwrap_or_default();
+    let body = run
+        .get(..run.find("\n}\n").unwrap_or(run.len()))
+        .unwrap_or_default();
+    for index in 1_u32..=6 {
+        let prefix = format!("let target{index}: ");
+        let ty = body
+            .lines()
+            .find_map(|line| {
+                let trimmed = line.trim_start();
+                let rest = trimmed
+                    .strip_prefix(&prefix)
+                    .or_else(|| trimmed.strip_prefix("let mut ")?.strip_prefix(&prefix[4..]))?;
+                Some(rest.split([';', ' ']).next()?.to_owned())
+            })
+            .ok_or_else(|| format!("missing `target{index}`"))?;
+        ensure(
+            ty.starts_with("SmeltRecord") && !ty.contains('<'),
+            format!("`target{index}` is no record struct: `{ty}`"),
+        )?;
+        let open = format!("struct {ty}Inner {{");
+        let fields = program
+            .find(&open)
+            .and_then(|at| program.get(at..))
+            .and_then(|rest| rest.get(..rest.find('}')?))
+            .ok_or_else(|| format!("missing `{open}`"))?;
+        ensure(
+            !fields.contains("SmeltUnknown"),
+            format!("`target{index}` has an erased field: {fields}"),
+        )?;
+        if index == 1 {
+            ensure(
+                fields.contains("a: Option<SmeltList<f64>>"),
+                format!("`target1` is not typed for both: {fields}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// A union value in an arm its target type excludes throws a catchable
+/// `TypeError` instead of aborting the program.
+///
+/// Behaviour, against Node: a record field a callee merged a number into,
+/// still declared `label: string`, read with `.length` answers `undefined`;
+/// an arm with its own `length` (a record field, a list) answers it; a string
+/// method on the number arm throws a `TypeError` that `catch` sees with
+/// `instanceof TypeError`, from a plain function, a closure, a getter and an
+/// async function (a rejected promise); `finally` runs; the record is written
+/// and read again after the catch, so the throw left no borrow behind.
+///
+/// Type preservation, on the same source: the excluded arm is the runtime's
+/// `smelt_throw_union_arm` naming both JavaScript types, never an
+/// `unreachable!`, and the merged field stays a typed union.
+#[test]
+fn union_arm_type_error() -> TestResult {
+    let program = verified_program("union_arm_type_error", &[])?;
+    ensure(
+        program.contains("smelt_throw_union_arm(\"string\", \"number\")"),
+        format!("the number arm should throw a TypeError naming both types:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("union guard selected an excluded member"),
+        format!("an excluded arm still aborts:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// A documented Smelt divergence, not Node parity: Node prints `5 5!`, keeping
+/// the number in a binding TypeScript declares `string`. Smelt's binding holds
+/// a string, so the conversion of the number arm throws the catchable
+/// `TypeError` named after both types (accepted by Lorenzo on 2026-12-22). The
+/// message is the one parity suites can grep for: `Smelt union cast:`.
+#[test]
+fn union_arm_typed_assignment_throws() -> TestResult {
+    let (_, project) = build_fixture("union_arm_typed_assignment", &[])?;
+    run_in_zone(
+        &project,
+        "union_arm_typed_assignment",
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        "threw true Smelt union cast: expected string, got number\n",
+    )
+}
+
+/// Behaviour, against Node: a union arm no guard rules out statically (a free
+/// type parameter, or one a call binds to an erased value) is read back by its
+/// run-time value when a `typeof` or `Array.isArray` guard narrows past it, so
+/// `describe(4)` holding the number in its `U` arm takes the `number` branch;
+/// inside a `try`, that read never throws.
+///
+/// Type preservation, on the same source: `either` stays the typed union of
+/// `U` and `number`, and the by-value arm is converted, never sent to the
+/// union-cast `TypeError` ahead of its conversion.
+#[test]
+fn union_arm_by_value() -> TestResult {
+    let program = verified_program("union_arm_by_value", &[])?;
+    ensure(
+        program.contains("SmeltUnion") && program.contains("smelt_into_shared_unknown"),
+        format!("the `U | number` union should be read by value:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("smelt_throw_union_arm(\"number\", \"value\")"),
+        format!("the by-value arm throws before its conversion:\n{program}"),
+    )?;
     Ok(())
 }

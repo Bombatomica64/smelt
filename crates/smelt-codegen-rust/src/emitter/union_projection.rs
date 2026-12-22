@@ -1,6 +1,7 @@
 //! A narrowing whose only consumer reads one primitive field of a by-value
 //! record can snapshot just that field. Match by reference at the original
-//! cast, preserving the excluded-arm trap and evaluation order. No reference
+//! cast, preserving the excluded arms' `TypeError` (`excluded_union_arms`) and
+//! evaluation order. No reference
 //! survives the statement, even if a callback later replaces the source.
 
 use super::*;
@@ -15,6 +16,8 @@ pub(super) struct Projection {
     arms: Vec<usize>,
     /// The declared type of that field on every admitted variant.
     pub(super) ty: TypeId,
+    /// The type the original cast narrowed the source to.
+    target: TypeId,
 }
 
 impl FunctionEmitter<'_> {
@@ -133,6 +136,7 @@ impl FunctionEmitter<'_> {
             field,
             arms,
             ty,
+            target,
         })
     }
 
@@ -145,13 +149,18 @@ impl FunctionEmitter<'_> {
         } else {
             ""
         };
-        let mut arms = String::new();
+        let mut arms = Vec::new();
         for index in &p.arms {
-            arms.push_str(&format!("{name}::M{index}(value) => value.{field}{copy}, "));
+            arms.push(format!("{name}::M{index}(value) => value.{field}{copy}"));
         }
+        let source_ty = self.local_decl(p.source)?.ty;
+        let members = self.concrete_union_members(source_ty).unwrap_or_default();
+        let excluded =
+            self.excluded_union_arms(&name, members, |index| p.arms.contains(&index), p.target);
         Ok(format!(
-            "match &{} {{ {arms}_ => unreachable!(\"union guard selected an excluded member\") }}",
-            self.local_value(p.source)?.tight()
+            "match &{} {{ {}{excluded} }}",
+            self.local_value(p.source)?.tight(),
+            arms.join(", ")
         ))
     }
 }

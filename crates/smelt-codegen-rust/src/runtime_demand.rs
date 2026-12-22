@@ -69,6 +69,10 @@ declare_needs! {
     PanicRoute,
     /// The `TypeError` of a member read on an absent value (`PresentValue`).
     AbsentRead,
+    /// The `TypeError` of a union value in an arm its target type excludes
+    /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
+    /// an arm ([`EMITTED_NEEDS`]), not by the scan.
+    UnionArmExcluded,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -478,6 +482,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AllSettled, &[Need::Unknown]),
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::AbsentRead, &[Need::PanicRoute]),
+    (Need::UnionArmExcluded, &[Need::PanicRoute]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,
@@ -651,8 +656,17 @@ pub(crate) struct CarrierUse {
     _proof: (),
 }
 
+/// The needs the emitter records while it writes the program
+/// (`EmitContext::note_emitted_need`) instead of the scan predicting them:
+/// only the emitter knows whether a union projection excludes an arm, since
+/// whether a union renders as an enum is its decision. The crate builder
+/// settles the prelude once the program is written, so a need here may gate
+/// runtime items only: no rendering choice reads it, and its `requires`
+/// closure stays in this list (`emitted_needs_close_over_themselves`).
+pub(crate) const EMITTED_NEEDS: &[Need] = &[Need::UnionArmExcluded, Need::PanicRoute];
+
 /// The closed set of everything one program demands of the runtime.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct RuntimeDemand {
     /// One bit per [`Need`] (see [`word`] and [`bit`]), closed over
     /// [`REQUIRES`].
@@ -823,6 +837,24 @@ impl RuntimeDemand {
     #[cfg(test)]
     pub(crate) const fn add_for_test(&mut self, need: Need) {
         self.add(need);
+    }
+
+    /// This demand with `need` and everything it requires.
+    #[must_use]
+    pub(crate) fn with_need(mut self, need: Need) -> Self {
+        self.add(need);
+        self.close();
+        self
+    }
+
+    /// Every need of `self` or of `other`.
+    #[must_use]
+    pub(crate) fn union(self, other: Self) -> Self {
+        let [low, high] = self.needs;
+        let [other_low, other_high] = other.needs;
+        Self {
+            needs: [low | other_low, high | other_high],
+        }
     }
 
     /// Whether the program demands `need`.

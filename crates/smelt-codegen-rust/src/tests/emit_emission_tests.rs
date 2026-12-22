@@ -1154,13 +1154,13 @@ let _smelt_tmp_5: Circle;
 let _smelt_tmp_1: bool = matches!(shape.clone(), SmeltUnion2::M0(_));
 let mut _smelt_tmp_2: bool = false;
 if _smelt_tmp_1 {
-_smelt_tmp_3 = match shape.clone() { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+_smelt_tmp_3 = match shape.clone() { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("Circle", "Square") };
 _smelt_tmp_2 = _smelt_tmp_3.tag == "c";
 } else {
 _smelt_tmp_2 = false;
 }
 if _smelt_tmp_2 {
-_smelt_tmp_5 = match shape { SmeltUnion2::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+_smelt_tmp_5 = match shape { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("Circle", "Square") };
 return _smelt_tmp_5.radius;
 } else {
 return 0.0;

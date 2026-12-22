@@ -51,7 +51,7 @@ use oxc::parser::Parser;
 use oxc::span::SourceType;
 use smelt_hir::{ErasureReason, Item, Type, TypeId};
 use smelt_ts_model::model::{
-    TsDeferredKind, TsObjectType, TsSymbolRef, TsTupleElement, TsTupleElementKind,
+    TsDeferredKind, TsObjectType, TsProperty, TsSymbolRef, TsTupleElement, TsTupleElementKind,
 };
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
@@ -121,9 +121,19 @@ impl ModuleBuilder<'_> {
     /// checked assertion `l.n as number` lowers to. Any other answer (no
     /// narrowing, a type that does not lower, a type outside the union)
     /// leaves the read as it was.
+    ///
+    /// Only flow analysis narrows: a type at the read that is the property's
+    /// own declared type on the receiver (`receiver_span`) is no narrowing,
+    /// even where Smelt's field is wider than that declaration. A record a
+    /// callee merges other types into (`Object.assign(t, { label: 5 })`)
+    /// holds `string | number` where TypeScript still declares `label:
+    /// string`; asserting the read to `string` would reject the number the
+    /// field holds.
     pub(in crate::lowering) fn checker_narrowed_member_read(
         &mut self,
         span: oxc::span::Span,
+        receiver_span: oxc::span::Span,
+        property: &str,
         read: smelt_hir::ExprId,
         body: &mut smelt_hir::Body,
     ) -> smelt_hir::ExprId {
@@ -137,6 +147,18 @@ impl ModuleBuilder<'_> {
         let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
             return read;
         };
+        let declared_property = facts
+            .type_at(&self.path, receiver_span.start, receiver_span.end)
+            .and_then(|receiver| match &receiver.kind {
+                TsTypeKind::Object(object) => object
+                    .properties
+                    .iter()
+                    .find(|candidate| candidate.name == property),
+                _ => None,
+            });
+        if declared_property.is_some_and(|own| own.ty == id && !own.optional) {
+            return read;
+        }
         let records_before = self.ctx.krate.erasures.len();
         let narrowed = self.respell_and_lower(facts, id, span.start, span.end);
         if self.ctx.krate.erasures.len() != records_before {
@@ -550,7 +572,13 @@ impl ModuleBuilder<'_> {
         let decision = match decision {
             LiteralDecision::Struct(slots) => match self.literal_slot_targets(&slots, start, end) {
                 Ok(targets) => {
-                    let Some(own) = self.checker_record_type(start, end) else {
+                    let merged = self.checker_widening_members(&slots);
+                    let own = if merged.is_empty() {
+                        self.checker_record_type(start, end)
+                    } else {
+                        self.merged_record_type(&merged, start, end)
+                    };
+                    let Some(own) = own else {
                         #[expect(
                             clippy::print_stderr,
                             reason = "SMELT_LITERAL_RECORD_TRACE is an opt-in developer trace"
@@ -676,12 +704,13 @@ impl ModuleBuilder<'_> {
                     // (`assign<T, U>(target: T, source: U): T & U`) writes
                     // the keys it adds into the caller's object. A record
                     // holds a new key in its open shape, whatever its value,
-                    // but no declared field holds a value of another type
-                    // (`merge({ a: null }, { a: [1] })`), and neither does
-                    // the dictionary: it keeps the dictionary, as when the
-                    // merged types are not known.
+                    // and a declared key written at another type
+                    // (`merge({ a: null }, { a: [1] })`) is typed for both
+                    // (`merged_record_type`). Keys the checker does
+                    // not list (an index signature, an unresolved type) keep
+                    // the dictionary.
                     if self.checker_callee_extends_argument(&argument)
-                        && self.checker_merged_keys(&argument) == MergedKeys::Overwrite
+                        && self.checker_merged_keys(&argument) == MergedKeys::Unlisted
                     {
                         return Err(declined(Disqualifier::Keys));
                     }
@@ -1043,58 +1072,145 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// What the call at `argument`, whose callee returns that argument
-    /// intersected with more ([`Self::checker_callee_extends_argument`]),
-    /// may write into it: the properties of each other member of the
-    /// intersection the checker types the call (`T & S` instantiated:
-    /// `merge(target, source)` writes `source`'s keys into `target`),
-    /// compared with the argument's own properties by checker type.
-    fn checker_merged_keys(&self, argument: &ArgumentUse) -> MergedKeys {
-        let Some(facts) = self.ts_facts else {
-            return MergedKeys::Overwrite;
+    /// The checker types at the call at `argument` (whose callee returns
+    /// that argument intersected with more,
+    /// [`Self::checker_callee_extends_argument`]): the argument's own type
+    /// and the other members of the intersection the checker types the
+    /// call (`T & S` instantiated: `merge(target, source)` writes `source`'s
+    /// keys into `target`). `None` when the checker types neither.
+    fn checker_merged_members(&self, argument: &ArgumentUse) -> Option<(TsTypeId, Vec<TsTypeId>)> {
+        let facts = self.ts_facts?;
+        let call = facts.type_id_at(&self.path, argument.call_start, argument.call_end)?;
+        let own = facts.type_id_at(&self.path, argument.value_start, argument.value_end)?;
+        let members = match facts.types.get(call).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Intersection(members)) => members.clone(),
+            _ => vec![call],
         };
-        let (Some(call), Some(own)) = (
-            facts.type_id_at(&self.path, argument.call_start, argument.call_end),
-            facts.type_id_at(&self.path, argument.value_start, argument.value_end),
-        ) else {
-            return MergedKeys::Overwrite;
+        Some((
+            own,
+            members
+                .into_iter()
+                .filter(|member| *member != own)
+                .collect(),
+        ))
+    }
+
+    /// What the call at `argument` may write into it: the properties of
+    /// each merged member ([`Self::checker_merged_members`]) compared with
+    /// the argument's own properties by checker type.
+    fn checker_merged_keys(&self, argument: &ArgumentUse) -> MergedKeys {
+        let (Some(facts), Some((own, members))) =
+            (self.ts_facts, self.checker_merged_members(argument))
+        else {
+            return MergedKeys::Unlisted;
         };
         let Some(TsTypeKind::Object(own_object)) = facts.types.get(own).map(|ty| &ty.kind) else {
-            return MergedKeys::Overwrite;
-        };
-        let members = match facts.types.get(call).map(|ty| &ty.kind) {
-            Some(TsTypeKind::Intersection(members)) => members.as_slice(),
-            _ => std::slice::from_ref(&call),
+            return MergedKeys::Unlisted;
         };
         let mut merged = MergedKeys::Fit;
-        for member in members.iter().filter(|member| **member != own) {
-            let Some(TsTypeKind::Object(object)) = facts.types.get(*member).map(|ty| &ty.kind)
+        for member in members {
+            let Some(TsTypeKind::Object(object)) = facts.types.get(member).map(|ty| &ty.kind)
             else {
-                return MergedKeys::Overwrite;
+                return MergedKeys::Unlisted;
             };
             if !object.index_signatures.is_empty() {
-                return MergedKeys::Overwrite;
+                return MergedKeys::Unlisted;
             }
             for property in &object.properties {
-                match own_object
+                let written = match own_object
                     .properties
                     .iter()
                     .find(|declared| declared.name == property.name)
                 {
-                    Some(declared) if declared.ty != property.ty => return MergedKeys::Overwrite,
-                    Some(_) => {}
+                    Some(declared) if declared.ty != property.ty => MergedKeys::Widen,
+                    Some(_) => MergedKeys::Fit,
                     None if own_object
                         .properties
                         .iter()
                         .all(|declared| declared.ty != property.ty) =>
                     {
-                        merged = MergedKeys::AddOther;
+                        MergedKeys::AddOther
                     }
-                    None => {}
-                }
+                    None => MergedKeys::Fit,
+                };
+                merged = merged.max(written);
             }
         }
         merged
+    }
+
+    /// The intersection members the callee merges into the literal, for
+    /// every argument slot whose merged members write declared keys of other
+    /// types into it ([`MergedKeys::Widen`]); empty when no slot widens.
+    fn checker_widening_members(&self, slots: &[SlotUse]) -> Vec<TsTypeId> {
+        let mut merged = Vec::new();
+        for slot in slots {
+            if let SlotUse::Argument(argument) = slot
+                && self.checker_callee_extends_argument(argument)
+                && self.checker_merged_keys(argument) == MergedKeys::Widen
+                && let Some((_, members)) = self.checker_merged_members(argument)
+            {
+                merged.extend(members);
+            }
+        }
+        merged
+    }
+
+    /// The record type of the literal binding at `start..end` that callees
+    /// merging it write declared keys of other types into
+    /// ([`MergedKeys::Widen`] at one of `slots`): the literal's own
+    /// properties, each typed as what it is declared with and what every
+    /// merged member writes to it together (`{ a: null }` merged with
+    /// `{ a: number[] }` is `{ a: null | number[] }`), a plain object
+    /// property merged with plain objects being such a record in turn
+    /// (`merge` merges into the nested object). Keys only the merged members
+    /// declare are none of its fields: the record's open shape holds them
+    /// (`SmeltOpenShape::extras`). Lowered as the literal's own record struct,
+    /// whatever its field types share. `None` when that record cannot be
+    /// spelled or lowered typed (a field that would be erased, or a union of object
+    /// types no value tells apart), where the literal keeps its dictionary.
+    fn merged_record_type(&mut self, merged: &[TsTypeId], start: u32, end: u32) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        let own = facts.type_id_at(&self.path, start, end)?;
+        let Some(TsTypeKind::Object(own_object)) = facts.types.get(own).map(|ty| &ty.kind) else {
+            return None;
+        };
+        let objects = merged
+            .iter()
+            .map(|member| match facts.types.get(*member).map(|ty| &ty.kind) {
+                Some(TsTypeKind::Object(object)) => Some(object),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let text = Respeller {
+            builder: self,
+            facts,
+            annotation: (start, end),
+            records: true,
+        }
+        .merged_record(own_object, &objects, 0)?;
+        let records_before = self.ctx.krate.erasures.len();
+        let previous_empty = std::mem::replace(
+            &mut self.empty_literal_lowering,
+            super::EmptyLiteralLowering::NoFieldRecord,
+        );
+        let previous_uniform = std::mem::replace(
+            &mut self.uniform_literal_lowering,
+            super::UniformLiteralLowering::OwnRecord,
+        );
+        let lowered = self.lower_respelled_annotation(&text, start, end);
+        self.empty_literal_lowering = previous_empty;
+        self.uniform_literal_lowering = previous_uniform;
+        let lowered = lowered.filter(|ty| {
+            self.ctx.krate.erasures.len() == records_before
+                && !self.type_mentions_never(*ty)
+                && !self.type_mentions_union(*ty)
+                && matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. }))
+        });
+        if lowered.is_none() {
+            self.ctx.krate.erasures.truncate(records_before);
+        }
+        lowered
     }
 
     /// Whether some signature of the callee at `argument` returns that
@@ -1906,44 +2022,134 @@ impl Respeller<'_, '_> {
             .properties
             .iter()
             .map(|property| {
-                let key = if is_identifier(&property.name) {
-                    property.name.clone()
-                } else if let Some(symbol) = property.name.strip_prefix("__@") {
-                    // A symbol-keyed property (`__@iterator@54`). A well-known
-                    // symbol is a constant of the language, spelled as the
-                    // computed key source writes (`[Symbol.iterator]`) and
-                    // folded to the same member a declaration names
-                    // (`ty::computed_key_symbols`); any other symbol has no
-                    // spelling.
-                    let name = symbol.split('@').next()?;
-                    if !smelt_stdlib::well_known_symbols::WELL_KNOWN_SYMBOL_NAMES.contains(&name) {
-                        return None;
+                let key = Self::property_key(property)?;
+                let ty = self.property_type(property, &key, depth)?;
+                let optional = if property.optional { "?" } else { "" };
+                Some(format!("{key}{optional}: {ty};"))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(format!("{{ {} }}", members.join(" ")))
+    }
+
+    /// The key of `property` as a type literal member spells it, or `None`
+    /// for a symbol that has no spelling.
+    fn property_key(property: &TsProperty) -> Option<String> {
+        Some(if is_identifier(&property.name) {
+            property.name.clone()
+        } else if let Some(symbol) = property.name.strip_prefix("__@") {
+            // A symbol-keyed property (`__@iterator@54`). A well-known
+            // symbol is a constant of the language, spelled as the
+            // computed key source writes (`[Symbol.iterator]`) and
+            // folded to the same member a declaration names
+            // (`ty::computed_key_symbols`); any other symbol has no
+            // spelling.
+            let name = symbol.split('@').next()?;
+            if !smelt_stdlib::well_known_symbols::WELL_KNOWN_SYMBOL_NAMES.contains(&name) {
+                return None;
+            }
+            format!("[Symbol.{name}]")
+        } else {
+            string_literal(&property.name)
+        })
+    }
+
+    /// The type of `property` (keyed `key`) as a type literal member spells
+    /// it.
+    fn property_type(&self, property: &TsProperty, key: &str, depth: usize) -> Option<String> {
+        Some(
+            if key == "[Symbol.iterator]"
+                && let Some(member) = self.symbol_iterator_member(property.ty)
+            {
+                member
+            } else if let Some(TsTypeKind::Object(value)) =
+                self.facts.types.get(property.ty).map(|ty| &ty.kind)
+                && is_empty_object(value)
+            {
+                // A property holding an empty object literal (`{ inner:
+                // {} }`): rule 1 of `literal_record_uses` admits only
+                // literals spelled in place here, so the empty object type
+                // is that literal's, and it is its own empty record.
+                "{}".to_owned()
+            } else {
+                self.respell(property.ty, depth)?
+            },
+        )
+    }
+
+    /// The type literal of the record `own` is once callees merge `merged`
+    /// into it ([`ModuleBuilder::merged_record_type`]): each of
+    /// `own`'s properties typed as what it declares and what the merged
+    /// objects write to it together, a plain object property merged with
+    /// plain objects merged in turn. The merged objects' other keys are none
+    /// of its members. `None` for a type [`Self::plain_record`] declines.
+    fn merged_record(
+        &self,
+        own: &TsObjectType,
+        merged: &[&TsObjectType],
+        depth: usize,
+    ) -> Option<String> {
+        if depth > MAX_DEPTH
+            || !own.call_signatures.is_empty()
+            || !own.construct_signatures.is_empty()
+            || !own.index_signatures.is_empty()
+        {
+            return None;
+        }
+        let members = own
+            .properties
+            .iter()
+            .map(|property| {
+                let key = Self::property_key(property)?;
+                let mut written = Vec::new();
+                for object in merged {
+                    if let Some(member) = object
+                        .properties
+                        .iter()
+                        .find(|member| member.name == property.name)
+                        && member.ty != property.ty
+                        && !written.contains(&member.ty)
+                    {
+                        written.push(member.ty);
                     }
-                    format!("[Symbol.{name}]")
-                } else {
-                    string_literal(&property.name)
-                };
-                let ty = if key == "[Symbol.iterator]"
-                    && let Some(member) = self.symbol_iterator_member(property.ty)
+                }
+                let ty = if written.is_empty() {
+                    self.property_type(property, &key, depth)?
+                } else if let Some(nested) = self.plain_object(property.ty)
+                    && let Some(merged_nested) = written
+                        .iter()
+                        .map(|ty| self.plain_object(*ty))
+                        .collect::<Option<Vec<_>>>()
                 {
-                    member
-                } else if let Some(TsTypeKind::Object(value)) =
-                    self.facts.types.get(property.ty).map(|ty| &ty.kind)
-                    && is_empty_object(value)
-                {
-                    // A property holding an empty object literal (`{ inner:
-                    // {} }`): rule 1 of `literal_record_uses` admits only
-                    // literals spelled in place here, so the empty object type
-                    // is that literal's, and it is its own empty record.
-                    "{}".to_owned()
+                    self.merged_record(nested, &merged_nested, depth.saturating_add(1))?
                 } else {
-                    self.respell(property.ty, depth)?
+                    let mut arms = vec![self.property_type(property, &key, depth)?];
+                    for ty in written {
+                        arms.push(self.respell(ty, depth)?);
+                    }
+                    arms.iter()
+                        .map(|arm| format!("({arm})"))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
                 };
                 let optional = if property.optional { "?" } else { "" };
                 Some(format!("{key}{optional}: {ty};"))
             })
             .collect::<Option<Vec<_>>>()?;
         Some(format!("{{ {} }}", members.join(" ")))
+    }
+
+    /// Checker type `id` when it is a plain object type: properties only.
+    fn plain_object(&self, id: TsTypeId) -> Option<&TsObjectType> {
+        match self.facts.types.get(id).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Object(object))
+                if object.call_signatures.is_empty()
+                    && object.construct_signatures.is_empty()
+                    && object.index_signatures.is_empty() =>
+            {
+                Some(object)
+            }
+            _ => None,
+        }
     }
 
     /// A structural type that is exactly one call signature, as a function type.
@@ -2630,14 +2836,17 @@ fn signature_extends_parameter(
 }
 
 /// What a callee returning its argument merged with more may write into it
-/// ([`ModuleBuilder::checker_merged_keys`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// ([`ModuleBuilder::checker_merged_keys`]), from the least to the most it
+/// asks of the literal's type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum MergedKeys {
     /// Only keys the argument declares, at their declared types, and new keys
     /// whose values are of a type some declared key holds.
     Fit,
     /// Also new keys whose values are of a type no declared key holds.
     AddOther,
-    /// A declared key at another type, or keys the checker does not list.
-    Overwrite,
+    /// A declared key at another type.
+    Widen,
+    /// Keys the checker does not list.
+    Unlisted,
 }

@@ -21,10 +21,7 @@ function resolvePath(path: string | (() => string)): string {
     assert!(source.contains("pub enum SmeltUnion"), "{source}");
     assert!(source.contains("M0(") && source.contains("M1("), "{source}");
     assert!(source.contains("matches!(path, SmeltUnion"), "{source}");
-    assert!(
-        source.contains("union guard selected an excluded member"),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
 #[test]
@@ -55,10 +52,7 @@ function read(value: Left | Right): string {
         source.matches("pub enum SmeltUnion").count() >= 3,
         "{source}"
     );
-    assert!(
-        source.contains("union guard selected an excluded member"),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
     assert!(
         source.contains("matches!(value.clone(), SmeltUnion"),
         "{source}"
@@ -363,10 +357,7 @@ function describe(shape: Circle | Square): number {
         "structural `in` on a concrete union must not erase to an object lookup: {source}"
     );
     // The narrowed read projects into the concrete arm.
-    assert!(
-        source.contains("union guard selected an excluded member"),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
 #[test]
@@ -393,10 +384,7 @@ function resolve(path: string | (() => string)): string {
         source.contains("path = SmeltUnion"),
         "assignment of a narrowed-compatible value should re-inject the arm: {source}"
     );
-    assert!(
-        source.contains("union guard selected an excluded member"),
-        "{source}"
-    );
+    assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
 #[test]
@@ -721,7 +709,7 @@ export function trimIt(str: string, chars?: string | string[]): string {
 ",
     );
     assert!(
-        generated.contains("union guard selected an excluded member"),
+        generated.contains("(_) => smelt_throw_union_arm("),
         "the containment receiver must project to its list arm:\n{generated}"
     );
     let program = generated
@@ -1058,7 +1046,7 @@ export function pick(options?: Options): boolean {
     );
 
     assert!(
-        !source.contains("union guard selected an excluded member"),
+        !source.contains("(_) => smelt_throw_union_arm("),
         "the fallback must be adapted, not routed through a union guard:\n{source}"
     );
 }
@@ -1136,4 +1124,48 @@ export function total(pair: [number, number]): number {
         source.contains("[pair.0.clone(), pair.1.clone()].get("),
         "{source}"
     );
+}
+
+/// Inside `try`, a union value bound at a type that drops one of its arms
+/// converts on a call terminator, so the excluded arm's `TypeError` reaches the
+/// `catch`; bound at `unknown`, which holds every arm, it cannot throw and
+/// stays a plain assignment.
+#[test]
+fn a_union_narrowed_inside_try_reaches_the_catch_and_a_widened_one_is_not_guarded() {
+    let source = source_for(
+        r#"
+function widen(value: string | number): string {
+  try {
+    const held: unknown = value;
+    return typeof held;
+  } catch (e) {
+    return "caught";
+  }
+}
+function narrow(value: string | number): string {
+  try {
+    const text: string = value as string;
+    return text;
+  } catch (e) {
+    return "caught";
+  }
+}
+console.log(widen("a"), narrow(1));
+"#,
+    );
+    let body = |name: &str| {
+        let start = source
+            .find(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("no `{name}`: {source}"));
+        let rest = &source[start..];
+        rest[..rest.find("\n}\n").unwrap_or(rest.len())].to_owned()
+    };
+    let narrow = body("narrow");
+    assert!(narrow.contains("catch_unwind"), "{narrow}");
+    assert!(
+        narrow.contains("(_) => smelt_throw_union_arm(\"string\", \"number\")"),
+        "{narrow}"
+    );
+    let widen = body("widen");
+    assert!(!widen.contains("catch_unwind"), "{widen}");
 }

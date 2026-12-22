@@ -2110,6 +2110,18 @@ impl ModuleBuilder<'_> {
         if !is_class(actual_ty) && !is_class(expected_ty) {
             return (actual, expected);
         }
+        // Two values of one object-literal record type compare typed: the
+        // emitted `!=` on a record is its property-by-property comparison
+        // (`smelt-codegen-rust/src/deep_equality.rs`: `SmeltDeepEq`, and a
+        // live record's comparison of its views, which sees the keys its
+        // open shape holds), not identity. Only a nominal class, whose
+        // `toEqual` the erased walk owns, still erases.
+        if actual_ty == expected_ty
+            && let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(actual_ty)
+            && self.find_interface(*name).is_some()
+        {
+            return (actual, expected);
+        }
         let unknown_ty = self.erase_with(ErasureReason::TestHarness, "deep equality operands");
         let span = self.span(span.start, span.end);
         let erase = |value: smelt_hir::ExprId, ty: smelt_hir::TypeId, body: &mut Body| {

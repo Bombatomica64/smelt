@@ -904,6 +904,12 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5540,14 +5546,14 @@ pub(crate) fn header_of(arg: SmeltUnion17, name: JsString) -> JsString {
     let _smelt_tmp_22: JsString;
     let _smelt_tmp_3: bool = matches!(arg, SmeltUnion17::M1(_) | SmeltUnion17::M2(_));
     if _smelt_tmp_3 {
-    _smelt_tmp_5 = match arg.clone() { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_5 = match arg.clone() { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), SmeltUnion17::M0(_) => smelt_throw_union_arm("Response | InitLike", "number") };
     _smelt_tmp_6 = matches!(_smelt_tmp_5.clone(), SmeltUnion16::M0(_));
     if _smelt_tmp_6 {
-    _smelt_tmp_8 = match _smelt_tmp_5 { SmeltUnion16::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_8 = match _smelt_tmp_5 { SmeltUnion16::M0(value) => value, SmeltUnion16::M1(_) => smelt_throw_union_arm("Response", "InitLike") };
     _smelt_tmp_9 = _smelt_tmp_8.headers();
     _smelt_tmp_7 = Some(SmeltUnion6::M2(_smelt_tmp_9));
     } else {
-    _smelt_tmp_10 = match _smelt_tmp_5 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_10 = match _smelt_tmp_5 { SmeltUnion16::M1(value) => value, SmeltUnion16::M0(_) => smelt_throw_union_arm("InitLike", "Response") };
     _smelt_tmp_7 = _smelt_tmp_10.headers.clone();
     }
     _smelt_tmp_4 = _smelt_tmp_7.is_some();
@@ -5555,15 +5561,15 @@ pub(crate) fn header_of(arg: SmeltUnion17, name: JsString) -> JsString {
     _smelt_tmp_4 = false;
     }
     if _smelt_tmp_4 {
-    _smelt_tmp_13 = match arg { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_13 = match arg { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), SmeltUnion17::M0(_) => smelt_throw_union_arm("Response | InitLike", "number") };
     _smelt_tmp_14 = matches!(_smelt_tmp_13.clone(), SmeltUnion16::M0(_));
     let mut _smelt_tmp_15: Option<SmeltUnion6> = None::<SmeltUnion6>;
     if _smelt_tmp_14 {
-    _smelt_tmp_16 = match _smelt_tmp_13 { SmeltUnion16::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_16 = match _smelt_tmp_13 { SmeltUnion16::M0(value) => value, SmeltUnion16::M1(_) => smelt_throw_union_arm("Response", "InitLike") };
     _smelt_tmp_17 = _smelt_tmp_16.headers();
     _smelt_tmp_15 = Some(SmeltUnion6::M2(_smelt_tmp_17));
     } else {
-    _smelt_tmp_18 = match _smelt_tmp_13 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_18 = match _smelt_tmp_13 { SmeltUnion16::M1(value) => value, SmeltUnion16::M0(_) => smelt_throw_union_arm("InitLike", "Response") };
     _smelt_tmp_15 = _smelt_tmp_18.headers.clone();
     }
     copied = match _smelt_tmp_15 { Some(smelt_headers_init) => match smelt_headers_init { SmeltUnion6::M0(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.to_vec().into_iter().map(|smelt_pair| (smelt_pair.0, smelt_pair.1)).collect::<Vec<_>>()), SmeltUnion6::M1(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltUnion6::M2(smelt_headers_init) => SmeltHeaders::from_pairs(smelt_headers_init.entries_sorted()) }, None => SmeltHeaders::new() };
@@ -5595,21 +5601,21 @@ pub(crate) fn status_of(arg: SmeltUnion17) -> f64 {
     let _smelt_tmp_1: bool = matches!(arg, SmeltUnion17::M1(_) | SmeltUnion17::M2(_));
     let mut _smelt_tmp_2: bool = false;
     if _smelt_tmp_1 {
-    _smelt_tmp_3 = match arg.clone() { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_3 = match arg.clone() { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), SmeltUnion17::M0(_) => smelt_throw_union_arm("Response | InitLike", "number") };
     _smelt_tmp_4 = matches!(_smelt_tmp_3, SmeltUnion16::M0(_));
     _smelt_tmp_2 = !(_smelt_tmp_4);
     } else {
     _smelt_tmp_2 = false;
     }
     if _smelt_tmp_2 {
-    _smelt_tmp_7 = match arg.clone() { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_7 = match arg.clone() { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), SmeltUnion17::M0(_) => smelt_throw_union_arm("Response | InitLike", "number") };
     _smelt_tmp_8 = matches!(_smelt_tmp_7.clone(), SmeltUnion16::M0(_));
     if _smelt_tmp_8 {
-    _smelt_tmp_10 = match _smelt_tmp_7 { SmeltUnion16::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_10 = match _smelt_tmp_7 { SmeltUnion16::M0(value) => value, SmeltUnion16::M1(_) => smelt_throw_union_arm("Response", "InitLike") };
     _smelt_tmp_11 = _smelt_tmp_10.status();
     _smelt_tmp_9 = Some(_smelt_tmp_11);
     } else {
-    _smelt_tmp_12 = match _smelt_tmp_7 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_12 = match _smelt_tmp_7 { SmeltUnion16::M1(value) => value, SmeltUnion16::M0(_) => smelt_throw_union_arm("InitLike", "Response") };
     _smelt_tmp_9 = _smelt_tmp_12.status.clone();
     }
     _smelt_tmp_6 = _smelt_tmp_9.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
@@ -5617,15 +5623,15 @@ pub(crate) fn status_of(arg: SmeltUnion17) -> f64 {
     _smelt_tmp_6 = false;
     }
     if _smelt_tmp_6 {
-    _smelt_tmp_15 = match arg { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_15 = match arg { SmeltUnion17::M1(value) => SmeltUnion16::M0(value), SmeltUnion17::M2(value) => SmeltUnion16::M1(value), SmeltUnion17::M0(_) => smelt_throw_union_arm("Response | InitLike", "number") };
     _smelt_tmp_16 = matches!(_smelt_tmp_15.clone(), SmeltUnion16::M0(_));
     let mut _smelt_tmp_17: Option<f64> = None::<f64>;
     if _smelt_tmp_16 {
-    _smelt_tmp_18 = match _smelt_tmp_15 { SmeltUnion16::M0(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_18 = match _smelt_tmp_15 { SmeltUnion16::M0(value) => value, SmeltUnion16::M1(_) => smelt_throw_union_arm("Response", "InitLike") };
     _smelt_tmp_19 = _smelt_tmp_18.status();
     _smelt_tmp_17 = Some(_smelt_tmp_19);
     } else {
-    _smelt_tmp_20 = match _smelt_tmp_15 { SmeltUnion16::M1(value) => value, _ => unreachable!("union guard selected an excluded member") };
+    _smelt_tmp_20 = match _smelt_tmp_15 { SmeltUnion16::M1(value) => value, SmeltUnion16::M0(_) => smelt_throw_union_arm("InitLike", "Response") };
     _smelt_tmp_17 = _smelt_tmp_20.status.clone();
     }
     return _smelt_tmp_17.unwrap_or(0.0);

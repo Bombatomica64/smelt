@@ -368,8 +368,24 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::TypeAssert { value } => {
+                let source_ty = self.hir_expr(*value)?.ty;
                 let lowered_value = self.lower_expr(*value)?;
-                self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
+                // An assertion that drops a union arm throws on it; inside a
+                // `try` that throw needs the handler's unwind edge.
+                if self.current_exception_handler().is_some()
+                    && self.union_drops_arm(source_ty, expr.ty)
+                {
+                    self.place_source_call_op(
+                        expr.ty,
+                        expr.span,
+                        Rvalue::UnknownCast {
+                            value: lowered_value,
+                            target: expr.ty,
+                        },
+                    )?
+                } else {
+                    self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
+                }
             }
             ExprKind::ListPush { list, item } => {
                 let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
