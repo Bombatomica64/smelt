@@ -1036,7 +1036,7 @@ values().unshift(0, ...[3]);
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(unshifts, [[false, true]]);
+    ensure_eq!(unshifts, [[false, true]]);
     Ok(())
 }
 
