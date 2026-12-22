@@ -1290,6 +1290,11 @@ pub enum Terminator {
         default: Option<BlockId>,
     },
     /// Return from the function.
+    ///
+    /// Where the function's own promise is made from its body, returning a
+    /// promise settles it: the exit awaits the promise, and no handler sees it
+    /// reject, because the `catch` around JavaScript's `try { return p }` does
+    /// not either.
     Return(Operand),
     /// Raise an exception-like value and stop normal control flow.
     Throw(Operand),

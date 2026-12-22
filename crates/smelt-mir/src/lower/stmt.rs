@@ -45,7 +45,7 @@ impl LoweringCtx<'_> {
 
         if let Some(tail) = root.tail {
             let operand = self.lower_expr(tail)?;
-            self.terminate(Terminator::Return(operand))?;
+            self.leave_with(operand, self.hir_expr(tail)?.ty)?;
         } else if matches!(self.function.origin, HirOrigin::ClassConstructor { .. }) {
             self.terminate(Terminator::Return(Operand::Move(Place::Local(LocalId(0)))))?;
         } else {
@@ -327,13 +327,13 @@ impl LoweringCtx<'_> {
                         dest: frozen,
                         value: Rvalue::Use(lowered_operand),
                     });
-                    return self.lower_return(Operand::Move(Place::Local(frozen)));
+                    return self.lower_return(Operand::Move(Place::Local(frozen)), Some(from));
                 }
-                self.lower_return(lowered_operand)
+                self.lower_return(lowered_operand, Some(from))
             }
             HirStmt::Return(None) => {
                 let lowered_operand = self.valueless_return_operand()?;
-                self.lower_return(lowered_operand)
+                self.lower_return(lowered_operand, None)
             }
             HirStmt::If {
                 cond,
