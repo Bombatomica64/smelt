@@ -39,8 +39,8 @@ interop) for a tagged runtime value. In Smelt that runtime value is
 `SmeltUnknown`, and every use of it is a cost to justify, not a way to make
 generated code type-check. The same team would refuse a rule that only fires
 for one library's spelling, so Smelt has no library-specific special cases:
-everything lowers through general rules. The full statement is in
-[`AGENTS.md`](AGENTS.md) ("Project scope", "SmeltUnknown boundaries").
+everything lowers through general rules. What a new erasure must prove is in
+[`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md).
 
 Because "it compiles" says nothing about either property, the project measures
 both behavior (generated test suites of real libraries, run in CI) and type
@@ -296,7 +296,7 @@ warning counts in `blocker-logs/clippy-baseline.json`. The baselines are listed
 in [`blocker-logs/README.md`](blocker-logs/README.md), the generated-test
 debugging workflow is in
 [`skills/smelt-debug-workflow/SKILL.md`](skills/smelt-debug-workflow/SKILL.md),
-and the rules no check can enforce are in [`AGENTS.md`](AGENTS.md).
+and the traps no check can catch are in [`AGENTS.md`](AGENTS.md).
 
 Repository layout outside `crates/`:
 
@@ -368,29 +368,30 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 82.52% |
-| Lines | 84.93% |
-| Regions | 78.75% |
-| Branches | 73.71% |
+| Functions | 82.54% |
+| Lines | 84.95% |
+| Regions | 78.76% |
+| Branches | 73.72% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 92.27% | 87.74% | 76.38% |
+| `smelt-codegen-rust` | 92.27% | 87.74% | 76.39% |
 | `smelt-frontend-py` | 88.77% | 84.06% | 73.68% |
-| `smelt-frontend-ts` | 92.83% | 87.02% | 75.64% |
+| `smelt-frontend-ts` | 92.86% | 87.04% | 75.66% |
 | `smelt-hir` | 89.32% | 83.52% | 74.37% |
 | `smelt-mir` | 93.50% | 92.63% | 78.84% |
 | `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 85.51% | 93.88% | 75.76% |
-| `smelt-runtime` | 37.22% | 44.89% | 44.95% |
-| `smelt-specialize` | 71.31% | 79.71% | 62.50% |
+| `smelt-runtime` | 37.20% | 44.88% | 44.95% |
+| `smelt-specialize` | 71.73% | 79.85% | 62.50% |
 | `smelt-stdlib` | 88.93% | 85.84% | 94.51% |
 | `smelt-transpiler` | 85.02% | 83.84% | 73.36% |
 | `smelt-ts-model` | 93.94% | 95.04% | 50.00% |
 | `smelt-ts-types` | 88.31% | 91.89% | 86.73% |
 <!-- COVERAGE:END -->
+
 
 
 

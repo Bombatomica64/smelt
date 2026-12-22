@@ -5843,5 +5843,26 @@ fn trial_type_param_free_carrier() -> TestResult {
         program.contains("fn push_marker(items: SmeltList<SmeltUnknown>)"),
         format!("`push_marker` lifted its `T`:\n{program}"),
     )?;
+/// Functions as `Set` members and `Map` keys compare by identity, the
+/// identity typed `===` compares (`Rc::ptr_eq`), without erasing them: the
+/// runtime's `SmeltJsMember` and `SmeltJsKeyEq` for `Rc<F>`. A
+/// function-typed local is declared at its type (`control_flow.rs`), so
+/// `has(&g)` and `SmeltJsSet::from([g.clone()])` see `Rc<dyn Fn(..)>`, not
+/// the closure's own `Rc<{closure}>`. Main failed rustc (E0277 `Rc<dyn Fn>:
+/// IntoSmeltUnknown`, E0599, E0308). Type preservation: the set and map are
+/// `SmeltJsSet<Rc<dyn Fn(SmeltList<f64>) -> f64>>` and
+/// `SmeltJsMap<Rc<dyn Fn(SmeltList<f64>) -> f64>, JsString>`.
+#[test]
+fn function_collection_members() -> TestResult {
+    let program = verified_program("function_collection_members", &[])?;
+    for spelling in [
+        "SmeltJsSet<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>",
+        "SmeltJsMap<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>, JsString>",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
     Ok(())
 }

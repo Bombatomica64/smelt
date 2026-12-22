@@ -13,7 +13,7 @@ split into two kinds:
   type), or because it needs a host feature the target does not have (a browser
   environment, `node:vm`, V8 stack text). Policy: these stay unsupported; widening
   a typed parameter to `SmeltUnknown` to make them pass is forbidden
-  (`AGENTS.md`, "SmeltUnknown boundaries").
+  (`docs/zero-avoidable-erasure.md`, "Adding an erasure").
 
 The pins and README table carry the counts; this file carries the reasons.
 
