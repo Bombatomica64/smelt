@@ -789,7 +789,7 @@ impl FunctionEmitter<'_> {
         // value expression, coercing each element from the source item type.
         if let (Some(Type::List(source_item)), Some(Type::List(target_item))) =
             (self.mir.types.get(source), self.mir.types.get(target))
-            && source_item != target_item
+            && (source_item != target_item || self.call_rebinds(*source_item))
         {
             // Match operand coercion: an erased generic and unknown have the
             // same element representation, so conversion must preserve aliases.
@@ -842,6 +842,24 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_l: SmeltList<_> = {smelt_owned_value}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {element_text}).collect::<Vec<_>>()) }}",
                 smelt_owned_value = smelt_owned_value.tight(),
                 element_text = element_text.delimited()
+            )));
+        }
+        // A set at another member type, member by member in insertion order.
+        if let (Some(&Type::Set(source_item)), Some(&Type::Set(target_item))) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+            && (source_item != target_item || self.call_rebinds(source_item))
+        {
+            let member = self.rendered_at_type(
+                &RustExpr::path("smelt_value"),
+                source_item,
+                target_item,
+                scope,
+            )?;
+            let target_text = self.collected_container_type(target, scope)?;
+            return Ok(RustExpr::opaque(format!(
+                "{value_text}.iter().map(|smelt_value| {member}).collect::<{target_text}>()",
+                value_text = value_text.tight(),
+                member = member.delimited()
             )));
         }
         // An iterator step at another step type (`entries().next()` read as
@@ -944,12 +962,14 @@ impl FunctionEmitter<'_> {
                 .zip(target_items.iter())
                 .enumerate()
                 .map(|(index, (source_item, target_item))| {
-                    self.rendered_at_type(
-                        &RustExpr::tuple_field(&base, index),
-                        *source_item,
-                        *target_item,
-                        scope,
-                    )
+                    self.at_call_part(source, index, || {
+                        self.rendered_at_type(
+                            &RustExpr::tuple_field(&base, index),
+                            *source_item,
+                            *target_item,
+                            scope,
+                        )
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?
                 .join(", ");
@@ -1173,6 +1193,26 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
         smelt_owned_value: RustExpr,
     ) -> Result<RustExpr, EmitError> {
+        // `T | int | None` returned at `T = int | None`: the callee's absence
+        // and the one its `T` arm holds are layers of the one target.
+        if let Some(&Type::Optional(source_inner, absence)) = self.mir.types.get(source)
+            && self.binds_optional_arm(source_inner)
+        {
+            let present =
+                self.rendered_at_type(&RustExpr::path("smelt_value"), source_inner, target, scope)?;
+            let (_, undefined, null) =
+                smelt_hir::type_normalize::peel_optional(&self.mir.types, target);
+            let absent = if undefined && null && absence == smelt_hir::Absence::Null {
+                "Some(None)"
+            } else {
+                "None"
+            };
+            return Ok(RustExpr::atom(format!(
+                "match {} {{ Some(smelt_value) => {}, None => {absent} }}",
+                smelt_owned_value.delimited(),
+                present.delimited()
+            )));
+        }
         if let Some(reshaped) =
             self.reshape_absence_layers(&smelt_owned_value, source, target, scope)?
         {
@@ -1426,24 +1466,29 @@ impl FunctionEmitter<'_> {
         ) = (self.mir.types.get(source), self.mir.types.get(target))
             && (source_key != target_key
                 || source_value != target_value
+                || self.call_rebinds(source)
                 || self.map_backing_differs(source_ty, target_ty))
         {
             let key_text = if self.mir.types.get(*target_key).is_some_and(Type::is_text) {
                 self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *source_key)?
             } else {
-                self.rendered_at_type(
-                    &RustExpr::path("smelt_key"),
-                    *source_key,
-                    *target_key,
-                    scope,
-                )?
+                self.at_call_part(source, 0, || {
+                    self.rendered_at_type(
+                        &RustExpr::path("smelt_key"),
+                        *source_key,
+                        *target_key,
+                        scope,
+                    )
+                })?
             };
-            let mapped_value_text = self.rendered_at_type(
-                &RustExpr::path("smelt_value"),
-                *source_value,
-                *target_value,
-                scope,
-            )?;
+            let mapped_value_text = self.at_call_part(source, 1, || {
+                self.rendered_at_type(
+                    &RustExpr::path("smelt_value"),
+                    *source_value,
+                    *target_value,
+                    scope,
+                )
+            })?;
             let target_text = self.collected_container_type(target, scope)?;
             return Ok(RustExpr::opaque(format!(
                 "{value_text}.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {mapped_value_text})).collect::<{target_text}>()",
