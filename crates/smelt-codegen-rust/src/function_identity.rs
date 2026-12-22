@@ -336,8 +336,8 @@ pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
         Rvalue::TupleContains { tuple, item } => Some([tuple, item]),
         _ => None,
     };
-    operands.filter(|operands| {
-        !operands.iter().any(|operand| {
+    operands.filter(|pair| {
+        !pair.iter().any(|operand| {
             matches!(
                 operand,
                 Operand::Const(Constant::Undefined | Constant::None)
