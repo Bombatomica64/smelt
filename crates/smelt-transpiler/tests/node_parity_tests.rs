@@ -5645,3 +5645,30 @@ fn assignment_narrows_optional() -> TestResult {
     }
     Ok(())
 }
+
+/// `p.catch(h)` settles with `p`'s value or the handler's, so its value is
+/// their union when they differ: `Promise.all([..3..]).catch(e => [-1, n])`
+/// keeps the handler's two elements instead of padding them into the
+/// receiver's three-element tuple, a string recovery of a number promise
+/// stays a string, and `p.then(f, h)` joins the same way. A handler of the
+/// receiver's own type keeps that type (near-miss). Type preservation, on the
+/// same source: the joins are typed unions, never `SmeltUnknown`.
+#[test]
+fn promise_continuation_join() -> TestResult {
+    let program = verified_program("promise_continuation_join", &[])?;
+    for expected in [
+        "let failed: SmeltUnion",
+        "let word: SmeltUnion",
+        "let same: f64",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("missing `{expected}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("let failed: SmeltUnknown")
+            && !program.contains("let word: SmeltUnknown"),
+        "the continuation joins must stay typed",
+    )
+}

@@ -61,7 +61,7 @@ impl FunctionEmitter<'_> {
             }
             smelt_hir::AsyncOp::Promise => self.promise_constructor_expr(args, dest_ty),
             smelt_hir::AsyncOp::Then => self.promise_then_expr(args, dest_ty),
-            smelt_hir::AsyncOp::Catch => self.promise_catch_expr(args),
+            smelt_hir::AsyncOp::Catch => self.promise_catch_expr(args, dest_ty),
             smelt_hir::AsyncOp::Finally => self.promise_finally_expr(args),
             smelt_hir::AsyncOp::SpawnLocal => {
                 let [future] = args else {
@@ -1114,16 +1114,28 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// `.catch`.
-    fn promise_catch_expr(&self, args: &[Operand]) -> Result<RustExpr, EmitError> {
+    /// `.catch`: the promise settles with the receiver's value or the
+    /// handler's, each rendered at the result's value type (`T | U` when
+    /// they differ, see the frontend's `continuation_join`).
+    fn promise_catch_expr(&self, args: &[Operand], dest_ty: TypeId) -> Result<RustExpr, EmitError> {
         let [future, callback] = args else {
             return Err(EmitError::new(
                 "Promise.catch requires future and callback operands",
             ));
         };
-        let Some(Type::Future(output_ty)) = self.mir.types.get(self.operand_ty(future)?) else {
+        let Some(Type::Future(value_ty)) = self.mir.types.get(self.operand_ty(future)?) else {
             return Err(EmitError::new("Promise.catch receiver must be a future"));
         };
+        let output_ty = match self.mir.types.get(dest_ty) {
+            Some(Type::Future(output_ty)) => output_ty,
+            _ => value_ty,
+        };
+        let fulfilled = self.rendered_at_type(
+            &RustExpr::path("smelt_value"),
+            *value_ty,
+            *output_ty,
+            &self.render_scope(),
+        )?;
         let future_text = self.await_operand_expr(future)?;
         let (prelude, callback_expr) = self.promise_callback_hoist(callback)?;
         // The handler receives the THROWN VALUE, recovered from the
@@ -1153,8 +1165,9 @@ impl FunctionEmitter<'_> {
             &self.render_scope(),
         )?;
         Ok(RustExpr::atom(format!(
-            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ match smelt_source.smelt_reaction_read().await {{ Ok(smelt_value) => Ok::<_, {ERROR_BOX}>(smelt_value), Err(smelt_error) => {{ {settle} Ok::<_, {ERROR_BOX}>({recovered}) }} }} }})) }}",
+            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ match smelt_source.smelt_reaction_read().await {{ Ok(smelt_value) => Ok::<_, {ERROR_BOX}>({fulfilled}), Err(smelt_error) => {{ {settle} Ok::<_, {ERROR_BOX}>({recovered}) }} }} }})) }}",
             future_text = future_text.tight(),
+            fulfilled = fulfilled.delimited(),
             recovered = recovered.delimited()
         )))
     }
