@@ -228,6 +228,18 @@ fn union_arm_list_identity() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: the same in a program where the union slot is the
+/// only reason to link lists, so finding it decides whether the program does.
+/// Type preservation, on the same source: the list keeps its element type.
+#[test]
+fn union_arm_list_alone() -> TestResult {
+    let program = verified_program("union_arm_list_alone", &[])?;
+    ensure(
+        program.contains("names: SmeltList<JsString>"),
+        format!("the list lost its type:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: lists whose element is a union the source spells
 /// (scalars, records, a list arm, an optional union), written through a generic
 /// and through `unknown[]`.
