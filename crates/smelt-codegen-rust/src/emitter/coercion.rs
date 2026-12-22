@@ -894,6 +894,17 @@ impl FunctionEmitter<'_> {
             let erased = self.erase(value)?;
             return self.extract_rendered(&erased, target, scope);
         }
+        // A concrete UNION source (`SmeltUnionN<..>`) too. A guard reaches
+        // here past every arm that names the target (`typeof either ===
+        // "string"` on `U | number`): only an arm holding a type parameter's
+        // value can still hold it, and `project_union_value` hands that case
+        // to its caller, the whole union erased once and recovered at the
+        // target. The union's own `IntoSmeltUnknown` yields the value the
+        // live arm holds, whose run-time tag `extract_rendered` reads.
+        if self.concrete_union_members(source_ty).is_some() {
+            let erased = self.erase(value)?;
+            return self.extract_rendered(&erased, target, scope);
+        }
         let text = self.operand_expr(value)?;
         self.extract_rendered(&text, target, scope)
     }

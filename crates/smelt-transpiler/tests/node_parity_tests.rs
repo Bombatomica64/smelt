@@ -6123,3 +6123,32 @@ fn trial_type_param_free_carrier() -> TestResult {
     )?;
     Ok(())
 }
+
+/// A `U | number` union narrowed past every arm that names the narrowed type
+/// (`typeof either === "string"`) reads the value the `U` arm holds at that
+/// type, erasing the union through its own adapter first; the `number` arm
+/// that names its type is still taken directly. The local keeps its union
+/// enum rather than being erased whole.
+#[test]
+fn union_narrowed_past_named_arms() -> TestResult {
+    let program = verified_program("union_narrowed_past_named_arms", &[])?;
+    let union = program
+        .split("let either: ")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .ok_or_else(|| format!("`either` is not declared:\n{program}"))?;
+    ensure(
+        union.starts_with("SmeltUnion"),
+        format!("`either` lost its union enum: `{union}`"),
+    )?;
+    let enum_name = union.split('<').next().unwrap_or(union);
+    ensure(
+        program.contains("match either.clone().into_smelt_unknown()"),
+        format!("the narrowed `string` read does not erase the union first:\n{program}"),
+    )?;
+    ensure(
+        program.contains(&format!("{enum_name}::M0(value) => value")),
+        format!("the `number` arm is not taken directly:\n{program}"),
+    )?;
+    Ok(())
+}
