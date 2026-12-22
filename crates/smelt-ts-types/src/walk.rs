@@ -18,9 +18,11 @@
 
 use std::collections::HashMap;
 
-use smelt_ts_model::{FileInstantiations, Instantiation, OverloadCall, TsTypeKind};
+use smelt_ts_model::{FileInstantiations, FileKeys, Instantiation, OverloadCall, TsTypeKind};
 use tsrs_ast::{self as ast, Kind, Node, SourceFile, Symbol};
-use tsrs_checker::{ContextFlags, SignatureKind, Type};
+use tsrs_checker::{
+    ContextFlags, SignatureKind, Type, TypeFlags, get_property_name_from_type_exported,
+};
 use tsrs_core::P;
 
 use crate::convert::Converter;
@@ -322,6 +324,77 @@ pub(crate) fn collect_instantiations(
         );
     }
     (found, slots)
+}
+
+/// The declared property each bracket access in `file` names
+/// (`TsTypeFacts::declared_key`).
+pub(crate) fn collect_declared_keys(
+    converter: &mut Converter<'_>,
+    file: P<SourceFile>,
+) -> FileKeys {
+    let mut found = FileKeys::new();
+    let mut work: Vec<P<Node>> = vec![file.as_node()];
+    while let Some(node) = work.pop() {
+        push_children_in_order(node, &mut work);
+        // Where the key's access stands, and what it is a key of.
+        let (at, object, key) = if node.kind() == Kind::ElementAccessExpression {
+            let access = node.as_element_access_expression();
+            (node, access.expression(), access.argument_expression())
+        } else if let Some((pattern, key)) = destructured_key(node) {
+            (key, pattern, key)
+        } else {
+            continue;
+        };
+        if let Some(span) = span_key(file.text(), at)
+            && let Some(name) = declared_key(converter, object, key)
+        {
+            found.insert(span, name);
+        }
+    }
+    found
+}
+
+/// The pattern and the key expression of `computed`, when it is the key of a
+/// destructured property (`{ [key]: local }`).
+fn destructured_key(computed: P<Node>) -> Option<(P<Node>, P<Node>)> {
+    if computed.kind() != Kind::ComputedPropertyName {
+        return None;
+    }
+    let element = computed.parent()?;
+    (element.kind() == Kind::BindingElement)
+        .then(|| Some((element.parent()?, computed.expression()?)))
+        .flatten()
+}
+
+/// The property `key` names on the value of `object`, when it is a constant
+/// string that value's type declares.
+fn declared_key(
+    converter: &mut Converter<'_>,
+    object: P<Node>,
+    spelled: P<Node>,
+) -> Option<String> {
+    let mut key = spelled;
+    while key.kind() == Kind::ParenthesizedExpression {
+        key = key.expression()?;
+    }
+    let ty = converter.checker().get_type_at_location(key);
+    // A binding or a literal reads without an effect, and so does an enum's
+    // member; any other member may be an accessor.
+    let effect_free = match key.kind() {
+        Kind::Identifier | Kind::StringLiteral | Kind::NoSubstitutionTemplateLiteral => true,
+        Kind::PropertyAccessExpression => ty.flags().intersects(TypeFlags::EnumLiteral),
+        _ => false,
+    };
+    if !effect_free || !ty.flags().intersects(TypeFlags::StringLiteral) {
+        return None;
+    }
+    let name = get_property_name_from_type_exported(ty);
+    let object_ty = converter.checker().get_type_at_location(object);
+    let present = converter.checker().get_non_nullable_type(object_ty);
+    converter
+        .checker()
+        .get_property_of_type_exported(present, &name)?;
+    Some(name.into_owned())
 }
 
 /// The function type of the slot taking the generic function `node` names
