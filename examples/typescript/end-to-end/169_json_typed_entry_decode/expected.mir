@@ -174,9 +174,9 @@ async fn main (FuncId(5)) -> None throws
     %15 = dict_keys copy %1.field24
     %16 = string_join move %15, "+"
     %17 = copy %1.field24?.["net"]
-    %18 = move %17 ?? NaN
+    %18 = primitive_cast_js_number move %17
     %19 = copy %1.field24?.["tax"]
-    %20 = move %19 ?? NaN
+    %20 = primitive_cast_js_number move %19
     %21 = move %18 + move %20
     %22 = call @console_log(move %16, move %21) -> bb4
   bb4:

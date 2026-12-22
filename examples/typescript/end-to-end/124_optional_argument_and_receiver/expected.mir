@@ -83,7 +83,7 @@ fn main (FuncId(0)) -> None
     %19 = move %20?.[move %21]
     goto bb9
   bb8:
-    %19 = none
+    %19 = undefined
     goto bb9
   bb9:
     %23 = unknown_is Null copy %3
@@ -95,7 +95,7 @@ fn main (FuncId(0)) -> None
     %25 = move %27
     goto bb12
   bb11:
-    %25 = none
+    %25 = undefined
     goto bb12
   bb12:
     %28 = unknown_is Null copy %3
@@ -106,7 +106,7 @@ fn main (FuncId(0)) -> None
     %30 = move %31?.method11()
     goto bb15
   bb14:
-    %30 = none
+    %30 = undefined
     goto bb15
   bb15:
     %33 = unknown_is Null copy %3
@@ -118,7 +118,7 @@ fn main (FuncId(0)) -> None
     %35 = move %37
     goto bb18
   bb17:
-    %35 = none
+    %35 = undefined
     goto bb18
   bb18:
     %38 = unknown_is Null copy %3
@@ -131,7 +131,7 @@ fn main (FuncId(0)) -> None
     %40 = move %44
     goto bb21
   bb20:
-    %40 = none
+    %40 = undefined
     goto bb21
   bb21:
     %45 = call @console_log(move %19, move %25, move %30, move %35, move %40) -> bb22
@@ -204,7 +204,7 @@ closure ClosureId(1) -> String
     %11 = move %12?.[move %13]
     goto bb8
   bb7:
-    %11 = none
+    %11 = undefined
     goto bb8
   bb8:
     %15 = move %11 == "/"

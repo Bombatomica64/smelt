@@ -78,6 +78,14 @@ pub struct Crate {
     /// constant accessor.
     #[serde(default)]
     pub accessor_fields: Vec<(crate::Symbol, crate::Symbol)>,
+    /// The type `record[key]` has for a key typed as the record's keys, as
+    /// `(record type, read type)`: TypeScript's `S[keyof S]`, the join of the
+    /// record's property read types.
+    ///
+    /// The backend renders such a read as a dispatch on the key over the
+    /// record's fields, and injects each field into this type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyed_record_reads: Vec<(crate::TypeId, crate::TypeId)>,
     /// Function items a frontend lowered from a source construct that is a
     /// CONSTRUCTOR in JavaScript (a plain `function` declaration or
     /// expression). Only these own a `prototype` object as a value; an arrow,
