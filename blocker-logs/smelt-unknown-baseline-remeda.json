@@ -1,10 +1,10 @@
 {
   "version": 1,
   "files_scanned": 390,
-  "total": 63702,
+  "total": 63691,
   "category_totals": {
-    "avoidable-erasure": 12469,
-    "legitimate-boundary": 48906,
+    "avoidable-erasure": 12457,
+    "legitimate-boundary": 48907,
     "runtime-prelude": 2327
   },
   "shapes": [
@@ -6204,13 +6204,6 @@
       "example": "target/compat-repos/remeda/dist-smelt/src/flat_test.rs:186"
     },
     {
-      "category": "avoidable-erasure",
-      "shape": "let mut item: SmeltUnknown;",
-      "occurrences": 13,
-      "files": 13,
-      "example": "target/compat-repos/remeda/dist-smelt/src/clone.rs:121"
-    },
-    {
       "category": "runtime-prelude",
       "shape": "SmeltUnknown::Object(SmeltObject::new(self.into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => \"S\".to_owned(), SmeltUnknown::Undefined => \"S\".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"S\".to_owned(), SmeltUnknown::Function(_) => \"S\".to_owned(), SmeltUnknown::Promise(_) => \"S\".to_owned() }; (key, value.into_smelt_unknown()) }).collect()))",
       "occurrences": 12,
@@ -7003,6 +6996,13 @@
     },
     {
       "category": "avoidable-erasure",
+      "shape": "let mut item: SmeltUnknown;",
+      "occurrences": 12,
+      "files": 12,
+      "example": "target/compat-repos/remeda/dist-smelt/src/clone.rs:121"
+    },
+    {
+      "category": "avoidable-erasure",
       "shape": "move |closure_arg_N: &SmeltUnknown, closure_arg_N: iN, _argN: &SmeltList<SmeltUnknown>| { smelt_reset_this();",
       "occurrences": 12,
       "files": 2,
@@ -7329,13 +7329,6 @@
       "occurrences": 11,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/words_test.rs:1454"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let mut __smelt_for_item: (iN, SmeltUnknown);",
-      "occurrences": 11,
-      "files": 10,
-      "example": "target/compat-repos/remeda/dist-smelt/src/clone.rs:119"
     },
     {
       "category": "avoidable-erasure",
@@ -7749,6 +7742,13 @@
       "occurrences": 10,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/stringToPath_test.rs:915"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "let mut __smelt_for_item: (iN, SmeltUnknown);",
+      "occurrences": 10,
+      "files": 9,
+      "example": "target/compat-repos/remeda/dist-smelt/src/clone.rs:119"
     },
     {
       "category": "avoidable-erasure",
@@ -16240,13 +16240,6 @@
       "occurrences": 3,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/setPath.rs:13"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "pub(crate) fn sum_by_implementation(array: SmeltList<SmeltUnknown>, callbackfn: &dyn Fn(&SmeltUnknown, fN, &SmeltList<SmeltUnknown>) -> SmeltUnionN) -> SmeltUnionN {",
-      "occurrences": 3,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:13"
     },
     {
       "category": "avoidable-erasure",
@@ -29620,6 +29613,13 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "pub(crate) fn sum_by_implementation<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'C'",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:13"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "pub(crate) fn take_implementation<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'C'",
       "occurrences": 1,
       "files": 1,
@@ -29827,13 +29827,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/values.rs:11"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "__smelt_for_item = iter.borrow().get(_smelt_tmp_N).cloned().unwrap_or_else(|| (N, SmeltUnknown::Null));",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:42"
     },
     {
       "category": "avoidable-erasure",
@@ -31020,13 +31013,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "_smelt_tmp_N = match first_entry { SmeltGeneratorResult::Yielded(smelt_value) => Some(smelt_value), SmeltGeneratorResult::Complete(smelt_value) => None::<(iN, SmeltUnknown)> };",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:33"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "_smelt_tmp_N = matches!(_smelt_tmp_N, SmeltUnknown::Array(_));",
       "occurrences": 1,
       "files": 1,
@@ -31615,13 +31601,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: (iN, SmeltUnknown);",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:23"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let _smelt_tmp_N: ::std::rc::Rc<dyn Fn(&SmeltUnknown, fN) -> bool>;",
       "occurrences": 1,
       "files": 1,
@@ -31696,13 +31675,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/intersection.rs:56"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let _smelt_tmp_N: Option<(iN, SmeltUnknown)>;",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:22"
     },
     {
       "category": "avoidable-erasure",
@@ -33435,24 +33407,10 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let first_entry: SmeltGeneratorResult<(iN, SmeltUnknown), ()> = if iter.is_empty() { SmeltGeneratorResult::Complete(()) } else { SmeltGeneratorResult::Yielded(iter.borrow_mut().remove(N)) };",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:28"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let first_invocation: SmeltUnknown;",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/constant_test.rs:29"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let first_value: SmeltUnknown;",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:15"
     },
     {
       "category": "avoidable-erasure",
@@ -33719,13 +33677,6 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/pipe.rs:155"
-    },
-    {
-      "category": "avoidable-erasure",
-      "shape": "let mut iter: SmeltList<(iN, SmeltUnknown)> = Into::<SmeltList<_>>::into(array.borrow().iter().cloned().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as iN, smelt_item)).collect::<Vec<_>>());",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/remeda/dist-smelt/src/sumBy.rs:27"
     },
     {
       "category": "avoidable-erasure",
@@ -35682,13 +35633,13 @@
     }
   ],
   "erasure": {
-    "records": 3358,
-    "avoidable": 2400,
+    "records": 3357,
+    "avoidable": 2399,
     "by_reason": [
       {
         "reason": "erased-generic",
         "class": "avoidable",
-        "count": 708
+        "count": 707
       },
       {
         "reason": "source-unknown",
@@ -35776,7 +35727,7 @@
         "count": 1
       }
     ],
-    "avoidable_lines_total": 2111,
+    "avoidable_lines_total": 2110,
     "avoidable_lines": [
       {
         "file": "packages/remeda/src/internal/lazyDataLastImpl.ts",
@@ -37157,10 +37108,10 @@
         {
           "files": "library",
           "source_files": 216,
-          "avoidable_occurrences": 2106,
-          "records": 1705,
-          "avoidable": 1131,
-          "avoidable_except_explicit_any": 1114,
+          "avoidable_occurrences": 2094,
+          "records": 1704,
+          "avoidable": 1130,
+          "avoidable_except_explicit_any": 1113,
           "by_reason": [
             {
               "reason": "source-unknown",
@@ -37175,7 +37126,7 @@
             {
               "reason": "erased-generic",
               "class": "avoidable",
-              "count": 417
+              "count": 416
             },
             {
               "reason": "open-layout",

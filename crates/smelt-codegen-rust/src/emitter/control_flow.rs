@@ -442,6 +442,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(());
         }
+        let _type_param_free = self.trial_boundary_for_statement(statement)?;
         match statement {
             Statement::Assign { dest, value } => {
                 // A member read a later erased call invokes snapshots its
@@ -692,7 +693,10 @@ impl FunctionEmitter<'_> {
                         out,
                     );
                 }
-                self.emit_call_terminator_statement(callee, args, *dest, out)?;
+                {
+                    let _type_param_free = self.trial_boundary_for_call(terminator, *dest)?;
+                    self.emit_call_terminator_statement(callee, args, *dest, out)?;
+                }
                 self.emit_block(self.block(*target)?, out)
             }
             Terminator::Await {

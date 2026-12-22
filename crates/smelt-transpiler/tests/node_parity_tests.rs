@@ -5823,3 +5823,25 @@ fn mapped_typeof_narrowing() -> TestResult {
     verified_program("mapped_typeof_narrowing", &[])?;
     Ok(())
 }
+
+/// A statement whose values all mention none of the function's type
+/// parameters renders the same generic or erased, so its use of the erased
+/// carrier (a callback's `unknown` answer tested or serialized, an `any`
+/// walked by key) leaves `T` generic. Type preservation: those functions keep
+/// their generic signatures. A body that hands a list of `T` to the carrier,
+/// and writes through that alias, stays erased: the list sees the write.
+#[test]
+fn trial_type_param_free_carrier() -> TestResult {
+    let program = verified_program("trial_type_param_free_carrier", &[])?;
+    for name in ["count_truthy", "describe_all", "lookup"] {
+        ensure(
+            program.contains(&format!("fn {name}<")),
+            format!("`{name}` is not generic:\n{program}"),
+        )?;
+    }
+    ensure(
+        program.contains("fn push_marker(items: SmeltList<SmeltUnknown>)"),
+        format!("`push_marker` lifted its `T`:\n{program}"),
+    )?;
+    Ok(())
+}
