@@ -672,6 +672,9 @@ pub(crate) fn substituted_inherited_member(
     smelt_mir::map_function_types(&mut copy, |ty| {
         generic_bindings::substitute_existing_type(mir, ty, &substitutions)
     });
+    smelt_mir::map_type_arguments(&mut copy, |ty| {
+        generic_bindings::substitute_existing_type(mir, ty, &substitutions)
+    });
     // A method copy's receiver is the RECEIVING class: its fields are read at
     // the flattened layout `owner` stores (whose slots are rendered at the
     // substituted types), not at the base instantiation the declaration

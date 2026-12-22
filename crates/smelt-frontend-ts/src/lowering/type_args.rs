@@ -33,7 +33,7 @@ impl ModuleBuilder<'_> {
                 .arguments
                 .iter()
                 .map(|(name, ty)| TypeArgument {
-                    param: self.intern_source_name(name),
+                    param: self.intern_type_name(name),
                     value: self.type_argument(*ty),
                 })
                 .collect(),

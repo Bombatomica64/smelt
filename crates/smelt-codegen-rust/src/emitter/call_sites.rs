@@ -106,21 +106,6 @@ pub(super) struct CallSite<'mir> {
     pub(super) block_span: Span,
 }
 
-/// The type arguments an rvalue's call gives the item it names.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "recognises the rvalues that call an item by name; no other carries type arguments"
-)]
-const fn rvalue_type_args(rvalue: &Rvalue) -> Option<&TypeArguments> {
-    match rvalue {
-        Rvalue::BoundMethod { type_args, .. }
-        | Rvalue::UnionMethod { type_args, .. }
-        | Rvalue::OptionalMethod { type_args, .. }
-        | Rvalue::StaticDispatch { type_args, .. } => Some(type_args),
-        _ => None,
-    }
-}
-
 /// The call an rvalue makes, with its arguments, and what a counted call of
 /// its kind is classified through; `None` for an rvalue that calls nothing.
 #[expect(
@@ -218,7 +203,7 @@ pub(super) fn for_each_call<'mir>(
             visit(CallSite {
                 callable,
                 args,
-                type_args: statement.value().and_then(rvalue_type_args),
+                type_args: statement.value().and_then(Rvalue::type_args),
                 dest,
                 counted: dest.and(through),
                 handled: false,
@@ -257,7 +242,7 @@ pub(super) fn for_each_call<'mir>(
         };
         let type_args = match callee {
             Callee::Static(_, type_args) => Some(type_args),
-            Callee::Op(operation, _) => rvalue_type_args(operation),
+            Callee::Op(operation, _) => operation.type_args(),
             Callee::BaseInit(_) | Callee::Builtin(_) | Callee::Indirect(_) => None,
         };
         visit(CallSite {

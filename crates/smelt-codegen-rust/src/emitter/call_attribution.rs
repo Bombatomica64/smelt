@@ -916,22 +916,30 @@ impl Attribution<'_> {
             let binding = if let Some(call) = &pinned {
                 call.bindings.get(name)
             } else {
-                // A call that does not pin the callee passes only an argument at
-                // a bare `T` through at its own type; every other argument is
-                // converted to the parameter with `T` erased.
+                // A call that does not pin the callee erases every argument. One
+                // at a bare `T` that is erased already keeps its own spelling
+                // (`Option<SmeltUnknown>`).
                 slots
                     .iter()
                     .zip(&actual)
                     .filter(|(slot, _)| {
                         matches!(self.mir.types.get(**slot), Some(Type::TypeParam { name: own }) if *own == name)
                     })
-                    .find_map(|(_, passed)| passed.map(TypeParamBinding::Concrete))
+                    .filter_map(|(_, passed)| *passed)
+                    .find(|passed| {
+                        crate::generic_bindings::actual_type_is_erased(self.mir, *passed, &|own| {
+                            caller.is_union_arm_param(own)
+                        })
+                    })
+                    .map(TypeParamBinding::Concrete)
                     .or_else(|| unpinned(evidence.as_ref(), name))
             };
             found.push(self.type_argument(caller, name, binding));
         }
         if let Some(stated) = site.type_args {
-            for param in self.mir.own_type_params(function) {
+            let declared = self.mir.own_type_params(function);
+            let stated = stated.for_params(declared, &self.mir.types, &self.mir.symbols);
+            for param in declared {
                 let name = symbol(self.mir, param.name);
                 if let Some(argument) = found.iter_mut().find(|found| found.parameter == name) {
                     argument.stated = stated.of(param.name).map(|value| match value {

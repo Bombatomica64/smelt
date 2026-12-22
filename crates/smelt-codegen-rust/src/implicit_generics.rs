@@ -79,6 +79,7 @@ pub fn settle_implicit_generics(mir: &mut Mir) -> Vec<ErasureRecord> {
             }
         }
     }
+    mir.align_type_arguments();
     records
 }
 

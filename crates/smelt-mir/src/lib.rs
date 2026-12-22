@@ -57,9 +57,10 @@ pub mod reachability;
 pub mod this_channel;
 /// The IR's own read/define traversal.
 mod traversal;
+/// Every MIR position that holds a type, walked by one visitor.
+mod type_arguments;
 /// MIR operational type normalization.
 mod type_normalize;
-/// Every MIR position that holds a type, walked by one visitor.
 mod type_positions;
 /// MIR core data types.
 mod types;
@@ -75,6 +76,7 @@ pub use list_escape::{
 };
 pub use lower::{LowerError, PENDING_THROWN_LOCAL, lower_hir};
 pub use traversal::{Body, BodyOwner, Edge, MirBody, MirBodyMut, Read, ReadMut};
+pub use type_arguments::map_type_arguments;
 pub use type_normalize::normalize_operational_types;
 pub use type_positions::{for_each_function_type, map_function_types};
 pub use types::*;

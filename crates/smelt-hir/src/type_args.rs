@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::item::TypeParamDef;
 use crate::op_field_types::OpFieldTypes;
+use crate::symbol::SymbolInterner;
 use crate::{Symbol, Type, TypeId, TypeInterner};
 
 /// Why a type argument is not known.
@@ -137,11 +138,26 @@ impl TypeArguments {
     }
 
     /// These arguments for an item declaring `params`: one entry per parameter, in
-    /// its order. The source names its arguments by the parameters it declares;
-    /// a parameter it does not name is one the compiler added, or another
-    /// signature's.
+    /// its order. The source names its arguments by the parameters it declares,
+    /// as they are spelled: a parameter's symbol says which item declares it,
+    /// which a use of the item does not know. A parameter the source does not
+    /// name is one the compiler added, or another signature's.
     #[must_use]
-    pub fn for_params(&self, params: &[TypeParamDef], types: &TypeInterner) -> Self {
+    pub fn for_params(
+        &self,
+        params: &[TypeParamDef],
+        types: &TypeInterner,
+        symbols: &SymbolInterner,
+    ) -> Self {
+        let named = |param: Symbol| match self {
+            Self::Each(arguments) => arguments
+                .iter()
+                .find(|argument| {
+                    argument.param == param || symbols.get(argument.param) == symbols.get(param)
+                })
+                .map(|argument| argument.value),
+            Self::Unresolved(_) => None,
+        };
         let parts = params.iter().filter_map(|param| param.callable_view).fold(
             HashSet::new(),
             |mut found, view| {
@@ -153,11 +169,7 @@ impl TypeArguments {
             params
                 .iter()
                 .map(|param| {
-                    let stated = match self {
-                        Self::Each(_) => self.of(param.name),
-                        Self::Unresolved(_) => None,
-                    };
-                    let value = stated.unwrap_or_else(|| {
+                    let value = named(param.name).unwrap_or_else(|| {
                         let added = param.implicit_param.is_some() || parts.contains(&param.name);
                         TypeArgumentValue::Unresolved(match self {
                             _ if added => UnresolvedTypeArgument::SynthesizedParameter,
@@ -177,6 +189,17 @@ impl TypeArguments {
                 })
                 .collect(),
         )
+    }
+
+    /// Rewrite every type these arguments name.
+    pub fn map(&mut self, mut map: impl FnMut(TypeId) -> TypeId) {
+        if let Self::Each(arguments) = self {
+            for argument in arguments {
+                if let TypeArgumentValue::Resolved(ty) = &mut argument.value {
+                    *ty = map(*ty);
+                }
+            }
+        }
     }
 
     /// The types these arguments name.
@@ -247,18 +270,11 @@ impl fmt::Display for TypeArguments {
     }
 }
 
+/// None: a type argument says what a parameter stands for, and no value is held
+/// at it. What the program spells must not depend on it, so a pass over the
+/// types of values does not see it; [`TypeArguments::map`] rewrites it.
 impl OpFieldTypes for TypeArguments {
-    /// None: a type argument says what a parameter stands for, and no value is
-    /// held at it. What the program spells must not depend on it.
     fn visit_types(&self, _visit: &mut dyn FnMut(TypeId)) {}
 
-    fn map_types(&mut self, map: &mut dyn FnMut(TypeId) -> TypeId) {
-        if let Self::Each(arguments) = self {
-            for argument in arguments {
-                if let TypeArgumentValue::Resolved(ty) = &mut argument.value {
-                    *ty = map(*ty);
-                }
-            }
-        }
-    }
+    fn map_types(&mut self, _map: &mut dyn FnMut(TypeId) -> TypeId) {}
 }

@@ -13,5 +13,4 @@ pub(super) mod abstract_class_unions;
 pub(super) mod generic_records;
 pub(super) mod inherited_types;
 pub(super) mod throwing;
-pub(super) mod type_arguments;
 pub(super) mod unbound_bindings;

@@ -991,9 +991,6 @@ fn run_finalization_passes(mir: &mut Mir, facts: &LoweringFacts) -> Result<(), L
     // every read of one the analysis cannot prove assigned is preceded by a
     // `BindingCheck`, which can throw -- so it runs before the throwing fixpoint.
     passes::unbound_bindings::check_unbound_bindings(mir, facts)?;
-    // Requires: every body lowered. Establishes: a static call states one type
-    // argument per type parameter of its callee, in order.
-    passes::type_arguments::align_type_arguments(mir);
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);
@@ -1018,6 +1015,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &LoweringFacts) -> Result<(), L
     // Requires: normalized types. Establishes: every type an inherited member
     // copy is emitted at is in the table, so its declaration is emitted.
     passes::inherited_types::intern_inherited_member_types(mir);
+    // Requires: every type the program spells is in the table. Establishes: a
+    // static call states one type argument per type parameter of its callee, in
+    // order, each the spelled type where there is one.
+    mir.align_type_arguments();
     // The passes above rewrote tables a by-name lookup may already have
     // indexed; the index is rebuilt on first use from the MIR as it now is.
     mir.clear_index();

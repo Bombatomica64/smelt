@@ -14,6 +14,9 @@
 //! hand-written `Rvalue` variants and every statement, terminator and table
 //! entry are matched exhaustively, without wildcards.
 //!
+//! The type arguments a call states are not positions: no value is held at
+//! them ([`crate::type_arguments`]). [`Mir::map_types`] rewrites them too.
+//!
 //! Each walk comes in a visiting form (`&self`) and a mapping form
 //! (`&mut self`) written side by side, so the two cannot list different
 //! positions.
@@ -90,10 +93,9 @@ macro_rules! define_rvalue_types {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::UnionMethod { .. }
+                    | Self::BoundMethod { .. }
                     | Self::Await(..) => {}
-                    Self::UnionMethod { type_args, .. } | Self::BoundMethod { type_args, .. } => {
-                        type_args.visit_types(visit);
-                    }
                     $(
                         Self::$name $({ $($field,)* })? => {
                             $($(op_field_types!(visit visit, $kind, $field);)*)?
@@ -120,10 +122,9 @@ macro_rules! define_rvalue_types {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::UnionMethod { .. }
+                    | Self::BoundMethod { .. }
                     | Self::Await(..) => {}
-                    Self::UnionMethod { type_args, .. } | Self::BoundMethod { type_args, .. } => {
-                        type_args.map_types(map);
-                    }
                     $(
                         Self::$name $({ $($field,)* })? => {
                             $($(op_field_types!(map map, $kind, $field);)*)?
@@ -171,8 +172,10 @@ impl Terminator {
                         visit(*ty);
                     }
                 }
-                Callee::Static(_, type_args) => type_args.visit_types(visit),
-                Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
+                Callee::Static(..)
+                | Callee::Indirect(_)
+                | Callee::Builtin(_)
+                | Callee::BaseInit(_) => {}
             },
             Self::Goto(_)
             | Self::Await { .. }
@@ -193,8 +196,10 @@ impl Terminator {
                         *ty = map(*ty);
                     }
                 }
-                Callee::Static(_, type_args) => type_args.map_types(map),
-                Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
+                Callee::Static(..)
+                | Callee::Indirect(_)
+                | Callee::Builtin(_)
+                | Callee::BaseInit(_) => {}
             },
             Self::Goto(_)
             | Self::Await { .. }
@@ -436,8 +441,8 @@ impl Mir {
         }
     }
 
-    /// Rewrite every type id [`Self::visit_types`] visits, with access to the
-    /// type table while doing so.
+    /// Rewrite every type id [`Self::visit_types`] visits, then every type
+    /// argument a call states, with access to the type table while doing so.
     ///
     /// The tables are taken out of `self` for the walk so `map` may intern
     /// through `types`; they are put back before this returns.
@@ -477,5 +482,6 @@ impl Mir {
         self.interfaces = interfaces;
         self.globals = globals;
         self.inherited_member_types = inherited_member_types;
+        self.map_type_arguments(map_in);
     }
 }
