@@ -1120,7 +1120,8 @@ impl FunctionEmitter<'_> {
         }
         let negate = is_negated_equality(op);
         let (Some((_, left_optional)), Some((_, right_optional))) =
-            (self.function_slot(lhs)?, self.function_slot(rhs)?) else {
+            (self.function_slot(lhs)?, self.function_slot(rhs)?)
+        else {
             return Ok(None);
         };
         if !left_optional && !right_optional {

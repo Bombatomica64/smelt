@@ -328,6 +328,22 @@ pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
     }
 }
 
+/// The key `value` looks up in a set or a dict, or `None` when it is no such
+/// lookup: one more value found by identity when it is a function.
+pub(crate) fn looked_up_key(value: &Rvalue) -> Option<&Operand> {
+    match value {
+        Rvalue::SetContains { item: key, .. }
+        | Rvalue::SetRemove { item: key, .. }
+        | Rvalue::DictContainsKey { key, .. }
+        | Rvalue::DictRemoveKey { key, .. }
+        | Rvalue::DictGet { key, .. }
+        | Rvalue::DictSetDefault { key, .. }
+        | Rvalue::DictPop { key, .. }
+        | Rvalue::PythonDictRead { key, .. } => Some(key),
+        _ => None,
+    }
+}
+
 /// The type a compared operand reads, through the field or element it names.
 fn compared_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
     match operand.place()? {

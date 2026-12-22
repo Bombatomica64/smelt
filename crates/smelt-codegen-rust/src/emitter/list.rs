@@ -1,8 +1,8 @@
 //! List emission helpers.
 
 use super::union::union_name;
-use crate::emitter::binary_ops::FunctionKeyForm;
 use super::*;
+use crate::emitter::binary_ops::FunctionKeyForm;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
@@ -166,7 +166,10 @@ impl FunctionEmitter<'_> {
     /// `Rc`, an erased wrapper) are linked in the erased runtime rather than
     /// equal allocations. Comparing keys borrows the needle, so a name is
     /// searched for as often as the source does, and takes a borrowed
-    /// `&dyn Fn` parameter too. An absent needle is never a member.
+    /// `&dyn Fn` parameter too. The needle may be of another callable type
+    /// (a function that raises searched among ones whose type says they do
+    /// not): the members were adapted from it and share its identity. An
+    /// absent needle is never a member.
     pub(super) fn function_member_search(
         &self,
         member: &RustExpr,
@@ -176,12 +179,9 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(member_ty), Some(Type::Function(_))) {
             return Ok(None);
         }
-        let Some((function_ty, optional)) = self.function_slot(needle)? else {
+        let Some((_, optional)) = self.function_slot(needle)? else {
             return Ok(None);
         };
-        if function_ty != member_ty {
-            return Ok(None);
-        }
         let pointer = self.function_reference_key(member, member_ty)?;
         let member_key = if self.context.demand().has(Need::Unknown) {
             format!("smelt_function_identity_of({pointer})")

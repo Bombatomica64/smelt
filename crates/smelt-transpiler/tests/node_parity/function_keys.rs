@@ -26,3 +26,11 @@ fn function_key_lookup() -> TestResult {
 fn function_key_lookup_alone() -> TestResult {
     verified_program("function_key_lookup_alone", &[]).map(|_| ())
 }
+
+/// Behaviour, against Node: a function that throws, stored where the callable
+/// type is another one and so through an adapter, is still found by `===`,
+/// `includes` and `indexOf`, directly and through a parameter.
+#[test]
+fn function_identity_adapted() -> TestResult {
+    verified_program("function_identity_adapted", &[]).map(drop)
+}

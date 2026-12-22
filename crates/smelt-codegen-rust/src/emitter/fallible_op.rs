@@ -72,11 +72,7 @@ impl FunctionEmitter<'_> {
     /// The argument of the `KeyError` a missing key raises: `reference`, a
     /// reference to the key, or for a function, which has no text of its own
     /// at run time, what `repr` says of its identity.
-    fn raised_key_text(
-        &self,
-        reference: &RustExpr,
-        key_ty: TypeId,
-    ) -> Result<String, EmitError> {
+    fn raised_key_text(&self, reference: &RustExpr, key_ty: TypeId) -> Result<String, EmitError> {
         if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
             return Ok(reference.delimited().to_string());
         }
@@ -108,7 +104,12 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict pop receiver must be a dict"));
         };
         let dict_text = self.dict_receiver_text(dict)?;
-        let key_text = self.operand_expr(key)?;
+        let key_text = if matches!(self.mir.types.get(*key_ty), Some(Type::Function(_))) {
+            // A function key is a shared handle of the dict's callable type.
+            self.value_at_type(key, *key_ty)?
+        } else {
+            self.operand_expr(key)?
+        };
         let remove = self.dict_remove_method(dict_ty, *key_ty);
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
