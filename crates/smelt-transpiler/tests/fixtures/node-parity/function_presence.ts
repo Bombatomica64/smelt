@@ -4,15 +4,12 @@ function double(n: number): number {
   return n * 2;
 }
 
-function checked(n: number): number {
-  if (n < 0) {
-    throw new Error("negative");
-  }
-  return n;
+function negate(n: number): number {
+  return -n;
 }
 
 function pick(flag: boolean): Step | undefined {
-  return flag ? checked : undefined;
+  return flag ? negate : undefined;
 }
 
 function shown(label: string, show: ((text: string) => string) | null): string {
@@ -25,5 +22,5 @@ function run(step: Step, n: number): number {
 
 const held = pick(true);
 console.log(held === undefined, held !== undefined, pick(false) === undefined);
-console.log(run(double, 4), run(checked, 5));
+console.log(run(double, 4), run(negate, 5));
 console.log(shown("a", null), shown("b", (text) => `${text}!`));

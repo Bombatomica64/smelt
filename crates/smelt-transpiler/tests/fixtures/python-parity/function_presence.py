@@ -22,7 +22,7 @@ def shown(label: str, show: Callable[[str], str] | None) -> str:
 
 
 def run(step: Step | None, n: int) -> int:
-    if step == None:
+    if step is None:
         return -1
     return step(n)
 
@@ -39,7 +39,7 @@ class Handler:
 
 def main() -> None:
     held = pick(True)
-    print(held is None, held is not None, pick(False) is None)
+    print(held is None, held is not None, held == None, pick(False) is None)
     print(run(double, 4), run(checked, 5), run(None, 6))
     print(shown("a", None), shown("b", lambda text: text + "!"))
     print(Handler(checked).ready(), Handler(None).ready())
