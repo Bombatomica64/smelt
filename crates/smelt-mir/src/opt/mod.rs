@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{LocalId, Mir, MirFunction, Operand, Place, ReadMut, Rvalue, Statement, Terminator};
-pub(crate) use shared_locals::SharedLocals;
+use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
 mod dict_default_insert_elision;
@@ -21,7 +21,7 @@ mod list_ascending_fill;
 mod list_copy_elision;
 mod move_on_last_use;
 mod rest_call_fusion;
-mod shared_locals;
+pub mod shared_locals;
 mod temp_copy_forwarding;
 mod unobserved_receiver_bind;
 

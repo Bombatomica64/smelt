@@ -26,6 +26,7 @@ pub struct SharedLocals {
 
 impl SharedLocals {
     /// Computes the shared locals of every function and closure body.
+    #[must_use]
     pub fn of(mir: &Mir) -> Self {
         let writes = capture_writes(&mir.closures);
         let functions = mir
@@ -55,11 +56,13 @@ impl SharedLocals {
     }
 
     /// The shared locals of the function at `index`.
+    #[must_use]
     pub fn of_function(&self, index: usize) -> Option<&HashSet<LocalId>> {
         self.functions.get(index)
     }
 
     /// The shared locals of the closure at `index`.
+    #[must_use]
     pub fn of_closure(&self, index: usize) -> Option<&HashSet<LocalId>> {
         self.closures.get(index)
     }

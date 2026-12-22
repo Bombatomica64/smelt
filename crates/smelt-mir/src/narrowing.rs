@@ -38,7 +38,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use smelt_hir::{Absence, BinOp, Language, PrimitiveCastOp, Type, UnaryOp};
 
 use crate::definite_assignment::yield_edges;
-use crate::opt::SharedLocals;
+use crate::opt::shared_locals::SharedLocals;
 use crate::{
     BasicBlock, BlockId, BodyOwner, Constant, LocalId, Mir, MirBody, Operand, Rvalue, Statement,
     Terminator,
@@ -56,33 +56,35 @@ impl AssertedOptionals {
     #[must_use]
     pub fn compute(mir: &Mir) -> Self {
         let mut by_body = HashMap::new();
-        let mut shared = None;
+        let mut computed = None;
         for body in mir.bodies() {
             let candidates = payload_reads(mir, body.view());
             if candidates.is_empty() {
                 continue;
             }
-            let shared = shared.get_or_insert_with(|| SharedLocals::of(mir));
+            let shared = computed.get_or_insert_with(|| SharedLocals::of(mir));
             let (writable, language) = match body.owner {
                 BodyOwner::Function(id) => (
                     shared.of_function(id.index()),
-                    mir.function(id).map(|function| function.language),
+                    mir.function(id)
+                        .map_or(Language::TypeScript, |function| function.language),
                 ),
                 BodyOwner::Closure(id) => (
                     shared.of_closure(id.index()),
-                    mir.closure(id).map(|closure| closure.language),
+                    mir.closure(id)
+                        .map_or(Language::TypeScript, |closure| closure.language),
                 ),
             };
             let tests = Tests {
                 mir,
                 body,
-                language: language.unwrap_or(Language::TypeScript),
+                language,
                 tracked: candidates
                     .iter()
                     .copied()
                     .filter(|local| !writable.is_some_and(|written| written.contains(local)))
                     .collect(),
-                absent_temps: absent_temps(body.view()),
+                absent_temps: absent_temps(body.view(), language),
             };
             let asserted = tests.asserted(&candidates);
             if !asserted.is_empty() {
@@ -129,28 +131,23 @@ fn payload_reads(mir: &Mir, body: crate::Body<'_>) -> HashSet<LocalId> {
 
 /// The locals whose one definition is an absent constant, with that constant's
 /// absence: the other side of a comparison lowered through a temporary.
-fn absent_temps(body: crate::Body<'_>) -> HashMap<LocalId, Absence> {
+fn absent_temps(body: crate::Body<'_>, language: Language) -> HashMap<LocalId, Absence> {
     let counts = body.assignment_counts();
     body.blocks
         .iter()
         .flat_map(|block| &block.statements)
-        .filter_map(|statement| match statement {
-            Statement::Assign {
+        .filter_map(|statement| {
+            let Statement::Assign {
                 dest,
                 value: Rvalue::Use(Operand::Const(constant)),
-            } if counts.get(dest) == Some(&1) => Some((*dest, constant_absence(constant)?)),
-            _ => None,
+            } = statement
+            else {
+                return None;
+            };
+            let absence = constant.absence(language)?;
+            (counts.get(dest) == Some(&1)).then_some((*dest, absence))
         })
         .collect()
-}
-
-/// The absent value `constant` is.
-const fn constant_absence(constant: &Constant) -> Option<Absence> {
-    match constant {
-        Constant::None => Some(Absence::Null),
-        Constant::Undefined => Some(Absence::Undefined),
-        _ => None,
-    }
 }
 
 /// What a boolean local's having one value would prove present.
@@ -290,12 +287,12 @@ impl Tests<'_> {
         }
         let mut asserted: HashSet<LocalId> =
             candidates.difference(&self.tracked).copied().collect();
-        for (block, facts) in blocks.iter().zip(entry) {
+        for (block, reached) in blocks.iter().zip(entry) {
             // A block no edge reaches never reads anything.
-            let Some(facts) = facts else { continue };
+            let Some(at_entry) = reached else { continue };
             self.step(
                 block,
-                facts,
+                at_entry,
                 &mut |statement, facts| {
                     if let Some(local) = payload_read(self.mir, self.body.view(), statement)
                         && !facts.present.contains(&local)
@@ -330,8 +327,8 @@ impl Tests<'_> {
                 .value()
                 .map(|value| [true, false].map(|outcome| self.proves(value, outcome, &facts)));
             facts.forget(dest);
-            for (outcome, implied) in [true, false].into_iter().zip(proves.into_iter().flatten()) {
-                let Some(mut implied) = implied else { continue };
+            for (outcome, proof) in [true, false].into_iter().zip(proves.into_iter().flatten()) {
+                let Some(mut implied) = proof else { continue };
                 if let Implied::Present(locals) = &mut implied {
                     locals.remove(&dest);
                 }
@@ -367,66 +364,74 @@ impl Tests<'_> {
         let present = |local: LocalId| Implied::Present(HashSet::from([local]));
         let tracked =
             |operand: &Operand| operand.local().filter(|local| self.tracked.contains(local));
-        match value {
-            Rvalue::Use(Operand::Const(Constant::Bool(constant))) => {
-                (*constant != outcome).then_some(Implied::Unreachable)
-            }
-            Rvalue::Use(operand) => facts.when.get(&(operand.local()?, outcome)).cloned(),
-            Rvalue::Unary {
-                op: UnaryOp::Not,
-                operand,
-            } => match tracked(operand) {
+        if let Rvalue::Use(Operand::Const(Constant::Bool(constant))) = value {
+            return (*constant != outcome).then_some(Implied::Unreachable);
+        }
+        if let Rvalue::Use(operand) = value {
+            return facts.when.get(&(operand.local()?, outcome)).cloned();
+        }
+        if let Rvalue::Unary {
+            op: UnaryOp::Not,
+            operand,
+        } = value
+        {
+            return match tracked(operand) {
                 Some(local) => (!outcome).then(|| present(local)),
                 None => facts.when.get(&(operand.local()?, !outcome)).cloned(),
-            },
-            Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToBool,
-                operand,
-            } => match tracked(operand) {
+            };
+        }
+        if let Rvalue::PrimitiveCast {
+            op: PrimitiveCastOp::ToBool,
+            operand,
+        } = value
+        {
+            return match tracked(operand) {
                 Some(local) => outcome.then(|| present(local)),
                 None => facts.when.get(&(operand.local()?, outcome)).cloned(),
-            },
-            Rvalue::Binary { op, lhs, rhs } => {
-                let (strict, equal) = match op {
-                    BinOp::Eq => (false, true),
-                    BinOp::NotEq => (false, false),
-                    BinOp::StrictEq | BinOp::JsStrictEq => (true, true),
-                    BinOp::StrictNotEq | BinOp::JsStrictNotEq => (true, false),
-                    _ => return None,
-                };
-                let (local, absent) = match (tracked(lhs), tracked(rhs)) {
-                    (Some(local), None) => (local, self.absence_of(rhs)?),
-                    (None, Some(local)) => (local, self.absence_of(lhs)?),
-                    _ => return None,
-                };
-                let Some(Type::Optional(_, own)) =
-                    self.mir.types.get(self.body.local_decl(local)?.ty)
-                else {
-                    return None;
-                };
-                let names_it = !strict || self.language == Language::Python || *own == absent;
-                (names_it && outcome != equal).then(|| present(local))
-            }
-            _ => None,
+            };
         }
+        let Rvalue::Binary { op, lhs, rhs } = value else {
+            return None;
+        };
+        let strict = matches!(
+            op,
+            BinOp::StrictEq | BinOp::JsStrictEq | BinOp::StrictNotEq | BinOp::JsStrictNotEq
+        );
+        let equal = matches!(op, BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq);
+        if !(strict || equal || *op == BinOp::NotEq) {
+            return None;
+        }
+        let (local, absent) = match (tracked(lhs), tracked(rhs)) {
+            (Some(local), None) => (local, self.absence_of(rhs)?),
+            (None, Some(local)) => (local, self.absence_of(lhs)?),
+            (Some(_), Some(_)) | (None, None) => return None,
+        };
+        let Some(Type::Optional(_, own)) = self.mir.types.get(self.body.local_decl(local)?.ty)
+        else {
+            return None;
+        };
+        let names_it = !strict || *own == absent;
+        (names_it && outcome != equal).then(|| present(local))
     }
 
     /// The absent value `operand` always is.
     fn absence_of(&self, operand: &Operand) -> Option<Absence> {
         match operand {
-            Operand::Const(constant) => constant_absence(constant),
-            _ => self.absent_temps.get(&operand.local()?).copied(),
+            Operand::Const(constant) => constant.absence(self.language),
+            Operand::Copy(_) | Operand::Move(_) => {
+                self.absent_temps.get(&operand.local()?).copied()
+            }
         }
     }
 }
 
 /// `facts` on an edge that writes `defines`.
 fn without(facts: &Facts, defines: Option<LocalId>) -> Facts {
-    let mut facts = facts.clone();
+    let mut kept = facts.clone();
     if let Some(local) = defines {
-        facts.forget(local);
+        kept.forget(local);
     }
-    facts
+    kept
 }
 
 #[cfg(test)]

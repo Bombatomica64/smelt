@@ -6,6 +6,7 @@ use crate::lowering::{
     ArrayExpressionElement, Body, Expr, ExprKind, Literal, ModuleBuilder, SetProjectionOp,
     SmeltError, Type,
 };
+use oxc::ast::ast::SpreadElement;
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 
@@ -522,17 +523,7 @@ impl ModuleBuilder<'_> {
         for element in &array.elements {
             match element {
                 ArrayExpressionElement::SpreadElement(spread) => {
-                    let spread_value = self.expression(&spread.argument, body)?;
-                    // Same rule for a view spread among other elements
-                    // (`[...view, 0]`): convert it to its elements here, before
-                    // the pieces are unified, so the list stays numeric.
-                    let element_span = self.span(spread.span.start, spread.span.end);
-                    let spread_value = self.iterated_value(spread_value, element_span, body)?;
-                    let spread_value = self.map_spread_entries(spread_value, element_span, body);
-                    let spread_value = self
-                        .typed_array_spread_list(spread_value, element_span, body)
-                        .or_else(|| self.match_array_view(spread_value, element_span, body))
-                        .unwrap_or(spread_value);
+                    let spread_value = self.spread_operand(spread, body)?;
                     pieces.push(SpreadPiece::Spread(spread_value, spread.span));
                 }
                 ArrayExpressionElement::Elision(_) => {
@@ -545,6 +536,52 @@ impl ModuleBuilder<'_> {
             }
         }
         self.list_from_spread_pieces(&pieces, type_hint, array.span, body)
+    }
+
+    /// Lower the operand of `...operand` to the value its elements are read
+    /// from: an object to its `[Symbol.iterator]()`, a `Map` to its entries, a
+    /// typed-array view or a regex match to its elements.
+    fn spread_operand(
+        &mut self,
+        spread: &SpreadElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let operand = self.expression(&spread.argument, body)?;
+        // A view spread among other elements (`[...view, 0]`) converts to its
+        // elements here, before the pieces are unified, so the list stays
+        // numeric.
+        let span = self.span(spread.span.start, spread.span.end);
+        let iterated = self.iterated_value(operand, span, body)?;
+        let value = self.map_spread_entries(iterated, span, body);
+        Ok(self
+            .typed_array_spread_list(value, span, body)
+            .or_else(|| self.match_array_view(value, span, body))
+            .unwrap_or(value))
+    }
+
+    /// Lower `...items` in a call that adds elements to a list of `list_ty`
+    /// (`push`, `unshift`, `splice`): a list of any element type as it is, any
+    /// other iterable as the list of its elements.
+    pub(in crate::lowering) fn spread_list_argument(
+        &mut self,
+        spread: &SpreadElement<'_>,
+        list_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.spread_operand(spread, body)?;
+        match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+            Some(Type::List(_)) => Ok(value),
+            Some(Type::Set(_) | Type::String | Type::Generator { .. }) => {
+                let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
+                let own_list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+                self.list_expr_from_spread_value(value, own_list_ty, spread.span, body)
+            }
+            _ => Ok(body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty: list_ty,
+                span: self.span(spread.span.start, spread.span.end),
+            })),
+        }
     }
 
     /// The list `[a, ...xs, b]` builds from its lowered pieces, in order: the

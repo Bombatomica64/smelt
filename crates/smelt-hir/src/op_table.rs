@@ -3401,7 +3401,7 @@ macro_rules! op_group_custom {
                 /// List value to mutate.
                 list: one @RECV_MUT,
                 /// Items to insert at the front.
-                items: many @STORED,
+                items: splice @STORED,
             }
                 mutates(Some(list))
                 => (format!("list_unshift {list} [{}]", items.join(", ")));
