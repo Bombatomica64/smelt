@@ -1,0 +1,24 @@
+object undefined objectobject undefinedundefined object undefined
+[null,null] [null,null] [[null]] [[null]] [[null,1],[null,1]]
+{"inner":null,"all":[null]} {"all":[null]} {"inner":[null,1],"all":[[null,1]]}
+object undefined undefined object undefined object
+null
+[ null ]
+Map(1) { 'k' => null }
+undefined
+[ undefined ]
+Map(1) { 'k' => undefined }
+undefined,object object,undefined object undefined
+object[null] undefined[null]
+number number numbernumber numbernumber number number
+[1,1] [2,2] [[1]] [[2]] [[],[]]
+{"inner":1,"all":[1]} {"inner":2,"all":[2]} {"inner":[],"all":[[]]}
+number undefined number object number object
+1
+[ 1 ]
+Map(1) { 'k' => 1 }
+2
+[ 2 ]
+Map(1) { 'k' => 2 }
+number,number number,number number number
+number[1] number[2]

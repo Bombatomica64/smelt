@@ -8,3 +8,11 @@ class St { static say<T>(v: T): string { return "St" + String(v); } static run(n
 class Su extends St { static say<T>(v: T): string { return "Su" + String(v); } }
 const n: number | null = null; const u: number | undefined = undefined;
 console.log(new Base().show(n), new Sub().show(n), new Leaf().show(n), new Leaf().twice(n), new Leaf().arrow(n), new Leaf().arrow(u));
+// The base ignores its `T` and the override asks, through a call typed at the base.
+class Quiet { calls = 0; seen<T>(value: T): string { this.calls += 1; return "quiet"; } }
+class Loud extends Quiet { seen<U>(value: U): string { this.calls += 1; return typeof value; } }
+class Louder extends Loud { all: string[] = []; seen<V>(value: V): string { const text = JSON.stringify([value]); this.all.push(text); return text + super.seen(value); } }
+function through(quiet: Quiet, a: number | null, b: number | undefined): string { return quiet.seen(a) + quiet.seen(b) + quiet.calls; }
+function passed<T>(quiet: Quiet, value: T): string { return quiet.seen(value); }
+console.log(through(new Quiet(), null, undefined), through(new Loud(), null, undefined), through(new Louder(), null, undefined));
+console.log(passed(new Loud(), null as number | null), passed(new Louder(), undefined as number | undefined));

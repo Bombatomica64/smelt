@@ -34,6 +34,16 @@ fn a_generic_function_tells_null_from_undefined() -> TestResult {
 }
 
 #[test]
+fn a_forwarding_call_hands_the_absent_value_on() -> TestResult {
+    let program = verified_program("null_type_argument_forwarded", &[])?;
+    ensure(
+        program.contains("typed::<_, TAbsence>(value)")
+            && program.contains("typed::<_, SmeltUndefinedAbsence<TAbsence>>("),
+        "a generic function does not hand its policy on",
+    )
+}
+
+#[test]
 fn callbacks_leave_the_observed_value_generic() -> TestResult {
     let program = verified_program("null_type_argument_callback", &[])?;
     // `firstOf` only moves its `T`: it declares nothing more.
