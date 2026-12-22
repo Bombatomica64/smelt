@@ -337,8 +337,9 @@ impl FunctionEmitter<'_> {
             let held =
                 crate::structural_views::view_source_fields(self.mir, *from).unwrap_or_default();
             let declared = crate::structural_views::is_viewable_shape(self.mir, *to)
-                .map(|shape| crate::classes::effective_interface_fields(self.mir, shape))
-                .unwrap_or_default();
+                .map_or_default(|shape| {
+                    crate::classes::effective_interface_fields(self.mir, shape)
+                });
             if declared
                 .iter()
                 .all(|wanted| held.iter().any(|field| field.name == wanted.name))

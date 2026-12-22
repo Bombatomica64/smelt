@@ -633,8 +633,7 @@ pub(crate) fn inherited_member_substitution(
     owner: Symbol,
 ) -> HashMap<Symbol, TypeId> {
     inherited_member_declaring_class(function, owner)
-        .map(|declaring| inherited_type_substitution(mir, owner, declaring))
-        .unwrap_or_default()
+        .map_or_default(|declaring| inherited_type_substitution(mir, owner, declaring))
 }
 
 /// A clone of an inherited `function` with its types rewritten into `owner`'s

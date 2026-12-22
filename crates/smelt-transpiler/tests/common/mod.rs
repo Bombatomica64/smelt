@@ -316,8 +316,7 @@ fn rustc_identity() -> String {
             let version = Command::new(nested_rustc())
                 .arg("-vV")
                 .output()
-                .map(|output| output.stdout)
-                .unwrap_or_default();
+                .map_or_default(|output| output.stdout);
             // FNV-1a: stable across processes, unlike `DefaultHasher`.
             let hash = version
                 .iter()

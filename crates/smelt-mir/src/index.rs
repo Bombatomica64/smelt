@@ -219,8 +219,7 @@ impl Mir {
         }
         let bases_of = |class: Symbol| {
             self.class_named(class)
-                .map(MirClass::program_bases)
-                .unwrap_or_default()
+                .map_or_default(MirClass::program_bases)
         };
         smelt_hir::mro::linearize(name, &bases_of).unwrap_or_else(|_| vec![name])
     }

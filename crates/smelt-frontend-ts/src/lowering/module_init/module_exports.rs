@@ -71,7 +71,7 @@ impl ModuleBuilder<'_> {
             .ctx
             .module_bindings
             .get(&declared.module)
-            .map(|bindings| {
+            .map_or_default(|bindings| {
                 let own = bindings.get_key_value(&declared.name);
                 let hung = bindings
                     .range(statics.clone()..)
@@ -80,8 +80,7 @@ impl ModuleBuilder<'_> {
                     .chain(hung)
                     .map(|(name, item)| (name.clone(), *item))
                     .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+            });
         for (name, item) in items {
             let member = name.get(declared.name.len()..).unwrap_or_default();
             self.bind_item(format!("{local}{member}"), item);

@@ -1336,8 +1336,7 @@ impl FunctionEmitter<'_> {
             .block(switch)
             .ok()
             .and_then(|block| block.terminator.as_ref())
-            .map(control_flow_successors)
-            .unwrap_or_default();
+            .map_or_default(control_flow_successors);
         if successors.is_empty() {
             return None;
         }
@@ -1393,8 +1392,7 @@ impl FunctionEmitter<'_> {
             self.block(block_id)
                 .ok()
                 .and_then(|block| block.terminator.as_ref())
-                .map(|terminator| self.continuing_successors(terminator))
-                .unwrap_or_default()
+                .map_or_default(|terminator| self.continuing_successors(terminator))
         };
         // A neutral `return`/`throw` leaves through its arm's own `return`,
         // so it constrains no join (see `branch_rejoin_post_dominator`): it

@@ -2743,8 +2743,7 @@ pub(crate) fn function_impl_generics_list(
             } else {
                 crate::bound_traits::constraint_bound(mir, param.constraint)
                     .and_then(|bound| bounds.trait_for(bound))
-                    .map(|planned| format!("{} + ", planned.trait_name))
-                    .unwrap_or_default()
+                    .map_or_default(|planned| format!("{} + ", planned.trait_name))
             };
             let key_bound = if key_bounds.contains(&(function.id, param.name)) {
                 "SmeltJsKeyEq + "

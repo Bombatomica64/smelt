@@ -21,13 +21,11 @@ type Loaded<T> = (String, Result<T, String>);
 /// `(file name, parsed fixture)` for every vector whose name starts with `prefix`.
 fn load<T: DeserializeOwned>(prefix: &str) -> Vec<Loaded<T>> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/vectors");
-    let mut names: Vec<String> = fs::read_dir(&dir)
-        .map(|entries| {
-            entries
-                .filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut names: Vec<String> = fs::read_dir(&dir).map_or_default(|entries| {
+        entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect()
+    });
     names.retain(|n| {
         n.starts_with(prefix)
             && Path::new(n)

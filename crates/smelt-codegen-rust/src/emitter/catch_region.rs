@@ -102,8 +102,7 @@ pub(super) fn catch_entries(function: &MirFunction) -> Vec<CatchEntry> {
             block
                 .terminator
                 .as_ref()
-                .map(control_flow_successors)
-                .unwrap_or_default()
+                .map_or_default(control_flow_successors)
                 .into_iter()
                 .filter_map(|next| usize::try_from(next.0).ok())
                 .collect()
@@ -410,7 +409,7 @@ fn immediate_dominators(successors: &[Vec<usize>], entry: usize) -> Vec<Option<u
     }
     let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); count];
     for &block in &postorder {
-        for &successor in successors.get(block).map(Vec::as_slice).unwrap_or_default() {
+        for &successor in successors.get(block).map_or_default(Vec::as_slice) {
             if let Some(list) = predecessors.get_mut(successor) {
                 list.push(block);
             }
@@ -426,11 +425,7 @@ fn immediate_dominators(successors: &[Vec<usize>], entry: usize) -> Vec<Option<u
         changed = false;
         for &block in postorder.iter().rev().filter(|block| **block != entry) {
             let mut chosen: Option<usize> = None;
-            for &predecessor in predecessors
-                .get(block)
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-            {
+            for &predecessor in predecessors.get(block).map_or_default(Vec::as_slice) {
                 if dominators.get(predecessor).copied().flatten().is_none() {
                     continue;
                 }
@@ -590,15 +585,12 @@ impl FunctionEmitter<'_> {
             }
             roots
         });
-        roots
-            .get(&block)
-            .map(|indices| {
-                indices
-                    .iter()
-                    .filter_map(|index| table.get(*index).copied())
-                    .collect()
-            })
-            .unwrap_or_default()
+        roots.get(&block).map_or_default(|indices| {
+            indices
+                .iter()
+                .filter_map(|index| table.get(*index).copied())
+                .collect()
+        })
     }
 
     /// Each block's predecessors, computed once per function.
@@ -664,8 +656,7 @@ impl FunctionEmitter<'_> {
         self.block(block)
             .ok()
             .and_then(|found| found.terminator.as_ref())
-            .map(control_flow_successors)
-            .unwrap_or_default()
+            .map_or_default(control_flow_successors)
     }
 
     /// Write the labelled block of a `catch` whose region opens at `block`,

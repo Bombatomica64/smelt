@@ -200,10 +200,9 @@ fn full_suite(run: TestRun, baseline: Option<&Path>) -> CliResult<FullSuite> {
     let delta = baseline
         .map(|path| -> CliResult<Delta> {
             let earlier: TestReport = report::load_json(path, "baseline report ")?;
-            let prior = earlier
-                .full
-                .map(|suite| suite.run.failing_tests.into_iter().collect::<BTreeSet<_>>())
-                .unwrap_or_default();
+            let prior = earlier.full.map_or_default(|suite| {
+                suite.run.failing_tests.into_iter().collect::<BTreeSet<_>>()
+            });
             let current = run.failing_tests.iter().cloned().collect::<BTreeSet<_>>();
             Ok(Delta {
                 baseline: path.to_path_buf(),

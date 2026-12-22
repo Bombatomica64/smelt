@@ -1534,15 +1534,12 @@ impl ModuleBuilder<'_> {
                         _ => None,
                     };
                     let names = match body.exprs[callee.0 as usize].kind {
-                        ExprKind::Item(item) => self
-                            .item_function(item)
-                            .map(|f| {
-                                f.params
-                                    .iter()
-                                    .map(|p| self.source_symbol(p.name))
-                                    .collect::<Vec<_>>()
-                            })
-                            .unwrap_or_default(),
+                        ExprKind::Item(item) => self.item_function(item).map_or_default(|f| {
+                            f.params
+                                .iter()
+                                .map(|p| self.source_symbol(p.name))
+                                .collect::<Vec<_>>()
+                        }),
                         _ => Vec::new(),
                     };
                     let converted = self.convert_int32_arguments(
@@ -1618,7 +1615,7 @@ impl ModuleBuilder<'_> {
                         continue;
                     }
                     let container = self.source_symbol(name);
-                    let mut converted = entries.clone();
+                    let mut converted = entries;
                     for (key, value) in &mut converted {
                         let ExprKind::Literal(Literal::String(key_text)) =
                             &body.exprs[key.0 as usize].kind

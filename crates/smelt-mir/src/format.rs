@@ -474,15 +474,13 @@ fn terminator_text(terminator: &Terminator) -> String {
                 .map(|arm| format!("{} => bb{}", constant_text(&arm.label), arm.target.0))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let default_suffix = default
-                .map(|target| {
-                    if arm_list.is_empty() {
-                        format!("_ => bb{}", target.0)
-                    } else {
-                        format!(", _ => bb{}", target.0)
-                    }
-                })
-                .unwrap_or_default();
+            let default_suffix = default.map_or_default(|target| {
+                if arm_list.is_empty() {
+                    format!("_ => bb{}", target.0)
+                } else {
+                    format!(", _ => bb{}", target.0)
+                }
+            });
             format!(
                 "match {} {{{}{}}}",
                 operand_text(scrutinee),
