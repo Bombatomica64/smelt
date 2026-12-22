@@ -326,7 +326,7 @@ impl EmitContext {
         // holding the erased value and `f` read at its typed accessor answered
         // -1). The token lives in the erased runtime, so it is only minted when
         // that runtime is emitted; without it nothing compares across forms.
-        let links_identity = self.demand.has(Need::Unknown);
+        let links_identity = self.demand.has(Need::FunctionIdentity);
         let mut identity_keys = std::collections::BTreeSet::new();
         if links_identity {
             identity_keys.extend(self.minted.function_item_accessors.borrow().keys().copied());

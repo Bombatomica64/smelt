@@ -307,6 +307,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
     Some(match name {
         "unknown" => Need::Unknown,
         "smelt_list" => Need::SmeltList,
+        "function_identity" => Need::FunctionIdentity,
+        "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
         "panic_route" => Need::PanicRoute,

@@ -183,7 +183,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let pointer = self.function_reference_key(member, member_ty)?;
-        let member_key = if self.context.demand().has(Need::Unknown) {
+        let member_key = if self.context.demand().has(Need::FunctionIdentity) {
             format!("smelt_function_identity_of({pointer})")
         } else {
             pointer
@@ -195,7 +195,7 @@ impl FunctionEmitter<'_> {
             )
         } else {
             let key = self.function_identity_key_text(needle, FunctionKeyForm::Key)?;
-            let needle_key = if self.context.demand().has(Need::Unknown) {
+            let needle_key = if self.context.demand().has(Need::FunctionIdentity) {
                 format!("smelt_function_identity_of({key})")
             } else {
                 key
