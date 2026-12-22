@@ -28,8 +28,12 @@
 //!    (`=`, `??=`, `||=`, compound, `++`/`--`, a destructuring target) or the
 //!    declaration's initializer assigns after it; both arms of an `if`/`else`,
 //!    `try` and every `catch` (or a `finally`), and every arm of a `switch`
-//!    with a `default` assign when each does. A loop body does not (it may run
-//!    zero times), and neither does the right side of `&&`/`||`/`??`.
+//!    with a `default` assign when each does, and so does a loop body the
+//!    loop surely runs once (`for … of` a non-empty array literal, a `for`
+//!    whose first test holds, `while (true)`, `do … while`), with no
+//!    `continue` or label in it: its first iteration, on every way it ends.
+//!    Any other loop body may run zero times and assigns nothing, nor does
+//!    the right side of `&&`/`||`/`??`.
 //! 2. **Initializer functions.** A direct call (`init()`) of a top-level
 //!    function declaration, or of the arrow or function expression a `const`
 //!    holds (no generator), in this module or through an import, is followed
@@ -48,12 +52,20 @@
 //!    a truthiness test, an early `return`/`throw` on the `undefined` arm)
 //!    prove the reads they dominate. A test of a parameter that the call
 //!    passes as a literal takes only the arm the literal selects.
-//! 4. **When a function can run.** A function, arrow, method or class that is
-//!    named other than as a followed direct callee (stored, passed, returned,
-//!    registered as a callback, constructed) may run any time from then on:
-//!    its body is walked with the set at that point, which only grows later.
-//!    One that is created where it is not bound to a top-level name runs from
-//!    where it is created.
+//! 4. **When a function can run.** A function, arrow, method or class used as
+//!    a value (stored, passed, returned, registered, created inline) runs only
+//!    when code calls it. Followed code calls it only by a followed direct
+//!    call (2); any other code may call every function used as a value so far,
+//!    so each is walked with the set at every point where such code runs
+//!    (`fire`): a call that is not followed, an `await`, a read of a global, a
+//!    member write, a destructuring, and every construct `scan` walks (member
+//!    reads, operators, `new`, …), until nothing new is handed out there. The
+//!    set only grows later, so the first such point is the one that counts.
+//!    Storing runs nothing: an assignment to a name, an array or object
+//!    literal, and a storing method of a module collection only read through
+//!    (`Collection`), assuming the built-in methods are not replaced. Inside a
+//!    construct `scan` walks or a loop body, where a later run can reach code
+//!    before the point the walk is at, a function is walked where it is used.
 //! 5. **Functions the program does not call.** An exported function runs
 //!    where the program calls or names it (2 and 4). One an entry exports can
 //!    also be called from outside the program once every module has run, and
@@ -70,12 +82,13 @@ use oxc::ast::ast::{
     ArrayExpression, ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression,
     AssignmentOperator, AssignmentTarget, BinaryExpression, BinaryOperator, BindingPattern,
     CallExpression, Class, ClassElement, Declaration, Expression, ForStatementInit,
-    FormalParameters, Function, FunctionBody, IdentifierReference, LogicalOperator,
-    ObjectPropertyKind, Program, PropertyKey, PropertyKind, SimpleAssignmentTarget, Statement,
-    StaticMemberExpression, UnaryOperator, VariableDeclarationKind,
+    ForStatementLeft, FormalParameters, Function, FunctionBody, IdentifierReference,
+    LogicalOperator, ObjectPropertyKind, Program, PropertyKey, PropertyKind,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, UnaryOperator,
+    VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
-use oxc::semantic::{Scoping, SemanticBuilder, SymbolId};
+use oxc::semantic::{AstNodes, Scoping, SemanticBuilder, SymbolId};
 use oxc::span::GetSpan;
 use oxc::syntax::scope::ScopeFlags;
 
@@ -96,15 +109,16 @@ enum Unproven {
         /// Where the statement starts.
         at: u32,
     },
-    /// The read is in a function that may run from where a module body
-    /// names it (stored, passed, registered), at this byte offset, before
-    /// the binding is assigned on every path.
+    /// The read is in a function used as a value (stored, passed,
+    /// registered), which code the walk does not follow may call from the
+    /// statement of a module body at this byte offset, before the binding is
+    /// assigned on every path.
     Named {
         /// The function's name.
         function: String,
-        /// The module that names it.
+        /// The module whose statement may call it.
         module: usize,
-        /// Where that module first names it.
+        /// Where that statement starts.
         at: u32,
     },
     /// The read is in a function an entry exports, which code outside the
@@ -191,15 +205,16 @@ pub(super) fn program_proofs(
     modules: &[ProgramModule<'_>],
     runs: &[ProgramRun],
 ) -> HashMap<ModuleKey, AssignmentProofs> {
-    let scopings: Vec<Scoping> = modules
+    let (scopings, nodes): (Vec<Scoping>, Vec<AstNodes<'_>>) = modules
         .iter()
         .map(|module| {
             SemanticBuilder::new()
+                .with_build_nodes(true)
                 .build(module.program)
                 .semantic
-                .into_scoping()
+                .into_scoping_and_nodes()
         })
-        .collect();
+        .unzip();
     // The contexts are marked in every module: a module with no slot of its
     // own still reads those of the modules it imports.
     let mut proofs: Vec<AssignmentProofs> = modules
@@ -219,7 +234,7 @@ pub(super) fn program_proofs(
             }
         })
         .collect();
-    if let Some(mut walker) = Walker::new(graph, modules, &scopings)
+    if let Some(mut walker) = Walker::new(graph, modules, &scopings, &nodes)
         && !walker.candidates.is_empty()
     {
         for run in runs {
@@ -309,8 +324,8 @@ fn explain(modules: &[ProgramModule<'_>], reader: usize, reason: &Unproven) -> S
             module,
             at,
         } => format!(
-            "`{function}` can be called from {} on, where it is used as a value, and the \
-             binding is not assigned on every path to there",
+            "`{function}` is used as a value, so code Smelt does not follow can call it from {} \
+             on, and the binding is not assigned on every path to there",
             place(*module, *at)
         ),
         Unproven::Exported { function } => format!(
@@ -456,6 +471,51 @@ struct FollowedCall {
     started: Assigned,
 }
 
+/// A function used as a value, which runs from the next point where code the
+/// walk does not follow runs (proof 4).
+#[derive(Clone)]
+enum Pending<'a> {
+    /// The bodies a top-level name stands for.
+    Binding {
+        /// The name's binding.
+        binding: Binding,
+        /// The name, as refusals give it.
+        name: String,
+    },
+    /// A function or arrow created where it is not bound to a top-level name.
+    Inline {
+        /// The module it is written in.
+        module: usize,
+        /// Its body.
+        unit: Unit<'a>,
+        /// Where it starts.
+        start: u32,
+    },
+}
+
+/// A built-in collection a module `const` holds, whose storing method runs no
+/// code of the program: what it is handed is kept, not called.
+#[derive(Clone, Copy)]
+enum Collection {
+    /// An array literal: `push` and `unshift` store.
+    Array,
+    /// `new Map()`: `set` stores.
+    Map,
+    /// `new Set()`: `add` stores.
+    Set,
+}
+
+impl Collection {
+    /// Whether `method` only stores its arguments.
+    fn stores(self, method: &str) -> bool {
+        match self {
+            Self::Array => matches!(method, "push" | "unshift"),
+            Self::Map => method == "set",
+            Self::Set => method == "add",
+        }
+    }
+}
+
 /// How deep followed direct calls nest before a call is only named.
 const CALL_DEPTH: usize = 24;
 
@@ -471,6 +531,9 @@ struct Walker<'a, 's> {
     programs: Vec<&'a Program<'a>>,
     /// Each module's scopes, by position.
     scopings: &'s [Scoping],
+    /// Each module's syntax nodes, by position: what a reference stands in,
+    /// and the function a created one is.
+    nodes: &'s [AstNodes<'a>],
     /// The module whose code is being walked.
     current: usize,
     /// Its scopes, which resolve each name to its binding.
@@ -481,12 +544,26 @@ struct Walker<'a, 's> {
     units: HashMap<Binding, (String, Vec<Unit<'a>>)>,
     /// The top-level function declarations a direct call is followed into.
     callees: HashMap<Binding, Callee<'a>>,
+    /// The module `const`s that hold a built-in collection only ever read
+    /// through: storing into one runs no code (proof 4).
+    collections: HashMap<Binding, Collection>,
+    /// The module `const`s that hold a number literal.
+    numbers: HashMap<Binding, f64>,
     /// Each module's exported top-level names that stand for bodies.
     exported: HashMap<usize, Vec<(SymbolId, String)>>,
     /// What each import binding names.
     imports: HashMap<Binding, Target>,
     /// The smallest set each name was walked with when named, in this run.
     escaped: HashMap<Binding, Vec<Assigned>>,
+    /// The same for each function created inline, by module and start.
+    escaped_inline: HashMap<(usize, u32), Vec<Assigned>>,
+    /// The functions used as values so far in this run, walked at every point
+    /// where code the walk does not follow runs (proof 4).
+    pending: Vec<Pending<'a>>,
+    /// How deep the walk is in code where a function used as a value is
+    /// walked where it is used: a construct `scan` walks, or a loop body (a
+    /// later iteration can call it before the point where it is used).
+    immediate: usize,
     /// The module `let`s whose declaration has run, in this run: writing one
     /// before that throws.
     declared: HashSet<Binding>,
@@ -512,6 +589,7 @@ impl<'a, 's> Walker<'a, 's> {
         graph: &'s ModuleGraph,
         modules: &[ProgramModule<'a>],
         scopings: &'s [Scoping],
+        nodes: &'s [AstNodes<'a>],
     ) -> Option<Self> {
         let scoping = scopings.first()?;
         let mut walker = Self {
@@ -524,14 +602,20 @@ impl<'a, 's> Walker<'a, 's> {
                 .collect(),
             programs: modules.iter().map(|module| module.program).collect(),
             scopings,
+            nodes,
             current: 0,
             scoping,
             candidates: HashMap::new(),
             units: HashMap::new(),
             callees: HashMap::new(),
+            collections: HashMap::new(),
+            numbers: HashMap::new(),
             exported: HashMap::new(),
             imports: HashMap::new(),
             escaped: HashMap::new(),
+            escaped_inline: HashMap::new(),
+            pending: Vec::new(),
+            immediate: 0,
             declared: HashSet::new(),
             followed: HashSet::new(),
             constants: Vec::new(),
@@ -634,6 +718,15 @@ impl<'a, 's> Walker<'a, 's> {
                                 if let Some(callee) = callee {
                                     self.callees.insert((module, symbol), callee);
                                 }
+                                if let Some(value) = number(init) {
+                                    self.numbers.insert((module, symbol), value);
+                                }
+                                if !exported
+                                    && let Some(collection) = self.collection(init)
+                                    && self.only_read_through(symbol)
+                                {
+                                    self.collections.insert((module, symbol), collection);
+                                }
                             }
                         }
                     }
@@ -661,6 +754,11 @@ impl<'a, 's> Walker<'a, 's> {
                     .or_insert_with(|| self.scoping.symbol_name(symbol).to_owned());
             }
         }
+        // A collection another module can reach may be changed there.
+        let scoping = self.scoping;
+        self.collections.retain(|(owner, symbol), _| {
+            *owner != module || !exported_names.contains(scoping.symbol_name(*symbol))
+        });
         let named: Vec<(SymbolId, String)> = self
             .units
             .iter()
@@ -671,6 +769,60 @@ impl<'a, 's> Walker<'a, 's> {
         exported.extend(named);
         exported.sort_by_key(|(symbol, _)| *symbol);
         exported.dedup();
+    }
+
+    /// The built-in collection `init` creates: an array literal, or a
+    /// `new Map(…)` or `new Set(…)` of the global constructors.
+    fn collection(&self, init: &Expression<'_>) -> Option<Collection> {
+        match init.without_parentheses() {
+            Expression::ArrayExpression(_) => Some(Collection::Array),
+            Expression::NewExpression(new) => match new.callee.without_parentheses() {
+                Expression::Identifier(callee) if self.is_global(callee, "Map") => {
+                    Some(Collection::Map)
+                }
+                Expression::Identifier(callee) if self.is_global(callee, "Set") => {
+                    Some(Collection::Set)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether every reference to the current module's `symbol` only reads
+    /// through it: `x.m(…)`, `x.length`, `x[i]` where the member is read, not
+    /// written or deleted and not itself an object (`x.push.call`), or
+    /// `for (… of x)`. Nothing can then give the collection a method of its
+    /// own, and its built-in storing method runs no code.
+    fn only_read_through(&self, symbol: SymbolId) -> bool {
+        let Some(nodes) = self.nodes.get(self.current) else {
+            return false;
+        };
+        self.scoping
+            .get_resolved_references(symbol)
+            .all(|reference| {
+                let node = reference.node_id();
+                let oxc::ast::AstKind::IdentifierReference(name) = nodes.kind(node) else {
+                    return false;
+                };
+                let member = match nodes.parent_kind(node) {
+                    oxc::ast::AstKind::ForOfStatement(statement) => {
+                        return statement.right.span() == name.span;
+                    }
+                    oxc::ast::AstKind::StaticMemberExpression(member)
+                        if member.object.span() == name.span =>
+                    {
+                        member.span
+                    }
+                    oxc::ast::AstKind::ComputedMemberExpression(member)
+                        if member.object.span() == name.span =>
+                    {
+                        member.span
+                    }
+                    _ => return false,
+                };
+                is_read_position(nodes.parent_kind(nodes.parent_id(node)), member)
+            })
     }
 
     /// Register a top-level function declaration as a unit and a callee.
@@ -749,6 +901,8 @@ impl<'a, 's> Walker<'a, 's> {
         roots: &[usize],
     ) -> (HashMap<(usize, u32), Unproven>, HashSet<(usize, u32)>) {
         self.escaped.clear();
+        self.escaped_inline.clear();
+        self.pending.clear();
         self.followed.clear();
         self.declared.clear();
         self.unproven.clear();
@@ -777,6 +931,8 @@ impl<'a, 's> Walker<'a, 's> {
                 break;
             }
         }
+        // Once every module has run, whatever is still to run can (proof 4).
+        self.fire(&assigned);
         // What an entry exports, code outside the program can call once every
         // module has run (proof 5).
         let mut exported = Vec::new();
@@ -800,6 +956,7 @@ impl<'a, 's> Walker<'a, 's> {
         for (binding, function) in exported {
             self.context = Unproven::Exported { function };
             self.escape(binding, &assigned);
+            self.fire(&assigned);
         }
         // A body nothing in the program reached runs, if ever, once every
         // module has run.
@@ -818,6 +975,7 @@ impl<'a, 's> Walker<'a, 's> {
         for (binding, function) in uncalled {
             self.context = Unproven::Uncalled { function };
             self.escape(binding, &assigned);
+            self.fire(&assigned);
         }
         (
             std::mem::take(&mut self.unproven),
@@ -924,10 +1082,23 @@ impl<'a, 's> Walker<'a, 's> {
         }
     }
 
-    /// Walk what `binding`, named `name` at `at`, stands for: it may run from
-    /// here on (proof 4).
+    /// What `binding`, named `name` at `at`, stands for may run from here on
+    /// (proof 4): walk it at the next point where code the walk does not
+    /// follow runs, or here in code where it is walked where it is used.
     fn name(&mut self, binding: Binding, name: &str, at: u32, assigned: &Assigned) {
         if !self.units.contains_key(&binding) {
+            return;
+        }
+        if self.immediate == 0 {
+            let known = self.pending.iter().any(|pending| {
+                matches!(pending, Pending::Binding { binding: earlier, .. } if *earlier == binding)
+            });
+            if !known {
+                self.pending.push(Pending::Binding {
+                    binding,
+                    name: name.to_owned(),
+                });
+            }
             return;
         }
         let context = match &self.context {
@@ -966,16 +1137,100 @@ impl<'a, 's> Walker<'a, 's> {
             }
         });
     }
+    /// A function or arrow created here, not bound to a top-level name, may
+    /// run from here on (proof 4): walked like a named one.
+    fn created(&mut self, unit: Unit<'a>, start: u32, assigned: &Assigned) {
+        let pending = Pending::Inline {
+            module: self.current,
+            unit,
+            start,
+        };
+        if self.immediate == 0 {
+            self.pending.push(pending);
+        } else {
+            self.run_pending(pending, assigned);
+        }
+    }
+
+    /// Code the walk does not follow runs here, with `assigned`: it can call
+    /// every function used as a value so far, and those it is handed here
+    /// (proof 4). Each is walked as running here, and so is each function
+    /// that walk uses as a value: the code can call those before it returns.
+    fn fire(&mut self, assigned: &Assigned) {
+        let mut next = 0;
+        while let Some(pending) = self.pending.get(next).cloned() {
+            next += 1;
+            self.run_pending(pending, assigned);
+        }
+    }
+
+    /// Walk `pending` as running with `assigned`.
+    fn run_pending(&mut self, pending: Pending<'a>, assigned: &Assigned) {
+        match pending {
+            Pending::Binding { binding, name } => {
+                let context = match &self.context {
+                    Unproven::Statement { module, at } => Some(Unproven::Named {
+                        function: name,
+                        module: *module,
+                        at: *at,
+                    }),
+                    _ => None,
+                };
+                let outer = context.map(|context| std::mem::replace(&mut self.context, context));
+                self.escape(binding, assigned);
+                if let Some(outer) = outer {
+                    self.context = outer;
+                }
+            }
+            Pending::Inline {
+                module,
+                unit,
+                start,
+            } => {
+                let seen = self.escaped_inline.entry((module, start)).or_default();
+                if seen.iter().any(|earlier| earlier.is_subset(assigned)) {
+                    return;
+                }
+                seen.push(assigned.clone());
+                self.in_module(module, |walker| match unit {
+                    Unit::Function(function) => walker.function_body(function, assigned),
+                    Unit::Arrow(arrow) => walker.arrow_body(arrow, assigned),
+                    Unit::ClassInstance(class) => walker.class_members(class, assigned, false),
+                });
+            }
+        }
+    }
+
+    /// The function or arrow the current module's `node` is, borrowed for
+    /// as long as the program.
+    fn unit_at(&self, node: oxc::semantic::NodeId) -> Option<Unit<'a>> {
+        match self.nodes.get(self.current)?.kind(node) {
+            oxc::ast::AstKind::Function(function) => Some(Unit::Function(function)),
+            oxc::ast::AstKind::ArrowFunctionExpression(arrow) => Some(Unit::Arrow(arrow)),
+            _ => None,
+        }
+    }
+
+    /// Walk a parameter list's defaults and patterns, which run code; a plain
+    /// parameter only binds its argument.
+    fn parameters(&mut self, parameters: &FormalParameters<'a>, assigned: &Assigned) {
+        for parameter in &parameters.items {
+            if parameter.initializer.is_some()
+                || !matches!(parameter.pattern, BindingPattern::BindingIdentifier(_))
+            {
+                self.scan(
+                    |visitor| visitor.visit_formal_parameter(parameter),
+                    assigned,
+                );
+            }
+        }
+    }
+
     /// Walk a function that may run any time from now on.
     fn function_body(&mut self, function: &Function<'a>, assigned: &Assigned) {
         self.constants.push(HashMap::new());
         let assigned = assigned.clone();
-        for parameter in &function.params.items {
-            self.scan(
-                |visitor| visitor.visit_formal_parameter(parameter),
-                &assigned,
-            );
-        }
+        self.parameters(&function.params, &assigned);
         if let Some(body) = &function.body {
             self.body(body, assigned);
         }
@@ -986,12 +1241,7 @@ impl<'a, 's> Walker<'a, 's> {
     fn arrow_body(&mut self, arrow: &ArrowFunctionExpression<'a>, assigned: &Assigned) {
         self.constants.push(HashMap::new());
         let assigned = assigned.clone();
-        for parameter in &arrow.params.items {
-            self.scan(
-                |visitor| visitor.visit_formal_parameter(parameter),
-                &assigned,
-            );
-        }
+        self.parameters(&arrow.params, &assigned);
         self.arrow_flow(arrow, assigned);
         self.constants.pop();
     }
@@ -1216,6 +1466,16 @@ impl<'a, 's> Walker<'a, 's> {
                     None => assigned,
                 };
                 let set = entry.clone();
+                if self.first_test_holds(for_statement) && plain_exits(&for_statement.body) {
+                    if let Some(test) = &for_statement.test {
+                        self.scan(|visitor| visitor.visit_expression(test), &set);
+                    }
+                    let flow = self.first_iteration(&for_statement.body, entry);
+                    if let Some(update) = &for_statement.update {
+                        self.scan(|visitor| visitor.visit_expression(update), &set);
+                    }
+                    return flow;
+                }
                 let returns = self.scan(
                     |visitor| {
                         if let Some(test) = &for_statement.test {
@@ -1234,8 +1494,57 @@ impl<'a, 's> Walker<'a, 's> {
                     breaks: None,
                 }
             }
-            // Loops, labels and anything else: walked for reads, credit nothing
-            // (a loop body may run zero times). A `return` inside returns with
+            // `for (const x of [a, …])` over a literal with an element runs
+            // its body at least once.
+            Statement::ForOfStatement(for_of)
+                if !for_of.r#await
+                    && is_nonempty_array(&for_of.right)
+                    && plain_exits(&for_of.body) =>
+            {
+                let mut entry = self.expression(&for_of.right, assigned);
+                match &for_of.left {
+                    ForStatementLeft::VariableDeclaration(head)
+                        if head.declarations.iter().all(|declarator| {
+                            matches!(declarator.id, BindingPattern::BindingIdentifier(_))
+                        }) =>
+                    {
+                        // Each iteration assigns the element to the head.
+                        for binding in head
+                            .declarations
+                            .iter()
+                            .flat_map(|declarator| declarator.id.get_binding_identifiers())
+                        {
+                            if let Some(symbol) = binding.symbol_id.get()
+                                && self.candidates.contains_key(&(self.current, symbol))
+                            {
+                                entry.insert((self.current, symbol));
+                            }
+                        }
+                    }
+                    left => {
+                        self.scan(|visitor| visitor.visit_for_statement_left(left), &entry);
+                    }
+                }
+                self.first_iteration(&for_of.body, entry)
+            }
+            // `while (true)` runs its body at least once.
+            Statement::WhileStatement(statement)
+                if self
+                    .constant(&statement.test)
+                    .is_some_and(|test| test.truthy())
+                    && plain_exits(&statement.body) =>
+            {
+                self.first_iteration(&statement.body, assigned)
+            }
+            // A `do … while` runs its body before the first test.
+            Statement::DoWhileStatement(statement) if plain_exits(&statement.body) => {
+                let set = assigned.clone();
+                let flow = self.first_iteration(&statement.body, assigned);
+                self.scan(|visitor| visitor.visit_expression(&statement.test), &set);
+                flow
+            }
+            // Other loops, labels and anything else: walked for reads, credit
+            // nothing (a loop body may run zero times). A `return` inside returns with
             // at least the set before it.
             _ => {
                 let set = assigned.clone();
@@ -1246,6 +1555,87 @@ impl<'a, 's> Walker<'a, 's> {
                     breaks: None,
                 }
             }
+        }
+    }
+
+    /// A loop known to run its body at least once, from `entry` (proof 1):
+    /// the first iteration is walked, and what it assigns on every way it
+    /// ends without leaving the loop otherwise holds after the loop. A later
+    /// iteration starts with at least `entry`'s set, so the first one's sets
+    /// are the smallest. A function used as a value in the body is walked
+    /// where it is used: a later iteration can run code that calls it before
+    /// the walk reaches that point.
+    fn first_iteration(&mut self, body: &Statement<'a>, entry: Assigned) -> Flow {
+        self.immediate += 1;
+        let flow = self.statement(body, entry);
+        self.immediate -= 1;
+        Flow {
+            normal: meet(flow.normal, flow.breaks),
+            returns: flow.returns,
+            breaks: None,
+        }
+    }
+
+    /// Whether a `for` loop's first test is true: there is none, it is a
+    /// truthy literal, or it compares numbers its head declares or module
+    /// `const`s hold, with nothing that runs code in the head before it.
+    fn first_test_holds(&self, for_statement: &oxc::ast::ast::ForStatement<'_>) -> bool {
+        let Some(test) = &for_statement.test else {
+            return true;
+        };
+        if let Some(value) = self.constant(test) {
+            return value.truthy();
+        }
+        let head: &[oxc::ast::ast::VariableDeclarator<'_>] = match &for_statement.init {
+            Some(ForStatementInit::VariableDeclaration(head)) => &head.declarations,
+            None => &[],
+            Some(_) => return false,
+        };
+        if !head
+            .iter()
+            .all(|declarator| declarator.init.as_ref().is_some_and(is_inert))
+        {
+            return false;
+        }
+        let value = |operand: &Expression<'_>| -> Option<f64> {
+            if let Some(value) = number(operand) {
+                return Some(value);
+            }
+            let Expression::Identifier(reference) = operand.without_parentheses() else {
+                return None;
+            };
+            let symbol = self.symbol(reference)?;
+            head.iter()
+                .find_map(|declarator| match (&declarator.id, &declarator.init) {
+                    (BindingPattern::BindingIdentifier(binding), Some(init))
+                        if binding.symbol_id.get() == Some(symbol) =>
+                    {
+                        Some(number(init))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    self.binding(reference)
+                        .and_then(|binding| self.numbers.get(&binding).copied())
+                })
+        };
+        let Expression::BinaryExpression(binary) = test.without_parentheses() else {
+            return false;
+        };
+        let (Some(left), Some(right)) = (value(&binary.left), value(&binary.right)) else {
+            return false;
+        };
+        // `None` for NaN, which no comparison but `!=` holds for.
+        let order = left.partial_cmp(&right);
+        let equal = order == Some(std::cmp::Ordering::Equal);
+        match binary.operator {
+            BinaryOperator::LessThan => left < right,
+            BinaryOperator::LessEqualThan => left <= right,
+            BinaryOperator::GreaterThan => left > right,
+            BinaryOperator::GreaterEqualThan => left >= right,
+            BinaryOperator::StrictInequality | BinaryOperator::Inequality => !equal,
+            BinaryOperator::StrictEquality | BinaryOperator::Equality => equal,
+            _ => false,
         }
     }
 
@@ -1302,6 +1692,10 @@ impl<'a, 's> Walker<'a, 's> {
                     }
                     _ => self.expression(init, assigned),
                 };
+                // Destructuring reads properties, which can run code.
+                if !matches!(declarator.id, BindingPattern::BindingIdentifier(_)) {
+                    self.fire(&assigned);
+                }
             }
             if declarator.init.is_some() {
                 for binding in declarator.id.get_binding_identifiers() {
@@ -1319,6 +1713,8 @@ impl<'a, 's> Walker<'a, 's> {
     /// A class declaration: its static members run here, its others once the
     /// class is used.
     fn class(&mut self, class: &Class<'a>, assigned: Assigned) -> Assigned {
+        // Computed keys and decorators run where the class is declared.
+        self.fire(&assigned);
         let set = assigned.clone();
         if let Some(heritage) = &class.heritage {
             self.scan(
@@ -1343,8 +1739,65 @@ impl<'a, 's> Walker<'a, 's> {
             Expression::TSNonNullExpression(inner) => self.expression(&inner.expression, assigned),
             Expression::TSTypeAssertion(inner) => self.expression(&inner.expression, assigned),
             Expression::Identifier(reference) => {
+                // A global can be an accessor of the global object.
+                if self.symbol(reference).is_none() && reference.name != "undefined" {
+                    self.fire(&assigned);
+                }
                 self.read(reference, &assigned);
                 assigned
+            }
+            Expression::NumericLiteral(_)
+            | Expression::StringLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
+            | Expression::BigIntLiteral(_)
+            | Expression::RegExpLiteral(_) => assigned,
+            Expression::TemplateLiteral(template) if template.expressions.is_empty() => assigned,
+            // Creating a function runs none of it (proof 4).
+            Expression::ArrowFunctionExpression(arrow) => {
+                if let Some(unit) = self.unit_at(arrow.node_id()) {
+                    self.created(unit, arrow.span.start, &assigned);
+                }
+                assigned
+            }
+            Expression::FunctionExpression(function) => {
+                if let Some(unit) = self.unit_at(function.node_id()) {
+                    self.created(unit, function.span.start, &assigned);
+                }
+                assigned
+            }
+            // An array literal, or an object literal of plain properties,
+            // evaluates its values in order and runs no other code.
+            Expression::ArrayExpression(array) => {
+                let mut set = assigned;
+                for element in &array.elements {
+                    match element.as_expression() {
+                        Some(element) => set = self.expression(element, set),
+                        None => {
+                            self.scan(
+                                |visitor| visitor.visit_array_expression_element(element),
+                                &set,
+                            );
+                        }
+                    }
+                }
+                set
+            }
+            Expression::ObjectExpression(object) => {
+                let mut set = assigned;
+                for property in &object.properties {
+                    match property {
+                        ObjectPropertyKind::ObjectProperty(property)
+                            if !property.computed && property.kind == PropertyKind::Init =>
+                        {
+                            set = self.expression(&property.value, set);
+                        }
+                        _ => {
+                            self.scan(|visitor| visitor.visit_object_property_kind(property), &set);
+                        }
+                    }
+                }
+                set
             }
             Expression::SequenceExpression(sequence) => sequence
                 .expressions
@@ -1383,13 +1836,19 @@ impl<'a, 's> Walker<'a, 's> {
                 self.expression(&logical.right, right_entry);
                 after
             }
-            Expression::AwaitExpression(inner) => match inner.argument.without_parentheses() {
-                Expression::CallExpression(call) => match self.promise_all(call) {
-                    Some(elements) => self.all_settled(call, elements, assigned),
-                    None => self.call(call, assigned, Awaited::Yes),
-                },
-                _ => self.expression(&inner.argument, assigned),
-            },
+            Expression::AwaitExpression(inner) => {
+                let entry = assigned.clone();
+                let after = match inner.argument.without_parentheses() {
+                    Expression::CallExpression(call) => match self.promise_all(call) {
+                        Some(elements) => self.all_settled(call, elements, assigned),
+                        None => self.call(call, assigned, Awaited::Yes),
+                    },
+                    _ => self.expression(&inner.argument, assigned),
+                };
+                // Other code runs while the caller waits (proof 4).
+                self.fire(&entry);
+                after
+            }
             _ => {
                 let set = assigned;
                 self.scan(|visitor| visitor.visit_expression(expression), &set);
@@ -1429,8 +1888,15 @@ impl<'a, 's> Walker<'a, 's> {
             _ => {
                 self.scan(|visitor| visitor.visit_assignment_target(target), &set);
                 set = self.expression(&assignment.right, set);
+                // The operator converts its operands, which can run code.
+                self.fire(&set);
                 self.credit_target(target, &mut set);
             }
+        }
+        // Writing a member or destructuring runs setters and getters, which
+        // can call what the value hands them (proof 4).
+        if !matches!(target, AssignmentTarget::AssignmentTargetIdentifier(_)) {
+            self.fire(&set);
         }
         set
     }
@@ -1484,9 +1950,17 @@ impl<'a, 's> Walker<'a, 's> {
     }
 
     /// A call whose callee is not followed: the callee and the arguments are
-    /// evaluated as values, and the call credits nothing.
+    /// evaluated as values, the call runs code the walk does not follow (but
+    /// for a store into a collection, proof 4), and credits nothing.
     fn unfollowed_call(&mut self, call: &CallExpression<'a>, assigned: Assigned) -> Assigned {
-        let mut set = self.expression(&call.callee, assigned);
+        let store = self.store(call);
+        let mut set = match store {
+            Some(collection) => {
+                self.read(collection, &assigned);
+                assigned
+            }
+            None => self.expression(&call.callee, assigned),
+        };
         for argument in &call.arguments {
             match argument.as_expression() {
                 Some(argument) => set = self.expression(argument, set),
@@ -1495,7 +1969,30 @@ impl<'a, 's> Walker<'a, 's> {
                 }
             }
         }
+        if store.is_none() {
+            self.fire(&set);
+        }
         set
+    }
+
+    /// The collection `call` stores its arguments into, when it calls a
+    /// storing method of one (`handlers.push(f)`) without spreading them.
+    fn store<'c>(&self, call: &'c CallExpression<'a>) -> Option<&'c IdentifierReference<'a>> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return None;
+        };
+        let Expression::Identifier(collection) = &member.object else {
+            return None;
+        };
+        let stores = self
+            .binding(collection)
+            .and_then(|binding| self.collections.get(&binding))
+            .is_some_and(|kind| kind.stores(member.property.name.as_str()));
+        let spread = call
+            .arguments
+            .iter()
+            .any(|argument| argument.as_expression().is_none());
+        (stores && !spread).then_some(collection)
     }
 
     /// `Promise.all([…])` of the global `Promise`: the elements it waits for.
@@ -1635,9 +2132,7 @@ impl<'a, 's> Walker<'a, 's> {
         self.constants.push(constants);
         let entry = set.clone();
         let (flow, prefix) = self.in_module(followed.0, |walker| {
-            for parameter in &callee.params().items {
-                walker.scan(|visitor| visitor.visit_formal_parameter(parameter), &entry);
-            }
+            walker.parameters(callee.params(), &entry);
             let flow = match callee {
                 Callee::Function(function) => match &function.body {
                     Some(body) => walker.body(body, entry),
@@ -1896,13 +2391,18 @@ impl<'a, 's> Walker<'a, 's> {
     /// every function-like created or named in it as escaping with `set`, no
     /// assignment credited. Whether it contains a `return`.
     fn scan(&mut self, visit: impl FnOnce(&mut Scan<'_, 'a, 's>), set: &Assigned) -> bool {
+        // The construct may run code the walk does not follow (proof 4).
+        self.fire(set);
+        self.immediate += 1;
         let mut scan = Scan {
             walker: self,
             assigned: set.clone(),
             returns: false,
         };
         visit(&mut scan);
-        scan.returns
+        let returns = scan.returns;
+        self.immediate -= 1;
+        returns
     }
 }
 
@@ -1955,6 +2455,99 @@ fn is_inert(expression: &Expression<'_>) -> bool {
         }),
         _ => false,
     }
+}
+
+/// The number `expression` is when it is a number literal (`3`, `-1`).
+fn number(expression: &Expression<'_>) -> Option<f64> {
+    match expression.without_parentheses() {
+        Expression::NumericLiteral(literal) => Some(literal.value),
+        Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::UnaryNegation => {
+            match &unary.argument {
+                Expression::NumericLiteral(literal) => Some(-literal.value),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Whether the member expression at `member`, a child of `parent`, is only
+/// read there: an operand, an argument or callee, a value stored or returned,
+/// a test. Not a target of an assignment, an update or `delete`, nor the
+/// object of another member.
+fn is_read_position(parent: oxc::ast::AstKind<'_>, member: oxc::span::Span) -> bool {
+    use oxc::ast::AstKind as Kind;
+    match parent {
+        Kind::CallExpression(_)
+        | Kind::NewExpression(_)
+        | Kind::BinaryExpression(_)
+        | Kind::LogicalExpression(_)
+        | Kind::ConditionalExpression(_)
+        | Kind::ReturnStatement(_)
+        | Kind::VariableDeclarator(_)
+        | Kind::TemplateLiteral(_)
+        | Kind::IfStatement(_)
+        | Kind::WhileStatement(_)
+        | Kind::DoWhileStatement(_)
+        | Kind::ExpressionStatement(_)
+        | Kind::ArrayExpression(_)
+        | Kind::ObjectProperty(_)
+        | Kind::SpreadElement(_)
+        | Kind::AwaitExpression(_)
+        | Kind::SequenceExpression(_)
+        | Kind::SwitchStatement(_)
+        | Kind::SwitchCase(_)
+        | Kind::ChainExpression(_) => true,
+        Kind::UnaryExpression(unary) => unary.operator != UnaryOperator::Delete,
+        Kind::AssignmentExpression(assignment) => assignment.left.span() != member,
+        _ => false,
+    }
+}
+
+/// Whether `expression` is an array literal with an element and no spread:
+/// iterating it yields at least once.
+fn is_nonempty_array(expression: &Expression<'_>) -> bool {
+    matches!(expression.without_parentheses(), Expression::ArrayExpression(array)
+        if !array.elements.is_empty()
+            && array
+                .elements
+                .iter()
+                .all(|element| !matches!(element, oxc::ast::ast::ArrayExpressionElement::SpreadElement(_))))
+}
+
+/// Whether a loop body leaves an iteration only by completing it, an
+/// unlabeled `break` of this loop, `return` or `throw`: no `continue` and no
+/// label in it (outside nested functions), whose flow the walk does not model.
+fn plain_exits(body: &Statement<'_>) -> bool {
+    let mut exits = LoopExits { plain: true };
+    exits.visit_statement(body);
+    exits.plain
+}
+
+/// The visitor behind `plain_exits`.
+struct LoopExits {
+    /// Whether no `continue` or label was seen.
+    plain: bool,
+}
+
+impl<'a> Visit<'a> for LoopExits {
+    fn visit_continue_statement(&mut self, _: &oxc::ast::ast::ContinueStatement<'a>) {
+        self.plain = false;
+    }
+
+    fn visit_break_statement(&mut self, statement: &oxc::ast::ast::BreakStatement<'a>) {
+        self.plain &= statement.label.is_none();
+    }
+
+    fn visit_labeled_statement(&mut self, _: &oxc::ast::ast::LabeledStatement<'a>) {
+        self.plain = false;
+    }
+
+    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
+
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
+
+    fn visit_class(&mut self, _: &Class<'a>) {}
 }
 
 /// Whether `expression` creates a function or a class.
@@ -2272,7 +2865,42 @@ mod tests {
                 vec![5],
             ),
             (
-                "let x: number;\nfor (const s of [1]) { x = s; }\n\
+                "let x: number;\nfor (const s of []) { x = s; }\n\
+                 function f(): number {\nreturn x;\n}\nf();\n",
+                vec![4],
+            ),
+            (
+                "let x: number;\nconst xs: number[] = [1];\nxs.length = 0;\nfor (const s of xs) { x = s; }\n\
+                 function f(): number {\nreturn x;\n}\nf();\n",
+                vec![6],
+            ),
+            (
+                "let x: number;\nfor (let i = 0; i < 0; i++) { x = i; }\n\
+                 function f(): number {\nreturn x;\n}\nf();\n",
+                vec![4],
+            ),
+            (
+                "let x: number;\nfor (let i = 0; i < Date.now(); i++) { x = i; }\n\
+                 function f(): number {\nreturn x;\n}\nf();\n",
+                vec![4],
+            ),
+            (
+                "let x: number;\nwhile (Date.now() < 0) { x = 1; }\n\
+                 function f(): number {\nreturn x;\n}\nf();\n",
+                vec![4],
+            ),
+            (
+                "let x: number;\nfor (const s of [1]) { if (s > 0) break; x = s; }\n\
+                 function f(): number {\nreturn x;\n}\nf();\n",
+                vec![4],
+            ),
+            (
+                "let x: number;\nfor (const s of [1]) { if (s > 0) continue; x = s; }\n\
+                 function f(): number {\nreturn x;\n}\nf();\n",
+                vec![4],
+            ),
+            (
+                "let x: number;\ntry { for (const s of [1]) { if (s > 0) throw new Error(); x = s; } } catch {}\n\
                  function f(): number {\nreturn x;\n}\nf();\n",
                 vec![4],
             ),
@@ -2288,6 +2916,24 @@ mod tests {
         ];
         for (source, lines) in refused {
             assert_eq!(unproven(source), lines, "{source}");
+        }
+    }
+
+    #[test]
+    fn proof_1_a_loop_known_to_run_assigns_on_its_first_iteration() {
+        for head in [
+            "for (const s of [1]) { x = s; }",
+            "for (const s of [1, 2]) { x = s; if (s > 1) { break; } }",
+            "for (let i = 0; i < 3; i++) { x = i; }",
+            "const n = 4;\nfor (let i = 0; i < n; i++) { x = i; }",
+            "for (let i = 3; i >= 0; i--) { x = i; }",
+            "for (;;) { x = 1; break; }",
+            "while (true) { x = 1; if (x > 0) break; }",
+            "do { x = 1; } while (Date.now() < 0);",
+        ] {
+            all_proven(&format!(
+                "let x: number;\n{head}\nfunction f(): number {{ return x; }}\nf();\n"
+            ));
         }
     }
 
@@ -2402,15 +3048,75 @@ mod tests {
     }
 
     #[test]
-    fn proof_4_a_named_function_can_run_from_where_it_is_named() {
-        // Stored before the assignment: it may run from there on.
+    fn proof_4_a_function_used_as_a_value_runs_where_code_not_followed_runs() {
+        // Stored before the assignment and called after it: storing runs
+        // nothing, the call that may run it comes after the assignment.
+        all_proven(
+            "function onTick(): number {\nreturn w;\n}\n\
+             const handlers: Array<() => number> = [onTick];\nvar w = 9;\nhandlers[0]!();\n",
+        );
+        // Handed to a setter, which runs once the value is evaluated.
+        assert_eq!(
+            unproven(
+                "let y: number;\nfunction reader(): void {\nconsole.log(y);\n}\n\
+                 const o = { set cb(f: () => void) { f(); } };\no.cb = reader;\ny = 3;\n"
+            ),
+            vec![3]
+        );
+        // Called before the assignment.
         assert_eq!(
             unproven(
                 "function onTick(): number {\nreturn w;\n}\n\
-                 const handlers: Array<() => number> = [onTick];\nvar w = 9;\nhandlers[0]!();\n"
+                 const handlers: Array<() => number> = [onTick];\nhandlers[0]!();\nvar w = 9;\n"
             ),
             vec![2]
         );
+        // Registered through a function that only stores it, in a collection
+        // or a variable, and fired after the assignment.
+        let registered = |register: &str, fire: &str| {
+            format!(
+                "let y: number;\nfunction reader(): void {{\nconsole.log(y);\n}}\n\
+                 {register}\non(reader);\non(() => {{\nconsole.log(y);\n}});\n\
+                 y = 3;\n{fire}\n"
+            )
+        };
+        for (register, fire) in [
+            (
+                "const hs: Array<() => void> = [];\nfunction on(h: () => void): void { hs.push(h); }",
+                "hs.forEach((h) => h());",
+            ),
+            (
+                "const hs = new Set<() => void>();\nfunction on(h: () => void): void { hs.add(h); }",
+                "for (const h of hs) h();",
+            ),
+            (
+                "const hs = new Map<() => void, () => void>();\n\
+                 function on(h: () => void): void { hs.set(h, h); }",
+                "hs.forEach((h) => h());",
+            ),
+            (
+                "let last: (() => void) | undefined;\nfunction on(h: () => void): void { last = h; }",
+                "last?.();",
+            ),
+        ] {
+            all_proven(&registered(register, fire));
+        }
+        // The callee calls it at once, or is not followed, or the collection
+        // can be given a method of its own: it may run where it is registered.
+        for register in [
+            "function on(h: () => void): void { h(); }",
+            "const on = (h: () => void): void => { setTimeout(h, 0); };",
+            "const hs: Array<() => void> = [];\n\
+             hs.push = (...items: Array<() => void>): number => { items[0]!(); return 0; };\n\
+             function on(h: () => void): void { hs.push(h); }",
+            "const hs = { push(h: () => void): void { h(); } };\n\
+             function on(h: () => void): void { hs.push(h); }",
+            "export const hs: Array<() => void> = [];\nfunction on(h: () => void): void { hs.push(h); }",
+        ] {
+            let source = registered(register, "");
+            let offset = register.matches('\n').count();
+            assert_eq!(unproven(&source), vec![3, 8 + offset], "{source}");
+        }
         // Named only after the assignment.
         all_proven(
             "function onTick(): number { return w; }\nvar w = 9;\n\
@@ -2428,6 +3134,33 @@ mod tests {
             ),
             vec![2]
         );
+    }
+
+    #[test]
+    fn proof_4_code_that_runs_implicitly_or_again_can_call_what_was_stored() {
+        let stored = |rest: &str| {
+            format!(
+                "let y: number;\nlet stored: (() => void) | undefined = undefined;\n\
+                 function reader(): void {{\nconsole.log(y);\n}}\n{rest}\ny = 1;\n"
+            )
+        };
+        for rest in [
+            // A later iteration calls what an earlier one stored.
+            "for (const k of [1, 2]) { stored?.(); stored = reader; }",
+            // Code not followed calls what it is handed, which stores
+            // another function it can call before returning.
+            "[0].forEach(() => { stored = reader; });",
+            // An arrow created in a loop body, called by a later iteration.
+            "for (const k of [1, 2]) { stored?.(); stored = () => { reader(); }; }",
+            // A getter runs on a member read, a destructuring, a global read.
+            "const o = { get v(): number { stored?.(); return 1; } };\nstored = reader;\nconst v = o.v;",
+            "const o = { get v(): number { stored?.(); return 1; } };\nstored = reader;\nconst { v } = o;",
+            "Object.defineProperty(globalThis, \"g\", { get: () => { stored?.(); return 1; } });\n\
+             stored = reader;\nconst v = g;",
+        ] {
+            let source = stored(rest);
+            assert_eq!(unproven(&source), vec![4], "{source}");
+        }
     }
 
     #[test]

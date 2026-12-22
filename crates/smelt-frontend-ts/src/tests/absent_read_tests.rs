@@ -141,16 +141,16 @@ fn a_let_read_before_its_first_assignment_is_refused() -> Result<(), String> {
 fn a_reader_stored_or_passed_before_the_assignment_is_refused() -> Result<(), String> {
     let named = |line: usize| {
         format!(
-            "`{}` can be called from line {line} on, where it is used as a value, and the \
-             binding is not assigned on every path to there",
+            "`{}` is used as a value, so code Smelt does not follow can call it from line \
+             {line} on, and the binding is not assigned on every path to there",
             "reader"
         )
     };
     ensure_eq!(
         refusal(ts!("function reader(): number { return w; }\n\
-             const handlers: Array<() => number> = [reader];\nvar w = 9;\n\
-             console.log(handlers[0]!());\n"))?,
-        ((1, 36), message("w", (3, 5), &named(2)))
+             const handlers: Array<() => number> = [reader];\n\
+             console.log(handlers[0]!());\nvar w = 9;\n"))?,
+        ((1, 36), message("w", (4, 5), &named(3)))
     );
     ensure_eq!(
         refusal(ts!(
@@ -197,16 +197,15 @@ fn an_assignment_on_some_paths_only_is_refused() -> Result<(), String> {
         )
     );
     ensure_eq!(
-        refusal(ts!(
-            "let label: string;\nfor (const s of [\"p\", \"q\"]) { label = s; }\n\
-             function lab(): string { return label; }\nconsole.log(lab());\n"
-        ))?,
+        refusal(ts!("let label: string;\nconst names: string[] = [];\n\
+             for (const s of names) { label = s; }\n\
+             function lab(): string { return label; }\nconsole.log(lab());\n"))?,
         (
-            (3, 33),
+            (4, 33),
             message(
                 "label",
                 (1, 5),
-                "the statement at line 4 runs it on a path that has not assigned it yet"
+                "the statement at line 5 runs it on a path that has not assigned it yet"
             )
         )
     );
@@ -510,5 +509,123 @@ fn a_const_function_is_followed_and_a_let_one_is_not() -> Result<(), String> {
             )
         )
     );
+    Ok(())
+}
+
+/// A function stored or registered before the assignment and called after
+/// it: storing runs nothing (proof 4).
+#[test]
+fn a_function_stored_before_the_assignment_and_called_after_it_is_accepted() -> Result<(), String> {
+    accepted(ts!("function reader(): number { return w; }\n\
+         const handlers: Array<() => number> = [reader];\nvar w = 9;\n\
+         console.log(handlers[0]!());\n"))?;
+    accepted(ts!(
+        "let y: number;\nconst listeners: Array<() => void> = [];\n\
+         function on(listener: () => void): void { listeners.push(listener); }\n\
+         function show(): number { return y; }\non(() => { console.log(show()); });\n\
+         function twice(): number { return y * 2; }\n\
+         on(() => { console.log(twice()); });\ny = 3;\n\
+         for (const listener of listeners) { listener(); }\n"
+    ))
+}
+
+/// A callee that may call what it is handed at once, a collection that can
+/// be given a method of its own, or an `await` before the assignment: the
+/// function may run there.
+#[test]
+fn a_function_that_may_run_before_the_assignment_is_refused() -> Result<(), String> {
+    let named = |function: &str, line: usize| {
+        format!(
+            "`{function}` is used as a value, so code Smelt does not follow can call it from \
+             line {line} on, and the binding is not assigned on every path to there"
+        )
+    };
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nfunction on(listener: () => number): void { console.log(listener()); }\nfunction show(): number { return y; }\non(show);\ny = 3;\n"
+        ))?,
+        ((3, 34), message("y", (1, 5), &named("show", 4)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => number> = [];\n\
+             function on(listener: () => number): void { listeners.push(listener); }\n\
+             function show(): number { return y; }\non(show);\n\
+             listeners.forEach((listener) => console.log(listener()));\ny = 3;\n"
+        ))?,
+        ((4, 34), message("y", (1, 5), &named("show", 6)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => number> = [];\n\
+             listeners.push = (...items: Array<() => number>): number => items[0]!();\n\
+             function show(): number { return y; }\nlisteners.push(show);\ny = 3;\n"
+        ))?,
+        ((4, 34), message("y", (1, 5), &named("show", 5)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "export {};\nlet y: number;\nlet stored: (() => number) | undefined;\n\
+             function show(): number { return y; }\nstored = show;\n\
+             await null;\ny = 3;\nconsole.log(stored());\n"
+        ))?,
+        ((4, 34), message("y", (2, 5), &named("show", 6)))
+    );
+    ensure_eq!(
+        refusal(ts!(
+            "let y: number;\nconst listeners: Array<() => void> = [];\n\
+             function on(listener: () => void): void { listeners.push(listener); }\n\
+             function show(): number { return y; }\non(() => { console.log(show()); });\n\
+             listeners.forEach((listener) => listener());\ny = 3;\n"
+        ))?,
+        (
+            (4, 34),
+            message(
+                "y",
+                (1, 5),
+                "the statement at line 6 runs it on a path that has not assigned it yet"
+            )
+        )
+    );
+    Ok(())
+}
+
+/// A loop whose body runs at least once assigns what its first iteration
+/// does; one that may run zero times, or leave before the assignment, does
+/// not (proof 1).
+#[test]
+fn a_loop_assigns_only_when_its_first_iteration_surely_assigns() -> Result<(), String> {
+    accepted(ts!(
+        "let total: number;\nfor (const n of [4, 5]) { total = n; }\n\
+         function report(): number { return total; }\nconsole.log(report());\n"
+    ))?;
+    accepted(ts!(
+        "let last: number;\nfor (let i = 0; i < 3; i++) { last = i; }\n\
+         function report(): number { return last; }\nconsole.log(report());\n"
+    ))?;
+    let refused = |head: &str| {
+        format!(
+            "let total: number;\n{head}\nfunction report(): number {{ return total; }}\n\
+             console.log(report());\n"
+        )
+    };
+    for head in [
+        "for (const n of [] as number[]) { total = n; }",
+        "for (let i = 0; i < 0; i++) { total = i; }",
+        "for (const n of [4, 5]) { if (n > 3) { break; } total = n; }",
+        "for (const n of [4, 5]) { if (n > 3) { continue; } total = n; }",
+    ] {
+        ensure_eq!(
+            refusal(&refused(head))?,
+            (
+                (3, 36),
+                message(
+                    "total",
+                    (1, 5),
+                    "the statement at line 4 runs it on a path that has not assigned it yet"
+                )
+            )
+        );
+    }
     Ok(())
 }

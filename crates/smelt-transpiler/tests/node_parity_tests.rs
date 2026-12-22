@@ -5765,3 +5765,17 @@ fn absent_read_async_initializer() -> TestResult {
 fn absent_read_const_function() -> TestResult {
     verify_node_parity_with("absent_read_const_function", &["state.ts"])
 }
+
+/// Functions stored or registered before the assignment they read and called
+/// after it: storing runs nothing, nor does a function that only stores.
+#[test]
+fn absent_read_stored_callbacks() -> TestResult {
+    verify_node_parity("absent_read_stored_callbacks")
+}
+
+/// Loops known to run their body at least once assign what their first
+/// iteration assigns.
+#[test]
+fn absent_read_loops() -> TestResult {
+    verify_node_parity("absent_read_loops")
+}
