@@ -127,6 +127,11 @@ the object, never the view: the trait's erasure method hands out the concrete re
    A `&mut` list argument is linked instead of copied in and written back, except a plain `Vec` local, which
    nothing shares. Whether a callee keeps `T` erased is known after `populate_generic_functions`, so
    `EmitContext::settle_list_links` adds the demand there, before any body renders.
+   An element converts back when each part does. A function does: its erasure records the typed callable it
+   wraps, and the program implements `SmeltFromUnknown` for each callable type inside a linked element
+   (`emit_linked_function_impls`), which answers that same `Rc`; a function erased code wrote gets an adapter.
+   A class stored as the erased carrier (`Function`, `Error`) needs no conversion. A list inside an element is
+   linked in turn, so `rows[0]` is one array on both sides.
    No new erasure: the slot is already erased. A program without such a conversion is byte-identical
    (`list_links` gates every runtime line and the emitter's `set_index`/`push_item` spelling).
    Measured on the boundary input, a 20000-element loop alternating `xs[i] = ..` through the view with a read
@@ -319,10 +324,6 @@ types; no value is erased by a conversion; the SmeltUnknown and typedness ratche
   spells; the live impl would also need the type parameters' bounds. Needs a generic `SmeltLiveObject` impl and
   the instantiation conversion as a view (as `crate::class_widening` does for classes).
 * **Tuples at `any` slots** are Rust tuples (values): a write through the slot is lost.
-* **Lists whose element does not convert back from `unknown`** (functions, tuples holding a function; about 30
-  sites in hono) are still copied at an erased slot, so a write the callee makes through a held or aliased list
-  is lost. A function's erasure must record its typed origin first, so that `SmeltFromUnknown` returns the same
-  `Rc`; such lists then link like any other.
 * **A list narrowed out of a union arm** (`PropertyKey | T[]`, in a lifted generic) is a copy: a push through it
   is lost.
 * **`Map` and `Set` at an erased generic** (`Map<K, V>` with `K` or `V` erased) are copied.

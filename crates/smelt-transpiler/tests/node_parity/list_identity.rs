@@ -97,3 +97,63 @@ fn list_mutators_through_links() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: lists of functions, of tuples holding a function,
+/// of lists of functions, of functions with an optional parameter and of
+/// throwing functions, passed to generics that keep `T` erased: pushes from
+/// both sides, `reverse`, the list handed back, `===` and `indexOf` of a
+/// function read back, and a function erased code wrote.
+///
+/// Type preservation, on the same source: every caller list keeps its callable
+/// type, and a function comes back through its recorded origin, one conversion
+/// per callable type.
+#[test]
+fn function_list_identity() -> TestResult {
+    let program = verified_program("function_list_identity", &[])?;
+    for expected in [
+        "let mut handlers: SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>",
+        "routes: SmeltList<(::std::rc::Rc<dyn Fn(f64) -> f64>, JsString)>",
+        "groups: SmeltList<SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>>",
+        "into_linked_unknown_list(\"function\"",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    ensure(
+        program
+            .matches("impl SmeltFromUnknown for ::std::rc::Rc<dyn Fn(f64) -> f64>")
+            .count()
+            == 1,
+        format!("one inbound conversion per callable type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: an inner list of a linked list is the same array
+/// on both sides, written through either.
+/// Type preservation, on the same source: the outer list stays `number[][]`.
+#[test]
+fn nested_list_identity() -> TestResult {
+    let program = verified_program("nested_list_identity", &[])?;
+    ensure(
+        program.contains("let rows: SmeltList<SmeltList<f64>>"),
+        format!("the nested list lost its type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: hono's `compose(middleware)`, a list of tuples
+/// holding a `Function`, passed where the element is a union, and lists of
+/// `Error` and `Function` mutated through `unknown[]` and a generic.
+/// Type preservation, on the same source: the tuple keeps its shape, and only
+/// the `Function` and the `unknown` the source declares are erased.
+#[test]
+fn carrier_element_list_identity() -> TestResult {
+    let program = verified_program("carrier_element_list_identity", &[])?;
+    ensure(
+        program.contains(
+            "let mut list: SmeltList<((SmeltUnknown, SmeltUnknown), SmeltRecord<JsString, JsString>)>",
+        ),
+        format!("the tuple list lost its type:\n{program}"),
+    )
+}
