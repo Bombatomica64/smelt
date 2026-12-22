@@ -2,6 +2,8 @@
 //! TypeScript programs. What a check does at run time is pinned by the parity
 //! fixtures in `smelt-transpiler`.
 
+use std::collections::{HashMap, HashSet};
+
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
@@ -40,6 +42,45 @@ fn checks(dump: &str) -> usize {
     dump.matches("@list_check").count()
 }
 
+/// Whether some list check of `dump` runs again without the function being
+/// called again: its block leads back to itself.
+fn check_is_on_a_cycle(dump: &str) -> bool {
+    let mut leads_to: HashMap<&str, HashSet<&str>> = HashMap::new();
+    let mut checked = Vec::new();
+    let mut block = "";
+    for line in dump.lines().map(str::trim) {
+        if let Some(label) = line
+            .strip_suffix(':')
+            .filter(|label| label.starts_with("bb"))
+        {
+            block = label;
+            continue;
+        }
+        if line.contains("@list_check") {
+            checked.push(block);
+        }
+        leads_to.entry(block).or_default().extend(
+            line.split(|found: char| !found.is_ascii_alphanumeric())
+                .filter(|word| word.starts_with("bb")),
+        );
+    }
+    checked.into_iter().any(|start| {
+        let mut seen = HashSet::new();
+        let mut pending = vec![start];
+        while let Some(from) = pending.pop() {
+            for next in leads_to.get(from).into_iter().flatten() {
+                if *next == start {
+                    return true;
+                }
+                if seen.insert(*next) {
+                    pending.push(*next);
+                }
+            }
+        }
+        false
+    })
+}
+
 /// Outside a `try` a read throws through the call around it.
 #[test]
 fn a_read_outside_a_try_is_not_checked() {
@@ -61,7 +102,7 @@ fn a_checked_list_stays_settled_until_a_call() {
 fn a_check_unwinds_to_its_own_handler() {
     let dump =
         lowered("try { try { put(xs); return xs[0] } catch { return xs[1] } } catch { return 0 }");
-    let handlers: std::collections::HashSet<&str> = dump
+    let handlers: HashSet<&str> = dump
         .lines()
         .filter(|line| line.contains("@list_check"))
         .filter_map(|line| line.split(" unwind ").nth(1))
