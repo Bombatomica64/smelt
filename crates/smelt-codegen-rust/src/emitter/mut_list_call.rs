@@ -127,6 +127,7 @@ impl FunctionEmitter<'_> {
             &monomorphized_declared,
             &monomorphized_actual,
             &caller_scope,
+            &|name| self.is_union_arm_param(name),
         );
         for (index, arg) in args.iter().enumerate() {
             let target_ty = target_tys[index];

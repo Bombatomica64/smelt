@@ -1094,6 +1094,24 @@ pub(crate) fn example_names(language: &str, input: &str) -> TestResult<Vec<Strin
     Ok(names)
 }
 
+/// The body of the generated top-level function `name` in `program`. An
+/// indented one is a method, of a runtime type most often (`fn keys`).
+pub(crate) fn generated_fn<'program>(
+    program: &'program str,
+    name: &str,
+) -> TestResult<&'program str> {
+    let declaration = format!("fn {name}(");
+    program
+        .match_indices(&declaration)
+        .filter_map(|(at, _)| program.split_at_checked(at))
+        .find(|(before, _)| {
+            let line = before.rsplit('\n').next().unwrap_or(before);
+            !line.starts_with(' ')
+        })
+        .and_then(|(_, found)| found.strip_prefix(&declaration)?.split("\n}\n").next())
+        .ok_or_else(|| format!("no `{name}` in the generated program").into())
+}
+
 /// Fails the test when `condition` is false.
 pub(crate) fn ensure(condition: bool, message: impl Into<String>) -> TestResult {
     if condition {
