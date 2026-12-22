@@ -221,7 +221,7 @@ fn digits (FuncId(2)) -> String
     %19 = move %21
     goto bb6
   bb5:
-    %19 = none
+    %19 = undefined
     goto bb6
   bb6:
     %22 = move %19 ?? 0.0

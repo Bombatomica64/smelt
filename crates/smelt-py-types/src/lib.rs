@@ -507,29 +507,34 @@ fn normalize_spelling(spelling: &str) -> Option<String> {
 /// `ty` reports the narrowest type it can prove (`Literal[3]` for the constant
 /// `3`); the frontend's HIR carries primitive types (`int`), so a literal
 /// spelling is widened to the matching primitive. Returns `None` when the
-/// spelling is not a recognized literal form, so the caller keeps it as-is.
+/// spelling is not a recognized literal form, or packs members of several
+/// types, so the caller keeps it as-is and the frontend reads it member by
+/// member.
 fn widen_literal(spelling: &str) -> Option<String> {
     let inner = spelling.strip_prefix("Literal[")?.strip_suffix(']')?;
-    // A `Literal[...]` may pack several members (`Literal[1, 2]`); every member
-    // of one literal set shares a base type in practice for our inputs, so key
-    // off the first member's shape.
-    let first = inner.split(',').next()?.trim();
-    let base = if first == "True" || first == "False" {
-        "bool"
-    } else if first.starts_with("b\"") || first.starts_with("b'") {
-        // bytes literal — outside the lowering subset.
-        return None;
-    } else if first.starts_with('"') || first.starts_with('\'') {
-        "str"
-    } else if first.parse::<i128>().is_ok() {
-        "int"
-    } else if first.parse::<f64>().is_ok() {
-        "float"
+    // A comma inside a string literal splits it into parts with no known base,
+    // which leaves the spelling to the frontend's parser.
+    let mut bases = inner.split(',').map(|member| literal_base(member.trim()));
+    let first = bases.next()??;
+    bases
+        .all(|base| base == Some(first))
+        .then(|| first.to_owned())
+}
+
+/// The primitive type of one `Literal[...]` member, or `None` for a member that
+/// has none (`bytes`, an enum member).
+fn literal_base(member: &str) -> Option<&'static str> {
+    if member == "True" || member == "False" {
+        Some("bool")
+    } else if member.starts_with('"') || member.starts_with('\'') {
+        Some("str")
+    } else if member.parse::<i128>().is_ok() {
+        Some("int")
+    } else if member.parse::<f64>().is_ok() {
+        Some("float")
     } else {
-        // Enum members and other exotic literals: leave unresolved.
-        return None;
-    };
-    Some(base.to_owned())
+        None
+    }
 }
 
 #[cfg(test)]
@@ -578,6 +583,15 @@ mod tests {
         assert_eq!(widen_literal("Literal[\"hi\"]").as_deref(), Some("str"));
         assert_eq!(widen_literal("Literal[True]").as_deref(), Some("bool"));
         assert_eq!(widen_literal("int"), None);
+    }
+
+    /// Members of several types are no one primitive, and neither is a text
+    /// this split cannot read; the frontend lowers both from the spelling.
+    #[test]
+    fn keeps_literals_of_several_types() {
+        assert_eq!(widen_literal("Literal[1, 2]").as_deref(), Some("int"));
+        assert_eq!(widen_literal("Literal[1, \"a\"]"), None);
+        assert_eq!(widen_literal("Literal[\"a, b\"]"), None);
     }
 
     #[test]

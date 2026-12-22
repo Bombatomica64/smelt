@@ -53,7 +53,7 @@ fn snapshot_seed (FuncId(4)) -> Float
   bb0:
     %0 = global_get #4
     %1 = move %0?.["seed"]
-    %2 = move %1 ?? NaN
+    %2 = primitive_cast_js_number move %1
     %3 = global_get #1
     %4 = move %2 + move %3
     return move %4
