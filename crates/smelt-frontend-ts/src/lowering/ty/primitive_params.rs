@@ -3,11 +3,13 @@
 //! # The rule
 //!
 //! A type parameter of a function-like declaration or of a type alias (the
-//! two scopes `ty/element_params.rs` pushes) whose constraint is
-//! written as exactly one primitive keyword (`S extends string`,
-//! `N extends number`, `B extends boolean`, `I extends bigint`) resolves, in
-//! that declaration, to the primitive itself: `function shout<S extends
-//! string>(text: S): S` lowers as `(text: string) => string`.
+//! two scopes `ty/element_params.rs` pushes) whose constraint admits values of
+//! one primitive only (`S extends string`, `N extends number`,
+//! `M extends "get" | "post"`, `E extends Color` with a string enum,
+//! `K extends keyof Shape` with a declared `Shape` whose keys are all strings)
+//! resolves, in that declaration, to the primitive itself:
+//! `function shout<S extends string>(text: S): S` lowers as
+//! `(text: string) => string`.
 //!
 //! This is what a hand port writes. TypeScript uses such a parameter to carry
 //! a LITERAL type (`"a"`, `42`) through the signature; Rust has no literal
@@ -34,8 +36,10 @@
 //!
 //! # Scope
 //!
-//! Only a constraint WRITTEN as the bare keyword qualifies, judged on the
-//! syntax, not on what the constraint lowers to: `K extends keyof T` and
+//! The primitive is the one the constraint's evaluated type names: the
+//! checker's, every arm of which must be a string, or a number, and so on; or
+//! the bare keyword, where no checker facts are present. What the constraint
+//! LOWERS to does not decide it: `K extends keyof T` over another parameter and
 //! `K extends PropertyKey` may lower to a string-like type but stand for
 //! property keys (numbers and symbols included), and a union of primitives
 //! (`string | number`) has no single Rust type. Those keep the ordinary
@@ -48,15 +52,18 @@
 use std::collections::HashMap;
 
 use oxc::ast::ast::{TSType, TSTypeParameterDeclaration};
-use smelt_hir::{TypeId, TypeParamDef};
+use oxc::span::GetSpan;
+use smelt_hir::{Type, TypeId, TypeParamDef};
+use smelt_ts_model::{TsTypeId, TsTypeKind, TsTypeTable};
 
 use crate::lowering::ModuleBuilder;
 
 impl ModuleBuilder<'_> {
-    /// The parameters of `params` bounded by one primitive keyword, by source
-    /// name, with the lowered primitive (`defs` are `params` lowered in the
-    /// ordinary scope, in order).
+    /// The parameters of `params` bounded by one primitive, by source name,
+    /// with the lowered primitive (`defs` are `params` lowered in the ordinary
+    /// scope, in order).
     pub(in crate::lowering) fn primitive_bounded_params(
+        &self,
         params: &TSTypeParameterDeclaration<'_>,
         defs: &[TypeParamDef],
     ) -> HashMap<String, TypeId> {
@@ -64,18 +71,50 @@ impl ModuleBuilder<'_> {
             .params
             .iter()
             .zip(defs)
-            .filter(|(param, _)| {
-                matches!(
-                    param.constraint,
-                    Some(
-                        TSType::TSStringKeyword(_)
-                            | TSType::TSNumberKeyword(_)
-                            | TSType::TSBooleanKeyword(_)
-                            | TSType::TSBigIntKeyword(_)
-                    )
-                )
+            .filter_map(|(param, def)| {
+                let bound = def.constraint?;
+                let primitive = self.sole_primitive(param.constraint.as_ref()?)?;
+                (self.ctx.krate.types.get(bound) == Some(&primitive))
+                    .then(|| (param.name.name.to_string(), bound))
             })
-            .filter_map(|(param, def)| Some((param.name.name.to_string(), def.constraint?)))
             .collect()
+    }
+
+    /// The one primitive every value of the annotation `ty` is.
+    fn sole_primitive(&self, ty: &TSType<'_>) -> Option<Type> {
+        match ty {
+            TSType::TSStringKeyword(_) => return Some(Type::String),
+            TSType::TSNumberKeyword(_) => return Some(Type::Float),
+            TSType::TSBooleanKeyword(_) => return Some(Type::Bool),
+            TSType::TSBigIntKeyword(_) => return Some(Type::BigInt),
+            _ => {}
+        }
+        let facts = self.ts_facts?;
+        let span = ty.span();
+        let evaluated = facts.type_node_id_at(&self.path, span.start, span.end)?;
+        checker_primitive(&facts.types, evaluated)
+    }
+}
+
+/// The one primitive every value of the checker type `ty` is.
+fn checker_primitive(types: &TsTypeTable, ty: TsTypeId) -> Option<Type> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: every other type admits a value that is no primitive, or an absent one"
+    )]
+    match &types.get(ty)?.kind {
+        TsTypeKind::String | TsTypeKind::StringLiteral(_) => Some(Type::String),
+        TsTypeKind::Number | TsTypeKind::NumberLiteral(_) => Some(Type::Float),
+        TsTypeKind::Boolean | TsTypeKind::BooleanLiteral(_) => Some(Type::Bool),
+        TsTypeKind::BigInt | TsTypeKind::BigIntLiteral(_) => Some(Type::BigInt),
+        TsTypeKind::EnumMember { value, .. } => checker_primitive(types, *value),
+        TsTypeKind::Union { members, .. } => {
+            let (first, rest) = members.split_first()?;
+            let primitive = checker_primitive(types, *first)?;
+            rest.iter()
+                .all(|member| checker_primitive(types, *member).as_ref() == Some(&primitive))
+                .then_some(primitive)
+        }
+        _ => None,
     }
 }

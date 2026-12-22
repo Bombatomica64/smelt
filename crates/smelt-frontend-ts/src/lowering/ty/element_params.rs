@@ -536,7 +536,7 @@ impl ModuleBuilder<'_> {
                 ))
             })
             .collect();
-        let primitive = Self::primitive_bounded_params(params, &defs);
+        let primitive = self.primitive_bounded_params(params, &defs);
         let whole_lists: HashSet<String> = params
             .params
             .iter()

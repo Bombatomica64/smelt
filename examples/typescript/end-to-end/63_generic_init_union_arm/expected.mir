@@ -2,12 +2,12 @@ interface InitLike
 
 fn header_of (FuncId(0)) -> String
   locals
-    %0 param arg: Float | Response | InitLike<Float>
+    %0 param arg: Float | InitLike<Float> | Response
     %1 param name: String
     %2 user copied: Headers
     %3 temp: Bool
     %4 temp: Bool
-    %5 temp: Response | InitLike<Float>
+    %5 temp: InitLike<Float> | Response
     %6 temp: Bool
     %7 temp: Optional<List<(String, String)> | Dict<String, String> | Headers>
     %8 temp: Response
@@ -15,7 +15,7 @@ fn header_of (FuncId(0)) -> String
     %10 temp: InitLike<Float>
     %11 temp: Optional<List<(String, String)> | Dict<String, String> | Headers>
     %12 temp: Bool
-    %13 temp: Response | InitLike<Float>
+    %13 temp: InitLike<Float> | Response
     %14 temp: Bool
     %15 temp: Optional<List<(String, String)> | Dict<String, String> | Headers>
     %16 temp: Response
@@ -29,7 +29,7 @@ fn header_of (FuncId(0)) -> String
     %3 = unknown_is Object copy %0
     switch move %3 ? bb1 : bb2
   bb1:
-    %5 = unknown_cast copy %0 as t16
+    %5 = unknown_cast copy %0 as t10
     %6 = instanceof copy %5, class7
     switch move %6 ? bb3 : bb4
   bb2:
@@ -50,7 +50,7 @@ fn header_of (FuncId(0)) -> String
   bb6:
     switch move %4 ? bb7 : bb8
   bb7:
-    %13 = unknown_cast move %0 as t16
+    %13 = unknown_cast move %0 as t10
     %14 = instanceof copy %13, class7
     switch move %14 ? bb9 : bb10
   bb8:
@@ -72,14 +72,14 @@ fn header_of (FuncId(0)) -> String
 
 fn status_of (FuncId(1)) -> Float
   locals
-    %0 param arg: Float | Response | InitLike<Float>
+    %0 param arg: Float | InitLike<Float> | Response
     %1 temp: Bool
     %2 temp: Bool
-    %3 temp: Response | InitLike<Float>
+    %3 temp: InitLike<Float> | Response
     %4 temp: Bool
     %5 temp: Bool
     %6 temp: Bool
-    %7 temp: Response | InitLike<Float>
+    %7 temp: InitLike<Float> | Response
     %8 temp: Bool
     %9 temp: Optional<Float>
     %10 temp: Response
@@ -87,7 +87,7 @@ fn status_of (FuncId(1)) -> Float
     %12 temp: InitLike<Float>
     %13 temp: Optional<Float>
     %14 temp: Bool
-    %15 temp: Response | InitLike<Float>
+    %15 temp: InitLike<Float> | Response
     %16 temp: Bool
     %17 temp: Optional<Float>
     %18 temp: Response
@@ -98,7 +98,7 @@ fn status_of (FuncId(1)) -> Float
     %1 = unknown_is Object copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %3 = unknown_cast copy %0 as t16
+    %3 = unknown_cast copy %0 as t10
     %4 = instanceof move %3, class7
     %2 = !move %4
     goto bb3
@@ -108,7 +108,7 @@ fn status_of (FuncId(1)) -> Float
   bb3:
     switch move %2 ? bb4 : bb5
   bb4:
-    %7 = unknown_cast copy %0 as t16
+    %7 = unknown_cast copy %0 as t10
     %8 = instanceof copy %7, class7
     switch move %8 ? bb6 : bb7
   bb5:
@@ -129,7 +129,7 @@ fn status_of (FuncId(1)) -> Float
   bb9:
     switch move %6 ? bb10 : bb11
   bb10:
-    %15 = unknown_cast move %0 as t16
+    %15 = unknown_cast move %0 as t10
     %16 = instanceof copy %15, class7
     switch move %16 ? bb12 : bb13
   bb11:
