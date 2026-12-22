@@ -10,6 +10,10 @@
 //!
 //! # Which reads
 //!
+//! None, in a program where no list has erased elements: only a list seen as
+//! `unknown[]` or as a generic's `T[]` can be given a foreign value
+//! ([`has_erased_lists`]).
+//!
 //! A use needs a check when the list may hold a write its typed side has not
 //! taken. Typed code cannot write a foreign value, so a list stays *settled*
 //! after a check until something else runs that could: any call, `await` or
@@ -85,7 +89,7 @@ pub(in crate::lower) fn check_list_reads(
     mir: &mut Mir,
     facts: &mut LoweringFacts,
 ) -> Result<(), LowerError> {
-    if facts.handler_marks.values().all(HandlerMarks::is_empty) {
+    if facts.handler_marks.values().all(HandlerMarks::is_empty) || !has_erased_lists(mir) {
         return Ok(());
     }
     let fields = record_fields(mir);
@@ -135,6 +139,55 @@ pub(in crate::lower) fn check_list_reads(
         })?;
     }
     Ok(())
+}
+
+/// Whether some value of the program is, or holds, a list whose elements may be
+/// stored erased: of `unknown`, of a type parameter (which stays erased when a
+/// call cannot pin it), or of a union (erased when it has no enum). Codegen
+/// links a typed list only to such a list, so without one no check can fail.
+fn has_erased_lists(mir: &Mir) -> bool {
+    let bodies = mir
+        .functions
+        .iter()
+        .map(|function| (&function.locals, function.return_ty))
+        .chain(
+            mir.closures
+                .iter()
+                .map(|closure| (&closure.locals, closure.return_ty)),
+        );
+    let mut pending: Vec<TypeId> = bodies
+        .flat_map(|(locals, return_ty)| locals.iter().map(|local| local.ty).chain([return_ty]))
+        .chain(mir.globals.iter().map(|global| global.ty))
+        .chain(
+            mir.classes
+                .iter()
+                .flat_map(|class| class.fields.iter().map(|field| field.ty)),
+        )
+        .chain(
+            mir.interfaces
+                .iter()
+                .flat_map(|interface| interface.fields.iter().map(|field| field.ty)),
+        )
+        .collect();
+    let mut seen: HashSet<TypeId> = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        let Some(found) = mir.types.get(ty) else {
+            continue;
+        };
+        if let Type::List(item) = found
+            && matches!(
+                mir.types.get(*item),
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            )
+        {
+            return true;
+        }
+        pending.extend(found.children());
+    }
+    false
 }
 
 /// The list locals no other code can write: the body builds the list, and only

@@ -120,7 +120,7 @@ impl FunctionEmitter<'_> {
                 .is_some_and(|local| self.local_is_vec_list(local));
         let place = self.operand_borrow_expr(list)?;
         let ty = self.operand_ty(list)?;
-        let is_list = |ty| matches!(self.mir.types.get(ty), Some(Type::List(_)));
+        let is_list = |id| matches!(self.mir.types.get(id), Some(Type::List(_)));
         let is_optional_list = matches!(
             self.mir.types.get(ty),
             Some(Type::Optional(inner, _)) if is_list(*inner)

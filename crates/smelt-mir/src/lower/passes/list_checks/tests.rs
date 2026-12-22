@@ -15,9 +15,14 @@ fn fail(message: String) -> ! {
 /// The dump of `f`, declared with `body` over `xs: number[]`, and of nothing
 /// else.
 fn lowered(body: &str) -> String {
-    let source = format!(
-        "function put(xs: unknown[]): void {{ xs.push('s') }}\nfunction f(xs: number[], go: () => void): number {{\n{body}\n}}\n"
-    );
+    lowered_after("function put(xs: unknown[]): void { xs.push('s') }", body)
+}
+
+/// [`lowered`], in a program that declares `other` instead of an `unknown[]`
+/// parameter.
+fn lowered_after(other: &str, body: &str) -> String {
+    let source =
+        format!("{other}\nfunction f(xs: number[], go: () => void): number {{\n{body}\n}}\n");
     let mut ctx = HirCtx::new();
     let hir = to_hir(&source, FileId(0), &mut ctx);
     assert!(hir.is_ok(), "HIR: {hir:?}");
@@ -110,4 +115,16 @@ fn a_list_that_is_not_read_is_not_checked() {
         "const other: number[] = xs\ntry { put(xs); return xs === other ? 1 : 2 } catch { return 0 }",
     );
     assert_eq!(checks(&dump), 0, "{dump}");
+}
+
+/// Without a list of erased elements no write can be foreign, so a program that
+/// has none is lowered as if there were no checks. A generic's `T[]` is one.
+#[test]
+fn a_program_without_erased_lists_has_no_check() {
+    let body = "try { return xs[0] } catch { return 0 }";
+    let without = lowered_after("function put(xs: number[]): void { xs.push(1) }", body);
+    assert_eq!(checks(&without), 0, "{without}");
+    let generic = lowered_after("function put<T>(xs: T[], x: T): void { xs.push(x) }", body);
+    assert_eq!(checks(&generic), 1, "{generic}");
+    assert_eq!(checks(&lowered(body)), 1);
 }
