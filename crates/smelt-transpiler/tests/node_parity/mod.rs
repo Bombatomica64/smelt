@@ -10,6 +10,7 @@ mod function_keys;
 mod function_unions;
 mod generic_union_containers;
 mod list_identity;
+mod null_type_arguments;
 mod optional_calls;
 mod overloaded_callables;
 mod union_type_arguments;

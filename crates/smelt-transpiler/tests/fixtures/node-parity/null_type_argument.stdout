@@ -1,0 +1,28 @@
+kind n u n
+forwarded nn uu nn n u
+class n u n null
+class type nnull nnull undefined
+given n u n u
+text null undefined null ,1
+typeof object undefined object
+json null undefined null [null,1]
+null
+undefined
+null
+[ null, 1 ]
+[ null ]
+[ undefined ]
+kind v v u
+forwarded vv vv uu v v
+class v v u 1
+class type v1 v1 1
+given v v u u
+text 1 1 undefined 
+typeof number number undefined
+json 1 1 undefined []
+1
+1
+undefined
+[]
+[ 1 ]
+[ 1 ]
