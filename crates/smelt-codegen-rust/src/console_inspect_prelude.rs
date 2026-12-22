@@ -58,7 +58,7 @@
 //!
 //! # Known gaps (documented, not silently wrong)
 //!
-//! * A shape the emitter cannot prove inspectable — a generic class, a record
+//! * A shape the emitter cannot prove inspectable — a record
 //!   holding a function, a `HashMap`-backed `Record` whose iteration order is
 //!   not JavaScript's — keeps the previous rendering; see
 //!   `FunctionEmitter::type_is_console_inspectable`.
@@ -108,6 +108,66 @@ pub(crate) struct InspectField {
     pub presence: bool,
 }
 
+/// The generics of a generated type's inspect impl.
+pub(crate) struct InspectGenerics {
+    /// The bounded parameter list its other impls declare (`<T: Clone + ..>`).
+    pub impl_generics: String,
+    /// The parameters' Rust names, in order.
+    pub params: Vec<String>,
+}
+
+/// The method a generic type draws itself with, given one inspector per type
+/// parameter; its `SmeltInspect` hands it the arguments' own.
+const INSPECT_WITH_METHOD: &str = "smelt_inspect_with";
+
+/// Wrap `body`, the statements that draw a value of `rust_name` from `self`,
+/// `ctx` and `depth`, in its impls; `rest` is the trait's other methods.
+///
+/// A generic type's body is an inherent method over the inspectors of its
+/// parameters (`FunctionEmitter::console_inspector_in` names them).
+fn inspect_impl_text(
+    rust_name: &str,
+    generics: Option<&InspectGenerics>,
+    body: &str,
+    rest: &str,
+) -> String {
+    let Some(generic) = generics else {
+        return format!(
+            "impl {INSPECT_TRAIT} for {rust_name} {{\n    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {{{body}}}\n{rest}}}\n"
+        );
+    };
+    let InspectGenerics {
+        impl_generics,
+        params,
+    } = generic;
+    let args = params.join(", ");
+    let bounds = params
+        .iter()
+        .map(|param| format!("{param}: {INSPECT_TRAIT}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let inspectors = params
+        .iter()
+        .enumerate()
+        .map(|(index, param)| {
+            format!(
+                ", {}: SmeltInspector<'_, {param}>",
+                param_inspector_name(index)
+            )
+        })
+        .collect::<String>();
+    let own = format!(", &{INSPECT_TRAIT}::smelt_inspect").repeat(params.len());
+    format!(
+        "impl{impl_generics} {rust_name}<{args}> where {bounds} {{\n    fn {INSPECT_WITH_METHOD}(&self, ctx: &mut SmeltInspectContext, depth: usize{inspectors}) -> String {{{body}}}\n}}\n\nimpl{impl_generics} {INSPECT_TRAIT} for {rust_name}<{args}> where {bounds} {{\n    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {{ self.{INSPECT_WITH_METHOD}(ctx, depth{own}) }}\n{rest}}}\n"
+    )
+}
+
+/// The name, inside a generic type's [`INSPECT_WITH_METHOD`], of the inspector
+/// that draws the values of its type parameter at `index`.
+pub(crate) fn param_inspector_name(index: usize) -> String {
+    format!("smelt_draw_{index}")
+}
+
 /// What inspecting a view target needs beyond its own fields (see
 /// [`struct_impl_text`]).
 pub(crate) struct ViewInspect {
@@ -118,7 +178,7 @@ pub(crate) struct ViewInspect {
     pub getters: Vec<String>,
 }
 
-/// Render `impl SmeltInspect` for one non-generic generated record struct.
+/// Render `impl SmeltInspect` for one generated record struct.
 ///
 /// `constructor` is the source class name Node prints before the braces, or
 /// empty for an object shape (Node shows a plain object). `reference` selects
@@ -132,7 +192,8 @@ pub(crate) struct ViewInspect {
 /// `view` marks a view target (`crate::structural_views`): its handle may
 /// hold another record's cell, which is inspected as that record (Node prints
 /// the object, not the static type it is seen through), and its own cell's
-/// fields are read through its accessors.
+/// fields are read through its accessors. `generics` is `None` for a record
+/// without type parameters ([`inspect_impl_text`]).
 #[must_use]
 pub(crate) fn struct_impl_text(
     rust_name: &str,
@@ -142,11 +203,10 @@ pub(crate) fn struct_impl_text(
     live: bool,
     json_extras: bool,
     view: Option<&ViewInspect>,
+    generics: Option<&InspectGenerics>,
 ) -> String {
     let receiver = if reference { "__smelt_inner" } else { "self" };
-    let mut text = format!(
-        "impl {INSPECT_TRAIT} for {rust_name} {{\n    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {{\n"
-    );
+    let mut text = "\n".to_owned();
     if live {
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }
@@ -180,9 +240,9 @@ pub(crate) fn struct_impl_text(
             }
         }
         text.push_str(&format!(
-            "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    }}\n}}\n"
+            "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    "
         ));
-        return text;
+        return inspect_impl_text(rust_name, generics, &text, "");
     }
     if reference {
         text.push_str("        let __smelt_inner = self.0.borrow();\n");
@@ -255,20 +315,26 @@ pub(crate) fn struct_impl_text(
         ));
     }
     text.push_str(&format!(
-        "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    }}\n}}\n"
+        "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    "
     ));
-    text
+    inspect_impl_text(rust_name, generics, &text, "")
 }
 
-/// Render `impl SmeltInspect` for one non-generic concrete union enum: every
+/// Render `impl SmeltInspect` for one concrete union enum: every
 /// method delegates to the member the value holds.
 ///
 /// `inspectors` has one entry per member: the closure that draws it when its
 /// Rust type's impl would draw it wrong (`FunctionEmitter::console_inspector`),
-/// else `None`.
+/// else `None`. `text_inspectors` is that list without the inspectors of the
+/// enum's type parameters, which only `smelt_inspect_with` is handed.
 #[must_use]
-pub(crate) fn union_impl_text(rust_name: &str, inspectors: &[Option<String>]) -> String {
-    let arms = |draw: &dyn Fn(&str) -> String, own: &str| {
+pub(crate) fn union_impl_text(
+    rust_name: &str,
+    inspectors: &[Option<String>],
+    text_inspectors: &[Option<String>],
+    generics: Option<&InspectGenerics>,
+) -> String {
+    let arms = |inspectors: &[Option<String>], draw: &dyn Fn(&str) -> String, own: &str| {
         inspectors
             .iter()
             .enumerate()
@@ -279,23 +345,30 @@ pub(crate) fn union_impl_text(rust_name: &str, inspectors: &[Option<String>]) ->
             .collect::<Vec<_>>()
             .join(", ")
     };
-    format!(
-        "impl {INSPECT_TRAIT} for {rust_name} {{\n    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {{ match self {{ {} }} }}\n    fn smelt_inspect_is_number(&self) -> bool {{ match self {{ {} }} }}\n    fn {CONSOLE_TEXT_METHOD}(&self) -> String {{ match self {{ {} }} }}\n}}\n",
+    let body = format!(
+        " match self {{ {} }} ",
         arms(
+            inspectors,
             &|inspector| format!("({inspector})(value, ctx, depth)"),
             "smelt_inspect(ctx, depth)"
-        ),
+        )
+    );
+    let rest = format!(
+        "    fn smelt_inspect_is_number(&self) -> bool {{ match self {{ {} }} }}\n    fn {CONSOLE_TEXT_METHOD}(&self) -> String {{ match self {{ {} }} }}\n",
         arms(
+            text_inspectors,
             &|_| "value.smelt_inspect_is_number()".to_owned(),
             "smelt_inspect_is_number()"
         ),
         arms(
+            text_inspectors,
             &|inspector| format!(
                 "{{ let mut smelt_ctx = SmeltInspectContext::default(); ({inspector})(value, &mut smelt_ctx, 0) }}"
             ),
             &format!("{CONSOLE_TEXT_METHOD}()"),
         ),
-    )
+    );
+    inspect_impl_text(rust_name, generics, &body, &rest)
 }
 
 #[cfg(test)]
@@ -356,6 +429,7 @@ mod tests {
             false,
             false,
             None,
+            None,
         );
         assert_eq!(
             text,
@@ -383,6 +457,7 @@ mod tests {
             false,
             false,
             None,
+            None,
         );
         assert_eq!(
             reference,
@@ -393,6 +468,49 @@ mod tests {
         entries.push((\"next\", &__smelt_inner.next));
         smelt_inspect_object(ctx, depth, \"Node\", &entries)
     }
+}
+"
+        );
+    }
+
+    /// Exact Rust for a generic record: its body is a method over one inspector
+    /// per type parameter, which draws the fields of that type, and its trait
+    /// impl hands each parameter's own drawing.
+    #[test]
+    fn generic_struct_impl_takes_an_inspector_per_parameter() {
+        let text = struct_impl_text(
+            "Cell",
+            "Cell",
+            &[InspectField {
+                key: "held".to_owned(),
+                rust_name: "held".to_owned(),
+                skip_when_absent: false,
+                inspector: Some(param_inspector_name(0)),
+                presence: false,
+            }],
+            false,
+            false,
+            false,
+            None,
+            Some(&InspectGenerics {
+                impl_generics: "<T: Clone>".to_owned(),
+                params: vec!["T".to_owned()],
+            }),
+        );
+        assert_eq!(
+            text,
+            "impl<T: Clone> Cell<T> where T: SmeltInspect {
+    fn smelt_inspect_with(&self, ctx: &mut SmeltInspectContext, depth: usize, smelt_draw_0: SmeltInspector<'_, T>) -> String {
+        let smelt_inspect_0: SmeltInspector<'_, _> = &smelt_draw_0;
+        let smelt_field_0 = SmeltInspectWith { value: &self.held, inspect: smelt_inspect_0 };
+        let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
+        entries.push((\"held\", &smelt_field_0));
+        smelt_inspect_object(ctx, depth, \"Cell\", &entries)
+    }
+}
+
+impl<T: Clone> SmeltInspect for Cell<T> where T: SmeltInspect {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { self.smelt_inspect_with(ctx, depth, &SmeltInspect::smelt_inspect) }
 }
 "
         );

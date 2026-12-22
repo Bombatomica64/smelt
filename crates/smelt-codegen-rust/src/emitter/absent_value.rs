@@ -28,6 +28,7 @@
 //! the element stays `Option<T>` and the container its typed storage.
 
 use super::*;
+use crate::console_inspect_prelude::param_inspector_name;
 
 impl FunctionEmitter<'_> {
     /// The Rust value of the absent value `absence` (a bare `null` or
@@ -98,11 +99,53 @@ impl FunctionEmitter<'_> {
     /// arms (their impls are emitted per program and read the tag themselves),
     /// so the walk stops there.
     pub(super) fn holds_null_absent(&self, ty: TypeId) -> bool {
-        self.holds_null_absent_in(ty, 0)
+        self.holds_null_absent_in(ty, 0, &|_, _| false)
+    }
+
+    /// Whether [`Self::console_inspector`] draws `ty` itself: it holds a
+    /// `T | null`, as [`Self::holds_null_absent`] has it, or one in a type
+    /// argument of a generic record, whose impl cannot see it (a
+    /// `Cell<number | null>` stores an `Option<f64>`), or a value of a type
+    /// parameter among `params`, whose drawer the caller is handed.
+    pub(super) fn needs_inspector(&self, ty: TypeId, params: &[Symbol]) -> bool {
+        self.needs_inspector_in(ty, params, 0)
+    }
+
+    /// [`Self::needs_inspector`] at `depth`.
+    fn needs_inspector_in(&self, ty: TypeId, params: &[Symbol], depth: usize) -> bool {
+        self.holds_null_absent_in(ty, depth, &|nominal, depth| {
+            if let Some(Type::TypeParam { name }) = self.mir.types.get(nominal) {
+                return params.contains(name);
+            }
+            self.union_type_params(nominal)
+                .is_ok_and(|names| names.iter().any(|name| params.contains(name)))
+                || self
+                    .carried_type_args(nominal)
+                    .into_iter()
+                    .any(|arg| self.needs_inspector_in(arg, params, depth.saturating_add(1)))
+        })
+    }
+
+    /// The type arguments of the record type `ty` its Rust struct still has
+    /// ([`crate::generic_elision`]), in order.
+    pub(super) fn carried_type_args(&self, ty: TypeId) -> Vec<TypeId> {
+        match self.mir.types.get(ty) {
+            Some(Type::Class { name, args }) => self
+                .context
+                .type_param_elision()
+                .retain_carried(*name, args.clone()),
+            _ => Vec::new(),
+        }
     }
 
     /// [`Self::holds_null_absent`], bounded so a cyclic table terminates.
-    fn holds_null_absent_in(&self, ty: TypeId, depth: usize) -> bool {
+    /// `nominal` answers for a type parameter, a record type and a union.
+    fn holds_null_absent_in(
+        &self,
+        ty: TypeId,
+        depth: usize,
+        nominal: &dyn Fn(TypeId, usize) -> bool,
+    ) -> bool {
         if depth > 16 {
             return false;
         }
@@ -112,14 +155,17 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(
                 Type::Optional(item, _) | Type::List(item) | Type::Set(item) | Type::Mapped(item),
-            ) => self.holds_null_absent_in(*item, depth.saturating_add(1)),
+            ) => self.holds_null_absent_in(*item, depth.saturating_add(1), nominal),
             Some(Type::JsMap(key, value) | Type::Dict(key, value)) => {
-                self.holds_null_absent_in(*key, depth.saturating_add(1))
-                    || self.holds_null_absent_in(*value, depth.saturating_add(1))
+                self.holds_null_absent_in(*key, depth.saturating_add(1), nominal)
+                    || self.holds_null_absent_in(*value, depth.saturating_add(1), nominal)
             }
             Some(Type::Tuple(items)) => items
                 .iter()
-                .any(|item| self.holds_null_absent_in(*item, depth.saturating_add(1))),
+                .any(|item| self.holds_null_absent_in(*item, depth.saturating_add(1), nominal)),
+            Some(Type::TypeParam { .. } | Type::Class { .. } | Type::Union(_)) => {
+                nominal(ty, depth)
+            }
             Some(
                 Type::Bool
                 | Type::Int
@@ -135,9 +181,6 @@ impl FunctionEmitter<'_> {
                 | Type::Never
                 | Type::Unknown
                 | Type::IndexedAccess { .. }
-                | Type::TypeParam { .. }
-                | Type::Class { .. }
-                | Type::Union(_)
                 | Type::Function(_)
                 | Type::Future(_)
                 | Type::Generator { .. }
@@ -225,26 +268,37 @@ impl FunctionEmitter<'_> {
     /// handed on as a `SmeltInspector`, and a direct call infers nothing
     /// before its body reads a tuple field.
     pub(super) fn console_inspector(&self, ty: TypeId) -> Result<Option<String>, EmitError> {
-        if !self.holds_null_absent(ty) {
+        self.console_inspector_in(ty, &[])
+    }
+
+    /// [`Self::console_inspector`] inside the impl of a generic record or
+    /// union (`FunctionEmitter::for_generated_item`), whose type parameters
+    /// `params` are drawn by the inspectors [`param_inspector_name`] names.
+    pub(super) fn console_inspector_in(
+        &self,
+        ty: TypeId,
+        params: &[Symbol],
+    ) -> Result<Option<String>, EmitError> {
+        if !self.needs_inspector(ty, params) {
             return Ok(None);
         }
+        let inspector_of = |part: TypeId| self.console_inspector_in(part, params);
         let own = || "SmeltInspect::smelt_inspect".to_owned();
         let body = match self.mir.types.get(ty) {
             // A mapped type is stored and rendered as its base.
-            Some(&Type::Mapped(base)) => return self.console_inspector(base),
+            Some(&Type::Mapped(base)) => return inspector_of(base),
             Some(&Type::Optional(inner, absence)) => {
                 // Each layer draws its own absent value.
                 let absent = absence.js_text();
-                let present = self
-                    .console_inspector(inner)?
-                    .map_or_else(own, |inspector| format!("({inspector})"));
+                let present =
+                    inspector_of(inner)?.map_or_else(own, |inspector| format!("({inspector})"));
                 format!(
                     "match smelt_value {{ Some(smelt_value) => {present}(smelt_value, smelt_ctx, smelt_depth), None => {absent:?}.to_owned() }}"
                 )
             }
             Some(Type::List(item)) => format!(
                 "smelt_inspect_list_with(smelt_value, smelt_ctx, smelt_depth, &{})",
-                self.console_inspector(*item)?.unwrap_or_else(own)
+                inspector_of(*item)?.unwrap_or_else(own)
             ),
             Some(Type::Set(item)) => {
                 let helper = if self.set_container_name(*item) == "SmeltPrimSet" {
@@ -254,24 +308,24 @@ impl FunctionEmitter<'_> {
                 };
                 format!(
                     "{helper}(smelt_value, smelt_ctx, smelt_depth, &{})",
-                    self.console_inspector(*item)?.unwrap_or_else(own)
+                    inspector_of(*item)?.unwrap_or_else(own)
                 )
             }
             Some(Type::JsMap(key, value)) => format!(
                 "smelt_inspect_map_with(smelt_value, smelt_ctx, smelt_depth, &{}, &{})",
-                self.console_inspector(*key)?.unwrap_or_else(own),
-                self.console_inspector(*value)?.unwrap_or_else(own)
+                inspector_of(*key)?.unwrap_or_else(own),
+                inspector_of(*value)?.unwrap_or_else(own)
             ),
             Some(Type::Dict(_, value)) => format!(
                 "smelt_inspect_record_with(smelt_value, smelt_ctx, smelt_depth, &{})",
-                self.console_inspector(*value)?.unwrap_or_else(own)
+                inspector_of(*value)?.unwrap_or_else(own)
             ),
             Some(Type::Tuple(items)) => {
                 let entries = items
                     .iter()
                     .enumerate()
                     .map(|(index, item)| {
-                        Ok(match self.console_inspector(*item)? {
+                        Ok(match inspector_of(*item)? {
                             Some(inspector) => format!(
                                 "&SmeltInspectWith {{ value: &smelt_value.{index}, inspect: &{inspector} }} as &dyn SmeltInspect"
                             ),
@@ -281,6 +335,34 @@ impl FunctionEmitter<'_> {
                     .collect::<Result<Vec<_>, EmitError>>()?
                     .join(", ");
                 format!("smelt_inspect_array(smelt_ctx, smelt_depth, &[{entries}])")
+            }
+            Some(Type::TypeParam { name }) => {
+                return Ok(params
+                    .iter()
+                    .position(|param| param == name)
+                    .map(param_inspector_name));
+            }
+            Some(Type::Union(_)) => {
+                let drawn = self
+                    .union_type_params(ty)?
+                    .into_iter()
+                    .map(|name| {
+                        let own_or_handed = params
+                            .iter()
+                            .position(|param| *param == name)
+                            .map_or_else(own, param_inspector_name);
+                        format!(", &{own_or_handed}")
+                    })
+                    .collect::<String>();
+                format!("smelt_value.smelt_inspect_with(smelt_ctx, smelt_depth{drawn})")
+            }
+            Some(Type::Class { .. }) => {
+                let drawn = self
+                    .carried_type_args(ty)
+                    .into_iter()
+                    .map(|arg| Ok(format!(", &{}", inspector_of(arg)?.unwrap_or_else(own))))
+                    .collect::<Result<String, EmitError>>()?;
+                format!("smelt_value.smelt_inspect_with(smelt_ctx, smelt_depth{drawn})")
             }
             Some(
                 Type::Bool
@@ -297,9 +379,6 @@ impl FunctionEmitter<'_> {
                 | Type::Never
                 | Type::Unknown
                 | Type::IndexedAccess { .. }
-                | Type::TypeParam { .. }
-                | Type::Class { .. }
-                | Type::Union(_)
                 | Type::Function(_)
                 | Type::Future(_)
                 | Type::Generator { .. }
@@ -314,7 +393,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The text a top-level `console.log` of `value` (a reference expression of
-    /// type `ty`) prints, for a `ty` that [`Self::holds_null_absent`].
+    /// type `ty`) prints, for a `ty` that [`Self::needs_inspector`].
     ///
     /// A top-level optional prints its absent word or its present value as a
     /// top-level argument (a string raw, as `smelt_console_text` prints it);
