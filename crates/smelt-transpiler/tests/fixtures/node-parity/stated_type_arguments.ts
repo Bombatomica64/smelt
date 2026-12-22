@@ -44,7 +44,7 @@ const mixed: (number | string)[] = ["b", 2];
 console.log(same("a"), same<number>(1));
 console.log(either<number | string>(1, mixed), either<number | string>(1, []));
 // No value has the second type.
-console.log(tagged<number, { unheld: boolean }>(4));
+console.log(tagged<number, boolean | { unheld: number; label: string }>(4));
 console.log(tagged(3), sized([1, 2, 3]), sized("four"));
 console.log(twice(2, same), twice("c", same<string>), loose(5));
 console.log(new Box(2.5).held, new Box("k").paired(true).join(","));

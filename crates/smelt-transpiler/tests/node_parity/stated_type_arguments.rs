@@ -19,7 +19,6 @@ fn stated(report: &Value) -> TestResult<Vec<String>> {
             let value = match stated.pointer("/type/rust") {
                 // The number says when it was interned, not what it is.
                 Some(rust) if text(rust).starts_with("SmeltUnion") => "<union>".to_owned(),
-                Some(rust) if text(rust).starts_with("SmeltRecord") => "<record>".to_owned(),
                 Some(rust) => text(rust),
                 None => format!("({})", text(&stated["unresolved"])),
             };
@@ -77,7 +76,7 @@ fn stated_type_arguments() -> TestResult {
         "main -> sized T = (other-signature)",
         "main -> tagged T = f64",
         "main -> tagged T = f64",
-        "main -> tagged Tag = <record>",
+        "main -> tagged Tag = <union>",
         "main -> tagged Tag = JsString",
         "main -> twice T = JsString",
         "main -> twice T = f64",
