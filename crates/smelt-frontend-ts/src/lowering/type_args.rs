@@ -17,7 +17,7 @@ use smelt_hir::{
 };
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
-use super::ModuleBuilder;
+use super::{ModuleBuilder, erasure::NotNewErasure};
 use checker_parts::type_param_parts;
 
 impl ModuleBuilder<'_> {
@@ -63,7 +63,7 @@ impl ModuleBuilder<'_> {
         match kind {
             // The source's own `unknown`, or a parameter nothing constrains.
             Some(TsTypeKind::Unknown) => {
-                TypeArgumentValue::Resolved(self.ctx.krate.types.intern(Type::Unknown))
+                TypeArgumentValue::Resolved(self.unknown_type(NotNewErasure::TypeArgument))
             }
             Some(TsTypeKind::Any) => TypeArgumentValue::Unresolved(UnresolvedTypeArgument::AnyType),
             _ => self.checker_type_spelled(id).map_or(
