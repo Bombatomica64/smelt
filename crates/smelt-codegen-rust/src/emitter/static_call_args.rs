@@ -278,17 +278,11 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(StaticArgumentKind::AtType(bound));
             }
-            // A parameter the callee does not lift is erased in its signature,
-            // whatever the call pins for the others.
-            let lifted = self
-                .context
-                .liftable_type_params(self.mir, function)
-                .contains(name);
-            let pins_a_type = (callee_bindings.is_none() || !lifted)
+            let pins_a_type = callee_bindings.is_none()
                 && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, &|name| {
                     self.is_union_arm_param(name)
                 })
-                && !(lifted && self.argument_binds_alone(function, index, *name)?);
+                && !self.argument_binds_alone(function, index, *name)?;
             return Ok(if pins_a_type {
                 StaticArgumentKind::Erased
             } else {

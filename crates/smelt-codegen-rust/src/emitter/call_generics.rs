@@ -473,6 +473,14 @@ impl FunctionEmitter<'_> {
         index: usize,
         name: Symbol,
     ) -> Result<bool, EmitError> {
+        // A parameter the callee does not lift is erased in its signature.
+        if !self
+            .context
+            .liftable_type_params(self.mir, function)
+            .contains(&name)
+        {
+            return Ok(false);
+        }
         let generics = self.callee_free_function_type_params(function);
         let mut others = generics.clone();
         others.remove(&name);

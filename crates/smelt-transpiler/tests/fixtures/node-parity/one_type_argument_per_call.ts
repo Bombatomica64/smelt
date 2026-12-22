@@ -98,3 +98,17 @@ console.log(unbox(new Box(2.5)), unbox<number>(new IntBox(5)));
 console.log(either<Wide>(1, "b", true), either<Wide>(1, "b", false));
 const shared = [1];
 console.log(either<Wide | number[]>(shared, "b", true) === shared);
+
+// A list of another element type is never handed over as a converted copy.
+function append<T>(target: T[], extra: T): number {
+  target.push(extra);
+  return target.length;
+}
+function appendAll<T>(target: T[], source: T[]): number {
+  target.push(...source);
+  return target.length;
+}
+const narrow: number[] = [1];
+console.log(append<Wide>(narrow, 7), narrow.length, narrow[1]);
+const receiver: Wide[] = ["w"];
+console.log(appendAll<Wide>(receiver, narrow), receiver.join());

@@ -1,5 +1,5 @@
-// `Value` is lifted and `Obj` is erased: the record crosses erased, while the
-// callback keeps the stated `Value`.
+// `Value` is lifted and `Obj`, which only one parameter spells, is erased: the
+// record crosses erased.
 function findKey<Value, Obj extends { [key in string | number]: Value }>(
   object: Obj,
   predicate: (value: Value) => boolean,

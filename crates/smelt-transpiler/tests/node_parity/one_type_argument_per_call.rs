@@ -45,11 +45,11 @@ fn one_type_argument_per_call() -> TestResult {
     Ok(())
 }
 
-/// A parameter the callee erases takes an erased argument, also at a call that
-/// states what the callee's other parameters are.
+/// A parameter the callee erases takes an erased argument, although no other
+/// parameter spells it.
 #[test]
-fn erased_parameter_beside_a_stated_one() -> TestResult {
-    let program = verified_program("erased_parameter_beside_a_stated_one", &[])?;
+fn erased_parameter_beside_a_lifted_one() -> TestResult {
+    let program = verified_program("erased_parameter_beside_a_lifted_one", &[])?;
     ensure(
         program.contains("fn find_key<Value"),
         "`Value` is lifted and `Obj` is not",
