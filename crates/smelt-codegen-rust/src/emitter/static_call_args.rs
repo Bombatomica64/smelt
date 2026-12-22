@@ -279,8 +279,8 @@ impl FunctionEmitter<'_> {
                 return Ok(StaticArgumentKind::AtType(bound));
             }
             let pins_a_type = callee_bindings.is_none()
-                && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, &|name| {
-                    self.is_union_arm_param(name)
+                && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, &|arm| {
+                    self.is_union_arm_param(arm)
                 })
                 && !self.argument_binds_alone(function, index, *name)?;
             return Ok(if pins_a_type {

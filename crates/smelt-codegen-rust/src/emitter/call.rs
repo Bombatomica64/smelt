@@ -960,7 +960,7 @@ impl FunctionEmitter<'_> {
                 &self.call_arguments(call)?,
                 function,
                 rest,
-                pinned.as_ref().map(|call| &call.bindings),
+                pinned.as_ref().map(|instance| &instance.bindings),
             )?;
             // A parameter the call OMITS is padded with its default, the
             // way the static-method and free-function arms already pad

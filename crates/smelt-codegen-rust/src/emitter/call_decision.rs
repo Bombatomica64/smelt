@@ -291,8 +291,10 @@ impl FunctionEmitter<'_> {
                     decide(call)?;
                     // Rendered again, erased, where its one reader erases it.
                     if self.function_call_result_dead_when_erased(*dest)? {
-                        let dest = Some(self.type_id(Type::Unknown)?);
-                        decide(StaticCall { dest, ..call })?;
+                        decide(StaticCall {
+                            dest: Some(self.type_id(Type::Unknown)?),
+                            ..call
+                        })?;
                     }
                 }
                 Callee::Op(operation, _) => {

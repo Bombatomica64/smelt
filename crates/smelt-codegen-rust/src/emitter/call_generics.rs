@@ -431,27 +431,28 @@ impl FunctionEmitter<'_> {
         if self.mir.types.absent_is_null(ty) {
             return None;
         }
-        match kind {
-            Type::Unknown | Type::Never | Type::IndexedAccess { .. } => return None,
-            Type::TypeParam { name } => {
-                return self
-                    .current_function_type_params()
-                    .contains(name)
-                    .then_some(ty);
-            }
-            Type::Union(_) => {
-                return (!TypeInterner::is_mentioned(ty)
-                    && !crate::generic_bindings::actual_type_is_erased(self.mir, ty, &|name| {
-                        self.is_union_arm_param(name)
-                    }))
+        if let Type::TypeParam { name } = kind {
+            return self
+                .current_function_type_params()
+                .contains(name)
                 .then_some(ty);
-            }
-            Type::Class { name, .. }
-                if crate::classes::class_name_renders_erased(self.mir, *name) =>
-            {
-                return None;
-            }
-            _ => {}
+        }
+        if let Type::Union(_) = kind {
+            return (!TypeInterner::is_mentioned(ty)
+                && !crate::generic_bindings::actual_type_is_erased(self.mir, ty, &|name| {
+                    self.is_union_arm_param(name)
+                }))
+            .then_some(ty);
+        }
+        let erased_class = matches!(kind, Type::Class { name, .. }
+            if crate::classes::class_name_renders_erased(self.mir, *name));
+        if erased_class
+            || matches!(
+                kind,
+                Type::Unknown | Type::Never | Type::IndexedAccess { .. }
+            )
+        {
+            return None;
         }
         let rebuilt = kind.try_map_children(|child| self.instantiable(child))?;
         if rebuilt == *kind && !TypeInterner::is_mentioned(ty) {
@@ -912,7 +913,7 @@ impl FunctionEmitter<'_> {
                 names
                     .into_iter()
                     .zip(args)
-                    .map(|(name, arg)| {
+                    .map(|(param, arg)| {
                         let erased = match self.mir.types.get(*arg) {
                             Some(Type::TypeParam { name: held }) => !spelled.contains(held),
                             _ => crate::generic_bindings::actual_type_is_erased(
@@ -921,7 +922,7 @@ impl FunctionEmitter<'_> {
                                 &|held| self.is_union_arm_param(held),
                             ),
                         };
-                        (name, (!erased).then_some(*arg))
+                        (param, (!erased).then_some(*arg))
                     })
                     .collect()
             }
