@@ -1,0 +1,13 @@
+fn number string object object boolean
+number 7 string x array object boolean
+fn string s number object
+[{"name":"a","active":true}]
+[{"name":"a","active":true}]
+[{"name":"a","active":true}]
+[]
+[0,1,1]
+["x",""]
+2
+fn-branch:1 fn-branch:1 object-branch:1
+number string object object
+true false false

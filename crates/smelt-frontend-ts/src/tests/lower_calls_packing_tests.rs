@@ -2654,6 +2654,75 @@ function items<T>(value: Readonly<T[]>): T[] { return [...value]; }
     Ok(())
 }
 
+/// `switch (typeof p)` over a union with a `Partial<T>` arm narrows as
+/// TypeScript does: the mapped arm is an object, so the `"function"` case is
+/// the callback arm alone and the key cases are the property-key arms alone,
+/// while the `"object"` case keeps it beside the pair. Only a case no other
+/// arm can take keeps it under another kind (`Partial<F>` of a function type
+/// is that function). A mapped arm the narrowed type drops still holds `T`'s
+/// value, which codegen reads back at the narrowed type by its run-time tag.
+#[test]
+fn switch_typeof_narrows_a_mapped_arm_as_an_object() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    let module_id = lower_ok(
+        ts!(r#"
+function pick<T>(p: ((item: T) => unknown) | Partial<T> | [keyof T, unknown] | PropertyKey): string {
+  switch (typeof p) {
+    case "function":
+      { const seen = p; return typeof seen; }
+    case "object":
+      { const seen = p; return typeof seen; }
+    case "symbol":
+    case "number":
+    case "string":
+      { const seen = p; return typeof seen; }
+  }
+  return "";
+}
+function only<T>(value: Partial<T> | string): string {
+  switch (typeof value) {
+    case "function":
+      { const seen = value; return typeof seen; }
+    default:
+      return "";
+  }
+}
+"#),
+        &mut ctx,
+    )?;
+    let _module = module(&ctx, module_id)?;
+    ensure!(smelt_hir::validate(&ctx.krate).is_empty());
+    let unions = (0..ctx.krate.types.all().len())
+        .filter_map(|index| u32::try_from(index).ok())
+        .map(|index| smelt_hir::type_display(&ctx.krate, smelt_hir::TypeId(index)))
+        // The unions themselves, not the signatures that mention them.
+        .filter(|display| {
+            !display.starts_with("fn(") && display.contains(" | ") && display.contains("Mapped<T>")
+        })
+        .collect::<Vec<_>>();
+    // Only the parameter itself and the `"object"` case hold the pair arm
+    // beside the mapped one: no case narrows to the callback or the key arms
+    // with the mapped arm.
+    let kept_outside_object = unions
+        .iter()
+        .filter(|display| {
+            !display.contains("(String, Unknown)")
+                && (display.contains("fn(") || display.contains("Symbol"))
+        })
+        .collect::<Vec<_>>();
+    ensure!(
+        kept_outside_object.is_empty(),
+        "a non-object case kept the mapped arm: {kept_outside_object:?}"
+    );
+    ensure!(
+        unions
+            .iter()
+            .any(|display| display.contains("(String, Unknown)") && !display.contains("fn(")),
+        "the object case dropped the mapped arm: {unions:?}"
+    );
+    Ok(())
+}
+
 #[test]
 fn lowers_object_literal_types_inside_tuples() -> Result<(), String> {
     let mut ctx = HirCtx::new();

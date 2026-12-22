@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14637,
+      "concrete": 14639,
       "generic": 471,
-      "erased": 6511
+      "erased": 6506
     },
     "reads": {
       "concrete": 394,
@@ -3811,9 +3811,9 @@
     },
     "src/compat/array/dropRightWhile.ts": {
       "values": {
-        "concrete": 9,
+        "concrete": 10,
         "generic": 0,
-        "erased": 32
+        "erased": 30
       },
       "reads": {
         "concrete": 1,
@@ -3981,9 +3981,9 @@
     },
     "src/compat/array/findLastIndex.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 31,
         "generic": 0,
-        "erased": 45
+        "erased": 44
       },
       "reads": {
         "concrete": 1,
@@ -4697,7 +4697,7 @@
       "values": {
         "concrete": 47,
         "generic": 0,
-        "erased": 56
+        "erased": 54
       },
       "reads": {
         "concrete": 2,
