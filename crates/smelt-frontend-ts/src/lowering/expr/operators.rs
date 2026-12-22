@@ -235,7 +235,7 @@ impl ModuleBuilder<'_> {
         };
         body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
-                op: smelt_hir::PrimitiveCastOp::ToJsNumber,
+                op: PrimitiveCastOp::ToJsNumber,
                 operand,
             },
             ty: present,

@@ -48,7 +48,7 @@ async fn main_ (FuncId(1)) -> None
     %3 = await move %9
     %11 = json_stringify copy %3
     %12 = move %3?.["bb"]
-    %13 = move %12 ?? NaN
+    %13 = primitive_cast_js_number move %12
     %14 = move %13 + 1.0
     %15 = call @console_log(move %11, move %14) -> bb1
   bb1:

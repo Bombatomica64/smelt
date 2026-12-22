@@ -1969,10 +1969,10 @@ impl ModuleBuilder<'_> {
         let optional_access = optional_access && Self::expr_ty(body, receiver) == receiver_ty;
         // `o?.[key]` of a declared record is the read of the present record,
         // and `undefined` without one.
-        let index_ty = Self::expr_ty(body, index);
         if optional_access
             && access_receiver_ty != receiver_ty
-            && let Some(ty) = self.keyof_record_read_type(access_receiver_ty, index_ty)
+            && let Some(ty) =
+                self.keyof_record_read_type(access_receiver_ty, Self::expr_ty(body, index))
         {
             let present = body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: receiver },

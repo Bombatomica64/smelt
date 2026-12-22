@@ -43,7 +43,7 @@ module examples/typescript/end-to-end/124_optional_argument_and_receiver/input.t
     #34: Optional<String> = #31?.[#33]
     #35: Bool = unknown_is Null #30
     #36: Bool = Not #35
-    #37: None = none
+    #37: None = undefined
     #38: Optional<String> = if #36 then #34 else #37
     #39: Optional<String> = %3
     #40: String = %3
@@ -52,14 +52,14 @@ module examples/typescript/end-to-end/124_optional_argument_and_receiver/input.t
     #43: String = string_slice #41, #42, _
     #44: Bool = unknown_is Null #39
     #45: Bool = Not #44
-    #46: None = none
+    #46: None = undefined
     #47: Optional<String> = if #45 then #43 else #46
     #48: Optional<String> = %3
     #49: String = %3
     #50: Optional<String> = #49?.to_upper_case()
     #51: Bool = unknown_is Null #48
     #52: Bool = Not #51
-    #53: None = none
+    #53: None = undefined
     #54: Optional<String> = if #52 then #50 else #53
     #55: Optional<String> = %3
     #56: String = %3
@@ -68,7 +68,7 @@ module examples/typescript/end-to-end/124_optional_argument_and_receiver/input.t
     #59: Float = string_find #57, #58
     #60: Bool = unknown_is Null #55
     #61: Bool = Not #60
-    #62: None = none
+    #62: None = undefined
     #63: Optional<Float> = if #61 then #59 else #62
     #64: Optional<String> = %3
     #65: String = %3
@@ -78,7 +78,7 @@ module examples/typescript/end-to-end/124_optional_argument_and_receiver/input.t
     #69: Bool = string_starts_with #67, #68
     #70: Bool = unknown_is Null #64
     #71: Bool = Not #70
-    #72: None = none
+    #72: None = undefined
     #73: Optional<Bool> = if #71 then #69 else #72
     #74: None = @2(console_log)
     #75: None = call #74(#38, #47, #54, #63, #73)
