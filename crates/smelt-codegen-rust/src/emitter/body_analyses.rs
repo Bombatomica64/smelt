@@ -9,6 +9,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use smelt_mir::list_borrow::ListBorrowFacts;
+use smelt_mir::narrowing::AssertedOptionals;
 use smelt_mir::{BodyKey, FuncId, LocalId, Mir, ReadOnlyArguments};
 
 /// The analyses of one program; see the module docs.
@@ -21,6 +22,8 @@ pub(super) struct BodyAnalyses {
     frame_owned_lists: OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
     /// Which list element reads may hold their list's borrow.
     list_borrow_facts: OnceCell<ListBorrowFacts>,
+    /// Which optional locals are asserted present without a test.
+    asserted_optionals: OnceCell<AssertedOptionals>,
 }
 
 impl BodyAnalyses {
@@ -57,5 +60,11 @@ impl BodyAnalyses {
     pub(super) fn list_borrow_facts(&self, mir: &Mir) -> &ListBorrowFacts {
         self.list_borrow_facts
             .get_or_init(|| ListBorrowFacts::compute(mir))
+    }
+
+    /// See [`super::EmitContext::asserts_optional`].
+    pub(super) fn asserted_optionals(&self, mir: &Mir) -> &AssertedOptionals {
+        self.asserted_optionals
+            .get_or_init(|| AssertedOptionals::compute(mir))
     }
 }
