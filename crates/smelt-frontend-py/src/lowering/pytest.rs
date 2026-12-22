@@ -134,14 +134,17 @@ impl ModuleBuilder<'_> {
         lowered
     }
 
+    /// The names a PEP 695 parameter list (`[T, U]`) declares, in order.
+    fn declared_type_param_names(params: Option<&ruff_python_ast::TypeParams>) -> Vec<String> {
+        params
+            .map(|list| list.iter().map(|param| param.name().as_str().to_owned()).collect())
+            .unwrap_or_default()
+    }
+
     /// The type parameters of `func`: its PEP 695 list, then every module
     /// `TypeVar` one of its annotations names.
     fn function_type_param_names(&self, func: &StmtFunctionDef) -> Vec<String> {
-        let mut names = func
-            .type_params
-            .as_ref()
-            .map(|params| params.iter().map(|param| param.name().as_str().to_owned()).collect::<Vec<_>>())
-            .unwrap_or_default();
+        let mut names = Self::declared_type_param_names(func.type_params.as_deref());
         let annotations = func
             .parameters
             .iter()
