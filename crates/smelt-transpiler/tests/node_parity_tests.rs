@@ -6019,6 +6019,7 @@ fn union_arm_by_value() -> TestResult {
     )?;
     Ok(())
 }
+
 /// A local declared as an optional union (`number | string | undefined`),
 /// narrowed to ONE arm by an assignment (`u = 5`, then `u = "x"`) or a guard
 /// (`typeof v === "number"`, `Array.isArray(v)`), reads as that arm: a number,
