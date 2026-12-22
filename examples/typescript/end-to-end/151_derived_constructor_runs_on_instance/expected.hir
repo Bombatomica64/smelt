@@ -10,7 +10,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     class DoubleTally fields [Public doubled: Bool] constructor Some(ItemId(14)) methods [] implements []
     class Point fields [Public x: Float, Public y: Float] constructor Some(ItemId(16)) methods [] implements []
     class Point3 fields [Public z: Float] constructor Some(ItemId(18)) methods [] implements []
-    class Point4 fields [Public w: Float, Public tag: String] constructor Some(ItemId(20)) methods [] implements []
+    class Point4 fields [Public tag: String, Public w: Float] constructor Some(ItemId(20)) methods [] implements []
     class Counter fields [Public count: Float] constructor Some(ItemId(22)) methods [ItemId(23)] implements []
     class FromThree fields [] constructor Some(ItemId(25)) methods [] implements []
     class Labelled fields [Public label: String] constructor Some(ItemId(27)) methods [] implements []

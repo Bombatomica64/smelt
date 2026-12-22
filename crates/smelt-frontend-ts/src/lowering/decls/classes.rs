@@ -648,6 +648,10 @@ impl ModuleBuilder<'_> {
                         _ => {}
                     }
                 }
+                // TypeScript emits parameter properties ahead of the declared
+                // ones, wherever the constructor stands, and that is the order
+                // of the instance's own keys.
+                let mut parameter_properties = Vec::new();
                 for element in &class.body.body {
                     let ClassElement::MethodDefinition(method) = element else {
                         continue;
@@ -699,7 +703,7 @@ impl ModuleBuilder<'_> {
                         } else {
                             ty
                         };
-                        fields.push(Field {
+                        parameter_properties.push(Field {
                             name,
                             ty,
                             visibility: visibility(param.accessibility),
@@ -708,6 +712,7 @@ impl ModuleBuilder<'_> {
                         });
                     }
                 }
+                fields.splice(0..0, parameter_properties);
                 let mut static_fields =
                     materialized
                         .as_ref()
