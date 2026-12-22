@@ -545,6 +545,60 @@ pub(crate) fn substituted_type_id_interning(
     )
 }
 
+/// Whether a value of type `kind` converts to another instance of the same
+/// container by converting what it holds.
+pub(crate) const fn converts_element_by_element(kind: &Type) -> bool {
+    matches!(
+        kind,
+        Type::List(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+            | Type::JsMap(..)
+            | Type::Tuple(_)
+            | Type::Optional(..)
+            | Type::Future(_)
+    )
+}
+
+/// The type a call at `bindings` returns, for a callee declared to return
+/// `declared`, when that return holds the callee's own generic unions.
+///
+/// `list[T | int]` at `T = float` is a list of the callee's enum at the bound
+/// argument (`SmeltUnionN<f64>`). No MIR type names that enum, so each union
+/// `is_generic_union` accepts stays as declared, for the result to convert arm
+/// by arm where it sits (`call_result_at`); everything around it is bound.
+///
+/// `None` when no such union is inside, and when one sits where a value cannot
+/// be converted in place (a function's signature, a class argument).
+pub(crate) fn substituted_around_unions(
+    mir: &Mir,
+    declared: TypeId,
+    bindings: &CalleeTypeParamBindings,
+    is_generic_union: &dyn Fn(TypeId) -> bool,
+) -> Option<TypeId> {
+    if is_generic_union(declared) {
+        return Some(declared);
+    }
+    if let Some(bound) = substituted_type_id_interning(mir, declared, bindings) {
+        return Some(bound);
+    }
+    let kind = mir.types.get(declared)?;
+    if !converts_element_by_element(kind) {
+        return None;
+    }
+    let rewritten = kind.try_map_children(|child| {
+        substituted_around_unions(mir, child, bindings, is_generic_union)
+    })?;
+    if rewritten == *kind {
+        return Some(declared);
+    }
+    Some(
+        mir.types
+            .lookup_like(declared, &rewritten)
+            .unwrap_or_else(|| mir.types.intern_late(rewritten)),
+    )
+}
+
 /// Substitutes `substitutions` through `ty`, keeping the declared type of any
 /// layer whose rewrite is not interned.
 ///

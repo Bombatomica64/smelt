@@ -89,16 +89,44 @@ impl ModuleBuilder<'_> {
             Type::Optional(inner, absence) => {
                 smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, inner, absence)
             }
-            Type::Union(_) => {
-                let union = self.intern_type(rebuilt);
-                smelt_hir::type_normalize::normalize_type(
+            // `T | int` at `T = float | None` is `float | int | None`, an
+            // optional of the union, as an annotation spells it.
+            Type::Union(arms) => {
+                let absence = self.without_none(&arms);
+                let present = absence.as_ref().map_or(arms, |(_, present)| present.clone());
+                let raw_union = self.intern_type(Type::Union(present));
+                let union = smelt_hir::type_normalize::normalize_type(
                     &mut self.ctx.krate.types,
-                    union,
+                    raw_union,
                     smelt_hir::type_normalize::NormalizeOptions::default(),
-                )
+                );
+                match absence {
+                    Some((absent, _)) => {
+                        smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, union, absent)
+                    }
+                    None => union,
+                }
             }
             other => self.intern_type(other),
         }
+    }
+
+    /// `arms` with `None` taken out of them, a `None` arm and the `None` of an
+    /// optional one, and the absence it is. `None` when no arm admits it.
+    fn without_none(&self, arms: &[TypeId]) -> Option<(smelt_hir::Absence, Vec<TypeId>)> {
+        let mut found = None;
+        let mut present = Vec::with_capacity(arms.len());
+        for arm in arms {
+            match self.ctx.krate.types.get(*arm) {
+                Some(Type::None(absence)) => found = Some(*absence),
+                Some(Type::Optional(inner, absence)) => {
+                    found = Some(*absence);
+                    present.push(*inner);
+                }
+                _ => present.push(*arm),
+            }
+        }
+        found.map(|absence| (absence, present))
     }
 
     /// Whether `ty`, written in the instantiated declaration, still mentions a
