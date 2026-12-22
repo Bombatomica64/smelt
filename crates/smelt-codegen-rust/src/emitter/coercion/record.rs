@@ -319,6 +319,42 @@ pub(crate) fn field_recovers_from_unknown(mir: &Mir, context: &EmitContext, ty: 
     rebuilds_from_unknown(mir, context, ty, Recovery::Field)
 }
 
+/// Whether a record field of type `ty`, stored as the record's scope
+/// (`scoped_type_params`) renders it, is rebuilt from an erased value: a type
+/// [`field_recovers_from_unknown`] admits, or one the record stores as the
+/// erased carrier itself, alone or in an `Option` or a list (a literal union,
+/// an erased generic), whose value is the erased value as it is.
+pub(crate) fn field_storage_recovers(
+    mir: &Mir,
+    context: &EmitContext,
+    ty: TypeId,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+) -> bool {
+    if field_recovers_from_unknown(mir, context, ty) {
+        return true;
+    }
+    let Ok(rendered) = FunctionEmitter::rust_type_with_scoped_type_params(
+        mir,
+        context,
+        ty,
+        &TypeSubstitution::lexical(scoped_type_params),
+    ) else {
+        return false;
+    };
+    let mut text = rendered.as_str();
+    loop {
+        if let Some(inner) = text
+            .strip_prefix("Option<")
+            .or_else(|| text.strip_prefix("SmeltList<"))
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
+            text = inner;
+        } else {
+            return text == "SmeltUnknown";
+        }
+    }
+}
+
 /// Which values [`rebuilds_from_unknown`] admits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Recovery {
@@ -501,15 +537,14 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                     key,
                                     field.ty,
                                     presence,
+                                    presence_owner.or(identity),
+                                    &record_text,
                                 );
                                 if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
                                     body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
                                         absent.line(format!("{throw};"));
                                     });
                                 }
-                                continue;
-                            }
-                            if !field_recovers_from_unknown(mir, context, field.ty) {
                                 continue;
                             }
                             // Read the SOURCE spelling out of the erased object;
@@ -527,6 +562,12 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             } else {
                                 format!("smelt_erased_member(&object, {key:?})")
                             };
+                            if !field_storage_recovers(mir, context, field.ty, scoped_type_params) {
+                                if !matches!(mir.types.get(field.ty), Some(Type::None(_))) {
+                                    body.line(unrecoverable_field_guard(&read, &record_text, key));
+                                }
+                                continue;
+                            }
                             body.block(
                                 format!("if let Some(smelt_field) = {read}"),
                                 |assign| {
@@ -593,9 +634,17 @@ pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
 /// function's origin (`smelt_register_function_origin`), so the field is
 /// restored to the SAME typed `Rc` — the identity JavaScript preserves — when
 /// the origin has the field's exact type. A function that never had a typed
-/// origin of this type keeps the `Default` it had before; adapting an arbitrary
-/// erased function to a typed signature needs the per-call-site coercion the
-/// function emitter owns.
+/// origin of this type (a static method on an erased class value, a function
+/// built by erased code) is adapted to the field's type, its arguments erased
+/// and its result recovered per call (`FunctionEmitter::extract_rendered`):
+/// leaving the field at its `Default` answered a fabricated value
+/// (`h.make().id` was `0`, a default `Config`) where JavaScript calls the
+/// function.
+///
+/// The adapter is spelled at the field's declared type, so it applies when
+/// the record `owner` stores the field at that type: a field inherited from a
+/// generic base is stored at the base's ABI (see below), and keeps the origin
+/// restore alone.
 ///
 /// `presence` says the field keeps its key presence
 /// (`crate::presence_storage`): a present key then stays present, whatever it
@@ -610,6 +659,8 @@ pub(crate) fn emit_function_field_origin_restore(
     key: &str,
     field_ty: TypeId,
     presence: bool,
+    owner: Option<smelt_hir::Symbol>,
+    record: &str,
 ) {
     // `fn?: () => T` stores the same typed `Rc`, optionally.
     let (function_ty, restored) = match mir.types.get(field_ty) {
@@ -629,24 +680,105 @@ pub(crate) fn emit_function_field_origin_restore(
     };
     // Origins are recorded only for typed `Rc` callables (the erasure in
     // `emitter/coercion.rs`), so a field spelled any other way (an erased
-    // `SmeltErasedFunction`) has no origin to find and keeps its `Default`.
+    // `SmeltErasedFunction`) has no origin to find: a value there is not
+    // replaced by the `Default`, it fails the conversion.
+    let adapter = owner
+        .filter(|owner| stores_fields_at_declared_types(mir, *owner))
+        .and_then(|_| mir.functions.first())
+        // The adapter is spelled inside the record's `impl<..>`, so the host
+        // renders in exactly that item's type-parameter scope.
+        .and_then(|host| {
+            FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone()).ok()
+        })
+        .and_then(|host| {
+            host.extract_rendered(
+                &RustExpr::path("smelt_field.clone()"),
+                function_ty,
+                &crate::emitter::RenderScope::lexical(scoped_type_params.clone()),
+            )
+            .ok()
+        });
     if field_ty_rendered.shape() != rust::RustShape::Callable {
+        match &adapter {
+            // The erased-rest spelling (`SmeltErasedFunction`) wraps the
+            // erased function itself.
+            Some(adapter) => body.block(
+                format!("if let Some(smelt_field) = {object}.get({key:?})"),
+                |assign| {
+                    if presence {
+                        assign.line(format!("{place} = SmeltPresence::Present(None);"));
+                    }
+                    assign.line(format!(
+                        "if !matches!(smelt_field, SmeltUnknown::Undefined | SmeltUnknown::Null) {{ let smelt_origin = {}; {place} = {restored}; }}",
+                        adapter.delimited()
+                    ));
+                },
+            ),
+            None => body.line(unrecoverable_field_guard(
+                &format!("{object}.get({key:?})"),
+                record,
+                key,
+            )),
+        }
         return;
     }
+
     body.block(format!("if let Some(smelt_field) = {object}.get({key:?})"), |assign| {
         if presence {
             assign.line(format!("{place} = SmeltPresence::Present(None);"));
         }
-        assign.line(
-            "let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"__smelt_call\") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };",
-        );
+        // The adapter reads the field again when no origin answers.
+        let scrutinee = "smelt_field.clone()";
+        assign.line(format!(
+            "let smelt_function = match {scrutinee} {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"__smelt_call\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }};",
+        ));
         // The storage place names the callable's type: a field inherited from a
         // generic base is stored at the base's ABI (`Fn(&f64)` for `Fn(&T)`),
         // not at the type this record declares it with.
         assign.line(format!(
             "if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) {{ {place} = {restored}; }}"
         ));
+        match &adapter {
+            Some(adapter) => assign.line(format!(
+                "else if !matches!(smelt_field, SmeltUnknown::Undefined | SmeltUnknown::Null) {{ let smelt_origin = {}; {place} = {restored}; }}",
+                adapter.delimited()
+            )),
+            // A function with no origin of the stored type cannot be
+            // adapted at the stored ABI: it fails the conversion rather than
+            // leaving the field's `Default` to answer its calls.
+            None => assign.line(format!(
+                "else if !matches!(smelt_field, SmeltUnknown::Undefined | SmeltUnknown::Null) {{ smelt_throw_unrecoverable_record_field({record:?}, {key:?}); }}"
+            )),
+        }
     });
+}
+
+/// The statement that throws when the erased object `object` holds a value
+/// under `key` (read by `read`) that the record `record`'s field cannot be
+/// rebuilt from: a nullish value is the field's absence, anything else would
+/// be replaced by the field type's `Default`, a value the object never held.
+pub(crate) fn unrecoverable_field_guard(read: &str, record: &str, key: &str) -> String {
+    format!(
+        "if {read}.is_some_and(|smelt_held| !matches!(smelt_held, SmeltUnknown::Undefined | SmeltUnknown::Null)) {{ smelt_throw_unrecoverable_record_field({record:?}, {key:?}); }}"
+    )
+}
+
+/// Whether the record `owner` stores every field at the type it declares:
+/// an object shape, or a class no level of whose base chain instantiates a
+/// generic base (whose fields are stored at the base's own ABI). A class's
+/// own type parameters are in scope where its fields are rebuilt.
+fn stores_fields_at_declared_types(mir: &Mir, owner: smelt_hir::Symbol) -> bool {
+    let mut current = crate::classes::find_class(mir, owner);
+    let mut seen = HashSet::new();
+    while let Some(class) = current {
+        if !seen.insert(class.name) || !class.base_args.is_empty() {
+            return false;
+        }
+        current = class
+            .base
+            .and_then(|base| crate::classes::find_class(mir, base));
+    }
+    true
 }
 
 /// Whether converting a value of `ty` may convert a record this program

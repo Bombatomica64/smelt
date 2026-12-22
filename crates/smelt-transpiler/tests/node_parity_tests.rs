@@ -6145,3 +6145,23 @@ fn class_statics_structural_view() -> TestResult {
         format!("the accessors of `Tools`'s statics are typed:\n{accessors}"),
     )
 }
+
+/// A class value read back from its erased form into an object type whose
+/// properties are static methods: `h.make().id` is the made instance's `1`
+/// and `h.each(() => 2)` calls the static with the callback, as in
+/// JavaScript. Type preservation: a function property that carries no typed
+/// origin is rebuilt as an adapter over the erased function, never left at
+/// the record's default.
+#[test]
+fn erased_function_field_adapter() -> TestResult {
+    let program = verified_program("erased_function_field_adapter", &[])?;
+    let conversion = program
+        .split("impl SmeltFromUnknown for Maker")
+        .nth(1)
+        .and_then(|rest| rest.split("\nimpl ").next())
+        .ok_or("the erased conversion into `Maker` is emitted")?;
+    ensure(
+        conversion.contains("let smelt_origin = "),
+        format!("a function field without an origin is adapted:\n{conversion}"),
+    )
+}
