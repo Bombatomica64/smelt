@@ -314,6 +314,17 @@ pub enum Command {
         /// `--group NAME=GLOB`.
         #[command(flatten)]
         group: GroupArgs,
+
+        /// Explain every call instead of counting: what it lands in, the
+        /// implementation it enters, and the first reason either is erased.
+        /// Lowers manifests and source files; a sidecar only has totals.
+        #[arg(long, conflicts_with = "baseline")]
+        call_attribution: bool,
+
+        /// List the calls this function makes and the calls entering it, by
+        /// source name (`Class.method` for a method). Repeatable.
+        #[arg(long, value_name = "NAME", requires = "call_attribution")]
+        function: Vec<String>,
     },
 
     /// Classify list-typed MIR locals as escaping, aliased, or frame-local
