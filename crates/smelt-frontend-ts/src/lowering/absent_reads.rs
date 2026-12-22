@@ -1680,10 +1680,14 @@ impl<'a, 's> Walker<'a, 's> {
         let parameters = callee.params();
         let plain = parameters.items.iter().all(|parameter| {
             matches!(parameter.pattern, BindingPattern::BindingIdentifier(_))
-                && parameter.initializer.as_ref().is_none_or(|init| is_inert(init))
-        }) && parameters.rest.as_ref().is_none_or(|rest| {
-            matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_))
-        });
+                && parameter
+                    .initializer
+                    .as_ref()
+                    .is_none_or(|init| is_inert(init))
+        }) && parameters
+            .rest
+            .as_ref()
+            .is_none_or(|rest| matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_)));
         if !plain {
             return Vec::new();
         }
