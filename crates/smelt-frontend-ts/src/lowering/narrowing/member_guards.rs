@@ -67,6 +67,76 @@ impl ModuleBuilder<'_> {
         ))
     }
 
+    /// The fact a FAILED `Array.isArray(value)` proves: `value` is none of the
+    /// union's array or tuple arms. An optional union keeps its absence (an
+    /// absent value is no array either), so `v` in `if (Array.isArray(v)) ..
+    /// else ..` on `number[] | string | undefined` is `string | undefined` in
+    /// the else branch. A value with no array arm, or with nothing but array
+    /// arms, proves nothing here, and neither does a union with a part of no
+    /// static shape (`T | readonly T[]`), which is read through its erased
+    /// form either way.
+    pub(in crate::lowering) fn array_is_array_inverse_guard(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &Body,
+    ) -> Option<(String, smelt_hir::TypeId)> {
+        let Expression::CallExpression(call) = expression else {
+            return None;
+        };
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return None;
+        };
+        let Expression::Identifier(object) = &member.object else {
+            return None;
+        };
+        if !self.names_host(object.name.as_str(), "Array") || member.property.name != "isArray" {
+            return None;
+        }
+        let [Argument::Identifier(identifier)] = call.arguments.as_slice() else {
+            return None;
+        };
+        let name = identifier.name.as_str();
+        let local = self.scope.lookup(name)?;
+        let ty = self
+            .narrowed_type(name)
+            .unwrap_or_else(|| Self::local_ty(body, local));
+        let (union_ty, absence) = match self.ctx.krate.types.get(ty)? {
+            Type::Optional(inner, absence) => (*inner, Some(*absence)),
+            _ => (ty, None),
+        };
+        let Type::Union(items) = self.ctx.krate.types.get(union_ty)?.clone() else {
+            return None;
+        };
+        // On a union the backend carries erased, the narrowed read would only
+        // copy the erased value into a temporary at the remaining arm.
+        if !self.union_payload_is_concrete(union_ty) {
+            return None;
+        }
+        let retained = items
+            .iter()
+            .copied()
+            .filter(|item| {
+                !matches!(
+                    self.ctx.krate.types.get(*item),
+                    Some(Type::List(_) | Type::Tuple(_))
+                )
+            })
+            .collect::<Vec<_>>();
+        if retained.len() == items.len() {
+            return None;
+        }
+        let narrowed = self.intern_filtered_union(retained)?;
+        let narrowed = match absence {
+            Some(absence) => self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Optional(narrowed, absence)),
+            None => narrowed,
+        };
+        Some((name.to_owned(), narrowed))
+    }
+
     /// Recognize `'field' in value` and retain only union arms exposing that field.
     pub(in crate::lowering) fn in_operator_guard(
         &mut self,

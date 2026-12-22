@@ -34,7 +34,7 @@ impl ModuleBuilder<'_> {
         if !call.arguments.is_empty() || call.optional || member.optional {
             return Ok(None);
         }
-        let operand = self.expression(&member.object, body)?;
+        let operand = self.builtin_receiver(&member.object, body)?;
         let operand_ty = self.type_param_constraint_or_self(Self::expr_ty(body, operand));
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let operand = if self.ctx.krate.types.get(operand_ty) == Some(&Type::String) {
@@ -81,7 +81,7 @@ impl ModuleBuilder<'_> {
             _ => return Ok(None),
         };
         if call.arguments.is_empty() {
-            let operand = self.expression(&member.object, body)?;
+            let operand = self.builtin_receiver(&member.object, body)?;
             if call.optional || member.optional {
                 let operand = self.optionalize_index_receiver(operand, body);
                 let string_ty = self.ctx.krate.types.intern(Type::String);
@@ -207,7 +207,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        let operand = self.expression(&member.object, body)?;
+        let operand = self.builtin_receiver(&member.object, body)?;
         let operand_ty = Self::expr_ty(body, operand);
         if !(self.is_string_compatible_type(operand_ty) || self.type_contains_unknown(operand_ty)) {
             return Err(SmeltError::unsupported(
@@ -246,7 +246,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let string_ty = self.ctx.krate.types.intern(Type::String);
-        let mut left = self.expression(&member.object, body)?;
+        let mut left = self.builtin_receiver(&member.object, body)?;
         let left_ty = Self::expr_ty(body, left);
         if !(self.is_string_compatible_type(left_ty) || self.type_contains_unknown(left_ty)) {
             return Ok(None);
@@ -295,7 +295,7 @@ impl ModuleBuilder<'_> {
         if !call.arguments.is_empty() {
             return Ok(None);
         }
-        let mut operand = self.expression(&member.object, body)?;
+        let mut operand = self.builtin_receiver(&member.object, body)?;
         let operand_ty = Self::expr_ty(body, operand);
         if self.ctx.krate.types.get(operand_ty) != Some(&Type::String) {
             // Coerce a string-compatible receiver (e.g. the return of a user
@@ -459,7 +459,7 @@ impl ModuleBuilder<'_> {
         let [pattern_argument] = call.arguments.as_slice() else {
             return Ok(None);
         };
-        let haystack = self.expression(&member.object, body)?;
+        let haystack = self.builtin_receiver(&member.object, body)?;
         if let Some(expr) = self.erased_pattern_call(
             smelt_hir::ErasedPatternMethod::Search,
             haystack,
@@ -514,7 +514,7 @@ impl ModuleBuilder<'_> {
                 "string search requires one needle and an optional fromIndex argument",
             ));
         }
-        let haystack = self.expression(&member.object, body)?;
+        let haystack = self.builtin_receiver(&member.object, body)?;
         let Some(needle_argument) = call.arguments.first() else {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -576,7 +576,7 @@ impl ModuleBuilder<'_> {
                 "string matchAll requires one RegExp argument",
             ));
         };
-        let mut haystack = self.expression(&member.object, body)?;
+        let mut haystack = self.builtin_receiver(&member.object, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
         if self.ctx.krate.types.get(haystack_ty) != Some(&Type::String) {
             // Coerce string-compatible surfaces (optional/defaulted params,
@@ -639,7 +639,7 @@ impl ModuleBuilder<'_> {
                 "string replace requires exactly two string arguments",
             ));
         };
-        let haystack = self.expression(&member.object, body)?;
+        let haystack = self.builtin_receiver(&member.object, body)?;
         let pattern = self.argument(pattern_argument, body)?;
         let replacement = self.argument(replacement_argument, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
@@ -686,7 +686,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let span = self.span(call.span.start, call.span.end);
-        let mut operand = self.expression(&member.object, body)?;
+        let mut operand = self.builtin_receiver(&member.object, body)?;
         let mut count = self.argument(count_argument, body)?;
         // Coerce a string-compatible receiver to `String` and a numeric-like
         // count to a JS number rather than requiring exact `String`/`Float`.
@@ -795,7 +795,7 @@ impl ModuleBuilder<'_> {
             (operand, call.arguments.get(1), call.arguments.get(2))
         } else {
             (
-                self.expression(&member.object, body)?,
+                self.builtin_receiver(&member.object, body)?,
                 call.arguments.first(),
                 call.arguments.get(1),
             )
@@ -890,7 +890,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let span = self.span(call.span.start, call.span.end);
-        let mut operand = self.expression(&member.object, body)?;
+        let mut operand = self.builtin_receiver(&member.object, body)?;
         let mut index = self.argument(index_argument, body)?;
         // Coerce a string-compatible receiver (e.g. `T extends string` generic)
         // to `String` and a numeric-like index to a JS number, instead of
@@ -993,8 +993,7 @@ impl ModuleBuilder<'_> {
             let separator = call.arguments.get(1);
             return self.finish_string_join_call(call, items, separator, body);
         }
-        let items = self.expression(&member.object, body)?;
-        let items = self.narrowed_receiver(items, body);
+        let items = self.builtin_receiver(&member.object, body)?;
         let separator = match call.arguments.as_slice() {
             [] => None,
             [separator_argument] => Some(separator_argument),
@@ -1454,7 +1453,7 @@ impl ModuleBuilder<'_> {
                 "string includes requires a needle and an optional position argument",
             ));
         }
-        let mut haystack = self.expression(&member.object, body)?;
+        let mut haystack = self.builtin_receiver(&member.object, body)?;
         let Some(needle_argument) = call.arguments.first() else {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -1700,7 +1699,7 @@ impl ModuleBuilder<'_> {
                 "string split requires a separator and optional limit argument",
             ));
         }
-        let haystack = self.expression(&member.object, body)?;
+        let haystack = self.builtin_receiver(&member.object, body)?;
         let Some(separator_argument) = call.arguments.first() else {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
