@@ -865,15 +865,15 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower a call whose callee is a local closure or function-typed local.
+    ///
+    /// The local hides a module function or class of the same name, as Python
+    /// resolves the name.
     fn local_callable_call(
         &mut self,
         call: &ruff_python_ast::ExprCall,
         name: &str,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if self.items.contains_key(name) {
-            return Ok(None);
-        }
         let Some(local) = self.scope.locals.get(name).copied() else {
             return Ok(None);
         };
