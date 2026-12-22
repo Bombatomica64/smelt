@@ -156,8 +156,7 @@ fn record_shape(mir: &Mir, name: Symbol) -> Option<RecordShape> {
         field_types: class.fields.iter().map(|field| field.ty).collect(),
         heritage: class
             .base
-            .map(|base| vec![(base, class.base_args.clone())])
-            .unwrap_or_default(),
+            .map_or_default(|base| vec![(base, class.base_args.clone())]),
     })
 }
 

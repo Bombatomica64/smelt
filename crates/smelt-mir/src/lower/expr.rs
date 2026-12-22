@@ -1134,8 +1134,7 @@ impl LoweringCtx<'_> {
         }
         let bases_of = |name: Symbol| {
             self.hir_class(name)
-                .map(smelt_hir::Class::program_bases)
-                .unwrap_or_default()
+                .map_or_default(smelt_hir::Class::program_bases)
         };
         smelt_hir::mro::linearize(class, &bases_of).unwrap_or_else(|_| vec![class])
     }

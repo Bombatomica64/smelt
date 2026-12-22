@@ -43,8 +43,7 @@ impl ModuleBuilder<'_> {
             let args: Vec<&oxc::ast::ast::TSType<'_>> = reference
                 .type_arguments
                 .as_ref()
-                .map(|args| args.params.iter().collect())
-                .unwrap_or_default();
+                .map_or_default(|args| args.params.iter().collect());
             let yield_ty = match args.first() {
                 Some(yielded) => self.ts_type_to_hir(yielded)?,
                 None => self.erase(ErasureReason::UnfilledGeneric),
@@ -130,8 +129,7 @@ impl ModuleBuilder<'_> {
         let args = reference
             .type_arguments
             .as_ref()
-            .map(|args| args.params.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
+            .map_or_default(|args| args.params.iter().collect::<Vec<_>>());
         // An ambient fetch init dictionary becomes a real interface, so a
         // parameter typed by one is a generated struct rather than an erased
         // record. Asked before the table below because it declines for a name

@@ -136,8 +136,7 @@ impl ModuleBuilder<'_> {
                     .record_source(ty, span)
                     .ok()
                     .flatten()
-                    .map(|source| source.fields.iter().map(|field| field.ty).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|source| source.fields.iter().map(|field| field.ty).collect());
                 self.ctx.krate.erasures.truncate(records_before);
                 fields
                     .into_iter()

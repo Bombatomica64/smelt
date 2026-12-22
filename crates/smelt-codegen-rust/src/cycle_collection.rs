@@ -521,8 +521,7 @@ fn written_after(blocks: &[BasicBlock], at: (usize, usize), local: LocalId) -> b
     let mut stack: Vec<usize> = block
         .terminator
         .as_ref()
-        .map(successor_blocks)
-        .unwrap_or_default()
+        .map_or_default(successor_blocks)
         .into_iter()
         .filter_map(index_of)
         .collect();
@@ -539,8 +538,7 @@ fn written_after(blocks: &[BasicBlock], at: (usize, usize), local: LocalId) -> b
         stack.extend(
             next.terminator
                 .as_ref()
-                .map(successor_blocks)
-                .unwrap_or_default()
+                .map_or_default(successor_blocks)
                 .into_iter()
                 .filter_map(index_of),
         );

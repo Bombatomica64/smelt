@@ -39,13 +39,12 @@ fn group_keys(report: &serde_json::Value, family: &str) -> Vec<String> {
     report
         .get(family)
         .and_then(serde_json::Value::as_array)
-        .map(|groups| {
+        .map_or_default(|groups| {
             groups
                 .iter()
                 .filter_map(|group| group["key"].as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[test]

@@ -734,6 +734,7 @@ impl FunctionEmitter<'_> {
         // successor, not a `Goto`; tested only on `Goto`, the walker ran through
         // the stop into a second copy of the loop body.
         if block.id == stop {
+            self.end_region_at_stop(stop, exit, out);
             return Ok(());
         }
         // A region whose stop lies past the innermost open loop (the join of a
@@ -778,6 +779,16 @@ impl FunctionEmitter<'_> {
             self.emit_statement(statement, out)?;
         }
         self.emit_until_goto_terminator(block, stop, exit, out, visited)
+    }
+
+    /// Ends a path that reached the region's `stop`. In a loop body that is the
+    /// next iteration: falling off the end gets there, unless text the path must
+    /// not run is still to be written after it (see `flow_state`, "Falling off
+    /// the end").
+    fn end_region_at_stop(&self, stop: smelt_mir::BlockId, exit: RegionExit, out: &mut String) {
+        if matches!(exit, RegionExit::LoopBody { .. }) && self.flow.body_continues_after(stop) {
+            out.push_str(&self.flow.innermost_continue());
+        }
     }
 
     /// Emits the terminator of `block`, whose statements are written, and the
@@ -1325,8 +1336,7 @@ impl FunctionEmitter<'_> {
             .block(switch)
             .ok()
             .and_then(|block| block.terminator.as_ref())
-            .map(control_flow_successors)
-            .unwrap_or_default();
+            .map_or_default(control_flow_successors);
         if successors.is_empty() {
             return None;
         }
@@ -1382,8 +1392,7 @@ impl FunctionEmitter<'_> {
             self.block(block_id)
                 .ok()
                 .and_then(|block| block.terminator.as_ref())
-                .map(|terminator| self.continuing_successors(terminator))
-                .unwrap_or_default()
+                .map_or_default(|terminator| self.continuing_successors(terminator))
         };
         // A neutral `return`/`throw` leaves through its arm's own `return`,
         // so it constrains no join (see `branch_rejoin_post_dominator`): it
@@ -2027,6 +2036,7 @@ impl FunctionEmitter<'_> {
         visited: &mut BlockIdSet,
     ) -> Result<(), EmitError> {
         if exit_block == stop {
+            self.end_region_at_stop(stop, exit, out);
             return Ok(());
         }
         if Some(exit_block) == exit.break_target() {

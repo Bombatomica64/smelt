@@ -666,8 +666,7 @@ impl FunctionEmitter<'_> {
                 block
                     .terminator
                     .as_ref()
-                    .map(Terminator::successors)
-                    .unwrap_or_default(),
+                    .map_or_default(Terminator::successors),
             );
         }
         false

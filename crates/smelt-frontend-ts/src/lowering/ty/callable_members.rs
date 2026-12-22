@@ -282,9 +282,7 @@ impl ModuleBuilder<'_> {
     ) -> Option<smelt_hir::TypeId> {
         let signatures = self.interfaces.call_signatures(name).cloned()?;
         let interface = self.find_interface(name).cloned();
-        let type_params = interface
-            .map(|interface| interface.type_params)
-            .unwrap_or_default();
+        let type_params = interface.map_or_default(|interface| interface.type_params);
         let substitutions = self
             .type_argument_substitution(&type_params, args, self.span(0, 0))
             .ok()?;

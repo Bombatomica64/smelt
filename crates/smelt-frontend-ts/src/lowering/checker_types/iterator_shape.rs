@@ -344,8 +344,7 @@ fn leaves_return_open(annotation: &TSType<'_>) -> bool {
     let args = reference
         .type_arguments
         .as_ref()
-        .map(|args| args.params.as_slice())
-        .unwrap_or_default();
+        .map_or_default(|args| args.params.as_slice());
     match args {
         [_] => true,
         [_, returned] => matches!(returned, TSType::TSAnyKeyword(_)),

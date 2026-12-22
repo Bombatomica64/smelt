@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use tsrs_compiler::{CompilerHost, Program, ProgramOptions, new_compiler_host, new_program};
-use tsrs_core::{P, Tristate};
+use tsrs_core::{Context, P, Tristate};
 use tsrs_tsoptions::{self as tsoptions, ParseConfigHost};
 use tsrs_vfs::{FS, bundled, vfstest};
 
@@ -439,5 +439,6 @@ pub(crate) fn build_program(program: &CheckProgram) -> Result<&'static Program, 
         new_compiler_host(ROOT, fs, &bundled::lib_path(), None, None, None);
     let mut options = ProgramOptions::new(P::new(parsed), host);
     options.single_threaded = Tristate::True;
-    Ok(new_program(options))
+    new_program(&Context::background(), options)
+        .map_err(|error| TsTypesError::Checker(format!("building the program: {error:?}")))
 }
