@@ -396,7 +396,10 @@ impl ModuleBuilder<'_> {
             return false;
         };
         match (left_ty, right_ty) {
-            (Type::TypeParam { .. }, Type::TypeParam { .. }) => {
+            (
+                Type::TypeParam { .. } | Type::Mapped(_),
+                Type::TypeParam { .. } | Type::Mapped(_),
+            ) => {
                 if !self.type_param_is_out_of_scope(left) || !self.type_param_is_out_of_scope(right)
                 {
                     return left == right;
@@ -1139,6 +1142,10 @@ impl ModuleBuilder<'_> {
                 let key = self.substitute_type_params(key, substitutions);
                 let value = self.substitute_type_params(value, substitutions);
                 self.ctx.krate.types.intern(Type::JsMap(key, value))
+            }
+            Type::Mapped(base) => {
+                let base = self.substitute_type_params(base, substitutions);
+                self.ctx.krate.types.intern(Type::Mapped(base))
             }
             Type::Tuple(items) => {
                 let items = items

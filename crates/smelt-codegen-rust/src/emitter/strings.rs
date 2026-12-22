@@ -1317,7 +1317,7 @@ impl FunctionEmitter<'_> {
         &self,
         operand: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        match self.mir.types.get(self.operand_ty(operand)?) {
+        match self.mir.types.get(self.mir.types.stored(self.operand_ty(operand)?)) {
             Some(Type::String | Type::PyStr) => match operand {
                 Operand::Copy(place) => Ok(self.place_expr(place)?.cloned_value()),
                 Operand::Move(place) => self.place_expr(place),
@@ -1362,9 +1362,11 @@ impl FunctionEmitter<'_> {
                 Type::Unknown
                 | Type::IndexedAccess { .. }
                 | Type::Union(_)
-                | Type::TypeParam { .. },
+                | Type::TypeParam { .. }
+                // Never reached: the match reads the stored type.
+                | Type::Mapped(_),
             ) => {
-                let operand_ty = self.operand_ty(operand)?;
+                let operand_ty = self.mir.types.stored(self.operand_ty(operand)?);
                 // A type parameter this scope spells as a real Rust generic
                 // (`impl<T> Box<T>`) is a `T`, not the carrier: it crosses into
                 // the erased coercion through its `IntoSmeltUnknown` bound.

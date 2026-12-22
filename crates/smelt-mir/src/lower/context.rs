@@ -210,7 +210,11 @@ type LocalMap = HashMap<HirLocalId, LocalId>;
 /// locals, such as a Python exception constructor's leading hidden `args`,
 /// keeps the position it was given), and the HIR-to-MIR id mapping is
 /// returned for later expression lowering.
-fn build_locals(function: &mut MirFunction, body: &Body) -> Result<LocalMap, LowerError> {
+fn build_locals(
+    function: &mut MirFunction,
+    body: &Body,
+    types: &smelt_hir::TypeInterner,
+) -> Result<LocalMap, LowerError> {
     let mut locals = HashMap::new();
     for (idx, local) in body.locals.iter().enumerate() {
         let hir_local = HirLocalId(u32_from_usize(idx, "HIR local index does not fit in u32")?);
@@ -220,8 +224,11 @@ fn build_locals(function: &mut MirFunction, body: &Body) -> Result<LocalMap, Low
         } else {
             local.name.map_or(LocalKind::Temp, LocalKind::UserBinding)
         };
+        // A local of a mapped type (`Partial<T>`) is stored as its base. The
+        // HIR type keeps the mapped type for the kind tests that narrow it;
+        // the storage, and every operation on it, is the base's.
         let mir_local = function.push_local(LocalDecl {
-            ty: local.ty,
+            ty: types.stored(local.ty),
             kind,
             span: local.span,
             init: crate::LocalInit::Definite,
@@ -281,7 +288,10 @@ impl<'hir> LoweringCtx<'hir> {
                 }
             }
         };
-        let mut function = MirFunction::new(function_id, name, origin, return_ty, span);
+        // A mapped return type is returned as its base, as locals are stored
+        // (`build_locals`).
+        let stored_return_ty = shared.krate.types.stored(return_ty);
+        let mut function = MirFunction::new(function_id, name, origin, stored_return_ty, span);
         // A body comes from exactly one source file, so the language's absent
         // spelling is decided once per body rather than at each site that
         // stringifies an `Optional`.
@@ -298,7 +308,7 @@ impl<'hir> LoweringCtx<'hir> {
             // `SmeltUnknown`.
             function.type_params.clone_from(&hir_function.type_params);
         }
-        let locals = build_locals(&mut function, body)?;
+        let locals = build_locals(&mut function, body, &shared.krate.types)?;
         let mut type_param_bounds = HashMap::new();
         let owning_class = match owner {
             smelt_hir::FunctionOwner::Module => None,
@@ -348,12 +358,12 @@ impl<'hir> LoweringCtx<'hir> {
             FuncId(u32::MAX),
             Symbol(u32::MAX),
             HirOrigin::Body(body_id),
-            return_ty,
+            shared.krate.types.stored(return_ty),
             span,
         );
         function.language = language_of(shared.languages, span);
         function.is_generator = body.is_generator();
-        let locals = build_locals(&mut function, body)?;
+        let locals = build_locals(&mut function, body, &shared.krate.types)?;
 
         Ok(Self::from_parts(shared, body, function, locals))
     }
@@ -457,10 +467,11 @@ impl<'hir> LoweringCtx<'hir> {
         }
     }
 
-    /// Allocates a new temporary local variable.
+    /// Allocates a new temporary local variable, stored as locals are
+    /// (`build_locals`): a mapped type as its base.
     pub(super) fn push_temp(&mut self, ty: TypeId, span: Span) -> LocalId {
         self.function.push_local(LocalDecl {
-            ty,
+            ty: self.krate.types.stored(ty),
             kind: LocalKind::Temp,
             span,
             init: crate::LocalInit::Definite,

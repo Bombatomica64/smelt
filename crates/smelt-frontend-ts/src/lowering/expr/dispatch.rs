@@ -289,13 +289,9 @@ impl ModuleBuilder<'_> {
                     lhs = self.peel_narrowing_cast_for_identity(body, lhs);
                     rhs = self.peel_narrowing_cast_for_identity(body, rhs);
                 }
-                (lhs, rhs) = self.null_absent_concat_operands(op, lhs, rhs, binary, body);
                 // An absent `number` operand is `ToNumber(undefined)`, `NaN`,
                 // exactly as in `binary_expression`.
-                if self.binary_operands_are_numeric(op, lhs, rhs, body) {
-                    lhs = self.optional_number_operand(lhs, body);
-                    rhs = self.optional_number_operand(rhs, body);
-                }
+                (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
                 let lhs_ty = Self::expr_ty(body, lhs);
                 let rhs_ty = Self::expr_ty(body, rhs);
                 let op = self.loose_equality_op(op, lhs_ty, rhs_ty);
@@ -509,7 +505,7 @@ impl ModuleBuilder<'_> {
                 if type_hint.is_some_and(|hint| {
                     matches!(
                         self.ctx.krate.types.get(hint),
-                        Some(Type::Unknown | Type::TypeParam { .. })
+                        Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
                     )
                 }) && let Some(expr) = self.unknown_computed_member_with_hint(member, body)?
                 {

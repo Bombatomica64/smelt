@@ -98,7 +98,7 @@ impl ModuleBuilder<'_> {
                 let item_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
                 Ok((self.ctx.krate.types.intern(Type::List(item_ty)), item_ty))
             }
-            Some(Type::TypeParam { .. }) => {
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => {
                 let item_ty = self.erase(ErasureReason::UnfilledGeneric);
                 Ok((self.ctx.krate.types.intern(Type::List(item_ty)), item_ty))
             }

@@ -90,6 +90,19 @@ pub enum Type {
         /// The type parameter name.
         name: Symbol,
     },
+    /// A TypeScript mapped type over a type that is not known yet:
+    /// `Partial<T>`, `Required<T>`, `Readonly<T>`, `Pick<T, K>` with free
+    /// keys, or a source `{ [K in keyof T]: .. }`, where `base` mentions a
+    /// type parameter.
+    ///
+    /// Its values are `base`'s values reshaped key by key, so it is stored
+    /// and rendered exactly as `base` is, and a substitution that fixes
+    /// `base` reshapes it with the concrete record rules. What sets it apart
+    /// is the checker's view of its kind: a mapped type is an object type
+    /// with no call signatures, so a `typeof` or kind-test narrowing excludes
+    /// it from the `"function"` and primitive branches, where a bare type
+    /// parameter could be any kind.
+    Mapped(TypeId),
     /// The type whose only value is an absent value: JavaScript's bare
     /// `undefined` (and `void`) or bare `null`, Python's `None`.
     ///
@@ -278,9 +291,11 @@ impl Type {
             | Self::Never
             | Self::TypeParam { .. }
             | Self::None(_) => (&[], [None; 3]),
-            Self::List(item) | Self::Set(item) | Self::Optional(item, _) | Self::Future(item) => {
-                (&[], [Some(*item), None, None])
-            }
+            Self::List(item)
+            | Self::Set(item)
+            | Self::Optional(item, _)
+            | Self::Future(item)
+            | Self::Mapped(item) => (&[], [Some(*item), None, None]),
             Self::Dict(key, value) | Self::JsMap(key, value) => {
                 (&[], [Some(*key), Some(*value), None])
             }
@@ -336,6 +351,7 @@ impl Type {
             Self::Set(item) => Self::Set(rewrite(*item)?),
             Self::Optional(item, absence) => Self::Optional(rewrite(*item)?, *absence),
             Self::Future(item) => Self::Future(rewrite(*item)?),
+            Self::Mapped(base) => Self::Mapped(rewrite(*base)?),
             Self::Dict(key, value) => Self::Dict(rewrite(*key)?, rewrite(*value)?),
             Self::JsMap(key, value) => Self::JsMap(rewrite(*key)?, rewrite(*value)?),
             Self::Tuple(items) => Self::Tuple(rewrite_all(items, &mut rewrite)?),
@@ -408,9 +424,12 @@ impl Type {
             | Self::GeneratorResult { .. } => Some(UnknownKind::Object),
             Self::Future(_) => Some(UnknownKind::Promise),
             // A property key is a string or a symbol, two kinds. An unevaluated
-            // indexed access names a property whose type is not known yet.
+            // indexed access names a property whose type is not known yet. A
+            // mapped type's run-time value has its base's kind (`Partial<number>`
+            // is a number), which is not fixed either.
             Self::PropKey
             | Self::IndexedAccess { .. }
+            | Self::Mapped(_)
             | Self::Unknown
             | Self::Never
             | Self::TypeParam { .. }
@@ -571,6 +590,9 @@ impl TypeInterner {
     /// the new type gets the next free id.
     pub fn intern(&mut self, mut ty: Type) -> TypeId {
         self.absorb_late();
+        if let Some(base) = self.resolved_mapped(&ty) {
+            return base;
+        }
         // Union identity must not depend on source spelling order. Besides
         // deduplicating equivalent types, canonical member order gives Rust
         // codegen one stable tagged-enum definition for `A | B` and `B | A`.
@@ -593,6 +615,22 @@ impl TypeInterner {
         self.index.insert(ty.clone(), id);
         self.types.push(ty);
         id
+    }
+
+    /// The base a mapped type resolves to, when it is no longer deferred.
+    ///
+    /// TypeScript keeps a mapped type unevaluated only while its base is a
+    /// type parameter: `Partial<T>` stays a mapped type, `Partial<number>` is
+    /// `number`. Interning [`Type::Mapped`] of any other base is the base, so a
+    /// substitution that fixes `T` in `Partial<T>`, wherever it rebuilds the
+    /// type, stores the instance exactly as the mapped type was stored: as
+    /// its base. A mapped type over a mapped type (`Partial<Pick<T, K>>`) is
+    /// still one deferred mapped type over the same parameter: the inner one.
+    fn resolved_mapped(&self, ty: &Type) -> Option<TypeId> {
+        let Type::Mapped(base) = ty else {
+            return None;
+        };
+        (!matches!(self.get(*base), Some(Type::TypeParam { .. }))).then_some(*base)
     }
 
     #[must_use]
@@ -626,6 +664,17 @@ impl TypeInterner {
         }
     }
 
+    /// `ty` with its mapped-type layer taken off ([`Type::Mapped`]): the type a
+    /// value of it is stored and rendered as. The interner keeps at most one
+    /// layer, directly over a type parameter.
+    #[must_use]
+    pub fn stored(&self, ty: TypeId) -> TypeId {
+        match self.get(ty) {
+            Some(&Type::Mapped(base)) => base,
+            _ => ty,
+        }
+    }
+
     #[must_use]
     /// Returns the id `ty` is already interned under, without inserting it.
     ///
@@ -633,6 +682,9 @@ impl TypeInterner {
     /// as [`Self::intern`] does. Falls back to a scan when the index was not
     /// rebuilt since deserialization.
     pub fn lookup(&self, ty: &Type) -> Option<TypeId> {
+        if let Some(base) = self.resolved_mapped(ty) {
+            return Some(base);
+        }
         let canonical;
         let ty = if let Type::Union(items) = ty {
             let mut items = items.clone();
@@ -773,6 +825,42 @@ mod tests {
         );
         assert_eq!(Type::UNDEFINED.runtime_kind(), None);
         assert_eq!(Type::Unknown.runtime_kind(), None);
+    }
+
+    /// A mapped type is one child deep, its base: walks and rewrites reach the
+    /// type parameter inside it. Its run-time kind is its base's, which a
+    /// type parameter does not fix (`Partial<number>` is a number).
+    #[test]
+    fn mapped_type_is_its_base_one_level_down() {
+        let mut types = TypeInterner::default();
+        let param = types.intern(Type::TypeParam { name: Symbol(0) });
+        let float = types.intern(Type::Float);
+        let mapped = Type::Mapped(param);
+        assert_eq!(mapped.children().collect::<Vec<_>>(), vec![param]);
+        assert_eq!(
+            mapped.try_map_children(|child| (child == param).then_some(float)),
+            Some(Type::Mapped(float))
+        );
+        assert_eq!(mapped.runtime_kind(), None);
+    }
+
+    /// TypeScript defers a mapped type only over a type parameter: interning
+    /// one over any other type (`Partial<number>`, what substituting `T` in
+    /// `Partial<T>` builds) is that type, and one over a mapped type
+    /// (`Partial<Pick<T, K>>`) is the inner one. Only the layer over the
+    /// parameter is stored, and `stored` takes it off.
+    #[test]
+    fn mapped_type_is_deferred_only_over_a_type_parameter() {
+        let mut types = TypeInterner::default();
+        let param = types.intern(Type::TypeParam { name: Symbol(0) });
+        let float = types.intern(Type::Float);
+        let mapped = types.intern(Type::Mapped(param));
+        assert_ne!(mapped, param);
+        assert_eq!(types.intern(Type::Mapped(float)), float);
+        assert_eq!(types.intern(Type::Mapped(mapped)), mapped);
+        assert_eq!(types.lookup(&Type::Mapped(float)), Some(float));
+        assert_eq!(types.stored(mapped), param);
+        assert_eq!(types.stored(float), float);
     }
 
     /// `typeof x === "object"` holds for arrays, promises and `null` as well as

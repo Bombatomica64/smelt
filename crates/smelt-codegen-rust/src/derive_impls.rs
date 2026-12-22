@@ -444,6 +444,8 @@ pub(crate) fn type_supports_partial_eq_where(
     seen: &mut Vec<smelt_hir::Symbol>,
 ) -> bool {
     match mir.types.get(ty) {
+        // A mapped type is stored and rendered as its base.
+        Some(Type::Mapped(base)) => type_supports_partial_eq_where(mir, is_reference, *base, seen),
         Some(
             Type::Function(_)
             | Type::Future(_)

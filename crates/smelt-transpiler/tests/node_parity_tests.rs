@@ -5183,69 +5183,6 @@ fn open_record_growth() -> TestResult {
     Ok(())
 }
 
-/// A literal a callee merges declared keys of other types into is typed for
-/// both: its record struct's field holds what the literal declares and what
-/// the merge writes (`{ a: null }` merged with `{ a: number[] }` is
-/// `{ a: null | number[] }`), a nested object merged with nested objects is
-/// such a record in turn, and keys only the merge adds live in the open shape.
-///
-/// Behaviour, against Node: es-toolkit `merge.spec`'s three cases (a null field
-/// merged with an array, an empty object with an array and a new key, nested
-/// objects of other shapes merged in place), a source holding `undefined`, a
-/// shallow `Object.assign` replacing a string with a number, a mixed literal
-/// whose number field becomes a string; each read after the merge sees it.
-///
-/// Type preservation, on the same source: every target is a record struct
-/// (never `SmeltRecord<JsString, _>`) none of whose fields is erased, and
-/// `target1`'s field is `Option<SmeltList<f64>>`.
-#[test]
-fn merged_record_widening() -> TestResult {
-    let program = verified_program("merged_record_widening", &[])?;
-    // The bindings are `run`'s locals; the runtime modules declare locals of
-    // the same names, and `dist/src` is read in directory order.
-    let start = program
-        .find("fn run()")
-        .ok_or("missing the emitted `run`")?;
-    let run = program.get(start..).unwrap_or_default();
-    let body = run
-        .get(..run.find("\n}\n").unwrap_or(run.len()))
-        .unwrap_or_default();
-    for index in 1_u32..=6 {
-        let prefix = format!("let target{index}: ");
-        let ty = body
-            .lines()
-            .find_map(|line| {
-                let trimmed = line.trim_start();
-                let rest = trimmed
-                    .strip_prefix(&prefix)
-                    .or_else(|| trimmed.strip_prefix("let mut ")?.strip_prefix(&prefix[4..]))?;
-                Some(rest.split([';', ' ']).next()?.to_owned())
-            })
-            .ok_or_else(|| format!("missing `target{index}`"))?;
-        ensure(
-            ty.starts_with("SmeltRecord") && !ty.contains('<'),
-            format!("`target{index}` is no record struct: `{ty}`"),
-        )?;
-        let open = format!("struct {ty}Inner {{");
-        let fields = program
-            .find(&open)
-            .and_then(|at| program.get(at..))
-            .and_then(|rest| rest.get(..rest.find('}')?))
-            .ok_or_else(|| format!("missing `{open}`"))?;
-        ensure(
-            !fields.contains("SmeltUnknown"),
-            format!("`target{index}` has an erased field: {fields}"),
-        )?;
-        if index == 1 {
-            ensure(
-                fields.contains("a: Option<SmeltList<f64>>"),
-                format!("`target1` is not typed for both: {fields}"),
-            )?;
-        }
-    }
-    Ok(())
-}
-
 /// `Function.length` (ECMA-262 `FunctionLength`) counts the formal parameters
 /// before the first initializer or rest parameter; an optional `b?` counts
 /// (Smelt stopped at it, reusing the call's required arity: `1 1 1`). Behaviour,
@@ -5370,6 +5307,322 @@ fn rest_signature_callables() -> TestResult {
             program.contains(signature),
             format!("missing `{signature}`:\n{program}"),
         )?;
+    }
+    Ok(())
+}
+
+/// Mapped types over a type parameter (`Partial<T>`, `Readonly<T>`,
+/// `Required<T>`, `Pick<T, K>` with `K` free) lower to `Type::Mapped`, and a
+/// value of one is stored, written, bound and returned as `T`'s: a keyed write
+/// into a `Partial<Pick<T, K>>` local lands (it was dropped), a rest parameter
+/// bounded by `Partial<T>` over an array is an array, arms that differ only by
+/// the mapped type collapse, and a predicate union with a `Partial<T>` arm
+/// answers every `typeof` branch. Type preservation, on the same source: the
+/// call that fixes `T` through `Pick<T, K>` still returns a record.
+#[test]
+fn mapped_type_params() -> TestResult {
+    let program = verified_program("mapped_type_params", &[])?;
+    ensure(
+        program
+            .lines()
+            .any(|line| line.trim_start().starts_with("let picked: SmeltRecord")),
+        format!("`picked` is not a record:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// Reads of a module binding that is `undefined` for a while and that Smelt
+/// does not refuse (`SmeltError::absent_read`): a `let` assigned before any
+/// read runs, a function called only after the assignment, and early reads at
+/// a type admitting `undefined` (`number | undefined`, `console.log`,
+/// `typeof`, `=== undefined`), which print `undefined` as Node does.
+#[test]
+fn absent_read_near_misses() -> TestResult {
+    verify_node_parity("absent_read_near_misses")
+}
+
+/// Unproven reads in every context JavaScript defines on `undefined` that Smelt
+/// lowers as Node does (`AssignmentProofs::defined_on_undefined`, the numeric
+/// and string conversions of `+`, `-`, `*`, `/`, `%`, the relational and
+/// bitwise operators, `++` and `+=`): none is refused, and a read used as an
+/// object throws Node's `TypeError`.
+#[test]
+fn absent_read_defined_on_undefined() -> TestResult {
+    verify_node_parity("absent_read_defined_on_undefined")
+}
+
+/// A module `let` declared without an initializer and read through a function
+/// called before the declaration's line has assigned it, where Smelt proves the
+/// assignment (`absent_reads`): written by an initializer function called
+/// first, in both branches of an `if` and every arm of a `switch` with a
+/// `default`, in a `try` and its `catch`, in a `finally`, as a destructuring
+/// target, lazily by the reader itself, or by a setter called first in the same
+/// module. Each prints what Node prints.
+#[test]
+fn absent_read_written_in_a_function() -> TestResult {
+    verify_node_parity("absent_read_written_in_a_function")
+}
+
+#[test]
+fn absent_read_written_in_both_branches() -> TestResult {
+    verify_node_parity("absent_read_written_in_both_branches")
+}
+
+#[test]
+fn absent_read_written_by_try_and_destructuring() -> TestResult {
+    verify_node_parity("absent_read_written_by_try_and_destructuring")
+}
+
+#[test]
+fn absent_read_written_lazily() -> TestResult {
+    verify_node_parity("absent_read_written_lazily")
+}
+
+#[test]
+fn absent_read_same_module_setter() -> TestResult {
+    verify_node_parity("absent_read_same_module_setter")
+}
+
+/// Reads proven by the flow of the reading function: an early `return` on the
+/// path that runs before the assignment, `??=`, and a guard that throws or
+/// returns when the binding is `undefined`.
+#[test]
+fn absent_read_proven_by_flow() -> TestResult {
+    verify_node_parity("absent_read_proven_by_flow")
+}
+
+/// A reader stored only after the assignment: it can run from where it is
+/// named, and the binding is assigned there.
+#[test]
+fn absent_read_named_after_assignment() -> TestResult {
+    verify_node_parity("absent_read_named_after_assignment")
+}
+
+/// A parameter named like a module function is not that function: calling it
+/// does not run the function's read.
+#[test]
+fn absent_read_resolved_by_binding() -> TestResult {
+    verify_node_parity("absent_read_resolved_by_binding")
+}
+
+/// An exported reader called only from another module, after the declaring
+/// module assigned the binding.
+#[test]
+fn absent_read_exported_reader() -> TestResult {
+    verify_node_parity_with("absent_read_exported_reader", &["state.ts"])
+}
+
+/// A module `let` only an exported setter assigns, read after another module
+/// calls the setter: the walk follows the call across modules, through a named
+/// and a namespace import.
+#[test]
+fn absent_read_setter_in_another_module() -> TestResult {
+    verify_node_parity_with("absent_read_setter_in_another_module", &["state.ts"])
+}
+
+/// A `function` expression's parameter list means what it means on a function
+/// declaration (`function_expression_param_abi`): `a?: T` admits `undefined`,
+/// and a defaulted `c = d` is optional for callers and runs `d` in the callee
+/// whenever the argument is `undefined`. Main ignored both on a function
+/// expression, so `opt()` read `NaN` (`a ?? 0` folded away, `c` erased with no
+/// default) and a named recursive one with a default was refused. Behaviour,
+/// against Node: a function expression called directly and through a stored
+/// handle, the same list on arrows, methods, static methods, a bound method
+/// and a constructor, object-table entries, a contextual signature (also a
+/// zero default and a list element), a default reading a capture or an
+/// earlier parameter, `string`/`T | null` defaults, async and generator
+/// function expressions, a callback whose slot always passes the argument,
+/// and an explicit `undefined` argument. Type preservation: the parameters
+/// stay `Option<f64>` (`Option<Option<f64>>` for `number | null = 4`) and
+/// the default's type is not erased.
+#[test]
+fn function_expression_param_defaults() -> TestResult {
+    let program = verified_program("function_expression_param_defaults", &[])?;
+    for signature in [
+        "|closure_arg_0: Option<f64>, closure_arg_1: Option<f64>, closure_arg_2: Option<f64>, closure_arg_3: Option<f64>|",
+        "|closure_arg_0: Option<JsString>, closure_arg_1: Option<f64>|",
+        "|closure_arg_0: Option<Option<f64>>|",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("missing `{signature}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("closure_arg_2: &SmeltUnknown"),
+        "a defaulted function-expression parameter was erased",
+    )?;
+    Ok(())
+}
+
+/// `Promise.all` and `Promise.allSettled` react to every input when they are
+/// called (`SmeltFuture::from_combinator`, `smelt_observed`), so an input
+/// that rejects before the combinator's body reaches it is handled, never an
+/// unhandled rejection. Main awaited the inputs one at a time from a lazily
+/// started body, so `Promise.allSettled([ok(1), bad(2)])` aborted the program
+/// with `Uncaught Error: boom2` (the call through a typed element or a `map`
+/// callback was not involved). A bound async method (`api.fail.bind(api)`)
+/// also crosses its promise as a promise, where main cast the method's
+/// `SmeltFuture` to the payload type (rustc E0605). Behaviour, against Node:
+/// `allSettled` over a mapped list of typed handles (two of them bound async
+/// methods) with each `reason`, over a tuple with two rejections and over a
+/// list variable; `Promise.all` rejecting into `.then(_, onRejected)`,
+/// `.catch` and `try`; a fulfilled `Promise.all` over bound methods;
+/// `Promise.race` and `Promise.any` (also all-rejected); a reaction queued
+/// before the combinator still runs after the synchronous code; an input
+/// still pending on a timer ahead of one that rejects at once (the case the
+/// observation alone covers). Type
+/// preservation: the handles stay `Rc<dyn Fn(f64) -> SmeltFuture<f64>>` and
+/// the input list `SmeltList<SmeltFuture<f64>>`.
+#[test]
+fn combinator_input_rejections() -> TestResult {
+    let program = verified_program("combinator_input_rejections", &[])?;
+    for spelling in [
+        "fns: SmeltList<::std::rc::Rc<dyn Fn(f64) -> SmeltFuture<f64>>>",
+        "let listed: SmeltList<SmeltFuture<f64>>;",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+/// A class declared or created in a loop body is evaluated once per iteration
+/// at any level, the module's own loops included (`class_reevaluated`,
+/// `SourceFacts::repeats`): each iteration gets a fresh statics frame whose
+/// initializers read that iteration's bindings. Main treated a class in a
+/// module-level loop as evaluated once, so its static initializer could not
+/// see the loop variable ("unresolved identifier `i`"). Behaviour, against
+/// Node: a class expression in `for…of`, class declarations in `for`,
+/// `while`, `do…while` and `for…in`, instance methods reading the iteration's
+/// binding (also through a closure called after the loop), static state kept
+/// per iteration across later calls, a class without statics whose method
+/// reads the loop binding, and a top-level class outside every loop mutated
+/// from a loop (its single storage unchanged). Also covers a static
+/// initializer reading a captured binding of its own frame, which panicked
+/// "already borrowed" (the store into a reference-class field now finishes
+/// its value first). Type preservation: each class gets its own typed frame
+/// struct and the captured bindings keep their types (`f64`, `JsString`).
+#[test]
+fn module_loop_class_evaluation() -> TestResult {
+    let program = verified_program("module_loop_class_evaluation", &[])?;
+    for spelling in [
+        "struct K__smelt_statics",
+        "struct Counter__smelt_statics",
+        "struct Tag__smelt_statics",
+        "__smelt_capture_k: f64",
+        "__smelt_capture_key: JsString",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("struct Once__smelt_statics"),
+        "a top-level class outside every loop got a per-evaluation frame",
+    )?;
+    Ok(())
+}
+
+/// A `var` at any block depth of a module is one module binding, and an
+/// unannotated non-literal `let`/`var` takes the type TypeScript gives it
+/// (`lowering::module_vars`, `register_class_value_global_decl`). Main
+/// reported `unresolved identifier` for a function reading a top-level `var
+/// x = 5`, a `let pick = cond ? 5 : 6`, or a `var` declared in an `if`, a
+/// loop head or body, `try`, `switch` or a labeled block. Behaviour, against
+/// Node: each of those read from a function and from a class method, a nested
+/// `var` re-declaring a top-level one, several declarators and an annotated
+/// array, a function writing the binding; near misses that keep working: a
+/// block `var` read by the module body and an arrow, and a function's own
+/// block `var`. The assignment proofs (`absent_reads`) count a nested
+/// module `var` as the module binding it is, and credit a `for` head's
+/// initializer after the loop, so these reads are proven; a `var` assigned
+/// on one branch only is refused as a `let` is. Type preservation: each slot is its checker type
+/// (`Option<f64>`, `Option<JsString>`, `Option<SmeltList<f64>>` for a slot
+/// declared without a value), never `SmeltUnknown`.
+#[test]
+fn module_var_hoisting() -> TestResult {
+    let program = verified_program("module_var_hoisting", &[])?;
+    for spelling in [
+        "static SMELT_GLOBAL_FROM_IF_0: ::std::cell::RefCell<Option<f64>>",
+        "static SMELT_GLOBAL_TRIED_3: ::std::cell::RefCell<Option<JsString>>",
+        "static SMELT_GLOBAL_LIST_8: ::std::cell::RefCell<Option<SmeltList<f64>>>",
+        "static SMELT_GLOBAL_PICK_12: ::std::cell::Cell<f64>",
+        "static SMELT_GLOBAL_PICK_VAR_13: ::std::cell::RefCell<JsString>",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("SMELT_GLOBAL_FROM_ELSE") && !program.contains("SMELT_GLOBAL_CAUGHT"),
+        format!("a nested `var` no item reads keeps its module-body local:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// A literal a callee merges declared keys of other types into is typed for
+/// both: its record struct's field holds what the literal declares and what
+/// the merge writes (`{ a: null }` merged with `{ a: number[] }` is
+/// `{ a: null | number[] }`), a nested object merged with nested objects is
+/// such a record in turn, and keys only the merge adds live in the open shape.
+///
+/// Behaviour, against Node: es-toolkit `merge.spec`'s three cases (a null field
+/// merged with an array, an empty object with an array and a new key, nested
+/// objects of other shapes merged in place), a source holding `undefined`, a
+/// shallow `Object.assign` replacing a string with a number, a mixed literal
+/// whose number field becomes a string; each read after the merge sees it.
+///
+/// Type preservation, on the same source: every target is a record struct
+/// (never `SmeltRecord<JsString, _>`) none of whose fields is erased, and
+/// `target1`'s field is `Option<SmeltList<f64>>`.
+#[test]
+fn merged_record_widening() -> TestResult {
+    let program = verified_program("merged_record_widening", &[])?;
+    // The bindings are `run`'s locals; the runtime modules declare locals of
+    // the same names, and `dist/src` is read in directory order.
+    let start = program
+        .find("fn run()")
+        .ok_or("missing the emitted `run`")?;
+    let run = program.get(start..).unwrap_or_default();
+    let body = run
+        .get(..run.find("\n}\n").unwrap_or(run.len()))
+        .unwrap_or_default();
+    for index in 1_u32..=6 {
+        let prefix = format!("let target{index}: ");
+        let ty = body
+            .lines()
+            .find_map(|line| {
+                let trimmed = line.trim_start();
+                let rest = trimmed
+                    .strip_prefix(&prefix)
+                    .or_else(|| trimmed.strip_prefix("let mut ")?.strip_prefix(&prefix[4..]))?;
+                Some(rest.split([';', ' ']).next()?.to_owned())
+            })
+            .ok_or_else(|| format!("missing `target{index}`"))?;
+        ensure(
+            ty.starts_with("SmeltRecord") && !ty.contains('<'),
+            format!("`target{index}` is no record struct: `{ty}`"),
+        )?;
+        let open = format!("struct {ty}Inner {{");
+        let fields = program
+            .find(&open)
+            .and_then(|at| program.get(at..))
+            .and_then(|rest| rest.get(..rest.find('}')?))
+            .ok_or_else(|| format!("missing `{open}`"))?;
+        ensure(
+            !fields.contains("SmeltUnknown"),
+            format!("`target{index}` has an erased field: {fields}"),
+        )?;
+        if index == 1 {
+            ensure(
+                fields.contains("a: Option<SmeltList<f64>>"),
+                format!("`target1` is not typed for both: {fields}"),
+            )?;
+        }
     }
     Ok(())
 }

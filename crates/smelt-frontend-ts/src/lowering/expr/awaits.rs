@@ -142,7 +142,7 @@ impl ModuleBuilder<'_> {
             let inner = self.future_inner_type(member).unwrap_or(member);
             if matches!(
                 self.ctx.krate.types.get(inner),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             ) {
                 return None;
             }

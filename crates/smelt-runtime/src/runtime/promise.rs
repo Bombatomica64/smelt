@@ -419,6 +419,16 @@ impl<T> SmeltFuture<T> {
     //~ An adapter promise (an `await` flattening, a coercion, `Promise.all`):
     //~ its body starts when something first awaits or reacts to it.
     fn from_future(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static { Self::with_state(SmeltFutureState::Pending(smelt_promise_body(future))) }
+    //~ `Promise.all` and `Promise.allSettled` over their inputs: JavaScript
+    //~ reacts to every input when the combinator is called, so the body
+    //~ starts at once (on a job, as those reactions run) and each input is
+    //~ observed from the call on (`smelt_observed`). An input that rejects
+    //~ before the body reaches it is therefore handled, and the combinator's
+    //~ own rejection is noted like any promise's.
+    fn from_combinator(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: Clone + 'static { let combined = Self::from_future(future); combined.smelt_drive(); combined }
+    //~ This promise as a combinator's input: its rejection is handled from
+    //~ now on, as the reaction the combinator registers handles it.
+    fn smelt_observed(self) -> Self { self.handled.set(true); self }
     //~ The promise of an async function, method or closure call, or of an
     //~ executor's async body: its body becomes a job and runs at once up to its
     //~ first suspension, as JavaScript runs an async function synchronously to

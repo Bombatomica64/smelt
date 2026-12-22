@@ -98,7 +98,11 @@ fn contains(types: &TypeInterner, ty: TypeId, needle: &Type, depth: usize) -> bo
 /// The types directly inside `ty`.
 fn children(ty: &Type) -> Vec<TypeId> {
     match ty {
-        Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item) => {
+        Type::List(item)
+        | Type::Set(item)
+        | Type::Optional(item, _)
+        | Type::Future(item)
+        | Type::Mapped(item) => {
             vec![*item]
         }
         Type::Dict(key, value) | Type::JsMap(key, value) => vec![*key, *value],
@@ -155,6 +159,7 @@ fn map(types: &mut TypeInterner, ty: TypeId, language: SourceLanguage, depth: us
         Type::Set(item) => Type::Set(each(types, item)),
         Type::Optional(item, absence) => Type::Optional(each(types, item), absence),
         Type::Future(item) => Type::Future(each(types, item)),
+        Type::Mapped(base) => Type::Mapped(each(types, base)),
         Type::Dict(key, value) => Type::Dict(each(types, key), each(types, value)),
         Type::JsMap(key, value) => Type::JsMap(each(types, key), each(types, value)),
         Type::Tuple(items) => {

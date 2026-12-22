@@ -392,6 +392,8 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
     ) -> bool {
         match self.ctx.krate.types.get(ty) {
+            // A mapped type is stored as its base.
+            Some(Type::Mapped(base)) => self.union_arm_has_concrete_storage(*base),
             Some(
                 Type::Bool
                 | Type::Int

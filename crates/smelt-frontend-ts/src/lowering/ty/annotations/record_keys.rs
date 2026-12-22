@@ -204,7 +204,8 @@ impl ModuleBuilder<'_> {
                 | Type::Float
                 | Type::Unknown
                 | Type::Never
-                | Type::TypeParam { .. },
+                | Type::TypeParam { .. }
+                | Type::Mapped(_),
             ) => true,
             Some(Type::Class { name, .. }) => self.ctx.krate.symbols.get(*name).is_some(),
             Some(Type::Union(items)) => items

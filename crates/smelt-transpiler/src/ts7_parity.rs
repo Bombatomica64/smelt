@@ -118,6 +118,7 @@ fn shape_at_depth(krate: &Crate, id: TypeId, depth: usize) -> String {
     let symbol = |name| krate.symbols.source(name).unwrap_or("?");
     match ty {
         Type::List(inner) => format!("List<{}>", shape_at_depth(krate, *inner, next)),
+        Type::Mapped(base) => format!("Mapped<{}>", shape_at_depth(krate, *base, next)),
         Type::Optional(inner, _) => format!("Optional<{}>", shape_at_depth(krate, *inner, next)),
         Type::Future(inner) => format!("Future<{}>", shape_at_depth(krate, *inner, next)),
         Type::Set(inner) => format!("Set<{}>", shape_at_depth(krate, *inner, next)),
@@ -502,6 +503,7 @@ impl Comparer<'_> {
             | Type::IndexedAccess { .. }
             | Type::Never
             | Type::TypeParam { .. }
+            | Type::Mapped(_)
             | Type::None(_)
             | Type::Set(_)
             | Type::Dict(..)

@@ -369,6 +369,8 @@ impl FunctionEmitter<'_> {
             .get(ty)
             .ok_or_else(|| EmitError::new("MIR references an unknown type"))?;
         match resolved_ty {
+            // A mapped type is stored and rendered as its base.
+            Type::Mapped(base) => self.rust_type(*base, allow_impl_trait, substitution),
             Type::Bool => Ok(RustType::raw("bool")),
             Type::Int => Ok(RustType::raw("i64")),
             Type::PyInt => Ok(RustType::raw(crate::py_int::PY_INT_TYPE)),

@@ -1207,6 +1207,8 @@ impl RuntimeDemand {
                 | Type::FixedInt(_)
                 | Type::PyStr
                 | Type::TypeParam { .. }
+                // A mapped type demands what its base does, scanned on its own.
+                | Type::Mapped(_)
                 | Type::None(smelt_hir::Absence::Undefined)
                 | Type::Dict(..)
                 | Type::Tuple(_) => {}

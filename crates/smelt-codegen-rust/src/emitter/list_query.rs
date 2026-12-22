@@ -957,7 +957,8 @@ impl FunctionEmitter<'_> {
                 ));
             };
             if self.callback_param_is_shared_reference(function_ty, index, param_ty) {
-                if source_ty != param_ty {
+                // A mapped parameter (`Partial<T>`) is stored as its base.
+                if source_ty != self.mir.types.stored(param_ty) {
                     // A conversion has to run; its result is a temporary whose
                     // lifetime Rust extends to the end of the statement.
                     call_args.push(format!(

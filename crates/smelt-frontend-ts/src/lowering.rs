@@ -1,5 +1,6 @@
 //! TypeScript AST lowering into Smelt HIR.
 
+mod absent_reads;
 mod ambient_globals;
 mod any_written_locals;
 mod arguments_forwarding;
@@ -18,6 +19,7 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
+mod module_vars;
 mod namespace_value;
 mod narrowing;
 mod null_absent;
@@ -56,6 +58,11 @@ use std::{
 };
 use support::unknown_kind_from_typeof;
 
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the context holds each module's proofs; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use self::absent_reads::AssignmentProofs;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
@@ -548,6 +555,8 @@ pub fn to_hir_with_options(
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // A module's generic function constants are the functions they name.
     function_consts::rewrite_generic_function_consts(&mut program, &allocator);
+    // A `var` nested in a module's blocks is one module binding.
+    module_vars::hoist_module_vars(&mut program, &allocator, path);
 
     if let Some((name, span)) = hoisting::duplicate_function_implementation(&program) {
         return Err(vec![SmeltError::ill_typed(
@@ -708,6 +717,8 @@ pub fn predeclare_type_declarations_with_facts(
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // A module's generic function constants are the functions they name.
     function_consts::rewrite_generic_function_consts(&mut program, &allocator);
+    // A `var` nested in a module's blocks is one module binding.
+    module_vars::hoist_module_vars(&mut program, &allocator, path);
     // The predeclaration pass only records type and method surfaces; it never
     // classifies value imports, so it needs no exclusion list.
     let mut builder = ModuleBuilder::new(
@@ -931,6 +942,68 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
         ModuleKey::of_path(path),
         ModuleReferences::collect(&program, namespaces),
     );
+}
+
+/// One way the program runs, for [`find_assignment_proofs`].
+///
+/// Evaluating the modules at `roots` (an entry, a test file) runs the bodies of
+/// the modules at `order`, in that order (each module's imports first, each
+/// module once).
+#[derive(Debug, Clone)]
+pub struct ProgramRun<'p> {
+    /// The paths of the modules the run starts from.
+    pub roots: Vec<&'p str>,
+    /// The paths of the modules it evaluates, in evaluation order.
+    pub order: Vec<&'p str>,
+}
+
+/// Prove which reads of a module `var` or uninitialized `let` find it assigned.
+///
+/// One walk of the whole program per run (`absent_reads`), over every
+/// TypeScript `(path, source, file)` of the crate. Runs once every module is
+/// recorded in the module graph
+/// ([`record_module_declarations`](crate::record_module_declarations)), before
+/// any module body lowers; a module it does not cover is walked alone when it
+/// lowers.
+pub fn find_assignment_proofs(
+    sources: &[(&str, &str, FileId)],
+    runs: &[ProgramRun<'_>],
+    ctx: &mut HirCtx,
+) {
+    let kept: Vec<_> = sources
+        .iter()
+        .filter(|(path, source, _)| {
+            !is_typescript_declaration_path(path) && !is_generated_declaration_file(path, source)
+        })
+        .collect();
+    let allocators: Vec<Allocator> = kept.iter().map(|_| Allocator::default()).collect();
+    // A module that does not parse is reported when it lowers.
+    let parsed: Vec<_> = kept
+        .iter()
+        .zip(&allocators)
+        .filter_map(|((path, source, file_id), allocator)| {
+            let (program, _) = parse_module(allocator, source, *file_id, path).ok()?;
+            Some((*path, *source, program))
+        })
+        .collect();
+    let modules: Vec<_> = parsed
+        .iter()
+        .map(|(path, source, program)| absent_reads::ProgramModule {
+            key: ModuleKey::of_path(path),
+            path: (*path).to_owned(),
+            source,
+            program,
+        })
+        .collect();
+    let keys = |paths: &[&str]| paths.iter().map(|path| ModuleKey::of_path(path)).collect();
+    let runs: Vec<_> = runs
+        .iter()
+        .map(|run| absent_reads::ProgramRun {
+            roots: keys(&run.roots),
+            order: keys(&run.order),
+        })
+        .collect();
+    ctx.assignment_proofs = absent_reads::program_proofs(&ctx.module_graph, &modules, &runs);
 }
 
 /// Scan one TypeScript source for modeled host constructors it reassigns via
@@ -1203,6 +1276,14 @@ struct ModuleBuilder<'ctx> {
     /// Where each early read starts that the expression or statement being lowered
     /// has checked; see `early_reads`.
     checked_early_reads: HashSet<u32>,
+    /// Which reads of this module's `var`s and uninitialized `let`s find them
+    /// assigned (`absent_reads`).
+    assignment_proofs: absent_reads::AssignmentProofs,
+    /// The reads of a module `var` or uninitialized `let` not proven assigned
+    /// whose consumer has not yet handled the absent value
+    /// (`Self::module_global_read`), by span start, span end and expression,
+    /// with their refusals.
+    unproven_reads: HashMap<(u32, u32, u32), SmeltError>,
     /// Whether this module is in the test tier (`is_test_tier_program`). Set
     /// before any body is lowered.
     test_tier_module: bool,

@@ -440,7 +440,7 @@ impl ModuleBuilder<'_> {
         inference_inputs.sort_by_key(|(param, _)| {
             !matches!(
                 self.ctx.krate.types.get(**param),
-                Some(Type::TypeParam { .. })
+                Some(Type::TypeParam { .. } | Type::Mapped(_))
             )
         });
         for (param, arg) in inference_inputs {
@@ -620,7 +620,7 @@ impl ModuleBuilder<'_> {
         };
         matches!(
             self.ctx.krate.types.get(*item),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Never)
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Never)
         )
     }
 
@@ -634,6 +634,13 @@ impl ModuleBuilder<'_> {
         let expected = self.substitute_type_params(expected, substitutions);
         if expected == actual {
             return true;
+        }
+        // A mapped type over `T` (`Partial<T>`) binds `T` as `T` itself does:
+        // TypeScript infers `T` through a homomorphic mapped type, and its
+        // values are stored as `T`'s.
+        if let Some(&Type::Mapped(base)) = self.ctx.krate.types.get(expected) {
+            let actual = self.ctx.krate.types.stored(actual);
+            return self.infer_overload_type(base, actual, substitutions);
         }
         // An `Iterable<T>` (the thunk answering its iterator,
         // `stmt::iterable_values`) fed an array or a set of `X` binds `T = X`:
@@ -656,7 +663,7 @@ impl ModuleBuilder<'_> {
                 true
             }
             (Some(Type::Unknown), _)
-            | (_, Some(Type::Unknown | Type::TypeParam { .. }))
+            | (_, Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)))
             | (Some(Type::Float), Some(Type::Int))
             | (Some(Type::Int), Some(Type::Float)) => true,
             // A property-key record's key takes any key: every key a record
@@ -787,7 +794,7 @@ impl ModuleBuilder<'_> {
             expected_items.into_iter().partition(|item| {
                 matches!(
                     self.ctx.krate.types.get(*item),
-                    Some(Type::TypeParam { .. })
+                    Some(Type::TypeParam { .. } | Type::Mapped(_))
                 )
             });
         for item in structural.into_iter().chain(bare_params) {
@@ -896,7 +903,7 @@ impl ModuleBuilder<'_> {
                 .rest
                 .is_some_and(|index| actual.params.len() >= index)
             && rest_ty.is_some_and(|rest| match self.ctx.krate.types.get(rest) {
-                Some(Type::TypeParam { .. }) => true,
+                Some(Type::TypeParam { .. } | Type::Mapped(_)) => true,
                 Some(Type::List(item)) => {
                     matches!(self.ctx.krate.types.get(*item), Some(Type::Unknown))
                 }
@@ -966,7 +973,7 @@ impl ModuleBuilder<'_> {
                 .krate
                 .types
                 .get(self.type_param_constraint_or_self(return_ty)),
-            Some(Type::Future(_) | Type::Unknown | Type::TypeParam { .. })
+            Some(Type::Future(_) | Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
         )
     }
 

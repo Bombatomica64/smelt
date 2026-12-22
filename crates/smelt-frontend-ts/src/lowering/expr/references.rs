@@ -259,11 +259,8 @@ impl ModuleBuilder<'_> {
             // const-inline path. This also resolves imported mutated bindings,
             // which appear in `items` as the same `MutableGlobal` item.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::GlobalGet { item },
-                    ty,
-                    span: self.span(start, end),
-                }));
+                let span = self.span(start, end);
+                return Ok(self.module_global_read(item, ty, span, body));
             }
             if let Some(regexp) = self.consts.regexp(name).cloned() {
                 let span = self.span(start, end);
@@ -435,11 +432,8 @@ impl ModuleBuilder<'_> {
             // A stale local entry from another body must not hide a lifted
             // mutable global: the read still resolves through `GlobalGet`.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::GlobalGet { item },
-                    ty,
-                    span: self.span(start, end),
-                }));
+                let span = self.span(start, end);
+                return Ok(self.module_global_read(item, ty, span, body));
             }
             if let Some(value) = self.consts.object(name).cloned() {
                 return self.object_const_value_read(name, &value, start, end, body);
@@ -670,7 +664,7 @@ impl ModuleBuilder<'_> {
         // A type parameter narrowed to a list: the method takes the list, not `T`.
         if matches!(
             self.ctx.krate.types.get(base_ty),
-            Some(Type::TypeParam { .. })
+            Some(Type::TypeParam { .. } | Type::Mapped(_))
         ) && matches!(
             self.ctx.krate.types.get(ty),
             Some(Type::List(_) | Type::Tuple(_))
@@ -2188,7 +2182,7 @@ impl ModuleBuilder<'_> {
         if is_record_class
             || matches!(
                 self.ctx.krate.types.get(ty),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
             )
         {
             return Ok(body.push_expr(Expr {
@@ -2423,7 +2417,7 @@ impl ModuleBuilder<'_> {
                     span,
                 }));
             }
-            Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. }) => {
+            Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_)) => {
                 let key_ty = self.ctx.krate.types.intern(Type::String);
                 let value_ty = self.erase_with(ErasureReason::ByName, "module global default");
                 let dict_ty = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));

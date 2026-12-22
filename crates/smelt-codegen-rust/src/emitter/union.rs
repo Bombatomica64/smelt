@@ -321,7 +321,8 @@ impl FunctionEmitter<'_> {
         // is an `f64` arm a guard can exclude); only a parameter still free
         // after them may be any kind.
         self.call_arm_erased_ty(member).or_else(|| {
-            let held = self.call_bound_member(member);
+            // A mapped arm (`Partial<T>`) holds `T`'s values.
+            let held = self.mir.types.stored(self.call_bound_member(member));
             matches!(self.mir.types.get(held), Some(Type::TypeParam { .. })).then_some(held)
         })
     }
@@ -372,6 +373,8 @@ impl FunctionEmitter<'_> {
     /// Determine whether a union member can be stored without runtime erasure.
     fn union_member_is_concrete(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
+            // A mapped type is stored and rendered as its base.
+            Some(Type::Mapped(base)) => self.union_member_is_concrete(*base),
             Some(Type::Unknown | Type::IndexedAccess { .. } | Type::Never) | None => false,
             // A type parameter of a function that lifts it to a Rust generic
             // is an arm like any other: the union is a generic enum over it

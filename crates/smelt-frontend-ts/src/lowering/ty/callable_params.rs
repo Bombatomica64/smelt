@@ -224,7 +224,7 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` mentions a type parameter or an erased type anywhere.
     fn mentions_type_param_or_unknown(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. } | Type::Unknown) | None => true,
+            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) | None => true,
             Some(other) => other
                 .children()
                 .any(|child| self.mentions_type_param_or_unknown(child)),

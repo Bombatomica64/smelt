@@ -3012,6 +3012,8 @@ fn smelt_promise_body<T: 'static>(body: ::std::pin::Pin<Box<dyn ::std::future::F
 impl<T> SmeltFuture<T> {
     fn with_state(state: SmeltFutureState<T>) -> Self { Self { state: ::std::rc::Rc::new(::std::cell::RefCell::new(state)), waiters: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), handled: ::std::rc::Rc::new(::std::cell::Cell::new(false)), notes_rejection: true, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
     fn from_future(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static { Self::with_state(SmeltFutureState::Pending(smelt_promise_body(future))) }
+    fn from_combinator(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: Clone + 'static { let combined = Self::from_future(future); combined.smelt_drive(); combined }
+    fn smelt_observed(self) -> Self { self.handled.set(true); self }
     fn from_future_primed(future: ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<T, Box<dyn std::error::Error>>>>>) -> Self where T: 'static {
         let promise = Self::with_state(SmeltFutureState::Running);
         let settle = promise.smelt_detached();

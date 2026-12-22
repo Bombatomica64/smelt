@@ -61,6 +61,7 @@ impl ModuleBuilder<'_> {
                             Type::List(_)
                                 | Type::Unknown
                                 | Type::TypeParam { .. }
+                                | Type::Mapped(_)
                                 | Type::Class { .. }
                         )
                     )
@@ -79,7 +80,8 @@ impl ModuleBuilder<'_> {
                 });
                 item_ty
             }
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Class { .. }) | None => {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. })
+            | None => {
                 let item_ty = self.callback_erase_unless_unknown(
                     ty,
                     ErasureReason::ByName,
@@ -520,11 +522,23 @@ impl ModuleBuilder<'_> {
     fn is_array_like_receiver_type(&self, ty: smelt_hir::TypeId) -> bool {
         let inner = self.optional_receiver_inner_type(ty);
         match self.ctx.krate.types.get(inner) {
-            Some(Type::List(_) | Type::Tuple(_) | Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(
+                Type::List(_)
+                | Type::Tuple(_)
+                | Type::Unknown
+                | Type::TypeParam { .. }
+                | Type::Mapped(_),
+            ) => true,
             Some(Type::Union(items)) => items.iter().any(|item| {
                 matches!(
                     self.ctx.krate.types.get(*item),
-                    Some(Type::List(_) | Type::Tuple(_) | Type::Unknown | Type::TypeParam { .. })
+                    Some(
+                        Type::List(_)
+                            | Type::Tuple(_)
+                            | Type::Unknown
+                            | Type::TypeParam { .. }
+                            | Type::Mapped(_)
+                    )
                 )
             }),
             _ => false,
@@ -597,7 +611,12 @@ impl ModuleBuilder<'_> {
                 if items.iter().any(|item| {
                     matches!(
                         self.ctx.krate.types.get(*item),
-                        Some(Type::List(_) | Type::Unknown | Type::TypeParam { .. })
+                        Some(
+                            Type::List(_)
+                                | Type::Unknown
+                                | Type::TypeParam { .. }
+                                | Type::Mapped(_)
+                        )
                     )
                 }) =>
             {

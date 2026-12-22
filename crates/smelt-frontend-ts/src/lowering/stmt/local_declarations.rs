@@ -10,6 +10,16 @@ use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{Body, ErasureReason, FunctionType, LocalDecl, Pattern, Stmt, Type};
 use std::collections::{HashMap, HashSet};
 
+/// Whether a read of a module `var` or uninitialized `let` slot finds it
+/// assigned whenever it runs (`absent_reads`).
+enum SlotRead {
+    /// Its assignment is proven: the read is the value of this binding.
+    Proven(String),
+    /// It is not: the refusal, unless the read's context is defined on
+    /// `undefined`.
+    Unproven(SmeltError),
+}
+
 impl ModuleBuilder<'_> {
     /// Lower a catch parameter to an optional HIR local binding.
     pub(in crate::lowering) fn catch_binding(
@@ -1067,7 +1077,7 @@ impl ModuleBuilder<'_> {
         if self.is_nullishable_type(declared)
             || matches!(
                 self.ctx.krate.types.get(declared),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             )
         {
             return annotated_ty;
@@ -1096,17 +1106,21 @@ impl ModuleBuilder<'_> {
     /// slot's type is fixed by its own declaration.) Panicking, or inventing
     /// `0`/`""`, matches no use at all. Any other value, or slot, is
     /// returned unchanged.
+    ///
+    /// A read of a module `var` or uninitialized `let` is not converted: it
+    /// compiles as the value where `absent_reads` proves the binding assigned
+    /// whenever it runs, and is refused otherwise (`SmeltError::absent_read`).
     pub(in crate::lowering) fn absent_static_at_slot(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
-    ) -> smelt_hir::ExprId {
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let Some(slot) = slot else {
-            return value;
+            return Ok(value);
         };
         if !self.reads_absent_value(body, value) {
-            return value;
+            return Ok(value);
         }
         let Some(Type::Optional(present, _)) = self
             .ctx
@@ -1115,35 +1129,54 @@ impl ModuleBuilder<'_> {
             .get(Self::expr_ty(body, value))
             .cloned()
         else {
-            return value;
+            return Ok(value);
         };
+        let admits_absent = self.is_nullishable_type(slot)
+            || matches!(
+                self.ctx.krate.types.get(slot),
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown | Type::None(_))
+            );
+        // An unproven read of a module `var` or uninitialized `let`: kept, as
+        // `undefined`, only at a slot whose own type admits it (a type
+        // parameter, or a mapped type over one, may stand for a type that does
+        // not); refused otherwise.
+        if let Some(error) = self.take_unproven_read(body, value) {
+            let admits_undefined = self.is_nullishable_type(slot)
+                || matches!(
+                    self.ctx.krate.types.get(slot),
+                    Some(Type::Unknown | Type::None(_))
+                );
+            return if admits_undefined {
+                Ok(value)
+            } else {
+                Err(error)
+            };
+        }
         // A slot of another type (a generic parameter, a wider union) takes the
         // present value through its ordinary conversion, which has no place for
         // a missing record entry either.
         if present != slot && !self.record_read_may_miss(body, value) {
-            return value;
+            return Ok(value);
         }
-        if self.is_nullishable_type(slot)
-            || matches!(
-                self.ctx.krate.types.get(slot),
-                Some(Type::TypeParam { .. } | Type::Unknown | Type::None(_))
-            )
-        {
+        if admits_absent {
             // A slot that can hold an absent value keeps it: a `T | null` as
             // its absent case, an erased value or `T` as `undefined`.
-            return value;
+            return Ok(value);
         }
+        // What is left is a class static nothing assigned yet, or a missing
+        // record entry: JavaScript's conversion of `undefined` for a
+        // primitive, a `TypeError` for an object.
         let fallback = match self.ctx.krate.types.get(present) {
             Some(Type::Float) => smelt_hir::Literal::Float(f64::NAN),
             Some(Type::String) => smelt_hir::Literal::String("undefined".to_owned()),
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
             // No use of an absent object does anything but throw.
             _ => {
-                return self.present_value(
+                return Ok(self.present_value(
                     value,
                     "Cannot read properties of undefined".to_owned(),
                     body,
-                );
+                ));
             }
         };
         let span = body
@@ -1154,14 +1187,172 @@ impl ModuleBuilder<'_> {
             ty: present,
             span,
         });
-        body.push_expr(smelt_hir::Expr {
+        Ok(body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::OptionalCoalesce {
                 optional: value,
                 fallback,
             },
             ty: present,
             span,
+        }))
+    }
+
+    /// A read of the module global `item` (of type `ty`) at `span`.
+    ///
+    /// A module `var` or uninitialized `let` (`HirCtx::unassigned_module_slots`)
+    /// is `undefined` until assigned, which its type does not say. Where
+    /// `absent_reads` proves it assigned whenever the read runs, the read is the
+    /// present value; the run-time check that stays behind throws rather than
+    /// inventing a value, so a hole in a proof fails loudly. An unproven read
+    /// keeps the absent case where its context is defined on `undefined` and
+    /// lowers as Node behaves (`AssignmentProofs::defined_on_undefined`), and
+    /// throws JavaScript's `TypeError` where the source uses it as an object.
+    /// Anywhere else it is pending: a consumer that handles the absent value
+    /// as JavaScript does clears it (`Self::take_unproven_read`), and the
+    /// module is refused for every read left (`SmeltError::absent_read`).
+    pub(in crate::lowering) fn module_global_read(
+        &mut self,
+        item: smelt_hir::ItemId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let read = body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::GlobalGet { item },
+            ty,
+            span,
+        });
+        if self.own_module_global(item) && self.assignment_proofs.only_written.contains(&span.start)
+        {
+            return read;
+        }
+        let Some(proof) = self.slot_read_proof(item, span) else {
+            return read;
+        };
+        let present = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0;
+        let present_value = |message: String, target: &mut Body| {
+            target.push_expr(smelt_hir::Expr {
+                kind: smelt_hir::ExprKind::PresentValue {
+                    value: read,
+                    message,
+                },
+                ty: present,
+                span,
+            })
+        };
+        match proof {
+            SlotRead::Proven(name) => {
+                present_value(format!("`{name}` was read before it was assigned"), body)
+            }
+            SlotRead::Unproven(_)
+                if self
+                    .assignment_proofs
+                    .defined_on_undefined
+                    .contains(&(span.start, span.end)) =>
+            {
+                read
+            }
+            SlotRead::Unproven(error) => {
+                if let Some(message) = self.object_position_message(span) {
+                    return present_value(message, body);
+                }
+                self.unproven_reads
+                    .insert((span.start, span.end, read.0), error);
+                read
+            }
+        }
+    }
+
+    /// The pending refusal of `value`, cleared: its consumer handles the
+    /// absent value as JavaScript does, or refuses it itself.
+    pub(in crate::lowering) fn take_unproven_read(
+        &mut self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+    ) -> Option<SmeltError> {
+        let expr = body.expr_at(value)?;
+        self.unproven_reads
+            .remove(&(expr.span.start, expr.span.end, value.0))
+    }
+
+    /// Whether `value` is an unproven read still pending.
+    pub(in crate::lowering) fn is_unproven_read(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+    ) -> bool {
+        body.expr_at(value).is_some_and(|expr| {
+            self.unproven_reads
+                .contains_key(&(expr.span.start, expr.span.end, value.0))
         })
+    }
+
+    /// Refuse every unproven read no consumer cleared, in source order.
+    pub(in crate::lowering) fn report_unproven_reads(&mut self, errors: &mut Vec<SmeltError>) {
+        let mut pending: Vec<_> = self.unproven_reads.drain().collect();
+        pending.sort_by_key(|(key, _)| *key);
+        let mut seen = HashSet::new();
+        errors.extend(
+            pending
+                .into_iter()
+                .filter(|((start, end, _), _)| seen.insert((*start, *end)))
+                .map(|(_, error)| error),
+        );
+    }
+
+    /// Whether `item` is a global of the module being lowered.
+    fn own_module_global(&self, item: smelt_hir::ItemId) -> bool {
+        self.global_name(item)
+            .is_some_and(|name| self.mutable_global_items.get(&name) == Some(&item))
+    }
+
+    /// The source name of the module global `item`.
+    fn global_name(&self, item: smelt_hir::ItemId) -> Option<String> {
+        let smelt_hir::Item::MutableGlobal(global) = usize::try_from(item.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.items.get(index))?
+        else {
+            return None;
+        };
+        let symbols = &self.ctx.krate.symbols;
+        Some(
+            symbols
+                .source(global.name)
+                .or_else(|| symbols.get(global.name))
+                .unwrap_or("<binding>")
+                .to_owned(),
+        )
+    }
+
+    /// Whether a read at `span` of the module global `item` is a read of a
+    /// module `var` or uninitialized `let` slot
+    /// (`HirCtx::unassigned_module_slots`), and if so whether its assignment
+    /// is proven where it runs (`absent_reads`).
+    fn slot_read_proof(&self, item: smelt_hir::ItemId, span: smelt_hir::Span) -> Option<SlotRead> {
+        if !self.ctx.unassigned_module_slots.contains(&item) {
+            return None;
+        }
+        let smelt_hir::Item::MutableGlobal(global) = usize::try_from(item.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.items.get(index))?
+        else {
+            return None;
+        };
+        let name = self.global_name(item)?;
+        let own = self.own_module_global(item);
+        let declared = if own {
+            let (line, column) = self.line_column(global.span.start);
+            format!("declared at line {line}, column {column}")
+        } else {
+            "declared in another module".to_owned()
+        };
+        let reason = match self.assignment_proofs.proof(span.start) {
+            Ok(()) => return Some(SlotRead::Proven(name)),
+            Err(reason) => reason,
+        };
+        Some(SlotRead::Unproven(SmeltError::absent_read(
+            span, &name, &declared, reason,
+        )))
     }
 
     /// Whether `value` may be `undefined` although its source type hides it: a

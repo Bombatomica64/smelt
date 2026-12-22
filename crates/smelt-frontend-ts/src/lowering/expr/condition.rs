@@ -161,7 +161,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Function(_) | Type::Class { .. })
         ) || (matches!(
             self.ctx.krate.types.get(cond_ty),
-            Some(Type::TypeParam { .. })
+            Some(Type::TypeParam { .. } | Type::Mapped(_))
         ) && self.type_is_always_truthy_object_surface(cond_ty))
         {
             let ty = self.ctx.krate.types.intern(Type::Bool);
@@ -536,6 +536,7 @@ impl ModuleBuilder<'_> {
                 Type::Function(_)
                 | Type::Class { .. }
                 | Type::TypeParam { .. }
+                | Type::Mapped(_)
                 | Type::Unknown
                 | Type::Never,
             ) => true,

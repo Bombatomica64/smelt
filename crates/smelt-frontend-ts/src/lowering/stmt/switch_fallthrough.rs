@@ -53,7 +53,9 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         let types = &self.ctx.krate.types;
         let label_comparable = match types.get(scrutinee_ty) {
-            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => false,
+            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Mapped(_)) => {
+                false
+            }
             Some(Type::Optional(inner, _)) => types.get(*inner).is_some_and(Type::is_text),
             _ => true,
         };

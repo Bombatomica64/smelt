@@ -1341,7 +1341,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn test_to_be_erased_type(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(
             self.ctx.krate.types.get(ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
         )
     }
 
@@ -2289,7 +2289,7 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
     ) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => true,
             Some(
                 Type::Optional(item, _) | Type::List(item) | Type::Set(item) | Type::Future(item),
             ) => self.assertion_type_contains_unknown(*item),
@@ -2378,7 +2378,7 @@ impl ModuleBuilder<'_> {
                     ));
                 }
             }
-            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {}
+            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Mapped(_)) => {}
             _ if self.class_type_erases_to_unknown(actual_ty) => {}
             _ => {
                 return Err(SmeltError::unsupported(

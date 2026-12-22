@@ -400,7 +400,7 @@ impl ModuleBuilder<'_> {
             && !self.is_nullishable_type(declared)
             && !matches!(
                 self.ctx.krate.types.get(declared),
-                Some(Type::Unknown | Type::TypeParam { .. })
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
             );
         let ty = self.field_type_with_optional(declared, true);
         let visibility = if matches!(&property.key, PropertyKey::PrivateIdentifier(_)) {

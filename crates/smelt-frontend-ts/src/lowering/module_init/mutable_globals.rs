@@ -378,7 +378,11 @@ impl ModuleBuilder<'_> {
             // An exported copy of an import (`export let x = v`) has no
             // recorded type; the slot an importer reads takes its
             // initializer's type, as an unannotated `const` does
-            // (`collect_module_globals`).
+            // (`collect_module_globals`). So does an unannotated `let` or `var`
+            // whose initializer is no literal (`let a = cond ? 5 : 6`): only a
+            // `const` records the inferred type of any initializer, and the
+            // other two kinds declare the same one binding, which an item
+            // reads exactly as it reads a `const`.
             // An erased inference is the slot's type when the source gives the
             // binding that type: the checker types it `any` or `unknown`, or its
             // annotation names a type Smelt does not model (`typeof globalThis`).
@@ -399,8 +403,8 @@ impl ModuleBuilder<'_> {
             let ty = reserved_ty
                 .or_else(|| self.module_globals.get(name).copied())
                 .or_else(|| {
-                    exported_any
-                        .contains(name)
+                    (exported_any.contains(name)
+                        || decl.kind != oxc::ast::ast::VariableDeclarationKind::Const)
                         .then(|| self.infer_module_global_literal_type(init, binding).ok())
                         .flatten()
                         .filter(|inferred| {

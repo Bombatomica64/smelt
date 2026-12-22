@@ -12,6 +12,61 @@ use smelt_hir::{Body, ErasureReason, Function, FunctionOwner, Item, LocalDecl, P
 use std::collections::HashSet;
 
 impl ModuleBuilder<'_> {
+    /// The ABI type of a `function` expression's parameter and the default
+    /// initializer its body prelude applies, if any.
+    ///
+    /// Rule: a function expression's parameter list means what the same list
+    /// means on a function declaration. Without a contextual parameter at
+    /// `index`, the parameter takes the declaration ABI
+    /// ([`Self::function_parameter_abi`]): `x?: T` is `T | undefined`, and a
+    /// defaulted `x = d` (annotated or typed from `d`) is `T | undefined` for
+    /// callers, with `d` applied in the callee when the argument is
+    /// `undefined`, so `f()`, `f(1)` and a call through a stored handle all
+    /// see the default. A contextual parameter (`const f: (c?: number) =>
+    /// number = function (c = 1) {..}`) keeps the slot's own type, or the
+    /// annotation as written (the call site adapts it to the slot, as for
+    /// `function (target?: unknown)` at `(target?: V) => ..`); its default
+    /// runs whenever that type admits `undefined`
+    /// (also a default equal to the type's zero value, which an `undefined`
+    /// argument would otherwise lose). Behavior: every omitted or `undefined`
+    /// argument reads the default, a passed value (`null` included) does not.
+    /// Types: the parameter is the annotated or default-inferred type, never
+    /// erased when the source spells or initializes it.
+    ///
+    /// `Ok(None)` is a parameter the source neither annotates nor initializes
+    /// and no context types: the caller decides how to lower it.
+    pub(in crate::lowering) fn function_expression_param_abi<'src>(
+        &mut self,
+        param: &'src oxc::ast::ast::FormalParameter<'src>,
+        contextual: Option<smelt_hir::TypeId>,
+    ) -> Result<
+        Option<(
+            smelt_hir::TypeId,
+            Option<&'src oxc::ast::ast::Expression<'src>>,
+        )>,
+        SmeltError,
+    > {
+        let initializer = matches!(param.pattern, BindingPattern::BindingIdentifier(_))
+            .then_some(param.initializer.as_deref())
+            .flatten();
+        let Some(contextual) = contextual else {
+            if param.type_annotation.is_none() && initializer.is_none() {
+                return Ok(None);
+            }
+            return self.function_parameter_abi(param).map(Some);
+        };
+        let ty = match &param.type_annotation {
+            Some(annotation) => {
+                let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
+                self.presence_widened_param_type(param, annotated)
+            }
+            None => contextual,
+        };
+        let (_, admits_undefined, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        Ok(Some((ty, initializer.filter(|_| admits_undefined))))
+    }
+
     /// Lower a synthetic object-table function while preserving exact key spelling.
     pub(in crate::lowering) fn function_expression_item_with_source_name(
         &mut self,
@@ -103,6 +158,7 @@ impl ModuleBuilder<'_> {
                 body.set_generator(function.generator);
                 let mut params = Vec::new();
                 let mut errors = Vec::new();
+                let mut defaulted_params = Vec::new();
                 if let Some((_, receiver_ty)) = receiver {
                     let this_name = this.intern_source_name("this");
                     let this_local = body.push_local(LocalDecl {
@@ -123,20 +179,19 @@ impl ModuleBuilder<'_> {
 
                 for (index, param) in function.params.items.iter().enumerate() {
                     let result = (|| {
-                        let ty = if let Some(annotation) = &param.type_annotation {
-                            let annotated = this.ts_type_to_hir(&annotation.type_annotation)?;
-                            this.presence_widened_param_type(param, annotated)
-                        } else if let Some(function_ty) = &hinted_function {
-                            function_ty.params.get(index).copied().ok_or_else(|| {
-                                SmeltError::unsupported(
-                                    this.span(param.span.start, param.span.end),
-                                    "function expression parameter is missing from contextual callable type",
-                                )
-                            })?
-                        } else {
+                        let contextual = hinted_function
+                            .as_ref()
+                            .and_then(|function_ty| function_ty.params.get(index).copied());
+                        let Some((ty, default_initializer)) =
+                            this.function_expression_param_abi(param, contextual)?
+                        else {
                             return Err(SmeltError::unsupported(
                                 this.span(param.span.start, param.span.end),
-                                "function expression parameters must have explicit type annotations",
+                                if hinted_function.is_some() {
+                                    "function expression parameter is missing from contextual callable type"
+                                } else {
+                                    "function expression parameters must have explicit type annotations"
+                                },
                             ));
                         };
                         let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
@@ -154,11 +209,22 @@ impl ModuleBuilder<'_> {
                         });
                         body.params.push(local);
                         this.scope.bind(binding.name.to_string(), local);
+                        let param_span = this.span(binding.span.start, binding.span.end);
+                        if let Some(initializer) = default_initializer {
+                            defaulted_params.push((
+                                local,
+                                ty,
+                                initializer,
+                                param_name,
+                                binding.name.to_string(),
+                                param_span,
+                            ));
+                        }
                         params.push(Param {
                             name: param_name,
                             local,
                             ty,
-                            span: this.span(binding.span.start, binding.span.end),
+                            span: param_span,
                         });
                         debug_assert_eq!(
                             usize::try_from(local.0).unwrap_or(usize::MAX),
@@ -200,6 +266,9 @@ impl ModuleBuilder<'_> {
                             span: this.span(function.span.start, function.span.end),
                         });
                     }
+                }
+                if let Err(error) = this.apply_parameter_defaults(defaulted_params, &mut body) {
+                    errors.push(error);
                 }
                 let generator_yields = function
                     .generator

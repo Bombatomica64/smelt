@@ -307,7 +307,10 @@ impl ModuleBuilder<'_> {
         span: Span,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let answer_type = self.ctx.krate.types.get(answer_ty).cloned();
-        if matches!(answer_type, Some(Type::Unknown | Type::TypeParam { .. })) {
+        if matches!(
+            answer_type,
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+        ) {
             return Ok(closure_body.push_expr(Expr {
                 kind: ExprKind::PrimitiveCast {
                     op: PrimitiveCastOp::ToBool,

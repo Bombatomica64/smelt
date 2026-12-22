@@ -15,6 +15,8 @@ impl FunctionEmitter<'_> {
         // payload through `as_ref` (an owned `Option` and a borrowed one alike),
         // so none clones what it only tests.
         match self.mir.types.get(inner_ty) {
+            // A mapped type is stored and rendered as its base.
+            Some(Type::Mapped(base)) => self.optional_truthy_expr(operand_expr, *base),
             Some(Type::Bool) => Ok(RustExpr::atom(format!("matches!({}, Some(true))", operand_expr.inspected().delimited()))),
             Some(Type::Int | Type::FixedInt(_)) => Ok(operand_expr.inspected().postfix(".as_ref().is_some_and(|value| *value != 0)")),
             Some(Type::BigInt) => Ok(operand_expr.postfix(".as_ref().is_some_and(|value| !::num_traits::Zero::is_zero(value))")),
@@ -172,6 +174,8 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         match self.mir.types.get(ty) {
+            // A mapped type is stored and rendered as its base.
+            Some(Type::Mapped(base)) => self.value_truthy_expr(value_text, *base),
             Some(Type::Bool) => Ok(value_text.to_owned()),
             Some(Type::Int | Type::FixedInt(_)) => Ok(RustExpr::loose(format!("({value_text}) != 0", value_text = value_text.delimited()))),
             Some(Type::BigInt) => Ok(RustExpr::loose(format!("!::num_traits::Zero::is_zero(&({value_text}))", value_text = value_text.delimited()))),

@@ -63,10 +63,12 @@ impl ModuleBuilder<'_> {
             // A member of a class- or interface-bounded parameter has the type
             // its bound declares (see `type_param_member_bound`); any other
             // parameter's members have no static layout.
-            Type::TypeParam { .. } => match self.type_param_member_bound(receiver_ty) {
-                Some(bound) => self.class_field_type(bound, field),
-                None => Ok(self.erase(ErasureReason::ByName)),
-            },
+            Type::TypeParam { .. } | Type::Mapped(_) => {
+                match self.type_param_member_bound(receiver_ty) {
+                    Some(bound) => self.class_field_type(bound, field),
+                    None => Ok(self.erase(ErasureReason::ByName)),
+                }
+            }
             Type::Tuple(_) => Ok(self.erase(ErasureReason::ByName)),
             Type::Bool => Ok(self.erase(ErasureReason::ByName)),
             Type::Float | Type::Int if self.ctx.krate.symbols.get(field) == Some("constructor") => {
@@ -704,7 +706,28 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
     ) -> smelt_hir::TypeId {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => self.types.param_constraint(*name).unwrap_or(ty),
+            Some(Type::TypeParam { name }) => match self.types.param_constraint(*name) {
+                Some(constraint)
+                    if matches!(self.ctx.krate.types.get(constraint), Some(Type::Mapped(_))) =>
+                {
+                    self.type_param_constraint_or_self(constraint)
+                }
+                constraint => constraint.unwrap_or(ty),
+            },
+            // A mapped type over `T` maps `T`'s constraint: `Partial<T>` with
+            // `T extends unknown[]` is an array. The interner stores the mapped
+            // constraint as the constraint itself once it is no parameter.
+            Some(Type::Mapped(base)) => {
+                let constraint = self.type_param_constraint_or_self(*base);
+                if constraint == *base {
+                    return ty;
+                }
+                self.ctx
+                    .krate
+                    .types
+                    .lookup(&Type::Mapped(constraint))
+                    .unwrap_or(ty)
+            }
             _ => ty,
         }
     }

@@ -470,23 +470,27 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let Some(position) = self
+        self.object_position_message(span)
+            .map_or(value, |message| self.present_value(value, message, body))
+    }
+
+    /// The message of JavaScript's `TypeError` when the expression at `span`,
+    /// used where an object is needed, is `undefined`; `None` when it is not
+    /// used so.
+    pub(in crate::lowering) fn object_position_message(&self, span: Span) -> Option<String> {
+        let position = self
             .ctx
             .record_reads
             .object_positions
-            .get(&source_span(span))
-        else {
-            return value;
-        };
+            .get(&source_span(span))?;
         if position
             .host
             .as_deref()
             .is_some_and(|host| !self.names_host(host, "Object"))
         {
-            return value;
+            return None;
         }
-        let message = position.message.clone();
-        self.present_value(value, message, body)
+        Some(position.message.clone())
     }
 
     /// `value`, asserted present when it may be absent: the `TypeError`

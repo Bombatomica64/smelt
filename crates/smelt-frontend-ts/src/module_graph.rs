@@ -412,6 +412,35 @@ impl ModuleGraph {
         }
     }
 
+    /// The value imports of `module`: each local name, with the binding it
+    /// reads (not the class an alias of one names) or the namespace it is.
+    /// An import the crate does not resolve is left out.
+    pub(crate) fn value_imports(&self, module: &ModuleKey) -> Vec<(String, ExportTarget)> {
+        let Some(record) = self.modules.get(module) else {
+            return Vec::new();
+        };
+        record
+            .imports
+            .iter()
+            .filter(|(local, _)| !record.type_only_imports.contains(*local))
+            .filter_map(|(local, import)| {
+                match self.resolve_request(module, import, Aliases::Stop, &mut HashSet::new()) {
+                    ExportResolution::Found(target) => Some((local.clone(), target)),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// The binding (not the class an alias of one names) or namespace that
+    /// `module` exports as `name`, when exactly one.
+    pub(crate) fn exported_binding(&self, module: &ModuleKey, name: &str) -> Option<ExportTarget> {
+        match self.resolve_export_in(module, name, Aliases::Stop, &mut HashSet::new()) {
+            ExportResolution::Found(target) => Some(target),
+            _ => None,
+        }
+    }
+
     /// What the module `module` exports as `name`; see the module docs.
     pub(crate) fn resolve_export(&self, module: &ModuleKey, name: &str) -> ExportResolution {
         self.resolve_export_in(module, name, Aliases::Follow, &mut HashSet::new())

@@ -875,7 +875,7 @@ impl<'builder> ModuleBuilder<'builder> {
                         .iter()
                         .all(|arm| self.receiver_owns_member(*arm, member))
             }
-            Some(Type::TypeParam { .. }) => self
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => self
                 .type_param_member_bound(receiver_ty)
                 .is_some_and(|bound| self.receiver_owns_member(bound, member)),
             Some(Type::Class { name, .. }) => {

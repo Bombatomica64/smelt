@@ -86,11 +86,7 @@ impl ModuleBuilder<'_> {
             lhs = self.peel_narrowing_cast_for_identity(body, lhs);
             rhs = self.peel_narrowing_cast_for_identity(body, rhs);
         }
-        (lhs, rhs) = self.null_absent_concat_operands(op, lhs, rhs, binary, body);
-        if self.binary_operands_are_numeric(op, lhs, rhs, body) {
-            lhs = self.optional_number_operand(lhs, body);
-            rhs = self.optional_number_operand(rhs, body);
-        }
+        (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
 
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
@@ -116,6 +112,40 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }))
+    }
+
+    /// The operands of `op` as JavaScript converts them: a `+` beside a
+    /// string concatenates (`null_absent_concat_operands`), and an operator
+    /// that applies `ToNumber` makes an absent `number` `NaN`. An unproven read
+    /// of a module binding (`Self::module_global_read`) handled either way, as
+    /// Node handles `undefined`, is no longer pending: `undefined + "s"` beside
+    /// a present string, and `ToNumber(undefined)` of a `number`.
+    pub(in crate::lowering) fn converted_operands(
+        &mut self,
+        op: BinOp,
+        lhs: smelt_hir::ExprId,
+        rhs: smelt_hir::ExprId,
+        binary: &oxc::ast::ast::BinaryExpression<'_>,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, smelt_hir::ExprId) {
+        if op == BinOp::Add {
+            let present_string = |this: &Self, operand| {
+                this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
+                    && !this.is_unproven_read(body, operand)
+            };
+            if present_string(self, rhs) {
+                self.take_unproven_read(body, lhs);
+            }
+            if present_string(self, lhs) {
+                self.take_unproven_read(body, rhs);
+            }
+        }
+        let (mut lhs, mut rhs) = self.null_absent_concat_operands(op, lhs, rhs, binary, body);
+        if self.binary_operands_are_numeric(op, lhs, rhs, body) {
+            lhs = self.number_operand_of_read(lhs, body);
+            rhs = self.number_operand_of_read(rhs, body);
+        }
+        (lhs, rhs)
     }
 
     /// Whether `op` applies JavaScript's `ToNumber` to both of its operands:
@@ -172,6 +202,22 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         Self::optional_number_operand_in(&self.ctx.krate.types, operand, body)
+    }
+
+    /// [`Self::optional_number_operand`] for an operand that may be an
+    /// unproven read of a module binding (`Self::module_global_read`): the
+    /// conversion is JavaScript's `ToNumber(undefined)`, which handles the
+    /// absent value as Node does, so the read is no longer pending.
+    pub(in crate::lowering) fn number_operand_of_read(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let converted = self.optional_number_operand(operand, body);
+        if converted != operand {
+            self.take_unproven_read(body, operand);
+        }
+        converted
     }
 
     /// [`Self::optional_number_operand`] over the type table alone, for a
@@ -279,7 +325,7 @@ impl ModuleBuilder<'_> {
         let base_ty = Self::local_ty(body, source_local);
         if matches!(
             self.ctx.krate.types.get(base_ty),
-            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
+            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Mapped(_))
         ) {
             return body.push_expr(Expr {
                 kind: ExprKind::Local(source_local),
@@ -575,6 +621,7 @@ impl ModuleBuilder<'_> {
                     // `length`, expandos), which its erased form carries.
                     Some(
                         Type::TypeParam { .. }
+                            | Type::Mapped(_)
                             | Type::Function(_)
                             | Type::Class { .. }
                             | Type::List(_)
@@ -875,11 +922,9 @@ impl ModuleBuilder<'_> {
                 .map(Some),
             // A module-level binding with a computed value (`export const string =
             // chainable(..)`) is read through its global, as a named import of it is.
-            Item::MutableGlobal(global) => Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::GlobalGet { item },
-                ty: global.ty,
-                span,
-            }))),
+            Item::MutableGlobal(global) => {
+                Ok(Some(self.module_global_read(item, global.ty, span, body)))
+            }
             _ => {
                 let ty = self.item_expr_type(item, span)?;
                 Ok(Some(body.push_expr(Expr {
@@ -1147,7 +1192,9 @@ impl ModuleBuilder<'_> {
                 kinds.symbol = true;
             }
             Some(Type::None(_) | Type::Never) => {}
-            Some(Type::Optional(inner, _)) => self.collect_value_kinds(*inner, kinds, depth + 1),
+            Some(Type::Optional(inner, _) | Type::Mapped(inner)) => {
+                self.collect_value_kinds(*inner, kinds, depth + 1);
+            }
             Some(Type::Union(members)) => {
                 for member in members {
                     self.collect_value_kinds(*member, kinds, depth + 1);

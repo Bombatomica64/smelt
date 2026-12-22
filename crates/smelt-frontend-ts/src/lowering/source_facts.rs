@@ -14,7 +14,7 @@ use oxc::ast::ast::{
     VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
-use oxc::span::Span;
+use oxc::span::{GetSpan, Span};
 use oxc::syntax::scope::ScopeFlags;
 
 /// What a module declares and where it reads each name.
@@ -35,12 +35,28 @@ pub(super) struct SourceFacts {
     members: HashSet<String>,
     /// The start offset of each identifier reference, ascending per name.
     references: HashMap<String, Vec<u32>>,
+    /// The parts of every loop that run once per iteration (the body, and a
+    /// `while`/`for` test and update), at any depth.
+    repeated: Vec<Span>,
+    /// Each binding name with the span of the scope that declares it: a
+    /// block, a function (its parameters), a class static block, or, for a
+    /// `for`/`for…of`/`for…in` head, the loop body (JavaScript gives each
+    /// iteration its own copy of a head `let`). `var` is approximated by the
+    /// innermost scope, which only makes [`Self::splits_capture`] stricter.
+    declarations: HashMap<String, Vec<Span>>,
+    /// The start of every assignment or update whose target is a bare name.
+    writes: HashMap<String, Vec<u32>>,
+    /// The innermost scope enclosing each class, by the class's start.
+    class_scopes: HashMap<u32, Span>,
+    /// The scopes open while visiting, innermost last.
+    open_scopes: Vec<Span>,
 }
 
 impl SourceFacts {
     /// Collect the facts of `program`.
     pub(super) fn collect(program: &Program<'_>) -> Self {
         let mut facts = Self::default();
+        facts.open_scopes.push(program.span);
         for statement in &program.body {
             facts.record_module_value(statement);
         }
@@ -173,6 +189,56 @@ impl SourceFacts {
         }
     }
 
+    /// Whether the code at `span` sits in a part of a loop that runs once per
+    /// iteration, so control may reach it more than once without entering a
+    /// function.
+    pub(super) fn repeats(&self, span: Span) -> bool {
+        self.repeated
+            .iter()
+            .any(|part| part.start <= span.start && span.end <= part.end)
+    }
+
+    /// Whether a member of the class at `class_span` capturing `name` would
+    /// split that binding if the capture moved it into the class's statics
+    /// frame (`evaluation_statics`, "Captures"): the binding is declared
+    /// outside the block the class is evaluated in and is written somewhere
+    /// in its scope. The frame's field stands for the name only in the
+    /// class's own block, so such a binding would have two copies (main's
+    /// `let w = 0; while (w < 2) { class T { r() { return w } } w++ }`
+    /// looped forever on the stale one).
+    pub(super) fn splits_capture(&self, name: &str, class_span: Span) -> bool {
+        let Some(class_scope) = self.class_scopes.get(&class_span.start) else {
+            return false;
+        };
+        let contains =
+            |outer: &Span, inner: Span| outer.start <= inner.start && inner.end <= outer.end;
+        let Some(declared) = self
+            .declarations
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter(|scope| contains(scope, class_span))
+            .max_by_key(|scope| (scope.start, std::cmp::Reverse(scope.end)))
+        else {
+            return false;
+        };
+        if declared == class_scope {
+            return false;
+        }
+        self.writes.get(name).is_some_and(|positions| {
+            positions
+                .iter()
+                .any(|position| declared.start <= *position && *position < declared.end)
+        })
+    }
+
+    /// Run `walk` with `scope` open.
+    fn in_scope(&mut self, scope: Span, walk: impl FnOnce(&mut Self)) {
+        self.open_scopes.push(scope);
+        walk(self);
+        self.open_scopes.pop();
+    }
+
     /// Whether `name` is read inside `span`.
     pub(super) fn mentions(&self, span: Span, name: &str) -> bool {
         self.references.get(name).is_some_and(|positions| {
@@ -185,6 +251,43 @@ impl SourceFacts {
 }
 
 impl<'a> Visit<'a> for SourceFacts {
+    fn visit_while_statement(&mut self, statement: &oxc::ast::ast::WhileStatement<'a>) {
+        self.repeated.push(statement.test.span());
+        self.repeated.push(statement.body.span());
+        walk::walk_while_statement(self, statement);
+    }
+
+    fn visit_do_while_statement(&mut self, statement: &oxc::ast::ast::DoWhileStatement<'a>) {
+        self.repeated.push(statement.test.span());
+        self.repeated.push(statement.body.span());
+        walk::walk_do_while_statement(self, statement);
+    }
+
+    fn visit_for_statement(&mut self, statement: &oxc::ast::ast::ForStatement<'a>) {
+        self.repeated
+            .extend(statement.test.as_ref().map(GetSpan::span));
+        self.repeated
+            .extend(statement.update.as_ref().map(GetSpan::span));
+        self.repeated.push(statement.body.span());
+        self.in_scope(statement.body.span(), |facts| {
+            walk::walk_for_statement(facts, statement);
+        });
+    }
+
+    fn visit_for_of_statement(&mut self, statement: &oxc::ast::ast::ForOfStatement<'a>) {
+        self.repeated.push(statement.body.span());
+        self.in_scope(statement.body.span(), |facts| {
+            walk::walk_for_of_statement(facts, statement);
+        });
+    }
+
+    fn visit_for_in_statement(&mut self, statement: &oxc::ast::ast::ForInStatement<'a>) {
+        self.repeated.push(statement.body.span());
+        self.in_scope(statement.body.span(), |facts| {
+            walk::walk_for_in_statement(facts, statement);
+        });
+    }
+
     fn visit_statement(&mut self, statement: &Statement<'a>) {
         self.record_const_statement(statement);
         walk::walk_statement(self, statement);
@@ -192,7 +295,61 @@ impl<'a> Visit<'a> for SourceFacts {
 
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
         self.record_function(function);
-        walk::walk_function(self, function, flags);
+        self.in_scope(function.span, |facts| {
+            walk::walk_function(facts, function, flags);
+        });
+    }
+
+    fn visit_arrow_function_expression(
+        &mut self,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'a>,
+    ) {
+        self.in_scope(arrow.span, |facts| {
+            walk::walk_arrow_function_expression(facts, arrow);
+        });
+    }
+
+    fn visit_block_statement(&mut self, block: &oxc::ast::ast::BlockStatement<'a>) {
+        self.in_scope(block.span, |facts| walk::walk_block_statement(facts, block));
+    }
+
+    fn visit_static_block(&mut self, block: &oxc::ast::ast::StaticBlock<'a>) {
+        self.in_scope(block.span, |facts| walk::walk_static_block(facts, block));
+    }
+
+    fn visit_catch_clause(&mut self, clause: &oxc::ast::ast::CatchClause<'a>) {
+        self.in_scope(clause.span, |facts| walk::walk_catch_clause(facts, clause));
+    }
+
+    fn visit_binding_identifier(&mut self, binding: &oxc::ast::ast::BindingIdentifier<'a>) {
+        if let Some(scope) = self.open_scopes.last().copied() {
+            self.declarations
+                .entry(binding.name.to_string())
+                .or_default()
+                .push(scope);
+        }
+    }
+
+    fn visit_assignment_expression(&mut self, assign: &oxc::ast::ast::AssignmentExpression<'a>) {
+        if let oxc::ast::ast::AssignmentTarget::AssignmentTargetIdentifier(target) = &assign.left {
+            self.writes
+                .entry(target.name.to_string())
+                .or_default()
+                .push(assign.span.start);
+        }
+        walk::walk_assignment_expression(self, assign);
+    }
+
+    fn visit_update_expression(&mut self, update: &oxc::ast::ast::UpdateExpression<'a>) {
+        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(target) =
+            &update.argument
+        {
+            self.writes
+                .entry(target.name.to_string())
+                .or_default()
+                .push(update.span.start);
+        }
+        walk::walk_update_expression(self, update);
     }
 
     fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {
@@ -213,6 +370,9 @@ impl<'a> Visit<'a> for SourceFacts {
     }
 
     fn visit_class(&mut self, class: &Class<'a>) {
+        if let Some(scope) = self.open_scopes.last().copied() {
+            self.class_scopes.insert(class.span.start, scope);
+        }
         if let Some(id) = &class.id {
             self.classes.insert(id.name.to_string());
             self.types.insert(id.name.to_string());
