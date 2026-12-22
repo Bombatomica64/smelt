@@ -14,9 +14,7 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     %4 const label: Label
     %5 const __smelt_spread: (String)
     %6 const __smelt_spread: (String)
-    %7 const __smelt_spread: List<String>
-    %8 const __smelt_spread: List<String>
-    %9 let pending: Nullable<String>
+    %7 let pending: Nullable<String>
   exprs
     #0: Bag = new Bag()
     #1: Float = 4.0
@@ -101,10 +99,10 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #80: fn(String, Optional<String>) -> String = assert_type #79
     #81: List<String> = %3
     #82: List<String> = %3
-    #83: List<String> = %7
+    #83: List<String> = %3
     #84: Int = 0
     #85: String = #83[#84]
-    #86: List<String> = %7
+    #86: List<String> = %3
     #87: Int = 1
     #88: String = #86[#87]
     #89: String = closure_call #80(#85, #88)
@@ -113,10 +111,10 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #92: Bag = %0
     #93: List<String> = %3
     #94: List<String> = %3
-    #95: List<String> = %8
+    #95: List<String> = %3
     #96: Int = 0
     #97: String = #95[#96]
-    #98: List<String> = %8
+    #98: List<String> = %3
     #99: Int = 1
     #100: String = #98[#99]
     #101: fn(String, Optional<String>) -> String = assert_type #91
@@ -146,7 +144,7 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #125: String = "y"
     #126: fn(Nullable<String>) -> String = @1(describe)
     #127: String = call #126(#125)
-    #128: Nullable<String> = %9
+    #128: Nullable<String> = %7
     #129: String = "null"
     #130: String = #128 ?? #129
     #131: String = "key"
@@ -157,9 +155,9 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     #136: String = json_stringify #135
     #137: None = @14(console_log)
     #138: None = call #137(#124, #127, #130, #136)
-    #139: Nullable<String> = %9
+    #139: Nullable<String> = %7
     #140: String = "done"
-    #141: String = %9
+    #141: String = %7
     #142: Headers = headers_new
     #143: String = "missing"
     #144: Nullable<String> = headers_get #142, #143
@@ -177,14 +175,12 @@ module examples/typescript/end-to-end/176_rest_methods_spreads_and_null_absence/
     s6: let %4: Label = #62
     s7: let %5: (String) = #65
     s8: let %6: (String) = #73
-    s9: let %7: List<String> = #82
-    s10: let %8: List<String> = #94
-    s11: #104
-    s12: let %9: Nullable<String> = #105
-    s13: #121
-    s14: #138
-    s15: #139 = #140
-    s16: #148
+    s9: #104
+    s10: let %7: Nullable<String> = #105
+    s11: #121
+    s12: #138
+    s13: #139 = #140
+    s14: #148
 
 interned types
   t0 = Float

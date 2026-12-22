@@ -544,6 +544,19 @@ impl ModuleBuilder<'_> {
                 _ => pieces.push(SpreadPiece::Item(self.array_element(element, body)?)),
             }
         }
+        self.list_from_spread_pieces(&pieces, type_hint, array.span, body)
+    }
+
+    /// The list `[a, ...xs, b]` builds from its lowered pieces, in order: the
+    /// pieces' item types unified (or the hint's), consecutive items packed
+    /// into one `ListLit`, and the runs joined by `ListConcat`.
+    pub(in crate::lowering) fn list_from_spread_pieces(
+        &mut self,
+        pieces: &[SpreadPiece],
+        type_hint: Option<smelt_hir::TypeId>,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let piece_exprs: Vec<(smelt_hir::ExprId, bool)> = pieces
             .iter()
             .map(|piece| match piece {
@@ -560,18 +573,18 @@ impl ModuleBuilder<'_> {
                 target.push_expr(Expr {
                     kind: ExprKind::ListConcat { left, right },
                     ty: list_ty,
-                    span: self.span(array.span.start, array.span.end),
+                    span: self.span(span.start, span.end),
                 })
             }));
         };
-        for piece in &pieces {
+        for piece in pieces {
             match piece {
                 SpreadPiece::Spread(spread_value, spread_span) => {
                     if !current_items.is_empty() {
                         let right = body.push_expr(Expr {
                             kind: ExprKind::ListLit(std::mem::take(&mut current_items)),
                             ty: list_ty,
-                            span: self.span(array.span.start, array.span.end),
+                            span: self.span(span.start, span.end),
                         });
                         append(body, right);
                     }
@@ -590,13 +603,13 @@ impl ModuleBuilder<'_> {
             let right = body.push_expr(Expr {
                 kind: ExprKind::ListLit(current_items),
                 ty: list_ty,
-                span: self.span(array.span.start, array.span.end),
+                span: self.span(span.start, span.end),
             });
             append(body, right);
         }
         packed.ok_or_else(|| {
             SmeltError::unsupported(
-                self.span(array.span.start, array.span.end),
+                self.span(span.start, span.end),
                 "array spread literal requires at least one element",
             )
         })
