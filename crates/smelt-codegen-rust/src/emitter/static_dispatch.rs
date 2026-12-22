@@ -36,18 +36,18 @@ struct MemberSignature {
 }
 
 /// Where a static field of a class is read and written.
-struct StaticFieldAccess {
+pub(super) struct StaticFieldAccess {
     /// The read of its current value.
-    read: RustExpr,
+    pub(super) read: RustExpr,
     /// The store of a new value, when the class can write it: its own mutable
     /// static, or an inherited one through its setter.
-    store: Option<StaticStoreTarget>,
+    pub(super) store: Option<StaticStoreTarget>,
     /// The field's type.
-    ty: TypeId,
+    pub(super) ty: TypeId,
 }
 
 /// How a write of a static field lands.
-enum StaticStoreTarget {
+pub(super) enum StaticStoreTarget {
     /// The class's own mutable static's global.
     Global(u32),
     /// An inherited static's setter (it makes the value the class's own).
@@ -94,7 +94,7 @@ impl FunctionEmitter<'_> {
     /// Where the static field named `field` of `class` lives: an inherited
     /// static's accessor pair on `class`, else the nearest declaration (whose
     /// storage `class` writes only when it is `class`'s own).
-    fn static_field_access(
+    pub(super) fn static_field_access(
         &self,
         class: Symbol,
         field: Symbol,

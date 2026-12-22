@@ -114,6 +114,10 @@ pub(crate) struct ViewInspect {
     /// The Rust type names of the other records whose cell the handle can
     /// hold and that are inspectable themselves, tried in order.
     pub records: Vec<String>,
+    /// The Rust type names of the statics views (`emitter::statics_view`)
+    /// the handle can hold: such a view is the class itself, inspected as
+    /// the class value it erases to.
+    pub statics: Vec<String>,
     /// The accessor of each inspected field, in the fields' order.
     pub getters: Vec<String>,
 }
@@ -151,7 +155,7 @@ pub(crate) fn struct_impl_text(
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }
     if let Some(found) = view {
-        if !found.records.is_empty() {
+        if !found.records.is_empty() || !found.statics.is_empty() {
             text.push_str(
                 "        let smelt_view_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n",
             );
@@ -159,6 +163,11 @@ pub(crate) fn struct_impl_text(
         for record in &found.records {
             text.push_str(&format!(
                 "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{record}Inner>>() {{ return SmeltInspect::smelt_inspect(&{record}(smelt_cell), ctx, depth); }}\n"
+            ));
+        }
+        for statics in &found.statics {
+            text.push_str(&format!(
+                "        if smelt_view_any.is::<{statics}>() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
             ));
         }
         for (index, getter) in found.getters.iter().enumerate() {

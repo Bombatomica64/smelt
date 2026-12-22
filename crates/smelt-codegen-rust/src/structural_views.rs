@@ -115,6 +115,21 @@
 //! its polymorphic cell trait's `smelt_as_<Target>` method, which every
 //! concrete cell of the hierarchy implements (`crate::class_polymorphism`).
 //! `docs/design/record-identity.md` states the requirements.
+//!
+//! # Class values as sources
+//!
+//! A class itself handed to an object type's slot
+//! (`const o: { version: number } = Config`, an interface with a static method
+//! plus a field) is the class in JavaScript: its statics are the object's
+//! properties. The class implements the target's trait through its statics
+//! view (`emitter::statics_view`), whose accessors read and write each static
+//! where it lives (a module-level class's globals, a per-evaluation class's
+//! frame) and answer a function-typed property with a static method of that
+//! exact signature ([`statics_property`]). Statics are no cell a view could
+//! lend, so every property of such a target is converted ([`FieldAccess`]).
+//! A property the statics answer without storage of their own (a method, a
+//! constant static, a base's static) keeps the copy when some body writes it
+//! through the target's type: the write would have nowhere to land.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "view planning is shared by classification, the storage emitters and the function emitter"
@@ -263,6 +278,224 @@ pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::M
         && !callable
         && !crate::classify::class_has_index_store(mir, name))
     .then_some(class)
+}
+
+/// How the value of a class answers one property of a view target from the
+/// class's statics ([`statics_property`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StaticsProperty {
+    /// A static data field stored at `held`; `writable` when a write through
+    /// the view has storage to land in (the class's own mutable static, or an
+    /// inherited one through its setter).
+    Data {
+        /// The static's stored type.
+        held: TypeId,
+        /// Whether a write has storage to land in.
+        writable: bool,
+    },
+    /// A static method, seen as a function value of the property's type.
+    Method(smelt_mir::FuncId),
+}
+
+/// The source spelling of `symbol`.
+fn source_name(mir: &Mir, symbol: Symbol) -> Option<&str> {
+    mir.names.get(symbol).or_else(|| mir.symbols.get(symbol))
+}
+
+/// What the statics of `class` answer the property `wanted` with: a class
+/// whose statics live in the program's statics storage, or the statics frame
+/// of a per-evaluation class (`MirClass::statics_of`), whose stored fields
+/// are the statics and whose methods the static methods.
+///
+/// Looked up as JavaScript does on a constructor: the class's own statics,
+/// then each base's. A static field answers at its stored type when the
+/// property's type is that type or one it [`widens`] to; a static method
+/// answers when its signature is exactly the property's function type
+/// ([`method_answers`]). `None` when neither does.
+pub(crate) fn statics_property(
+    mir: &Mir,
+    class: Symbol,
+    wanted: &MirField,
+) -> Option<StaticsProperty> {
+    let key = source_name(mir, wanted.name)?;
+    let found = crate::classes::find_class(mir, class)?;
+    if found.statics_of.is_some() {
+        // A frame is a record: its data fields are stored, its own.
+        if let Some(stored) = crate::classes::effective_class_fields(mir, found)
+            .into_iter()
+            .find(|field| {
+                field.visibility.is_own_property() && source_name(mir, field.name) == Some(key)
+            })
+        {
+            return field_access(mir, stored.ty, wanted.ty).map(|_| StaticsProperty::Data {
+                held: stored.ty,
+                writable: true,
+            });
+        }
+        for id in &found.methods {
+            let method = usize::try_from(id.0)
+                .ok()
+                .and_then(|index| mir.functions.get(index))?;
+            if let smelt_mir::HirOrigin::ClassMethod { method: own, .. } = method.origin
+                && source_name(mir, own) == Some(key)
+            {
+                return method_answers(mir, method, 1, wanted.ty)
+                    .then_some(StaticsProperty::Method(*id));
+            }
+        }
+        return None;
+    }
+    for (depth, name) in mir.class_mro(class).into_iter().enumerate() {
+        let level = crate::classes::find_class(mir, name)?;
+        for declared in &level.static_fields {
+            if source_name(mir, declared.name) != Some(key) {
+                continue;
+            }
+            let own = depth == 0;
+            let writable = if declared.inherited.is_some() {
+                if !own {
+                    continue;
+                }
+                true
+            } else if declared.global.is_some() || declared.value.is_some() {
+                own && declared.mutable && declared.global.is_some()
+            } else {
+                continue;
+            };
+            return field_access(mir, declared.ty, wanted.ty).map(|_| StaticsProperty::Data {
+                held: declared.ty,
+                writable,
+            });
+        }
+        for id in &level.static_methods {
+            let method = usize::try_from(id.0)
+                .ok()
+                .and_then(|index| mir.functions.get(index))?;
+            if let smelt_mir::HirOrigin::ClassStaticMethod { method: own, .. } = method.origin
+                && source_name(mir, own) == Some(key)
+            {
+                return method_answers(mir, method, 0, wanted.ty)
+                    .then_some(StaticsProperty::Method(*id));
+            }
+        }
+    }
+    None
+}
+
+/// Whether a function value of type `wanted` can be the static method
+/// `method` itself (whose first `receiver` parameters are its receiver, not
+/// arguments), called with the value's arguments as they are: the same
+/// parameter types and count, no rest, callback or `&mut` parameter (each is
+/// passed in an ABI of its own) and the same return type. A throw crosses
+/// either way, as a `Result` or as the unwinding a non-throwing callback
+/// type carries.
+fn method_answers(
+    mir: &Mir,
+    method: &smelt_mir::MirFunction,
+    receiver: usize,
+    wanted: TypeId,
+) -> bool {
+    let Some(Type::Function(function)) = mir.types.get(wanted) else {
+        return false;
+    };
+    let params = method.params.get(receiver..).unwrap_or_default();
+    let param_tys: Vec<TypeId> = params
+        .iter()
+        .filter_map(|param| {
+            usize::try_from(param.0)
+                .ok()
+                .and_then(|index| method.locals.get(index))
+                .map(|decl| decl.ty)
+        })
+        .collect();
+    method.type_params.is_empty()
+        && !method.is_generator
+        && method.rest.is_none()
+        && function.rest.is_none()
+        && function.mutable_params.is_empty()
+        && param_tys.len() == params.len()
+        && param_tys == function.params
+        && !param_tys
+            .iter()
+            .any(|ty| matches!(mir.types.get(*ty), Some(Type::Function(_))))
+        && method.return_ty == function.return_ty
+        && method.is_async == function.is_async
+}
+
+/// Every property of an object shape some body writes through a place of
+/// that shape's type (`holder.property = value`), as `(shape, property)`.
+fn written_properties(mir: &Mir) -> HashSet<(Symbol, Symbol)> {
+    let mut written = HashSet::new();
+    let bodies = mir
+        .functions
+        .iter()
+        .map(|function| (&function.locals, &function.blocks))
+        .chain(
+            mir.closures
+                .iter()
+                .map(|closure| (&closure.locals, &closure.blocks)),
+        );
+    for (locals, blocks) in bodies {
+        for statement in blocks.iter().flat_map(|block| &block.statements) {
+            let smelt_mir::Statement::AssignPlace {
+                place: smelt_mir::Place::Field { base, field },
+                ..
+            } = statement
+            else {
+                continue;
+            };
+            let mut holder = usize::try_from(base.0)
+                .ok()
+                .and_then(|index| locals.get(index))
+                .map(|decl| decl.ty);
+            while let Some(Type::Optional(inner, _)) = holder.and_then(|held| mir.types.get(held)) {
+                holder = Some(*inner);
+            }
+            if let Some(Type::Class { name, .. }) = holder.and_then(|held| mir.types.get(held)) {
+                written.insert((*name, *field));
+            }
+        }
+    }
+    written
+}
+
+/// Whether the value of the class `class` can be viewed in place as the
+/// object shape `target`: `class` is a class whose statics live in the
+/// program's statics storage or a per-evaluation class's statics frame, and
+/// its statics answer every property `target` declares
+/// ([`statics_property`]).
+/// A property answered without storage of its own (a static method, a
+/// constant static, a base's static the class does not shadow) must never be
+/// written through `target`: the write would have nowhere to land.
+fn statics_share(
+    mir: &Mir,
+    written: &HashSet<(Symbol, Symbol)>,
+    class: Symbol,
+    target: Symbol,
+) -> bool {
+    let (Some(found), Some(shape)) = (
+        crate::classes::find_class(mir, class),
+        is_viewable_shape(mir, target),
+    ) else {
+        return false;
+    };
+    let fields = crate::classes::effective_interface_fields(mir, shape);
+    found.type_params.is_empty()
+        && (found.statics_of.is_some()
+            || !mir
+                .classes
+                .iter()
+                .any(|frame| frame.statics_of == Some(class)))
+        && !fields.is_empty()
+        && fields
+            .iter()
+            .all(|wanted| match statics_property(mir, class, wanted) {
+                Some(StaticsProperty::Data { writable: true, .. }) => true,
+                Some(StaticsProperty::Data { .. } | StaticsProperty::Method(_)) => {
+                    !written.contains(&(target, wanted.name))
+                }
+                None => false,
+            })
 }
 
 /// The subclass relation of a program's classes, indexed once so the
@@ -460,6 +693,12 @@ pub(crate) struct StructuralViews {
     /// narrower type ([`FieldAccess::Converted`]): the target's trait
     /// answers those through converting guards.
     converted_fields: HashSet<(Symbol, Symbol)>,
+    /// Each view target with the classes whose VALUE converts to it, a view
+    /// of the class's statics ([`statics_share`]), in declaration order.
+    statics_implementors: HashMap<Symbol, Vec<Symbol>>,
+    /// Each class with every view target its value converts to (straight,
+    /// or through other views), in declaration order.
+    statics_targets: HashMap<Symbol, Vec<Symbol>>,
 }
 
 impl StructuralViews {
@@ -491,9 +730,18 @@ impl StructuralViews {
         // however many value flows carry it.
         let mut judged: HashSet<(Symbol, Symbol)> = HashSet::new();
         let subclasses = Subclasses::of(mir);
+        // A class value handed to an object shape's slot: the class itself
+        // (`Rvalue::ClassValue`), or a per-evaluation class's statics frame.
+        let mut statics_pairs: Vec<(Symbol, Symbol)> = Vec::new();
         crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
             for_each_record_pair(mir, source, slot, 0, &mut |from, to| {
                 if !judged.insert((from, to)) {
+                    return;
+                }
+                if crate::classes::find_class(mir, from)
+                    .is_some_and(|class| class.statics_of.is_some())
+                {
+                    statics_pairs.push((from, to));
                     return;
                 }
                 // A value of a class with subclasses may be an instance of
@@ -546,7 +794,66 @@ impl StructuralViews {
         for found in targets.values_mut() {
             found.sort_by_key(|name| position.get(name).copied());
         }
+        // A class value handed to an object shape's slot is a view of the
+        // class's statics: the class answers the shape and every view the
+        // shape converts on to, or none of them.
+        let written = written_properties(mir);
+        let mut statics_targets: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+        crate::classify::for_each_class_value_flow(mir, |class, handed_to| {
+            let mut slot = handed_to;
+            while let Some(Type::Optional(inner, _)) = mir.types.get(slot) {
+                slot = *inner;
+            }
+            if let Some(Type::Class { name: target, args }) = mir.types.get(slot)
+                && args.is_empty()
+            {
+                statics_pairs.push((class, *target));
+            }
+        });
+        let mut statics_judged: HashSet<(Symbol, Symbol)> = HashSet::new();
+        for (class, target) in statics_pairs {
+            if !statics_judged.insert((class, target)) {
+                continue;
+            }
+            let reached: Vec<Symbol> = std::iter::once(target)
+                .chain(targets.get(&target).into_iter().flatten().copied())
+                .collect();
+            if reached
+                .iter()
+                .all(|viewed| statics_share(mir, &written, class, *viewed))
+            {
+                let found = statics_targets.entry(class).or_default();
+                for viewed in reached {
+                    if !found.contains(&viewed) {
+                        found.push(viewed);
+                    }
+                }
+            }
+        }
+        let mut statics_implementors: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+        for (class, found) in &mut statics_targets {
+            found.sort_by_key(|name| position.get(name).copied());
+            for target in found.iter() {
+                statics_implementors
+                    .entry(*target)
+                    .or_default()
+                    .push(*class);
+                direct_sources.entry(*target).or_default();
+            }
+        }
+        for found in statics_implementors.values_mut() {
+            found.sort_by_key(|name| position.get(name).copied());
+        }
         let mut converted_fields = HashSet::new();
+        // Statics are no cell a view could lend a property of: each access
+        // converts.
+        for target in statics_implementors.keys() {
+            if let Some(shape) = is_viewable_shape(mir, *target) {
+                for wanted in crate::classes::effective_interface_fields(mir, shape) {
+                    converted_fields.insert((*target, wanted.name));
+                }
+            }
+        }
         for (target, sources) in &implementors {
             let Some(shape) = is_viewable_shape(mir, *target) else {
                 continue;
@@ -567,7 +874,29 @@ impl StructuralViews {
             implementors,
             targets,
             converted_fields,
+            statics_implementors,
+            statics_targets,
         }
+    }
+
+    /// Whether the value of the class `class` converts to the view target
+    /// `target` as a view of its statics.
+    pub(crate) fn statics_converts(&self, class: Symbol, target: Symbol) -> bool {
+        self.statics_targets(class).contains(&target)
+    }
+
+    /// The classes whose value converts to the view target `target`, in
+    /// declaration order.
+    pub(crate) fn statics_implementors(&self, target: Symbol) -> &[Symbol] {
+        self.statics_implementors
+            .get(&target)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Every view target the value of the class `class` converts to, in
+    /// declaration order.
+    pub(crate) fn statics_targets(&self, class: Symbol) -> &[Symbol] {
+        self.statics_targets.get(&class).map_or(&[], Vec::as_slice)
     }
 
     /// Whether the view target `target` answers its property `field`
@@ -867,7 +1196,7 @@ fn guard_types(
 /// `value`, an owned value of the stored type `held`, at the wider type
 /// `wanted` ([`widens`]): erased, wrapped in `Some`, or injected into the
 /// union arm `held` is.
-fn widened_value_text(
+pub(crate) fn widened_value_text(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     value: &str,
@@ -907,7 +1236,7 @@ fn widened_value_text(
 /// converted to the stored type (`smelt_view_store`, the erased carrier's
 /// checked extraction) and the property keeps its declared type; the
 /// original field is never erased.
-fn narrowed_value_text(
+pub(crate) fn narrowed_value_text(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     value: &str,
