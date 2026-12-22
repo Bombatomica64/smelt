@@ -74,7 +74,7 @@ impl FunctionEmitter<'_> {
     /// at run time, what `repr` says of its identity.
     fn raised_key_text(&self, reference: &RustExpr, key_ty: TypeId) -> Result<String, EmitError> {
         if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
-            return Ok(reference.delimited().to_string());
+            return Ok(reference.delimited().to_owned());
         }
         Ok(format!(
             "&{{ let smelt_repr = format!(\"<function at {{:#x}}>\", {key}); SmeltPyExceptionArg {{ text: smelt_repr.clone(), repr: smelt_repr }} }}",

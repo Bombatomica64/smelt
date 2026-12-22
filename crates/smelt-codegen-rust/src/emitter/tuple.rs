@@ -16,11 +16,11 @@ impl FunctionEmitter<'_> {
         };
         let items_len = items.len();
         let item_ty = self.operand_ty(item)?;
-        // Functions compare by identity; a member of another callable type is
-        // another function.
+        // Functions compare by identity; a member that is no function is
+        // never the one searched for.
         if self.function_slot(item)?.is_some() {
             let tuple_text = self.operand_expr(tuple)?;
-            let mut needle = None;
+            let mut needle_key = None;
             let mut comparisons = Vec::new();
             for (idx, member_ty) in items.iter().enumerate() {
                 let member = RustExpr::loose(format!(
@@ -30,11 +30,11 @@ impl FunctionEmitter<'_> {
                 if let Some((key, matches)) =
                     self.function_member_search(&member, *member_ty, item)?
                 {
-                    needle = Some(key);
+                    needle_key = Some(key);
                     comparisons.push(matches);
                 }
             }
-            if let Some(needle) = needle {
+            if let Some(needle) = needle_key {
                 return Ok(RustExpr::atom(format!(
                     "{{ let smelt_needle = {needle}; {comparisons} }}",
                     comparisons = comparisons.join(" || ")

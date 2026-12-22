@@ -315,6 +315,10 @@ pub(crate) fn block_operations(block: &BasicBlock) -> impl Iterator<Item = &Rval
 /// The operands `value` tests against each other, or `None` when it is not an
 /// equality or a search. A set and a dict keyed by functions carry the
 /// registry for their keys already.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "single-shape recogniser: only an equality and a list or tuple search compare values"
+)]
 pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
     match value {
         Rvalue::Binary { op, lhs, rhs } if op.is_equality() => Some([lhs, rhs]),
@@ -330,6 +334,10 @@ pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
 
 /// The key `value` looks up in a set or a dict, or `None` when it is no such
 /// lookup: one more value found by identity when it is a function.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "single-shape recogniser: only a set or dict lookup by key finds a value by its key"
+)]
 pub(crate) fn looked_up_key(value: &Rvalue) -> Option<&Operand> {
     match value {
         Rvalue::SetContains { item: key, .. }
@@ -345,6 +353,10 @@ pub(crate) fn looked_up_key(value: &Rvalue) -> Option<&Operand> {
 }
 
 /// The type a compared operand reads, through the field or element it names.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "single-shape recogniser: only a class or record has declared fields"
+)]
 fn compared_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
     match operand.place()? {
         Place::Local(local) => local_ty(locals, *local),

@@ -664,7 +664,7 @@ mod tests {
     }
 
     /// `ctypes` runs any native code, so where its extension is a file it stays
-    /// refused although it is the interpreter's own, as CPython's test
+    /// refused although it is the interpreter's own, as `CPython`'s test
     /// extensions do. A build that links it in loads it without passing a
     /// guard, and keeps doing so.
     #[test]
@@ -908,7 +908,7 @@ mod tests {
     }
 
     /// Every interpreter a guard has to hold on: the discovered one, and the
-    /// system's. A distribution's CPython ships many extension modules as files
+    /// system's. A distribution's `CPython` ships many extension modules as files
     /// where a standalone build links them in, and only a file passes the
     /// guard.
     fn guest_interpreters() -> Vec<PathBuf> {
