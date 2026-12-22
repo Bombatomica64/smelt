@@ -19,6 +19,7 @@ mod common;
 
 mod array_copy_cli_tests;
 mod assertion_parity_tests;
+mod call_attribution_cli_tests;
 mod check_cli_tests;
 mod class_hierarchy_cli_tests;
 mod class_members_cli_tests;

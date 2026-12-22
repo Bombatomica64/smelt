@@ -278,6 +278,7 @@ mod accessor_field_tests;
 mod argument_list_tests;
 mod bigint_tests;
 mod blocker_site_tests;
+mod call_attribution_tests;
 mod carrier_trial_tests;
 mod class_prototype_methods_tests;
 mod closure_binding_tests;

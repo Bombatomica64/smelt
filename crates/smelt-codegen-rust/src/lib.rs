@@ -137,6 +137,10 @@ pub use contract::{
 };
 pub use crate_builder::{emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};
+pub use emitter::call_attribution::{
+    CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage, Implementation,
+    ImplementationKind, Slot, TypeArgument, TypeView,
+};
 pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMeasurement};
 /// Prelude helpers that alias an erased generic list into another erased slot.
 ///
@@ -159,6 +163,27 @@ pub use options::{
 pub fn measure_typedness(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
     let settled_mir = settled(mir)?;
     emitter::typedness::measure(&settled_mir)
+}
+
+/// Explain every call of optimized MIR: how typed its destination is, how
+/// typed the implementation it enters is, and the first reason for each loss.
+///
+/// The calls [`measure_typedness`] counts carry the class it counts them
+/// under, so the two reconcile. `erasures` are the decisions recorded before
+/// emission (`smelt_hir::Crate::erasures` and the settle passes' records). See
+/// `emitter::call_attribution`.
+///
+/// # Errors
+///
+/// Propagates an [`EmitError`] from settling or rendering `mir`.
+pub fn attribute_calls(
+    mir: &Mir,
+    erasures: &[smelt_hir::ErasureRecord],
+) -> Result<CallAttributions, EmitError> {
+    // Asking how a call would be instantiated can intern a type the program
+    // does not spell, which emission would then find: work on a copy.
+    let settled_mir = settled(mir)?.into_owned();
+    emitter::call_attribution::attribute(&settled_mir, erasures)
 }
 
 /// Per function, the list locals the Rust backend emits as a plain `Vec<T>`

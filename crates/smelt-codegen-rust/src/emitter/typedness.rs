@@ -47,10 +47,11 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use smelt_hir::{Type, TypeId};
 use smelt_mir::{
-    BasicBlock, Callee, ClosureId, LocalDecl, LocalKind, Mir, Operand, Place, Rvalue, Statement,
+    BasicBlock, Callee, ClosureId, LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement,
     Terminator,
 };
 
+use super::call_sites::{CallSite, Through, for_each_call};
 use super::{EmitContext, FunctionEmitter};
 use crate::EmitError;
 
@@ -165,53 +166,65 @@ impl TypednessMeasurement {
 pub(crate) fn measure(mir: &Mir) -> Result<TypednessMeasurement, EmitError> {
     let context = EmitContext::new(mir)?;
     context.populate_generic_functions(mir)?;
-    let owners = closure_owners(mir);
     let mut measurement = TypednessMeasurement::default();
+    for_each_body(mir, &context, |emitter, body, file| {
+        let counts = measurement.files.entry(file.to_owned()).or_default();
+        measure_body(emitter, body, counts);
+        Ok(())
+    })?;
+    Ok(measurement)
+}
+
+/// Visit every body the crate emits with the emitter its types render in and
+/// the source file it is counted under.
+///
+/// A closure's body is emitted inside the function that creates it, so it is
+/// visited right after that function, with that function's emitter and file.
+pub(super) fn for_each_body(
+    mir: &Mir,
+    context: &EmitContext,
+    mut visit: impl FnMut(&FunctionEmitter<'_>, MirBody<'_>, &str) -> Result<(), EmitError>,
+) -> Result<(), EmitError> {
+    let owners = closure_owners(mir);
     for (index, function) in mir.functions.iter().enumerate() {
-        let mut emitter = FunctionEmitter::new(mir, &context, function)?;
+        let mut emitter = FunctionEmitter::new(mir, context, function)?;
         emitter.apply_crate_generic_decision();
-        let file = function_file(mir, &function.blocks, function.entry);
-        let counts = measurement.files.entry(file).or_default();
-        measure_body(&emitter, &function.locals, &function.blocks, counts);
+        let file = body_file(mir, function.as_mir_body());
+        visit(&emitter, function.as_mir_body(), &file)?;
         for closure in mir
             .closures
             .iter()
             .filter(|closure| owners.get(&closure.id) == Some(&index))
         {
-            measure_body(&emitter, &closure.locals, &closure.blocks, counts);
+            visit(&emitter, closure.as_mir_body(), &file)?;
         }
     }
     // Closures whose owner could not be found (none in well-formed MIR) are
-    // measured in a context with no type parameters in scope.
+    // visited in a context with no type parameters in scope.
     if let Some(first) = mir.functions.first() {
-        let mut emitter = FunctionEmitter::new(mir, &context, first)?;
+        let mut emitter = FunctionEmitter::new(mir, context, first)?;
         emitter.erase_own_generics();
         for closure in mir
             .closures
             .iter()
             .filter(|closure| !owners.contains_key(&closure.id))
         {
-            let file = function_file(mir, &closure.blocks, closure.entry);
-            let counts = measurement.files.entry(file).or_default();
-            measure_body(&emitter, &closure.locals, &closure.blocks, counts);
+            let body = closure.as_mir_body();
+            visit(&emitter, body, &body_file(mir, body))?;
         }
     }
-    Ok(measurement)
+    Ok(())
 }
 
 /// Count one body's values, reads and calls into `counts`.
-fn measure_body(
-    emitter: &FunctionEmitter<'_>,
-    locals: &[LocalDecl],
-    blocks: &[BasicBlock],
-    counts: &mut TypednessCounts,
-) {
-    let local_ty = |local: smelt_mir::LocalId| {
-        usize::try_from(local.0)
-            .ok()
-            .and_then(|index| locals.get(index))
-            .map(|decl| decl.ty)
-    };
+fn measure_body(emitter: &FunctionEmitter<'_>, body: MirBody<'_>, counts: &mut TypednessCounts) {
+    let (locals, blocks) = (body.locals, body.blocks);
+    let local_ty = |local: smelt_mir::LocalId| body.local_decl(local).map(|decl| decl.ty);
+    for_each_call(blocks, |site| {
+        if let Some(typedness) = counted_call(emitter, body, &site) {
+            counts.calls.add(typedness);
+        }
+    });
     let referenced = referenced_locals(blocks);
     for (index, decl) in locals.iter().enumerate() {
         // A temporary nothing defines or reads is never declared in the
@@ -278,13 +291,13 @@ fn measure_body(
             }
         }
         // A member access through a type parameter's bound is a property read
-        // (`BoundField`) or a call (`BoundMethod`). It is as typed as both its
-        // result and its receiver: through the bound's trait the receiver is a
-        // generic, and where the parameter erased it is the dynamic carrier.
+        // (`BoundField`) or a call (`BoundMethod`, `call_sites`). It is as typed
+        // as both its result and its receiver: through the bound's trait the
+        // receiver is a generic, and where the parameter erased it is the
+        // dynamic carrier.
         for statement in &block.statements {
             if let Statement::Assign { dest, value } = statement
-                && let Rvalue::BoundField { receiver, .. } | Rvalue::BoundMethod { receiver, .. } =
-                    value
+                && let Rvalue::BoundField { receiver, .. } = value
             {
                 let result =
                     local_ty(*dest).map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
@@ -292,52 +305,39 @@ fn measure_body(
                     .local()
                     .and_then(local_ty)
                     .map_or(Typedness::Concrete, |ty| emitter.typedness_of(ty));
-                if matches!(value, Rvalue::BoundField { .. }) {
-                    counts.reads.add(result.max(through));
-                } else {
-                    counts.calls.add(result.max(through));
-                }
+                counts.reads.add(result.max(through));
             }
-        }
-        for statement in &block.statements {
-            if let Statement::Assign {
-                dest,
-                value:
-                    Rvalue::ClosureCall { callee, .. }
-                    | Rvalue::ClosureCallSpread { callee, .. }
-                    | Rvalue::ClosureCallRest { callee, .. }
-                    | Rvalue::ErasedFunctionMethodCall {
-                        receiver: callee, ..
-                    },
-            } = statement
-            {
-                let result =
-                    local_ty(*dest).map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
-                let callee = callee
-                    .local()
-                    .and_then(local_ty)
-                    .map(|ty| emitter.typedness_of(ty))
-                    .or_else(|| projected_read(emitter, callee, &local_ty))
-                    .unwrap_or(Typedness::Concrete);
-                counts.calls.add(result.max(callee));
-            }
-        }
-        if let Some(Terminator::Call { callee, dest, .. }) = &block.terminator
-            && !matches!(callee, Callee::Op(_, Some(_)))
-        {
-            let result = local_ty(*dest).map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
-            let callee = match callee {
-                Callee::Indirect(operand) => operand
-                    .local()
-                    .and_then(local_ty)
-                    .map_or(Typedness::Concrete, |ty| emitter.typedness_of(ty)),
-                Callee::Static(_) | Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => {
-                    Typedness::Concrete
-                }
-            };
-            counts.calls.add(result.max(callee));
         }
     }
+}
+
+/// How the metric classifies a call: the worse of its result and the value it
+/// goes through; `None` for a call the metric does not count
+/// ([`super::call_sites`]).
+pub(super) fn counted_call(
+    emitter: &FunctionEmitter<'_>,
+    body: MirBody<'_>,
+    site: &CallSite<'_>,
+) -> Option<Typedness> {
+    let local_ty = |local: smelt_mir::LocalId| body.local_decl(local).map(|decl| decl.ty);
+    let whole_local = |operand: &Operand| {
+        operand
+            .local()
+            .and_then(local_ty)
+            .map(|ty| emitter.typedness_of(ty))
+    };
+    let through = match site.counted? {
+        Through::Nothing => None,
+        Through::Local(value) => whole_local(value),
+        Through::Projected(value) => {
+            whole_local(value).or_else(|| projected_read(emitter, value, &local_ty))
+        }
+    };
+    let result = site
+        .dest
+        .and_then(local_ty)
+        .map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
+    Some(result.max(through.unwrap_or(Typedness::Concrete)))
 }
 
 /// Every local a body defines or reads: statement destinations,
@@ -413,11 +413,11 @@ fn is_property_read(value: &Rvalue) -> bool {
 }
 
 /// The source file a body belongs to: its entry block's span file, by path.
-fn function_file(mir: &Mir, blocks: &[BasicBlock], entry: smelt_mir::BlockId) -> String {
-    blocks
+pub(super) fn body_file(mir: &Mir, body: MirBody<'_>) -> String {
+    body.blocks
         .iter()
-        .find(|block| block.id == entry)
-        .or_else(|| blocks.first())
+        .find(|block| block.id == body.entry)
+        .or_else(|| body.blocks.first())
         .and_then(|block| mir.file_paths.get(&block.span.file))
         .cloned()
         .unwrap_or_else(|| "<synthesized>".to_owned())
@@ -425,7 +425,7 @@ fn function_file(mir: &Mir, blocks: &[BasicBlock], entry: smelt_mir::BlockId) ->
 
 /// Map every closure to the index of the function whose emitted body contains
 /// it (directly, or through an enclosing closure).
-fn closure_owners(mir: &Mir) -> HashMap<ClosureId, usize> {
+pub(super) fn closure_owners(mir: &Mir) -> HashMap<ClosureId, usize> {
     /// The closures a body constructs.
     fn created(blocks: &[BasicBlock]) -> impl Iterator<Item = ClosureId> + '_ {
         blocks.iter().flat_map(|block| {

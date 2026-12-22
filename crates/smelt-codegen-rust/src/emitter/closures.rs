@@ -503,6 +503,89 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The synthetic [`MirFunction`] a closure's body is emitted from: its own
+    /// signature and blocks, with every captured local declared.
+    /// `return_override` replaces its return type.
+    pub(super) fn closure_function(
+        mir: &Mir,
+        closure: &MirClosure,
+        return_override: Option<TypeId>,
+    ) -> Result<MirFunction, EmitError> {
+        let mut closure_locals = closure.locals.clone();
+        let fallback_span = closure_locals.first().map_or(
+            Span {
+                file: FileId(0),
+                start: 0,
+                end: 0,
+            },
+            |local| local.span,
+        );
+        for capture in &closure.captures {
+            for captured_local in [Some(capture.source_local), capture.target_local]
+                .into_iter()
+                .flatten()
+            {
+                let index = id_index(captured_local.0, "local index does not fit usize")?;
+                if closure_locals.len() <= index {
+                    closure_locals.resize(
+                        index.saturating_add(1),
+                        LocalDecl {
+                            ty: capture.ty,
+                            kind: LocalKind::Temp,
+                            span: fallback_span,
+                            init: smelt_mir::LocalInit::Definite,
+                        },
+                    );
+                    if let Some(local) = closure_locals.get_mut(index) {
+                        local.ty = capture.ty;
+                    }
+                }
+            }
+        }
+        // A mapped return type is returned as its base.
+        let closure_return_ty = mir
+            .types
+            .stored(return_override.unwrap_or(closure.return_ty));
+        let closure_is_async = matches!(mir.types.get(closure.return_ty), Some(Type::Future(_)))
+            || closure.blocks.iter().any(|block| {
+                matches!(block.terminator, Some(Terminator::Await { .. }))
+                    || block.statements.iter().any(|statement| {
+                        matches!(
+                            statement,
+                            Statement::Assign {
+                                value: Rvalue::Await(_),
+                                ..
+                            }
+                        )
+                    })
+            });
+        Ok(MirFunction {
+            id: FuncId::SYNTHETIC,
+            name: Symbol(u32::MAX),
+            type_params: Vec::new(),
+            origin: HirOrigin::Body(smelt_hir::BodyId(u32::MAX)),
+            // This synthetic emitter owns the body placed inside `async
+            // move`. Mark future-returning/awaiting closures async so early
+            // MIR returns produce the future's `Result<T, _>` output.
+            is_async: closure_is_async,
+            is_generator: closure.is_generator,
+            is_test: false,
+            can_throw: closure.can_throw,
+            params: closure.params.clone(),
+            rest: closure.rest,
+            required_params: closure.required_params,
+            length: closure.length,
+            return_ty: closure_return_ty,
+            locals: closure_locals,
+            blocks: closure.blocks.clone(),
+            entry: closure.entry,
+            // The closure body's own source language, carried from MIR: a
+            // callback that stringifies an absent value has to spell it the
+            // way its own file's language does.
+            language: closure.language,
+        })
+    }
+
     /// Emits ignored trailing parameters when a JS callback accepts fewer
     /// arguments than the contextual function type provides.
     ///
@@ -536,81 +619,7 @@ impl FunctionEmitter<'_> {
             .collect::<HashSet<_>>();
         let capture_aliases = self.capture_aliases(closure, &closure_param_names)?;
         let body = {
-            let mut closure_locals = closure.locals.clone();
-            let fallback_span = closure_locals.first().map_or(
-                Span {
-                    file: FileId(0),
-                    start: 0,
-                    end: 0,
-                },
-                |local| local.span,
-            );
-            for capture in &closure.captures {
-                for captured_local in [Some(capture.source_local), capture.target_local]
-                    .into_iter()
-                    .flatten()
-                {
-                    let index = id_index(captured_local.0, "local index does not fit usize")?;
-                    if closure_locals.len() <= index {
-                        closure_locals.resize(
-                            index.saturating_add(1),
-                            LocalDecl {
-                                ty: capture.ty,
-                                kind: LocalKind::Temp,
-                                span: fallback_span,
-                                init: smelt_mir::LocalInit::Definite,
-                            },
-                        );
-                        if let Some(local) = closure_locals.get_mut(index) {
-                            local.ty = capture.ty;
-                        }
-                    }
-                }
-            }
-            // A mapped return type is returned as its base.
-            let closure_return_ty = self
-                .mir
-                .types
-                .stored(return_override.unwrap_or(closure.return_ty));
-            let closure_is_async =
-                matches!(self.mir.types.get(closure.return_ty), Some(Type::Future(_)))
-                    || closure.blocks.iter().any(|block| {
-                        matches!(block.terminator, Some(Terminator::Await { .. }))
-                            || block.statements.iter().any(|statement| {
-                                matches!(
-                                    statement,
-                                    Statement::Assign {
-                                        value: Rvalue::Await(_),
-                                        ..
-                                    }
-                                )
-                            })
-                    });
-            let function = MirFunction {
-                id: FuncId::SYNTHETIC,
-                name: Symbol(u32::MAX),
-                type_params: Vec::new(),
-                origin: HirOrigin::Body(smelt_hir::BodyId(u32::MAX)),
-                // This synthetic emitter owns the body placed inside `async
-                // move`. Mark future-returning/awaiting closures async so early
-                // MIR returns produce the future's `Result<T, _>` output.
-                is_async: closure_is_async,
-                is_generator: closure.is_generator,
-                is_test: false,
-                can_throw: closure.can_throw,
-                params: closure.params.clone(),
-                rest: closure.rest,
-                required_params: closure.required_params,
-                length: closure.length,
-                return_ty: closure_return_ty,
-                locals: closure_locals,
-                blocks: closure.blocks.clone(),
-                entry: closure.entry,
-                // The closure body's own source language, carried from MIR: a
-                // callback that stringifies an absent value has to spell it the
-                // way its own file's language does.
-                language: closure.language,
-            };
+            let function = Self::closure_function(self.mir, closure, return_override)?;
             // The closure is emitted inline inside the enclosing function, so
             // the enclosing function's in-scope type parameters (and an
             // inherited copy's substitution, a base initializer's receiver, a
@@ -655,9 +664,12 @@ impl FunctionEmitter<'_> {
             // Whether this closure's body is moved into a `'static` block — an
             // `async move` future or a generator producer. Such a body can only hold
             // OWNED values, so every by-reference parameter is copied on entry.
-            let body_moves_into_static_block = closure_is_async
+            let body_moves_into_static_block = function.is_async
                 || closure.is_generator
-                || matches!(self.mir.types.get(closure_return_ty), Some(Type::Future(_)));
+                || matches!(
+                    self.mir.types.get(function.return_ty),
+                    Some(Type::Future(_))
+                );
             // Parameter locals whose emitted binding keeps the `&` the contextual
             // `dyn Fn` owes them. The body must not borrow such a binding again
             // when it forwards the parameter into another `&T` slot.

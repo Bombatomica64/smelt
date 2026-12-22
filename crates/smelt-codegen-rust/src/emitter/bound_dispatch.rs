@@ -206,7 +206,7 @@ impl FunctionEmitter<'_> {
     /// The bound trait member a receiver of type parameter `receiver_ty`
     /// dispatches `member` through, when that parameter is a real generic in
     /// this function; `None` when the access must take the erased path.
-    fn bound_trait_member(
+    pub(super) fn bound_trait_member(
         &self,
         receiver_ty: TypeId,
         bound: Symbol,
