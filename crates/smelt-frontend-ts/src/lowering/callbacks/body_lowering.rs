@@ -190,10 +190,10 @@ impl ModuleBuilder<'_> {
                         // number[]) => number` binds `more: number[]`, as
                         // TypeScript types it (the union below finds no
                         // parameter after the rest and erased the element).
-                        if let Some(contextual_rest) = function.rest
-                            && contextual_rest <= rest_index
-                            && let Some(rest_ty) = function.params.get(contextual_rest)
-                            && (contextual_rest == rest_index
+                        if let Some(signature_rest) = function.rest
+                            && signature_rest <= rest_index
+                            && let Some(rest_ty) = function.params.get(signature_rest)
+                            && (signature_rest == rest_index
                                 || matches!(
                                     self.ctx.krate.types.get(*rest_ty),
                                     Some(Type::List(_))
