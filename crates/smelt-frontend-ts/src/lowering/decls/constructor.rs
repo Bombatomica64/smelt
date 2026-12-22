@@ -1009,7 +1009,7 @@ impl ModuleBuilder<'_> {
         }
         let resolved_return_ty = self
             .reserved_return_type(method_name, span)
-            .or_else(|| self.last_return_type(&body))
+            .or_else(|| self.last_return_type(&body, false))
             .unwrap_or(return_ty);
         let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
         let item = self.declare_class_member(Item::Function(Function {

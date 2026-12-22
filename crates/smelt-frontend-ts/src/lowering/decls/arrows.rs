@@ -351,7 +351,7 @@ impl ModuleBuilder<'_> {
                             errors.push(error);
                         }
                     }
-                    inferred_return_ty = this.last_return_type(&body);
+                    inferred_return_ty = this.last_return_type(&body, arrow.r#async);
                 }
                 if arrow.r#async {
                     body.finish_async();
@@ -380,7 +380,7 @@ impl ModuleBuilder<'_> {
             });
             let return_ty = if arrow.r#async {
                 declared_return_ty.or_else(|| {
-                    inferred_return_ty.map(|inner| this.ctx.krate.types.intern(Type::Future(inner)))
+                    inferred_return_ty.map(|inner| this.promise_of(inner))
                 })
             } else {
                 this.arrow_const_return_type(declared_return_ty, inferred_return_ty)
@@ -617,11 +617,12 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn last_return_type(
         &mut self,
         body: &Body,
+        is_async: bool,
     ) -> Option<smelt_hir::TypeId> {
         let mut found = Vec::new();
         Self::collect_return_types_from_block(body, body.root, &mut found);
         if !found.is_empty() {
-            return Some(self.joined_inferred_type(found));
+            return Some(self.joined_return_type(found, is_async));
         }
         let root = body.block_at(body.root)?;
         let last_stmt = root.stmts.last()?;

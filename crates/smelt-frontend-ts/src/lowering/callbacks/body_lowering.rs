@@ -1118,9 +1118,14 @@ impl ModuleBuilder<'_> {
                 };
                 if infer_block_return
                     && lowering_result.is_ok()
-                    && let Some(inferred) = this.inferred_block_return_ty(&closure_body)
+                    && let Some(inferred) = this.inferred_block_return_ty(&closure_body, is_async)
                 {
                     actual_return_ty = inferred;
+                }
+                if is_async && actual_return_ty != return_ty {
+                    // Inferred from the body, which answers the settled value;
+                    // calling the closure answers the promise of it.
+                    actual_return_ty = this.promise_of(actual_return_ty);
                 }
                 if is_async {
                     closure_body.finish_async();
@@ -1394,26 +1399,15 @@ impl ModuleBuilder<'_> {
             let declined_async_return = contextual_function
                 .as_ref()
                 .filter(|_| arrow.r#async && no_return_hint)
-                .map(
-                    |function| match self.ctx.krate.types.get(function.return_ty) {
-                        Some(Type::Future(_)) => function.return_ty,
-                        _ => self
-                            .ctx
-                            .krate
-                            .types
-                            .intern(Type::Future(function.return_ty)),
-                    },
-                );
+                .map(|function| self.promise_of(function.return_ty));
             let mut return_ty = explicit_return_ty
                 .or(contextual_return)
                 // not a new erasure: `unknown` is the "no return hint" sentinel
                 // of closure-body lowering (it infers block returns); a return
                 // that stays erased is recorded below.
                 .unwrap_or_else(|| self.unknown_type(NotNewErasure::NoHint));
-            if arrow.r#async
-                && !matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_)))
-            {
-                return_ty = self.ctx.krate.types.intern(Type::Future(return_ty));
+            if arrow.r#async {
+                return_ty = self.promise_of(return_ty);
             }
             let mark = self.speculation_mark(body);
             let mut closure = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
@@ -1476,8 +1470,8 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.erasures.truncate(records_before);
             return None;
         };
-        if arrow.r#async && !matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_))) {
-            return_ty = self.ctx.krate.types.intern(Type::Future(return_ty));
+        if arrow.r#async {
+            return_ty = self.promise_of(return_ty);
         }
         Some(return_ty)
     }

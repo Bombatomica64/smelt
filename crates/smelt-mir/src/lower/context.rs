@@ -362,6 +362,9 @@ impl<'hir> LoweringCtx<'hir> {
             span,
         );
         function.language = language_of(shared.languages, span);
+        // The body says whether it is `async`; the closure's type may be a
+        // contextual `(n) => Promise<T>`, which does not.
+        function.is_async = body.async_state_machine().is_some();
         function.is_generator = body.is_generator();
         let locals = build_locals(&mut function, body, &shared.krate.types)?;
 

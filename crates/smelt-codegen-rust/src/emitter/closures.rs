@@ -797,11 +797,6 @@ impl FunctionEmitter<'_> {
             };
             let mut body_text = param_rebinds;
             emitter.emit_mutable_local_preludes(&mut body_text)?;
-            let (body_outcome, body_returns_early) =
-                emitter.binding_uses.tracking_early_return(|| {
-                    emitter.emit_closure_block(emitter.entry_block()?, &mut body_text)
-                });
-            body_outcome?;
             let returns_future = matches!(
                 emitter.mir.types.get(function.return_ty),
                 Some(Type::Future(_))
@@ -824,6 +819,13 @@ impl FunctionEmitter<'_> {
                 && !awaits_inside_body
                 && !closure.can_throw
                 && emitter.closure_yields_future_value()?;
+            let is_async_block = (returns_future || awaits_inside_body) && !forwards_future;
+            emitter.settles_returns = is_async_block && !returns_generator;
+            let (body_outcome, body_returns_early) =
+                emitter.binding_uses.tracking_early_return(|| {
+                    emitter.emit_closure_block(emitter.entry_block()?, &mut body_text)
+                });
+            body_outcome?;
             if returns_generator {
                 // A generator function expression is still an ordinary `Fn`
                 // value when invoked: calling it constructs suspended state and
@@ -883,7 +885,7 @@ impl FunctionEmitter<'_> {
                         "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); let mut smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; async move {{\n{body_text}    }} }}); SmeltGenerator{generator_turbofish}::new({resume}){erase_suffix} }}"
                     )
                 }
-            } else if (returns_future || awaits_inside_body) && !forwards_future {
+            } else if is_async_block {
                 let output_ty = match emitter.mir.types.get(function.return_ty) {
                     Some(Type::Future(item)) => *item,
                     _ => function.return_ty,
@@ -902,47 +904,11 @@ impl FunctionEmitter<'_> {
                         }
                         _ => false,
                     };
-                // Whether `smelt_async_value` is itself a future to await is read
-                // from the MIR return operand types, not from the emitted text.
-                //
-                // Awaiting one is always `.await?`, never a bare `.await`: every
-                // future in the generated runtime is a `SmeltFuture`, whose
-                // `Future::Output` is a `Result`, so the awaited value carries the
-                // callee's rejection and has to be propagated before it is used.
-                // A fallible closure adds its OWN `?` for the block that produced
-                // the future (`smelt_async_value?`), which is a separate result
-                // from the one awaiting it yields -- the two `?`s are not a
-                // duplicate. That shape was unreachable while an `await` over a
-                // non-future-typed operand was still being dropped by the
-                // frontend, and became reachable the moment `await` stopped
-                // discarding its operand.
-                let async_value_needs_await = emitter.closure_yields_future_value()?;
-                let return_value = if closure.can_throw && async_value_needs_await {
-                    if output_is_erased {
-                        self.carrier_format(self.carrier()?, format_args!("let smelt_async_output = smelt_async_value?.await?; Ok::<SmeltUnknown, {ERROR_BOX}>(smelt_async_output.into_smelt_unknown())"))
-                    } else {
-                        format!(
-                            "let smelt_async_output = smelt_async_value?.await?; Ok::<{output_text}, {ERROR_BOX}>(smelt_async_output)"
-                        )
-                    }
-                } else if closure.can_throw {
-                    if output_is_erased {
-                        self.carrier_format(self.carrier()?, format_args!("Ok::<SmeltUnknown, {ERROR_BOX}>(smelt_async_value?.into_smelt_unknown())"))
-                    } else {
-                        format!("Ok::<{output_text}, {ERROR_BOX}>(smelt_async_value?)")
-                    }
-                } else if output_is_erased {
-                    if async_value_needs_await {
-                        self.carrier_format(self.carrier()?, format_args!("let smelt_async_output = smelt_async_value.await?; Ok::<SmeltUnknown, {ERROR_BOX}>(smelt_async_output.into_smelt_unknown())"))
-                    } else {
-                        self.carrier_format(self.carrier()?, format_args!("Ok::<SmeltUnknown, {ERROR_BOX}>(smelt_async_value.into_smelt_unknown())"))
-                    }
-                } else if async_value_needs_await {
-                    format!(
-                        "let smelt_async_output = smelt_async_value.await?; Ok::<{output_text}, {ERROR_BOX}>(smelt_async_output)"
-                    )
-                } else {
-                    format!("Ok::<{output_text}, {ERROR_BOX}>(smelt_async_value)")
+                let return_value = match (closure.can_throw, output_is_erased) {
+                    (true, true) => self.carrier_format(self.carrier()?, format_args!("Ok::<SmeltUnknown, {ERROR_BOX}>(smelt_async_value?.into_smelt_unknown())")),
+                    (true, false) => format!("Ok::<{output_text}, {ERROR_BOX}>(smelt_async_value?)"),
+                    (false, true) => self.carrier_format(self.carrier()?, format_args!("Ok::<SmeltUnknown, {ERROR_BOX}>(smelt_async_value.into_smelt_unknown())")),
+                    (false, false) => format!("Ok::<{output_text}, {ERROR_BOX}>(smelt_async_value)"),
                 };
                 // Pin the type of the `smelt_async_value` binding for the fallible,
                 // non-awaited branches. When the closure body only ever throws
@@ -960,14 +926,14 @@ impl FunctionEmitter<'_> {
                 // before the closure's last `return` leaves an explicit
                 // `return` in an arm and the `Ok` tail after it).
                 let async_value_annotation: Option<String> =
-                    if body_returns_early && (!closure.can_throw || async_value_needs_await) {
+                    if body_returns_early && !closure.can_throw {
                         // Explicit returns diverge from the inner block, so pin
                         // its otherwise-unconstrained binding for Rust inference.
                         // Reaching this branch already proves the wrapper is
                         // async; contextual function types can lose their
                         // `is_async` flag while retaining a future return.
                         Some(format!(": {output_text}"))
-                    } else if closure.can_throw && !async_value_needs_await {
+                    } else if closure.can_throw {
                         let ok_ty_text = if output_is_erased {
                             "SmeltUnknown"
                         } else {
@@ -1297,6 +1263,36 @@ impl FunctionEmitter<'_> {
         self.emit_closure_block_inner(block, out, &mut Vec::new(), None, false)
     }
 
+    /// The value a closure body leaves with at `return operand`, and its type.
+    ///
+    /// In an `async` block that is the settled value: a returned promise is
+    /// awaited here ([`Self::settled_return`]), on the ways that return one. A
+    /// closure that forwards a promise yields the promise itself.
+    fn closure_returned_value(&self, operand: &Operand) -> Result<(RustExpr, TypeId), EmitError> {
+        let declared = match self.mir.types.get(self.function.return_ty) {
+            Some(Type::Generator { return_ty, .. }) if self.function.is_generator => *return_ty,
+            _ => self.function.return_ty,
+        };
+        let settled_ty = match self.mir.types.get(declared) {
+            Some(Type::Future(item)) => *item,
+            _ => declared,
+        };
+        if let Some((settled, from)) = self.settled_return(operand)? {
+            let value = self.rendered_at_type(&settled, from, settled_ty, &self.render_scope())?;
+            return Ok((value, settled_ty));
+        }
+        let operand_is_future = matches!(
+            self.mir.types.get(self.operand_ty(operand)?),
+            Some(Type::Future(_))
+        );
+        let return_ty = if operand_is_future {
+            declared
+        } else {
+            settled_ty
+        };
+        Ok((self.value_at_type(operand, return_ty)?, return_ty))
+    }
+
     /// Emits a closure body MIR `Return` as an explicit `return` statement.
     ///
     /// Used both for the direct loop-exit return and for any `Return` reached
@@ -1328,16 +1324,7 @@ impl FunctionEmitter<'_> {
             }
             return Ok(());
         }
-        let operand_is_future = matches!(
-            self.mir.types.get(self.operand_ty(operand)?),
-            Some(Type::Future(_))
-        );
-        let return_ty = match self.mir.types.get(self.function.return_ty) {
-            Some(Type::Future(item)) if !operand_is_future => *item,
-            Some(Type::Generator { return_ty, .. }) if self.function.is_generator => *return_ty,
-            _ => self.function.return_ty,
-        };
-        let value = self.value_at_type(operand, return_ty)?;
+        let (value, return_ty) = self.closure_returned_value(operand)?;
         if self.function.can_throw || self.function.is_async {
             let return_ty_text = self.rendered_type(return_ty)?;
             self.binding_uses.record_early_return();
@@ -1617,29 +1604,7 @@ impl FunctionEmitter<'_> {
                         out.push_str("    ()\n");
                     }
                 } else {
-                    // For an async closure whose declared return is `Future<inner>`
-                    // the surrounding async wrapper stores this body value in
-                    // `smelt_async_value` and awaits it when it is itself a future
-                    // (see `closure_yields_future_value`). Deciding the tail type
-                    // from MIR keeps the future flowing through: when the returned
-                    // operand is already a future we yield it at the `Future` type,
-                    // so a `new Promise(...)` body returns the future rather than
-                    // collapsing to the inner type's default (the old null / `0.0`
-                    // fallthrough that the textual promotion pass patched up after
-                    // the fact). Only when the operand is a resolved value do we
-                    // strip to the inner type as before.
-                    let operand_is_future = matches!(
-                        self.mir.types.get(self.operand_ty(operand)?),
-                        Some(Type::Future(_))
-                    );
-                    let return_ty = match self.mir.types.get(self.function.return_ty) {
-                        Some(Type::Future(item)) if !operand_is_future => *item,
-                        Some(Type::Generator { return_ty, .. }) if self.function.is_generator => {
-                            *return_ty
-                        }
-                        _ => self.function.return_ty,
-                    };
-                    let value = self.value_at_type(operand, return_ty)?;
+                    let (value, return_ty) = self.closure_returned_value(operand)?;
                     if self.function.can_throw {
                         let return_ty_text = self.rendered_type(return_ty)?;
                         out.push_str(&format!(
