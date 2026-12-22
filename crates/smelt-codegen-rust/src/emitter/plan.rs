@@ -1,7 +1,7 @@
 //! The crate-wide representation plan: which free functions are emitted with
 //! real Rust generics, decided by [`EmitContext::populate_generic_functions`],
-//! and whether a call links a typed list to an erased one, which follows from
-//! it.
+//! and two answers that follow from it: whether a call links a typed list to an
+//! erased one, and what each call decides ([`super::call_decision`]).
 //!
 //! The decision is asked for twice, by readers with different needs, and each
 //! gets its own type:
@@ -25,6 +25,7 @@ use smelt_mir::{FuncId, Mir, MirFunction};
 
 use super::EmitContext;
 use super::body_analyses::BodyAnalyses;
+use super::call_decision::{self, CallDecisions};
 use super::generic_trial::GenericDemotions;
 use crate::EmitError;
 use crate::list_links::calls_link_erased_generic_lists;
@@ -48,6 +49,8 @@ pub(crate) struct RepresentationPlan {
     carrier: GenericsCarrier,
     /// What the trials worked out about the program's bodies.
     body_analyses: Rc<BodyAnalyses>,
+    /// What each call decided under that set.
+    calls: Rc<CallDecisions>,
 }
 
 impl RepresentationPlan {
@@ -59,7 +62,8 @@ impl RepresentationPlan {
     /// needs the carrier abandons that attempt before it answers, and the
     /// program is decided with the carrier. The plan keeps which runtime
     /// answered, and holds for both: an emission retried with the carrier
-    /// reads this same plan (see `crate_builder::emit_root`).
+    /// reads this same plan (see `crate_builder::emit_root`). A call part that
+    /// could not be decided would not hold, so it abandons the attempt too.
     pub(crate) fn decide(mir: &Mir) -> Result<Self, EmitError> {
         let plan = Self::decide_with_the_runtime_needed(mir)?;
         trace_decision("final", Some(plan.generic_functions.len()));
@@ -70,14 +74,15 @@ impl RepresentationPlan {
     fn decide_with_the_runtime_needed(mir: &Mir) -> Result<Self, EmitError> {
         if runtime_demand::has_generic_items(mir) {
             match Self::decide_with(mir, GenericsCarrier::Speculative) {
-                Ok(plan) => {
+                // A call that failed may have failed for want of the carrier.
+                Ok(plan) if !call_decision::any_failed(&plan.calls) => {
                     debug_assert!(
                         plan.holds_with_the_carrier(mir),
                         "the erased runtime changes the representation plan"
                     );
                     return Ok(plan);
                 }
-                Err(_needs_the_carrier) => trace_decision("abandoned", None),
+                Ok(_) | Err(_) => trace_decision("abandoned", None),
             }
         }
         Self::decide_with(mir, GenericsCarrier::Always)
@@ -85,10 +90,16 @@ impl RepresentationPlan {
 
     /// Decide the plan against the runtime `carrier` gives the program.
     fn decide_with(mir: &Mir, carrier: GenericsCarrier) -> Result<Self, EmitError> {
-        let context = EmitContext::new_with(mir, carrier)?;
+        let mut context = EmitContext::new_with(mir, carrier)?;
         context.populate_generic_functions(mir)?;
         let links_erased_generic_lists = calls_link_erased_generic_lists(mir, &context);
+        if links_erased_generic_lists {
+            context.demand = context.demand.with_need(Need::ListLinks);
+        }
+        // Decided under the demand the emitter will have.
+        let calls = Rc::new(call_decision::decide_calls(mir, &context)?);
         Ok(Self {
+            calls,
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
             links_erased_generic_lists,
@@ -177,6 +188,7 @@ impl PlannedContext {
         if plan.links_erased_generic_lists {
             context.demand = context.demand.with_need(Need::ListLinks);
         }
+        context.call_decisions = Some(Rc::clone(&plan.calls));
         context.set_startup(startup);
         Ok(Self(context))
     }
