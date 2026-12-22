@@ -157,3 +157,22 @@ fn carrier_element_list_identity() -> TestResult {
         format!("the tuple list lost its type:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: lists of `Date`, `bigint`, `symbol`, `RegExp`,
+/// `Map`, `Set` and `Uint8Array`, pushed to by a generic that keeps `T` erased
+/// while the caller pushes too; an element read back is the same object.
+/// Type preservation, on the same source: each list keeps its element type.
+#[test]
+fn host_element_list_identity() -> TestResult {
+    let program = verified_program("host_element_list_identity", &[])?;
+    for expected in [
+        "dates: SmeltList<SmeltDate>",
+        "into_linked_unknown_list(\"bigint\"",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

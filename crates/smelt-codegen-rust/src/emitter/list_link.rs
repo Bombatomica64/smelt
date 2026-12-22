@@ -16,20 +16,21 @@ pub(crate) fn emit_linked_function_impls(
     let Some(host) = mir.functions.first() else {
         return Ok(output);
     };
-    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    let host_emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
     let scope = RenderScope::lexical(HashSet::new());
     // Two source signatures may share one Rust type, which takes one impl.
-    let mut emitted = HashSet::new();
+    let mut written = HashSet::new();
     let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
     functions.sort_unstable_by_key(|function| function.0);
     for function in functions {
-        let target = emitter
+        let target = host_emitter
             .rust_type(*function, false, &TypeSubstitution::erased())?
             .into_string();
-        if !emitted.insert(target.clone()) {
+        if !written.insert(target.clone()) {
             continue;
         }
-        let extracted = emitter.extract_rendered(&RustExpr::path("value"), *function, &scope)?;
+        let extracted =
+            host_emitter.extract_rendered(&RustExpr::path("value"), *function, &scope)?;
         output.push_str(&format!(
             "impl SmeltFromUnknown for {target} {{\n    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
             extracted = extracted.delimited(),

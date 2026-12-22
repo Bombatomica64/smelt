@@ -130,7 +130,8 @@ the object, never the view: the trait's erasure method hands out the concrete re
    An element converts back when each part does. A function does: its erasure records the typed callable it
    wraps, and the program implements `SmeltFromUnknown` for each callable type inside a linked element
    (`emit_linked_function_impls`), which answers that same `Rc`; a function erased code wrote gets an adapter.
-   A class stored as the erased carrier (`Function`, `Error`) needs no conversion. A list inside an element is
+   A host value (`Date`, `Map`, `Uint8Array`, ..) and a `bigint` or `symbol` come back through the runtime's
+   own impls. A class stored as the erased carrier (`Function`, `Error`) needs no conversion. A list inside an element is
    linked in turn, so `rows[0]` is one array on both sides.
    No new erasure: the slot is already erased. A program without such a conversion is byte-identical
    (`list_links` gates every runtime line and the emitter's `set_index`/`push_item` spelling).

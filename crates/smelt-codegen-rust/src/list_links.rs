@@ -174,14 +174,14 @@ fn collect_erased_generic_elements(
     if callee.params.len() != args.len() || keeps_own_type_params(mir, context, callee) {
         return;
     }
-    for (param, arg) in callee.params.iter().zip(args) {
+    for (parameter, arg) in callee.params.iter().zip(args) {
         let Some(Type::List(target_item)) =
-            local_ty(&callee.locals, *param).and_then(|ty| mir.types.get(ty))
+            local_ty(&callee.locals, *parameter).and_then(|ty| mir.types.get(ty))
         else {
             continue;
         };
         let own = matches!(mir.types.get(*target_item), Some(Type::TypeParam { name })
-            if callee.type_params.iter().any(|param| param.name == *name));
+            if callee.type_params.iter().any(|declared| declared.name == *name));
         if own
             && let Some(Type::List(source_item)) =
                 operand_ty(mir, locals, arg).and_then(|ty| mir.types.get(ty))
@@ -257,7 +257,7 @@ pub(crate) fn links_source(mir: &Mir, source: TypeId) -> bool {
     ) {
         return false;
     }
-    let mut params = std::collections::HashSet::new();
+    let mut params = HashSet::new();
     crate::generic_bindings::collect_type_param_occurrences(mir, source, &mut params);
     params.is_empty()
 }
