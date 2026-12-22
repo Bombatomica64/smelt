@@ -183,21 +183,21 @@ impl ModuleBuilder<'_> {
             let ty = annotated
                 .or_else(|| {
                     contextual_function.map(|function| {
-                        if function.rest == Some(rest_index)
-                            && let Some(rest_ty) = function.params.get(rest_index)
-                        {
-                            return *rest_ty;
-                        }
-                        // Past a contextual list rest, the arrow's own rest
-                        // collects the remaining elements of that same list:
-                        // `(a, ...more) =>` at `(...args: number[]) =>
-                        // number` binds `more: number[]`, as TypeScript types
-                        // it (the union below finds no parameter after the
-                        // rest and erased the element).
+                        // A contextual rest at the arrow's own rest position
+                        // is its type. Past a contextual LIST rest, the
+                        // arrow's rest collects the remaining elements of that
+                        // same list: `(a, ...more) =>` at `(...args:
+                        // number[]) => number` binds `more: number[]`, as
+                        // TypeScript types it (the union below finds no
+                        // parameter after the rest and erased the element).
                         if let Some(contextual_rest) = function.rest
-                            && contextual_rest < rest_index
+                            && contextual_rest <= rest_index
                             && let Some(rest_ty) = function.params.get(contextual_rest)
-                            && matches!(self.ctx.krate.types.get(*rest_ty), Some(Type::List(_)))
+                            && (contextual_rest == rest_index
+                                || matches!(
+                                    self.ctx.krate.types.get(*rest_ty),
+                                    Some(Type::List(_))
+                                ))
                         {
                             return *rest_ty;
                         }
