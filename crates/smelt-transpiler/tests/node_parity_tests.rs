@@ -5582,24 +5582,6 @@ fn rest_signature_slots() -> TestResult {
         "let mut maybe: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
         "let opt: SmeltRecord<JsString, Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>>;",
         "let mut table: SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>;",
-/// A closure local called directly with fewer or more arguments than its own
-/// signature names keeps the arguments written (`local_callable.rs`): `tsc`
-/// accepts `pair(1)` for `const pair: AnyFn = (a, b) => ..` because the call
-/// goes through the declared `(...args: number[]) => number`. Each argument
-/// binds its parameter by position, a surplus one goes, and an omitted one is
-/// `undefined`, which a TypeScript `number` holds as the number hole
-/// (`missing_argument_value`). Main passed NO argument at all and padded each
-/// parameter with `0.0`: `pair(1)` printed `0` where Node prints `NaN`, and
-/// `first(4, 5, 6)` printed `0` for `4`. And an arrow's own rest past the
-/// signature's list rest is that list (`(a, ...more) =>` binds `more:
-/// number[]`), where main erased it to `SmeltList<SmeltUnknown>`. Type
-/// preservation: `own` is `Rc<dyn Fn(f64, SmeltList<f64>) -> f64>`.
-#[test]
-fn rest_signature_direct_calls() -> TestResult {
-    let program = verified_program("rest_signature_direct_calls", &[])?;
-    for spelling in [
-        "let own: ::std::rc::Rc<dyn Fn(f64, SmeltList<f64>) -> f64>;",
-        "(pair)(1.0, smelt_number_hole())",
     ] {
         ensure(
             program.contains(spelling),
@@ -5638,6 +5620,34 @@ fn erased_alias_record_literal() -> TestResult {
     ensure(
         !program.contains(": SmeltUnknown = SmeltUnknown::Object(SmeltObject::new("),
         format!("no options literal is typed `SmeltUnknown`:\n{program}"),
+    )?;
+    Ok(())
+}
+
+/// A closure local called directly with fewer or more arguments than its own
+/// signature names keeps the arguments written (`local_callable.rs`): `tsc`
+/// accepts `pair(1)` for `const pair: AnyFn = (a, b) => ..` because the call
+/// goes through the declared `(...args: number[]) => number`. Each argument
+/// binds its parameter by position, a surplus one goes, and an omitted one is
+/// `undefined`, which a TypeScript `number` holds as the number hole
+/// (`missing_argument_value`). Main passed NO argument at all and padded each
+/// parameter with `0.0`: `pair(1)` printed `0` where Node prints `NaN`, and
+/// `first(4, 5, 6)` printed `0` for `4`. And an arrow's own rest past the
+/// signature's list rest is that list (`(a, ...more) =>` binds `more:
+/// number[]`), where main erased it to `SmeltList<SmeltUnknown>`. Type
+/// preservation: `own` is `Rc<dyn Fn(f64, SmeltList<f64>) -> f64>`.
+#[test]
+fn rest_signature_direct_calls() -> TestResult {
+    let program = verified_program("rest_signature_direct_calls", &[])?;
+    for spelling in [
+        "let own: ::std::rc::Rc<dyn Fn(f64, SmeltList<f64>) -> f64>;",
+        "(pair)(1.0, smelt_number_hole())",
+    ] {
+        ensure(
+            program.contains(spelling),
+            format!("missing `{spelling}`:\n{program}"),
+        )?;
+    }
     ensure(
         !program.contains("SmeltList<SmeltUnknown>"),
         format!("no rest list is erased:\n{program}"),
