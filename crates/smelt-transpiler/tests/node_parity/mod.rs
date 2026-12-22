@@ -5,6 +5,7 @@
 //! into each other without a conflict; two modules do not.
 
 mod absent_callees;
+mod absent_members;
 mod absent_values;
 mod async_functions;
 mod call_arguments;

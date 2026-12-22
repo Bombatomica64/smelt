@@ -2382,8 +2382,10 @@ console.log(label({}, 'a', 'x'));
         "Cannot read properties of undefined (reading 'label')",
     ] {
         assert_eq!(
-            body.matches(&format!("slot.unwrap_or_else(|| smelt_throw_absent({message:?}))"))
-                .count(),
+            body.matches(&format!(
+                "slot.unwrap_or_else(|| smelt_throw_absent({message:?}))"
+            ))
+            .count(),
             1,
             "the receiver is unwrapped where `tsc` proved it present: {body}"
         );

@@ -722,27 +722,30 @@ impl Analysis<'_> {
         vec![Some(Interval { lo: None, hi: None }); self.candidates.locals.len()]
     }
 
-    /// Blocks that an exception handler enters.
-    ///
-    /// Their entry state is forced to [`Self::top_state`]: a throw can leave its
-    /// block between any two statements, so no single edge state describes it.
-    fn handler_blocks(&self) -> HashSet<usize> {
-        self.blocks
-            .iter()
-            .filter_map(|block| match &block.terminator {
-                Some(
-                    Terminator::Call {
-                        unwind: Some(handler),
-                        ..
-                    }
-                    | Terminator::Await {
-                        unwind: Some(handler),
-                        ..
-                    },
-                ) => Some(handler.catch_block.0 as usize),
-                _ => None,
-            })
-            .collect()
+    /// Whether a throw in `block` enters the exception handler at `handler`.
+    fn unwinds_to(&self, block: usize, handler: usize) -> bool {
+        let unwind = match self.blocks.get(block).map(|data| &data.terminator) {
+            Some(Some(Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. })) => {
+                unwind
+            }
+            _ => return false,
+        };
+        unwind
+            .as_ref()
+            .is_some_and(|target| target.catch_block.0 as usize == handler)
+    }
+
+    /// The state a throw in `block` carries to its handler, starting from
+    /// `state`: the join of the states before and after each statement, since
+    /// the throw can leave the block between any two of them.
+    fn thrown_state(&self, block: usize, state: &State) -> State {
+        let mut current = state.clone()?;
+        let mut thrown = state.clone();
+        for statement in &self.blocks[block].statements {
+            self.apply(statement, &mut current);
+            thrown = join_state(&thrown, &Some(current.clone()));
+        }
+        thrown
     }
 
     /// Reverse post-order of the blocks reachable from the entry.
@@ -777,15 +780,13 @@ impl Analysis<'_> {
     /// post-fixpoint, then a few descending rounds to recover loop bounds.
     fn solve(&self) -> Vec<State> {
         let order = self.reverse_post_order();
-        let handlers = self.handler_blocks();
         let predecessors = self.predecessors();
         let predecessors_of = |block: usize| predecessors.get(block).map_or_default(Vec::as_slice);
         let mut entry_states: Vec<State> = vec![None; self.blocks.len()];
         for round in 0..MAX_ROUNDS {
             let mut changed = false;
             for &block in &order {
-                let incoming =
-                    self.incoming_state(block, &entry_states, &handlers, predecessors_of(block));
+                let incoming = self.incoming_state(block, &entry_states, predecessors_of(block));
                 let next = if round >= WIDEN_AFTER {
                     widen_state(&entry_states[block], &incoming, &self.thresholds)
                 } else {
@@ -807,7 +808,7 @@ impl Analysis<'_> {
         for _ in 0..NARROW_ROUNDS {
             for &block in &order {
                 entry_states[block] =
-                    self.incoming_state(block, &entry_states, &handlers, predecessors_of(block));
+                    self.incoming_state(block, &entry_states, predecessors_of(block));
             }
         }
         // A block no edge reaches is still emitted, and could be entered in a
@@ -851,12 +852,8 @@ impl Analysis<'_> {
         &self,
         block: usize,
         entry_states: &[State],
-        handlers: &HashSet<usize>,
         predecessors: &[usize],
     ) -> State {
-        if handlers.contains(&block) {
-            return Some(self.top_state());
-        }
         let mut incoming = if block == self.entry {
             Some(self.initial_state())
         } else {
@@ -868,6 +865,9 @@ impl Analysis<'_> {
             };
             if state.is_none() {
                 continue;
+            }
+            if self.unwinds_to(predecessor, block) {
+                incoming = join_state(&incoming, &self.thrown_state(predecessor, state));
             }
             for (successor, edge) in self.edge_states(predecessor, state) {
                 if successor == block {
@@ -1808,6 +1808,37 @@ mod tests {
         assert!(output.contains("= copy %2 < move %3"), "{output}");
         assert!(output.contains("= move %2 + 1\n"), "{output}");
         assert!(!output.contains("primitive_cast_float copy %2"), "{output}");
+    }
+
+    /// A `catch` that rejoins the loop keeps the counter's bounds: a throw
+    /// carries the values of the block it leaves, not arbitrary ones.
+    #[test]
+    fn counter_of_a_loop_with_a_rejoining_catch_is_usize() {
+        let output = optimized(
+            "function risky(n: number): number { if (n > 2) throw new Error('big'); return n; }\n\
+             function total(xs: number[]): number { let s = 0; \
+             for (let i = 0; i < xs.length; i++) { try { s += risky(xs[i]); } catch { s -= 1; } } \
+             return s; }\nconsole.log(total([1, 5]));\n",
+        );
+        assert_eq!(binding_type(&output, "total", "i"), "usize", "{output}");
+    }
+
+    /// A counter the `try` steps below zero before the throw keeps its sign,
+    /// and one the handler moves without a bound keeps its `f64`.
+    #[test]
+    fn counter_moved_around_a_throw_keeps_what_the_handler_can_see() {
+        let output = optimized(
+            "function risky(n: number): number { if (n > 2) throw new Error('big'); return n; }\n\
+             function signed(xs: number[]): number { let s = 0; \
+             for (let i = 0; i < xs.length; i++) { let j = i; \
+             try { j = j - 1; risky(i); j = j + 1; } catch { s += 1; } if (j >= 0) { s += xs[j]; } } \
+             return s; }\n\
+             function unbounded(xs: number[]): number { let i = 0; let s = 0; \
+             while (s < 9) { try { s += risky(xs[i]); } catch { i = i + 1; } } return i; }\n\
+             console.log(signed([1, 5]), unbounded([1, 5]));\n",
+        );
+        assert_eq!(binding_type(&output, "signed", "j"), "i64", "{output}");
+        assert_eq!(binding_type(&output, "unbounded", "i"), "Float", "{output}");
     }
 
     #[test]

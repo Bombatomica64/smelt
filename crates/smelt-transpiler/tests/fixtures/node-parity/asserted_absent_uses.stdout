@@ -1,0 +1,74 @@
+unused local value okfalse
+tested local value a
+tested early value a1
+tested &&  value a
+tested cast value yes
+coalesce value a
+or value a
+ternary value a
+proven value at
+null eq value false
+undef eq value false
+typeof value object
+returned value a
+generic value t
+generic list value 5
+ran arg
+order call value 2
+ran rhs
+order write value rhs
+ran rhs
+index write value rhs
+compound value rhs!
+captured value rhs!
+reassigned value q
+field of field value a
+field list value 2
+field cast list value i!,j!
+filter value 1
+for in keys value 2
+this ! value 2
+this write value 3
+deep next TypeError Cannot read properties of undefined (reading 'next')
+map get ! value m
+map get as value 0
+find ! value 2.0
+pop ! value 2
+number value 7
+unused local value oktrue
+tested local value none
+tested early value none
+tested &&  value undefined
+tested cast value no
+coalesce value d
+or value d
+ternary value e
+proven value skip
+null eq value true
+undef eq value true
+typeof value undefined
+returned TypeError
+generic TypeError Cannot read properties of undefined (reading 'tags')
+generic list TypeError
+order call TypeError Cannot read properties of undefined (reading 'tags')
+ran rhs
+order write TypeError Cannot set properties of undefined (setting 'name')
+index write TypeError Cannot read properties of null (reading 'tags')
+compound TypeError Cannot read properties of undefined (reading 'name')
+captured TypeError Cannot read properties of undefined (reading 'name')
+reassigned value q
+field of field TypeError Cannot read properties of null (reading 'name')
+field list TypeError Cannot read properties of undefined (reading 'push')
+field cast list TypeError Cannot read properties of undefined (reading 'map')
+filter TypeError Cannot read properties of undefined (reading 'filter')
+for in keys TypeError Cannot convert undefined or null to object
+this ! TypeError Cannot read properties of null (reading 'id')
+this write TypeError Cannot set properties of null (setting 'left')
+deep next TypeError Cannot read properties of undefined (reading 'next')
+map get ! TypeError Cannot read properties of undefined (reading 'name')
+map get as TypeError Cannot read properties of undefined (reading 'tags')
+find ! TypeError Cannot read properties of undefined (reading 'toFixed')
+pop ! TypeError Cannot read properties of undefined (reading 'length')
+number TypeError Cannot read properties of undefined (reading 'toFixed')
+p1 none
+async TypeError Cannot read properties of undefined (reading 'name')

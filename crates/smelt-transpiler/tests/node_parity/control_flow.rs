@@ -28,3 +28,17 @@ fn try_body_ends_with_loop() -> TestResult {
 fn catch_without_binding() -> TestResult {
     verified_program("catch_without_binding", &[]).map(drop)
 }
+
+/// Behaviour, against Node: the index of a loop whose `catch` rejoins it, read
+/// in the handler, in a `finally` and after a step the throw cut short.
+///
+/// Type preservation, on the same source: the index is an integer, as in a loop
+/// without a `try`.
+#[test]
+fn loop_counter_with_catch() -> TestResult {
+    let program = verified_program("loop_counter_with_catch", &[])?;
+    ensure(
+        program.contains("let mut i: usize = 0;") && !program.contains("let mut i: f64"),
+        format!("a loop index is a float:\n{program}"),
+    )
+}
