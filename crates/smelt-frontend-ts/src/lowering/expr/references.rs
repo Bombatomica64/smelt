@@ -284,6 +284,12 @@ impl ModuleBuilder<'_> {
             if let Some(item) = self.items.get(name).copied()
                 && matches!(self.item_ref(item), Item::Function(_))
             {
+                if let Some(declared) = self.module_globals.get(name).copied()
+                    && let Some(value) =
+                        self.item_value_at_rest_signature(item, declared, start, end, body)?
+                {
+                    return Ok(value);
+                }
                 return self.item_function_closure_expression(item, start, end, body);
             }
             if let Some(expr) = self.object_namespace_value_expression(name, start, end, body)? {
@@ -2098,6 +2104,145 @@ impl ModuleBuilder<'_> {
             ty: closure_ty,
             span,
         }))
+    }
+
+    /// The value of a function item whose binding declares a rest signature
+    /// that binds some of the item's fixed parameters by position (`const
+    /// plain: AnyFn = (a) => a`, `type AnyFn = (...args: number[]) => number`),
+    /// or `None` for any other item.
+    ///
+    /// Rule: such a binding's value IS a function of the declared type, as
+    /// TypeScript types it. Every value read of it is this one wrapper
+    /// (`function_item`-tagged, so codegen caches one `Rc` per item and type,
+    /// `function_item_typed_accessor`), and a slot of the declared type, bare,
+    /// optional, a union arm, a record field or a collection element, holds
+    /// it as it is: no adapter, so `===` holds. The wrapper takes the declared
+    /// parameters and calls the item with them, binding the item's parameters
+    /// at and past the declared rest to the rest list's elements by position,
+    /// as JavaScript binds them (a missing element reads as the element type's
+    /// hole, as the adapter at a bare slot reads it). Direct calls
+    /// (`plain(5)`) still call the item.
+    ///
+    /// Requirement: `slot === plain` wherever `slot` was assigned from
+    /// `plain`, a call through any slot answers what the item answers for
+    /// those positional arguments, and the value has the declared Rust type
+    /// (`Rc<dyn Fn(SmeltList<f64>) -> f64>`).
+    fn item_value_at_rest_signature(
+        &mut self,
+        item: smelt_hir::ItemId,
+        declared: smelt_hir::TypeId,
+        start: u32,
+        end: u32,
+        outer_body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Item::Function(function) = self.item_ref(item).clone() else {
+            return Ok(None);
+        };
+        let Some(Type::Function(signature)) = self.ctx.krate.types.get(declared).cloned() else {
+            return Ok(None);
+        };
+        let Some(rest_index) = signature.rest else {
+            return Ok(None);
+        };
+        // An item with a rest of its own, or none of its fixed parameters at
+        // the declared rest, already has a shape its own value stands for.
+        if function.rest.is_some() || function.params.len() <= rest_index {
+            return Ok(None);
+        }
+        let Some(&rest_ty) = signature.params.get(rest_index) else {
+            return Ok(None);
+        };
+        let Some(Type::List(element_ty)) = self.ctx.krate.types.get(rest_ty).cloned() else {
+            return Ok(None);
+        };
+        let span = self.span(start, end);
+        let index_ty = self.ctx.krate.types.intern(Type::Int);
+        let mut closure_body = Body::new(None, span);
+        let mut closure_params = Vec::new();
+        let mut locals = Vec::new();
+        for (index, ty) in signature.params.iter().copied().enumerate() {
+            let name = self.ctx.krate.symbols.intern(&format!("arg{index}"));
+            let local = closure_body.push_local(LocalDecl {
+                name: Some(name),
+                ty,
+                mutable: false,
+                span,
+            });
+            closure_body.params.push(local);
+            closure_params.push(Param {
+                name,
+                local,
+                ty,
+                span,
+            });
+            locals.push((local, ty));
+        }
+        let mut call_args = Vec::new();
+        for position in 0..function.params.len() {
+            let arg = if position < rest_index {
+                let Some(&(local, ty)) = locals.get(position) else {
+                    return Ok(None);
+                };
+                closure_body.push_expr(Expr {
+                    kind: ExprKind::Local(local),
+                    ty,
+                    span,
+                })
+            } else {
+                let Some(&(rest_local, _)) = locals.get(rest_index) else {
+                    return Ok(None);
+                };
+                let receiver = closure_body.push_expr(Expr {
+                    kind: ExprKind::Local(rest_local),
+                    ty: rest_ty,
+                    span,
+                });
+                let offset = i64::try_from(position - rest_index).unwrap_or(i64::MAX);
+                let index = closure_body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::Int(offset)),
+                    ty: index_ty,
+                    span,
+                });
+                closure_body.push_expr(Expr {
+                    kind: ExprKind::Index { receiver, index },
+                    ty: element_ty,
+                    span,
+                })
+            };
+            call_args.push(arg);
+        }
+        let callee = closure_body.push_expr(Expr {
+            kind: ExprKind::Item(item),
+            ty: self.item_expr_type(item, span)?,
+            span,
+        });
+        let call = closure_body.push_expr(Expr {
+            kind: ExprKind::Call {
+                callee,
+                args: call_args,
+            },
+            ty: function.return_ty,
+            span,
+        });
+        closure_body.push_stmt(Stmt::Return(Some(call)));
+        let body_id = self.ctx.krate.push_body(closure_body);
+        Ok(Some(outer_body.push_expr(Expr {
+            kind: ExprKind::Closure(smelt_hir::ClosureExpr {
+                params: closure_params,
+                rest: signature.rest,
+                required_params: signature.required_params,
+                return_ty: signature.return_ty,
+                captures: Vec::new(),
+                body: body_id,
+                name: None,
+                length: function.length,
+                function_item: Some(item),
+                this_binding: smelt_hir::ClosureThis::Forwarded,
+                span,
+            }),
+            ty: declared,
+            span,
+        })))
     }
 
     /// Synthesize a read value for a known module-level variable.

@@ -1440,6 +1440,9 @@ impl ModuleBuilder<'_> {
         entries: &[(smelt_hir::ExprId, smelt_hir::ExprId)],
         body: &Body,
     ) -> Option<smelt_hir::TypeId> {
+        if self.alias_body_erased(candidate) {
+            return None;
+        }
         let fields = self.contextual_record_literal_fields(candidate)?;
         if fields.is_empty() {
             // A record with no member at all (the empty record an empty
@@ -1518,6 +1521,30 @@ impl ModuleBuilder<'_> {
         // the erased path reads three keys per field and funnels every `SmeltUnknown`
         // tag through `to_string()`, turning a `count?: number` into its decimal text.
         Some(candidate)
+    }
+
+    /// Whether `candidate` names a type alias whose body erased to the tagged
+    /// runtime value: no record a literal could be built as.
+    ///
+    /// Rule: an object literal takes a contextual alias's type only when that
+    /// alias is a record. `type FunnelOptions<A, R> = { reducer?: .. } &
+    /// FunnelTimingOptions` keeps the fields its object arm declares
+    /// (`alias_fields`), but the intersection with a union lowers to
+    /// `Unknown`, so "building the literal as `FunnelOptions`" builds a
+    /// `SmeltUnknown` object and drops the literal's own record type
+    /// (`SmeltRecord<JsString, _>`, or its struct). Behaviour: the literal
+    /// keeps every key it writes either way, and is converted to the erased
+    /// parameter at the call, as any other value reaching an erased slot is.
+    /// Type preservation: a literal at such a slot is never typed more
+    /// erased than its own type.
+    fn alias_body_erased(&self, candidate: smelt_hir::TypeId) -> bool {
+        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(candidate) else {
+            return false;
+        };
+        self.find_interface(*name).is_none()
+            && self.find_type_alias(*name).is_some_and(|alias| {
+                matches!(self.ctx.krate.types.get(alias.ty), Some(Type::Unknown))
+            })
     }
 
     /// Return whether a contextual field can be assigned without record adaptation.
