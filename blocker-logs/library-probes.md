@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-21 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2026-12-22 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), prepared as the CI regression jobs prepare it (`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt probe`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise the probe lowers the modules its entries and tests reach, past the first failure, to enumerate the distinct blocker classes. An abort at `(specialization: ...)` means the library's definition-time Python could not be run, usually because a dependency is not installed; what needed it is then counted as `definition-time metaprogramming ... requires host-runtime specialization`.
 
@@ -20,7 +20,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | [radash](https://github.com/sodiray/radash) | TS | **yes** | 381 / 6 | — | — | — |
 | [ts-pattern](https://github.com/gvergnaud/ts-pattern) | TS | **yes** | 437 / 1 | — | — | — |
 | [valibot](https://github.com/fabian-hiller/valibot) | TS | **no** | n/a | `library/src/storages/globalMessage/globalMessage.ts` | 11 | unsupported-lowering 20, type-constraint 6, missing-stdlib 4 |
-| [neverthrow](https://github.com/supermacro/neverthrow) | TS | **no** | n/a | `src/result.ts` | 4 | unsupported-lowering 4 |
+| [neverthrow](https://github.com/supermacro/neverthrow) | TS | **no** | n/a | `src/result.ts` | 3 | unsupported-lowering 3 |
 | [immer](https://github.com/immerjs/immer) | TS | **no** | n/a | `__tests__/spec_ts.ts` | 6 | unresolved-reference 63, unsupported-lowering 7 |
 | [rxjs](https://github.com/ReactiveX/rxjs) | TS | **no** | n/a | `packages/observable/src/observable.ts` | 15 | unresolved-reference 170, missing-stdlib 116, unsupported-lowering 23 |
 | [date-fns](https://github.com/date-fns/date-fns) | TS | **yes** | 330 / 0 | — | — | — |
@@ -73,8 +73,8 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 8 | 8 | unsupported-lowering | computed member callee is not callable (…) |
 | 6 | 6 | unsupported-lowering | index access is only lowered for arrays, strings, and records for now (…) |
 | 4 | 4 | missing-stdlib | TypeScript instanceof target `X` is not a lowered class |
-| 3 | 3 | type-constraint | cannot prove `X` (…) is assigned whenever this read runs: when the program runs from `X`, `X` can be |
 | 3 | 3 | type-constraint | cannot prove `X` (…) is assigned whenever this read runs: when the program runs from `X`, nothing in |
+| 3 | 3 | type-constraint | cannot prove `X` (…) is assigned whenever this read runs: when the program runs from `X`, the statem |
 | 1 | 1 | unsupported-lowering | JSON.parse<T>() currently supports exactly one text argument |
 | 1 | 1 | unsupported-lowering | `X` is not modelled |
 | 1 | 1 | unsupported-lowering | describe blocks only support direct it/test/describe calls for now |
@@ -91,7 +91,6 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 1 | 1 | unsupported-lowering | TypeScript instanceof requires a concrete class-typed left operand |
 | 1 | 1 | unsupported-lowering | implemented interface method `X` has a mismatched signature |
 | 1 | 1 | unsupported-lowering | only expect(…).not matcher modifiers are supported |
 | 1 | 1 | unsupported-lowering | yield* union member is not a typed iterable carrier |
