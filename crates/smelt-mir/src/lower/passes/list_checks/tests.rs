@@ -123,6 +123,18 @@ fn a_call_later_in_a_loop_unsettles_its_first_read() {
     assert_eq!(checks(&quiet), 1, "{quiet}");
 }
 
+/// An operation that runs a callback before the `try` is no call of the body,
+/// and the callback can write any list.
+#[test]
+fn a_callback_before_the_try_unsettles_its_first_read() {
+    let dump = lowered(
+        "const a = xs[0];\n[1, 2].forEach(() => go())\ntry { return a + xs[0] } catch { return 0 }",
+    );
+    assert_eq!(checks(&dump), 1, "{dump}");
+    let quiet = lowered("const a = xs[0]\ntry { return a + xs[0] } catch { return 0 }");
+    assert_eq!(checks(&quiet), 0, "{quiet}");
+}
+
 /// A store into an erased list can put any value in a typed one.
 #[test]
 fn an_erased_store_unsettles_every_list() {
