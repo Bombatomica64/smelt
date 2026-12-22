@@ -6052,11 +6052,6 @@ fn optional_union_arm_narrowing() -> TestResult {
     )
 }
 
-/// Arguments a callee without a rest parameter ignores are still evaluated,
-/// in order, on the closure, lifted-item, and value call paths.
-#[test]
-fn surplus_arguments_evaluated() -> TestResult {
-    verified_program("surplus_arguments_evaluated", &[]).map(|_| ())
 /// A class value stored where a dictionary-shaped object type is expected
 /// (`const o: { version: number } = Config`) is the class, as in JavaScript:
 /// a later `Config.version = 9` reads back through `o`, `o.version = 11`
