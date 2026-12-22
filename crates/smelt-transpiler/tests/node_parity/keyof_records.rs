@@ -1,19 +1,7 @@
 //! `record[key]` where `key` is one of the record's own keys.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
-
-/// The generated function `name`, up to the closing brace of its body.
-fn function<'program>(program: &'program str, name: &str) -> TestResult<&'program str> {
-    let start = program
-        .find(&format!("fn {name}("))
-        .ok_or_else(|| format!("no function `{name}` in:\n{program}"))?;
-    let text = program.get(start..).unwrap_or_default();
-    Ok(text
-        .find("\n}")
-        .and_then(|end| text.get(..end))
-        .unwrap_or(text))
-}
 
 /// Behaviour, against Node: a `keyof` read and write reach the named field
 /// whatever its type is: a literal union, an optional or nullable field, a
@@ -28,11 +16,11 @@ fn keyof_record_keys() -> TestResult {
     let program = verified_program("keyof_record_keys", &[])?;
     for (name, signature) in [
         ("put", "key: JsString"),
-        ("read", "(key: JsString)"),
-        ("some", "(key: JsString) -> Option<f64>"),
-        ("plus", "(key: JsString) -> f64"),
+        ("read", "key: JsString)"),
+        ("some", "key: JsString) -> Option<f64>"),
+        ("plus", "key: JsString) -> f64"),
     ] {
-        let text = function(&program, name)?;
+        let text = generated_fn(&program, name)?;
         ensure(
             text.contains(signature),
             format!("`{name}` is not `{signature}`:\n{text}"),
@@ -56,7 +44,7 @@ fn keyof_record_reads() -> TestResult {
 #[test]
 fn keyof_absent_fields() -> TestResult {
     let program = verified_program("keyof_absent_fields", &[])?;
-    let one = function(&program, "one")?;
+    let one = generated_fn(&program, "one")?;
     ensure(
         one.contains("match smelt_key.as_str()") && !one.contains("SmeltUnknown"),
         format!("the read does not dispatch on the typed fields:\n{one}"),

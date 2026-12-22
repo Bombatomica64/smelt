@@ -1051,11 +1051,8 @@ impl FunctionEmitter<'_> {
             dest_ty,
             &self.render_scope(),
         )?;
-        let callback_text = format!(
-            "{{ let smelt_callback = {callback_closure}; {callback_result_text} }}",
-            callback_closure = callback_closure.delimited(),
-            callback_result_text = callback_result_text.delimited()
-        );
+        let callback_closure = callback_closure.delimited();
+        let callback_text = callback_result_text.delimited();
         // Same read borrow, and the same known limitation, as the shared
         // callback iteration path above: a reducer that writes the array it is
         // reducing panics rather than failing to compile.
@@ -1063,14 +1060,14 @@ impl FunctionEmitter<'_> {
         let direction = if from_right { ".rev()" } else { "" };
         if let Some(initial_operand) = initial {
             let initial_text = self.operand_expr(initial_operand)?;
-            Ok(RustExpr::opaque(format!(
-                "{list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }})",
+            Ok(RustExpr::atom(format!(
+                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = list_read.tight(),
                 initial_text = initial_text.delimited()
             )))
         } else if dest_ty == element_ty {
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = list_read.delimited()
             )))
         } else {
