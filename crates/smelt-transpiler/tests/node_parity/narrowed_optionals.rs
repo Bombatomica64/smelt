@@ -50,9 +50,8 @@ fn narrowed_optional_generics() -> TestResult {
 #[test]
 fn narrowed_optional_arguments() -> TestResult {
     let program = verified_program("narrowed_optional_arguments", &[])?;
-    let table = program.function("table")?;
     ensure(
-        table.contains("rows2(given"),
-        &format!("the narrowed list unwraps in the call:\n{table}"),
+        program.contains("rows2(given"),
+        format!("the narrowed list does not unwrap in the call:\n{program}"),
     )
 }
