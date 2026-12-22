@@ -6,6 +6,7 @@
 
 mod call_arguments;
 mod call_attribution;
+mod function_keys;
 mod function_unions;
 mod list_identity;
 mod narrowed_optionals;
