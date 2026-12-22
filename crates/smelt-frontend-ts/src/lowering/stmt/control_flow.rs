@@ -75,7 +75,7 @@ impl ModuleBuilder<'_> {
             })
         };
         let loop_body = body.push_block(self.statement_span(&for_stmt.body));
-        let iteration = self.open_per_iteration_bindings(for_stmt, body, loop_body);
+        let iteration = self.open_per_iteration_bindings(for_stmt, body, loop_body)?;
         // The body's flow facts stay inside the loop (see `for_binding_and_body`).
         let lowered_body = self
             .with_narrowing(Some(std::collections::HashMap::default()), |this| {
@@ -143,12 +143,12 @@ impl ModuleBuilder<'_> {
         for_stmt: &oxc::ast::ast::ForStatement<'_>,
         body: &mut Body,
         loop_body: smelt_hir::BlockId,
-    ) -> Vec<PerIterationCopy> {
+    ) -> Result<Vec<PerIterationCopy>, SmeltError> {
         let Some(ForStatementInit::VariableDeclaration(decl)) = &for_stmt.init else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         if !matches!(decl.kind, oxc::ast::ast::VariableDeclarationKind::Let) {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut head_names = Vec::new();
         for declarator in &decl.declarations {
@@ -201,15 +201,27 @@ impl ModuleBuilder<'_> {
                 },
             );
             self.scope.bind(name.clone(), fresh);
+            // A class in the body that reads the binding the body also writes
+            // keeps it in its frame, so the iteration's binding is a cell the
+            // frames share (`decls::shared_bindings`) and the latch reads it.
+            let cell = if self
+                .source_facts
+                .class_shares_written_binding(&name, for_stmt.body.span())
+            {
+                Some(self.move_binding_into_cell(&name, fresh, declared.span, body, loop_body)?)
+            } else {
+                None
+            };
             copies.push(PerIterationCopy {
                 name,
                 carrier,
                 fresh,
+                cell,
                 ty: declared.ty,
                 span: declared.span,
             });
         }
-        copies
+        Ok(copies)
     }
 
     /// Rebind each copied head name to its carrier once the body is lowered,
@@ -234,11 +246,14 @@ impl ModuleBuilder<'_> {
                 ty: copy.ty,
                 span: copy.span,
             });
-            let value = body.push_expr(Expr {
-                kind: ExprKind::Local(copy.fresh),
-                ty: copy.ty,
-                span: copy.span,
-            });
+            let value = match copy.cell {
+                Some(cell) => Self::frame_alias_expr(cell, copy.span, body),
+                None => body.push_expr(Expr {
+                    kind: ExprKind::Local(copy.fresh),
+                    ty: copy.ty,
+                    span: copy.span,
+                }),
+            };
             body.push_stmt_to_block(latch, Stmt::Assign { target, value });
         }
     }
@@ -1293,6 +1308,9 @@ struct PerIterationCopy {
     carrier: smelt_hir::LocalId,
     /// This iteration's own binding, which the body's closures capture.
     fresh: smelt_hir::LocalId,
+    /// The cell holding this iteration's binding instead, when a class in
+    /// the body shares it ([`ModuleBuilder::move_binding_into_cell`]).
+    cell: Option<crate::lowering::state::local_scope::FrameAlias>,
     /// The binding's type, shared by both locals.
     ty: smelt_hir::TypeId,
     /// The head declarator's span.

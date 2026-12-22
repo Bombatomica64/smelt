@@ -5903,3 +5903,29 @@ fn class_value_shares_statics() -> TestResult {
     }
     Ok(())
 }
+
+/// A class in a `for (let ..)` body that reads the head binding, in a body
+/// (or a member) that writes it, reads that iteration's binding, and the
+/// loop steps from what the body left, as ECMA-262's per-iteration
+/// environments give: `1,3,5`, not every value. `continue` before the class
+/// still steps the loop. The iteration's binding is a cell the class frames
+/// share and the latch copies back; a body that never writes the binding is
+/// the near-miss and keeps its plain copy. Type preservation, on the same
+/// source: each cell holds its binding at the declared type.
+#[test]
+fn loop_class_per_iteration_binding() -> TestResult {
+    let program = verified_program("loop_class_per_iteration_binding", &[])?;
+    for (name, ty) in [("i", "f64"), ("k", "f64"), ("n", "f64")] {
+        let field = format!("__smelt_cell_{name}_");
+        ensure(
+            program.lines().any(|line| {
+                line.trim_start().starts_with(&field) && line.ends_with(&format!(": {ty},"))
+            }),
+            format!("the cell of `{name}` must hold `{ty}`:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("__smelt_cell_p_"),
+        "a binding the body never writes keeps its plain copy",
+    )
+}
