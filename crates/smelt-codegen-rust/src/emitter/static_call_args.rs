@@ -22,28 +22,21 @@
 //! predicate is pure apart from returning `Result`, so classifying in this order
 //! reaches the same decision at the same cost as the original chain.
 //!
-//! There is a SECOND, shorter argument ladder in the same emitter: the
-//! rest-parameter pre-pass in [`super::call`], which renders the fixed arguments
-//! that precede a trailing erased-list parameter. It has only three rungs
-//! (borrowed callback, mutable reference, value) and deliberately lacks the
-//! callee-generic, monomorphization-passthrough and demoting-erased rungs, so it
-//! is NOT the same function and cannot share this classifier without changing
-//! emitted bytes.
+//! A member's arguments, a rest function's and a constructor's are decided by
+//! their own shorter ladders ([`FunctionEmitter::decide_call_arguments`]), into
+//! the same [`StaticArgumentKind`], so one function renders them all.
 //!
-//! And a THIRD: `call::static_call_mut_list_adapter`, the convert-in-place
-//! adapter, recognisable by the `smelt_mut_call_result` wrapper it emits. It
-//! intercepts most `&mut` LIST arguments before this classifier is ever reached
-//! and carries its own argument loop and its own unifier
-//! (`mut_list_adapter_arg`). It is easy to miss precisely because it runs
-//! earlier: a precedence test written without accounting for it passes under
-//! reversed precedence, because the adapter — not this ladder — emitted the
-//! call. `static_call_arg_precedence_tests` documents how its fixtures make the
-//! adapter decline so the contested argument actually reaches this classifier.
-//!
-//! Two untotalized ladders remain, then, not one. Neither can share this
-//! classifier byte-inertly; both are named here so the next person does not
-//! have to rediscover them.
+//! One ladder is still outside: `mut_list_call::static_call_mut_list_adapter`,
+//! the convert-in-place adapter, recognisable by the `smelt_mut_call_result`
+//! wrapper it emits. It takes most `&mut` LIST arguments before this classifier
+//! is reached and carries its own argument loop and its own unifier
+//! (`mut_list_adapter_arg`). It is easy to miss because it runs earlier: a
+//! precedence test written without accounting for it passes under reversed
+//! precedence, because the adapter emitted the call, not this ladder.
+//! `static_call_arg_precedence_tests` documents how its fixtures make the
+//! adapter decline so the contested argument reaches this classifier.
 
+use super::call_generics::CallMonomorphization;
 use super::*;
 use crate::generic_bindings::{CalleeTypeParamBindings, substitution_matches};
 use crate::type_substitution::TypeSubstitution;
@@ -54,7 +47,8 @@ use crate::type_substitution::TypeSubstitution;
 /// conditions of more than one, the earliest variant wins, and each variant's
 /// docstring says why it outranks the ones below it. Reversing any two of them
 /// is a miscompile, not a style change.
-pub(super) enum StaticArgumentKind<'arg> {
+#[derive(Clone)]
+pub(super) enum StaticArgumentKind {
     /// 1. A surplus trailing argument: the callee has no parameter at this
     ///    position and no rest parameter absorbs it.
     ///
@@ -72,10 +66,23 @@ pub(super) enum StaticArgumentKind<'arg> {
     /// the argument and pin `T = SmeltUnknown`. It cannot conflict with the
     /// borrowed-callback rung below it — that rung claims only `Type::Function`
     /// targets, and a bare `Type::TypeParam` target is not one.
+    ///
+    /// A site that monomorphized binds `T` from this argument. A site that
+    /// demoted instantiates the callee at `T = SmeltUnknown` in every other
+    /// position (callback adapters, the call's own type), so the argument
+    /// erases too ([`Self::Erased`]): passing it concrete pinned `T` to its own
+    /// type against an adapter built for the erased `T` (radash `iterate(n, acc
+    /// => acc + i, 0)`, E0308). An argument that is already erased, or a type
+    /// parameter forwarded from the caller (`repeat(x, n - 1)` inside
+    /// `repeat<T>`), passes through either way: it pins no concrete type.
     CalleeGeneric {
-        /// The callee's declared parameter type (a bare `Type::TypeParam`).
-        target_ty: TypeId,
+        /// The argument's own type, which is what it renders at.
+        source_ty: TypeId,
     },
+    /// 2b. An argument that crosses as the erased carrier: at a bare `T` of a
+    ///     call that demoted, in a packed rest list, and at a class parameter
+    ///     the receiver holds erased.
+    Erased,
     /// 3. A borrowed callback parameter: a `Type::Function` target the callee
     ///    does not require by value.
     ///
@@ -88,8 +95,11 @@ pub(super) enum StaticArgumentKind<'arg> {
     /// passthrough exists for value parameters; this rung owns EVERY borrowed
     /// callback, pinned or not.
     BorrowedCallback {
-        /// The callee's declared parameter type (a `Type::Function`).
+        /// The callback type the argument is adapted to (a `Type::Function`).
         target_ty: TypeId,
+        /// Whether `target_ty` still spells the callee's type parameters, to be
+        /// read through this call's bindings.
+        under_bindings: bool,
     },
     /// 4. A `&mut` value parameter: the callee mutates it through a mutable
     ///    reference, so a reference must be passed, not a value.
@@ -163,8 +173,6 @@ pub(super) enum StaticArgumentKind<'arg> {
     /// compare them, so the classifier must reach it only after rungs 1-5 have
     /// declined.
     DemotingErased {
-        /// The caller-side place, which the demotion signal is spelled from.
-        place: &'arg Place,
         /// The argument's own type, equal to the target's `TypeId`.
         source_ty: TypeId,
     },
@@ -188,6 +196,42 @@ pub(super) enum StaticArgumentKind<'arg> {
         /// The callee's declared parameter type, which the argument coerces to.
         target_ty: TypeId,
     },
+    /// A member's or a rest function's argument, at a type spelled in the
+    /// caller's scope: the parameter with the receiver's, the call's or the
+    /// argument's own bindings applied.
+    AtType(TypeId),
+    /// An argument past a member's parameters, rendered as it stands.
+    AsIs,
+    /// A callback for a class type parameter this argument (or, for a
+    /// constructor, all of them together) binds.
+    ClassCallback {
+        /// The declared callback type, read through `bindings`.
+        target_ty: TypeId,
+        /// The class's type parameters at this call.
+        bindings: CalleeTypeParamBindings,
+    },
+}
+
+/// How a call's arguments are laid out in the emitted call.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ArgumentLayout {
+    /// One Rust argument per parameter.
+    Positional,
+    /// The arguments from this index on are packed into one erased list, the
+    /// callee's last parameter.
+    TrailingRest(usize),
+    /// Every argument is packed into the callee's only parameter.
+    WholeRest,
+}
+
+/// How the arguments of one call cross into the callee.
+#[derive(Clone)]
+pub(super) struct CallArguments {
+    /// How they are laid out.
+    pub(super) layout: ArgumentLayout,
+    /// How each one crosses, in source order. A method's receiver is not among
+    /// them.
+    pub(super) kinds: Vec<StaticArgumentKind>,
 }
 
 impl FunctionEmitter<'_> {
@@ -205,16 +249,16 @@ impl FunctionEmitter<'_> {
     /// would have claimed pays for a later rung's predicate. That is a
     /// correctness-neutral cost property for the pure predicates, and a real
     /// cost property for rung 6, whose predicate renders types.
-    pub(super) fn classify_static_call_argument<'arg>(
+    fn classify_static_call_argument(
         &self,
         function: &MirFunction,
         index: usize,
-        arg: &'arg Operand,
+        arg: &Operand,
         param: Option<LocalId>,
         target_ty: Option<TypeId>,
         free_function_type_params: &HashSet<Symbol>,
         callee_bindings: Option<&CalleeTypeParamBindings>,
-    ) -> Result<StaticArgumentKind<'arg>, EmitError> {
+    ) -> Result<StaticArgumentKind, EmitError> {
         // Rung 1: extra trailing argument beyond the callee's fixed arity (no
         // rest parameter absorbs it). `tsc` only admits this shape when the
         // callee is erased/`any`-typed, so a genuine over-application is already
@@ -229,7 +273,16 @@ impl FunctionEmitter<'_> {
             Some(Type::TypeParam { name })
                 if free_function_type_params.contains(name)
         ) {
-            return Ok(StaticArgumentKind::CalleeGeneric { target_ty });
+            let source_ty = self.operand_ty(arg)?;
+            let pins_a_type = callee_bindings.is_none()
+                && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, &|name| {
+                    self.is_union_arm_param(name)
+                });
+            return Ok(if pins_a_type {
+                StaticArgumentKind::Erased
+            } else {
+                StaticArgumentKind::CalleeGeneric { source_ty }
+            });
         }
         // Rung 3: a borrowed callback parameter, which the borrowed-callback
         // renderer reborrows as `&dyn Fn(..)` while resolving the callee's type
@@ -241,7 +294,10 @@ impl FunctionEmitter<'_> {
                     .unwrap_or(false)
             })
         {
-            return Ok(StaticArgumentKind::BorrowedCallback { target_ty });
+            return Ok(StaticArgumentKind::BorrowedCallback {
+                target_ty,
+                under_bindings: true,
+            });
         }
         // Seam 4 (`emitter::seam_assertions`): reaching here means the
         // borrowed-callback rung declined this argument, so one of the
@@ -299,14 +355,14 @@ impl FunctionEmitter<'_> {
         // `TypeId` disagree, so emit the demotion signal instead of a
         // pass-through the caller's body-cleanliness trial would never see.
         if source_ty == target_ty
-            && let Operand::Copy(place) | Operand::Move(place) = arg
+            && arg.place().is_some()
             && !self.argument_renders_alike_across_call(
                 source_ty,
                 target_ty,
                 Some(free_function_type_params),
             )?
         {
-            return Ok(StaticArgumentKind::DemotingErased { place, source_ty });
+            return Ok(StaticArgumentKind::DemotingErased { source_ty });
         }
         // Rung 7: the terminal split.
         if matches!(self.mir.types.get(source_ty), Some(Type::Function(_)))
@@ -317,63 +373,43 @@ impl FunctionEmitter<'_> {
         Ok(StaticArgumentKind::Coerced { target_ty })
     }
 
-    /// Render one classified static-call argument into `rendered_args`.
+    /// Render one classified argument; `None` for one the call does not pass.
     ///
     /// The `match` is exhaustive and has NO wildcard arm on purpose: a wildcard
     /// would reintroduce the silent fallthrough this module exists to remove, by
     /// letting a newly added [`StaticArgumentKind`] variant be rendered by
     /// whichever branch happened to catch it.
     ///
-    /// Note that this pushes ZERO strings for [`StaticArgumentKind::Surplus`],
-    /// so the number of rendered arguments is not in general the number of
-    /// classified ones.
+    /// Only [`StaticArgumentKind::Surplus`] renders nothing, so the number of
+    /// rendered arguments is not in general the number of classified ones.
     pub(super) fn render_static_call_argument(
         &self,
-        kind: StaticArgumentKind<'_>,
+        kind: &StaticArgumentKind,
         function: &MirFunction,
         arg: &Operand,
-        free_function_type_params: &HashSet<Symbol>,
         callee_bindings: Option<&CalleeTypeParamBindings>,
-        rendered_args: &mut Vec<String>,
-    ) -> Result<(), EmitError> {
-        match kind {
-            StaticArgumentKind::Surplus => {}
-            // A site that monomorphized binds `T` from this argument. A site
-            // that demoted instantiates the callee at `T = SmeltUnknown` in
-            // every other position (callback adapters, the call's own type),
-            // so the argument erases too: passing it concrete pinned `T` to
-            // its own type against an adapter built for the erased `T`
-            // (radash `iterate(n, acc => acc + i, 0)`, E0308). An argument
-            // that is already erased, or a type parameter forwarded from the
-            // caller (`repeat(x, n - 1)` inside `repeat<T>`), passes through as
-            // before: it pins no concrete type.
-            StaticArgumentKind::CalleeGeneric { .. }
-                if callee_bindings.is_none()
-                    && !crate::generic_bindings::actual_type_is_erased(
-                        self.mir,
-                        self.operand_ty(arg)?,
-                        &|name| self.is_union_arm_param(name),
-                    ) =>
-            {
-                rendered_args.push(self.erase(arg)?.into_string());
+    ) -> Result<Option<RustExpr>, EmitError> {
+        Ok(Some(match kind {
+            StaticArgumentKind::Surplus => return Ok(None),
+            StaticArgumentKind::AsIs => self.operand_expr(arg)?,
+            StaticArgumentKind::Erased => self.erase(arg)?,
+            StaticArgumentKind::AtType(ty)
+            | StaticArgumentKind::CalleeGeneric { source_ty: ty }
+            | StaticArgumentKind::MonomorphizingPassthrough { source_ty: ty } => {
+                self.value_at_type(arg, *ty)?
             }
-            StaticArgumentKind::CalleeGeneric { target_ty } => {
-                rendered_args.push(
-                    self.callee_generic_argument_expr(
-                        arg,
-                        function,
-                        target_ty,
-                        free_function_type_params,
-                    )?
-                    .into_string(),
-                );
-            }
-            StaticArgumentKind::BorrowedCallback { target_ty } => {
-                rendered_args.push(
-                    self.borrowed_function_argument_expr(arg, target_ty, callee_bindings)?
-                        .into_string(),
-                );
-            }
+            StaticArgumentKind::BorrowedCallback {
+                target_ty,
+                under_bindings,
+            } => self.borrowed_function_argument_expr(
+                arg,
+                *target_ty,
+                callee_bindings.filter(|_| *under_bindings),
+            )?,
+            StaticArgumentKind::ClassCallback {
+                target_ty,
+                bindings,
+            } => self.class_callback_argument_expr(arg, *target_ty, bindings)?,
             StaticArgumentKind::MutableReference {
                 substituted_target_ty,
                 caller_side,
@@ -385,17 +421,14 @@ impl FunctionEmitter<'_> {
                 // `SmeltList<T>` vs `SmeltList<SmeltUnknown>` mismatch and
                 // demoted every lifted caller that forwards a mutable list to a
                 // lifted callee.
-                let caller_scope;
-                let scope = if caller_side {
-                    caller_scope = self.current_function_type_params();
-                    &caller_scope
+                let scope = if *caller_side {
+                    self.current_function_type_params()
+                } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
+                    self.callee_class_type_params(function)
                 } else {
-                    free_function_type_params
+                    self.callee_free_function_type_params(function)
                 };
-                rendered_args.push(
-                    self.mutable_reference_argument_expr(arg, substituted_target_ty, Some(scope))?
-                        .into_string(),
-                );
+                self.mutable_reference_argument_expr(arg, *substituted_target_ty, Some(&scope))?
             }
             StaticArgumentKind::OwnedGenericCallback {
                 declared_target_ty,
@@ -405,55 +438,229 @@ impl FunctionEmitter<'_> {
                 // the DECLARED slot ABI: a bare `T` parameter is passed by
                 // reference (`Fn(&T)` instantiates to `Fn(&f64)`), while the
                 // instantiated `Fn(f64)` alone would be by value (E0308).
-                let value = self.value_at_type(arg, substituted_target_ty)?;
+                let value = self.value_at_type(arg, *substituted_target_ty)?;
                 let caller_scope = self.current_function_type_params();
                 let value_side = TypeSubstitution::lexical(&caller_scope);
-                let rendered = match callee_bindings {
+                match callee_bindings {
                     Some(bindings) => {
                         let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(bindings);
                         self.slot_abi_bridge(
                             &value,
-                            (substituted_target_ty, &value_side),
-                            (declared_target_ty, &slot),
+                            (*substituted_target_ty, &value_side),
+                            (*declared_target_ty, &slot),
                         )?
                     }
                     None => value,
-                };
-                rendered_args.push(rendered.into_string());
+                }
             }
-            StaticArgumentKind::MonomorphizingPassthrough { source_ty } => {
-                rendered_args.push(self.value_at_type(arg, source_ty)?.into_string());
-            }
-            StaticArgumentKind::DemotingErased { place, source_ty } => {
-                rendered_args.push(
-                    self.demoting_erased_argument_expr(place, source_ty)?
-                        .into_string(),
-                );
+            StaticArgumentKind::DemotingErased { source_ty } => {
+                let place = arg
+                    .place()
+                    .ok_or_else(|| EmitError::new("a demoting argument is not a place"))?;
+                self.demoting_erased_argument_expr(place, *source_ty)?
             }
             // A record target the function's own `name`/`length` can fill is
             // built from them; any other target keeps its default.
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
-                let value = match self.function_record_expr(Some(arg), source_ty, target_ty)? {
+                match self.function_record_expr(Some(arg), source_ty, *target_ty)? {
                     Some(record) => record,
-                    None => self.default_value(target_ty)?,
-                };
-                rendered_args.push(value.into_string());
+                    None => self.default_value(*target_ty)?,
+                }
             }
-            StaticArgumentKind::Coerced { target_ty } => {
-                // The target is the CALLEE's declared parameter type, so the
-                // render scope is the seam's intersection rather than the
-                // caller's own lexical scope (H42).
-                rendered_args.push(
-                    self.value_at_type_in(
+            // The target is the CALLEE's declared parameter type, so the
+            // render scope is the seam's intersection rather than the
+            // caller's own lexical scope (H42).
+            StaticArgumentKind::Coerced { target_ty } => self.value_at_type_in(
+                arg,
+                *target_ty,
+                &self.callee_parameter_render_scope(function),
+            )?,
+        }))
+    }
+
+    /// Render the arguments of a call that `arguments` decided, in order.
+    pub(super) fn render_call_arguments(
+        &self,
+        arguments: &CallArguments,
+        function: &MirFunction,
+        args: &[Operand],
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+    ) -> Result<Vec<RustExpr>, EmitError> {
+        arguments
+            .kinds
+            .iter()
+            .zip(args)
+            .filter_map(|(kind, arg)| {
+                self.render_static_call_argument(kind, function, arg, callee_bindings)
+                    .transpose()
+            })
+            .collect()
+    }
+
+    /// Decide how the arguments of the call `function(args)` cross, for a call
+    /// that pins `pinned` on its callee. A method's receiver is `args[0]` and
+    /// has no crossing of its own.
+    pub(super) fn decide_call_arguments(
+        &self,
+        function: &MirFunction,
+        args: &[Operand],
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<CallArguments, EmitError> {
+        let positional = |kinds| CallArguments {
+            layout: ArgumentLayout::Positional,
+            kinds,
+        };
+        match function.origin {
+            HirOrigin::ClassConstructor { .. } => self
+                .constructor_argument_kinds(function, args)
+                .map(positional),
+            HirOrigin::ClassMethod { .. } => {
+                let (receiver, rest) = args
+                    .split_first()
+                    .ok_or_else(|| EmitError::new("method call is missing a receiver"))?;
+                rest.iter()
+                    .zip(1..)
+                    .map(|(arg, index)| {
+                        self.method_argument_kind(function, receiver, index, arg, pinned)
+                    })
+                    .collect::<Result<_, _>>()
+                    .map(positional)
+            }
+            HirOrigin::ClassStaticMethod { .. } => (0..args.len())
+                .map(|index| self.static_method_argument_kind(function, index, pinned))
+                .collect::<Result<_, _>>()
+                .map(positional),
+            HirOrigin::Body(_) => self.free_call_arguments(function, args, pinned),
+        }
+    }
+
+    /// [`Self::decide_call_arguments`] for a free function.
+    fn free_call_arguments(
+        &self,
+        function: &MirFunction,
+        args: &[Operand],
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<CallArguments, EmitError> {
+        let layout = self.free_call_layout(function, args)?;
+        let free_params = self.callee_free_function_type_params(function);
+        let emitted = self.emitted_function_param_types(&self.emitted_signature_key(function)?)?;
+        let kinds = args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| {
+                let param = function.params.get(index).copied();
+                let local_ty = param
+                    .map(|target| Ok(self.function_local_decl(function, target)?.ty))
+                    .transpose()?;
+                match (layout, param.zip(local_ty)) {
+                    (ArgumentLayout::Positional, _) => self.classify_static_call_argument(
+                        function,
+                        index,
                         arg,
-                        target_ty,
-                        &self.callee_parameter_render_scope(function),
-                    )?
-                    .into_string(),
-                );
+                        param,
+                        emitted
+                            .as_ref()
+                            .and_then(|params| params.get(index).copied())
+                            .or(local_ty),
+                        &free_params,
+                        pinned.map(|call| &call.bindings),
+                    ),
+                    (ArgumentLayout::TrailingRest(rest), Some((target, target_ty)))
+                        if index < rest =>
+                    {
+                        Ok(self.rest_prefix_argument_kind(function, target, target_ty))
+                    }
+                    (ArgumentLayout::TrailingRest(_) | ArgumentLayout::WholeRest, _) => {
+                        Ok(StaticArgumentKind::Erased)
+                    }
+                }
+            })
+            .collect::<Result<_, EmitError>>()?;
+        Ok(CallArguments { layout, kinds })
+    }
+
+    /// A fixed argument before a packed erased list: the SECOND, shorter
+    /// argument ladder. It has three rungs (borrowed callback, mutable
+    /// reference, value) and lacks the callee-generic,
+    /// monomorphization-passthrough and demoting-erased ones, so every fixed
+    /// argument of such a call crosses at its declared type.
+    fn rest_prefix_argument_kind(
+        &self,
+        function: &MirFunction,
+        param: LocalId,
+        target_ty: TypeId,
+    ) -> StaticArgumentKind {
+        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
+            && !self
+                .function_parameter_requires_owned_in(function, param)
+                .unwrap_or(false)
+        {
+            StaticArgumentKind::BorrowedCallback {
+                target_ty,
+                under_bindings: false,
+            }
+        } else if self.parameter_needs_mutable_reference_in(function, param) {
+            StaticArgumentKind::MutableReference {
+                substituted_target_ty: target_ty,
+                caller_side: false,
+            }
+        } else {
+            StaticArgumentKind::AtType(target_ty)
+        }
+    }
+
+    /// Whether the call `function(args)` packs its trailing arguments.
+    fn free_call_layout(
+        &self,
+        function: &MirFunction,
+        args: &[Operand],
+    ) -> Result<ArgumentLayout, EmitError> {
+        let param_ty = |param: &LocalId| Ok(self.function_local_decl(function, *param)?.ty);
+        let arg_ty = |index: usize| args.get(index).map(|arg| self.operand_ty(arg)).transpose();
+        if let [only] = function.params.as_slice() {
+            let holds_a_list =
+                args.len() == 1 && arg_ty(0)?.is_some_and(|ty| self.is_unknown_list_type(ty));
+            if function.rest == Some(0)
+                && self.is_unknown_list_type(param_ty(only)?)
+                && !holds_a_list
+            {
+                return Ok(ArgumentLayout::WholeRest);
             }
         }
-        Ok(())
+        let lists = function
+            .params
+            .iter()
+            .map(|param| Ok(self.is_unknown_list_type(param_ty(param)?)))
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        let Some(rest) = lists.iter().position(|is_list| *is_list) else {
+            return Ok(ArgumentLayout::Positional);
+        };
+        // A single list argument that exactly fills the trailing
+        // erased-list slot is the parameter's own value, not one
+        // rest element. Pass it straight through (element-wise
+        // erased by `value_at_type`) instead of wrapping it in
+        // `vec![array]`. This must accept *any* list element
+        // type, not just `List<Unknown>`: e.g. `mergeAll(objects)`
+        // takes a single `object[]` parameter, and a concretely
+        // typed argument such as `[{ a: 1 }, …] as const` (a
+        // `List<Record>`) must still bind to `objects` directly.
+        // Genuine variadic rest functions pre-pack their
+        // arguments into a `ListLit` in the frontend, so this
+        // pass-through does not affect them.
+        //
+        // A fixed-width tuple is an array too (an overload body's
+        // `args` tuple handed to `readonly unknown[]`): it fills the
+        // slot element by element, not as one nested array.
+        let is_last = rest == lists.len().saturating_sub(1);
+        let filled_by_a_list = args.len() == lists.len()
+            && arg_ty(rest)?.is_some_and(|ty| {
+                matches!(self.mir.types.get(ty), Some(Type::List(_) | Type::Tuple(_)))
+            });
+        Ok(if is_last && args.len() >= rest && !filled_by_a_list {
+            ArgumentLayout::TrailingRest(rest)
+        } else {
+            ArgumentLayout::Positional
+        })
     }
 }
