@@ -39,8 +39,8 @@ interop) for a tagged runtime value. In Smelt that runtime value is
 `SmeltUnknown`, and every use of it is a cost to justify, not a way to make
 generated code type-check. The same team would refuse a rule that only fires
 for one library's spelling, so Smelt has no library-specific special cases:
-everything lowers through general rules. The full statement is in
-[`AGENTS.md`](AGENTS.md) ("Project scope", "SmeltUnknown boundaries").
+everything lowers through general rules. What a new erasure must prove is in
+[`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md).
 
 Because "it compiles" says nothing about either property, the project measures
 both behavior (generated test suites of real libraries, run in CI) and type
@@ -296,7 +296,7 @@ warning counts in `blocker-logs/clippy-baseline.json`. The baselines are listed
 in [`blocker-logs/README.md`](blocker-logs/README.md), the generated-test
 debugging workflow is in
 [`skills/smelt-debug-workflow/SKILL.md`](skills/smelt-debug-workflow/SKILL.md),
-and the rules no check can enforce are in [`AGENTS.md`](AGENTS.md).
+and the traps no check can catch are in [`AGENTS.md`](AGENTS.md).
 
 Repository layout outside `crates/`:
 

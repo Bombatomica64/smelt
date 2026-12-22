@@ -807,7 +807,7 @@ jobs:
 
       # SmeltUnknown ratchet: classify generated erasure and BLOCK on any rise in
       # avoidable erasure against remeda's own committed baseline (see
-      # `## SmeltUnknown enforcement` in AGENTS.md). A rise in legitimate
+      # "Adding an erasure" in docs/zero-avoidable-erasure.md). A rise in legitimate
       # boundaries never fails it. Runs even after a prior failure so the delta
       # is visible in the log; an absent crate fails here too, since the report
       # refuses a scan of no file.
@@ -823,7 +823,7 @@ jobs:
       # remeda file reach Rust concrete, generic or erased. No file may become
       # less typed than its record. Reads the sidecar the build wrote next to
       # the generated `src/`; a missing sidecar is a failure, not a skip. See
-      # `## Typedness ratchet` in AGENTS.md.
+      # blocker-logs/README.md.
       - name: Typedness ratchet (blocking)
         if: ${{ always() }}
         run: |
@@ -1226,7 +1226,7 @@ jobs:
 
       # SmeltUnknown ratchet: classify generated erasure and BLOCK on any rise in
       # avoidable erasure against the es-toolkit corpus baseline (see
-      # `## SmeltUnknown enforcement` in AGENTS.md): it may only stay equal or
+      # "Adding an erasure" in docs/zero-avoidable-erasure.md): it may only stay equal or
       # fall. Runs even after a prior failure so the delta is visible in the log.
       # An absent crate fails here too: the report refuses a scan of no file.
       # `--group` shows `compat/` apart from the rest, which is an earlier

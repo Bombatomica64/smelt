@@ -33,14 +33,15 @@ and pull requests labelled `run-regressions` (see the banner above `remeda-regre
 | `hono-ci-baseline.json` | edited by hand when a mark moves (see its `_comment`) | `scripts/check_library_gate.py` in the hono job | blocking, full mode |
 
 Baseline JSON is only ever rewritten by the tool that owns it, in the commit that moves the number.
-`AGENTS.md` (`## SmeltUnknown enforcement`, `## Typedness ratchet`) holds the rules for doing that.
+A change that lowers an erased or avoidable count re-snapshots the baseline in the same commit, then runs
+`scripts/readme_results.py --write`.
 
 ### Methodology and generated reports
 
 | File | What writes it | What reads it | Gates CI |
 | --- | --- | --- | --- |
-| `smelt-unknown-report.md` | by hand | AGENTS.md, README.md: how the SmeltUnknown metric is counted | no |
-| `typedness-report.md` | by hand | AGENTS.md, README.md: how the typedness metric is counted | no |
+| `smelt-unknown-report.md` | by hand | README.md: how the SmeltUnknown metric is counted | no |
+| `typedness-report.md` | by hand | README.md: how the typedness metric is counted | no |
 | `ts7-parity.md` | by hand, from `smelt ts7-parity-report` | README.md (`ts7-parity-report` row): how type parity with the TypeScript 7 checker is measured | no |
 | `library-probes.md` | `.github/workflows/library-probes.yml` (nightly; commits it) through `scripts/probe_libraries.py` | README.md, `.github/compat/README.md` | no |
 

@@ -48,7 +48,7 @@ AGENT_DOC_PATH = re.compile(
 
 # AGENTS.md is loaded into every agent session, so every byte is paid on every
 # task. A rule a check can enforce belongs in the check.
-AGENTS_BUDGET_BYTES = 4300
+AGENTS_BUDGET_BYTES = 1700
 INSTRUCTION_FILE = re.compile(r"(?:^|/)(?:AGENTS\.md|CLAUDE\.md|SKILL\.md|\.cursorrules|[^/]*\.mdc)\Z")
 ALLOWED_INSTRUCTION_FILE = re.compile(r"(?:AGENTS\.md|CLAUDE\.md|skills/[\w-]+/SKILL\.md)\Z")
 

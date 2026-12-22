@@ -240,8 +240,7 @@ impl FunctionEmitter<'_> {
     /// rendering spells that type. If it comes back `SmeltUnknown` the binding
     /// was carried all the way to the renderer and then dropped, and the
     /// emitted text silently agrees with an erased callee while the sibling
-    /// arguments were passed through concretely (CLAUDE.md, "SmeltUnknown
-    /// boundaries": erasure must be a boundary decision, never a rendering
+    /// arguments were passed through concretely (erasure must be a boundary decision, never a rendering
     /// accident).
     ///
     /// Four MIR shapes render the unknown carrier *faithfully*, and a binding to

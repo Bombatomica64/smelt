@@ -147,7 +147,7 @@ per-token method exposed (a loose `==` through the erased carrier, an erased
 ## Baselines
 
 There is one committed baseline per corpus. The current counts are in the SmeltUnknown table of
-the root `README.md`; the gating policy is in `AGENTS.md` (`## SmeltUnknown enforcement`).
+the root `README.md`; the gating policy is in `docs/zero-avoidable-erasure.md`.
 
 | Baseline | Corpus scanned in CI | CI step |
 | --- | --- | --- |
@@ -377,8 +377,8 @@ command exits 0. With it, the command exits 1 when:
 
 A rise in *legitimate-boundary* occurrences never fails the gate, so a documented boundary
 adapter does not block CI. `--update-baseline` rewrites the baseline only when the scan did not
-lose coverage. Enforcement policy, including when a rise may be reclassified, lives in `AGENTS.md`
-(`## SmeltUnknown enforcement`).
+lose coverage. Enforcement policy, including when a rise may be reclassified, lives in
+`docs/zero-avoidable-erasure.md`.
 
 ## Erasure reasons (decision-time records)
 
