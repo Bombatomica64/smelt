@@ -781,10 +781,10 @@ impl FunctionEmitter<'_> {
         self.emit_until_goto_terminator(block, stop, exit, out, visited)
     }
 
-    /// Ends a region that reached its `stop`. Falling off the end of a loop
-    /// body starts the next iteration, so its back edge needs no jump, unless
-    /// more of the body is written after the region: the `catch` block of an
-    /// open `try`, or a pending join, would then run first.
+    /// Ends a path that reached the region's `stop`. In a loop body that is the
+    /// next iteration: falling off the end gets there, unless text the path must
+    /// not run is still to be written after it (see `flow_state`, "Falling off
+    /// the end").
     fn end_region_at_stop(&self, stop: smelt_mir::BlockId, exit: RegionExit, out: &mut String) {
         if matches!(exit, RegionExit::LoopBody { .. }) && self.flow.body_continues_after(stop) {
             out.push_str(&self.flow.innermost_continue());

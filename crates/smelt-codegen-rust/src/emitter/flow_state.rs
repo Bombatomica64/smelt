@@ -33,6 +33,14 @@
 //! `continue`/`break` written inside a labelled block to name its loop, so
 //! those jumps are labelled even for the innermost loop when such a block was
 //! opened inside it ([`ControlFlowState::innermost_loop_needs_label`]).
+//!
+//! **Falling off the end.** A `catch` block or a join is written once, after
+//! the body whose paths share it, so whatever falls off the end of that body
+//! runs it. A path may therefore fall off only when that text is what it runs
+//! next; every other path has to leave by a jump. The end of a loop's body is
+//! the one place where the next iteration needs no jump, and it is the end only
+//! while nothing is still to be written after it in that body
+//! ([`ControlFlowState::body_continues_after`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
