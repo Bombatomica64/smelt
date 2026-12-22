@@ -206,9 +206,12 @@ impl LoweringCtx<'_> {
     /// arm evaluates the arguments and makes the call. Absent
     /// arm, the result is `undefined`.
     ///
-    /// Arguments that run no code (`argument_runs_no_code`) have no effect to
-    /// skip, so a call with only those keeps the single lowering and its
-    /// emitted Rust stays as it was.
+    /// The present arm calls the unwrapped function, so it is the same call
+    /// `f(args)` is, with the enclosing `catch` as its unwind edge.
+    ///
+    /// Outside a `catch`, a call whose arguments run no code
+    /// (`argument_runs_no_code`) has nothing to skip and nothing to unwind to:
+    /// it keeps the single lowering, one `f.map(|f| f(args))`.
     pub(super) fn lower_optional_closure_call(
         &mut self,
         callee: ExprId,
@@ -227,7 +230,8 @@ impl LoweringCtx<'_> {
         for arg in args {
             effectful |= !self.argument_runs_no_code(*arg)?;
         }
-        if !effectful {
+        let unwind = self.current_exception_handler();
+        if !effectful && unwind.is_none() {
             return Ok(None);
         }
         let callee_operand = self.lower_expr(callee)?;
@@ -251,41 +255,47 @@ impl LoweringCtx<'_> {
             else_block: absent_block,
         })?;
 
-        // Present arm: evaluate the arguments and make the call exactly as the
-        // single lowering makes it, on the still-optional callee (the emitter's
-        // optional call answers the function's result here), so the branch adds
-        // no unwrapped or intermediate value of its own.
+        // Present arm: unwrap the function, evaluate the arguments, make the
+        // call, and store its answer at the chain's own type.
         self.switch_to(present_block);
+        let function_value = self.assign_temp(
+            inner_ty,
+            span,
+            Rvalue::Use(Operand::Copy(Place::Local(callee_local))),
+        )?;
         let mut lowered_args = Vec::with_capacity(args.len());
         for arg in args {
             lowered_args.push(self.lower_expr(*arg)?);
         }
-        let present_callee = Operand::Copy(Place::Local(callee_local));
         let returns_future = function.is_async
             || matches!(
                 self.krate.types.get(function.return_ty),
                 Some(Type::Future(_))
             );
-        let unwind = self.current_exception_handler();
+        let answer = self.push_temp(function.return_ty, span);
         if function.may_throw || (!returns_future && unwind.is_some()) {
             let after_call = self.function.push_block(span);
             self.terminate(Terminator::Call {
-                callee: Callee::Indirect(present_callee),
+                callee: Callee::Indirect(function_value),
                 args: lowered_args,
-                dest,
+                dest: answer,
                 target: after_call,
                 unwind,
             })?;
             self.switch_to(after_call);
         } else {
             self.block_mut()?.statements.push(Statement::Assign {
-                dest,
+                dest: answer,
                 value: Rvalue::ClosureCall {
-                    callee: present_callee,
+                    callee: function_value,
                     args: lowered_args,
                 },
             });
         }
+        self.block_mut()?.statements.push(Statement::Assign {
+            dest,
+            value: Rvalue::Use(Operand::Copy(Place::Local(answer))),
+        });
         let present_tail = self.current_block;
 
         // Absent arm: the chain short-circuits to `undefined`.

@@ -66,11 +66,22 @@ impl ModuleBuilder<'_> {
         // JavaScript evaluates the callee (`object[key]`) before the
         // arguments, so the member read is lowered first.
         let callee = self.computed_member(member, body)?;
-        let callee_span = self.span(member.span.start, member.span.end);
+        self.member_value_call(callee, member.span, call, body)
+    }
+
+    /// Call `callee`, the value the member at `member_span` holds.
+    pub(in crate::lowering) fn member_value_call(
+        &mut self,
+        callee: smelt_hir::ExprId,
+        member_span: oxc::span::Span,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let callee_span = self.span(member_span.start, member_span.end);
         let mut callee = self.present_at_object_position(callee, callee_span, body);
         let callee_ty = Self::expr_ty(body, callee);
         if self.callable_through_erased_abi(callee_ty) {
-            return self.erased_value_call(callee, member.span, call, body);
+            return self.erased_value_call(callee, member_span, call, body);
         }
         if let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() {
             let fixed_param_count = function.rest.unwrap_or(function.params.len());
@@ -111,7 +122,7 @@ impl ModuleBuilder<'_> {
         // inventing a value: substituting the first argument (or
         // `undefined`) for the call's result silently drops the call.
         Err(SmeltError::unsupported(
-            self.span(member.span.start, member.span.end),
+            self.span(member_span.start, member_span.end),
             format!(
                 "computed member callee is not callable ({:?})",
                 self.ctx.krate.types.get(callee_ty)
@@ -273,7 +284,10 @@ impl ModuleBuilder<'_> {
         callee_call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let callee = self.call_expression(callee_call, body)?;
+        let callee = match self.pinned_read(&call.callee, body) {
+            Some(pinned) => pinned,
+            None => self.call_expression(callee_call, body)?,
+        };
         let callee_ty = Self::expr_ty(body, callee);
         // `f(x)(...args)`: the spread list is the argument list, not one argument.
         if Self::call_has_spread_arguments(call) {
@@ -468,14 +482,20 @@ impl ModuleBuilder<'_> {
         callee_expression: &Expression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let mut callee = self.expression(callee_expression, body)?;
+        let pinned = self.pinned_read(&call.callee, body);
+        let mut callee = match pinned {
+            Some(read) => read,
+            None => self.expression(callee_expression, body)?,
+        };
         let mut callee_ty = Self::expr_ty(body, callee);
         // The call is made at the asserted function type: that is the signature
         // the arguments were written against.
-        if matches!(
-            peel(&call.callee, Wrappers::Parens),
-            Expression::TSAsExpression(_) | Expression::TSSatisfiesExpression(_)
-        ) {
+        if pinned.is_none()
+            && matches!(
+                peel(&call.callee, Wrappers::Parens),
+                Expression::TSAsExpression(_) | Expression::TSSatisfiesExpression(_)
+            )
+        {
             let asserted = self.expression(&call.callee, body)?;
             let asserted_ty = Self::expr_ty(body, asserted);
             if matches!(

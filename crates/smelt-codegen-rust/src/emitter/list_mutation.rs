@@ -513,7 +513,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_unshift_expr(
         &self,
         list: &Operand,
-        items: &[Operand],
+        items: &[MirListSpliceItem],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let list_ty = self.operand_ty(list)?;
@@ -522,13 +522,6 @@ impl FunctionEmitter<'_> {
         };
         if !matches!(self.mir.types.get(dest_ty), Some(Type::Float)) {
             return Err(EmitError::new("list unshift destination must be number"));
-        }
-        for item in items {
-            if self.operand_ty(item)? != *item_ty {
-                return Err(EmitError::new(
-                    "list unshift item must match the list element type",
-                ));
-            }
         }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
             return Err(EmitError::new(
@@ -541,22 +534,20 @@ impl FunctionEmitter<'_> {
         // read the list (`xs.unshift(xs[0], xs[1])`).
         let insertion = match items {
             [] => String::new(),
-            [item] => format!(
+            [item] if !item.spread => format!(
                 "let smelt_unshift_item = {item_text}; {list_mut}.insert(0, smelt_unshift_item); ",
-                item_text = self.operand_expr(item)?.delimited(),
+                item_text = self
+                    .list_inserted_item_expr(item, *item_ty, list_ty)?
+                    .delimited(),
                 list_mut = list_mut.tight()
             ),
-            _ => {
-                let items_text = items
-                    .iter()
-                    .map(|item| Ok(self.operand_expr(item)?.delimited().to_owned()))
-                    .collect::<Result<Vec<_>, EmitError>>()?
-                    .join(", ");
-                format!(
-                    "let smelt_unshift_items = [{items_text}]; {list_mut}.splice(0..0, smelt_unshift_items); ",
-                    list_mut = list_mut.tight()
-                )
-            }
+            _ => format!(
+                "let smelt_unshift_items = {items_text}; {list_mut}.splice(0..0, smelt_unshift_items); ",
+                items_text = self
+                    .list_splice_replacement_expr(items, *item_ty, list_ty)?
+                    .delimited(),
+                list_mut = list_mut.tight()
+            ),
         };
         Ok(RustExpr::atom(format!(
             "{{ {insertion}{list_text}.len() as f64 }}",
@@ -882,7 +873,7 @@ impl FunctionEmitter<'_> {
                 .is_some_and(|owned| owned.contains(local));
             if reachable
                 && !list_text.is_plain_vec()
-                && self.callback_may_read_lists(comparator_operand)
+                && self.callback_may_read_lists(comparator_operand)?
             {
                 let sorted = self.list_sort_comparator_expr(
                     comparator_operand,

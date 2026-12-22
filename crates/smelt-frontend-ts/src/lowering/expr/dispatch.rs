@@ -23,6 +23,46 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The local `expression` is pinned to while the rest of its optional link
+    /// is lowered, with the type its reads have (`pinned_nodes`).
+    pub(in crate::lowering) fn pinned_temp(
+        &self,
+        expression: &Expression<'_>,
+    ) -> Option<(smelt_hir::LocalId, smelt_hir::TypeId)> {
+        self.pinned_nodes
+            .iter()
+            .rev()
+            .find(|(node, _, _)| *node == std::ptr::from_ref(expression).addr())
+            .map(|&(_, temp, present_ty)| (temp, present_ty))
+    }
+
+    /// A read of the local `expression` is pinned to; `None` for an expression
+    /// that is not pinned.
+    pub(in crate::lowering) fn pinned_read(
+        &self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let (temp, present_ty) = self.pinned_temp(expression)?;
+        let span = self.expression_span(expression);
+        let stored_ty = Self::local_ty(body, temp);
+        let read = body.push_expr(Expr {
+            kind: ExprKind::Local(temp),
+            ty: stored_ty,
+            span,
+        });
+        // A pin at the binding's own type needs no assertion: the read is
+        // already the value at that type.
+        if stored_ty == present_ty {
+            return Some(read);
+        }
+        Some(body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: read },
+            ty: present_ty,
+            span,
+        }))
+    }
+
     /// [`Self::expression_with_hint`], the bindings the expression reads taken as
     /// initialized (`early_reads`).
     fn initialized_expression_with_hint(
@@ -32,29 +72,8 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.refuse_computed_base_read(expression)?;
-        if let Some(&(_, temp, present_ty)) = self
-            .pinned_nodes
-            .iter()
-            .rev()
-            .find(|(node, _, _)| *node == std::ptr::from_ref(expression).addr())
-        {
-            let span = self.expression_span(expression);
-            let stored_ty = Self::local_ty(body, temp);
-            let read = body.push_expr(Expr {
-                kind: ExprKind::Local(temp),
-                ty: stored_ty,
-                span,
-            });
-            // A pin at the binding's own type needs no assertion: the read is
-            // already the value at that type.
-            if stored_ty == present_ty {
-                return Ok(read);
-            }
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: read },
-                ty: present_ty,
-                span,
-            }));
+        if let Some(read) = self.pinned_read(expression, body) {
+            return Ok(read);
         }
         let anchor = self.expression_span(expression);
         // A value for an `Iterable<T>` slot is spelled as the array it most
