@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, ensure, smelt_in};
+use crate::common::{TempProject, TestResult, ensure, generated_fn, smelt_in};
 use crate::verified_program;
 
 /// How each function of the fixture must be emitted: its declaration's start,
@@ -76,7 +76,7 @@ const SIGNATURES: &[(&str, &str)] = &[
 /// returning `T`, callable aliases (assigned, `TypeAlias`, PEP 695, and an
 /// alias of an alias), quoted annotations, a constrained `TypeVar`, defaults
 /// of the generic function and of the callback, an exception the callback
-/// raises, and an argument of a subclass. A generic callback keeps a type
+/// raises, an argument of a subclass, and a `T` that is `int | float`. A generic callback keeps a type
 /// parameter of its own, whether or not it is spelled like the callee's.
 ///
 /// Type preservation: each function is emitted generic, its value and its
@@ -95,7 +95,11 @@ fn generic_callables() -> TestResult {
             format!("`{function}` is not emitted as `{signature}`:\n{program}"),
         )?;
     }
-    Ok(())
+    let numbers = generated_fn(&program, "numbers")?;
+    ensure(
+        !numbers.contains("smelt_unknown"),
+        format!("`numbers` passes its `int | float` without erasing it:\n{numbers}"),
+    )
 }
 
 /// A call whose arguments disagree about a type parameter is still refused:

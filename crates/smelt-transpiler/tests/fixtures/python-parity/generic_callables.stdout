@@ -20,3 +20,9 @@ dog+animal animal+dog
 4 4
 4 A
 IndexError list index out of range
+text 2.5
+False 2.5 2.5 (7, 2.5) (2.5, 7)
+text 3.0
+True 3.0 3.0 (7, 3.0) (3.0, 7)
+text 4
+True 4 4 (7, 4) (4, 7)

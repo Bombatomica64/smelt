@@ -226,3 +226,26 @@ try:
     print(first(empty))
 except IndexError as error:
     print("IndexError", error)
+
+
+def text(value: int | float) -> bool:
+    print("text", value)
+    return value > 2.75
+
+
+def same(value: T) -> T:
+    return value
+
+
+def swap(left: T, right: T) -> tuple[T, T]:
+    return (right, left)
+
+
+def numbers(x: int | float) -> None:
+    # `T` is `int | float`: each value stays the int or the float it is.
+    print(check(x, text), twice(x, same), apply(same, x), swap(x, 7), swap(7, x))
+
+
+numbers(2.5)
+numbers(3.0)
+numbers(4)

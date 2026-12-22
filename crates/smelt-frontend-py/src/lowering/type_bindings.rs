@@ -216,10 +216,8 @@ impl ModuleBuilder<'_> {
     /// class extending it, `int | None` beside `int`. The first when there is
     /// none, which the argument that disagrees with it then fails against.
     ///
-    /// `ty` would join `1` and `"x"` to the new union `int | str`. That union
-    /// is not made up here: the backend carries a parameter bound to a union
-    /// erased, and an `int | float` comes back from the erased carrier as
-    /// whichever arm reads the number first.
+    /// `ty` would join `1` and `"x"` to the new union `int | str`; only a union
+    /// one of the arguments already has is found here.
     fn common_type(&self, types: &[TypeId]) -> Option<TypeId> {
         types
             .iter()
