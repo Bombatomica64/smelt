@@ -214,7 +214,13 @@ pub(crate) fn wider_arguments(
             TypeArgumentValue::Unresolved(_) => None,
         })
         .collect();
-    if narrow.len() != returned.len() {
+    // Nothing is wider than an erased type: the destination asserts one there
+    // (`flat(value) as R[]`).
+    if narrow.len() != returned.len()
+        || narrow
+            .iter()
+            .any(|(_, ty)| holds_erased(mir, *ty, call.spelled))
+    {
         return Vec::new();
     }
     let own = substituted_type_id_interning(mir, declared, &bound_to(&narrow));

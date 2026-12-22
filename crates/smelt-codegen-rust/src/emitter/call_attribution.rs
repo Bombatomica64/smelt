@@ -70,8 +70,8 @@ use crate::EmitError;
 use crate::bound_traits::BoundMemberKind;
 use crate::destination_instances::{destination_of, instance_at_destination, wider_arguments};
 use crate::generic_bindings::{
-    CalleeTypeParamBindings, TypeParamBinding, bind_class_type_params,
-    collect_bindings_from_types_in_scope, type_param_occurs,
+    CalleeTypeParamBindings, TypeParamBinding, collect_bindings_from_types_in_scope,
+    type_param_occurs,
 };
 use crate::prepared::PreparedProgram;
 use crate::type_substitution::TypeSubstitution;
@@ -989,7 +989,16 @@ impl Attribution<'_> {
         for (name, asked) in self.destination_arguments(caller, body, call, site.dest) {
             let name = symbol(self.mir, name);
             if let Some(argument) = found.iter_mut().find(|found| found.parameter == name) {
-                argument.destination = Some(asked);
+                argument.destination = Some(match asked {
+                    DestinationArgument::Taken(wider) if wider.rust != argument.ty.rust => {
+                        DestinationArgument::Kept {
+                            wider,
+                            reason: "the implementation is not generic over all it returns"
+                                .to_owned(),
+                        }
+                    }
+                    asked => asked,
+                });
             }
         }
         found
@@ -1068,16 +1077,18 @@ impl Attribution<'_> {
                     .map(|param| param.name)
                     .collect()
             });
-        let bindings = instance.map(|ty| {
-            bind_class_type_params(self.mir, &names, ty, &|name| {
-                caller.is_union_arm_param(name)
-            })
+        // What the instance's Rust type is spelled at, a type parameter of the
+        // caller included (`Box_<T>`): `type_argument` reads what is erased.
+        let passed = instance.and_then(|ty| match self.mir.types.get(ty) {
+            Some(Type::Class { args, .. }) if args.len() == names.len() => Some(args),
+            _ => None,
         });
         names
             .into_iter()
-            .map(|name| {
-                let binding = bindings.as_ref().and_then(|bound| bound.get(name));
-                (name, binding)
+            .enumerate()
+            .map(|(index, name)| {
+                let ty = passed.and_then(|args| args.get(index));
+                (name, ty.map(|ty| TypeParamBinding::Concrete(*ty)))
             })
             .collect()
     }

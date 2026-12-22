@@ -58,8 +58,8 @@ pub struct SettledProgram<'mir> {
 impl<'mir> SettledProgram<'mir> {
     /// Settle `mir`: borrowed when the transpiler already did
     /// (`settle_implicit_generics`, `settle_argument_lists`,
-    /// `settle_class_getter_slots`, `settle_destination_instances`), a settled copy otherwise, so codegen's
-    /// own callers emit the same program.
+    /// `settle_class_getter_slots`, `settle_destination_instances`), a settled
+    /// copy otherwise, so codegen's own callers emit the same program.
     ///
     /// # Errors
     ///
