@@ -409,10 +409,14 @@ fn declared_key(
     let name = get_property_name_from_type_exported(ty);
     let object_ty = converter.checker().get_type_at_location(object);
     let present = converter.checker().get_non_nullable_type(object_ty);
+    // A lookup by name also answers with what every object inherits
+    // (`cookies["constructor"]` of a `Record<string, string>`).
     converter
         .checker()
-        .get_property_of_type_exported(present, &name)?;
-    Some(name.into_owned())
+        .get_properties_of_type_exported(present)
+        .iter()
+        .any(|member| member.name() == name)
+        .then(|| name.into_owned())
 }
 
 /// The function type of the slot taking the generic function `node` names

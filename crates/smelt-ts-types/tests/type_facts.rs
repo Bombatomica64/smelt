@@ -1035,6 +1035,7 @@ const NAME = "size";
 /*e*/maybe?.["size"]; /*f*/shape.tags["length"];
 /*g*/shape[either]; /*h*/shape[next()]; /*i*/shape[holder.key]; /*j*/open["size"]; /*k*/open[NAME];
 const { [/*l*/NAME]: size, [/*m*/either]: other } = shape;
+/*n*/open["constructor"]; /*o*/shape["toString"];
 "#;
     let facts = facts(source)?;
     let key = |mark: &str, text: &str| -> Result<Option<&str>, String> {
@@ -1055,5 +1056,7 @@ const { [/*l*/NAME]: size, [/*m*/either]: other } = shape;
     assert_eq!(key("/*k*/", "open[NAME]")?, None, "an index signature");
     assert_eq!(key("/*l*/", "NAME")?, Some("size"));
     assert_eq!(key("/*m*/", "either")?, None, "two keys");
+    assert_eq!(key("/*n*/", "open[\"constructor\"]")?, None, "inherited");
+    assert_eq!(key("/*o*/", "shape[\"toString\"]")?, None, "inherited");
     Ok(())
 }
