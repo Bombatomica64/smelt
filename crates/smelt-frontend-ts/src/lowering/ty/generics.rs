@@ -818,7 +818,7 @@ impl ModuleBuilder<'_> {
     /// Why `unknown` and not TypeScript's default / constraint / contextual
     /// type: the call's HIR type must agree with what the EMITTED callee
     /// returns, and Rust codegen binds a callee's type parameters from the
-    /// call's ARGUMENTS only (`static_call_monomorphization` in
+    /// call's ARGUMENTS only (`decide_call_monomorphization` in
     /// `smelt-codegen-rust`). A parameter no argument binds is therefore
     /// erased at every such call site — either the definition erases it
     /// outright (`liftable_type_params` finds no inference source, e.g. a

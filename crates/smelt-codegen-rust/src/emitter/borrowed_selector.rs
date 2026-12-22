@@ -49,6 +49,7 @@ impl FunctionEmitter<'_> {
                 let Terminator::Call {
                     callee: Callee::Static(target),
                     args,
+                    dest,
                     ..
                 } = term
                 else {
@@ -59,12 +60,12 @@ impl FunctionEmitter<'_> {
                 let Some(index) = args.iter().position(|arg| arg.local() == Some(local)) else {
                     return Ok(None);
                 };
-                if reads != 1 || call.replace((*target, args, index)).is_some() {
+                if reads != 1 || call.replace((*target, args, *dest, index)).is_some() {
                     return Ok(None);
                 }
             }
         }
-        let (Some(id), Some((target, args, index))) = (definition, call) else {
+        let (Some(id), Some((target, args, dest, index))) = (definition, call) else {
             return Ok(None);
         };
         let closure = self.mir_closure(id)?;
@@ -97,7 +98,9 @@ impl FunctionEmitter<'_> {
         if self.function_parameter_requires_owned_in(callee, slot)? {
             return Ok(None);
         }
-        let Some(site) = self.static_call_monomorphization(callee, args, None)? else {
+        let Some(site) =
+            self.call_monomorphization(callee, args, Some(self.local_decl(dest)?.ty))?
+        else {
             return Ok(None);
         };
         let params = self.emitted_function_param_types(&self.emitted_signature_key(callee)?)?;

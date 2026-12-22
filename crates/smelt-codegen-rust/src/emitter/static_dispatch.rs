@@ -450,6 +450,21 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The function `member` of `class` enters, for a member that is a call.
+    pub(super) fn static_dispatch_target(
+        &self,
+        class: Symbol,
+        member: StaticMember,
+    ) -> Option<&MirFunction> {
+        match member {
+            StaticMember::Call(method) => self.implementing_static_method(class, method),
+            StaticMember::Construct => crate::classes::find_class(self.mir, class)
+                .and_then(|found| found.constructor)
+                .and_then(|id| self.function_by_id(id)),
+            StaticMember::Get(_) | StaticMember::Set(_) | StaticMember::ClassValue => None,
+        }
+    }
+
     /// One `Rvalue::StaticDispatch`, as the fallible call it is.
     pub(super) fn static_dispatch_call(
         &self,
@@ -473,11 +488,11 @@ impl FunctionEmitter<'_> {
             let HirOrigin::ClassStaticMethod { class: owner, .. } = target.origin else {
                 return Err(EmitError::new("a static method is not a static method"));
             };
-            let call = self.class_static_method_call(target, owner, args, Some(named))?;
+            let call = self.class_static_method_call(target, owner, args, Some(named), None)?;
             // A static method with its own generics answers its type at this
             // call's instantiation, as a direct call does.
             let source_ty = self
-                .static_call_monomorphization(target, args, None)?
+                .call_monomorphization(target, args, None)?
                 .map_or(target.return_ty, |pinned| pinned.return_ty);
             return Ok((call, source_ty));
         }
@@ -497,9 +512,9 @@ impl FunctionEmitter<'_> {
                     let HirOrigin::ClassStaticMethod { class: owner, .. } = target.origin else {
                         return Err(EmitError::new("a static method is not a static method"));
                     };
-                    let call = self.class_static_method_call(target, owner, args, None)?;
+                    let call = self.class_static_method_call(target, owner, args, None, None)?;
                     let source_ty = self
-                        .static_call_monomorphization(target, args, None)?
+                        .call_monomorphization(target, args, None)?
                         .map_or(target.return_ty, |pinned| pinned.return_ty);
                     Ok((call, source_ty))
                 }
@@ -531,7 +546,7 @@ impl FunctionEmitter<'_> {
         let source_ty = match member {
             StaticMember::Call(method) => match self.implementing_static_method(class, method) {
                 Some(target) => self
-                    .static_call_monomorphization(target, args, None)?
+                    .call_monomorphization(target, args, None)?
                     .map_or(signature.ret_ty, |pinned| pinned.return_ty),
                 None => signature.ret_ty,
             },
