@@ -2053,21 +2053,60 @@ impl FunctionEmitter<'_> {
         if self.local_write_count(source_local) > 1 {
             return Err(EmitError::new("list callback is selected at runtime"));
         }
-        for block in &self.function.blocks {
-            for statement in &block.statements {
-                if let Statement::Assign {
+        self.constructed_closure(source_local).map_or_else(
+            || {
+                Err(EmitError::new(
+                    "list callback closure construction was not found",
+                ))
+            },
+            |id| self.closure_expr_for_type(id, dest_ty),
+        )
+    }
+
+    /// The closure constructed into `local`.
+    fn constructed_closure(&self, local: LocalId) -> Option<smelt_mir::ClosureId> {
+        self.function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .find_map(|statement| match statement {
+                Statement::Assign {
                     dest,
                     value: Rvalue::Closure { id, .. },
-                } = statement
-                    && *dest == source_local
-                {
-                    return self.closure_expr_for_type(*id, dest_ty);
-                }
-            }
-        }
-        Err(EmitError::new(
-            "list callback closure construction was not found",
-        ))
+                } if *dest == local => Some(*id),
+                _ => None,
+            })
+    }
+
+    /// Whether calling the callback `operand` may read a list of this frame or
+    /// program: it is not a closure built here, it captures something other
+    /// than a scalar, it reads a module binding, or it calls other code.
+    pub(super) fn callback_may_read_lists(&self, operand: &Operand) -> bool {
+        let closure = operand
+            .local()
+            .map(|local| self.closure_source_local(local))
+            .filter(|local| self.local_write_count(*local) <= 1)
+            .and_then(|local| self.constructed_closure(local))
+            .and_then(|id| self.mir.closures.iter().find(|closure| closure.id == id));
+        closure.is_none_or(|closure| {
+            closure.captures.iter().any(|capture| {
+                !matches!(
+                    self.mir.types.get(capture.ty),
+                    Some(Type::Bool | Type::Int | Type::Float | Type::String)
+                )
+            }) || closure.blocks.iter().any(|block| {
+                matches!(block.terminator, Some(Terminator::Call { .. }))
+                    || block.statements.iter().any(|statement| {
+                        matches!(
+                            statement,
+                            Statement::Assign {
+                                value: Rvalue::GlobalGet { .. } | Rvalue::Closure { .. },
+                                ..
+                            }
+                        )
+                    })
+            })
+        })
     }
 }
 
