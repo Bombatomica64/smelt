@@ -1,8 +1,9 @@
 # Strictest possible Clippy configuration.
 # Thresholds are tightened well below the defaults.
 
-# Minimum Supported Rust Version: the workspace `rust-version` in Cargo.toml.
-msrv = "1.100.0"
+# No `msrv` here: Clippy reads each package's own `rust-version`. The compiler
+# crates and `smelt-runtime`, whose text is emitted into generated crates, have
+# different floors.
 
 # Lower the cognitive-complexity ceiling (default: 25).
 cognitive-complexity-threshold = 10
