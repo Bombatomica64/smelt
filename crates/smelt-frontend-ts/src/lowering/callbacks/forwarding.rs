@@ -239,7 +239,7 @@ impl ModuleBuilder<'_> {
                     ExprKind::ClosureCall { callee, args }
                 } else {
                     let callee = closure_body.push_expr(Expr {
-                        kind: ExprKind::Item(item),
+                        kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED),
                         ty,
                         span,
                     });
@@ -416,7 +416,7 @@ impl ModuleBuilder<'_> {
             }));
         }
         let callee = closure_body.push_expr(Expr {
-            kind: ExprKind::Item(item),
+            kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED),
             ty: function_ty,
             span,
         });

@@ -1,0 +1,191 @@
+//! The type arguments one use of a generic item takes.
+//!
+//! `identity(2)` uses `identity<T>` at `T = number`; `new Box(2)` uses `Box<T>`
+//! at `T = number`; `twice(2, identity)` uses `identity` as a value at
+//! `T = number`. The source's own checker decides them, from explicit
+//! arguments, inference or a default, and that decision is a fact of the use:
+//! it cannot be worked out again from the lowered operands. `early<number |
+//! null>(null, 3)` passes a bare `null`, and `fill<T, U>(xs: (T | U)[], u: U)`
+//! does not say which part of its list is `T`.
+//!
+//! # Where it is written
+//!
+//! On the node that names the item: [`crate::ExprKind::Item`] (the callee of a
+//! call, or the target a function value forwards to), `Method`,
+//! `OptionalMethod`, `StaticDispatch` and `New`. MIR carries it beside the
+//! function it calls. A pass that rebuilds one of these nodes has to say what
+//! it does with the arguments, because there is no such node without them.
+//!
+//! # Which parameters
+//!
+//! The item's own, in declaration order: a function's or method's
+//! `Function::type_params`, a constructed class's `Class::type_params`. A
+//! method does not repeat its class's parameters; the receiver's type holds
+//! those.
+//!
+//! # A missing argument
+//!
+//! An argument nobody can state is [`TypeArgumentValue::Unresolved`] with the
+//! reason. It is never recorded as `unknown`, which is a type the source can
+//! really pass (`identity<unknown>(x)`).
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::item::TypeParamDef;
+use crate::op_field_types::OpFieldTypes;
+use crate::{Symbol, TypeId};
+
+/// Why a type argument is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum UnresolvedTypeArgument {
+    /// The compiler wrote this use of the item (a property setter, a test
+    /// fixture, an evaluated helper); the source has none to instantiate.
+    SynthesizedUse,
+    /// The compiler added this parameter to the item (an implicit parameter for
+    /// `any`, a part of a callable view); the source has none to instantiate.
+    SynthesizedParameter,
+    /// The source instantiates another signature than the item lowered here: an
+    /// overload, whose parameters are not the implementation's.
+    OtherSignature,
+    /// The checker resolved it to a type that has no spelling where it is used.
+    NotSpelled,
+    /// The checker gave no instantiation for this use.
+    NotInstantiated,
+    /// The frontend does not ask its checker about this kind of use.
+    NotAsked,
+}
+
+impl UnresolvedTypeArgument {
+    /// Every reason, in declaration order.
+    pub const ALL: [Self; 6] = [
+        Self::SynthesizedUse,
+        Self::SynthesizedParameter,
+        Self::OtherSignature,
+        Self::NotSpelled,
+        Self::NotInstantiated,
+        Self::NotAsked,
+    ];
+
+    /// The reason's name in reports.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::SynthesizedUse => "synthesized-use",
+            Self::SynthesizedParameter => "synthesized-parameter",
+            Self::OtherSignature => "other-signature",
+            Self::NotSpelled => "not-spelled",
+            Self::NotInstantiated => "not-instantiated",
+            Self::NotAsked => "not-asked",
+        }
+    }
+}
+
+/// What one type parameter is at one use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TypeArgumentValue {
+    /// The type the source's checker resolved, explicit or inferred.
+    Resolved(TypeId),
+    /// Nobody could state it.
+    Unresolved(UnresolvedTypeArgument),
+}
+
+/// One type parameter of the item, and what it is at this use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TypeArgument {
+    /// The parameter, by its declared name.
+    pub param: Symbol,
+    /// What it is.
+    pub value: TypeArgumentValue,
+}
+
+/// The type arguments of one use of an item.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TypeArguments {
+    /// One entry per type parameter the item declares, in that order; empty for
+    /// an item that declares none.
+    Each(Vec<TypeArgument>),
+    /// No parameter is known, all for one reason. It says nothing about whether
+    /// the item is generic, so a use of an item that is not lowered yet can
+    /// state it.
+    Unresolved(UnresolvedTypeArgument),
+}
+
+impl TypeArguments {
+    /// The arguments of a use the compiler wrote.
+    pub const SYNTHESIZED_USE: Self = Self::Unresolved(UnresolvedTypeArgument::SynthesizedUse);
+    /// The arguments of a use the frontend does not ask its checker about.
+    pub const NOT_ASKED: Self = Self::Unresolved(UnresolvedTypeArgument::NotAsked);
+
+    /// What the parameter `param` is at this use; `None` when the item does not
+    /// declare it.
+    #[must_use]
+    pub fn of(&self, param: Symbol) -> Option<TypeArgumentValue> {
+        match self {
+            Self::Each(arguments) => arguments
+                .iter()
+                .find(|argument| argument.param == param)
+                .map(|argument| argument.value),
+            Self::Unresolved(reason) => Some(TypeArgumentValue::Unresolved(*reason)),
+        }
+    }
+
+    /// Whether these are arguments of an item declaring `params`: one entry per
+    /// parameter, in order.
+    #[must_use]
+    pub fn fit(&self, params: &[TypeParamDef]) -> bool {
+        match self {
+            Self::Each(arguments) => arguments
+                .iter()
+                .map(|argument| argument.param)
+                .eq(params.iter().map(|param| param.name)),
+            Self::Unresolved(_) => true,
+        }
+    }
+}
+
+/// `<#3 = type 12, #4 = other-signature>` for the parameters of a generic item;
+/// nothing where there is none, or where it is not known whether there are any.
+impl fmt::Display for TypeArguments {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self::Each(arguments) = self else {
+            return Ok(());
+        };
+        for (index, argument) in arguments.iter().enumerate() {
+            let open = if index == 0 { "<" } else { ", " };
+            write!(formatter, "{open}#{} = ", argument.param.0)?;
+            match argument.value {
+                TypeArgumentValue::Resolved(ty) => write!(formatter, "type {}", ty.0)?,
+                TypeArgumentValue::Unresolved(reason) => formatter.write_str(reason.name())?,
+            }
+        }
+        if arguments.is_empty() {
+            Ok(())
+        } else {
+            formatter.write_str(">")
+        }
+    }
+}
+
+impl OpFieldTypes for TypeArguments {
+    fn visit_types(&self, visit: &mut dyn FnMut(TypeId)) {
+        if let Self::Each(arguments) = self {
+            for argument in arguments {
+                if let TypeArgumentValue::Resolved(ty) = argument.value {
+                    visit(ty);
+                }
+            }
+        }
+    }
+
+    fn map_types(&mut self, map: &mut dyn FnMut(TypeId) -> TypeId) {
+        if let Self::Each(arguments) = self {
+            for argument in arguments {
+                if let TypeArgumentValue::Resolved(ty) = &mut argument.value {
+                    *ty = map(*ty);
+                }
+            }
+        }
+    }
+}

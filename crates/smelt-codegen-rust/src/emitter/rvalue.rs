@@ -232,17 +232,20 @@ impl FunctionEmitter<'_> {
                 receiver,
                 method,
                 args,
+                ..
             } => self.optional_method_expr(receiver, *method, args, dest_ty),
             Rvalue::UnionMethod {
                 receiver,
                 method,
                 args,
+                ..
             } => self.union_method_expr(receiver, *method, args, dest_ty),
             Rvalue::BoundMethod {
                 receiver,
                 bound,
                 method,
                 args,
+                ..
             } => self.bound_method_expr(receiver, *bound, *method, args, dest_ty),
             Rvalue::BoundField {
                 receiver,

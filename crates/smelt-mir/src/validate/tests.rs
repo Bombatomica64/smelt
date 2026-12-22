@@ -335,7 +335,7 @@ fn call_with_handler(read_in_catch: bool) -> Mir {
                 0,
                 Vec::new(),
                 Terminator::Call {
-                    callee: Callee::Static(FuncId(0)),
+                    callee: Callee::Static(FuncId(0), smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     args: Vec::new(),
                     dest: LocalId(0),
                     target: BlockId(1),
@@ -511,7 +511,7 @@ fn a_maybe_unbound_binding_is_written_only_by_assignment() {
                 0,
                 Vec::new(),
                 Terminator::Call {
-                    callee: Callee::Static(FuncId(0)),
+                    callee: Callee::Static(FuncId(0), smelt_hir::TypeArguments::SYNTHESIZED_USE),
                     args: Vec::new(),
                     dest: LocalId(0),
                     target: BlockId(1),

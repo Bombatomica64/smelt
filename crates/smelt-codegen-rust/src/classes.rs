@@ -1005,7 +1005,7 @@ pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, Fun
     for (locals, blocks) in bodies {
         for block in blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(function),
+                callee: smelt_mir::Callee::Static(function, _),
                 args,
                 ..
             }) = &block.terminator

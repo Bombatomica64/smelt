@@ -1311,7 +1311,7 @@ fn compute_owned_callback_params(mir: &Mir) -> Result<HashSet<(FuncId, LocalId)>
         for (function, closure_defs) in mir.functions.iter().zip(&closures_by_function) {
             for block in &function.blocks {
                 let Some(Terminator::Call {
-                    callee: Callee::Static(callee_id),
+                    callee: Callee::Static(callee_id, _),
                     args,
                     ..
                 }) = &block.terminator

@@ -24,7 +24,7 @@ print(x)
                 if usize::try_from(callee.0)
                     .ok()
                     .and_then(|index| module_body.exprs.get(index))
-                    .is_some_and(|callee| matches!(callee.kind, ExprKind::Item(_))) =>
+                    .is_some_and(|callee| matches!(callee.kind, ExprKind::Item(_, _))) =>
             {
                 Some(args.len())
             }

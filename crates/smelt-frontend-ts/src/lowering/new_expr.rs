@@ -107,7 +107,11 @@ impl ModuleBuilder<'_> {
             args: Vec::new(),
         });
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::New { class: name, args },
+            kind: ExprKind::New {
+                class: name,
+                args,
+                type_args: smelt_hir::TypeArguments::NOT_ASKED,
+            },
             ty,
             span: self.span(new_expr.span.start, new_expr.span.end),
         })))
@@ -244,6 +248,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: class_name,
                         args,
+                        type_args: smelt_hir::TypeArguments::NOT_ASKED,
                     },
                     ty,
                     span: self.span(new_expr.span.start, new_expr.span.end),
@@ -432,6 +437,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::New {
                     class: scoped_name,
                     args,
+                    type_args: smelt_hir::TypeArguments::NOT_ASKED,
                 },
                 ty,
                 span: self.span(new_expr.span.start, new_expr.span.end),
@@ -458,6 +464,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: class_name,
                         args,
+                        type_args: smelt_hir::TypeArguments::NOT_ASKED,
                     },
                     ty,
                     span: self.span(new_expr.span.start, new_expr.span.end),
@@ -535,6 +542,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: class_name,
                         args,
+                        type_args: smelt_hir::TypeArguments::NOT_ASKED,
                     },
                     ty,
                     span: self.span(new_expr.span.start, new_expr.span.end),
@@ -634,6 +642,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::New {
                 class: class_name,
                 args,
+                type_args: smelt_hir::TypeArguments::NOT_ASKED,
             },
             ty,
             span: self.span(new_expr.span.start, new_expr.span.end),
@@ -1293,6 +1302,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::New {
                     class: class_symbol,
                     args: arg_exprs,
+                    type_args: smelt_hir::TypeArguments::NOT_ASKED,
                 },
                 ty: class_ty,
                 span,

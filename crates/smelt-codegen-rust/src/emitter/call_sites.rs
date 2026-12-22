@@ -17,7 +17,7 @@
 //! an entry. Those are calls of the program all the same, so they are
 //! enumerated and marked, never dropped.
 
-use smelt_hir::{Span, Symbol};
+use smelt_hir::{Span, Symbol, TypeArguments};
 use smelt_mir::{
     BasicBlock, BuiltinFn, Callee, FuncId, LocalId, Operand, Rvalue, Statement, Terminator,
 };
@@ -92,6 +92,9 @@ pub(super) struct CallSite<'mir> {
     /// for a static call, whose MIR arguments start with it. Empty for a
     /// [`Callable::Operation`], whose operands are its own fields.
     pub(super) args: Vec<&'mir Operand>,
+    /// The type arguments its source gives the callee; `None` for a callee that
+    /// is a value or an operation, which takes none.
+    pub(super) type_args: Option<&'mir TypeArguments>,
     /// The local the result lands in; `None` when it is stored in a place.
     pub(super) dest: Option<LocalId>,
     /// How the typedness metric classifies the call besides its result;
@@ -101,6 +104,21 @@ pub(super) struct CallSite<'mir> {
     pub(super) handled: bool,
     /// The span of the block holding the call.
     pub(super) block_span: Span,
+}
+
+/// The type arguments an rvalue's call gives the item it names.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "recognises the rvalues that call an item by name; no other carries type arguments"
+)]
+const fn rvalue_type_args(rvalue: &Rvalue) -> Option<&TypeArguments> {
+    match rvalue {
+        Rvalue::BoundMethod { type_args, .. }
+        | Rvalue::UnionMethod { type_args, .. }
+        | Rvalue::OptionalMethod { type_args, .. }
+        | Rvalue::StaticDispatch { type_args, .. } => Some(type_args),
+        _ => None,
+    }
 }
 
 /// The call an rvalue makes, with its arguments, and what a counted call of
@@ -136,6 +154,7 @@ fn rvalue_call(rvalue: &Rvalue) -> Option<(Callable<'_>, Vec<&Operand>, Option<T
             bound,
             method,
             args,
+            ..
         } => (
             Callable::BoundMethod {
                 receiver,
@@ -149,6 +168,7 @@ fn rvalue_call(rvalue: &Rvalue) -> Option<(Callable<'_>, Vec<&Operand>, Option<T
             receiver,
             method,
             args,
+            ..
         } => (
             Callable::UnionMethod {
                 receiver,
@@ -161,6 +181,7 @@ fn rvalue_call(rvalue: &Rvalue) -> Option<(Callable<'_>, Vec<&Operand>, Option<T
             receiver,
             method,
             args,
+            ..
         } => (
             Callable::OptionalMethod {
                 receiver,
@@ -197,6 +218,7 @@ pub(super) fn for_each_call<'mir>(
             visit(CallSite {
                 callable,
                 args,
+                type_args: statement.value().and_then(rvalue_type_args),
                 dest,
                 counted: dest.and(through),
                 handled: false,
@@ -215,7 +237,7 @@ pub(super) fn for_each_call<'mir>(
         };
         let mut arguments: Vec<&Operand> = args.iter().collect();
         let (callable, counted) = match callee {
-            Callee::Static(id) => (Callable::Static(*id), Some(Through::Nothing)),
+            Callee::Static(id, _) => (Callable::Static(*id), Some(Through::Nothing)),
             Callee::BaseInit(id) => (Callable::BaseInit(*id), Some(Through::Nothing)),
             Callee::Builtin(builtin) => (Callable::Builtin(builtin), Some(Through::Nothing)),
             Callee::Indirect(value) => (Callable::Indirect(value), Some(Through::Local(value))),
@@ -233,9 +255,15 @@ pub(super) fn for_each_call<'mir>(
                 }
             }
         };
+        let type_args = match callee {
+            Callee::Static(_, type_args) => Some(type_args),
+            Callee::Op(operation, _) => rvalue_type_args(operation),
+            Callee::BaseInit(_) | Callee::Builtin(_) | Callee::Indirect(_) => None,
+        };
         visit(CallSite {
             callable,
             args: arguments,
+            type_args,
             dest: Some(*dest),
             counted,
             handled: unwind.is_some(),

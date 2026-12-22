@@ -756,6 +756,7 @@ impl ModuleBuilder<'_> {
                     kind: ExprKind::New {
                         class: self.intern_type_name("RegExp"),
                         args: vec![pattern, flags],
+                        type_args: smelt_hir::TypeArguments::NOT_ASKED,
                     },
                     ty,
                     span,

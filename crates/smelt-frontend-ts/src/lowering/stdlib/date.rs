@@ -70,7 +70,7 @@ impl ModuleBuilder<'_> {
             ExprKind::Call { callee, .. } => body
                 .expr_at(*callee)
                 .and_then(|callee| match callee.kind {
-                    ExprKind::Item(item) => Some(item),
+                    ExprKind::Item(item, _) => Some(item),
                     _ => None,
                 })
                 .is_some_and(|item| self.ctx.date_returning_functions.contains(&item)),

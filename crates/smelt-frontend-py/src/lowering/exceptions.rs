@@ -468,13 +468,13 @@ impl ModuleBuilder<'_> {
             .unwrap_or(ExceptionConstructor { keeps_args: true, has_init: false });
         if !constructor.keeps_args {
             let args = call_args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args }, ty: class_ty, span }));
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args, type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span }));
         }
         let args_ty = self.py_exception_args_type();
         if !constructor.has_init {
             let values = self.exception_args_values(call_args, body)?;
             let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: values }, ty: args_ty, span });
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args: vec![packed] }, ty: class_ty, span }));
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args: vec![packed], type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span }));
         }
         // Each argument is packed and also passed on to `__init__`: it is read
         // twice, so anything but a local is bound once to a temporary.
@@ -507,7 +507,7 @@ impl ModuleBuilder<'_> {
         let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: packed_reads }, ty: args_ty, span });
         let mut args = vec![packed];
         args.extend(passed);
-        let constructed = body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args }, ty: class_ty, span });
+        let constructed = body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args, type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty: class_ty, span });
         let block_index = usize::try_from(block.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[block_index].tail = Some(constructed);
         Ok(body.push_expr(HirExpr { kind: ExprKind::Block(block), ty: class_ty, span }))

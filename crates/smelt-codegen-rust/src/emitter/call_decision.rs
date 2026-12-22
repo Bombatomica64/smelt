@@ -227,7 +227,7 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             match callee {
-                Callee::Static(id) => {
+                Callee::Static(id, _) => {
                     let Some(function) = self.mir.function(*id) else {
                         continue;
                     };
@@ -243,6 +243,7 @@ impl FunctionEmitter<'_> {
                         class,
                         member,
                         args: dispatched,
+                        ..
                     } = &**operation
                         && let Some(target) =
                             self.static_dispatch_target(receiver.unwrap_or(*class), *member)

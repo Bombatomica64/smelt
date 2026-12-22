@@ -212,6 +212,7 @@ impl ModuleBuilder<'_> {
                     receiver,
                     method,
                     args,
+                    type_args: smelt_hir::TypeArguments::NOT_ASKED,
                 },
                 ty,
                 span: self.span(call.span.start, call.span.end),
@@ -222,6 +223,7 @@ impl ModuleBuilder<'_> {
                 receiver,
                 method,
                 args,
+                type_args: smelt_hir::TypeArguments::NOT_ASKED,
             },
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
@@ -816,6 +818,7 @@ impl ModuleBuilder<'_> {
                     receiver,
                     method,
                     args: Vec::new(),
+                    type_args: smelt_hir::TypeArguments::NOT_ASKED,
                 },
                 ty: return_ty,
                 span: call_span,
@@ -984,13 +987,14 @@ impl ModuleBuilder<'_> {
                     class: bound,
                     member: smelt_hir::StaticMember::Call(method_name),
                     args,
+                    type_args: smelt_hir::TypeArguments::NOT_ASKED,
                 },
                 ty: return_ty,
                 span,
             })));
         }
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(static_item),
+            kind: ExprKind::Item(static_item, smelt_hir::TypeArguments::NOT_ASKED),
             ty: self.item_expr_type(static_item, span)?,
             span,
         });
@@ -1043,6 +1047,7 @@ impl ModuleBuilder<'_> {
                 class: class_symbol,
                 member: smelt_hir::StaticMember::Call(sig.name),
                 args,
+                type_args: smelt_hir::TypeArguments::NOT_ASKED,
             },
             ty: sig.return_ty,
             span: self.span(call.span.start, call.span.end),

@@ -1085,7 +1085,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Option<CallMonomorphization> {
-        let Callee::Static(func) = callee else {
+        let Callee::Static(func, _) = callee else {
             return None;
         };
         let function = self
@@ -1099,7 +1099,7 @@ impl FunctionEmitter<'_> {
     /// A callee's Rust name for a seam-assertion message.
     #[cfg(debug_assertions)]
     pub(super) fn sampled_callee_name(&self, callee: &Callee) -> String {
-        let Callee::Static(func) = callee else {
+        let Callee::Static(func, _) = callee else {
             return "<indirect callee>".to_owned();
         };
         id_index(func.0, "function index does not fit usize")

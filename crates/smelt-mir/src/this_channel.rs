@@ -224,7 +224,7 @@ impl ThisChannelPlan {
             Terminator::Call { callee, args, .. } => match callee {
                 // The callee frame discards or takes at its own entry; only a
                 // taking one reads what this frame left in the channel.
-                Callee::Static(function) => self
+                Callee::Static(function, _) => self
                     .function_takes
                     .get(function.index())
                     .copied()

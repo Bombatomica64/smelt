@@ -1302,7 +1302,7 @@ impl<'mir> FunctionValues<'mir> {
                 }
                 Some(Written::Call(callee)) => {
                     return Err(match callee {
-                        Callee::Static(id) => self.mir.function(*id).map_or_else(
+                        Callee::Static(id, _) => self.mir.function(*id).map_or_else(
                             || "returned by a call".to_owned(),
                             |function| {
                                 format!("returned by `{}`", function_name(self.mir, function))

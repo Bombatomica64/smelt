@@ -248,6 +248,22 @@ impl Mir {
         self.functions.get(id.index())
     }
 
+    /// The type parameters a call of `function` gives arguments to: its own, or
+    /// the constructed class's for a constructor.
+    #[must_use]
+    pub fn own_type_params<'mir>(
+        &'mir self,
+        function: &'mir MirFunction,
+    ) -> &'mir [smelt_hir::TypeParamDef] {
+        let HirOrigin::ClassConstructor { class, .. } = function.origin else {
+            return &function.type_params;
+        };
+        self.classes
+            .iter()
+            .find(|candidate| candidate.name == class)
+            .map_or(&[], |candidate| &candidate.type_params)
+    }
+
     /// The closure `id` names, or `None` when it is out of range.
     #[must_use]
     pub fn closure(&self, id: ClosureId) -> Option<&MirClosure> {
@@ -1072,6 +1088,8 @@ macro_rules! define_rvalue {
                 receiver: Operand,
                 /// Shared source method name.
                 method: Symbol,
+                /// The method's own type arguments.
+                type_args: smelt_hir::TypeArguments,
                 /// Call arguments evaluated before dispatch.
                 args: Vec<Operand>,
             },
@@ -1090,6 +1108,8 @@ macro_rules! define_rvalue {
                 bound: Symbol,
                 /// Source method name.
                 method: Symbol,
+                /// The method's own type arguments.
+                type_args: smelt_hir::TypeArguments,
                 /// Call arguments, receiver excluded.
                 args: Vec<Operand>,
             },
@@ -1332,8 +1352,9 @@ pub struct MatchArm {
 /// A callable target.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Callee {
-    /// A statically known function.
-    Static(FuncId),
+    /// A statically known function, at the type arguments of this call: its own
+    /// type parameters', or its class's for a constructor.
+    Static(FuncId, smelt_hir::TypeArguments),
     /// An indirect call through a runtime value.
     Indirect(Operand),
     /// A builtin function.

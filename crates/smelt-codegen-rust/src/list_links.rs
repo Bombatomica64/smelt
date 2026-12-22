@@ -130,7 +130,7 @@ fn block_links_erased_generic_list(
     block: &BasicBlock,
 ) -> bool {
     let Some(Terminator::Call {
-        callee: Callee::Static(id),
+        callee: Callee::Static(id, _),
         args,
         ..
     }) = &block.terminator

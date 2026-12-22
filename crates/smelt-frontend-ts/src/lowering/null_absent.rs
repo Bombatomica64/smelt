@@ -417,6 +417,7 @@ impl ModuleBuilder<'_> {
                     receiver: operand,
                     method,
                     args: Vec::new(),
+                    type_args: smelt_hir::TypeArguments::NOT_ASKED,
                 },
                 ty: return_ty,
                 span: self.span(start, end),

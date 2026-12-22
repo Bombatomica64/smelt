@@ -84,8 +84,6 @@ macro_rules! define_rvalue_types {
                     | Self::Tuple(..)
                     | Self::Binary { .. }
                     | Self::Unary { .. }
-                    | Self::UnionMethod { .. }
-                    | Self::BoundMethod { .. }
                     | Self::BoundField { .. }
                     | Self::Struct { .. }
                     | Self::ExternalClassInstance { .. }
@@ -93,6 +91,9 @@ macro_rules! define_rvalue_types {
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
                     | Self::Await(..) => {}
+                    Self::UnionMethod { type_args, .. } | Self::BoundMethod { type_args, .. } => {
+                        type_args.visit_types(visit);
+                    }
                     $(
                         Self::$name $({ $($field,)* })? => {
                             $($(op_field_types!(visit visit, $kind, $field);)*)?
@@ -113,8 +114,6 @@ macro_rules! define_rvalue_types {
                     | Self::Tuple(..)
                     | Self::Binary { .. }
                     | Self::Unary { .. }
-                    | Self::UnionMethod { .. }
-                    | Self::BoundMethod { .. }
                     | Self::BoundField { .. }
                     | Self::Struct { .. }
                     | Self::ExternalClassInstance { .. }
@@ -122,6 +121,9 @@ macro_rules! define_rvalue_types {
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
                     | Self::Await(..) => {}
+                    Self::UnionMethod { type_args, .. } | Self::BoundMethod { type_args, .. } => {
+                        type_args.map_types(map);
+                    }
                     $(
                         Self::$name $({ $($field,)* })? => {
                             $($(op_field_types!(map map, $kind, $field);)*)?
@@ -169,10 +171,8 @@ impl Terminator {
                         visit(*ty);
                     }
                 }
-                Callee::Static(_)
-                | Callee::Indirect(_)
-                | Callee::Builtin(_)
-                | Callee::BaseInit(_) => {}
+                Callee::Static(_, type_args) => type_args.visit_types(visit),
+                Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
             },
             Self::Goto(_)
             | Self::Await { .. }
@@ -193,10 +193,8 @@ impl Terminator {
                         *ty = map(*ty);
                     }
                 }
-                Callee::Static(_)
-                | Callee::Indirect(_)
-                | Callee::Builtin(_)
-                | Callee::BaseInit(_) => {}
+                Callee::Static(_, type_args) => type_args.map_types(map),
+                Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
             },
             Self::Goto(_)
             | Self::Await { .. }

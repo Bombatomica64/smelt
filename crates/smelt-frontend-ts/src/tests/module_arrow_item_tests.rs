@@ -33,9 +33,9 @@ fn body_calls_item(body: &smelt_hir::Body, item: smelt_hir::ItemId) -> bool {
         let ExprKind::Call { callee, .. } = &expr.kind else {
             return false;
         };
-        body.exprs
-            .get(callee.0 as usize)
-            .is_some_and(|callee| matches!(callee.kind, ExprKind::Item(target) if target == item))
+        body.exprs.get(callee.0 as usize).is_some_and(
+            |callee| matches!(callee.kind, ExprKind::Item(target, _) if target == item),
+        )
     })
 }
 

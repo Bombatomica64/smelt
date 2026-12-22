@@ -44,7 +44,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.span.start, call.span.end);
         let callee_ty = self.item_expr_type(item, span)?;
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(item),
+            kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED),
             ty: callee_ty,
             span,
         });

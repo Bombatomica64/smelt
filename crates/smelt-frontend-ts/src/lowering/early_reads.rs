@@ -216,7 +216,7 @@ impl ModuleBuilder<'_> {
                 may_throw: false,
             }));
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(check),
+            kind: ExprKind::Item(check, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty: function,
             span,
         });
@@ -342,7 +342,7 @@ impl ModuleBuilder<'_> {
             })
         });
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(builtin),
+            kind: ExprKind::Item(builtin, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty: function,
             span,
         });
