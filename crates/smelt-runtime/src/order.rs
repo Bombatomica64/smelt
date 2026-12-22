@@ -230,6 +230,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_unknown_rank"),
     Entry::Item("IntoSmeltUnknown"),
     Entry::Item("impl_IntoSmeltUnknown_for_JsNull"),
+    Entry::Item("SmeltAbsence"),
+    Entry::Blank("absences & unknown"),
     Entry::Item("impl_SmeltUnknown_for_wide_tuples"),
     Entry::Item("impl_serde_for_JsString"),
     Entry::Item("impl_serde_Serialize_for_SmeltUnknown"),

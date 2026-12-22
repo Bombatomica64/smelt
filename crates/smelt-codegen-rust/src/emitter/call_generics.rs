@@ -1260,25 +1260,42 @@ impl FunctionEmitter<'_> {
     /// call states it (`take::<f64>(2.0)`). Every other generic stays `_`,
     /// inferred from its argument as it would be without the turbofish. Empty
     /// for any other call.
-    pub(super) fn return_only_turbofish(
+    pub(super) fn call_turbofish(
         &self,
         function: &MirFunction,
         monomorphization: Option<&CallMonomorphization>,
     ) -> Result<String, EmitError> {
-        let Some(pinned) = monomorphization else {
+        let absences = self.absence_arguments(function, monomorphization)?;
+        if !absences.is_empty() {
+            return self.turbofish(function, monomorphization, absences);
+        }
+        if monomorphization.is_none() {
             return Ok(String::new());
-        };
+        }
         let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
         let liftable = self.context.liftable_type_params(self.mir, function);
         if !return_only.iter().any(|name| liftable.contains(name)) {
             return Ok(String::new());
         }
+        self.turbofish(function, monomorphization, absences)
+    }
+
+    /// The type arguments of a call of `function`: `_` for each the arguments
+    /// decide, the pinned type for one only the return spells, then `absences`.
+    fn turbofish(
+        &self,
+        function: &MirFunction,
+        monomorphization: Option<&CallMonomorphization>,
+        absences: Vec<String>,
+    ) -> Result<String, EmitError> {
+        let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
+        let liftable = self.context.liftable_type_params(self.mir, function);
         let mut parts = Vec::new();
         for type_param in &function.type_params {
             if !liftable.contains(&type_param.name) {
                 continue;
             }
-            match pinned.bindings.get(type_param.name) {
+            match monomorphization.and_then(|pinned| pinned.bindings.get(type_param.name)) {
                 Some(crate::generic_bindings::TypeParamBinding::Concrete(ty))
                     if return_only.contains(&type_param.name) =>
                 {
@@ -1293,6 +1310,7 @@ impl FunctionEmitter<'_> {
                 .into_iter()
                 .map(|_| "_".to_owned()),
         );
+        parts.extend(absences);
         Ok(format!("::<{}>", parts.join(", ")))
     }
 

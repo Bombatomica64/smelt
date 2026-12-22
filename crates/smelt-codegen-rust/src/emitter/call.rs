@@ -1002,7 +1002,10 @@ impl FunctionEmitter<'_> {
                 Vec::new()
             };
             let arg_values = rendered_args.join(", ");
-            let invoked = receiver_text.postfix(format!(".{method_name}({arg_values})"));
+            let invoked = receiver_text.postfix(format!(
+                ".{method_name}{turbofish}({arg_values})",
+                turbofish = self.absence_turbofish(function, pinned.as_ref())?
+            ));
             let rendered = if prebound.is_empty() {
                 invoked
             } else {
@@ -1071,7 +1074,11 @@ impl FunctionEmitter<'_> {
         }
         let arg_values = rendered_args.join(", ");
         Ok(RenderedCall::propagating_if(
-            RustExpr::atom(format!("{class_name}::{method_name}({arg_values})")),
+            RustExpr::atom(format!(
+                "{class_name}::{method_name}{turbofish}({arg_values})",
+                turbofish =
+                    self.absence_turbofish(function, self.call_monomorphization(call)?.as_ref())?
+            )),
             self.call_is_throwing(function),
         ))
     }
@@ -1130,7 +1137,7 @@ impl FunctionEmitter<'_> {
             }
         }
         let arg_values = rendered_args.join(", ");
-        let turbofish = self.return_only_turbofish(function, monomorphization.as_ref())?;
+        let turbofish = self.call_turbofish(function, monomorphization.as_ref())?;
         Ok(RenderedCall::propagating_if(
             RustExpr::chain(format!("{rust_function_name}{turbofish}({arg_values})")),
             self.call_is_throwing(function),

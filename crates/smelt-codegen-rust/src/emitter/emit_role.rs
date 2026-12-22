@@ -76,6 +76,9 @@ pub(crate) struct ClosureScope {
     /// emitter's [`FunctionEmitter::current_function_type_params`], so it is
     /// already gated by that emitter's erasure decision and hoisting state.
     pub(crate) enclosing_type_params: HashSet<Symbol>,
+    /// The type parameters among those that carry an absence policy
+    /// ([`super::absence_policy`]).
+    pub(crate) absence_params: HashSet<Symbol>,
     /// The free function on body-cleanliness trial, if the enclosing emitter is
     /// (or is inside) one.
     pub(crate) trial_function: Option<FuncId>,

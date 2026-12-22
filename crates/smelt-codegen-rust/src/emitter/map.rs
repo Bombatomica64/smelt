@@ -1894,6 +1894,8 @@ impl FunctionEmitter<'_> {
         let value_ty = self.operand_ty(value)?;
         if replacer.is_none()
             && !matches!(value, Operand::Const(_))
+            // Its Rust type would write a policy's `null` as an absent value.
+            && !self.mentions_absence_param(value_ty)
             && crate::json_typed::writes_json(
                 self.mir,
                 self.context,

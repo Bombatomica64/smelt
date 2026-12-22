@@ -129,6 +129,7 @@ mod runtime {
     include!("runtime/js_set.rs");
     include!("runtime/js_string.rs");
     include!("runtime/js_null.rs");
+    include!("runtime/absence.rs");
     include!("runtime/json_indent.rs");
     include!("runtime/json_serde.rs");
     include!("runtime/key_eq.rs");

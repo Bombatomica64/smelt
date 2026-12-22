@@ -51,6 +51,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         }
     }
 
+    for line in emitter::absence_policy::emit_absence_policies(mir, context)?.lines() {
+        writer.line(line);
+    }
+
     let union_definitions = emitter::emit_union_definitions(mir, context)?;
     if !union_definitions.is_empty() {
         for line in union_definitions.lines() {
