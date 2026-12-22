@@ -934,15 +934,14 @@ impl Attribution<'_> {
             HirOrigin::ClassConstructor { class, .. } => (class, dest_ty),
             HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. } => return Vec::new(),
         };
-        let names: Vec<Symbol> = crate::classes::find_class(self.mir, class)
-            .map(|declared| {
+        let names: Vec<Symbol> =
+            crate::classes::find_class(self.mir, class).map_or_default(|declared| {
                 declared
                     .type_params
                     .iter()
                     .map(|param| param.name)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let bindings = instance.map(|ty| {
             bind_class_type_params(self.mir, &names, ty, &|name| {
                 caller.is_union_arm_param(name)

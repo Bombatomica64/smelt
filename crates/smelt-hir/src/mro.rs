@@ -92,8 +92,7 @@ mod tests {
         move |class| {
             rows.iter()
                 .find(|(name, _)| Symbol(*name) == class)
-                .map(|(_, bases)| bases.iter().map(|base| Symbol(*base)).collect())
-                .unwrap_or_default()
+                .map_or_default(|(_, bases)| bases.iter().map(|base| Symbol(*base)).collect())
         }
     }
 

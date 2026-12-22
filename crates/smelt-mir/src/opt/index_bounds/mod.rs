@@ -119,7 +119,7 @@ fn certify(mir: &mut Mir, solver: &dyn LpBackend) -> BoundsReport {
         escapes
             .iter()
             .find(|body| body.key == key)
-            .map(|body| {
+            .map_or_default(|body| {
                 body.locals
                     .iter()
                     .filter(|fact| {
@@ -131,7 +131,6 @@ fn certify(mir: &mut Mir, solver: &dyn LpBackend) -> BoundsReport {
                     .map(|fact| fact.local)
                     .collect()
             })
-            .unwrap_or_default()
     };
     let names: Vec<String> = mir
         .functions

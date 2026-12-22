@@ -211,8 +211,7 @@ fn is_python_factory_binding(line: &str) -> bool {
     let value = raw_value.trim();
     let callee = value
         .split_once('(')
-        .map(|(callee, _)| callee.trim())
-        .unwrap_or_default();
+        .map_or_default(|(callee, _)| callee.trim());
     let class_name = callee.rsplit('.').next().unwrap_or_default();
     // A class is constructed, not a factory run: a capitalized name, or one
     // of the standard library's lowercase container classes, whose

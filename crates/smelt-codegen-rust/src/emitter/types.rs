@@ -315,9 +315,9 @@ impl FunctionEmitter<'_> {
             {
                 HashSet::new()
             } else {
-                crate::classes::find_class(self.mir, class_name)
-                    .map(|class| class.type_params.iter().map(|param| param.name).collect())
-                    .unwrap_or_default()
+                crate::classes::find_class(self.mir, class_name).map_or_default(|class| {
+                    class.type_params.iter().map(|param| param.name).collect()
+                })
             };
         // A method's own type parameters (`map<U>`) are in scope when the
         // method declares them as Rust generics: its own emission under the

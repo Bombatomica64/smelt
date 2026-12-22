@@ -144,8 +144,7 @@ fn refuse_cross_language_candidates(
     for (path, language) in candidates {
         let mut pending = by_path
             .get(path)
-            .map(|source| source.dependencies.clone())
-            .unwrap_or_default();
+            .map_or_default(|source| source.dependencies.clone());
         let mut seen = BTreeSet::new();
         while let Some(dependency) = pending.pop() {
             let key = normalized_path(&dependency);

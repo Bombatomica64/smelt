@@ -128,8 +128,7 @@ pub(crate) fn field_init(extras: &RustExpr) -> String {
 pub(crate) fn declared_keys(mir: &Mir, name: Symbol) -> String {
     let keys = mir
         .interface_named(name)
-        .map(|interface| crate::classes::effective_interface_fields(mir, interface))
-        .unwrap_or_default()
+        .map_or_default(|interface| crate::classes::effective_interface_fields(mir, interface))
         .iter()
         .map(|field| {
             format!(
