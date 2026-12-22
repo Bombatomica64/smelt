@@ -332,6 +332,7 @@ impl FunctionEmitter<'_> {
             Rvalue::Base64Transcode { .. }
             | Rvalue::PythonDictRead { .. }
             | Rvalue::BindingCheck { .. }
+            | Rvalue::ListCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }

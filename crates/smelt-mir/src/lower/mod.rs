@@ -387,7 +387,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         return Err(errors);
     }
     mir.functions = slots.finish()?;
-    run_finalization_passes(&mut mir, &facts).map_err(|error| vec![error])?;
+    run_finalization_passes(&mut mir, &mut facts).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
     mir.json_extras_records = crate::json_extras::extras_records(&mir);
     Ok(mir)
@@ -984,9 +984,13 @@ fn lower_module_bodies(
 /// # Errors
 ///
 /// The throwing fixpoint did not converge within its round cap.
-fn run_finalization_passes(mir: &mut Mir, facts: &LoweringFacts) -> Result<(), LowerError> {
+fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(), LowerError> {
     // Requires: every body lowered, with the statement positions `facts`
-    // recorded (nothing has rewritten a body yet). Establishes: every source
+    // recorded (nothing has rewritten a body yet). Establishes: a use of a list
+    // inside a `try` that may find a foreign value is preceded by a `ListCheck`,
+    // and `facts` hold for the blocks it split.
+    passes::list_checks::check_list_reads(mir, facts)?;
+    // Requires: the statement positions `facts` hold. Establishes: every source
     // binding a read or a capture can reach unassigned is `MaybeUnbound`, and
     // every read of one the analysis cannot prove assigned is preceded by a
     // `BindingCheck`, which can throw -- so it runs before the throwing fixpoint.

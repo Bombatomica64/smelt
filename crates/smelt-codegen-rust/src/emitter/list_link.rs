@@ -106,6 +106,35 @@ impl FunctionEmitter<'_> {
         crate::list_links::linked_list_expr(list, &self.js_type_name(item), element)
     }
 
+    /// The check of `list` before a use of it inside a `try`
+    /// ([`Rvalue::ListCheck`]). A list no erased view can be linked to holds
+    /// only its own elements, so its check answers `Ok(())`: every list of a
+    /// program without links, and one kept in a plain `Vec`.
+    pub(super) fn list_check_call(
+        &self,
+        list: &Operand,
+    ) -> Result<(call::RenderedCall, TypeId), EmitError> {
+        let linked = self.context.demand().has(Need::ListLinks)
+            && !list
+                .local()
+                .is_some_and(|local| self.local_is_vec_list(local));
+        let place = self.operand_borrow_expr(list)?;
+        let ty = self.operand_ty(list)?;
+        let is_list = |id| matches!(self.mir.types.get(id), Some(Type::List(_)));
+        let is_optional_list = matches!(
+            self.mir.types.get(ty),
+            Some(Type::Optional(inner, _)) if is_list(*inner)
+        );
+        let text = if linked && is_list(ty) {
+            RustExpr::chain(format!("smelt_list_check(&{})", place.tight()))
+        } else if linked && is_optional_list {
+            place.postfix(".as_ref().map_or(Ok(()), smelt_list_check)")
+        } else {
+            RustExpr::atom("Ok::<(), Box<dyn ::std::error::Error>>(())")
+        };
+        Ok((call::RenderedCall::propagating_in_place(text), self.none_ty))
+    }
+
     /// The statement appending `item` (bound first, see the push emitters) to
     /// the list `list`, whose mutable borrow is `list_mut`: the buffer's own
     /// `push`, or, in a program that links typed lists to erased views

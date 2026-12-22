@@ -46,12 +46,13 @@ use smelt_hir::{Language, UnboundRead};
 
 use crate::definite_assignment::{CaptureInit, DefiniteAssignment, Point, non_capture_reads};
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ExceptionHandler, LocalDecl, LocalId, LocalInit,
-    LocalKind, Mir, MirClosureCapture, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, ExceptionHandler, LocalDecl, LocalId, LocalInit, LocalKind,
+    Mir, MirClosureCapture, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
+use super::checked_reads::{Check, insert_checks};
 
 /// Marks every possibly-unassigned source binding and gives each of its reads
 /// the source language's behaviour (see the module docs).
@@ -622,33 +623,17 @@ fn rewrite_site(
         }
         _ => marks.at(site.block, site.position),
     };
-    let rest: Vec<Statement> = block
-        .statements
-        .split_off(site.position.min(block.statements.len()));
-    let terminator = block.terminator.take();
-    let mut current = site.block;
+    let mut checks = Vec::with_capacity(site.unproven.len());
     for local in &site.unproven {
-        let next = body.push_block(site.block)?;
-        let checked = body.unit_temp(*local)?;
-        let unbound = body.unbound_read(*local);
-        body.block_mut(current)?.terminator = Some(Terminator::Call {
-            callee: Callee::Op(
-                Box::new(Rvalue::BindingCheck {
-                    binding: Operand::Copy(Place::Local(*local)),
-                    unbound,
-                }),
-                None,
-            ),
-            args: Vec::new(),
-            dest: checked,
-            target: next,
-            unwind: handler,
+        checks.push(Check {
+            op: Rvalue::BindingCheck {
+                binding: Operand::Copy(Place::Local(*local)),
+                unbound: body.unbound_read(*local),
+            },
+            dest: body.unit_temp(*local)?,
         });
-        current = next;
     }
-    let tail = body.block_mut(current)?;
-    tail.statements.extend(rest);
-    tail.terminator = terminator;
+    insert_checks(body.blocks, site.block, site.position, checks, handler)?;
     Ok(())
 }
 

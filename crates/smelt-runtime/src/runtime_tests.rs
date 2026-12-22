@@ -2734,4 +2734,33 @@ mod list_link_family {
         assert_eq!(payload.class, "TypeError");
         assert_eq!(payload.message, "Smelt list cast: expected number, got string");
     }
+
+    /// An element with no value for `undefined`, as a generated record has none.
+    #[derive(Clone)]
+    struct Named(f64);
+    impl SmeltFromUnknown for Named {
+        fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+            match value {
+                SmeltUnknown::Number(value) => Self(value),
+                _ => smelt_panic_throw(smelt_throw(SmeltUnknown::String("no name".into()))),
+            }
+        }
+    }
+
+    /// A value whose conversion itself throws is foreign like any other: the
+    /// write that brings it goes through, a use of another list is not
+    /// disturbed by it, and the typed side's next use throws that error.
+    #[test]
+    fn a_conversion_that_throws_throws_on_the_typed_side() {
+        let typed = SmeltList::new(vec![Named(1.0)]);
+        let erased = typed.clone().into_linked_unknown_list("object", |value| SmeltUnknown::Number(value.0));
+        erased.push_item(SmeltUnknown::Undefined);
+        assert_eq!(erased.len(), 2, "the erased side keeps the value");
+        drop(erased);
+        let other = SmeltList::new(vec![0.0]);
+        for _ in 0..3 { assert_eq!(other.len(), 1); }
+        let thrown = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| typed.len()))
+            .expect_err("the typed side must throw");
+        assert_eq!(thrown.downcast_ref::<SmeltPanic>().expect("a JavaScript exception").message, "no name");
+    }
 }

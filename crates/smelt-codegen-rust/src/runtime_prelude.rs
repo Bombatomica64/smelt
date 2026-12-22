@@ -383,6 +383,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,
+        "list_check" => Need::ListCheck,
         "binding" => Need::Binding,
         "binding_tdz" => Need::BindingTdz,
         "binding_py" => Need::BindingPy,
