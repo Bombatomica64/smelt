@@ -24,6 +24,14 @@ struct HeldReceiver {
     message: AbsentMessage,
 }
 
+/// The operands of a read `receiver[index]`.
+pub(super) struct IndexedReceiver {
+    /// The object read from, tested where it may be absent.
+    pub(super) receiver: Operand,
+    /// The key.
+    pub(super) index: Operand,
+}
+
 impl LoweringCtx<'_> {
     /// The value assigned to `target`, converted where a `try` needs to see the
     /// conversion fail.
@@ -100,14 +108,20 @@ impl LoweringCtx<'_> {
         &mut self,
         receiver: ExprId,
         index: ExprId,
-    ) -> Result<(Operand, Operand), LowerError> {
+    ) -> Result<IndexedReceiver, LowerError> {
         if !self.evaluates_silently(index)?
             && let Some(held) = self.hold_receiver(receiver)?
         {
-            let index_operand = self.lower_expr(index)?;
-            return Ok((self.check_held_receiver(held)?, index_operand));
+            let index = self.lower_expr(index)?;
+            return Ok(IndexedReceiver {
+                receiver: self.check_held_receiver(held)?,
+                index,
+            });
         }
-        Ok((self.lower_expr(receiver)?, self.lower_expr(index)?))
+        Ok(IndexedReceiver {
+            receiver: self.lower_expr(receiver)?,
+            index: self.lower_expr(index)?,
+        })
     }
 
     /// Read `receiver` without testing it, when it is a value that has to be

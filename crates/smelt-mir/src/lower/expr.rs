@@ -17,6 +17,7 @@ use crate::{
 };
 
 use super::context::LoweringCtx;
+use super::late_check::IndexedReceiver;
 use super::transcribe::transcribed_op_pattern;
 use super::{
     LowerError, LoweredMutationReceiver, MutationWriteback, lower_literal, lower_literal_as,
@@ -261,8 +262,10 @@ impl LoweringCtx<'_> {
                 })
             }
             ExprKind::Index { receiver, index } => {
-                let (receiver_operand, index_operand) =
-                    self.lower_indexed_receiver(*receiver, *index)?;
+                let IndexedReceiver {
+                    receiver: receiver_operand,
+                    index: index_operand,
+                } = self.lower_indexed_receiver(*receiver, *index)?;
                 if matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..))) {
                     let dest = self.push_temp(expr.ty, expr.span);
                     let from_end = matches!(

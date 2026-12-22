@@ -724,11 +724,10 @@ impl Analysis<'_> {
 
     /// Whether a throw in `block` enters the exception handler at `handler`.
     fn unwinds_to(&self, block: usize, handler: usize) -> bool {
-        let unwind = match self.blocks.get(block).map(|data| &data.terminator) {
-            Some(Some(Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. })) => {
-                unwind
-            }
-            _ => return false,
+        let Some(Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. }) =
+            &self.blocks[block].terminator
+        else {
+            return false;
         };
         unwind
             .as_ref()
