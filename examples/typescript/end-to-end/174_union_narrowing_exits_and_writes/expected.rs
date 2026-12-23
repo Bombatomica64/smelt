@@ -5530,10 +5530,9 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     let _smelt_tmp_7: f64;
     let _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: f64;
-    let _smelt_tmp_10: SmeltUnion6;
     let _smelt_tmp_11: Square;
-    let _smelt_tmp_12: SmeltUnion6;
     let _smelt_tmp_13: Square;
+    let _smelt_tmp_15: SmeltUnion6;
     let _smelt_tmp_1: bool = matches!(shape.clone(), Some(SmeltUnion6::M0(_)));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = shape.clone().expect("optional value was absent after narrowing");
@@ -5549,10 +5548,9 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     if _smelt_tmp_8 {
     _smelt_tmp_9 = 0.0;
     } else {
-    _smelt_tmp_10 = shape.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_11 = match _smelt_tmp_10 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("Square", "Circle") };
-    _smelt_tmp_12 = shape.expect("optional value was absent after narrowing");
-    _smelt_tmp_13 = match _smelt_tmp_12 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("Square", "Circle") };
+    _smelt_tmp_15 = shape.expect("optional value was absent after narrowing");
+    _smelt_tmp_11 = match _smelt_tmp_15.clone() { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("Square", "Circle") };
+    _smelt_tmp_13 = match _smelt_tmp_15 { SmeltUnion6::M1(value) => value, SmeltUnion6::M0(_) => smelt_throw_union_arm("Square", "Circle") };
     _smelt_tmp_9 = _smelt_tmp_11.side * _smelt_tmp_13.side;
     }
     return _smelt_tmp_9;

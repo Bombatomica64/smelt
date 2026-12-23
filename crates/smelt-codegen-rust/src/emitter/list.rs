@@ -247,7 +247,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => {
                 let optional = self.operand_expr(list)?;
                 (
-                    optional.postfix(".expect(\"optional value was absent after narrowing\")"),
+                    optional.postfix(super::absent_value::PRESENT_AFTER_NARROWING),
                     *inner,
                 )
             }

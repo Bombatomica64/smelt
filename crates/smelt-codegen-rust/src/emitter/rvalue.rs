@@ -150,7 +150,7 @@ impl FunctionEmitter<'_> {
             }
             return Ok(self
                 .operand_expr(operand)?
-                .postfix(".expect(\"optional value was absent after narrowing\")"));
+                .postfix(super::absent_value::PRESENT_AFTER_NARROWING));
         }
         self.value_at_type(operand, dest_ty)
     }

@@ -7,7 +7,8 @@
 //! lowered here:
 //!
 //! - a receiver whose PRESENT type keys a builtin rule (`string | undefined`,
-//!   a record's `Object.prototype` call): the call is lowered once with the
+//!   a record's `Object.prototype` call) or is erased (an optional host object):
+//!   the call is lowered once with the
 //!   receiver narrowed to that type and wrapped as `present ? call : undefined`;
 //! - an ERASED receiver or callee: tag tests on the tested value, the call in
 //!   the present arm;
@@ -27,7 +28,7 @@ use smelt_hir::{Body, Expr, ExprKind, Type};
 use std::collections::HashMap;
 
 impl ModuleBuilder<'_> {
-    /// Lower `local?.method(..)` on an absent-able STRING or ARRAY local.
+    /// Lower `local?.method(..)` on an absent-able STRING, ARRAY or erased local.
     ///
     /// The builtin method handlers are keyed on the receiver's static type, and
     /// `string | undefined` is not `string`, so `base?.at(-1)` fell through to
@@ -66,9 +67,18 @@ impl ModuleBuilder<'_> {
         if !self.optional_receiver_rule_applies(inner, call) {
             return Ok(None);
         }
+        let call_node = std::ptr::from_ref(call).addr();
+        if self.claimed_optional_calls.contains(&call_node) {
+            return Ok(None);
+        }
         let receiver = self.expression(&member.object, body)?;
-        let fact = HashMap::from([(name.to_owned(), inner)]);
-        let lowered = self.with_narrowing(Some(fact), |this| this.call_expression(call, body));
+        // The member of an undeclared object type is read off the optional
+        // itself, so the present arm needs no narrowed copy of the receiver.
+        let fact = (!self.undeclared_object_type(inner))
+            .then(|| HashMap::from([(name.to_owned(), inner)]));
+        self.claimed_optional_calls.push(call_node);
+        let lowered = self.with_narrowing(fact, |this| this.call_expression(call, body));
+        self.claimed_optional_calls.pop();
         let op = lowered?;
         Ok(Some(self.wrap_optional_receiver_method(
             receiver, op, call.span, body,
@@ -78,7 +88,9 @@ impl ModuleBuilder<'_> {
     /// Whether a call through `?.` on a receiver whose present type is `ty`
     /// is lowered by narrowing the receiver to `ty` and wrapping the call
     /// (`optional_builtin_receiver_call`): the builtin method handlers keyed
-    /// on `ty` ([`Self::builtin_keyed_receiver_type`]), and a record's
+    /// on `ty` ([`Self::builtin_keyed_receiver_type`]), an erased receiver
+    /// (`signal?.addEventListener(..)` on an `AbortSignal | undefined`, whose
+    /// member would otherwise be read off the absent value), and a record's
     /// `Object.prototype` call (`maybe?.toString()`, see
     /// `record_object_prototype_call`), which names no own property of the
     /// record and so has no field to read off it.
@@ -87,7 +99,10 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         call: &oxc::ast::ast::CallExpression<'_>,
     ) -> bool {
-        if self.builtin_keyed_receiver_type(ty) {
+        if self.builtin_keyed_receiver_type(ty)
+            || self.undeclared_object_type(ty)
+            || matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown))
+        {
             return true;
         }
         let Expression::StaticMemberExpression(member) = &call.callee else {
@@ -102,6 +117,15 @@ impl ModuleBuilder<'_> {
         }
         let method = self.intern_source_name(property);
         !self.receiver_owns_member(ty, method)
+    }
+
+    /// Whether `ty` is a named object type this program declares nowhere and no
+    /// Rust runtime type backs (`AbortSignal`), so its values are held erased.
+    fn undeclared_object_type(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+            && !self.declared_class_type(ty)
+            && !self.concrete_stdlib_class_type(ty)
+            && !self.builtin_keyed_receiver_type(ty)
     }
 
     /// Whether the builtin method handlers are keyed on a receiver of type
@@ -142,8 +166,14 @@ impl ModuleBuilder<'_> {
             call.span,
             body,
             |this, receiver_ty| {
-                this.optional_present_type(receiver_ty)
-                    .filter(|present_ty| this.optional_receiver_rule_applies(*present_ty, call))
+                let present_ty = this
+                    .optional_present_type(receiver_ty)
+                    .filter(|present_ty| this.optional_receiver_rule_applies(*present_ty, call))?;
+                Some(if this.undeclared_object_type(present_ty) {
+                    receiver_ty
+                } else {
+                    present_ty
+                })
             },
             |this, body| this.call_expression(call, body),
         )

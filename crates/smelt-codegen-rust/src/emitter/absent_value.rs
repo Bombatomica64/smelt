@@ -30,6 +30,10 @@
 use super::*;
 use crate::console_inspect_prelude::param_inspector_name;
 
+/// Unwraps an optional whose target cannot be absent.
+pub(in crate::emitter) const PRESENT_AFTER_NARROWING: &str =
+    ".expect(\"optional value was absent after narrowing\")";
+
 impl FunctionEmitter<'_> {
     /// The Rust value of the absent value `absence` (a bare `null` or
     /// `undefined` source value) at the type `target`.
@@ -55,6 +59,155 @@ impl FunctionEmitter<'_> {
                 None => self.default_value(target),
             },
         }
+    }
+
+    /// The value a slot of type `target` holds for `absence`, or `None` when no
+    /// value of `target` is absent.
+    ///
+    /// An optional reaches such a slot only where the source proved it present
+    /// (a narrowing) or claimed it (an assertion), so its unwrapping has no
+    /// other value to give: it fails ([`PRESENT_AFTER_NARROWING`]).
+    pub(super) fn held_absence(
+        &self,
+        target: TypeId,
+        absence: smelt_hir::Absence,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let holds = self.is_carrier_payload(target, scope)
+            || matches!(
+                self.mir.types.get(target),
+                Some(Type::Optional(..) | Type::None(_))
+            );
+        holds
+            .then(|| self.absent_value_at(target, absence))
+            .transpose()
+    }
+
+    /// The optional `owned`, of the payload type and absence `optional`,
+    /// converted to `target`.
+    ///
+    /// An absent value becomes what `target` holds for it
+    /// ([`Self::held_absence`]). With an erased payload the optional is an
+    /// erased value like any other, whose absent tag converts as one.
+    pub(super) fn converted_payload(
+        &self,
+        owned: &RustExpr,
+        optional: (TypeId, smelt_hir::Absence),
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let (payload, absence) = optional;
+        let absent = self.held_absence(target, absence, scope)?;
+        if absent.is_none() && matches!(self.mir.types.get(payload), Some(Type::Unknown)) {
+            let tag = RustExpr::atom(Self::absent_tag(absence));
+            let erased = owned.postfix(format!(
+                ".unwrap_or({})",
+                self.carrier_expr(self.carrier()?, &tag).delimited()
+            ));
+            return self.rendered_at_type(&erased, payload, target, scope);
+        }
+        let present =
+            self.rendered_at_type(&RustExpr::path("smelt_value"), payload, target, scope)?;
+        let mapped = present.delimited();
+        Ok(match absent {
+            Some(absent) => owned.postfix(format!(
+                ".map_or({}, |smelt_value| {mapped})",
+                absent.delimited()
+            )),
+            None => owned
+                .postfix(format!(".map(|smelt_value| {mapped})"))
+                .postfix(PRESENT_AFTER_NARROWING),
+        })
+    }
+
+    /// The element `smelt_value` of a list of `source` items, copied into a
+    /// list of `target` items.
+    ///
+    /// A `(string | undefined)[]` is the array view of a regex match, which
+    /// TypeScript declares as `string[]` (`RegExpMatchArray`), hiding that a
+    /// group may not take part in the match. Using it as the `string[]` it is
+    /// declared to be claims nothing about its groups, so the copy must not
+    /// fail on an unmatched one: it reads `""`, as falsy and as empty as the
+    /// `undefined` Node keeps there. Every other element converts as a value
+    /// does, and an absent one fails.
+    pub(super) fn list_element_at(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let element = RustExpr::path("smelt_value");
+        let types = &self.mir.types;
+        let is_group = matches!(types.get(source),
+            Some(Type::Optional(group, smelt_hir::Absence::Undefined))
+                if *group == target && types.get(*group) == Some(&Type::String));
+        if is_group {
+            return Ok(element.postfix(".unwrap_or_default()"));
+        }
+        self.rendered_at_type(&element, source, target, scope)
+    }
+
+    /// The argument `owned`, an optional of type `source`, at a parameter of
+    /// type `param` a call may omit (`omittable`: its position is at or past
+    /// `required_params`), when an absent one means the parameter's default.
+    ///
+    /// A parameter that may be omitted admits `undefined` in its type, unless
+    /// its default is the type's zero value (`= []`, `= ""`, `= {}`): then the
+    /// caller passes that value for an omitted argument, and the same one for
+    /// an `undefined` it passes on. `None` for every other argument.
+    pub(super) fn zero_defaulted_argument(
+        &self,
+        owned: &RustExpr,
+        source: TypeId,
+        (param, omittable): (TypeId, bool),
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Optional(inner, absence)) = self.mir.types.get(source) else {
+            return Ok(None);
+        };
+        if !omittable || self.held_absence(param, absence, scope)?.is_some() {
+            return Ok(None);
+        }
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, source);
+        let present = if payload == inner {
+            owned.clone()
+        } else {
+            owned.postfix(".flatten()")
+        };
+        let zero = self.default_value(param)?;
+        if payload == param {
+            // A scalar literal costs nothing to build on the present path.
+            let scalar = matches!(
+                self.mir.types.get(param),
+                Some(Type::Float | Type::Int | Type::PyInt | Type::Bool)
+            );
+            return Ok(Some(present.postfix(if scalar {
+                format!(".unwrap_or({})", zero.delimited())
+            } else {
+                format!(".unwrap_or_else(|| {})", zero.delimited())
+            })));
+        }
+        let mapped =
+            self.rendered_at_type(&RustExpr::path("smelt_value"), payload, param, scope)?;
+        Ok(Some(present.postfix(format!(
+            ".map_or_else(|| {}, |smelt_value| {})",
+            zero.delimited(),
+            mapped.delimited()
+        ))))
+    }
+
+    /// [`Self::zero_defaulted_argument`] of the operand `arg`.
+    pub(super) fn zero_defaulted_operand(
+        &self,
+        arg: &Operand,
+        param: (TypeId, bool),
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let source = self.operand_ty(arg)?;
+        if !param.1 || !matches!(self.mir.types.get(source), Some(Type::Optional(..))) {
+            return Ok(None);
+        }
+        self.zero_defaulted_argument(&self.operand_expr(arg)?, source, param, scope)
     }
 
     /// The `Some(..)` an optional `target` holds `absence` as, when only an

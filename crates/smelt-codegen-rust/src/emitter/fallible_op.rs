@@ -317,10 +317,7 @@ impl FunctionEmitter<'_> {
                 &self.render_scope(),
             )?
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(key) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(key)?,
-        };
+        let closure_expr = self.called_callback_expr(key)?;
         let list_text = super::list_read_expr(&self.operand_borrow_expr(list)?);
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(

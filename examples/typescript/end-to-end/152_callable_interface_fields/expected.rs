@@ -5445,9 +5445,8 @@ impl Context {
     let mut _smelt_tmp_10: bool;
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_13: JsString;
-    let _smelt_tmp_14: JsString;
     let _smelt_tmp_15: JsString;
-    let _smelt_tmp_17: JsString;
+    let _smelt_tmp_19: JsString;
     let _smelt_tmp_5: bool = value.is_none();
     if _smelt_tmp_5 {
     _smelt_tmp_6 = (self.0.borrow_mut().headers).remove(&name).is_some();
@@ -5457,16 +5456,15 @@ impl Context {
     _smelt_tmp_8 = options.as_ref().and_then(|_smelt_value| _smelt_value.append.clone());
     _smelt_tmp_9 = matches!(_smelt_tmp_8, Some(true));
     let _smelt_tmp_10: bool = if _smelt_tmp_9 { !(previous.is_none()) } else { false };
+    _smelt_tmp_19 = value.expect("optional value was absent after narrowing");
     if _smelt_tmp_10 {
     _smelt_tmp_12 = previous.expect("optional value was absent after narrowing");
     _smelt_tmp_13 = _smelt_tmp_12 + &JsString::from(", ");
-    _smelt_tmp_14 = value.expect("optional value was absent after narrowing");
-    _smelt_tmp_15 = _smelt_tmp_13 + &_smelt_tmp_14;
+    _smelt_tmp_15 = _smelt_tmp_13 + &_smelt_tmp_19;
     (self.0.borrow_mut().headers).insert(name, _smelt_tmp_15);
     return;
     } else {
-    _smelt_tmp_17 = value.expect("optional value was absent after narrowing");
-    (self.0.borrow_mut().headers).insert(name, _smelt_tmp_17);
+    (self.0.borrow_mut().headers).insert(name, _smelt_tmp_19);
     return;
     }
     }

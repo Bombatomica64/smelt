@@ -629,10 +629,21 @@ impl FunctionEmitter<'_> {
                 .zip(params.iter())
                 .enumerate()
                 .map(|(index, (arg, param))| {
+                    let zero_defaulted = self.zero_defaulted_operand(
+                        arg,
+                        (
+                            *param,
+                            rest_function.is_some_and(|function| function.may_omit(index)),
+                        ),
+                        &self.render_scope(),
+                    )?;
                     let text = if rest_function
                         .is_some_and(|function| self.param_passed_by_mut_ref(function, index))
                     {
-                        self.mutable_reference_argument_expr(arg, *param, None)?
+                        match zero_defaulted {
+                            Some(value) => RustExpr::loose(format!("&mut ({})", value.delimited())),
+                            None => self.mutable_reference_argument_expr(arg, *param, None)?,
+                        }
                     } else if abi_function.as_ref().map_or_else(
                         || {
                             rest_function.is_some_and(|function| {
@@ -655,9 +666,15 @@ impl FunctionEmitter<'_> {
                         // The parameter is `&T`, so pass a reference. Borrowing
                         // the place is the point: this is the per-element
                         // whole-list copy that made array callbacks quadratic.
-                        self.shared_reference_argument_expr(arg, *param)?
+                        match zero_defaulted {
+                            Some(value) => RustExpr::loose(format!("&({})", value.delimited())),
+                            None => self.shared_reference_argument_expr(arg, *param)?,
+                        }
                     } else {
-                        let value = self.closure_value_argument_expr(arg, *param)?;
+                        let value = match zero_defaulted {
+                            Some(value) => value,
+                            None => self.closure_value_argument_expr(arg, *param)?,
+                        };
                         self.slot_argument_at_declared_abi(callee, index, *param, value)?
                     };
                     Ok(text)
