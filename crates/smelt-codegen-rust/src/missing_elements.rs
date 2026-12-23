@@ -186,10 +186,10 @@ impl<'mir> Search<'mir> {
     /// at its payload type after a presence test, as every such read of it is.
     fn proven_present(&self, body: MirBody<'_>, operand: &Operand, slot: TypeId) -> bool {
         whole_local(operand).is_some_and(|local| {
-            let payload = body
+            let held = body
                 .local_decl(local)
                 .and_then(|decl| self.mir.types.get(decl.ty));
-            matches!(payload, Some(Type::Optional(payload, _)) if *payload == slot)
+            matches!(held, Some(Type::Optional(payload, _)) if *payload == slot)
                 && !self.asserted.contains(body.owner, local)
         })
     }
@@ -304,8 +304,8 @@ impl<'mir> Search<'mir> {
                         self.held_type(body, *base)
                     };
                     self.makes |= slot.is_some_and(|ty| self.loses_absence(body, operand, ty))
-                        || matches!(place, Place::Field { base, field }
-                            if self.field_loses_absence(body, *base, *field, operand));
+                        || matches!(place, Place::Field { base: record, field }
+                            if self.field_loses_absence(body, *record, *field, operand));
                 }
             }
             Statement::DictEntryUpdate { base, value, .. } => {
