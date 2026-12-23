@@ -676,15 +676,16 @@ fn spelled_key(key: &Expression<'_>) -> Option<String> {
     }
 }
 
-/// Whether `callee` is spelled like one of the `Object` functions that convert
-/// their first argument to an object, which throws for `undefined`: the name of
-/// the namespace it must be read from, `None` for a method of
-/// `Object.prototype` run through `call`, whatever it is read from.
-fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<Option<&'a str>> {
+/// The position of the first argument of `callee`, when `callee` is spelled like
+/// one of the `Object` functions that convert it to an object, which throws for
+/// `undefined`. Its host is the namespace the function must be read from, `None`
+/// for a method of `Object.prototype` run through `call`, whatever it is read
+/// from.
+fn converted_argument(callee: &Expression<'_>) -> Option<ObjectPosition> {
     let Expression::StaticMemberExpression(member) = callee else {
         return None;
     };
-    match &member.object {
+    let host = match &member.object {
         Expression::Identifier(namespace) => matches!(
             member.property.name.as_str(),
             "assign"
@@ -695,15 +696,19 @@ fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<Option<&'a s
                 | "keys"
                 | "values"
         )
-        .then(|| Some(namespace.name.as_str())),
+        .then(|| Some(namespace.name.to_string()))?,
         Expression::StaticMemberExpression(method) => (member.property.name == "call"
             && matches!(
                 method.property.name.as_str(),
                 "hasOwnProperty" | "propertyIsEnumerable"
             ))
-        .then_some(None),
-        _ => None,
-    }
+        .then_some(None)?,
+        _ => return None,
+    };
+    Some(ObjectPosition {
+        object_use: ObjectUse::Other(TO_OBJECT_ERROR.to_owned()),
+        host,
+    })
 }
 
 impl<'a> Visit<'a> for ObjectPositions<'_> {
@@ -781,13 +786,9 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
                 ObjectUse::Other(not_a_function_message(&call.callee, self.source)),
             );
         }
-        if let Some(host) = argument_member_reader(&call.callee)
+        if let Some(position) = converted_argument(&call.callee)
             && let Some(source) = call.arguments.first().and_then(Argument::as_expression)
         {
-            let position = ObjectPosition {
-                object_use: ObjectUse::Other(TO_OBJECT_ERROR.to_owned()),
-                host: host.map(str::to_owned),
-            };
             self.positions.push((source.span(), position));
         }
         for argument in &call.arguments {

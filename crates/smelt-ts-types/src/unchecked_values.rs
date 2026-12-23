@@ -32,7 +32,7 @@ type Binding = (String, u32);
 
 /// The arguments seen so far, as the values they bring to parameters.
 #[derive(Default)]
-pub(crate) struct UncheckedValues {
+pub(super) struct UncheckedValues {
     /// Parameters given an unchecked value that may be absent.
     sources: HashSet<Binding>,
     /// For each parameter, those it is passed on to.
@@ -42,7 +42,7 @@ pub(crate) struct UncheckedValues {
 impl UncheckedValues {
     /// Records the arguments of every call and `new` in `file`, and what its
     /// classes override.
-    pub(crate) fn collect(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
+    pub(super) fn collect(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
         let mut work: Vec<P<Node>> = vec![file.as_node()];
         while let Some(node) = work.pop() {
             node.for_each_child(&mut |child| {
@@ -205,7 +205,7 @@ impl UncheckedValues {
     }
 
     /// Every parameter such a value reaches, directly or passed on.
-    pub(crate) fn reached(self) -> HashSet<Binding> {
+    pub(super) fn reached(self) -> HashSet<Binding> {
         let mut work: Vec<Binding> = self.sources.into_iter().collect();
         let mut reached = HashSet::new();
         while let Some(parameter) = work.pop() {

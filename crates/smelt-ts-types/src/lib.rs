@@ -37,7 +37,7 @@ mod project;
 mod unchecked_values;
 mod walk;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
@@ -142,6 +142,30 @@ pub fn analyze_program(
         .map_err(|panic| TsTypesError::Checker(panic_message(panic.as_ref())))?
 }
 
+/// The parameters of `inputs` that an unchecked absent value reaches, by input
+/// path and start.
+fn unchecked_parameters(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<HashSet<(String, u32)>, TsTypesError> {
+    let mut paths = HashMap::new();
+    let mut unchecked = UncheckedValues::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        unchecked.collect(converter, file);
+        paths.insert(program_path, input.path.as_str());
+    }
+    Ok(unchecked
+        .reached()
+        .into_iter()
+        .filter_map(|(file, start)| Some(((*paths.get(&file)?).to_owned(), start)))
+        .collect())
+}
+
 /// Builds, checks and walks the program; runs on the checker thread.
 fn analyze_on_checker_thread(
     check: &CheckProgram,
@@ -204,19 +228,7 @@ fn analyze_on_checker_thread(
             walk::collect_declared_keys(&mut converter, file),
         );
     }
-    let mut unchecked = UncheckedValues::default();
-    for input in inputs {
-        let program_path = input.program_path();
-        let file = program
-            .get_source_file(&program_path)
-            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
-        unchecked.collect(&mut converter, file);
-    }
-    let unchecked_parameters = unchecked
-        .reached()
-        .into_iter()
-        .filter_map(|(file, start)| Some(((*input_paths.get(&file)?).to_owned(), start)))
-        .collect();
+    let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)

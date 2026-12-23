@@ -104,15 +104,15 @@ fn parameter_defaults() -> TestResult {
 /// Behaviour, against Node: a record parameter whose body tests that it is
 /// there sees an absent argument, and fails where the test does not reach.
 ///
-/// Type preservation, on the same source: the parameter is an optional record,
-/// not an erased value.
+/// Type preservation, on the same source: the parameter is a record in an option
+/// per absence that reaches it, not an erased value.
 #[test]
 fn presence_tested_records() -> TestResult {
     let program = verified_program("presence_tested_records", &[])?;
     for name in ["size", "first"] {
         ensure(
             program.contains(&format!(
-                "fn {name}(obj: Option<SmeltRecord<JsString, f64>>"
+                "fn {name}(obj: Option<Option<SmeltRecord<JsString, f64>>>"
             )),
             format!("`{name}` cannot hold an absent record:\n{program}"),
         )?;

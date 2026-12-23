@@ -163,8 +163,8 @@ fn apply(blocks: &mut [crate::BasicBlock], mut aliases: HashMap<LocalId, LocalId
         });
     }
     // The kept temporary's last use is no longer the one lowering marked.
-    let kept: Vec<LocalId> = aliases.values().copied().collect();
-    aliases.extend(kept.into_iter().map(|temp| (temp, temp)));
+    let kept: HashMap<_, _> = aliases.values().map(|&temp| (temp, temp)).collect();
+    aliases.extend(kept);
     rename_reads(blocks, &aliases);
     true
 }
