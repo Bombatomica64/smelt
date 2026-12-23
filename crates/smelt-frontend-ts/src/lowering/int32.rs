@@ -71,6 +71,8 @@ use super::ModuleBuilder;
 use crate::SmeltError;
 
 mod records;
+#[cfg(test)]
+mod shared_cases;
 
 use records::{Differs, Extent, Member, Records};
 

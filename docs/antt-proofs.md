@@ -45,6 +45,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
+| `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`: the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `refine_sound`: where a test came out as `b`, each `int32` local lies in the range the test leaves it |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -60,6 +61,18 @@ There is no axiom and no hole. Notes on the edges:
 - `mul` is ahead of the Rust, which has no `Interval::mul`. It is the hull of the four products of
   the ends, and unbounded unless all four ends are finite.
 
+`Int32` is about JavaScript's numbers and not only about integers:
+
+- A `Number` is whole and not `-0`, or `-0`, or anything else (a fraction, `NaN`, an infinity). A range
+  holds only the first kind, so each theorem also says that the result is not `-0` or `NaN`.
+- `+`, `-` and `*` round. The theorems hold for **every** rounding that leaves whole numbers up to 2^53
+  alone, so they are true only because a range past 2^53 proves nothing. `Interval` drops the one end
+  that is too large; `Int32` gives up the whole range, as the Rust does.
+- The operands of `&`, `>>` and `>>>` may be any number: their theorems start from the 32 bits that
+  `ToUint32` gives.
+- A comparison with a number that is not whole may come out either way. That covers `NaN`, for which
+  `a < b` is false and `a >= b` is not true.
+
 ## What stays trusted
 
 The proofs do not show that the Rust is correct. Trusted are:
@@ -71,11 +84,17 @@ The proofs do not show that the Rust is correct. Trusted are:
   integer at all, that a length variable is the `Vec`'s length;
 - **the kill rules**: that every statement that can change a value or a length forgets it;
 - the control-flow graph, and that the facts are asked for at the right place;
+- for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
+  it: no other write under the test, the statement's own write at the same loop depth, no capture); that
+  the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
+  length, `indexOf` and `Math.clz32`; the folding of constants, which `constant` does in `f64`; and that
+  IEEE 754 rounding leaves whole numbers up to 2^53 alone;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
 
-A wrong fact still costs a panic and not a wrong value, since codegen keeps Rust's checked `[]`.
+A wrong fact about an index still costs a panic and not a wrong value, since codegen keeps Rust's
+checked `[]`. A wrong range in `Int32` costs a **wrong value**: the emitted `as i32` checks nothing.
 
 ## Shared cases
 
@@ -119,6 +138,24 @@ Bounds reach the ends of `i64`. A sum that does not fit has to give no fact.
 An interval is `[lo, hi]`, and `null` is no bound on that side. `widen` widens `left` by `right`, and
 has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
 
+### `int32.json`
+
+The Rust test is `the_prover_answers_the_shared_cases` in `int32/shared_cases.rs`. There are two kinds of case.
+
+`{"name", "op", "left", "right", "result"}`, with `op` one of `add`, `sub`, `mul`, `rem`, `join`, `and`;
+`neg` has no `right`, and `shr` and `ushr` have a `shift` in its place. A range is `[lo, hi]` with both
+ends. `null` is a `number` of which nothing is known, a shift that is no constant, or a result that is
+not proven.
+
+`{"name", "test", "taken", "local", "range"}`: the range that `local`, an `int32`, has where `test` came
+out as `taken`. All of `int32` means that the test says nothing of it. A test is one of
+
+- `[op, a, b]`, with `op` one of `<`, `<=`, `>`, `>=`, `==`, `!=`. An operand is the name of an `int32`
+  local, an integer, or the range (or `null`) of any other expression;
+- `["&&", t, u]`, `["||", t, u]`, `["!", t]`, or `["?", t, u, v]` for `t ? u : v`, which is how a lowered
+  `&&` or `||` can look;
+- `true`, `false`, or `"opaque"`, a test the prover does not read.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -137,7 +174,7 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 ## CI
 
 `.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
-the script or the pin changes. It builds AnTT from the pinned source, never from a downloaded binary,
+`int32.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
 Planted defects (2026-12-23, each restored after):
@@ -153,3 +190,30 @@ Planted defects (2026-12-23, each restored after):
 | `forget` that clears only the row | refused at `forget_column` |
 | a case with the wrong answer | refused at that case |
 | a file that no `mod` line names | refused by name |
+
+In `Int32` (the same day). "Cases" is how many shared cases fail as well.
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| no check against 2^53 | `exact_sound` | 3 |
+| `+` with the wrong end | `add_sound` | 1 |
+| `-` whose ends do not cross | `sub_sound` | 2 |
+| `*` that looks for a zero in the left factor only | `product_not_negative_zero` | 1 |
+| `*` whose lowest product is of like ends only | `mul_sound` | 2 |
+| `%` of a dividend that may be negative; by a divisor that may be 0 | `rem_sound`, both | 1; 1 |
+| `-x` of a range with 0 | `neg_sound` | 2 |
+| the join with the top of one arm | `join_sound` | 0, so `join_overlapping` was added |
+| the sign bit read one too late | `signed_range` | 0 |
+| `ToUint32` that does not cut to 32 bits | `bits_lt`, and so `to_int32_range` | 0 |
+| `&` with a mask that may be negative; with one past `int32` | `mask_sound`, both, and so `and_sound` | 1; 1 |
+| `&` of two masks with the wider bound, which is sound | none | 1 |
+| `>>` by a count that is not taken modulo 32 | `shr_sound` | 2 |
+| `>>>` whose top is 2^31 - 1 | `ushr_sound` | 3 |
+| a store that accepts up to 2^32 - 1 | `store_sound` | 0; the frontend's store tests cover it |
+| narrowing with the wrong end of the bound | `meet_sound` | 23 |
+| `<` with the least of its bound; `<=` read as `<` | `limit_sound`, both | 3; 6 |
+| a comparison not taken, read as taken | `refine_sound` | 9 |
+| the right side of a comparison, read as the left | `refine_sound` | 4 |
+| `&&` that narrows when false; <code>\|\|</code> when true | `refine_sound`, both | 1; 1 |
+| `!` ignored | `refine_sound` | 2 |
+| `t ? u : v` read as `&&` when `v` is no constant | `refine_sound` | 3 |

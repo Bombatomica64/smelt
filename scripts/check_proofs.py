@@ -43,6 +43,10 @@ BUILD_PROFILE = {
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
+# The operations of int32.json, by what follows `left`.
+INT32_PAIRS = ("add", "sub", "mul", "rem", "join", "and")
+INT32_SHIFTS = ("shr", "ushr")
+CONNECTIVES = {"&&": ("conjunction", 2), "||": ("disjunction", 2), "!": ("negation", 1), "?": ("choice", 3)}
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ZERO = "zero"
 
@@ -163,12 +167,90 @@ def render_interval(case):
     return f"{call} ≡ {interval(case['result'])}"
 
 
+def optional(value, one):
+    """An AnTT option: `none` for null, or what `one` makes of the value."""
+    return "none" if value is None else f"(some ({one(value)}))"
+
+
+def int32_range(ends):
+    """A range of `smelt.Int32`, whose ends are both there."""
+    low, high = ends
+    return f"Int32.range ({integer(low)}) ({integer(high)})"
+
+
+class Condition:
+    """A test of int32.json; its locals and its other operands have numbers of their own."""
+
+    def __init__(self):
+        self.locals = {}
+        self.values = 0
+
+    def local(self, name):
+        """The number of an int32 local."""
+        return self.locals.setdefault(name, len(self.locals))
+
+    def side(self, value):
+        """A local's name, an integer, or the range (null: none) of any other expression."""
+        if isinstance(value, str):
+            return f"(Int32.local {self.local(value)})"
+        ends = [value, value] if type(value) is int else value
+        self.values += 1
+        return f"(Int32.value {self.values} {optional(ends, int32_range)})"
+
+    def test(self, entry):
+        """`[op, ...]`, true, false or "opaque"."""
+        if type(entry) is bool:
+            return f"(Int32.constant {str(entry).lower()})"
+        if entry == "opaque":
+            return "Int32.opaque"
+        sign, *parts = entry
+        if sign in COMPARISONS:
+            left, right = parts
+            return f"(Int32.compare {COMPARISONS[sign]} {self.side(left)} {self.side(right)})"
+        name, arity = CONNECTIVES[sign]
+        if len(parts) != arity:
+            raise CaseError(f"`{sign}` takes {arity} test(s)")
+        return f"(Int32.{name} {' '.join(self.test(part) for part in parts)})"
+
+
+def render_int32(case):
+    """The AnTT type of one case of int32.json."""
+    if "test" in case:
+        only_keys(case, ("name", "test", "taken", "local", "range"))
+        if type(case["taken"]) is not bool:
+            raise CaseError(f"{case['taken']!r} is not true or false")
+        condition = Condition()
+        test = condition.test(case["test"])
+        return (f"Int32.refine {test} {str(case['taken']).lower()} (λ _. Int32.int32) "
+                f"{condition.local(case['local'])} ≡ {int32_range(case['range'])}")
+    operation = case["op"]
+    left = optional(case["left"], int32_range)
+    result = optional(case["result"], int32_range)
+    if operation in INT32_PAIRS:
+        only_keys(case, ("name", "op", "left", "right", "result"))
+        call = f"Int32.{operation} {left} {optional(case['right'], int32_range)}"
+    elif operation in INT32_SHIFTS:
+        only_keys(case, ("name", "op", "left", "shift", "result"))
+        # Whatever is shifted: the model's rule does not look at it.
+        call = f"Int32.{operation} {optional(case['shift'], integer)}"
+    elif operation == "neg":
+        only_keys(case, ("name", "op", "left", "result"))
+        call = f"Int32.negate {left}"
+    else:
+        raise CaseError(f"unknown operation `{operation}`")
+    # A bit operation gives a range whatever its operands are.
+    if operation in ("and", *INT32_SHIFTS):
+        result = int32_range(case["result"])
+    return f"{call} ≡ {result}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
+use smelt.Int32
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
@@ -179,15 +261,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Interval.runs
+  unfolding computes Answer.runs Int32.runs Interval.runs
 """
 
 
-def render(zones, intervals):
+def render(zones, intervals, int32s):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
-    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval)):
+    kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("int32", int32s, render_int32))
+    for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
         for case in cases:
@@ -253,7 +336,7 @@ def build(commit, folder):
 
 def prepare(folder):
     """Render the cases, and put AnTT's library where proofs/antt-project.json mounts it."""
-    cases = render(load_cases("zones"), load_cases("intervals"))
+    cases = render(*(load_cases(name) for name in ("zones", "intervals", "int32")))
     (PROOFS / "src" / "Cases.antt").write_text(cases, encoding="utf-8")
     mounted = PROOFS / ".antt"
     shutil.rmtree(mounted, ignore_errors=True)
