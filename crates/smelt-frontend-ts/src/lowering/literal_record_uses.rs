@@ -137,7 +137,11 @@ use oxc::ast::ast::{
 use oxc::semantic::{AstNodes, NodeId, Scoping, Semantic, SemanticBuilder, SymbolId};
 use oxc::span::{GetSpan, Span};
 
-pub use self::exported::ExportedLiterals;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it, outside this private module"
+)]
+pub(crate) use self::exported::ExportedLiterals;
 use self::exported::ImportedUses;
 use crate::context::ModuleKey;
 

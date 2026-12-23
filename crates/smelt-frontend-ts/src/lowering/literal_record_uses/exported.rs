@@ -63,7 +63,11 @@ pub(super) type ImportedUses = Result<Vec<SlotUse>, Disqualifier>;
 
 /// The uses importers make of the exported literal bindings of a crate.
 #[derive(Debug, Default)]
-pub struct ExportedLiterals {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it, outside this private module"
+)]
+pub(crate) struct ExportedLiterals {
     /// The path of each module, by its [`SlotFile::Module`] index.
     files: Vec<String>,
     /// The imported uses of each module's exported literals, by the start of
