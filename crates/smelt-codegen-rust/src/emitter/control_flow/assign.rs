@@ -38,6 +38,21 @@ impl FunctionEmitter<'_> {
         }
 
         let dest_ty = self.place_ty(place)?;
+        // `place = place + piece` on a string, as `smelt_mir::opt::AppendInPlace`
+        // leaves it.
+        if let Rvalue::Binary {
+            op: smelt_hir::BinOp::Add,
+            lhs: Operand::Copy(read),
+            rhs: piece,
+        } = value
+            && read == place
+            && self.mir.types.get(dest_ty).is_some_and(Type::is_text)
+        {
+            let target = self.assignment_place_target(place)?;
+            let statement = self.text_append_statement(&target.text(), piece)?;
+            out.push_str(&format!("    {statement}\n"));
+            return Ok(());
+        }
         let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| {
             if let Place::Local(local) = place {
                 self.local_value_expr(*local, value, dest_ty)

@@ -266,7 +266,8 @@ impl ThisChannelPlan {
             | Rvalue::Struct { .. }
             | Rvalue::Closure { .. }
             | Rvalue::GlobalGet { .. }
-            | Rvalue::GlobalSet { .. } => false,
+            | Rvalue::GlobalSet { .. }
+            | Rvalue::GlobalTextPush { .. } => false,
             // A static method, accessor or constructor reached by name: its
             // body is not asked here.
             Rvalue::StaticDispatch { member, .. }

@@ -137,6 +137,7 @@ holds_no_types!(
     crate::StringSearchOp,
     crate::StringSliceKind,
     crate::StringTrimSide,
+    crate::TextCodeKind,
     crate::TextDecoderOp,
     crate::TextEncoderOp,
     crate::TypedArrayElement,

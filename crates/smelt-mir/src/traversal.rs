@@ -135,6 +135,9 @@ macro_rules! walk_rvalue_operands {
         Self::GlobalSet { value, .. } => {
             $visit(value);
         }
+        Self::GlobalTextPush { piece, .. } => {
+            $visit(piece);
+        }
         Self::Unary { operand, .. } => $visit(operand),
         Self::Struct { fields, .. } => {
             for (_, field_value) in fields {
@@ -218,6 +221,7 @@ macro_rules! define_rvalue_is_fallible {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::Await(..) => false,
                 }
             }
@@ -272,6 +276,7 @@ macro_rules! define_rvalue_mutated_receiver {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::Await(..) => None,
                 }
             }
@@ -330,7 +335,8 @@ macro_rules! define_rvalue_runs_source_code {
                     | Self::Struct { .. }
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
-                    | Self::GlobalSet { .. } => false,
+                    | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. } => false,
                 }
             }
         }

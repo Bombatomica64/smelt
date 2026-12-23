@@ -1400,6 +1400,7 @@ macro_rules! define_list_facts {
                 | Rvalue::Closure { .. }
                 | Rvalue::GlobalGet { .. }
                 | Rvalue::GlobalSet { .. }
+                | Rvalue::GlobalTextPush { .. }
                 | Rvalue::Await(..) => false,
             }
         }
@@ -1437,6 +1438,7 @@ macro_rules! define_list_facts {
                 | Rvalue::Closure { .. }
                 | Rvalue::GlobalGet { .. }
                 | Rvalue::GlobalSet { .. }
+                | Rvalue::GlobalTextPush { .. }
                 | Rvalue::Await(..) => false,
             }
         }

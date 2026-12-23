@@ -93,6 +93,7 @@ macro_rules! define_rvalue_types {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::UnionMethod { .. }
                     | Self::BoundMethod { .. }
                     | Self::Await(..) => {}
@@ -122,6 +123,7 @@ macro_rules! define_rvalue_types {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::UnionMethod { .. }
                     | Self::BoundMethod { .. }
                     | Self::Await(..) => {}
