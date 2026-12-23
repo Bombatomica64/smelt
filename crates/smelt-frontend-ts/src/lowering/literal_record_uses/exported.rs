@@ -65,7 +65,7 @@ pub(super) type ImportedUses = Result<Vec<SlotUse>, Disqualifier>;
 #[derive(Debug, Default)]
 #[expect(
     clippy::redundant_pub_crate,
-    reason = "the context holds them; `pub` here would be an unreachable_pub"
+    reason = "the crate's context holds it, outside this private module"
 )]
 pub(crate) struct ExportedLiterals {
     /// The path of each module, by its [`SlotFile::Module`] index.

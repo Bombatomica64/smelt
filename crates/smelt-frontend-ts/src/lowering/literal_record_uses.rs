@@ -141,7 +141,7 @@ use oxc::span::{GetSpan, Span};
 
 #[expect(
     clippy::redundant_pub_crate,
-    reason = "the context holds them; `pub` here would be an unreachable_pub"
+    reason = "the crate's context holds it, outside this private module"
 )]
 pub(crate) use self::exported::ExportedLiterals;
 use self::exported::ImportedUses;
