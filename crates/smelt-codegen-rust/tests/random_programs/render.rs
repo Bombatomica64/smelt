@@ -301,12 +301,16 @@ impl Renderer {
         });
     }
 
-    /// The names in scope at type `ty`.
+    /// The names in scope at type `ty`. One a closure writes counts several
+    /// times: it can change at any call, which is what passes must notice.
     fn names(&self, ty: Ty) -> Vec<String> {
         self.vars
             .iter()
             .filter(|var| var.ty == ty)
-            .map(|var| var.name.clone())
+            .flat_map(|var| {
+                let times = if var.closure_written { 4 } else { 1 };
+                std::iter::repeat_n(var.name.clone(), times)
+            })
             .collect()
     }
 

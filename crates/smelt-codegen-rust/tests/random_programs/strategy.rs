@@ -18,40 +18,45 @@ const EXPRESSION_DEPTH: usize = 2;
 /// How deep statements nest.
 const STATEMENT_DEPTH: usize = 3;
 
-/// The features a program may use, and the name failures are counted under.
+/// The features a program may use.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Profile {
-    /// The one feature beside the numeric core, or `None` for all of them.
-    only: Option<Feature>,
-    /// Whether any feature is on.
-    core: bool,
+    /// One bit per entry of [`FEATURES`].
+    features: u8,
 }
 
 impl Profile {
     /// The profile of `seed`: of every 16 consecutive seeds, one is the numeric
-    /// core alone, eight add one feature each, and seven use everything.
+    /// core alone, eight add one feature each, and seven mix a random half of
+    /// them. A subset reaches combinations that a program using everything is
+    /// too busy to build (swarm testing).
     pub(crate) fn of_seed(seed: u64) -> Self {
-        let slot = usize::try_from(seed % 16).unwrap_or_default();
-        Self {
-            only: slot
-                .checked_sub(1)
-                .and_then(|index| FEATURES.get(index))
-                .copied(),
-            core: slot == 0,
-        }
+        let features = match seed % 16 {
+            0 => 0,
+            slot @ 1..=8 => 1 << (slot - 1),
+            // Any fixed mixing will do; this is the 64-bit golden ratio.
+            _ => seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).to_be_bytes()[0],
+        };
+        Self { features }
     }
 
     /// Whether programs of this profile may use `feature`.
     fn has(self, feature: Feature) -> bool {
-        !self.core && self.only.is_none_or(|only| only == feature)
+        FEATURES
+            .iter()
+            .position(|known| *known == feature)
+            .is_some_and(|index| self.features >> index & 1 == 1)
     }
 
-    /// The name reports use.
+    /// The name reports count it under.
     pub(crate) fn name(self) -> String {
-        match self.only {
-            Some(feature) => format!("{feature:?}"),
-            None if self.core => "Core".to_owned(),
-            None => "All".to_owned(),
+        match self.features.count_ones() {
+            0 => "Core".to_owned(),
+            1 => FEATURES
+                .iter()
+                .find(|feature| self.has(**feature))
+                .map_or_else(String::new, |feature| format!("{feature:?}")),
+            _ => "Mixed".to_owned(),
         }
     }
 }
@@ -338,11 +343,40 @@ impl Level {
 /// Statements that hold no other statement.
 fn simple_statements(profile: Profile, level: &Level) -> Vec<Arm<Stmt>> {
     let num = || level.num.clone();
+    // A copy of a variable is what most passes forward, move or merge.
+    let mut copies: Vec<Arm<Value>> = vec![(
+        3,
+        pick().prop_map(|from| Value::Num(Num::Var(from))).boxed(),
+    )];
+    if profile.has(Feature::Lists) {
+        copies.push((
+            1,
+            pick().prop_map(|from| Value::List(List::Var(from))).boxed(),
+        ));
+    }
+    if profile.has(Feature::Items) {
+        copies.push((
+            1,
+            pick().prop_map(|from| Value::Item(Item::Var(from))).boxed(),
+        ));
+    }
+    if profile.has(Feature::Strings) {
+        copies.push((
+            1,
+            pick().prop_map(|from| Value::Text(Text::Var(from))).boxed(),
+        ));
+    }
     let mut arms: Vec<Arm<Stmt>> = vec![
         (5, level.value(profile, false).prop_map(Stmt::Log).boxed()),
         (
             9,
             (any::<bool>(), level.value(profile, true))
+                .prop_map(|(mutable, value)| Stmt::Let(mutable, value))
+                .boxed(),
+        ),
+        (
+            4,
+            (any::<bool>(), one_of(copies))
                 .prop_map(|(mutable, value)| Stmt::Let(mutable, value))
                 .boxed(),
         ),
@@ -388,9 +422,37 @@ fn simple_statements(profile: Profile, level: &Level) -> Vec<Arm<Stmt>> {
     }
     if profile.has(Feature::Closures) {
         let run = (pick(), num()).prop_map(|(closure, argument)| Stmt::Run(closure, argument));
-        arms.push((4, run.boxed()));
+        arms.push((8, run.boxed()));
     }
     arms
+}
+
+/// Statements that write a variable or what one holds. A closure starts with
+/// some: one that writes nothing it captures tests little.
+fn writes(profile: Profile, level: &Level) -> BoxedStrategy<Stmt> {
+    let num = || level.num.clone();
+    let assign = (pick(), level.value(profile, false))
+        .prop_map(|(target, value)| Stmt::Assign(target, value));
+    let mut arms: Vec<Arm<Stmt>> = vec![
+        (
+            3,
+            (pick(), pick())
+                .prop_map(|(target, step)| Stmt::Step(target, step))
+                .boxed(),
+        ),
+        (2, assign.boxed()),
+    ];
+    if profile.has(Feature::Lists) {
+        let push = (pick(), any::<bool>(), num())
+            .prop_map(|(list, indexed, value)| Stmt::Push(list, indexed, value));
+        arms.push((2, push.boxed()));
+    }
+    if profile.has(Feature::Items) {
+        let set =
+            (pick(), num()).prop_map(|(item, value)| Stmt::SetField(item, Field::Number(value)));
+        arms.push((1, set.boxed()));
+    }
+    one_of(arms)
 }
 
 /// Statements that leave the block they are in.
@@ -450,9 +512,14 @@ fn compound_statements(
         arms.push((4, guarded.boxed()));
     }
     if profile.has(Feature::Closures) {
-        let closure = (any::<bool>(), block(), level.num.clone())
-            .prop_map(|(parameter, body, result)| Stmt::Closure(parameter, body, result));
-        arms.push((5, closure.boxed()));
+        let first = vec(writes(profile, level), 0..3);
+        let closure = (any::<bool>(), first, block(), level.num.clone()).prop_map(
+            |(parameter, mut body, rest, result)| {
+                body.extend(rest);
+                Stmt::Closure(parameter, body, result)
+            },
+        );
+        arms.push((8, closure.boxed()));
     }
     if profile.has(Feature::Optionals) {
         let present =
@@ -478,7 +545,7 @@ pub(crate) fn programs(profile: Profile) -> BoxedStrategy<Program> {
     let mut top = simple;
     top.extend(compound_statements(profile, &level, &block));
     let helper = (block, level.num.clone()).prop_map(|(body, result)| Helper { body, result });
-    (vec(helper, 0..2), vec(one_of(top), 1..14), any::<u32>())
+    (vec(helper, 0..2), vec(one_of(top), 4..18), any::<u32>())
         .prop_map(|(helpers, body, tail)| Program {
             helpers,
             body,
