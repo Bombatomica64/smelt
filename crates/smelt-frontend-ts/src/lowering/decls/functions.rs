@@ -788,8 +788,7 @@ impl ModuleBuilder<'_> {
         };
         let unchecked = self
             .ts_facts
-            .map(|facts| facts.unchecked_absences(&self.path, binding.start))
-            .unwrap_or_default();
+            .map_or_default(|facts| facts.unchecked_absences(&self.path, binding.start));
         if unchecked.is_empty() && !self.presence_widened_bindings.contains_key(&binding.start) {
             return ty;
         }
