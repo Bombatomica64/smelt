@@ -14,6 +14,40 @@ pub(crate) fn union_name(ty: TypeId) -> String {
     format!("SmeltUnion{}", ty.0)
 }
 
+/// One union arm that can hold an instance of the class a test names.
+struct ClassArm {
+    /// The arm's pattern, binding `smelt_instance` for `test`.
+    pattern: String,
+    /// What the instance it holds has to answer, when its type does not settle
+    /// it.
+    test: Option<String>,
+}
+
+/// The test of whether `value_text` holds one of `arms`, each pattern put
+/// through `at` (`Some(..)` for an optional union).
+fn class_arms_check(
+    value_text: &RustExpr,
+    arms: &[ClassArm],
+    at: impl Fn(String) -> String,
+) -> String {
+    let value = value_text.delimited();
+    if arms.is_empty() {
+        return "false".to_owned();
+    }
+    if arms.iter().all(|arm| arm.test.is_none()) {
+        let patterns: Vec<String> = arms.iter().map(|arm| at(arm.pattern.clone())).collect();
+        return format!("matches!({value}, {})", patterns.join(" | "));
+    }
+    let tests: Vec<String> = arms
+        .iter()
+        .map(|arm| {
+            let answer = arm.test.as_deref().unwrap_or("true");
+            format!("{} => {answer}", at(arm.pattern.clone()))
+        })
+        .collect();
+    format!("match &{value} {{ {}, _ => false }}", tests.join(", "))
+}
+
 impl FunctionEmitter<'_> {
     /// Render a concrete union storage type at a use site of the current
     /// function, with its generic arguments resolved in this function's
@@ -927,6 +961,44 @@ impl FunctionEmitter<'_> {
         found.next().is_none().then_some((index, *target))
     }
 
+    /// `value`, an instance of the class `member`, at the class `target` above
+    /// it; `None` when `target` is not one.
+    fn upcast_member(&self, member: TypeId, target: TypeId) -> Result<Option<RustExpr>, EmitError> {
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+            (self.mir.types.get(member), self.mir.types.get(target))
+        else {
+            return Ok(None);
+        };
+        if from == to || !self.mir.has_class(*to) || !self.mir.class_derives_from(*from, *to) {
+            return Ok(None);
+        }
+        let value = RustExpr::path("value");
+        self.rendered_at_type(&value, member, target, &self.render_scope())
+            .map(Some)
+    }
+
+    /// `value`, an instance of the class `member`, at the arm of `targets`
+    /// that is the nearest class above it, with that arm's index.
+    fn upcast_into_a_member(
+        &self,
+        member: TypeId,
+        targets: &[TypeId],
+    ) -> Result<Option<(usize, RustExpr)>, EmitError> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
+            return Ok(None);
+        };
+        for ancestor in self.mir.class_mro(*name) {
+            for (index, target) in targets.iter().enumerate() {
+                if matches!(self.mir.types.get(*target), Some(Type::Class { name: above, .. }) if *above == ancestor)
+                    && let Some(upcast) = self.upcast_member(member, *target)?
+                {
+                    return Ok(Some((index, upcast)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Project a guarded union value into a concrete member or narrower union.
     pub(super) fn project_union_value(
         &self,
@@ -1029,6 +1101,17 @@ impl FunctionEmitter<'_> {
                     ));
                     continue;
                 }
+                // A subclass arm where the target has a class above it: the
+                // instance is one of that class.
+                if let Some((target_index, upcast)) =
+                    self.upcast_into_a_member(*member, target_members)?
+                {
+                    arms.push(format!(
+                        "{source_name}::M{source_index}(value) => {target_name}::M{target_index}({upcast})",
+                        upcast = upcast.delimited()
+                    ));
+                    continue;
+                }
                 // A string-keyed RECORD arm (`cond ? { .. } : SKIP_ITEM`) is
                 // an object literal the target can still hold: it injects the
                 // way a lone record would, through the target arms' literal
@@ -1126,6 +1209,16 @@ impl FunctionEmitter<'_> {
             .filter(|(_, member)| self.call_bound_member(**member) == target)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
+        // An arm of a class below the target is the target too.
+        let mut upcasts = Vec::new();
+        for (index, member) in source_members.iter().enumerate() {
+            if !matching.contains(&index)
+                && let Some(upcast) = self.upcast_member(self.call_bound_member(*member), target)?
+            {
+                upcasts.push((index, upcast));
+            }
+        }
+        let is_upcast = |index: usize| upcasts.iter().any(|(found, _)| *found == index);
         // No arm is the target, and none holds the erased carrier
         // (`Self::call_arm_erased_ty`): the only arms that could convert are
         // free type parameters read by their value, so the caller erases the
@@ -1134,6 +1227,7 @@ impl FunctionEmitter<'_> {
         // records its erasure at this caller, for a conversion that never
         // spells it.
         if matching.is_empty()
+            && upcasts.is_empty()
             && source_members
                 .iter()
                 .all(|member| self.call_arm_erased_ty(*member).is_none())
@@ -1151,6 +1245,7 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .filter(|(index, member)| {
                 !matching.contains(index)
+                    && !is_upcast(*index)
                     && if target_erased {
                         self.call_arm_erased_ty(**member).is_some()
                     } else {
@@ -1209,6 +1304,9 @@ impl FunctionEmitter<'_> {
                     .iter()
                     .map(|index| format!("{source_name}::M{index}(value) => value.to_f64_lossy()")),
             )
+            .chain(upcasts.iter().map(|(index, upcast)| {
+                format!("{source_name}::M{index}(value) => {}", upcast.delimited())
+            }))
             .chain(erased_arms)
             .collect::<Vec<_>>()
             .join(", ");
@@ -1216,7 +1314,10 @@ impl FunctionEmitter<'_> {
             &source_name,
             source_members,
             |index| {
-                matching.contains(&index) || widened.contains(&index) || erased.contains(&index)
+                matching.contains(&index)
+                    || widened.contains(&index)
+                    || is_upcast(index)
+                    || erased.contains(&index)
             },
             target,
         );
@@ -1417,16 +1518,8 @@ impl FunctionEmitter<'_> {
         union_ty: TypeId,
         class: Symbol,
     ) -> Option<String> {
-        let patterns = self.concrete_union_class_patterns(union_ty, class)?;
-        Some(if patterns.is_empty() {
-            "false".to_owned()
-        } else {
-            format!(
-                "matches!({value_text}, {})",
-                patterns.join(" | "),
-                value_text = value_text.delimited()
-            )
-        })
+        let arms = self.concrete_union_class_arms(union_ty, class)?;
+        Some(class_arms_check(value_text, &arms, |pattern| pattern))
     }
 
     /// Emit the same test for an OPTIONAL union.
@@ -1450,41 +1543,44 @@ impl FunctionEmitter<'_> {
         let Some(&Type::Optional(inner, _)) = self.mir.types.get(optional_ty) else {
             return None;
         };
-        let patterns = self.concrete_union_class_patterns(inner, class)?;
-        Some(if patterns.is_empty() {
-            "false".to_owned()
-        } else {
-            format!(
-                "matches!({value_text}, {})",
-                patterns
-                    .iter()
-                    .map(|pattern| format!("Some({pattern})"))
-                    .collect::<Vec<_>>()
-                    .join(" | "),
-                value_text = value_text.delimited()
-            )
-        })
+        let arms = self.concrete_union_class_arms(inner, class)?;
+        Some(class_arms_check(value_text, &arms, |pattern| {
+            format!("Some({pattern})")
+        }))
     }
 
-    /// The generated-union arm patterns that satisfy `instanceof <class>`.
+    /// The generated-union arms that can satisfy `instanceof <class>`: an arm
+    /// of that class or one below it does, and an arm of a class above it does
+    /// when the instance it holds says so.
     ///
-    /// Empty when no arm is that class, which is a real `false` rather than a
-    /// missing answer — the union cannot hold one. `None` only when the type is
-    /// not a concrete generated union at all.
-    fn concrete_union_class_patterns(
-        &self,
-        union_ty: TypeId,
-        class: Symbol,
-    ) -> Option<Vec<String>> {
+    /// Empty when no arm can, which is a real `false` rather than a missing
+    /// answer: the union cannot hold one. `None` only when the type is not a
+    /// concrete generated union at all.
+    fn concrete_union_class_arms(&self, union_ty: TypeId, class: Symbol) -> Option<Vec<ClassArm>> {
         let members = self.concrete_union_members(union_ty)?;
         let union_enum_name = union_name(union_ty);
+        let arm_of = |index: usize, member: TypeId| {
+            if self.union_member_is_class(member, class) {
+                return Some(ClassArm {
+                    pattern: format!("{union_enum_name}::M{index}(_)"),
+                    test: None,
+                });
+            }
+            let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
+                return None;
+            };
+            let check = self.tagged_instance_check(*name, class)?;
+            Some(ClassArm {
+                pattern: format!("{union_enum_name}::M{index}(smelt_instance)"),
+                test: Some(check("smelt_instance")),
+            })
+        };
         Some(
             members
                 .iter()
                 .enumerate()
-                .filter(|(_, member)| self.union_member_is_class(**member, class))
-                .map(|(index, _)| format!("{union_enum_name}::M{index}(_)"))
-                .collect::<Vec<_>>(),
+                .filter_map(|(index, member)| arm_of(index, *member))
+                .collect(),
         )
     }
 

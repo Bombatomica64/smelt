@@ -268,7 +268,7 @@ pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::M
 /// The subclass relation of a program's classes, indexed once so the
 /// descendants of a class are found by walking down from it rather than up
 /// from every class.
-struct Subclasses<'mir> {
+pub(crate) struct Subclasses<'mir> {
     /// The program, for declaration order.
     mir: &'mir Mir,
     /// Each base class name with the classes that name it as their base.
@@ -277,7 +277,7 @@ struct Subclasses<'mir> {
 
 impl<'mir> Subclasses<'mir> {
     /// Index the `base` links of `mir`'s classes.
-    fn of(mir: &'mir Mir) -> Self {
+    pub(crate) fn of(mir: &'mir Mir) -> Self {
         let mut direct: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
         for class in &mir.classes {
             if let Some(base) = class.base {
@@ -289,7 +289,7 @@ impl<'mir> Subclasses<'mir> {
 
     /// Every class below `class` (its subclasses, theirs, ...), in
     /// declaration order. Empty for a shape or a class nothing extends.
-    fn descendants(&self, class: Symbol) -> Vec<Symbol> {
+    pub(crate) fn descendants(&self, class: Symbol) -> Vec<Symbol> {
         let mut below: HashSet<Symbol> = HashSet::new();
         let mut pending = vec![class];
         while let Some(current) = pending.pop() {

@@ -34,7 +34,8 @@ fn classified_names(krate: &smelt_hir::Crate) -> Vec<String> {
 
 /// A `B` stored in a slot of its base `A` by value is only an `A`, so an `Any`
 /// made from that slot could not answer `isinstance(v, B)`. The test makes the
-/// hierarchy one of handles; without a test it stays by value.
+/// hierarchy one of handles; without a test it stays by value (`B` adds no
+/// field here, which would make it one by itself: `crate::class_upcasts`).
 #[test]
 fn a_subclass_asked_of_a_dynamic_value_is_a_reference() {
     let program = |test: &str| {
@@ -47,15 +48,14 @@ class A:
         self.n = n
 
 class B(A):
-    def __init__(self, n: int, m: int) -> None:
-        super().__init__(n)
-        self.m = m
+    def doubled(self) -> int:
+        return self.n * 2
 
 def ask(v: Any) -> bool:
     return {test}
 
 def run() -> bool:
-    a: A = B(1, 5)
+    a: A = B(1)
     return ask(a)
 "
         )
