@@ -232,6 +232,23 @@ function continues(start: number): string {
   return `${rounds} ${value}`;
 }
 
+// A loop whose body always returns, before code that has loops of its own.
+function returnsFirst(n: number): number {
+  let i = 0;
+  while (i < 3 && (yes() || (n % 4 === 1 && yes()))) {
+    i++;
+    let inner = 0;
+    while (inner < 2 && n % 2 === 1) { inner++; n += 3; }
+    return n + 4;
+  }
+  try {
+    for (let k = 0; k < 3 && n % 4 === 1; k++) {
+      if (n % 2 === 1) { n += 5; break; } else if (yes()) n++;
+    }
+  } catch { n += 14; }
+  return n;
+}
+
 // A `catch` block that ends the loop, and the block around it.
 function fails(at: number): number { if (at > 2) throw new Error(`at ${at}`); return at; }
 function caughtInLoop(start: number): number {
@@ -320,6 +337,7 @@ show("guarded", guarded);
 show("finally", returnsThroughFinally);
 show("branch first", startsWithBranch);
 for (const start of [0, 1, 2, 3]) show(`continues ${start}`, () => continues(start));
+for (const n of [0, 1, 2, 3, 4, 5]) show(`first ${n}`, () => returnsFirst(n));
 for (const start of [0, 1, 5]) show(`caught ${start}`, () => caughtInLoop(start));
 for (const on of [true, false]) show(`operands ${on}`, () => operands(on));
 for (const limit of [1, 3, 9]) show(`closure ${limit}`, () => inClosure(limit));
