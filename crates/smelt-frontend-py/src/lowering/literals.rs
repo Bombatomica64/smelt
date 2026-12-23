@@ -1765,7 +1765,8 @@ impl ModuleBuilder<'_> {
             | PyNumericOp::Shl
             | PyNumericOp::Shr
             | PyNumericOp::RoundToInt
-            | PyNumericOp::RoundInt => Type::PyInt,
+            | PyNumericOp::RoundInt
+            | PyNumericOp::RangeLen => Type::PyInt,
             PyNumericOp::ToFloat
             | PyNumericOp::TrueDiv
             | PyNumericOp::PowFloat

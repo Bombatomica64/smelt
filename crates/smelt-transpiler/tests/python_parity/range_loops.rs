@@ -1,0 +1,17 @@
+//! Loops over `range(...)`.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// A loop over `range(...)` or `reversed(range(...))` counts: any step, bounds
+/// past `i64`, bounds the body rebinds, a zero step that raises, and a range
+/// far too long to list. A `range` stored in a name still has a length, items
+/// and membership.
+#[test]
+fn range_loops() -> TestResult {
+    let sources = verified_program("range_loops")?;
+    ensure(
+        !sources.contains("SmeltPyInt::range_values(&SmeltPyInt::Small(0), &n,"),
+        "`for i in range(n)` should count, not build the list of its elements",
+    )
+}

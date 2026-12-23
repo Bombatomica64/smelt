@@ -462,6 +462,17 @@ impl SmeltPyInt {
         Ok(Self::range_values(start, limit, step))
     }
 
+    //~ `len(range(start, stop, step))`; a zero step is a `ValueError`.
+    fn range_len(start: &Self, limit: &Self, step: &Self) -> Result<Self, Box<dyn ::std::error::Error>> {
+        if step.is_zero() {
+            return Err(smelt_py_value_error("range() arg 3 must not be zero"));
+        }
+        //~ Every whole or started step between the bounds is one element.
+        let nearest = if step.is_negative() { 1 } else { -1 };
+        let count = (&(&(limit - start) + step) + &Self::Small(nearest)).floor_div(step)?;
+        Ok(if count.is_negative() { Self::Small(0) } else { count })
+    }
+
     //~ The elements of `range(start, stop, step)` for a step the frontend
     //~ proved nonzero (a nonzero constant); a zero step yields nothing rather
     //~ than looping. Small bounds count in machine words.

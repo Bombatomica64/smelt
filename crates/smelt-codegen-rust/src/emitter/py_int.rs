@@ -202,6 +202,12 @@ impl FunctionEmitter<'_> {
                 int(1)?.delimited(),
                 int(2)?.delimited()
             )),
+            PyNumericOp::RangeLen => RustExpr::chain(format!(
+                "{PY_INT_TYPE}::range_len({}, {}, {})",
+                int(0)?.delimited(),
+                int(1)?.delimited(),
+                int(2)?.delimited()
+            )),
             PyNumericOp::FloatPow => RustExpr::chain(format!(
                 "smelt_py_float_pow({}, {})",
                 self.operand_expr(arg(0)?)?.delimited(),

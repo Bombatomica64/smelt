@@ -254,6 +254,9 @@ pub enum PyNumericOp {
     /// `range(start, stop, step)`: `[start, stop, step]`, the `list[int]` of
     /// its elements; a zero step is a `ValueError`.
     Range,
+    /// How many elements `range(start, stop, step)` has: `[start, stop, step]`,
+    /// an `int`; a zero step is a `ValueError`.
+    RangeLen,
     /// `a ** b` where either side is a `float`: `[a, b]`, both `float`s. Zero
     /// to a negative power is a `ZeroDivisionError`, a result past `f64`'s
     /// range an `OverflowError`.
@@ -287,6 +290,7 @@ impl PyNumericOp {
             Self::ToSize => "int_to_size",
             Self::FloatPow => "float_pow",
             Self::Range => "range",
+            Self::RangeLen => "range_len",
             Self::ParseFloat => "float_parse",
             Self::RoundToInt => "round_to_int",
             Self::RoundFloat => "round_float",

@@ -40,6 +40,8 @@ mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
+/// `for` loops over a Python `range`, lowered to a counter.
+mod ranges;
 /// The lexical control-scope stack (loops, `try` regions) and block cursor.
 mod scope;
 /// Statement, block, and control-flow terminator lowering.

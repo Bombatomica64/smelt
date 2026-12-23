@@ -624,7 +624,7 @@ impl LoweringCtx<'_> {
     /// Lowers a loop body at the cursor with the loop's `break`/`continue`
     /// targets in scope, then falls through to `fallthrough` (the header or
     /// latch) unless the body already left.
-    fn lower_loop_body(
+    pub(super) fn lower_loop_body(
         &mut self,
         body_hir: smelt_hir::BlockId,
         mut targets: LoopTargets,
@@ -788,6 +788,12 @@ impl LoweringCtx<'_> {
         let iter_expr = self.hir_expr(iter)?;
         let iter_span = iter_expr.span;
         let iter_ty = iter_expr.ty;
+        if let Some(range) = self.range_source(iter)?
+            && let smelt_hir::Pattern::Binding(hir_local) = self.hir_pattern(pat)?
+            && let Some(item) = self.locals.get(hir_local).copied()
+        {
+            return self.lower_range_loop(range, item, body_hir, iter_span);
+        }
         // A destructuring target (`for k, v in pairs`) binds each item to a
         // temporary and splits it into the pattern's locals at the top of the
         // body; see `bind_tuple_pattern`.
