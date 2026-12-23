@@ -229,13 +229,9 @@ fn record_impl_text(
             ));
         }
         if record.strays {
-            let cell = if view_target {
-                "::std::rc::Rc::<::std::cell::RefCell<_>>::clone(&smelt_cell)"
-            } else {
-                "::std::rc::Rc::clone(&smelt_copy.0)"
-            };
+            // The type is named so that the clone is of the cell, not of the `dyn`.
             text.push_str(&format!(
-                "        let smelt_kept: ::std::rc::Rc<dyn ::std::any::Any> = {cell}; smelt_stray_clone(smelt_key, &smelt_kept);\n"
+                "        let smelt_kept: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::<::std::cell::RefCell<_>>::clone(&{copied}); smelt_stray_clone(smelt_key, &smelt_kept);\n"
             ));
         }
         if record.json_extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {

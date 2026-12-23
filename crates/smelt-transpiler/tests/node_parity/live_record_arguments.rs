@@ -116,3 +116,11 @@ fn a_number_an_int32_does_not_have_is_not_cut() -> TestResult {
         &format!("{}\n", lines.join("\n")),
     )
 }
+
+/// Behaviour, against Node: `structuredClone` of a record, at its own type or a
+/// wider one, copies a value its field cannot hold, and the two objects are then
+/// written apart.
+#[test]
+fn a_cloned_record_holds_what_a_view_left() -> TestResult {
+    verify_node_parity("live_record_clones")
+}

@@ -1,0 +1,5 @@
+2 2 text {"v":"text","w":"own"} false
+{"v":"again","w":"own"} {"v":2,"w":"own"} {"v":"text","w":"own"}
+4 3 text
+{"inner":{"v":4,"w":"in"},"label":"outer"} 5
+{"inner":{"v":"deep","w":"in"},"label":"outer"} false
