@@ -7,7 +7,7 @@
 //!    now reaches such a property through converting guards
 //!    (`SmeltFieldRead`/`SmeltFieldWrite`): a read answers the stored value at
 //!    the slot's type, a write of a value the stored type can hold goes into
-//!    the field in place.
+//!    the field in place, and any other value is kept beside the object.
 //! 2. **A second record type.** A literal (or a literal kept as a dictionary)
 //!    converted to record type `A` and then to an unrelated record type `B`
 //!    was adopted by the `A` record and copied for `B`. It is now built as (or
@@ -175,38 +175,53 @@ fn a_record_seen_at_a_wider_property_type_is_the_same_object() -> TestResult {
     Ok(())
 }
 
-/// The program of [`a_write_the_stored_type_cannot_hold_is_converted_to_it`].
+/// The program of [`a_write_the_stored_type_cannot_hold_is_kept_beside_it`].
 const UNSOUND_TS: &str = r#"type Box = { n: number; label: string };
 interface Loose { n: number | string; label: string }
 function setText(l: Loose): void { l.n = "text"; }
 function setNumber(l: Loose): void { l.n = 5; }
+function typed(b: Box): number { return b.n; }
+function report(b: Box): string {
+  try { return String(typed(b)); } catch (error) { return error instanceof TypeError ? "TypeError" : "other"; }
+}
 const b: Box = { n: 1, label: "b" };
 const kept: Loose = b;
 setNumber(b);
-console.log(b.n, kept.n, kept === b);
+console.log(report(b), kept.n, kept === b);
 setText(b);
-console.log(typeof b.n, kept === b);
+console.log(kept.n, typeof kept.n, JSON.stringify(b), kept === b);
+console.log(report(b));
+b.n = 3;
+console.log(report(b), kept.n);
 "#;
 
 /// A write through a wider view of a value the object's own type cannot
 /// hold (`"text"` into `n: number`, accepted by TypeScript through
 /// `n: number | string`).
 ///
-/// This is the type-unsound case `#507` met for widened class handles, and it
-/// takes the same answer: the stored field keeps its declared type and the
-/// value is converted to it (`smelt_view_store`, the erased carrier's checked
-/// extraction, `NaN` for this string). The original field is not erased.
-/// Node keeps the string (`typeof b.n` is `"string"`), so this output is
-/// asserted on its own, not against Node; every other line agrees with Node.
+/// The field keeps its declared type and the value is kept beside the object
+/// (`smelt_codegen_rust::stray_storage`): the wide view and JSON read the
+/// string as Node does, a read at `number` throws a `TypeError`, and a typed
+/// write replaces it. Node hands the string on at the typed read (`report`
+/// answers `"text"`), so this output is asserted on its own; every other line
+/// agrees with Node.
 #[test]
-fn a_write_the_stored_type_cannot_hold_is_converted_to_it() -> TestResult {
+fn a_write_the_stored_type_cannot_hold_is_kept_beside_it() -> TestResult {
     let what = "unsound write through a wide view";
-    let rust = generated_output(UNSOUND_TS, "5 5 true\nnumber true\n", what)?;
+    let rust = generated_output(UNSOUND_TS, UNSOUND_OUTPUT, what)?;
     has(&rust, "    n: f64,", what)?;
-    has(&rust, "smelt_view_store::<f64>(", what)?;
+    lacks(&rust, "smelt_view_store::<f64>(", what)?;
     lacks(&rust, "RefCell::new(LooseInner {", what)?;
     Ok(())
 }
+
+/// What the generated program prints for [`UNSOUND_TS`].
+const UNSOUND_OUTPUT: &str = concat!(
+    "5 5 true\n",
+    "text string {\"n\":\"text\",\"label\":\"b\"} true\n",
+    "TypeError\n",
+    "3 3\n",
+);
 
 /// The program of [`a_literal_converted_to_two_record_types_is_one_object`].
 const TWO_TYPES_TS: &str = r#"interface A { x: number; y: number }
