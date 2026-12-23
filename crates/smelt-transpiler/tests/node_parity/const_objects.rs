@@ -18,6 +18,90 @@ fn ensure_typed(program: &str, names: &[&str]) -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: an object inside an exported constant is the same
+/// object under every name another module reaches it by, a write through one
+/// name is read through the others, and the initializers run once, in source
+/// order, across an import cycle. `de.options === de.options` used to be
+/// `false`.
+///
+/// Type preservation, on the same source: the constants keep their declared
+/// record type.
+#[test]
+fn const_object_identity() -> TestResult {
+    let program = verified_program(
+        "const_object_identity",
+        &["locales.ts", "registry.ts", "index.ts"],
+    )?;
+    ensure_typed(&program, &["options_of", "french_options", "late_options"])
+}
+
+/// Behaviour, against Node: destructuring, spread, iteration, a list search, a
+/// run-time key, a closure and a class member each hand out the object the
+/// constant holds, which a write, `===`, `indexOf` and a `Set` or `Map` key
+/// then agree on.
+///
+/// Type preservation, on the same source: each reader returns the record type.
+#[test]
+fn const_object_reads() -> TestResult {
+    let program = verified_program("const_object_reads", &[])?;
+    ensure_typed(
+        &program,
+        &[
+            "via_destructure",
+            "via_spread",
+            "via_loop",
+            "via_list_spread",
+            "via_find",
+            "via_key",
+        ],
+    )
+}
+
+/// Behaviour, against Node: `===`, `Object.is`, `switch`, `indexOf`,
+/// `lastIndexOf`, `includes` and a `Set` tell two equal objects apart whether
+/// the operand is a local, a field, an element, an optional, a union arm or a
+/// value of a type parameter. A field compared with itself used to be
+/// `false`, and a search used to find the first equal object.
+///
+/// Type preservation, on the same source: the compared operands stay records,
+/// and only the record types that are compared, directly or through a type
+/// parameter, become shared handles.
+#[test]
+fn identity_operands() -> TestResult {
+    let program = verified_program("identity_operands", &[])?;
+    ensure_typed(&program, &["pick"])?;
+    for compared in ["P", "G", "H", "K"] {
+        ensure(
+            program.contains(&format!("struct {compared}(::std::rc::Rc<")),
+            format!("`{compared}` is compared by identity but is no handle"),
+        )?;
+    }
+    for plain in ["W", "Plain"] {
+        ensure(
+            program.contains(&format!("struct {plain} {{")),
+            format!("`{plain}` is never compared but is a handle"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a literal of a constant is read as it is now after
+/// an update, `Object.assign`, a write through an alias, through a call that
+/// receives the object or through a list that holds it, and after `delete`.
+///
+/// Optimization, on the same source: a constant nothing can change is still
+/// folded into its reader, although an object beside the literal is shared.
+#[test]
+fn const_object_folding() -> TestResult {
+    let program = verified_program("const_object_folding", &[])?;
+    ensure_typed(&program, &["unchanged", "widths", "leaves"])?;
+    let folded = generated_fn(&program, "unchanged")?;
+    ensure(
+        !folded.contains("SMELT_GLOBAL"),
+        format!("an unchanging literal is read from the slot:\n{folded}"),
+    )
+}
+
 /// Behaviour, against Node: a function writes two and more levels into a
 /// module constant through a record, a dictionary by string or number, a list,
 /// an object in a tuple and an optional, and every other reader sees it. Such a
@@ -28,6 +112,28 @@ fn ensure_typed(program: &str, names: &[&str]) -> TestResult {
 fn const_object_nested_writes() -> TestResult {
     let program = verified_program("const_object_nested_writes", &[])?;
     ensure_typed(&program, &["write"])
+}
+
+/// Behaviour, against Node: an object inside a constant that has no annotation
+/// is one object too, read through a method, a closure or a function that names
+/// a type for it, and a call that receives the constant writes into it.
+///
+/// Type preservation, on the same source: the constant takes the type
+/// TypeScript infers, so no reader takes the object out of an erased value.
+#[test]
+fn const_object_unannotated() -> TestResult {
+    let program = verified_program("const_object_unannotated", &[])?;
+    ensure_typed(&program, &["inner", "widths", "write", "leaf"])
+}
+
+/// Behaviour, against Node: a getter of a constant's literal runs on every
+/// read with the object as `this`, at the top of the constant, in a
+/// nested literal, in a list, and for an object the constant holds by its name.
+/// The slot took TypeScript's type for the literal, where a getter is a plain
+/// `number`, and the generated crate did not compile.
+#[test]
+fn const_object_accessors() -> TestResult {
+    verified_program("const_object_accessors", &[]).map(drop)
 }
 
 /// Behaviour, against Node: a tuple that no literal of a module constant holds
