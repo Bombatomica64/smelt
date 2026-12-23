@@ -414,3 +414,11 @@ fn record_list_compared_through_unknown() -> TestResult {
         format!("`source` stays a list of `Person`:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a longer `items.length` leaves gaps in a `T[]`, as
+/// `new Array<T>(n)` does, so a function asking which elements are `undefined`
+/// keeps `T` erased and counts them.
+#[test]
+fn resized_generic_list() -> TestResult {
+    verified_program("resized_generic_list", &[]).map(drop)
+}
