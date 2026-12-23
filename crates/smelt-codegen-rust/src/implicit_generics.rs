@@ -202,7 +202,10 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
             .is_some_and(|place| place_mentions(place, param))
     };
     let whole = |operand: &Operand| matches!(operand, Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) if *local == param);
-    let absent_only = crate::generic_inspection::absent_only_locals(&locals, &function.blocks);
+    // The only value of the type parameter is the argument itself, which is
+    // what the caller passed.
+    let inspected =
+        crate::generic_inspection::InspectedBody::of(&locals, &function.blocks, &|| false);
     for block in &function.blocks {
         for statement in &block.statements {
             match statement {
@@ -219,11 +222,7 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
                         continue;
                     }
                     if crate::generic_inspection::is_scalar_inspection(
-                        mir,
-                        &locals,
-                        value,
-                        name,
-                        &absent_only,
+                        mir, &locals, value, name, &inspected,
                     ) {
                         continue;
                     }
