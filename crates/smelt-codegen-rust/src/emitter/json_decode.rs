@@ -313,10 +313,20 @@ impl FunctionEmitter<'_> {
             _ => None,
         };
         if let Some(helper) = primitive {
-            return format!(
+            let call = format!(
                 "{helper}({value_text}, path)",
                 value_text = value_text.delimited()
             );
+            // A slot typed exactly `null` holds a `JsNull`, not a unit.
+            return match self.mir.types.get(ty) {
+                Some(Type::None(smelt_hir::Absence::Null)) => {
+                    format!(
+                        "{call}.map(|()| {null})",
+                        null = RustExpr::js_null().as_str()
+                    )
+                }
+                _ => call,
+            };
         }
         if !deps.contains(&ty) {
             deps.push(ty);
