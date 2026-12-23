@@ -345,6 +345,18 @@ impl Renderer {
             .collect()
     }
 
+    /// The names of type `ty` of the function being rendered: a closure enters
+    /// nothing in a captured record, see
+    /// [`crate::known::CAPTURED_RECORD_ENTRY`].
+    fn own(&self, ty: Ty) -> Vec<String> {
+        self.vars
+            .iter()
+            .skip(self.frame.outer)
+            .filter(|var| var.ty == ty)
+            .map(|var| var.name.clone())
+            .collect()
+    }
+
     /// A readable place of type `ty`: a variable, or that field of an item.
     fn place(&self, ty: Ty, pick: Pick) -> Option<String> {
         let mut places = self.names(ty);
@@ -888,7 +900,7 @@ impl Renderer {
             Stmt::Count(pick, key, by) => {
                 let by = self.num(by);
                 let key = constant(&KEYS, *key);
-                match choose(&self.names(Ty::Counts), *pick) {
+                match choose(&self.own(Ty::Counts), *pick) {
                     Some(counts) if self.write() => {
                         self.line(&format!("{counts}[{key}] = ({counts}[{key}] ?? 0) + {by};"));
                     }
@@ -898,7 +910,7 @@ impl Renderer {
             Stmt::Group(pick, key, seeded, value) => {
                 let value = self.num(value);
                 let key = constant(&KEYS, *key);
-                match choose(&self.names(Ty::Groups), *pick) {
+                match choose(&self.own(Ty::Groups), *pick) {
                     Some(groups) if self.grow() => {
                         if *seeded {
                             self.line(&format!(
@@ -932,6 +944,7 @@ impl Renderer {
                 return true;
             }
             Stmt::Try(body, handler, last) => {
+                let before = self.clone();
                 self.line("try {");
                 // See `crate::known::CATCH_THROWS_FOR_NOTHING`.
                 if self.frame.nested {
@@ -947,7 +960,14 @@ impl Renderer {
                 left &= self.block(handler);
                 if let Some(last) = last {
                     self.line("} finally {");
-                    left |= self.block(last);
+                    let last_left = self.block(last);
+                    // See `crate::known::FINALLY_RETURNS`.
+                    if last_left && self.frame.nested {
+                        *self = before;
+                        let without = Stmt::Try(body.clone(), handler.clone(), None);
+                        return self.statement(&without);
+                    }
+                    left |= last_left;
                 }
                 self.line("}");
                 return left;
@@ -1032,6 +1052,15 @@ impl Renderer {
         };
         match choose(&self.names(Ty::Item), pick) {
             Some(item) if self.write() && (ty != Ty::List || self.grow()) => {
+                // See `crate::known::FIELD_FROM_ALIAS`.
+                let reads = self.names(Ty::Item).iter().any(|item| text.contains(item));
+                let text = if reads || text.contains('(') {
+                    let value = self.fresh("v");
+                    self.line(&format!("const {value}: {} = {text};", ty.annotation()));
+                    value
+                } else {
+                    text
+                };
                 self.line(&format!("{item}.{name} = {text};"));
             }
             _ => self.print(&text, ty),
@@ -1088,7 +1117,12 @@ impl Renderer {
         if self.frame.loops.len() >= most {
             return self.bare_block(body);
         }
-        let before = matches!(head, Head::Do(..)).then(|| self.clone());
+        // See `crate::known::DO_CONTINUES`.
+        if let Head::Do(test, fuel) = head
+            && continues(body)
+        {
+            return self.looped(labelled, &Head::While(test.clone(), *fuel), body);
+        }
         let depth = self.vars.len();
         let label = labelled.then(|| self.fresh("l"));
         let prefix = label
@@ -1135,12 +1169,9 @@ impl Renderer {
                 let test = self.cond(test);
                 let fuel = (fuel & 3).saturating_add(1);
                 self.line(&format!("let {counter}: number = 0;"));
-                // See `crate::known::LOOP_TEST_BRANCHES`, `LOOP_TEST_CALLS` and
-                // `DO_CONTINUES`.
-                let branches = matches!(head, Head::Do(..)) && continues(body)
-                    || calls != self.calls
-                    || test.contains("&&")
-                    || test.contains(['|', '?']);
+                // See `crate::known::LOOP_TEST_BRANCHES` and `LOOP_TEST_CALLS`.
+                let branches =
+                    calls != self.calls || test.contains("&&") || test.contains(['|', '?']);
                 let mut step = Some(format!("{counter}++;"));
                 let test = if branches {
                     step = Some(format!("{counter}++; if (!{test}) {{ break; }}"));
@@ -1170,12 +1201,7 @@ impl Renderer {
         self.frame.frozen = frozen;
         self.vars.truncate(depth);
         self.line(&close);
-        // See `crate::known::DO_CONTINUES`.
-        if left && let (Some(before), Head::Do(test, fuel)) = (before, head) {
-            *self = before;
-            return self.looped(labelled, &Head::While(test.clone(), *fuel), body);
-        }
-        false
+        left && matches!(head, Head::Do(..))
     }
 
     /// A closure bound to a `const`.

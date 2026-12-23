@@ -249,8 +249,8 @@ fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::Joi
 /// Runs `command` to completion, or kills it after `limit` and returns `None`.
 /// Both pipes are drained on their own threads so a full pipe cannot stall it.
 fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
-    let (status, stdout, stderr) = output_until(command, limit);
-    status.map(|status| Output {
+    let (exit, stdout, stderr) = output_until(command, limit);
+    exit.map(|status| Output {
         status,
         stdout,
         stderr,

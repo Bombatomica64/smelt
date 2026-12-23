@@ -13,7 +13,7 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 8] = [
+pub(crate) const FAULTS: [&Fault; 11] = [
     &DO_CONTINUES,
     &LIST_PARAMETER_ASSIGNED,
     &CALLBACK_WRITES_LIST,
@@ -22,11 +22,14 @@ pub(crate) const FAULTS: [&Fault; 8] = [
     &LOOP_TEST_BRANCHES,
     &LOOP_TEST_CALLS,
     &CATCH_THROWS_FOR_NOTHING,
+    &FINALLY_RETURNS,
+    &FIELD_FROM_ALIAS,
+    &CAPTURED_RECORD_ENTRY,
 ];
 
-/// A `continue` in a `do` whose test has two operands.
+/// A `continue` in a `do`.
 pub(crate) const DO_CONTINUES: Fault = Fault {
-    what: "`continue` in a `do` whose test is `a && b` skips the test, so the loop never ends",
+    what: "`continue` in a `do` skips the test, so the loop never ends",
     program: "let i: number = 0; do { i++; continue; } while (i < 2 && i < 3); console.log(i);",
 };
 
@@ -99,6 +102,42 @@ pub(crate) const CATCH_THROWS_FOR_NOTHING: Fault = Fault {
               return 1;\n\
               };\n\
               console.log(f());\n\
+              }\n\
+              g();",
+};
+
+/// A closure that throws from `catch` and returns from `finally`.
+pub(crate) const FINALLY_RETURNS: Fault = Fault {
+    what: "a closure whose `catch` throws and `finally` returns makes Rust of the wrong type",
+    program: "function g(): void {\n\
+              const f = (): number => {\n\
+              try { console.log(2); } catch (e) { throw new Error(\"x\"); } finally { return 1; }\n\
+              };\n\
+              console.log(f());\n\
+              }\n\
+              g();",
+};
+
+/// Storing in a field what another name of the object holds.
+pub(crate) const FIELD_FROM_ALIAS: Fault = Fault {
+    what: "assigning a field from an alias of its object stops with a borrow error",
+    program: "function g(): void {\n\
+              const v: { n: number; o?: number } = { n: 1 };\n\
+              const w: { n: number; o?: number } = v;\n\
+              w.o = v.o;\n\
+              console.log(w.n);\n\
+              }\n\
+              g();",
+};
+
+/// An entry made in a record that a closure captures.
+pub(crate) const CAPTURED_RECORD_ENTRY: Fault = Fault {
+    what: "an entry updated in a record a closure writes makes Rust that borrows a temporary",
+    program: "function g(): void {\n\
+              const r: Record<string, number> = {};\n\
+              const f = (): number => { r[\"c\"] = (r[\"c\"] ?? 0) + 1; return 1; };\n\
+              r[\"a\"] = (r[\"a\"] ?? 0) + f();\n\
+              console.log(r[\"a\"] ?? 0);\n\
               }\n\
               g();",
 };

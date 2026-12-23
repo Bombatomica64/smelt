@@ -35,6 +35,14 @@
     reason = "the generator is one long match per syntax category, over the names \
               TypeScript gives the parts; its flags are independent facts"
 )]
+#![expect(
+    clippy::shadow_reuse,
+    clippy::shadow_same,
+    clippy::shadow_unrelated,
+    clippy::wildcard_enum_match_arm,
+    reason = "a tree and the text it renders to go by one name, so the tree cannot be \
+              used in place of the text; the trees are this binary's own"
+)]
 #![allow(
     clippy::redundant_pub_crate,
     reason = "pub(crate) is correct for the modules of a test binary; plain pub trips unreachable_pub"
