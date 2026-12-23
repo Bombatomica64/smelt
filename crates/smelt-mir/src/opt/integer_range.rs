@@ -259,20 +259,22 @@ impl Value {
 
     /// The value of `a + b`; adding opposite infinities gives `NaN`.
     fn add(self, other: Self) -> Self {
-        let (a, b) = (self.range, other.range);
-        let opposite = (a.lo.is_none() && b.hi.is_none()) || (a.hi.is_none() && b.lo.is_none());
+        let (left, right) = (self.range, other.range);
+        let opposite =
+            (left.lo.is_none() && right.hi.is_none()) || (left.hi.is_none() && right.lo.is_none());
         Self {
-            range: a.add(b),
+            range: left.add(right),
             maybe_nan: self.maybe_nan || other.maybe_nan || opposite,
         }
     }
 
     /// The value of `a - b`; subtracting equal infinities gives `NaN`.
     fn sub(self, other: Self) -> Self {
-        let (a, b) = (self.range, other.range);
-        let equal = (a.lo.is_none() && b.lo.is_none()) || (a.hi.is_none() && b.hi.is_none());
+        let (left, right) = (self.range, other.range);
+        let equal =
+            (left.lo.is_none() && right.lo.is_none()) || (left.hi.is_none() && right.hi.is_none());
         Self {
-            range: a.sub(b),
+            range: left.sub(right),
             maybe_nan: self.maybe_nan || other.maybe_nan || equal,
         }
     }
@@ -1149,17 +1151,17 @@ impl Analysis<'_> {
         let (lhs, rhs) = (&guard.lhs, &guard.rhs);
         let holds = sense != guard.negated;
         let op = if holds { guard.op } else { negate(guard.op) };
-        let (Some(left), Some(right)) = (
+        let (Some(left_value), Some(right_value)) = (
             self.operand_value(lhs, &state),
             self.operand_value(rhs, &state),
         ) else {
             return Some(state);
         };
         let nan_explains = op.is_negated_equality() || (!holds && !op.is_equality());
-        if nan_explains && (left.maybe_nan || right.maybe_nan) {
+        if nan_explains && (left_value.maybe_nan || right_value.maybe_nan) {
             return Some(state);
         }
-        let (left, right) = (left.range, right.range);
+        let (left, right) = (left_value.range, right_value.range);
         let one = Some(1);
         let minus = |bound: Option<i128>| bound.zip(one).map(|(a, b)| a - b);
         let plus = |bound: Option<i128>| bound.zip(one).map(|(a, b)| a + b);
