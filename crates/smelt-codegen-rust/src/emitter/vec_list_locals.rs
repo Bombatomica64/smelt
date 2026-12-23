@@ -310,7 +310,7 @@ fn read_tally(function: &MirFunction, local: LocalId) -> ReadTally {
                 let called = match callee {
                     Callee::Indirect(operand) => Some(operand),
                     Callee::Op(value, _) => called_value(value),
-                    _ => None,
+                    Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) => None,
                 };
                 count_receiver(&mut tally, called);
             }

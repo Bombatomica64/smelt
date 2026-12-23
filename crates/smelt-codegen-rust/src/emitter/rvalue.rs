@@ -341,10 +341,10 @@ impl FunctionEmitter<'_> {
                 method,
                 callee,
             } => {
-                let receiver = self.operand_borrow_expr(receiver)?;
+                let receiver_text = self.operand_borrow_expr(receiver)?;
                 Ok(RustExpr::atom(format!(
-                    "smelt_check_method(&{receiver}, {method:?}, {callee:?})",
-                    receiver = receiver.tight()
+                    "smelt_check_method(&{receiver_text}, {method:?}, {callee:?})",
+                    receiver_text = receiver_text.tight()
                 )))
             }
             // Lowering gives each of these a call terminator (`fallible_op`).

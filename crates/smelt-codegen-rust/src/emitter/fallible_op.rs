@@ -537,11 +537,11 @@ impl FunctionEmitter<'_> {
             Rvalue::PropertyWriteCheck { receiver, key } => {
                 let key_text = self
                     .property_key_to_string_expr(&self.operand_expr(key)?, self.operand_ty(key)?)?;
-                let receiver = self.operand_borrow_expr(receiver)?;
+                let receiver_text = self.operand_borrow_expr(receiver)?;
                 (
                     RenderedCall::plain(RustExpr::atom(format!(
-                        "smelt_check_property_write(&{receiver}, {key_text})",
-                        receiver = receiver.tight(),
+                        "smelt_check_property_write(&{receiver_text}, {key_text})",
+                        receiver_text = receiver_text.tight(),
                         key_text = key_text.delimited()
                     ))),
                     self.none_ty,

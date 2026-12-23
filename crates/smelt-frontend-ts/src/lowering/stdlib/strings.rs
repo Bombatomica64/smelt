@@ -188,17 +188,16 @@ impl ModuleBuilder<'_> {
         }
         let form = match call.arguments.as_slice() {
             [] => StringNormalizeForm::Nfc,
-            [Argument::StringLiteral(literal)] => match js_str_text(literal.value).as_ref() {
-                "NFC" => StringNormalizeForm::Nfc,
-                "NFD" => StringNormalizeForm::Nfd,
-                "NFKC" => StringNormalizeForm::Nfkc,
-                "NFKD" => StringNormalizeForm::Nfkd,
-                // Any other name throws when the call runs.
-                _ => {
-                    let form = &call.arguments[0];
-                    return self.string_normalize_to_call(call, member, form, body);
+            [name @ Argument::StringLiteral(literal)] => {
+                match js_str_text(literal.value).as_ref() {
+                    "NFC" => StringNormalizeForm::Nfc,
+                    "NFD" => StringNormalizeForm::Nfd,
+                    "NFKC" => StringNormalizeForm::Nfkc,
+                    "NFKD" => StringNormalizeForm::Nfkd,
+                    // Any other name throws when the call runs.
+                    _ => return self.string_normalize_to_call(call, member, name, body),
                 }
-            },
+            }
             [form] => return self.string_normalize_to_call(call, member, form, body),
             _ => {
                 return Err(SmeltError::unsupported(

@@ -389,8 +389,8 @@ impl FunctionEmitter<'_> {
         let (Some(Rvalue::GlobalGet { global }), None) = (assigned.next(), assigned.next()) else {
             return None;
         };
-        let global = self.mir.globals.get(usize::try_from(*global).ok()?)?;
-        self.symbol_source_name(global.name).ok()
+        let variable = self.mir.globals.get(usize::try_from(*global).ok()?)?;
+        self.symbol_source_name(variable.name).ok()
     }
 
     /// Emits `Object.assign` when the target is a callable JavaScript value.

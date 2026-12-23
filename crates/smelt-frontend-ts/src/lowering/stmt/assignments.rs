@@ -760,11 +760,10 @@ impl ModuleBuilder<'_> {
         value: smelt_hir::ExprId,
         body: &mut Body,
     ) -> Stmt {
-        let Some(ExprKind::Len { operand: list }) = body.expr_at(target).map(|expr| &expr.kind)
+        let Some(&ExprKind::Len { operand: list }) = body.expr_at(target).map(|expr| &expr.kind)
         else {
             return Stmt::Assign { target, value };
         };
-        let list = *list;
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Stmt::Assign { target, value };
