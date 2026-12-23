@@ -19,7 +19,6 @@ export function instance(box: Box<number>): Box<Wide> { return again(box); }
 export function rest(): Box<Wide> { return many(1, 2); }
 export function bound(): Box<Wide> { return doubled(3); }
 export function consumer(note: (value: number) => void): Box<Wide> { return seen(3, note as (value: Wide) => void); }
-export function maybeNull(value: number | null): Box<number | string | null> { return boxed(value); }
 export function erased(): Box<unknown> { return boxed(3); }
 export function same(): Box<number> { return boxed(3); }
 export function read(): number { const box = boxed(3); return box.value; }

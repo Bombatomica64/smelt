@@ -79,9 +79,6 @@ pub(crate) enum KeptInstance {
     Bound,
     /// The wider type has an erased part.
     Erased,
-    /// The wider type holds `null` and an argument may be `null`: a callee that
-    /// erases its `T` could not tell it from `undefined`.
-    NullArgument,
 }
 
 impl KeptInstance {
@@ -94,7 +91,6 @@ impl KeptInstance {
             Self::DoesNotEnter => "an argument has no place in the wider type",
             Self::Bound => "the wider type does not satisfy its bound",
             Self::Erased => "the wider type has an erased part",
-            Self::NullArgument => "an argument may be null, which its erased value cannot tell",
         }
     }
 }
@@ -177,9 +173,6 @@ pub(crate) fn instance_at_destination(
         }
         if !slot.is_some_and(|wanted| injects(mir, call.language, *arg, wanted)) {
             return Err(KeptInstance::DoesNotEnter);
-        }
-        if mentioned.iter().any(|(_, wide)| holds_null(mir, *wide)) && holds_null(mir, *arg) {
-            return Err(KeptInstance::NullArgument);
         }
     }
     Ok(wider)
@@ -321,18 +314,6 @@ fn is_plain_value(mir: &Mir, ty: TypeId) -> bool {
         ) => true,
         Some(Type::Optional(inner, _)) => is_plain_value(mir, *inner),
         Some(Type::Union(arms)) => arms.iter().all(|arm| is_plain_value(mir, *arm)),
-        _ => false,
-    }
-}
-
-/// Whether `null` is a value of `ty` itself.
-fn holds_null(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::None(absence)) => *absence == smelt_hir::Absence::Null,
-        Some(Type::Optional(inner, absence)) => {
-            *absence == smelt_hir::Absence::Null || holds_null(mir, *inner)
-        }
-        Some(Type::Union(arms)) => arms.iter().any(|arm| holds_null(mir, *arm)),
         _ => false,
     }
 }

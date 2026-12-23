@@ -1,0 +1,21 @@
+maybeNull null string written null true object
+noted null string written null true object
+passed null string written null true object
+filled number 7 string written null true object
+both null
+maybeNull number 3 string written null true object
+noted number 3 string written null true object
+passed number 3 string written null true object
+filled number 3 string written null true object
+both number 3
+undefined undefined true
+both undefined
+undefined number 4 false
+both number 4
+[
+  'null',      'null',
+  'null',      'number',
+  'number',    'number',
+  'undefined', 'undefined',
+  'number',    'number'
+]

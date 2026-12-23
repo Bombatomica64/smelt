@@ -93,6 +93,47 @@ fn the_plan_records_the_runtime_it_was_decided_against() {
     assert_eq!(plan_of(&demoted).carrier(), GenericsCarrier::Always);
 }
 
+/// The names of the functions of `source` whose type parameters are told which
+/// absent value they hold, as the plan decided before anything is emitted.
+fn told_their_absent_value(source: &str) -> Vec<String> {
+    let Some(mir) = lowered(source) else {
+        panic!("the program lowers");
+    };
+    let plan = plan_of(&mir);
+    mir.functions
+        .iter()
+        .filter(|function| !plan.absences().carried_by(function.id).is_empty())
+        .filter_map(|function| mir.symbols.get(function.name))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A type parameter is told which absent value it holds when a body asks and a
+/// call gives it a `null`, however many generic functions stand between.
+#[test]
+fn the_plan_says_which_type_parameters_are_told_their_absent_value() {
+    let source = |given: &str| {
+        format!(
+            "export function log<T>(value: T): void {{\n  console.log(value);\n}}\n\
+             export function pass<T>(value: T): void {{\n  log(value);\n}}\n\
+             export function keep<T>(value: T): T {{\n  return value;\n}}\n\
+             export function used(value: {given}): void {{\n  pass(keep(value));\n}}\n"
+        )
+    };
+    assert_eq!(
+        told_their_absent_value(&source("number | null")),
+        ["log", "pass"]
+    );
+    assert_eq!(
+        told_their_absent_value(&source("number | undefined")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        told_their_absent_value(&source("number")),
+        Vec::<String>::new()
+    );
+}
+
 /// Codegen settles what the transpiler did not, so MIR straight from lowering
 /// and settled MIR get the same plan, crate and measurement. The program has
 /// an argument-list parameter, two same-named parameters in unrelated

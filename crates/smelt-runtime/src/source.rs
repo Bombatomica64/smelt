@@ -239,6 +239,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/js_string.rs"),
     },
     RuntimeModule {
+        name: "absence",
+        source: include_str!("runtime/absence.rs"),
+    },
+    RuntimeModule {
         name: "js_null",
         source: include_str!("runtime/js_null.rs"),
     },

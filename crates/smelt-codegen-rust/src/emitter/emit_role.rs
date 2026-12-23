@@ -76,6 +76,9 @@ pub(crate) struct ClosureScope {
     /// emitter's [`FunctionEmitter::current_function_type_params`], so it is
     /// already gated by that emitter's erasure decision and hoisting state.
     pub(crate) enclosing_type_params: HashSet<Symbol>,
+    /// The type parameters among those that carry an absence policy
+    /// ([`super::absence_policy`]).
+    pub(crate) absence_params: HashSet<Symbol>,
     /// The free function on body-cleanliness trial, if the enclosing emitter is
     /// (or is inside) one.
     pub(crate) trial_function: Option<FuncId>,
@@ -85,6 +88,9 @@ pub(crate) struct ClosureScope {
     pub(crate) inherited_type_args: HashMap<Symbol, TypeId>,
     /// The base-initializer receiver, when the closure is inside such a copy.
     pub(crate) base_initializer: Option<BaseInitializerReceiver>,
+    /// The captured receiver of an inherited copy: declared at the base, an
+    /// instance of the class the copy is for.
+    pub(crate) copied_receiver: Option<BaseInitializerReceiver>,
 }
 
 /// What a [`FunctionEmitter`] is rendering; see the module docs.

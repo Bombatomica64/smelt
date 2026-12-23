@@ -46,6 +46,11 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   return type is erased (`SmeltUnknown::Undefined`, never the erased type's default `Null`).
 - The specialization manifest (schema 2) records `null` and `undefined` as separate kinds (`StaticType::Null` /
   `Undefined`, `GraphValueKind::Null` / `Undefined`). A decorated static holding `undefined` stays `undefined`.
+- A generic function cannot read from `Option<f64>` whether its `T` was `number | null` or `number | undefined`. When a
+  call gives `T` a `null` and a body reads it, the caller says which one it is with a type parameter that costs
+  nothing at run time: `kind::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n)`. The representation plan decides which
+  functions get it (`emitter::absence_policy`); every other generic function keeps its plain signature. A `T` held by a
+  class is not covered yet: its `null` reads as `undefined` there.
 - An absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 

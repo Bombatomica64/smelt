@@ -153,7 +153,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Render one union type parameter as a Rust identifier.
-    fn union_type_param_name(&self, param: Symbol) -> Result<String, EmitError> {
+    pub(super) fn union_type_param_name(&self, param: Symbol) -> Result<String, EmitError> {
         Ok(crate::names::type_param(self.symbol_name(param)?).into_string())
     }
 

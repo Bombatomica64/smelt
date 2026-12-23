@@ -749,7 +749,7 @@ const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
 /// of `Rvalue`. Every entry must be an operation that moves a value without
 /// reading into it: if the emitter renders it by calling a method on the value,
 /// comparing it, or coercing it to a key, it does not belong here.
-fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
+pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
     matches!(
         rvalue,
         // `Rvalue::Use` is deliberately NOT here. A move is opacity-preserving
