@@ -355,6 +355,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
+            | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }

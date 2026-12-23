@@ -26,6 +26,7 @@
 //! types and never rewrites one, so no existing id changes meaning.
 
 use crate::Mir;
+use crate::type_arguments::substitute_and_intern;
 use smelt_hir::{Symbol, Type, TypeId};
 use std::collections::{HashMap, HashSet};
 
@@ -111,7 +112,7 @@ fn instantiate_record(mir: &mut Mir, (name, args): &Instantiation) {
         return;
     }
     for field_ty in shape.field_types {
-        substitute_and_intern(mir, field_ty, &substitutions);
+        substitute_and_intern(&mut mir.types, field_ty, &substitutions);
     }
     // A base class or extended interface contributes fields to the same
     // record, and codegen folds them in against the *parent's* instantiation
@@ -121,7 +122,7 @@ fn instantiate_record(mir: &mut Mir, (name, args): &Instantiation) {
     for (parent, parent_args) in shape.heritage {
         let substituted = parent_args
             .into_iter()
-            .map(|arg| substitute_and_intern(mir, arg, &substitutions))
+            .map(|arg| substitute_and_intern(&mut mir.types, arg, &substitutions))
             .collect();
         mir.types.intern(Type::Class {
             name: parent,
@@ -158,30 +159,6 @@ fn record_shape(mir: &Mir, name: Symbol) -> Option<RecordShape> {
             .base
             .map_or_default(|base| vec![(base, class.base_args.clone())]),
     })
-}
-
-/// Substitute type parameters through `ty`, interning every rewritten layer.
-///
-/// Mirrors the emitter's read-only `substitute_type_params_in_type`, except
-/// that this side may intern: a substituted layer that does not exist yet is
-/// added rather than silently answering the unsubstituted type.
-pub(in crate::lower) fn substitute_and_intern(
-    mir: &mut Mir,
-    ty: TypeId,
-    substitutions: &HashMap<Symbol, TypeId>,
-) -> TypeId {
-    let Some(kind) = mir.types.get(ty).cloned() else {
-        return ty;
-    };
-    if let Type::TypeParam { name } = kind {
-        return substitutions.get(&name).copied().unwrap_or(ty);
-    }
-    let Some(substituted) =
-        kind.try_map_children(|child| Some(substitute_and_intern(mir, child, substitutions)))
-    else {
-        return ty;
-    };
-    mir.types.intern(substituted)
 }
 
 #[cfg(test)]

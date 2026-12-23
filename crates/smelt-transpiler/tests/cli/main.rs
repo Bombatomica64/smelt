@@ -41,6 +41,7 @@ mod record_view_cli_tests;
 mod record_view_copies_cli_tests;
 mod rendered_name_cli_tests;
 mod representation_plan_cli_tests;
+mod stray_read_cli_tests;
 mod ts7_parity_cli_tests;
 mod type_gate_cli_tests;
 mod typed_package_tests;
