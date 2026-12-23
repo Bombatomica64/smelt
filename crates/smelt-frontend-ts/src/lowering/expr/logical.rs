@@ -8,6 +8,7 @@ use crate::lowering::{
     BinOp, Body, Expr, ExprKind, Expression, Literal, LocalDecl, LogicalOperator, ModuleBuilder,
     Pattern, PrimitiveCastOp, SmeltError, Stmt, Type,
 };
+use oxc::ast::ast::MemberExpression;
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 
@@ -20,6 +21,32 @@ pub(in crate::lowering) enum MatchArrayFallback {
     NotArray(smelt_hir::ExprId),
     /// The whole `||` expression, typed as the match's array view.
     Selected(smelt_hir::ExprId),
+}
+
+/// Whether `expression` is a name, `this`, a literal, or a property read of
+/// those (`a.b`, `a?.[k]`): written twice, it reads the same value twice.
+fn is_plain_read(expression: &Expression<'_>) -> bool {
+    let is_plain_member = |member: &MemberExpression<'_>| {
+        is_plain_read(member.object())
+            && match member {
+                MemberExpression::ComputedMemberExpression(computed) => {
+                    is_plain_read(&computed.expression)
+                }
+                MemberExpression::StaticMemberExpression(_)
+                | MemberExpression::PrivateFieldExpression(_) => true,
+            }
+    };
+    match peel(expression, Wrappers::Transparent) {
+        Expression::Identifier(_)
+        | Expression::ThisExpression(_)
+        | Expression::NumericLiteral(_)
+        | Expression::StringLiteral(_) => true,
+        Expression::ChainExpression(chain) => chain
+            .expression
+            .as_member_expression()
+            .is_some_and(is_plain_member),
+        other => other.as_member_expression().is_some_and(is_plain_member),
+    }
 }
 
 impl ModuleBuilder<'_> {
@@ -780,6 +807,11 @@ impl ModuleBuilder<'_> {
     /// operand. This shape appears in option-bag and locale lookup code where a
     /// guarded member access falls back to another member with the same value
     /// type.
+    ///
+    /// `value` is read by the truthiness test and by the selected arm. A name
+    /// or a member read is written in both; anything else (a call, an update)
+    /// must run once, so `guard ? value : undefined` is the one HIR value both
+    /// read. Two booleans need no selection: the boolean `||` yields the same.
     pub(in crate::lowering) fn logical_and_value_fallback_expression(
         &mut self,
         outer: &oxc::ast::ast::LogicalExpression<'_>,
@@ -796,19 +828,73 @@ impl ModuleBuilder<'_> {
         }
         let fallback = self.expression_with_hint(&outer.right, body, Some(value_ty))?;
         let fallback_ty = Self::expr_ty(body, fallback);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        if value_ty == bool_ty && fallback_ty == bool_ty {
+            return Ok(None);
+        }
         let Some(result_ty) = self.logical_fallback_result_type(value_ty, fallback_ty) else {
             return Ok(None);
         };
-        let cond = self.condition_expression(&outer.left, body)?;
+        let span = self.span(outer.span.start, outer.span.end);
+        let (cond, then_expr) = if is_plain_read(&left.right) {
+            (self.condition_expression(&outer.left, body)?, value)
+        } else {
+            let guarded = self.guarded_value(left, value, body)?;
+            let cond = self.lowered_condition_expression(guarded, span, body)?;
+            let present = if Self::expr_ty(body, guarded) == value_ty {
+                guarded
+            } else {
+                body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value: guarded },
+                    ty: value_ty,
+                    span,
+                })
+            };
+            (cond, present)
+        };
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
-                then_expr: value,
+                then_expr,
                 else_expr: fallback,
             },
             ty: result_ty,
-            span: self.span(outer.span.start, outer.span.end),
+            span,
         })))
+    }
+
+    /// `guard ? value : undefined` for `guard && value`, `value` being its
+    /// lowered right operand.
+    fn guarded_value(
+        &mut self,
+        logical: &oxc::ast::ast::LogicalExpression<'_>,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value_ty = Self::expr_ty(body, value);
+        let ty = if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown) {
+            value_ty
+        } else {
+            let (base, _, null) =
+                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
+            smelt_hir::type_normalize::rebuild_optional(&mut self.ctx.krate.types, base, true, null)
+        };
+        let span = self.span(logical.span.start, logical.span.end);
+        let cond = self.condition_expression(&logical.left, body)?;
+        let absent = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Undefined),
+            ty,
+            span,
+        });
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Conditional {
+                cond,
+                then_expr: value,
+                else_expr: absent,
+            },
+            ty,
+            span,
+        }))
     }
 
     /// Return the common value type for JavaScript logical fallback operands.

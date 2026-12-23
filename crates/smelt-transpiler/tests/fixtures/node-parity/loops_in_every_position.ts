@@ -213,6 +213,58 @@ function startsWithBranch(): number {
   return n;
 }
 
+// The test of a `do`/`while` runs after a `continue` too.
+function continues(start: number): string {
+  let rounds = 0;
+  let value = start;
+  outer: do {
+    rounds++;
+    switch (value % 4) {
+      case 0: continue;
+      case 1: break outer;
+      case 2: value += 3; break;
+      default: value++;
+    }
+    if (value > 6) continue outer;
+    let inner = 0;
+    do { if (inner === 1) continue; value++; } while (++inner < 2 && yes());
+  } while (rounds < 3 && yes());
+  return `${rounds} ${value}`;
+}
+
+// A `catch` block that ends the loop, and the block around it.
+function fails(at: number): number { if (at > 2) throw new Error(`at ${at}`); return at; }
+function caughtInLoop(start: number): number {
+  let n = start;
+  block: {
+    try {
+      let rounds = 0;
+      do { rounds++; n++; } while (rounds < 2 && (fails(n) > 1 || n === 1));
+    } catch (error) {
+      n += (error as Error).message.length;
+      break block;
+    }
+    n += 10;
+  }
+  return n + 100;
+}
+
+// Each operand of `(a && b) || c` runs at most once.
+let calls = 0;
+function text(length: number): string { calls++; return "x".repeat(length); }
+function maybe(length: number): string | undefined { calls++; return length > 0 ? "y".repeat(length) : undefined; }
+function odd(n: number): boolean { calls++; return n % 2 === 1; }
+function operands(on: boolean): string {
+  calls = 0;
+  const flag = (on && odd(3)) || odd(2);
+  const first = (on && text(2)) || "none";
+  const second = (on && text(0)) || text(1);
+  const third = (on && maybe(2)) || "none";
+  let rounds = 0;
+  while (rounds < 2 && ((on && odd(rounds)) || !odd(rounds))) rounds++;
+  return [flag, first, second, third, rounds, calls].join(" ");
+}
+
 // The same shapes in a closure, a method and an async function.
 const inClosure = (limit: number): number => {
   let n = 0;
@@ -267,6 +319,9 @@ show("switches", switches);
 show("guarded", guarded);
 show("finally", returnsThroughFinally);
 show("branch first", startsWithBranch);
+for (const start of [0, 1, 2, 3]) show(`continues ${start}`, () => continues(start));
+for (const start of [0, 1, 5]) show(`caught ${start}`, () => caughtInLoop(start));
+for (const on of [true, false]) show(`operands ${on}`, () => operands(on));
 for (const limit of [1, 3, 9]) show(`closure ${limit}`, () => inClosure(limit));
 show("method", () => new Reader("ab,,c,def").words());
 inAsync().then((text) => console.log(text));

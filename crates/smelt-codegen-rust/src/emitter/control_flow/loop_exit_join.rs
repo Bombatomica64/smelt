@@ -185,7 +185,9 @@ impl FunctionEmitter<'_> {
     /// The exit most of the others rejoin soonest is the one whose code comes
     /// after the loop. A `return` or `throw` among several exits is written
     /// where it is reached, as in the source, so it is chosen only when it is
-    /// the only exit. A loop that otherwise only leaves for the region's own end
+    /// the only exit. A `catch` block is written in the arm that binds the caught
+    /// value, so the loop breaks to where it leads instead of to it. A loop that
+    /// otherwise only leaves for the region's own end
     /// (the enclosing loop's next iteration) breaks to that. `None` when no edge
     /// leaves the loop but several `return`s and `throw`s.
     pub(super) fn natural_loop_exit(
@@ -199,12 +201,13 @@ impl FunctionEmitter<'_> {
             .iter()
             .copied()
             .filter(|exit| {
-                !self.block(*exit).is_ok_and(|block| {
-                    matches!(
-                        block.terminator,
-                        Some(Terminator::Return(_) | Terminator::Throw(_))
-                    )
-                })
+                !self.takes_caught_value(*exit)
+                    && !self.block(*exit).is_ok_and(|block| {
+                        matches!(
+                            block.terminator,
+                            Some(Terminator::Return(_) | Terminator::Throw(_))
+                        )
+                    })
             })
             .collect::<Vec<_>>();
         let best = continuing
@@ -218,6 +221,7 @@ impl FunctionEmitter<'_> {
             return (Some(exit), self.exit_join_past(header, join, index, &shape));
         }
         let only = match shape.exits[..] {
+            [only] if self.takes_caught_value(only) => self.first_block_past_catch(only, &shape),
             [only] => Some(only),
             _ => None,
         };
@@ -231,6 +235,26 @@ impl FunctionEmitter<'_> {
             })
             .or(only);
         (exit, None)
+    }
+
+    /// Where the code of the `catch` block `handler` rejoins, inside the region
+    /// around the loop of `shape`.
+    fn first_block_past_catch(
+        &self,
+        handler: smelt_mir::BlockId,
+        shape: &LoopShape,
+    ) -> Option<smelt_mir::BlockId> {
+        let mut next = self.immediate_post_dominator_past_throws(handler);
+        while let Some(block) = next {
+            if shape.boundaries.contains(&block) || shape.body.contains(&block) {
+                return None;
+            }
+            if !self.takes_caught_value(block) {
+                return Some(block);
+            }
+            next = self.immediate_post_dominator_past_throws(block);
+        }
+        None
     }
 
     /// The exit join of a loop in a closure body, headed by `header` and

@@ -575,6 +575,15 @@ impl FunctionEmitter<'_> {
             .get_or_init(|| catch_entries(self.function))
     }
 
+    /// Whether `block` is a `catch` block an unwind edge enters with the caught
+    /// value bound: outside a labelled `catch` it can only be written in the
+    /// arm that binds the value, never at a place a jump leads to.
+    pub(super) fn takes_caught_value(&self, block: smelt_mir::BlockId) -> bool {
+        self.catch_entry_table()
+            .iter()
+            .any(|entry| entry.handler == block && entry.exception_local.is_some())
+    }
+
     /// The `catch` entries whose region opens at `block`, in table order.
     fn entries_rooted_at(&self, block: smelt_mir::BlockId) -> Vec<CatchEntry> {
         let table = self.catch_entry_table();
