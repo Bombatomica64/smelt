@@ -77,7 +77,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Span, Symbol, Type, TypeId};
 
 use super::Pass;
 use crate::{
@@ -135,22 +135,16 @@ impl TextSlots {
                 records.insert(id, *name);
             }
         }
-        // A name some record stores behind an accessor is left alone everywhere:
-        // an interface value can be backed by the class that declares it.
-        let accessors: HashSet<Symbol> = mir
-            .classes
-            .iter()
-            .flat_map(|class| &class.descriptors)
-            .map(|descriptor| descriptor.name)
-            .chain(mir.accessor_fields.iter().map(|(_, field)| *field))
-            .collect();
-        let mut fields = HashMap::new();
-        let mut declare = |record: Symbol, field: Symbol, ty: TypeId| {
-            if text_types.contains(&ty) && !accessors.contains(&field) {
-                // The record's own declaration comes first.
-                fields.entry((record, field)).or_insert(ty);
-            }
+        let accessor_of = |record: Symbol, field: Symbol| {
+            mir.accessor_fields.contains(&(record, field))
+                || mir.class_named(record).is_some_and(|class| {
+                    class
+                        .descriptors
+                        .iter()
+                        .any(|descriptor| descriptor.name == field)
+                })
         };
+        let mut fields = HashMap::new();
         for class in &mir.classes {
             let chain: Vec<_> = mir
                 .class_mro(class.name)
@@ -161,12 +155,30 @@ impl TextSlots {
                 continue;
             }
             for field in chain.iter().flat_map(|level| &level.fields) {
-                declare(class.name, field.name, field.ty);
+                if text_types.contains(&field.ty)
+                    && !chain
+                        .iter()
+                        .any(|level| accessor_of(level.name, field.name))
+                {
+                    // The class's own declaration comes first.
+                    fields.entry((class.name, field.name)).or_insert(field.ty);
+                }
             }
         }
+        // An interface value can be backed by another record, whose accessor its
+        // field then is: such a name is left alone in every interface.
+        let accessors: HashSet<Symbol> = mir
+            .classes
+            .iter()
+            .flat_map(|class| &class.descriptors)
+            .map(|descriptor| descriptor.name)
+            .chain(mir.accessor_fields.iter().map(|(_, field)| *field))
+            .collect();
         for interface in &mir.interfaces {
             for field in &interface.fields {
-                declare(interface.name, field.name, field.ty);
+                if text_types.contains(&field.ty) && !accessors.contains(&field.name) {
+                    fields.insert((interface.name, field.name), field.ty);
+                }
             }
         }
         let globals = mir
@@ -335,6 +347,8 @@ struct Append {
     snapshot: Option<LocalId>,
     /// The texts added at the end, in order.
     pieces: Vec<Operand>,
+    /// The source of the temporary the append no longer needs.
+    span: Span,
 }
 
 impl Append {
@@ -440,6 +454,7 @@ impl Append {
                 slot,
                 snapshot,
                 pieces,
+                span: body.local_decl(built.or(snapshot)?)?.span,
             });
         }
         None
@@ -497,7 +512,8 @@ fn append_in_body(
                 append.snapshot = None;
                 at = before;
             }
-            let statements = append.into_statements(|| unread_temp(locals, slots.unit));
+            let (ty, span) = (slots.unit, append.span);
+            let statements = append.into_statements(|| unread_temp(locals, ty, span));
             let next = at.saturating_add(statements.len());
             block.statements.splice(at..end, statements);
             at = next;
@@ -507,13 +523,13 @@ fn append_in_body(
     changed
 }
 
-/// Declares a temporary of type `ty`.
-fn unread_temp(locals: &mut Vec<LocalDecl>, ty: TypeId) -> LocalId {
+/// Declares a temporary of type `ty`, written at `span`.
+fn unread_temp(locals: &mut Vec<LocalDecl>, ty: TypeId, span: Span) -> LocalId {
     let id = LocalId(u32::try_from(locals.len()).unwrap_or(u32::MAX));
     locals.push(LocalDecl {
         ty,
         kind: LocalKind::Temp,
-        span: Span::default(),
+        span,
         init: LocalInit::Definite,
     });
     id

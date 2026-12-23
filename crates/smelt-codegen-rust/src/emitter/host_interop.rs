@@ -295,20 +295,17 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Adds `piece` at the end of the string mutable global `global` holds,
-    /// inside its cell. The piece is read before the cell is borrowed: it can
-    /// read the same global.
-    pub(super) fn global_text_push_expr(
+    /// The statement adding `piece` at the end of the string mutable global
+    /// `global` holds, inside its cell.
+    pub(super) fn global_text_push_statement(
         &self,
         global: u32,
         piece: &Operand,
-    ) -> Result<RustExpr, EmitError> {
+    ) -> Result<String, EmitError> {
         let name = crate::globals::global_static_name(self.mir, global);
-        let text = self.string_like_operand_expr(piece, "string addition")?;
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_piece = {text}; {name}.with_borrow_mut(|smelt_text| smelt_text.push_str(&smelt_piece)); }}",
-            text = text.delimited()
-        )))
+        self.text_append_statement(piece, |text| {
+            format!("{name}.with_borrow_mut(|smelt_text| smelt_text.push_str({text}))")
+        })
     }
 
     /// The statement storing the rendered `value` (already at the global's

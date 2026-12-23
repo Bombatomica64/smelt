@@ -477,6 +477,32 @@ impl FunctionEmitter<'_> {
                     }
                     return Ok(());
                 }
+                // An append to a module variable, and the store in front of one,
+                // leave no value (`smelt_mir::opt::AppendInPlace`).
+                if let Rvalue::GlobalTextPush { global, piece } = value {
+                    let statement = self.global_text_push_statement(*global, piece)?;
+                    out.push_str(&format!("    {statement}\n"));
+                    self.mark_local_declared(*dest);
+                    return Ok(());
+                }
+                if let Rvalue::GlobalSet {
+                    global,
+                    value: stored,
+                } = value
+                    && matches!(self.mir.types.get(local.ty), Some(Type::None(_)))
+                    && !matches!(
+                        self.mir.types.get(self.global_ty(*global)?),
+                        Some(Type::None(_))
+                    )
+                {
+                    let text = self.value_at_type(stored, self.global_ty(*global)?)?;
+                    out.push_str(&format!(
+                        "    {};\n",
+                        self.global_store_text(*global, &text)
+                    ));
+                    self.mark_local_declared(*dest);
+                    return Ok(());
+                }
                 // A UNIT-typed slot read is a touch: it only forces the slot's
                 // lazy initializer (the module body touching a lifted binding at
                 // its declaration so the initializer runs in source order; see

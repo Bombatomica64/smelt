@@ -2232,36 +2232,38 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// The statement adding `piece` at the end of the string `target` writes.
+    /// The statement adding `piece` at the end of a string: `push` writes it from
+    /// the borrowed text it is handed.
     ///
-    /// `target` may take a cell's mutable borrow, and it does so before its
-    /// argument is evaluated. A piece that reads a cell of its own
-    /// (`this.text += other.text`, where `other` can be `this`) is therefore
-    /// read first, by a `let`.
+    /// `push` may take a cell's mutable borrow before it evaluates its argument.
+    /// A piece that reads a cell of its own (`this.text += other.text`, where
+    /// `other` can be `this`) is therefore read first, by a `let`.
     pub(super) fn text_append_statement(
         &self,
-        target: &RustExpr,
         piece: &Operand,
+        push: impl FnOnce(&str) -> String,
     ) -> Result<String, EmitError> {
         let holds_no_borrow = match piece {
             Operand::Const(_) => true,
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                !self.local_uses_shared_capture_storage(*local)
+                self.local_shared_cell(*local)?.is_none()
+                    && self
+                        .mir
+                        .types
+                        .get(self.local_decl(*local)?.ty)
+                        .is_some_and(|ty| ty.is_text() || matches!(ty, Type::Float | Type::Int))
             }
             Operand::Copy(_) | Operand::Move(_) => false,
         };
-        let target = target.tight();
         if holds_no_borrow {
             let text = self.appended_text_borrow(piece)?;
-            return Ok(format!(
-                "{target}.push_str({text});",
-                text = text.delimited()
-            ));
+            return Ok(format!("{};", push(text.delimited())));
         }
         let text = self.string_like_operand_expr(piece, "string addition")?;
         Ok(format!(
-            "{{ let smelt_piece = {text}; {target}.push_str(&smelt_piece); }}",
-            text = text.delimited()
+            "{{ let smelt_piece = {text}; {push}; }}",
+            text = text.delimited(),
+            push = push("&smelt_piece")
         ))
     }
 

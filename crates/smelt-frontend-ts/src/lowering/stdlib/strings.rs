@@ -1595,7 +1595,7 @@ impl ModuleBuilder<'_> {
             text = Some(match text {
                 None => part,
                 Some(before) => body.push_expr(Expr {
-                    kind: ExprKind::Binary {
+                    kind: ExprKind::BinOp {
                         op: BinOp::Add,
                         lhs: before,
                         rhs: part,

@@ -49,7 +49,13 @@ impl FunctionEmitter<'_> {
             && self.mir.types.get(dest_ty).is_some_and(Type::is_text)
         {
             let target = self.assignment_place_target(place)?;
-            let statement = self.text_append_statement(&target.text(), piece)?;
+            let receiver = match (place, target.guarded_cell()) {
+                (Place::Local(_), Some(cell)) => cell.guard_expr(),
+                _ => target.text().clone(),
+            };
+            let statement = self.text_append_statement(piece, |text| {
+                format!("{}.push_str({text})", receiver.tight())
+            })?;
             out.push_str(&format!("    {statement}\n"));
             return Ok(());
         }
