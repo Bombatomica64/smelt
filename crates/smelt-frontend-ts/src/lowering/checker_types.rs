@@ -286,6 +286,14 @@ impl ModuleBuilder<'_> {
             .unwrap_or(false)
     }
 
+    /// Whether the checker types the expression at `start..end` as `any` or
+    /// `unknown`: the source knows nothing of the value. `false` without facts.
+    pub(in crate::lowering) fn checker_types_as_erased(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .and_then(|facts| facts.type_at(&self.path, start, end))
+            .is_some_and(|ty| matches!(ty.kind, TsTypeKind::Any | TsTypeKind::Unknown))
+    }
+
     /// The return type of the function the checker types the expression at
     /// `start..end` as (an unannotated arrow or function expression), lowered.
     ///

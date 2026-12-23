@@ -1122,7 +1122,7 @@ impl FunctionEmitter<'_> {
                     "smelt_value.smelt_shared_record()"
                 };
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_value) => {object_view}, SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => SmeltRecord::from([(JsString::from(\"{SMELT_CALL}\"), SmeltUnknown::Function(smelt_value))]), _ => SmeltRecord::new() }}", text = text.delimited()
+                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_value) => {object_view}, SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() }}", text = text.delimited()
                 ))))
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key) == Some(&Type::String) => {

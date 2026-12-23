@@ -35,3 +35,12 @@ fn a_union_of_classes_enters_a_base_slot() -> TestResult {
     verified_program("union_of_classes_in_a_base_slot")?;
     Ok(())
 }
+
+/// Behaviour, against `CPython`: an instance of a subclass that adds no field
+/// names its own class through a slot of the class above, by
+/// `type(x).__name__` in a function, in a list and in an inherited `__repr__`.
+#[test]
+fn a_subclass_keeps_its_name_in_a_base_slot() -> TestResult {
+    verified_program("subclass_name_in_a_base_slot")?;
+    Ok(())
+}
