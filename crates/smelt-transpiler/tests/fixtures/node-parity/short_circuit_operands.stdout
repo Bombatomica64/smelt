@@ -1,0 +1,57 @@
+view f 
+viewRead f 
+viewIf no 
+viewGuarded false 
+both true and
+either true 
+cond Cannot read properties of null (reading 'x') 
+condOr yes 
+nested Cannot read properties of null (reading 'x') 
+compare Cannot read properties of null (reading 'x') 
+guarded Cannot read properties of null (reading 'x') 
+both false 
+either false or
+cond no 
+condOr Cannot read properties of null (reading 'x') 
+nested false 
+compare false 
+guarded false 
+loop Cannot read properties of null (reading 'x') 
+view f 
+viewRead f 
+viewIf no 
+viewGuarded false 
+both true and
+either true 
+cond Cannot read properties of undefined (reading 'x') 
+condOr yes 
+nested Cannot read properties of undefined (reading 'x') 
+compare Cannot read properties of undefined (reading 'x') 
+guarded Cannot read properties of undefined (reading 'x') 
+both false 
+either false or
+cond no 
+condOr Cannot read properties of undefined (reading 'x') 
+nested false 
+compare false 
+guarded false 
+loop Cannot read properties of undefined (reading 'x') 
+view t view
+viewRead t 
+viewIf yes 
+viewGuarded true 
+both true and
+either true 
+cond yes 
+condOr yes 
+nested true 
+compare true 
+guarded true 
+both false 
+either false or
+cond no 
+condOr yes 
+nested false 
+compare false 
+guarded false 
+loop 1 

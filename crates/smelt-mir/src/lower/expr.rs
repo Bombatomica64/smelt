@@ -10,13 +10,14 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::context::LoweringCtx;
+use super::late_check::IndexedReceiver;
 use super::transcribe::transcribed_op_pattern;
 use super::{
     LowerError, LoweredMutationReceiver, MutationWriteback, lower_literal, lower_literal_as,
@@ -93,6 +94,16 @@ impl LoweringCtx<'_> {
                     },
                 )?
             }
+            ExprKind::BinOp { op, lhs, rhs }
+                if self.volatile_locals.is_branch(self.body.id, expr_id) =>
+            {
+                let arms = if *op == BinOp::And {
+                    [Some(*rhs), None]
+                } else {
+                    [None, Some(*rhs)]
+                };
+                self.lower_branch(*lhs, arms, &expr)?
+            }
             ExprKind::BinOp { op, lhs, rhs } => {
                 let lhs_operand = self.lower_expr(*lhs)?;
                 let rhs_operand = self.lower_expr(*rhs)?;
@@ -121,72 +132,7 @@ impl LoweringCtx<'_> {
                 cond,
                 then_expr,
                 else_expr,
-            } => {
-                let cond_operand = self.lower_expr(*cond)?;
-                let dest = self.push_temp(expr.ty, expr.span);
-                let then_block = self.function.push_block(expr.span);
-                let else_block = self.function.push_block(expr.span);
-                self.terminate(Terminator::Switch {
-                    cond: cond_operand,
-                    then_block,
-                    else_block,
-                })?;
-
-                self.switch_to(then_block);
-                let then_operand = self.lower_expr(*then_expr)?;
-                self.block_mut()?.statements.push(Statement::Assign {
-                    dest,
-                    value: Rvalue::Use(then_operand),
-                });
-                // Record where each arm falls through (if it does not already
-                // diverge) so the shared `join_block` can be wired only after it
-                // exists.
-                let then_tail = self
-                    .block()?
-                    .terminator
-                    .is_none()
-                    .then_some(self.current_block);
-
-                self.switch_to(else_block);
-                let else_operand = self.lower_expr(*else_expr)?;
-                self.block_mut()?.statements.push(Statement::Assign {
-                    dest,
-                    value: Rvalue::Use(else_operand),
-                });
-                let else_tail = self
-                    .block()?
-                    .terminator
-                    .is_none()
-                    .then_some(self.current_block);
-
-                // Allocate `join_block` *after* both arms are fully lowered so
-                // its block id ranks above every block either arm introduced
-                // (an arm may itself be a `Conditional`, e.g. `a || (b && c)`,
-                // pushing nested blocks). The Rust emitter treats a `goto` to a
-                // lower-id block as a loop back-edge; giving `join_block` the
-                // highest id keeps every `goto join_block` a forward edge, so a
-                // continuation that follows the conditional in the same source
-                // block (e.g. a `const x = a || (b && c);` initializer followed
-                // by more statements inside a `switch` case) is always emitted.
-                // Allocating `join_block` before lowering the else arm (as
-                // before) let the else arm's nested blocks outrank it, turning
-                // their `goto join_block` into a spurious back-edge that the
-                // emitter dropped along with the whole post-conditional tail —
-                // the es-toolkit isEqualWith `||`-in-switch-case tail loss. This
-                // mirrors the join-ordering fix already applied to `lower_match`.
-                let join_block = self.function.push_block(expr.span);
-                if let Some(tail) = then_tail {
-                    self.switch_to(tail);
-                    self.terminate(Terminator::Goto(join_block))?;
-                }
-                if let Some(tail) = else_tail {
-                    self.switch_to(tail);
-                    self.terminate(Terminator::Goto(join_block))?;
-                }
-
-                self.switch_to(join_block);
-                Operand::Copy(Place::Local(dest))
-            }
+            } => self.lower_branch(*cond, [Some(*then_expr), Some(*else_expr)], &expr)?,
             ExprKind::ListLit(items) => {
                 let lowered_items = items
                     .iter()
@@ -243,7 +189,7 @@ impl LoweringCtx<'_> {
                 };
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    return self.assign_temp(
+                    return self.place_source_call_op(
                         expr.ty,
                         expr.span,
                         Rvalue::BoundField {
@@ -261,8 +207,10 @@ impl LoweringCtx<'_> {
                 })
             }
             ExprKind::Index { receiver, index } => {
-                let receiver_operand = self.lower_expr(*receiver)?;
-                let index_operand = self.lower_expr(*index)?;
+                let IndexedReceiver {
+                    receiver: receiver_operand,
+                    index: index_operand,
+                } = self.lower_indexed_receiver(*receiver, *index)?;
                 // `record[key]` with a `keyof` key names a declared field, so
                 // it is a read of that field, whose absence is the field's
                 // own value, and not a lookup that can miss.
@@ -363,8 +311,8 @@ impl LoweringCtx<'_> {
                 if let Some(result) = self.lower_short_circuit_coalesce(
                     &lowered_optional,
                     *fallback,
-                    expr.ty,
-                    expr.span,
+                    &Constant::None,
+                    &expr,
                 )? {
                     result
                 } else {
@@ -373,6 +321,27 @@ impl LoweringCtx<'_> {
                         expr.ty,
                         expr.span,
                         Rvalue::OptionalCoalesce {
+                            optional: lowered_optional,
+                            fallback: lowered_fallback,
+                        },
+                    )?
+                }
+            }
+            ExprKind::OptionalDefault { optional, fallback } => {
+                let lowered_optional = self.lower_expr(*optional)?;
+                if let Some(result) = self.lower_short_circuit_coalesce(
+                    &lowered_optional,
+                    *fallback,
+                    &Constant::Undefined,
+                    &expr,
+                )? {
+                    result
+                } else {
+                    let lowered_fallback = self.lower_expr(*fallback)?;
+                    self.assign_temp(
+                        expr.ty,
+                        expr.span,
+                        Rvalue::OptionalDefault {
                             optional: lowered_optional,
                             fallback: lowered_fallback,
                         },
@@ -1253,7 +1222,7 @@ impl LoweringCtx<'_> {
     /// cache) is observed twice.
     /// The instance getter function behind `object.field`, when the field is
     /// a getter-backed descriptor of the object's class or one of its bases.
-    fn getter_function_of_field(&self, object: ExprId, field: Symbol) -> Option<FuncId> {
+    pub(super) fn getter_function_of_field(&self, object: ExprId, field: Symbol) -> Option<FuncId> {
         let object_expr = self.hir_expr(object).ok()?;
         let Some(Type::Class { name, .. }) = self.krate.types.get(object_expr.ty) else {
             return None;
@@ -1478,26 +1447,31 @@ impl LoweringCtx<'_> {
     /// ([`Self::hir_expr_is_eager_safe`] is false) this lowers
     ///
     /// ```text
-    /// if optional == null { dest = OptionalCoalesce(optional, fallback) }
-    /// else                { dest = optional }
+    /// if optional == absent { dest = fallback }
+    /// else                  { dest = optional }
     /// ```
     ///
-    /// with the fallback lowered inside the nullish arm only. The nullish arm
-    /// keeps the original rvalue, so the value it selects is rendered exactly
-    /// as before; the present arm is a plain read, which the emitter narrows
-    /// (`Optional<T>` to `T`, or the erased value as is). Only those two
-    /// result shapes take the branch; any other (a widened union, an element
-    /// read whose absence is not an `Option`) keeps the eager form.
+    /// with the fallback lowered inside the first arm only. The second is a plain
+    /// read, which the emitter narrows (`Optional<T>` to `T` or to the erased
+    /// value, or the value as is). Only those result shapes take the branch; any
+    /// other (a widened union, an element read whose absence is not an `Option`)
+    /// keeps the eager form.
+    ///
+    /// `absent` names the operation: `null` (either absence) for `??`,
+    /// `undefined` for a parameter default.
     fn lower_short_circuit_coalesce(
         &mut self,
         optional: &Operand,
         fallback: ExprId,
-        ty: TypeId,
-        span: Span,
+        absent: &Constant,
+        expr: &Expr,
     ) -> Result<Option<Operand>, LowerError> {
+        let (ty, span) = (expr.ty, expr.span);
         if self.hir_expr_is_eager_safe(fallback)? {
             return Ok(None);
         }
+        // The present arm of an erased result erases the value it reads.
+        let erases = self.krate.types.get(ty) == Some(&Type::Unknown);
         // Only a local is read twice (by the test and by an arm) for free.
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = optional
         else {
@@ -1506,7 +1480,7 @@ impl LoweringCtx<'_> {
         let optional_ty = self.mir_local(*local)?.ty;
         let optional_shape = self.krate.types.get(optional_ty);
         let shapes_agree = if let Some(Type::Optional(inner, _)) = optional_shape {
-            *inner == ty
+            *inner == ty || optional_ty == ty || erases
         } else {
             optional_shape == Some(&Type::Unknown)
                 && self.krate.types.get(ty) == Some(&Type::Unknown)
@@ -1521,9 +1495,13 @@ impl LoweringCtx<'_> {
             bool_ty,
             span,
             Rvalue::Binary {
-                op: smelt_hir::BinOp::Eq,
+                op: if matches!(absent, Constant::Undefined) {
+                    BinOp::JsStrictEq
+                } else {
+                    BinOp::Eq
+                },
                 lhs: read.clone(),
-                rhs: Operand::Const(Constant::None),
+                rhs: Operand::Const(absent.clone()),
             },
         )?;
         let dest = self.push_temp(ty, span);
@@ -1539,10 +1517,7 @@ impl LoweringCtx<'_> {
         let lowered_fallback = self.lower_expr(fallback)?;
         self.block_mut()?.statements.push(Statement::Assign {
             dest,
-            value: Rvalue::OptionalCoalesce {
-                optional: read.clone(),
-                fallback: lowered_fallback,
-            },
+            value: Rvalue::Use(lowered_fallback),
         });
         let nullish_tail = self
             .block()?
@@ -1570,6 +1545,55 @@ impl LoweringCtx<'_> {
         Ok(Some(Operand::Copy(Place::Local(dest))))
     }
 
+    /// The value of `expr`, which is that of the first of `arms` where `cond`
+    /// holds and of the second where it does not. An arm without an expression
+    /// answers `cond` itself.
+    fn lower_branch(
+        &mut self,
+        cond: ExprId,
+        arms: [Option<ExprId>; 2],
+        expr: &Expr,
+    ) -> Result<Operand, LowerError> {
+        let cond_operand = self.lower_expr(cond)?;
+        let dest = self.push_temp(expr.ty, expr.span);
+        let then_block = self.function.push_block(expr.span);
+        let else_block = self.function.push_block(expr.span);
+        self.terminate(Terminator::Switch {
+            cond: cond_operand,
+            then_block,
+            else_block,
+        })?;
+        // Where each arm falls through, if it does not diverge.
+        let mut tails = Vec::with_capacity(arms.len());
+        for ((block, holds), arm) in [(then_block, true), (else_block, false)]
+            .into_iter()
+            .zip(arms)
+        {
+            self.switch_to(block);
+            let value = match arm {
+                Some(value) => self.lower_expr(value)?,
+                None => Operand::Const(Constant::Bool(holds)),
+            };
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest,
+                value: Rvalue::Use(value),
+            });
+            if self.block()?.terminator.is_none() {
+                tails.push(self.current_block);
+            }
+        }
+        // Allocated after both arms, so that its id ranks above every block an
+        // arm added (an arm may be a branch itself): the emitter takes a `goto`
+        // to a lower id for a loop's back edge.
+        let join_block = self.function.push_block(expr.span);
+        for tail in tails {
+            self.switch_to(tail);
+            self.terminate(Terminator::Goto(join_block))?;
+        }
+        self.switch_to(join_block);
+        Ok(Operand::Copy(Place::Local(dest)))
+    }
+
     /// Whether evaluating `expr_id` eagerly is unobservable: it reads values
     /// and builds literals, calls nothing, and asserts nothing that can fail.
     ///
@@ -1591,6 +1615,16 @@ impl LoweringCtx<'_> {
             {
                 return Ok(false);
             }
+        }
+        // A member of an erased value: the read throws when the value is
+        // absent (`x && !!x[k]`).
+        if let ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } = kind
+            && self
+                .volatile_locals
+                .erased_receivers()
+                .member_read_can_throw(&self.krate.types, self.hir_expr(receiver)?.ty)
+        {
+            return Ok(false);
         }
         let leaf_or_read = matches!(
             kind,
@@ -1614,6 +1648,7 @@ impl LoweringCtx<'_> {
                 | ExprKind::UnaryOp { .. }
                 | ExprKind::Conditional { .. }
                 | ExprKind::OptionalCoalesce { .. }
+                | ExprKind::OptionalDefault { .. }
                 | ExprKind::Len { .. }
         );
         if !leaf_or_read {
@@ -1732,14 +1767,14 @@ impl LoweringCtx<'_> {
         // mutation arms replay the returned entry after the mutation statement.
         self.write_back_place_receivers(writebacks)?;
         // The place's own type, when the receiver asserts another one.
-        let place_ty = if let ExprKind::TypeAssert { value }
+        let mut place_expr = &expr;
+        while let ExprKind::TypeAssert { value }
         | ExprKind::UnknownCast { value, .. }
-        | ExprKind::PresentValue { value, .. } = &expr.kind
+        | ExprKind::PresentValue { value, .. } = &place_expr.kind
         {
-            Some(self.hir_expr(*value)?.ty).filter(|ty| *ty != expr.ty)
-        } else {
-            None
-        };
+            place_expr = self.hir_expr(*value)?;
+        }
+        let place_ty = Some(place_expr.ty).filter(|ty| *ty != expr.ty);
         Ok((
             Operand::Copy(Place::Local(local)),
             Some((place, local, place_ty)),

@@ -186,6 +186,8 @@ declare_needs! {
     UrlThrowing,
     /// A `checked` typed-array view construction, which throws `RangeError`.
     TypedArrayViewChecked,
+    /// A string repeated a count of times JavaScript may reject.
+    StringRepeatChecked,
     /// `TextEncoder`.
     TextEncoder,
     /// `TextDecoder`.
@@ -565,6 +567,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::TypedArrayViewChecked,
         &[Need::Unknown, Need::ByteArray],
+    ),
+    (
+        Need::StringRepeatChecked,
+        &[Need::PanicRaise, Need::JsString],
     ),
     (
         Need::DataViewAccess,

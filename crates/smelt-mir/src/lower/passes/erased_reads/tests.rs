@@ -1,0 +1,169 @@
+//! Which statements the pass gives an unwind edge, read from the lowered MIR of
+//! small TypeScript programs. What a throw does at run time is pinned by the
+//! parity fixtures in `smelt-transpiler`.
+
+use smelt_frontend_ts::{HirCtx, to_hir};
+use smelt_hir::{FileId, Type};
+
+use crate::{
+    Callee, LocalKind, Mir, MirFunction, Rvalue, Statement, Terminator, lower_hir, validate,
+};
+
+/// Fails the test with `message`.
+fn fail(message: String) -> ! {
+    std::panic::resume_unwind(Box::new(message))
+}
+
+/// The program that declares `f(v: any, w: any)` with `body`, as `kind` of
+/// function.
+fn lowered(kind: &str, body: &str) -> Mir {
+    lower_source(&format!(
+        "{kind} f(v: any, w: any, o: {{ x: unknown }}) {{\n{body}\n}}\n"
+    ))
+}
+
+/// The MIR of `source`.
+fn lower_source(source: &str) -> Mir {
+    let mut ctx = HirCtx::new();
+    let hir = to_hir(source, FileId(0), &mut ctx);
+    assert!(hir.is_ok(), "HIR: {hir:?}");
+    let mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
+    assert_eq!(validate(&mir), Vec::new());
+    mir
+}
+
+/// The function `f` of `mir`.
+fn function(mir: &Mir) -> &MirFunction {
+    mir.functions
+        .iter()
+        .find(|function| mir.symbols.get(function.name) == Some("f"))
+        .unwrap_or_else(|| fail("no `f`".to_owned()))
+}
+
+/// The operations of `f` that have a handler's unwind edge.
+fn guarded(mir: &Mir) -> Vec<&Rvalue> {
+    function(mir)
+        .blocks
+        .iter()
+        .filter_map(|block| match &block.terminator {
+            Some(Terminator::Call {
+                callee: Callee::Op(value, _),
+                unwind: Some(_),
+                ..
+            }) => Some(value.as_ref()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many temporaries of `f` hold an erased value.
+fn erased_temps(mir: &Mir) -> usize {
+    function(mir)
+        .locals
+        .iter()
+        .filter(|local| {
+            matches!(local.kind, LocalKind::Temp) && mir.types.get(local.ty) == Some(&Type::Unknown)
+        })
+        .count()
+}
+
+/// Whether `value` is one read of a place, and nothing else.
+fn is_read(value: &Rvalue) -> bool {
+    matches!(value, Rvalue::Use(operand) if operand.place().is_some() && operand.local().is_none())
+}
+
+/// The statement holding two reads is one guarded operation, and neither read
+/// gets a temporary.
+#[test]
+fn a_statement_is_guarded_with_all_its_reads() {
+    let mir = lowered(
+        "function",
+        "try { if (v.size !== w.size) return 1; } catch { return 2; } return 3;",
+    );
+    assert!(matches!(guarded(&mir)[..], [Rvalue::Binary { .. }]));
+    assert_eq!(erased_temps(&mir), 0);
+}
+
+/// Outside a `try` a read has no edge: its throw unwinds to the caller.
+#[test]
+fn a_read_outside_a_try_is_left_alone() {
+    let mir = lowered(
+        "function",
+        "const same = v.size === w.size; try { o.x = 1; } catch { return 2; } return same;",
+    );
+    assert_eq!(guarded(&mir).len(), 0);
+}
+
+/// A write to a place and a branch cannot be calls: the read is made one before
+/// them.
+#[test]
+fn a_write_and_a_return_take_their_read_first() {
+    let write = lowered(
+        "function",
+        "try { o.x = v.x; } catch { return 2; } return 3;",
+    );
+    assert!(matches!(guarded(&write)[..], [read] if is_read(read)));
+    let answer = lowered("function", "try { return v.x; } catch { return w; }");
+    assert!(matches!(guarded(&answer)[..], [read] if is_read(read)));
+}
+
+/// A `yield` awaits, so it cannot run where a panic is caught: the value it
+/// yields is read before it.
+#[test]
+fn a_yield_takes_its_read_first() {
+    let mir = lowered("function*", "try { yield v.x; } catch { yield w; }");
+    assert!(matches!(guarded(&mir)[..], [read] if is_read(read)));
+}
+
+/// The read an index holds is guarded, though the list it indexes is typed.
+#[test]
+fn an_index_read_off_an_erased_value_is_guarded() {
+    let mir = lowered(
+        "function",
+        "const xs = [1, 2]; let n = 0; try { n = xs[v.at] + 1; } catch { return 2; } return n;",
+    );
+    assert_eq!(guarded(&mir).len(), 1);
+}
+
+/// A variable an assignment elsewhere writes too keeps its own assignment: the
+/// guarded operation answers into a temporary of its type.
+#[test]
+fn a_variable_written_twice_is_not_the_calls_own() {
+    for body in [
+        "let same = false; try { same = v.size === w.size; } catch { return 2; } return same;",
+        "let x: any; try { x = w ? v.x : \"off\"; } catch { return 2; } return x;",
+    ] {
+        let mir = lowered("function", body);
+        let blocks = &function(&mir).blocks;
+        let guarded_into: Vec<_> = blocks
+            .iter()
+            .filter_map(|block| match &block.terminator {
+                Some(Terminator::Call {
+                    dest,
+                    unwind: Some(_),
+                    ..
+                }) => Some(*dest),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(guarded_into.len(), 1, "{body}");
+        let written_twice = blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter_map(Statement::defs)
+            .any(|dest| guarded_into.contains(&dest));
+        assert!(!written_twice, "{body}");
+    }
+}
+
+/// An object type without a declaration is held erased, and a member of it is
+/// guarded; one of a declared type is read as it is.
+#[test]
+fn only_an_undeclared_object_type_is_guarded() {
+    let types = "type U = { a?: string } & ({ b: 1 } | { b?: 2 });\ninterface D { a?: string }\n";
+    for (ty, expected) in [("U", 1), ("D", 0)] {
+        let body = "try { return v.a; } catch { return 2; }";
+        let mir = lower_source(&format!("{types}function f(v: {ty}) {{\n{body}\n}}\n"));
+        assert_eq!(guarded(&mir).len(), expected, "{ty}");
+    }
+}

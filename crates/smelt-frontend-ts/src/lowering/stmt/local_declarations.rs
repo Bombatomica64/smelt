@@ -1175,11 +1175,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Bool) => smelt_hir::Literal::Bool(false),
             // No use of an absent object does anything but throw.
             _ => {
-                return Ok(self.present_value(
-                    value,
-                    "Cannot read properties of undefined".to_owned(),
-                    body,
-                ));
+                return Ok(self.present_value(value, &crate::context::ObjectUse::Read(None), body));
             }
         };
         let span = body
@@ -1237,7 +1233,7 @@ impl ModuleBuilder<'_> {
             target.push_expr(smelt_hir::Expr {
                 kind: smelt_hir::ExprKind::PresentValue {
                     value: read,
-                    message,
+                    message: message.into(),
                 },
                 ty: present,
                 span,
@@ -1256,8 +1252,8 @@ impl ModuleBuilder<'_> {
                 read
             }
             SlotRead::Unproven(error) => {
-                if let Some(message) = self.object_position_message(span) {
-                    return present_value(message, body);
+                if let Some(object_use) = self.object_position(span) {
+                    return present_value(object_use.message(smelt_hir::Absence::Undefined), body);
                 }
                 self.unproven_reads
                     .insert((span.start, span.end, read.0), error);

@@ -62,6 +62,7 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
             }))
         }
         SmeltUnknown::Object(map) => match smelt_get_object_field(&map, method) { SmeltUnknown::Undefined => match map.get("__smelt_call") { Some(callable @ SmeltUnknown::Function(_)) => smelt_function_method(callable, method), _ => SmeltUnknown::Undefined }, value => value },
+        absent @ (SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_throw_absent_member(&absent, method),
         _ => SmeltUnknown::Undefined,
     }
 }
@@ -91,6 +92,7 @@ fn smelt_unbox_primitive(value: SmeltUnknown) -> SmeltUnknown { match value { Sm
 /// Read `valueOf` off an erased receiver: its own override or the prototype's unbound method.
 fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
     match receiver {
+        absent @ (SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_throw_absent_member(&absent, "valueOf"),
         SmeltUnknown::Object(map) => { if let own @ SmeltUnknown::Function(_) = smelt_get_object_field(&map, "valueOf") { return own; } /*@if date_timezone_context*/if let Some(date_method) = smelt_zoned_date_method(&map, "valueOf") { return date_method; } /*@end*/}
         number @ SmeltUnknown::Number(_) => { if let Some(method) = smelt_unbound_prototype_method(SmeltPrototypeFamily::Number, &number, "valueOf") { return method; } }
 // @smelt:if !this_channel

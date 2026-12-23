@@ -544,7 +544,7 @@ impl ModuleBuilder<'_> {
                 let check = body.push_expr(Expr {
                     kind: ExprKind::UnknownIs {
                         value,
-                        kind: UnknownKind::Null,
+                        kind: UnknownKind::Undefined,
                     },
                     ty: bool_ty,
                     span: self.span(binary.span.start, binary.span.end),
@@ -664,31 +664,6 @@ impl ModuleBuilder<'_> {
                     body,
                 )));
             }
-        }
-        if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(value_ty).cloned()
-            && self.static_typeof_match(inner, &expected) == Some(true)
-        {
-            let absent = body.push_expr(Expr {
-                kind: ExprKind::UnknownIs {
-                    value,
-                    kind: UnknownKind::Null,
-                },
-                ty: bool_ty,
-                span: self.span(binary.span.start, binary.span.end),
-            });
-            let present = self.unary_bool_expr(UnaryOp::Not, absent, binary.span, body);
-            if matches!(
-                binary.operator,
-                BinaryOperator::StrictInequality | BinaryOperator::Inequality
-            ) {
-                return Ok(Some(self.unary_bool_expr(
-                    UnaryOp::Not,
-                    present,
-                    binary.span,
-                    body,
-                )));
-            }
-            return Ok(Some(present));
         }
         if let Some(matches_kind) = self.static_typeof_match(value_ty, &expected) {
             let result = if matches!(
@@ -983,9 +958,14 @@ impl ModuleBuilder<'_> {
                 let first = matches.next()?;
                 matches.all(|item| item == first).then_some(first)
             }
-            Some(Type::Optional(inner, _)) => {
+            // `typeof null` is `"object"`.
+            Some(Type::Optional(inner, absence)) => {
                 let present = self.static_typeof_match(inner, expected)?;
-                let absent = expected == "undefined";
+                let absent = expected
+                    == match absence {
+                        smelt_hir::Absence::Undefined => "undefined",
+                        smelt_hir::Absence::Null => "object",
+                    };
                 (present == absent).then_some(present)
             }
             // The absent value itself: callers decide an absent case the
@@ -1388,6 +1368,10 @@ impl ModuleBuilder<'_> {
         // The optionality kept is the operand's own: the absences its
         // optional layers admit (`T | null | undefined` stays both).
         let value_ty = Self::expr_ty(body, value);
+        let drops_absence = matches!(
+            self.ctx.krate.types.get(value_ty),
+            Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
+        ) && !self.is_nullishable_type(target);
         let target = if matches!(
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
@@ -1406,14 +1390,19 @@ impl ModuleBuilder<'_> {
         } else {
             target
         };
-        if Self::expr_ty(body, value) == target {
-            return Ok(value);
+        let assertion = if value_ty == target {
+            value
+        } else {
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty: target,
+                span: self.span(span.start, span.end),
+            })
+        };
+        if drops_absence {
+            self.note_asserted_present(assertion, body);
         }
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::TypeAssert { value },
-            ty: target,
-            span: self.span(span.start, span.end),
-        }))
+        Ok(assertion)
     }
 
     /// Return whether a TypeScript assertion is the runtime-erased `as const` form.

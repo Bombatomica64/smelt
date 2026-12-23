@@ -471,6 +471,47 @@ pub enum Absence {
     Null,
 }
 
+/// The messages of the `TypeError` an absent value throws where JavaScript
+/// needs an object.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AbsentMessage {
+    /// The message for the value's one absent case, or for `undefined` when it
+    /// can be `null` too.
+    pub message: String,
+    /// The message for `null`, when the value can also be `undefined`.
+    pub null: Option<String>,
+}
+
+impl AbsentMessage {
+    /// The message when the value is `absence`.
+    #[must_use]
+    pub fn of(&self, absence: Absence) -> &str {
+        match (absence, &self.null) {
+            (Absence::Null, Some(null)) => null,
+            _ => &self.message,
+        }
+    }
+}
+
+impl From<String> for AbsentMessage {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            null: None,
+        }
+    }
+}
+
+impl std::fmt::Display for AbsentMessage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "\"{}\"", self.message)?;
+        if let Some(null) = &self.null {
+            write!(formatter, " or \"{null}\"")?;
+        }
+        Ok(())
+    }
+}
+
 impl Absence {
     /// The JavaScript spelling of this absent value.
     #[must_use]

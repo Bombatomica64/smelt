@@ -23,6 +23,7 @@ use smelt_hir::Body;
 use crate::SmeltError;
 
 use super::ModuleBuilder;
+use super::body_arena::BodyArena as _;
 
 /// What a [`ModuleBuilder::roll_back_to`] returns to.
 #[derive(Debug, Clone, Copy)]
@@ -148,6 +149,32 @@ impl ModuleBuilder<'_> {
         let result = probe(self, body);
         if !matches!(result, Ok(Some(_))) {
             self.roll_back_to(mark, body);
+        }
+        result
+    }
+
+    /// [`Self::speculate`] for a probe that may push statements or updates of
+    /// its own (`xs[i++]`): they reach the current block only when the probe
+    /// is kept.
+    pub(in crate::lowering) fn speculate_statements<T>(
+        &mut self,
+        span: smelt_hir::Span,
+        body: &mut Body,
+        probe: impl FnOnce(&mut Self, &mut Body) -> Result<Option<T>, SmeltError>,
+    ) -> Result<Option<T>, SmeltError> {
+        let block = body.push_block(span);
+        let updates = self.deferred_update_count();
+        let result = self.with_stmt_block(block, |this| this.speculate(body, probe));
+        if matches!(result, Ok(Some(_))) {
+            let kept = body
+                .block_at_mut(block)
+                .map_or_default(|entry| std::mem::take(&mut entry.stmts));
+            let sink = self.stmt_sink_block(body);
+            if let Some(entry) = body.block_at_mut(sink) {
+                entry.stmts.extend(kept);
+            }
+        } else {
+            self.forget_deferred_updates_after(updates);
         }
         result
     }

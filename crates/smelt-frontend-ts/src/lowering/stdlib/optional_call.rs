@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
             let lowered = this.with_stmt_block(
                 block,
                 |this| -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-                    let receiver = this.expression(object, body)?;
+                    let receiver = this.chain_link_value(object, body)?;
                     let receiver_ty = Self::expr_ty(body, receiver);
                     if !matches!(this.ctx.krate.types.get(receiver_ty), Some(Type::Unknown)) {
                         return Ok(None);
@@ -351,11 +351,10 @@ impl ModuleBuilder<'_> {
                 }
             };
         // `o.f?.(args)` and `o?.f?.(args)` on an erased `o`: the callee is
-        // read ONCE, tested, and called with `o` as its `this`. A member read
-        // off a nullish erased value answers `undefined` (it never throws), so
-        // the read needs no test of its own: `o?.f?.()` on an absent `o` reads
-        // `undefined`, which ends the call as its `?.()` does. Re-lowering the
-        // whole call in the present arm would read the member a second time.
+        // read ONCE, tested, and called with `o` as its `this`. `o?.f?.()` on
+        // an absent `o` reads `undefined`, which ends the call as its `?.()`
+        // does; `o.f?.()` throws there. Re-lowering the whole call in the
+        // present arm would read the member a second time.
         if tests_callee
             && let Expression::StaticMemberExpression(member) = &call.callee
             && !Self::call_has_spread_arguments(call)
@@ -366,11 +365,19 @@ impl ModuleBuilder<'_> {
                 read_receiver(this, body)?
             };
             let field = this.intern_source_name(member.property.name.as_str());
-            let read = body.push_expr(Expr {
-                kind: ExprKind::Field {
+            let read = if member.optional {
+                ExprKind::OptionalField {
                     receiver: base,
                     field,
-                },
+                }
+            } else {
+                ExprKind::Field {
+                    receiver: base,
+                    field,
+                }
+            };
+            let read = body.push_expr(Expr {
+                kind: read,
                 ty: receiver_ty,
                 span,
             });
@@ -504,26 +511,7 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
-        let op_ty = Self::expr_ty(body, op);
-        // An erased call stays erased: its absent arm is the `undefined` tag,
-        // not an `Option`'s `None` (`null`).
-        let erased = matches!(self.ctx.krate.types.get(op_ty), Some(Type::Unknown));
-        let (result_ty, absent) = if erased {
-            let absent = Expr {
-                kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
-                ty: op_ty,
-                span,
-            };
-            (op_ty, absent)
-        } else {
-            let absent = Expr {
-                kind: ExprKind::Literal(smelt_hir::Literal::None),
-                ty: self.ctx.krate.types.intern(Type::UNDEFINED),
-                span,
-            };
-            (self.optional_chain_result_type(op_ty), absent)
-        };
-        let then_expr = body.push_expr(absent);
+        let (then_expr, result_ty) = self.absent_arm(Self::expr_ty(body, op), span, body);
         body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond: nullish,
@@ -533,6 +521,28 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             span,
         })
+    }
+
+    /// The `undefined` an optional chain answers where its link is absent, and
+    /// the type of the whole chain, given `op_ty`, the type it has otherwise.
+    ///
+    /// An erased result stays erased: its absent arm is the `undefined` tag, not
+    /// an `Option`'s `None`.
+    fn absent_arm(
+        &mut self,
+        op_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, smelt_hir::TypeId) {
+        let erased = matches!(self.ctx.krate.types.get(op_ty), Some(Type::Unknown));
+        let (ty, result_ty) = if erased {
+            (op_ty, op_ty)
+        } else {
+            let undefined_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
+            (undefined_ty, self.optional_chain_result_type(op_ty))
+        };
+        let kind = ExprKind::Literal(smelt_hir::Literal::Undefined);
+        (body.push_expr(Expr { kind, ty, span }), result_ty)
     }
 
     /// Lower `callee?.(args)` for a callee that is a value rather than a name
@@ -549,14 +559,16 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if !call.optional
-            || matches!(
-                peel(&call.callee, Wrappers::Parens),
-                Expression::Identifier(_)
-                    | Expression::StaticMemberExpression(_)
-                    | Expression::PrivateFieldExpression(_)
-            )
-        {
+        // `o?.m?.()` on a typed `o` with an erased `m`: the call ends for an
+        // absent `o` too, which a named member of a present one does not ask.
+        let erased_member = match peel(&call.callee, Wrappers::Parens) {
+            Expression::StaticMemberExpression(member) if member.optional => true,
+            Expression::Identifier(_)
+            | Expression::StaticMemberExpression(_)
+            | Expression::PrivateFieldExpression(_) => return Ok(None),
+            _ => false,
+        };
+        if !call.optional {
             return Ok(None);
         }
         self.unless_absent(
@@ -564,7 +576,11 @@ impl ModuleBuilder<'_> {
             "smelt_optional_callee",
             call.span,
             body,
-            |this, callee_ty| this.present_or_erased_type(callee_ty),
+            |this, callee_ty| {
+                let present = this.present_or_erased_type(callee_ty)?;
+                let erased = matches!(this.ctx.krate.types.get(present), Some(Type::Unknown));
+                (erased || !erased_member).then_some(present)
+            },
             |this, body| this.call_expression(call, body),
         )
     }
@@ -626,15 +642,99 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// Lower `rest`, the chain `expression`, whose plain links after a `?.`
+    /// run only where that `?.` did not end it.
+    pub(in crate::lowering) fn chain_after_optional_member(
+        &mut self,
+        expression: &ChainElement<'_>,
+        body: &mut Body,
+        rest: &mut dyn FnMut(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (below, optional) = match expression {
+            ChainElement::CallExpression(call) => (&call.callee, call.optional),
+            ChainElement::StaticMemberExpression(member) => (&member.object, member.optional),
+            ChainElement::ComputedMemberExpression(member) => (&member.object, member.optional),
+            ChainElement::PrivateFieldExpression(member) => (&member.object, member.optional),
+            ChainElement::TSNonNullExpression(non_null) => (&non_null.expression, true),
+        };
+        let tested = continued_member_object(below, optional);
+        // `o?.m(x)` tests an erased `o` itself
+        // ([`Self::optional_erased_receiver_call`]).
+        let tests_itself = matches!((expression, tested), (ChainElement::CallExpression(call), Some(object))
+            if member_receiver(&call.callee).is_some_and(|receiver| std::ptr::eq(receiver, object)));
+        self.after_optional_member(tested, tests_itself, expression.span(), body, rest)
+    }
+
+    /// Lower `rest`, the links after the member read `tested?.member`.
+    ///
+    /// Where each link carries the absence of the one before it in its `Option`,
+    /// the links are lowered in place. Two chains lose it: one whose value has
+    /// no absence (`o?.text.length` is a count), and one with a plain link on
+    /// an erased value, whose `undefined` the link throws on but a chain that
+    /// ended answers. Such a chain is lowered again, with `tested` evaluated
+    /// first and the links run only where it is present.
+    fn after_optional_member(
+        &mut self,
+        tested: Option<&Expression<'_>>,
+        tests_itself: bool,
+        source_span: oxc::span::Span,
+        body: &mut Body,
+        rest: &mut dyn FnMut(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(tested) = tested else {
+            return rest(self, body);
+        };
+        let before = self.erased_chain_receivers;
+        let span = self.span(source_span.start, source_span.end);
+        let in_place = self.speculate_statements(span, body, |this, arena| {
+            let lowered = rest(this, arena)?;
+            let absence_kept = this.erased_chain_receivers == before
+                && matches!(
+                    this.ctx.krate.types.get(Self::expr_ty(arena, lowered)),
+                    Some(Type::Optional(..))
+                );
+            Ok(absence_kept.then_some(lowered))
+        })?;
+        if let Some(lowered) = in_place {
+            return Ok(lowered);
+        }
+        let guarded = self.unless_absent(
+            Tested::Value(tested),
+            "smelt_optional_link",
+            source_span,
+            body,
+            |this, tested_ty| {
+                let present = this.present_or_erased_type(tested_ty)?;
+                let erased = matches!(this.ctx.krate.types.get(present), Some(Type::Unknown));
+                (!erased || !tests_itself).then_some(present)
+            },
+            &mut *rest,
+        )?;
+        guarded.map_or_else(|| rest(self, body), Ok)
+    }
+
+    /// Record that a plain link reads a member off the erased value of
+    /// `object`, when `object` is the earlier part of an optional chain.
+    pub(in crate::lowering) fn note_erased_chain_receiver(&mut self, object: &Expression<'_>) {
+        if continued_member_object(object, false).is_some() {
+            self.erased_chain_receivers += 1;
+        }
+    }
+
     /// The value of `link`, which an earlier optional call of its chain ends too.
     fn chain_link_value(
         &mut self,
         link: &Expression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let mut rest = |this: &mut Self, arena: &mut Body| this.expression(link, arena);
+        let tested = link_below(link)
+            .and_then(|below| continued_member_object(below, link_is_optional(link)));
+        let mut read = |this: &mut Self, arena: &mut Body| this.expression(link, arena);
+        let mut rest = |this: &mut Self, arena: &mut Body| {
+            this.after_optional_member(tested, false, link.span(), arena, &mut read)
+        };
         let earlier = self.after_optional_call(link_below(link), link.span(), body, &mut rest)?;
-        earlier.map_or_else(|| self.expression(link, body), Ok)
+        earlier.map_or_else(|| rest(self, body), Ok)
     }
 
     /// Lower `op` where the value of `tested` is neither `null` nor
@@ -701,9 +801,11 @@ impl ModuleBuilder<'_> {
                     };
                     let first = read(body);
                     if !erased {
-                        return Ok(Some(this.wrap_optional_receiver_method(
+                        let absent = this.absent_arm(Self::expr_ty(body, arm), span, body);
+                        return Ok(Some(this.where_present(
                             first,
                             arm,
+                            absent,
                             source_span,
                             body,
                         )));
@@ -900,6 +1002,37 @@ fn member_receiver<'a>(expression: &'a Expression<'a>) -> Option<&'a Expression<
         Expression::StaticMemberExpression(member) => Some(&member.object),
         Expression::ComputedMemberExpression(member) => Some(&member.object),
         _ => None,
+    }
+}
+
+/// The value the last `?.` member read of a chain tests, when a plain link
+/// follows it: `o` in `o?.a.b`. The chain is a link applied to `below`, itself
+/// written with `?.` when `optional`.
+fn continued_member_object<'a, 'b>(
+    below: &'a Expression<'b>,
+    optional: bool,
+) -> Option<&'a Expression<'b>> {
+    let mut continued = !optional;
+    let mut link = below;
+    loop {
+        let object = link_below(link)?;
+        if !link_is_optional(link) {
+            continued |= !matches!(link, Expression::TSNonNullExpression(_));
+        } else if continued && !matches!(link, Expression::CallExpression(_)) {
+            return Some(object);
+        }
+        link = object;
+    }
+}
+
+/// Whether the chain link `expression` is written with `?.`.
+fn link_is_optional(expression: &Expression<'_>) -> bool {
+    match expression {
+        Expression::CallExpression(call) => call.optional,
+        Expression::StaticMemberExpression(member) => member.optional,
+        Expression::ComputedMemberExpression(member) => member.optional,
+        Expression::PrivateFieldExpression(member) => member.optional,
+        _ => false,
     }
 }
 

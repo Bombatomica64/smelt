@@ -114,9 +114,16 @@ impl LoweringCtx<'_> {
                 ))
             }
             ExprKind::TupleIndex { tuple, index } => {
-                let tuple_operand = self.lower_expr(*tuple)?;
-                let tuple_ty = self.hir_expr(*tuple)?.ty;
-                let base = self.materialize_operand_local(tuple_operand, tuple_ty, expr.span)?;
+                // A tuple is a value: a written element reaches the field or
+                // the entry that holds the tuple through the writeback.
+                // The assertion of a narrowed optional one is seen through: the
+                // write goes to the optional place it unwraps.
+                let (base, writebacks) = match self.hir_expr(*tuple)?.kind {
+                    ExprKind::TypeAssert { value } if self.asserts_present(*tuple, value)? => {
+                        self.narrowed_receiver_base(value, expr.span)?
+                    }
+                    _ => self.place_base_local(*tuple, expr.span)?,
+                };
                 let tuple_index = i64::try_from(*index).map_err(|_error| {
                     self.error("tuple index does not fit in MIR integer", Some(expr.span))
                 })?;
@@ -129,7 +136,7 @@ impl LoweringCtx<'_> {
                         negative: self.negative_index_policy(expr.span),
                         bounds: crate::IndexBounds::Total,
                     },
-                    PlaceWritebacks::new(),
+                    writebacks,
                 ))
             }
             // A write through a receiver whose HIR type is still optional.
@@ -286,6 +293,13 @@ impl LoweringCtx<'_> {
         Ok((local, writebacks))
     }
 
+    /// Whether `assertion` is the present value of the optional `value`.
+    fn asserts_present(&self, assertion: ExprId, value: ExprId) -> Result<bool, LowerError> {
+        let value_ty = self.hir_expr(value)?.ty;
+        let present = smelt_hir::type_normalize::peel_optional(&self.krate.types, value_ty).0;
+        Ok(present != value_ty && present == self.hir_expr(assertion)?.ty)
+    }
+
     /// Materializes an assignment receiver whose type is still optional, as a
     /// local of the INNER type, and returns that local for use as a place base
     /// together with the writebacks the roots need.
@@ -316,10 +330,10 @@ impl LoweringCtx<'_> {
     ) -> Result<LoweredPlaceBase, LowerError> {
         let (base, mut writebacks) = self.place_base_local(receiver, span)?;
         let receiver_ty = self.hir_expr(receiver)?.ty;
-        let Some(smelt_hir::Type::Optional(inner, _)) = self.krate.types.get(receiver_ty) else {
+        let inner_ty = smelt_hir::type_normalize::peel_optional(&self.krate.types, receiver_ty).0;
+        if inner_ty == receiver_ty {
             return Ok((base, writebacks));
-        };
-        let inner_ty = *inner;
+        }
         // Always a FRESH temporary: reusing the optional local as the place base
         // would keep the optional type on it, and the projection needs the
         // unwrapped value.

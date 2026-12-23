@@ -165,6 +165,10 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        // As before a member read that is a statement (`emit_statement`).
+        if let Some(snapshot) = self.receiver_snapshot_statement(dest)? {
+            out.push_str(&snapshot);
+        }
         let attempt = self.call_attempt(callee, args, dest)?;
         self.emit_attempt(&attempt, dest, target, handler, continuation, out)
     }

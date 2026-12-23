@@ -101,7 +101,8 @@ impl ModuleBuilder<'_> {
             let omittable_default = contextual_function
                 .and_then(|function| function.params.get(index))
                 .is_none()
-                && self.parameter_default(param, ty).is_some();
+                && self.parameter_default(param, ty).is_some()
+                && !self.holds_undefined(ty);
             let ty = if param.optional || omittable_default {
                 smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
             } else {
@@ -740,7 +741,7 @@ impl ModuleBuilder<'_> {
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
             let default = self
                 .parameter_default(param, ty)
-                .filter(|_| admits_undefined);
+                .filter(|_| admits_undefined || self.holds_undefined(ty));
             bound_params.extend(BoundParam::new(
                 param,
                 default,

@@ -1052,7 +1052,7 @@ impl ModuleBuilder<'_> {
                 "slice/subarray/substring/substr currently support only omitted, start, and end arguments",
             ));
         }
-        let mut operand = self.expression(&member.object, body)?;
+        let mut operand = self.present_builtin_receiver(&member.object, body)?;
         let operand_ty = Self::expr_ty(body, operand);
         let mut effective_operand_ty = self.type_param_constraint_or_self(operand_ty);
         // `slice` is defined on arrays and typed arrays / array buffers as well
@@ -1305,10 +1305,13 @@ impl ModuleBuilder<'_> {
             .get(self.type_param_constraint_or_self(ty))
         {
             Some(Type::List(item_ty)) => Some((ty, *item_ty)),
-            Some(Type::Optional(inner, _)) => match self.ctx.krate.types.get(*inner) {
-                Some(Type::List(item_ty)) => Some((*inner, *item_ty)),
-                _ => None,
-            },
+            Some(Type::Optional(..)) => {
+                let inner = self.optional_receiver_inner_type(ty);
+                match self.ctx.krate.types.get(inner) {
+                    Some(Type::List(item_ty)) => Some((inner, *item_ty)),
+                    _ => None,
+                }
+            }
             Some(Type::Union(items)) => {
                 let mut list_surface = None;
                 for item in items {

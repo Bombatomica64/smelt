@@ -71,7 +71,7 @@ closure ClosureId(0) -> Float
     %2 = move %1
     goto bb4
   bb3:
-    %2 = move %1 ?? move %6
+    %2 = move %6
     goto bb4
   bb4:
     %7 = unknown_is Function copy %2

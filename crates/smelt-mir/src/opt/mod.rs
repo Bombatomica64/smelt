@@ -289,7 +289,42 @@ fn propagate_function(
         }
     }
 
+    if changed {
+        let sources: HashSet<LocalId> = aliases.into_values().collect();
+        for block in &mut function.blocks {
+            for stmt in &mut block.statements {
+                statement_moves_to_copies(stmt, |local| sources.contains(&local));
+            }
+            if let Some(terminator) = &mut block.terminator {
+                terminator.reads_mut(|operand| {
+                    move_to_copy(operand, |local| sources.contains(&local));
+                });
+            }
+        }
+    }
     changed
+}
+
+/// Turns every move of a local `reads_later` names back into a copy.
+///
+/// A pass that redirects a later read to a local gives that local a new last
+/// read, so a move [`MoveOnLastUse`] made in an earlier round is no longer one;
+/// that pass derives the move again from the read that is now the last.
+fn statement_moves_to_copies(statement: &mut Statement, reads_later: impl Fn(LocalId) -> bool) {
+    statement.reads_mut(|read| {
+        if let ReadMut::Operand(operand) = read {
+            move_to_copy(operand, &reads_later);
+        }
+    });
+}
+
+/// [`statement_moves_to_copies`] for one operand.
+fn move_to_copy(operand: &mut Operand, reads_later: impl Fn(LocalId) -> bool) {
+    if let Operand::Move(Place::Local(local)) = *operand
+        && reads_later(local)
+    {
+        *operand = Operand::Copy(Place::Local(local));
+    }
 }
 
 /// Return whether copy propagation can preserve the assignment's type semantics.
@@ -499,15 +534,13 @@ mod fixpoint_tests {
         );
     }
 
-    /// `%1 = copy %0; f(move %1); g(copy %0)`: rewriting the alias must give
-    /// `f(copy %0)`, not `f(move %0)`, since `%0` is read again (C11).
-    #[test]
+    /// `%1 = copy %0; %2 = [items]` after [`CopyPropagation`]: the list's items.
     #[expect(
         clippy::indexing_slicing,
         clippy::panic,
         reason = "test fixtures unwrap and index their own known-good shapes"
     )]
-    fn an_alias_rewrite_never_moves_its_source() {
+    fn propagated_items(items: Vec<Operand>) -> Vec<Operand> {
         let span = Span::new(FileId(0), 0, 0);
         let float = smelt_hir::TypeId(0);
         let mut mir = program();
@@ -538,19 +571,49 @@ mod fixpoint_tests {
             },
             Statement::Assign {
                 dest: LocalId(2),
-                value: Rvalue::List(vec![Operand::Move(local(1)), Operand::Copy(local(0))]),
+                value: Rvalue::List(items),
             },
         ];
         function.blocks[0].terminator = Some(Terminator::Return(Operand::Copy(local(2))));
         mir.push_function(function);
         assert!(CopyPropagation.run(&mut mir));
         let Some(Statement::Assign {
-            value: Rvalue::List(items),
+            value: Rvalue::List(propagated),
             ..
         }) = mir.functions[0].blocks[0].statements.get(1)
         else {
             panic!("the list statement survives");
         };
-        assert_eq!(items[0], Operand::Copy(local(0)), "never `move %0`");
+        propagated.clone()
+    }
+
+    /// `copy %n`.
+    fn copy(local: u32) -> Operand {
+        Operand::Copy(Place::Local(LocalId(local)))
+    }
+
+    /// `move %n`.
+    fn moved(local: u32) -> Operand {
+        Operand::Move(Place::Local(LocalId(local)))
+    }
+
+    /// `%1 = copy %0; f(move %1); g(copy %0)`: rewriting the alias must give
+    /// `f(copy %0)`, not `f(move %0)`, since `%0` is read again (C11).
+    #[test]
+    fn an_alias_rewrite_never_moves_its_source() {
+        assert_eq!(
+            propagated_items(vec![moved(1), copy(0)]),
+            [copy(0), copy(0)]
+        );
+    }
+
+    /// `%1 = copy %0; f(move %0); g(copy %1)`: the alias read is now a later
+    /// read of `%0`, which must still hold its value there.
+    #[test]
+    fn an_alias_rewrite_keeps_its_source_alive() {
+        assert_eq!(
+            propagated_items(vec![moved(0), copy(1)]),
+            [copy(0), copy(0)]
+        );
     }
 }

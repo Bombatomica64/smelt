@@ -161,7 +161,7 @@ impl K {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.unwrap_or(__smelt_update_tmp);
+    x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
@@ -200,7 +200,7 @@ impl Scaled {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.unwrap_or(__smelt_update_tmp);
+    x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
@@ -227,7 +227,7 @@ impl C {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.unwrap_or(__smelt_update_tmp);
+    x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
@@ -251,7 +251,7 @@ impl Pair {
     __smelt_update_tmp = a;
     _smelt_tmp_8 = a;
     a = _smelt_tmp_8 + 1.0;
-    x_1 = x.unwrap_or(__smelt_update_tmp);
+    x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }

@@ -50,7 +50,7 @@ fn put (FuncId(1)) -> String
     %3 = (move %1, move %2)
     %5 = tuple_index copy %3, 0
     %6 = tuple_index move %3, 1
-    %7 = string_repeat move %5, move %6
+    %7 = string_repeat move %5, move %6 checked
     return move %7
 
 fn new (FuncId(2)) -> Box

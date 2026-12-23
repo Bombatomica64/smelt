@@ -1,0 +1,49 @@
+and value false
+or value true
+ternary off value off
+ternary on TypeError Cannot read properties of null (reading 'x')
+?? kept value k
+?? taken TypeError Cannot read properties of null (reading 'x')
+default kept value 2
+default taken TypeError Cannot read properties of null (reading 'x')
+statement TypeError Cannot read properties of null (reading 'x')
+unused TypeError Cannot read properties of null (reading 'x')
+ordered value a,c
+loops value 0
+bump value undefined0
+bumpStmt value undefined0
+param TypeError Cannot read properties of null (reading 'y')
+and value false
+or value true
+ternary off value off
+ternary on TypeError Cannot read properties of undefined (reading 'x')
+?? kept value k
+?? taken TypeError Cannot read properties of undefined (reading 'x')
+default kept value 2
+default taken TypeError Cannot read properties of undefined (reading 'x')
+statement TypeError Cannot read properties of undefined (reading 'x')
+unused TypeError Cannot read properties of undefined (reading 'x')
+ordered value a,c
+loops value 0
+bump value undefined0
+bumpStmt value undefined0
+param TypeError Cannot read properties of undefined (reading 'y')
+and value true
+or value true
+ternary off value off
+ternary on value 1
+?? kept value k
+?? taken value 1
+default kept value 2
+default taken value 1
+statement value after
+unused value after
+ordered value a,b1
+loops value 1
+bump value 41
+bumpStmt value 12
+param value undefined
+threw  threw  threw  Cannot read properties of null (reading 'k') Cannot read properties of null (reading 'x')
+threw  threw  threw  Cannot read properties of undefined (reading 'k') Cannot read properties of undefined (reading 'x')
+11later 1,1later {"a":1,"b":1}later ok2undefined number
+11 90
