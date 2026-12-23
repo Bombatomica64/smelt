@@ -77,6 +77,11 @@ function conditions(): string {
   counts.push(n);
   while (n < 20 && (yes() ? n % 2 === 0 || yes() : !yes())) n++;
   counts.push(n);
+  // Nested operands without a call: each arm of a condition meets the next.
+  while (n < 40 && (n % 2 === 0 || !(n % 5 === 4))) n++;
+  counts.push(n);
+  while ((n % 3 === 0 && !(n > 60)) || (n < 50 && (n % 4 !== 1 || n > 47))) n++;
+  counts.push(n);
   return counts.join(",");
 }
 

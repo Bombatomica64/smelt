@@ -100,12 +100,8 @@ impl FunctionEmitter<'_> {
     /// Returns the blocks that strictly dominate `header`.
     ///
     /// A block `d` strictly dominates `header` when `d != header` and every path
-    /// from the function entry to `header` passes through `d`. Used by
-    /// [`Self::compound_while`] to distinguish a real loop back-edge (which
-    /// re-enters the header from inside the loop, avoiding every strict
-    /// dominator) from an enclosing loop's edge that merely flows forward into
-    /// the header through one of its dominators.
-    pub(super) fn strict_dominators(&self, header: smelt_mir::BlockId) -> Vec<smelt_mir::BlockId> {
+    /// from the function entry to `header` passes through `d`.
+    fn strict_dominators(&self, header: smelt_mir::BlockId) -> Vec<smelt_mir::BlockId> {
         self.function
             .blocks
             .iter()

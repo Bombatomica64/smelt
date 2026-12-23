@@ -98,6 +98,13 @@ def conditions() -> str:
     while (n < 14 or yes()) and not (n % 7 == 6 and yes()):
         n += 1
     counts.append(str(n))
+    # Nested operands without a call: each arm of a condition meets the next.
+    while n < 40 and (n % 2 == 0 or not (n % 5 == 4)):
+        n += 1
+    counts.append(str(n))
+    while (n % 3 == 0 and not (n > 60)) or (n < 50 and (n % 4 != 1 or n > 47)):
+        n += 1
+    counts.append(str(n))
     return ",".join(counts)
 
 

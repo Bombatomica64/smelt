@@ -317,26 +317,6 @@ impl FunctionEmitter<'_> {
             );
         }
 
-        // A compound short-circuit `while` header is recognized before the
-        // single-block recognizers for the same reason as in the nested path:
-        // `while_header` also matches it but would emit the wrong structure.
-        if let Some((decision, body_entry, exit_entry, body_is_then)) =
-            self.compound_while(block, &[])?
-        {
-            let exit_join = self.loop_exit_join(block.id, exit_entry, None);
-            let used_join = self.emit_compound_while(
-                block,
-                decision,
-                body_entry,
-                exit_entry,
-                body_is_then,
-                exit_join,
-                out,
-            )?;
-            let next = self.emit_loop_exit_region(used_join, exit_entry, out)?;
-            return self.emit_block(self.block(next)?, out);
-        }
-
         if let Some((cond, then_block, else_block, cond_statement_idx)) =
             self.while_header(block)?
         {
