@@ -333,7 +333,10 @@ impl<'a> Resizes<'a> {
 /// The `dict` or `set` that `value` only reads or changes the entries of.
 const fn accessed_collection(value: &Rvalue) -> Option<&Operand> {
     match value {
-        Rvalue::SetRemove { set: accessed, .. }
+        Rvalue::SetContains { set: accessed, .. }
+        | Rvalue::SetCopy { set: accessed }
+        | Rvalue::DictCopy { dict: accessed }
+        | Rvalue::SetRemove { set: accessed, .. }
         | Rvalue::SetClear { set: accessed }
         | Rvalue::SetUpdate { set: accessed, .. }
         | Rvalue::SetProjection { set: accessed, .. }

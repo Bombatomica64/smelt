@@ -284,6 +284,7 @@ mod class_prototype_methods_tests;
 mod class_upcast_tests;
 mod closure_binding_tests;
 mod closure_capture_frame_tests;
+mod collection_walk_tests;
 mod console_inspect_tests;
 mod cycle_collection_tests;
 mod deep_equality_tests;
