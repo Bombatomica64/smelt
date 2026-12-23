@@ -15,9 +15,22 @@ pub(crate) fn union_name(ty: TypeId) -> String {
     format!("SmeltUnion{}", ty.0)
 }
 
-/// Whether a value always enters one of `fits`: the last asks nothing of it.
-fn arm_fits_are_total(fits: &[ArmFit]) -> bool {
-    fits.last().is_some_and(|fit| fit.tests.is_empty())
+/// An arm of a target union that TypeScript assigns a value to.
+struct EnteredArm {
+    /// The arm, and what the value has to hold to enter it.
+    fit: ArmFit,
+    /// Whether the value enters as itself, not as a copy.
+    kept: bool,
+}
+
+/// Whether every value enters one of `entered`: the last asks nothing of it.
+fn every_value_enters(entered: &[EnteredArm]) -> bool {
+    entered.last().is_some_and(|arm| arm.fit.tests.is_empty())
+}
+
+/// [`every_value_enters`], each as the value it is.
+fn every_value_is_kept(entered: &[EnteredArm]) -> bool {
+    every_value_enters(entered) && entered.iter().all(|arm| arm.kept)
 }
 
 /// One union arm that can hold an instance of the class a test names.
@@ -713,9 +726,9 @@ impl FunctionEmitter<'_> {
         // keeps the choice unambiguous.
         //
         // An object of a declared type states its fields and literals, so the
-        // arm is the one TypeScript assigns it to.
+        // arm it enters as itself is the one TypeScript assigns it to.
         if matches!(self.mir.types.get(source), Some(Type::Class { .. }))
-            && let [fit] = self.adaptable_arm_fits(source, members).as_slice()
+            && let [EnteredArm { fit, kept: true }] = self.entered_arms(source, members)?.as_slice()
             && fit.tests.is_empty()
         {
             let coerced = self.rendered_at_type(value_text, source, fit.arm, scope)?;
@@ -1021,38 +1034,70 @@ impl FunctionEmitter<'_> {
     }
 
     /// The arms of `targets` a value of type `member` enters
-    /// (`crate::union_arm_fit`), kept to the ones a conversion exists for.
-    fn adaptable_arm_fits(&self, member: TypeId, targets: &[TypeId]) -> Vec<ArmFit> {
-        let mut fits = crate::union_arm_fit::fitting_arms(self.mir, member, targets);
-        fits.retain(
-            |fit| match (self.mir.types.get(member), self.mir.types.get(fit.arm)) {
-                (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) => {
-                    from == to || self.structural_record_adapter_available(member, fit.arm)
-                }
-                (Some(Type::Function(_)), Some(Type::Function(_))) => {
-                    self.can_adapt_rendered_function_value(member, fit.arm)
-                }
-                (_, Some(Type::Unknown | Type::TypeParam { .. }) | None) => false,
-                _ => true,
-            },
-        );
-        fits
+    /// (`crate::union_arm_fit`), each with whether it does as the value it is.
+    fn entered_arms(
+        &self,
+        member: TypeId,
+        targets: &[TypeId],
+    ) -> Result<Vec<EnteredArm>, EmitError> {
+        crate::union_arm_fit::fitting_arms(self.mir, member, targets)
+            .into_iter()
+            .map(|fit| {
+                let kept = self.keeps_the_value(member, fit.arm)?;
+                Ok(EnteredArm { fit, kept })
+            })
+            .collect()
     }
 
-    /// The `match` arms that convert arm `index` of the union `source_name`,
-    /// a value of type `member`, into each of `fits`, spelled by `wrap`.
-    fn fitted_arms(
+    /// Whether a value of type `source` converted to `target` is still that
+    /// value: a number is, and an object when the conversion shares it
+    /// ([`Self::shared_object_expr`]).
+    fn keeps_the_value(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
+        if matches!(self.mir.types.get(target), Some(Type::Float)) {
+            return Ok(true);
+        }
+        Ok(self
+            .shared_object_expr(&RustExpr::path("value"), source, target)?
+            .is_some())
+    }
+
+    /// What keeps a value of type `source` from entering `target` as the object
+    /// it is, for the error that says so.
+    fn copied_because(&self, source: TypeId, target: TypeId) -> String {
+        let properties = |ty: TypeId| self.structural_record_fields(ty).unwrap_or_default();
+        let held = properties(source);
+        let lacking = properties(target)
+            .into_iter()
+            .filter(|wanted| held.iter().all(|field| field.name != wanted.name))
+            .filter_map(|wanted| self.symbol_source_name(wanted.name).ok().map(str::to_owned))
+            .collect::<Vec<_>>();
+        if lacking.is_empty() {
+            return self.record_copy_reason(source, target).map_or_else(
+                || "its parts are stored at other types".to_owned(),
+                |reason| reason.replace('-', " "),
+            );
+        }
+        format!(
+            "{} has no property {}",
+            self.js_type_name(source),
+            lacking.join(", ")
+        )
+    }
+
+    /// The `match` arms of arm `index` of the union `source_name`, a value of
+    /// type `member`, for each of `entered`: converted and spelled by `wrap`
+    /// where it stays the value it is, thrown where it would be a copy.
+    fn converted_arms(
         &self,
-        source_name: &str,
-        index: usize,
-        member: TypeId,
-        fits: &[ArmFit],
+        (source_name, index, member): (&str, usize, TypeId),
+        target: TypeId,
+        entered: &[EnteredArm],
         wrap: impl Fn(&ArmFit, &str) -> String,
     ) -> Result<String, EmitError> {
         let value = RustExpr::path("value");
-        let arms = fits
+        let arms = entered
             .iter()
-            .map(|fit| {
+            .map(|EnteredArm { fit, kept }| {
                 let tests = fit
                     .tests
                     .iter()
@@ -1063,11 +1108,21 @@ impl FunctionEmitter<'_> {
                 } else {
                     format!(" if {}", tests.join(" && "))
                 };
-                let converted =
-                    self.rendered_at_type(&value, member, fit.arm, &self.render_scope())?;
+                if *kept {
+                    let converted =
+                        self.rendered_at_type(&value, member, fit.arm, &self.render_scope())?;
+                    return Ok(format!(
+                        "{source_name}::M{index}(value){guard} => {}",
+                        wrap(fit, converted.delimited())
+                    ));
+                }
+                self.context.note_emitted_need(Need::UnionArmCopied);
+                let binder = if guard.is_empty() { "_" } else { "value" };
                 Ok(format!(
-                    "{source_name}::M{index}(value){guard} => {}",
-                    wrap(fit, converted.delimited())
+                    "{source_name}::M{index}({binder}){guard} => smelt_throw_union_copy(\"{}\", \"{}\", \"{}\")",
+                    self.js_type_name(target).escape_default(),
+                    self.js_type_name(member).escape_default(),
+                    self.copied_because(member, fit.arm).escape_default(),
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
@@ -1248,15 +1303,6 @@ impl FunctionEmitter<'_> {
                     ));
                     continue;
                 }
-                // An arm of another type that TypeScript assigns to an arm of
-                // the target (`{ k: "s"; w: string }` where the target has an
-                // optional property more).
-                let fits = self.adaptable_arm_fits(*member, target_members);
-                if !fits.is_empty() {
-                    fitted.push((arms.len(), source_index, *member, fits));
-                    arms.push(String::new());
-                    continue;
-                }
                 // A string-keyed RECORD arm (`cond ? { .. } : SKIP_ITEM`) is
                 // an object literal the target can still hold: it injects the
                 // way a lone record would, through the target arms' literal
@@ -1274,6 +1320,15 @@ impl FunctionEmitter<'_> {
                         "{source_name}::M{source_index}(value) => {injected}",
                         injected = injected.delimited()
                     ));
+                    continue;
+                }
+                // An arm of another type that TypeScript assigns to an arm of
+                // the target (`{ k: "s"; w: string; note: string }` where the
+                // target has a `{ k: "s"; w: string }`).
+                let entered = self.entered_arms(*member, target_members)?;
+                if !entered.is_empty() {
+                    fitted.push((arms.len(), source_index, *member, entered));
+                    arms.push(String::new());
                 }
             }
             // When every converted arm is a free type parameter read by its
@@ -1281,27 +1336,29 @@ impl FunctionEmitter<'_> {
             // is the same conversion: the caller does that. Decided before
             // those arms render, so a conversion never spelled records no
             // erasure. The same holds when the only other arms are ones that
-            // fit an arm of another type and some value enters none.
+            // fit an arm of another type, unless each keeps its value.
             let settled = arms
                 .len()
                 .saturating_sub(free_param_reads.len())
                 .saturating_sub(fitted.len());
-            let every_arm_fits = fitted.len() == source_members.len()
+            let all_kept = fitted.len() == source_members.len()
                 && fitted
                     .iter()
-                    .all(|(_, _, _, fits)| arm_fits_are_total(fits));
-            if settled == 0 && !every_arm_fits {
+                    .all(|(_, _, _, entered)| every_value_is_kept(entered));
+            if settled == 0 && !all_kept {
                 return Ok(None);
             }
             let mut open = Vec::new();
-            for (slot, source_index, member, fits) in fitted {
-                if !arm_fits_are_total(&fits) {
+            for (slot, source_index, member, entered) in fitted {
+                if !every_value_enters(&entered) {
                     open.push(source_index);
                 }
-                let converted =
-                    self.fitted_arms(&source_name, source_index, member, &fits, |fit, value| {
-                        format!("{target_name}::M{index}({value})", index = fit.index)
-                    })?;
+                let converted = self.converted_arms(
+                    (&source_name, source_index, member),
+                    target,
+                    &entered,
+                    |fit, value| format!("{target_name}::M{index}({value})", index = fit.index),
+                )?;
                 if let Some(arm) = arms.get_mut(slot) {
                     *arm = converted;
                 }
@@ -1395,17 +1452,21 @@ impl FunctionEmitter<'_> {
                     && !is_upcast(*index)
                     && self.arm_read_by_value(**member).is_none()
             })
-            .map(|(index, member)| {
-                let member = self.call_bound_member(*member);
-                (index, member, self.adaptable_arm_fits(member, &[target]))
+            .map(|(index, declared)| {
+                let member = self.call_bound_member(*declared);
+                Ok((index, member, self.entered_arms(member, &[target])?))
             })
-            .filter(|(_, _, fits)| !fits.is_empty())
-            .collect::<Vec<_>>();
+            .filter(|found| !matches!(found, Ok((_, _, entered)) if entered.is_empty()))
+            .collect::<Result<Vec<_>, EmitError>>()?;
         let is_fitted = |index: usize| {
             fitted
                 .iter()
-                .any(|(found, _, fits)| *found == index && arm_fits_are_total(fits))
+                .any(|(found, _, entered)| *found == index && every_value_enters(entered))
         };
+        let all_kept = fitted.len() == source_members.len()
+            && fitted
+                .iter()
+                .all(|(_, _, entered)| every_value_is_kept(entered));
         // No arm is the target, and none holds the erased carrier
         // (`Self::call_arm_erased_ty`): the only arms that could convert are
         // free type parameters read by their value, so the caller erases the
@@ -1415,7 +1476,7 @@ impl FunctionEmitter<'_> {
         // spells it.
         if matching.is_empty()
             && upcasts.is_empty()
-            && !(0..source_members.len()).all(is_fitted)
+            && !all_kept
             && source_members
                 .iter()
                 .all(|member| self.call_arm_erased_ty(*member).is_none())
@@ -1478,10 +1539,13 @@ impl FunctionEmitter<'_> {
         let fitted_arms = fitted
             .iter()
             .filter(|(index, ..)| !erased.contains(index))
-            .map(|(index, member, fits)| {
-                self.fitted_arms(&source_name, *index, *member, fits, |_, value| {
-                    value.to_owned()
-                })
+            .map(|(index, member, entered)| {
+                self.converted_arms(
+                    (&source_name, *index, *member),
+                    target,
+                    entered,
+                    |_, value| value.to_owned(),
+                )
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
         let erased_arms = erased

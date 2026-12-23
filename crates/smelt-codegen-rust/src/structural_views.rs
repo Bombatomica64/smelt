@@ -457,6 +457,10 @@ fn for_each_record_pair(
                 return;
             };
             for arm in from.iter().filter(|arm| !to.contains(arm)) {
+                // Only an object enters an arm of another type as itself.
+                if !matches!(mir.types.get(*arm), Some(Type::Class { .. })) {
+                    continue;
+                }
                 for fit in crate::union_arm_fit::fitting_arms(mir, *arm, to) {
                     for_each_record_pair(mir, *arm, fit.arm, deeper, pair);
                 }

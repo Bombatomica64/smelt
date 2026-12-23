@@ -161,6 +161,18 @@ fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(
 
 // @smelt:item-end
 
+// @smelt:item smelt_throw_union_copy when union_arm_copied
+/// Throw the `TypeError` of a union value that fits its target type but could
+/// only enter it as a copy.
+//~ JavaScript passes the object itself, so a copy would lose the writes made
+//~ through it and compare unequal to it, silently. `reason` says what keeps
+//~ the two types from sharing one object.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_copy(expected: &str, actual: &str, reason: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: {actual} would have to be copied to become {expected}: {reason}") }) }
+
+// @smelt:item-end
+
 // @smelt:item smelt_present_erased when absent_read & unknown
 /// An erased value about to be used as an object: `undefined` throws, as
 /// JavaScript does, and any other value is returned unchanged.

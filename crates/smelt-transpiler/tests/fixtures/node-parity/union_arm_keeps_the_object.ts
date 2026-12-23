@@ -28,3 +28,13 @@ run({ kind: "square", size: 1, color: "blue" });
 const lone: Square = { kind: "square", size: 2, color: "green" };
 grow(lone);
 console.log(lone.size, same(lone, lone));
+
+// Beside an arm both unions have.
+const raise = (shape: Block | Round | string): void => {
+  if (typeof shape !== "string") shape.size = 11;
+};
+const pass = (shape: Circle | Square | string): void => raise(shape);
+const red: Circle = { kind: "circle", size: 1, color: "red" };
+pass(red);
+pass("none");
+console.log(red.size, JSON.stringify(red));

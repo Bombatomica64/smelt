@@ -418,11 +418,7 @@ impl FunctionEmitter<'_> {
     ///
     /// The wrapper may discard arguments, as TypeScript permits, but it cannot
     /// invent a different return value or convert incompatible argument types.
-    pub(in crate::emitter) fn can_adapt_rendered_function_value(
-        &self,
-        source: TypeId,
-        target: TypeId,
-    ) -> bool {
+    pub(super) fn can_adapt_rendered_function_value(&self, source: TypeId, target: TypeId) -> bool {
         let (Some(Type::Function(source_function)), Some(Type::Function(target_function))) =
             (self.mir.types.get(source), self.mir.types.get(target))
         else {
