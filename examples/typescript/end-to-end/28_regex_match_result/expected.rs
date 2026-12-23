@@ -1118,15 +1118,11 @@ fn main() {
     let mut _smelt_tmp_15: bool;
     let mut _smelt_tmp_17: SmeltMatch;
     let mut _smelt_tmp_32: bool;
-    let mut _smelt_tmp_33: SmeltMatch;
     let mut _smelt_tmp_34: Option<JsString>;
-    let mut _smelt_tmp_36: SmeltMatch;
     let mut _smelt_tmp_37: SmeltMatch;
-    let mut _smelt_tmp_39: SmeltMatch;
     let mut _smelt_tmp_40: Option<JsString>;
-    let mut _smelt_tmp_42: SmeltMatch;
     let mut _smelt_tmp_43: Option<JsString>;
-    let mut _smelt_tmp_45: SmeltMatch;
+    let mut _smelt_tmp_47: SmeltMatch;
     let pattern: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<letter>[a-z])(\\d)?"), JsString::from("g"));
     let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a1 b c3")));
     let mut _smelt_tmp_13: usize = 0;
@@ -1156,20 +1152,16 @@ fn main() {
     found_1 = single.exec(&JsString::from("2024-07"));
     _smelt_tmp_32 = !(found_1.is_none());
     if _smelt_tmp_32 {
-    _smelt_tmp_33 = found_1.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_34 = _smelt_tmp_33.group_owned(0.0 as usize);
+    _smelt_tmp_47 = found_1.expect("optional value was absent after narrowing");
+    _smelt_tmp_34 = _smelt_tmp_47.clone().group_owned(0.0 as usize);
     let _ = { println!("{}", match &_smelt_tmp_34 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    _smelt_tmp_36 = found_1.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_37 = _smelt_tmp_36.clone();
+    _smelt_tmp_37 = _smelt_tmp_47.clone();
     let _ = { println!("{}", match &_smelt_tmp_37.named_group_owned("year").clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    _smelt_tmp_39 = found_1.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_40 = _smelt_tmp_39.group_owned(1.0 as usize);
+    _smelt_tmp_40 = _smelt_tmp_47.clone().group_owned(1.0 as usize);
     let _ = { println!("{}", match &_smelt_tmp_40 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    _smelt_tmp_42 = found_1.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_43 = _smelt_tmp_42.group_owned(2.0 as usize);
+    _smelt_tmp_43 = _smelt_tmp_47.clone().group_owned(2.0 as usize);
     let _ = { println!("{}", match &_smelt_tmp_43 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
-    _smelt_tmp_45 = found_1.expect("optional value was absent after narrowing");
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_45.index())); };
+    let _ = { println!("{}", smelt_console_number(_smelt_tmp_47.index())); };
     }
     return;
 }

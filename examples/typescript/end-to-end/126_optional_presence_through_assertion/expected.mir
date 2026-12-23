@@ -43,6 +43,7 @@ fn lookup (FuncId(1)) -> List<String>
     %18 temp: String
     %19 temp: Float
     %20 temp: Float
+    %21 temp: HandlerParamsSet
   bb0:
     %2 = []
     %3 = 0
@@ -66,10 +67,9 @@ fn lookup (FuncId(1)) -> List<String>
   bb4:
     return move %2
   bb5:
-    %15 = copy %5
-    %16 = copy %15.field2 + ":"
-    %17 = move %5
-    %18 = move %16 + copy %17.field3
+    %21 = move %5
+    %16 = copy %21.field2 + ":"
+    %18 = move %16 + copy %21.field3
     %19 = list_push copy %2, move %18
     goto bb6
   bb6:

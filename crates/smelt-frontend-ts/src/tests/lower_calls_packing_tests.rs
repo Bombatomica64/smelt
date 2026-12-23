@@ -8633,7 +8633,8 @@ function run(metas: { componentContext?: { pathToComponent?: string[] } }, name:
     ensure_signature(
         &ctx,
         "run",
-        "run(metas: Dict<String, Optional<Dict<String, Optional<List<String>>>>>, name: String) -> List<String>",
+        // `metas?.` tests `metas`, so the function accepts an absent one.
+        "run(metas: Optional<Dict<String, Optional<Dict<String, Optional<List<String>>>>>>, name: String) -> List<String>",
     )?;
     ensure_exprs!(&ctx, ListConcat, OptionalField, OptionalCoalesce);
     Ok(())

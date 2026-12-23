@@ -24,3 +24,20 @@ fn selected_callbacks() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: one callback, selected by a condition or proved
+/// present by a test, runs several list operations, a sort and a fold.
+///
+/// Type preservation, on the same source: it stays a typed function value.
+#[test]
+fn callbacks_used_again() -> TestResult {
+    let program = verified_program("callbacks_used_again", &[])?;
+    for name in ["chosen", "given", "sorted", "folded"] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            !text.contains("SmeltUnknown"),
+            format!("`{name}` calls its callback through an erased value:\n{text}"),
+        )?;
+    }
+    Ok(())
+}

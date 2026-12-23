@@ -272,39 +272,54 @@ impl FunctionEmitter<'_> {
                 .and_then(|params| params.get(index).copied())
                 .unwrap_or(substituted)
         };
-        let mut rendered_args =
-            args.iter()
-                .enumerate()
-                .map(|(index, arg)| {
-                    let target_ty =
-                        function.params.get(index).copied().ok_or_else(|| {
-                            EmitError::new("indirect call has too many arguments")
-                        })?;
-                    if self.param_passed_by_mut_ref(function, index) {
-                        self.mutable_reference_argument_expr(arg, target_ty, None)
-                    } else if self.with_declared_slot_abi(
-                        slot_callee.is_some_and(|callee| self.callee_is_nested_slot(callee)),
-                        || {
-                            self.callback_param_is_shared_reference(
-                                function,
-                                index,
-                                abi_param(index, target_ty),
-                            )
-                        },
-                    ) {
-                        // The parameter is `&T` (see `callback_param_is_shared_reference`).
-                        self.shared_reference_argument_expr(arg, target_ty)
-                    } else {
-                        let value = self.closure_value_argument_expr(arg, target_ty)?;
-                        match slot_callee {
-                            Some(callee) => {
-                                self.slot_argument_at_declared_abi(callee, index, target_ty, value)
-                            }
-                            None => Ok(value),
-                        }
+        let mut rendered_args = args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| {
+                let target_ty = function
+                    .params
+                    .get(index)
+                    .copied()
+                    .ok_or_else(|| EmitError::new("indirect call has too many arguments"))?;
+                let zero_defaulted = self.zero_defaulted_operand(
+                    arg,
+                    (target_ty, function.may_omit(index)),
+                    &self.render_scope(),
+                )?;
+                if self.param_passed_by_mut_ref(function, index) {
+                    match zero_defaulted {
+                        Some(value) => Ok(RustExpr::loose(format!("&mut ({})", value.delimited()))),
+                        None => self.mutable_reference_argument_expr(arg, target_ty, None),
                     }
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+                } else if self.with_declared_slot_abi(
+                    slot_callee.is_some_and(|callee| self.callee_is_nested_slot(callee)),
+                    || {
+                        self.callback_param_is_shared_reference(
+                            function,
+                            index,
+                            abi_param(index, target_ty),
+                        )
+                    },
+                ) {
+                    // The parameter is `&T` (see `callback_param_is_shared_reference`).
+                    match zero_defaulted {
+                        Some(value) => Ok(RustExpr::loose(format!("&({})", value.delimited()))),
+                        None => self.shared_reference_argument_expr(arg, target_ty),
+                    }
+                } else {
+                    let value = match zero_defaulted {
+                        Some(value) => value,
+                        None => self.closure_value_argument_expr(arg, target_ty)?,
+                    };
+                    match slot_callee {
+                        Some(callee) => {
+                            self.slot_argument_at_declared_abi(callee, index, target_ty, value)
+                        }
+                        None => Ok(value),
+                    }
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         for (index, target_ty) in function
             .params
             .iter()

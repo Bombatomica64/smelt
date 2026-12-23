@@ -124,6 +124,7 @@ async fn response_facts (FuncId(3)) -> None
     %23 temp: Response
     %24 temp: Bool
     %25 temp: None
+    %26 temp: Response
   bb0:
     %3 = response_new body="hi" status=201.0 status_text="Made"
     %0 = move %3
@@ -137,23 +138,19 @@ async fn response_facts (FuncId(3)) -> None
     %10 = copy %0 != none
     switch move %10 ? bb2 : bb3
   bb2:
-    %11 = copy %0
-    %12 = response_body move %11
+    %26 = move %0
+    %12 = response_body copy %26
     %13 = move %12?.field19
-    %14 = copy %0
-    %15 = response_body_used move %14
+    %15 = response_body_used copy %26
     %16 = call @console_log("locked before", move %13, move %15) -> bb4
   bb3:
     return undefined
   bb4:
-    %17 = copy %0
-    %18 = response_text move %17
+    %18 = response_text copy %26
     %19 = await move %18
-    %20 = copy %0
-    %21 = response_body move %20
+    %21 = response_body copy %26
     %22 = move %21?.field19
-    %23 = move %0
-    %24 = response_body_used move %23
+    %24 = response_body_used move %26
     %25 = call @console_log("locked after", move %22, move %24) -> bb5
   bb5:
     goto bb3

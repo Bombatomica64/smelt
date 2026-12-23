@@ -5,6 +5,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use oxc::ast::ast::BindingPattern;
@@ -46,11 +47,8 @@ impl ModuleBuilder<'_> {
         )>,
         SmeltError,
     > {
-        let initializer = matches!(param.pattern, BindingPattern::BindingIdentifier(_))
-            .then_some(param.initializer.as_deref())
-            .flatten();
         let Some(contextual) = contextual else {
-            if param.type_annotation.is_none() && initializer.is_none() {
+            if param.type_annotation.is_none() && param.initializer.is_none() {
                 return Ok(None);
             }
             return self.function_parameter_abi(param).map(Some);
@@ -58,13 +56,19 @@ impl ModuleBuilder<'_> {
         let ty = match &param.type_annotation {
             Some(annotation) => {
                 let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
-                self.presence_widened_param_type(param, annotated)
+                let widened = self.presence_widened_param_type(param, annotated);
+                // An erased parameter already holds `undefined`.
+                if param.optional
+                    && !matches!(self.ctx.krate.types.get(widened), Some(Type::Unknown))
+                {
+                    smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, widened)
+                } else {
+                    widened
+                }
             }
             None => contextual,
         };
-        let (_, admits_undefined, _) =
-            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        Ok(Some((ty, initializer.filter(|_| admits_undefined))))
+        Ok(Some(self.defaulted_parameter_abi(param, ty)))
     }
 
     /// Lower a synthetic object-table function while preserving exact key spelling.
@@ -158,7 +162,7 @@ impl ModuleBuilder<'_> {
                 body.set_generator(function.generator);
                 let mut params = Vec::new();
                 let mut errors = Vec::new();
-                let mut defaulted_params = Vec::new();
+                let mut bound_params = Vec::new();
                 if let Some((_, receiver_ty)) = receiver {
                     let this_name = this.intern_source_name("this");
                     let this_local = body.push_local(LocalDecl {
@@ -194,32 +198,23 @@ impl ModuleBuilder<'_> {
                                 },
                             ));
                         };
-                        let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
-                            return Err(SmeltError::unsupported(
-                                this.span(param.span.start, param.span.end),
-                                "function expression parameters must be identifiers",
-                            ));
-                        };
-                        let param_name = this.intern_source_name(binding.name.as_str());
+                        let (param_name, param_span) = this.received_param_name(param, index);
                         let local = body.push_local(LocalDecl {
                             name: Some(param_name),
                             ty,
                             mutable: false,
-                            span: this.span(binding.span.start, binding.span.end),
+                            span: param_span,
                         });
                         body.params.push(local);
-                        this.scope.bind(binding.name.to_string(), local);
-                        let param_span = this.span(binding.span.start, binding.span.end);
-                        if let Some(initializer) = default_initializer {
-                            defaulted_params.push((
-                                local,
-                                ty,
-                                initializer,
-                                param_name,
-                                binding.name.to_string(),
-                                param_span,
-                            ));
+                        if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
+                            this.scope.bind(binding.name.to_string(), local);
                         }
+                        bound_params.extend(BoundParam::new(
+                            param,
+                            default_initializer,
+                            (local, ty),
+                            (param_name, param_span),
+                        ));
                         params.push(Param {
                             name: param_name,
                             local,
@@ -267,7 +262,7 @@ impl ModuleBuilder<'_> {
                         });
                     }
                 }
-                if let Err(error) = this.apply_parameter_defaults(defaulted_params, &mut body) {
+                if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                     errors.push(error);
                 }
                 let generator_yields = function

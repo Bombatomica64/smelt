@@ -192,10 +192,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback receiver must be a list"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -336,10 +333,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback must be a function"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -404,10 +398,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback must be a function"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -448,10 +439,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback must be a function"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -1020,14 +1008,7 @@ impl FunctionEmitter<'_> {
                 borrowed_list_text = borrowed_list_text.cloned_value().tight()
             )
         };
-        let callback_closure = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(callback_closure) => callback_closure,
-            // A reduce callback passed as a borrowed function parameter (rather
-            // than a local closure) renders as the parameter name itself, which
-            // calls through the `&dyn Fn`. Fall back to it instead of dropping
-            // the reduce body to a default value.
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let callback_closure = self.called_callback_expr(callback)?;
         // Coerce the callback result to the accumulator type so a reconcilable
         // (but not identical) return type still produces the next `acc` value.
         let call_expr = self.callback_invocation_expr(function_ty, &call_args.join(", "));

@@ -681,14 +681,12 @@ function count(text: string): number {
         rust_items(&source, &["fn count"]),
         r#"fn count(text: JsString) -> f64 {
 let mut _smelt_tmp_5: f64;
-let _smelt_tmp_6: SmeltMatch;
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(a)(b)?"), JsString::new());
 let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&text);
 let _smelt_tmp_4: bool = !(m.is_none());
 if _smelt_tmp_4 {
-_smelt_tmp_6 = m.expect("optional value was absent after narrowing");
-let _smelt_tmp_7: f64 = takes(SmeltList::new((_smelt_tmp_6).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>()));
-_smelt_tmp_5 = _smelt_tmp_7;
+let _smelt_tmp_6: f64 = takes(m.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())).expect("optional value was absent after narrowing"));
+_smelt_tmp_5 = _smelt_tmp_6;
 } else {
 _smelt_tmp_5 = 0.0;
 }

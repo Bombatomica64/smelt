@@ -5547,18 +5547,14 @@ pub(crate) fn port_of(ports: SmeltList<f64>) -> f64 {
 
 pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_10: bool;
-    let _smelt_tmp_11: SmeltResponse;
     let _smelt_tmp_12: Option<SmeltBody>;
     let _smelt_tmp_13: Option<bool>;
-    let _smelt_tmp_14: SmeltResponse;
     let _smelt_tmp_15: bool;
-    let _smelt_tmp_17: SmeltResponse;
     let _smelt_tmp_19: JsString;
-    let _smelt_tmp_20: SmeltResponse;
     let _smelt_tmp_21: Option<SmeltBody>;
     let _smelt_tmp_22: Option<bool>;
-    let _smelt_tmp_23: SmeltResponse;
     let _smelt_tmp_24: bool;
+    let _smelt_tmp_26: SmeltResponse;
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(201.0, JsString::from("Made"), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("hi")));
     let maybe: Option<SmeltResponse> = Some(_smelt_tmp_3);
     let missing: Option<SmeltResponse> = None::<SmeltResponse>;
@@ -5569,20 +5565,16 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{} {} {} {}", match &status { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_6 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_7 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_8 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }); };
     _smelt_tmp_10 = !(maybe.is_none());
     if _smelt_tmp_10 {
-    _smelt_tmp_11 = maybe.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_12 = { let smelt_body = _smelt_tmp_11.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
+    _smelt_tmp_26 = maybe.expect("optional value was absent after narrowing");
+    _smelt_tmp_12 = { let smelt_body = _smelt_tmp_26.clone().body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_13 = _smelt_tmp_12.as_ref().map(|_smelt_value| _smelt_value.locked());
-    _smelt_tmp_14 = maybe.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_15 = _smelt_tmp_14.body_used();
+    _smelt_tmp_15 = _smelt_tmp_26.clone().body_used();
     let _ = { println!("{} {} {}", JsString::from("locked before"), match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_15); };
-    _smelt_tmp_17 = maybe.clone().expect("optional value was absent after narrowing");
-    let _smelt_tmp_18: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_17.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_18: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_26.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_19 = _smelt_tmp_18.await?;
-    _smelt_tmp_20 = maybe.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_21 = { let smelt_body = _smelt_tmp_20.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
+    _smelt_tmp_21 = { let smelt_body = _smelt_tmp_26.clone().body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_22 = _smelt_tmp_21.as_ref().map(|_smelt_value| _smelt_value.locked());
-    _smelt_tmp_23 = maybe.expect("optional value was absent after narrowing");
-    _smelt_tmp_24 = _smelt_tmp_23.body_used();
+    _smelt_tmp_24 = _smelt_tmp_26.body_used();
     let _ = { println!("{} {} {}", JsString::from("locked after"), match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_24); };
     }
     return Ok(());

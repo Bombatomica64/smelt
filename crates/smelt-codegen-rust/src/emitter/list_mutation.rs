@@ -1087,10 +1087,7 @@ impl FunctionEmitter<'_> {
                 result_text = result_text.delimited()
             )));
         }
-        let closure_expr = match self.closure_operand_expr_for_declared_type(comparator) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(comparator)?,
-        };
+        let closure_expr = self.called_callback_expr(comparator)?;
         let sort_call = self.list_sort_comparator_call_expr(
             comparator_ty,
             element_ty,

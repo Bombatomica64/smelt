@@ -169,10 +169,7 @@ impl FunctionEmitter<'_> {
                 "`FormData.forEach` requires a callback with a function type",
             ));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(text) => text,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let value_ty = self.form_data_value_type_id()?;
         let value_arm =
             self.form_data_value_to_union_expr(&RustExpr::path("smelt_entry"), value_ty)?;

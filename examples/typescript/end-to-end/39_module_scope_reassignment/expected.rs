@@ -886,13 +886,13 @@ fn main() {
     let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { annotated.expect("optional value was absent after narrowing") };
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_21)); };
     let _ = { println!("{}", smelt_console_number(initialized)); };
-    _smelt_tmp_26 = via_iife.clone().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
+    _smelt_tmp_26 = via_iife.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_27 = false;
     let mut _smelt_tmp_28: f64 = 0.0;
     if _smelt_tmp_27 {
     _smelt_tmp_28 = -1.0;
     } else {
-    _smelt_tmp_30 = via_iife.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
+    _smelt_tmp_30 = via_iife.expect("optional value was absent after narrowing");
     _smelt_tmp_28 = (_smelt_tmp_30)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_28)); };
@@ -901,7 +901,7 @@ fn main() {
     if _smelt_tmp_33 {
     _smelt_tmp_34 = -1.0;
     } else {
-    _smelt_tmp_36 = via_or_assign.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
+    _smelt_tmp_36 = via_or_assign.expect("optional value was absent after narrowing");
     _smelt_tmp_34 = (_smelt_tmp_36)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_34)); };
@@ -910,7 +910,7 @@ fn main() {
     if _smelt_tmp_39 {
     _smelt_tmp_40 = -1.0;
     } else {
-    _smelt_tmp_42 = via_nullish_assign.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback });
+    _smelt_tmp_42 = via_nullish_assign.expect("optional value was absent after narrowing");
     _smelt_tmp_40 = (_smelt_tmp_42)(JsString::from("ab"));
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_40)); };

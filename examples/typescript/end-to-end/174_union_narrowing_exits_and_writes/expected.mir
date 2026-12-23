@@ -52,6 +52,7 @@ fn area (FuncId(1)) -> Float
     %12 temp: Circle | Square
     %13 temp: Square
     %14 temp: Float
+    %15 temp: Circle | Square
   bb0:
     %1 = instanceof copy %0, class0
     switch move %1 ? bb1 : bb2
@@ -70,10 +71,9 @@ fn area (FuncId(1)) -> Float
     %9 = 0.0
     goto bb5
   bb4:
-    %10 = copy %0
-    %11 = unknown_cast move %10 as t2
-    %12 = move %0
-    %13 = unknown_cast move %12 as t2
+    %15 = move %0
+    %11 = unknown_cast copy %15 as t2
+    %13 = unknown_cast move %15 as t2
     %9 = copy %11.field3 * copy %13.field3
     goto bb5
   bb5:

@@ -54,6 +54,7 @@ fn header (FuncId(2)) -> None
     %16 temp: Map<String, String>
     %17 temp: String
     %18 temp: Map<String, String>
+    %19 temp: String
   bb0:
     %5 = copy %2 == undefined
     switch move %5 ? bb1 : bb2
@@ -72,17 +73,16 @@ fn header (FuncId(2)) -> None
     %10 = false
     goto bb5
   bb5:
+    %19 = move %2
     switch move %10 ? bb6 : bb7
   bb6:
     %12 = move %4
     %13 = move %12 + ", "
-    %14 = move %2
-    %15 = move %13 + move %14
+    %15 = move %13 + move %19
     %16 = dict_set copy %0.field13, move %1, move %15
     return undefined
   bb7:
-    %17 = move %2
-    %18 = dict_set copy %0.field13, move %1, move %17
+    %18 = dict_set copy %0.field13, move %1, move %19
     return undefined
 
 fn echo (FuncId(3)) -> String

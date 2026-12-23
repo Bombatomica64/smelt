@@ -58,14 +58,14 @@ export function keepFunction(b?: (count: number) => number): number {
             rust_fn(&source, "keep_function")
         ]
         .join("\n\n"),
-        r"fn keep_number(b: Option<f64>) -> f64 {
+        r#"fn keep_number(b: Option<f64>) -> f64 {
 let _smelt_tmp_4: f64;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
 let d: Option<f64> = b;
 let _smelt_tmp_3: bool = d.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = d.unwrap_or(0.0);
+_smelt_tmp_4 = d.expect("optional value was absent after narrowing");
 _smelt_tmp_5 = _smelt_tmp_4 + 1.0;
 return _smelt_tmp_5;
 } else {
@@ -81,14 +81,14 @@ let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = backoff.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
+_smelt_tmp_4 = backoff.expect("optional value was absent after narrowing");
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {
 _smelt_tmp_6 = -1.0;
 return _smelt_tmp_6;
 }
-}"
+}"#
     );
 }
 
@@ -97,7 +97,8 @@ return _smelt_tmp_6;
 /// Expectation corrected 2026-12: the trailing `.clone()` of the owned
 /// unwrapped callback is gone (see `a_nullish_fallback_of_null_keeps_the_optional_value`).
 /// Corrected again 2026-12: the unwrap moves `backoff` instead of copying it
-/// first (`backoff.unwrap_or_else(..)`, was `backoff.clone().unwrap_or_else(..)`).
+/// first. A presence test proved it, so it unwraps with `expect` and no default
+/// callback stands in for it.
 #[test]
 fn a_narrowed_optional_function_unwraps_to_its_function() {
     let source = source_for(
@@ -111,21 +112,21 @@ export function callIt(b?: (count: number) => number): number {
     );
     assert_eq!(
         rust_fn(&source, "call_it"),
-        r"fn call_it(b: Option<::std::rc::Rc<dyn Fn(f64) -> f64>>) -> f64 {
+        r#"fn call_it(b: Option<::std::rc::Rc<dyn Fn(f64) -> f64>>) -> f64 {
 let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(f64) -> f64>;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
-_smelt_tmp_4 = backoff.unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> f64 { 0.0 }); smelt_default_callback });
+_smelt_tmp_4 = backoff.expect("optional value was absent after narrowing");
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {
 _smelt_tmp_6 = -1.0;
 return _smelt_tmp_6;
 }
-}"
+}"#
     );
 }
 
@@ -184,9 +185,10 @@ return _smelt_tmp_5;
     );
 }
 
-/// `!obj` on a record or list is a constant `false`.
+/// `!items` on a list is a constant `false`; `!obj` on a record parameter tests
+/// the absent value a caller may hand it.
 #[test]
-fn every_object_is_truthy_including_maps_and_lists() {
+fn a_list_is_truthy_and_a_tested_record_may_be_absent() {
     let source = source_for(
         r"
 export function size<TKey extends string | number | symbol, TValue>(obj: Record<TKey, TValue>): number {
@@ -205,23 +207,25 @@ export function itemCount(items: number[]): number {
     );
     // `size`'s value parameter is unconstrained, so only its guard is pinned.
     assert!(
-        rust_fn(&source, "size").contains("let _smelt_tmp_1: bool = !(true);"),
+        rust_fn(&source, "size").contains("let _smelt_tmp_1: bool = !(obj.clone().is_some());"),
         "{source}"
     );
     assert_eq!(
         [rust_fn(&source, "size2"), rust_fn(&source, "item_count")].join("\n\n"),
-        r#"fn size2(obj: SmeltRecord<JsString, f64>) -> f64 {
+        r#"fn size2(obj: Option<SmeltRecord<JsString, f64>>) -> f64 {
 let _smelt_tmp_2: f64;
-let _smelt_tmp_3: Vec<JsString>;
-let _smelt_tmp_4: f64;
-let _smelt_tmp_1: bool = !(true);
+let _smelt_tmp_3: SmeltRecord<JsString, f64>;
+let _smelt_tmp_4: Vec<JsString>;
+let _smelt_tmp_5: f64;
+let _smelt_tmp_1: bool = !(obj.clone().is_some());
 if _smelt_tmp_1 {
 _smelt_tmp_2 = -1.0;
 return _smelt_tmp_2;
 } else {
-_smelt_tmp_3 = Into::<Vec<_>>::into(obj.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&obj, smelt_key)).collect::<Vec<_>>());
-_smelt_tmp_4 = _smelt_tmp_3.len() as f64;
-return _smelt_tmp_4;
+_smelt_tmp_3 = obj.expect("optional value was absent after narrowing");
+_smelt_tmp_4 = Into::<Vec<_>>::into(_smelt_tmp_3.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_3, smelt_key)).collect::<Vec<_>>());
+_smelt_tmp_5 = _smelt_tmp_4.len() as f64;
+return _smelt_tmp_5;
 }
 }
 

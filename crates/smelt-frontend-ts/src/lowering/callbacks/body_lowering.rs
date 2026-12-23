@@ -5,6 +5,7 @@
 use super::super::support::{arrow_block_statements, statement_terminates};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::speculation::SpeculationMark;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
@@ -14,7 +15,6 @@ use crate::lowering::{
     ForStatementLeft, FunctionType, HashMap, HashSet, LocalDecl, ModuleBuilder, ObjectPropertyKind,
     Param, SimpleAssignmentTarget, SmeltError, Span, Statement, Stmt, Type,
 };
-use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, TypeParamDef};
 /// The body form of a callback lowered through a real HIR closure body.
 ///
@@ -101,7 +101,7 @@ impl ModuleBuilder<'_> {
             let omittable_default = contextual_function
                 .and_then(|function| function.params.get(index))
                 .is_none()
-                && self.closure_param_default(param).is_some();
+                && self.parameter_default(param, ty).is_some();
             let ty = if param.optional || omittable_default {
                 smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
             } else {
@@ -614,23 +614,6 @@ impl ModuleBuilder<'_> {
         Ok(self.ctx.krate.types.get(declared) == Some(&Type::Unknown))
     }
 
-    /// The default a closure parameter applies when its argument is omitted.
-    ///
-    /// A default equal to the type's zero value needs none: an omitted argument
-    /// already arrives as that value (see `initializer_is_type_zero_default`).
-    fn closure_param_default<'src>(
-        &self,
-        param: &'src oxc::ast::ast::FormalParameter<'src>,
-    ) -> Option<&'src Expression<'src>> {
-        if !matches!(param.pattern, BindingPattern::BindingIdentifier(_)) {
-            return None;
-        }
-        param
-            .initializer
-            .as_deref()
-            .filter(|initializer| !self.initializer_is_type_zero_default(initializer))
-    }
-
     /// Lower a callback closure body from its constituent parts.
     ///
     /// Shared implementation behind [`Self::arrow_closure_body_expr`] and
@@ -702,7 +685,7 @@ impl ModuleBuilder<'_> {
         // Names standing for statics-frame fields (`FrameAlias`), which the
         // in-place rebinding below must not lose.
         let saved_aliases = self.scope.alias_snapshot();
-        let mut defaulted_params = Vec::new();
+        let mut bound_params = Vec::new();
 
         for (index, param) in params.items.iter().enumerate() {
             let ty = param_tys.get(index).copied().ok_or_else(|| {
@@ -741,18 +724,6 @@ impl ModuleBuilder<'_> {
                         binding.name.as_str().to_owned(),
                         self.scope.bind(binding.name.as_str().to_owned(), local),
                     ));
-                    if matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..)))
-                        && let Some(initializer) = self.closure_param_default(param)
-                    {
-                        defaulted_params.push((
-                            local,
-                            ty,
-                            initializer,
-                            symbol,
-                            binding.name.to_string(),
-                            param_span,
-                        ));
-                    }
                 }
                 pattern => {
                     let mut names = Vec::new();
@@ -761,22 +732,21 @@ impl ModuleBuilder<'_> {
                         param_names.insert(name.clone());
                         saved_locals.push((name.clone(), self.scope.lookup(name.as_str())));
                     }
-                    let value = closure_body.push_expr(Expr {
-                        kind: ExprKind::Local(local),
-                        ty,
-                        span: self.span(pattern.span().start, pattern.span().end),
-                    });
-                    let root = closure_body.root;
-                    self.binding_declaration(
-                        pattern,
-                        Some(value),
-                        Some(ty),
-                        false,
-                        &mut closure_body,
-                        root,
-                    )?;
                 }
             }
+            // A contextual signature that never passes `undefined` never
+            // reaches the default.
+            let (_, admits_undefined, _) =
+                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+            let default = self
+                .parameter_default(param, ty)
+                .filter(|_| admits_undefined);
+            bound_params.extend(BoundParam::new(
+                param,
+                default,
+                (local, ty),
+                (symbol, param_span),
+            ));
         }
 
         let tuple_rest = self
@@ -861,7 +831,7 @@ impl ModuleBuilder<'_> {
             saved_locals.push(("this".to_owned(), prior));
         }
         let mut capture_names = Vec::new();
-        for (_, _, initializer, ..) in &defaulted_params {
+        for initializer in bound_params.iter().filter_map(BoundParam::default) {
             self.collect_expression_capture_names(initializer, &param_names, &mut capture_names);
         }
         match body_kind {
@@ -1054,7 +1024,7 @@ impl ModuleBuilder<'_> {
                 // introduced, and nothing else.
                 let bindings_before_body = this.scope.snapshot_bindings();
                 let predeclare_result = this
-                    .apply_parameter_defaults(defaulted_params, &mut closure_body)
+                    .bind_parameters(bound_params, &mut closure_body)
                     .and_then(|()| match body_kind {
                         ClosureBodyKind::ArrowExpression(_) => Ok(()),
                         ClosureBodyKind::Statements(statements) => this

@@ -5780,11 +5780,10 @@ impl Table {
     let mut _smelt_tmp_11: Option<HandlerSet>;
     let mut _smelt_tmp_12: Option<HandlerSet>;
     let mut _smelt_tmp_14: bool;
-    let mut _smelt_tmp_15: HandlerParamsSet;
     let mut _smelt_tmp_16: JsString;
-    let mut _smelt_tmp_17: HandlerParamsSet;
     let mut _smelt_tmp_18: JsString;
     let mut _smelt_tmp_19: f64;
+    let mut _smelt_tmp_21: HandlerParamsSet;
     let mut found: Vec<JsString> = Vec::new();
     let mut i: usize = 0;
     loop {
@@ -5799,10 +5798,9 @@ impl Table {
     set = _smelt_tmp_12.map(|smelt_value| { let smelt_struct_value = smelt_value.clone(); HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), score: smelt_struct_value.0.borrow().score.clone(), params: SmeltRecord::new() }))) });
     _smelt_tmp_14 = !(set.is_none());
     if _smelt_tmp_14 {
-    _smelt_tmp_15 = set.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_16 = _smelt_tmp_15.0.borrow().handler.clone() + &JsString::from(":");
-    _smelt_tmp_17 = set.expect("optional value was absent after narrowing");
-    _smelt_tmp_18 = _smelt_tmp_16 + &JsString::from(smelt_number_to_string(_smelt_tmp_17.0.borrow().score.clone()));
+    _smelt_tmp_21 = set.expect("optional value was absent after narrowing");
+    _smelt_tmp_16 = _smelt_tmp_21.0.borrow().handler.clone() + &JsString::from(":");
+    _smelt_tmp_18 = _smelt_tmp_16 + &JsString::from(smelt_number_to_string(_smelt_tmp_21.0.borrow().score.clone()));
     _smelt_tmp_19 = { let smelt_push_item = _smelt_tmp_18; found.push(smelt_push_item); found.len() as f64 };
     } else {
     }
