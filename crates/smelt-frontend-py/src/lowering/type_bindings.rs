@@ -256,9 +256,10 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `value` is one of type `target` with its own
     /// representation kept: the same type, an arm of the union or optional
-    /// `target`, or a subclass instance (the code generator upcasts it to the
-    /// base's handle, as it does for `b: Base = Leaf()`). A union is one when
-    /// each of its arms is.
+    /// `target`, a `bool` where an `int` is wanted, or a subclass instance (the
+    /// code generator upcasts it to the base's handle, as it does for
+    /// `b: Base = Leaf()`). A union is one when each of its arms is, with the
+    /// representation the arm already has.
     fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
         if value == target {
             return true;
@@ -268,10 +269,14 @@ impl ModuleBuilder<'_> {
             // Anything goes into an `Any`, and an `Any` is accepted anywhere
             // and checked where it is read ([`Self::at_dynamic_slot`]).
             (Some(Type::PyValue), _) | (_, Some(Type::PyValue)) => true,
+            (Some(Type::PyInt), Some(Type::Bool)) => true,
             (Some(Type::Optional(inner, _)), value_ty) => {
                 value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner)
             }
-            (_, Some(Type::Union(arms))) => arms.iter().all(|arm| self.is_value_of(*arm, target)),
+            (target_ty, Some(Type::Union(arms))) => arms.iter().all(|arm| {
+                let bool_at_int = target_ty == Some(&Type::PyInt) && types.get(*arm) == Some(&Type::Bool);
+                !bool_at_int && self.is_value_of(*arm, target)
+            }),
             (Some(Type::Union(arms)), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
             (
                 Some(Type::Class { name: base, args: base_args }),

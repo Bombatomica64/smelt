@@ -51,6 +51,7 @@ pub mod narrowing;
 /// MIR optimization passes.
 pub mod opt;
 
+pub mod int_bools;
 pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.

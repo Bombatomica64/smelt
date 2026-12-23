@@ -48,7 +48,9 @@ impl ModuleBuilder<'_> {
         let str_ty = self.intern_type(Type::PyStr);
         let value = self.expression(subject, body)?;
         let value_ty = Self::expr_ty(body, value);
-        if self.tests_at_run_time(value_ty) {
+        // An `int` slot may hold a `bool`. A literal is no slot.
+        let is_int_slot = self.ctx.krate.types.get(value_ty) == Some(&Type::PyInt) && !Self::is_literal(value, body);
+        if self.tests_at_run_time(value_ty) || is_int_slot {
             let kind = ExprKind::PyValueTypeName { value };
             return Ok(Some(body.push_expr(HirExpr { kind, ty: str_ty, span })));
         }
