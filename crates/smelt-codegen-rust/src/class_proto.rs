@@ -343,14 +343,16 @@ fn erased_callable_adapter(
         MethodReceiver::Static(..) => 0,
     };
     let mut args = Vec::new();
-    // Callback and rest parameters are spelled by the method's own signature,
+    // Callback, rest and mutated parameters are spelled by the method's own signature,
     // which only its emitter knows (`FunctionEmitter::erased_proto_argument`).
     let mut method_emitter = None;
     for (index, (position, param)) in function.params.iter().enumerate().skip(skipped).enumerate() {
         let local = local_decl(function, *param)
             .ok_or_else(|| EmitError::new("class method parameter has no local declaration"))?;
         let is_rest = function.rest == Some(position);
-        if is_rest || callback_parameter(mir, local.ty).is_some() {
+        let is_borrowed = crate::emitter::FunctionEmitter::new(mir, context, function)?
+            .takes_mutable_reference(*param)?;
+        if is_rest || is_borrowed || callback_parameter(mir, local.ty).is_some() {
             let erased = if is_rest {
                 // The remaining arguments, as the array JavaScript binds.
                 format!(
