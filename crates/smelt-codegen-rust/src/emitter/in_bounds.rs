@@ -1,7 +1,7 @@
 //! Emission of list reads proven in bounds ([`IndexBounds::ProvenInBounds`]).
 //!
-//! `smelt_mir::opt::CertifiedBounds` marks a read `xs[i]` when a certified
-//! linear fact proves `0 <= i < xs.len()` on every run reaching it. A hand port
+//! `smelt_mir::opt::InBoundsReads` marks a read `xs[i]` when it proves
+//! `0 <= i < xs.len()` on every run reaching it. A hand port
 //! writes `xs[i]` there; this module emits exactly that, as
 //! `xs.borrow()[i].clone()` instead of the total read
 //! `xs.borrow().get(i).cloned().unwrap_or_else(|| missing)`.
@@ -37,19 +37,21 @@ impl FunctionEmitter<'_> {
         ) {
             return Ok(None);
         }
-        // A signed index goes through the read conversion: a negative value
-        // (only possible if the fact were wrong) becomes `usize::MAX`, which
-        // `[]` refuses with a panic.
-        let Some(index_text) = self.fixed_int_index_expr(
-            index,
-            "usize::try_from(smelt_normalized).unwrap_or(usize::MAX)",
-        )?
-        else {
-            return Ok(None);
+        // The fact says that a signed index is not negative, so the cast keeps its
+        // value. If the fact were wrong, a negative one would wrap past any
+        // length, which `[]` refuses with a panic.
+        let index_text = match self.mir.types.get(self.operand_ty(index)?) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
+                self.operand_expr(index)?.delimited().to_string()
+            }
+            Some(Type::FixedInt(_)) => {
+                format!("{} as usize", self.operand_expr(index)?.as_cast_operand())
+            }
+            _ => return Ok(None),
         };
         let base_text = self.local_value(base)?;
         Ok(Some(
-            list_read_expr(&base_text).postfix(format!("[{}].clone()", index_text.delimited())),
+            list_read_expr(&base_text).postfix(format!("[{index_text}].clone()")),
         ))
     }
 }

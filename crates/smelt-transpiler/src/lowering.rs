@@ -661,7 +661,7 @@ impl Drop for QuietPanics {
 pub(crate) fn lower_to_optimized_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<smelt_mir::Mir, Box<dyn std::error::Error>> {
-    lower_to_emittable_mir(krate, smelt_mir::CompileOptions::default()).map(|lowered| lowered.mir)
+    lower_to_emittable_mir(krate).map(|lowered| lowered.mir)
 }
 
 /// The optimized MIR as crate emission reads it.
@@ -671,31 +671,18 @@ pub(crate) struct EmittableMir {
     /// The `explicit-any` erasures of the implicit type parameters settled
     /// back to the erased carrier.
     pub(crate) settled: Vec<smelt_hir::ErasureRecord>,
-    /// What the certified-bounds analysis proved, when it ran.
-    pub(crate) bounds: Option<smelt_mir::opt::BoundsReport>,
 }
 
-/// [`lower_to_optimized_mir`] with the opt-in MIR analyses of `options`, also
-/// returning the `explicit-any` erasures of the implicit type parameters
+/// [`lower_to_optimized_mir`], also returning the `explicit-any` erasures of the implicit type parameters
 /// settled back to the erased carrier
 /// (`smelt_codegen_rust::settle_implicit_generics`). Every consumer of the
 /// optimized MIR reads it settled, so the generated crate and the typedness
 /// measurement see the same program.
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
-    options: smelt_mir::CompileOptions,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let compiled = smelt_mir::compile_observed(krate, &options, timing::report)
+    let mut mir = smelt_mir::compile_observed(krate, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-    let bounds = compiled.bounds;
-    if let Some(report) = &bounds {
-        timing::report("mir.index_bounds.lp_solve", report.queries.solve_time);
-        timing::report(
-            "mir.index_bounds.certificate_check",
-            report.queries.check_time,
-        );
-    }
-    let mut mir = compiled.mir;
     let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
     settled.extend(
         smelt_codegen_rust::settle_argument_lists(&mut mir)
@@ -706,7 +693,6 @@ pub(crate) fn lower_to_emittable_mir(
     Ok(EmittableMir {
         mir,
         settled,
-        bounds,
     })
 }
 

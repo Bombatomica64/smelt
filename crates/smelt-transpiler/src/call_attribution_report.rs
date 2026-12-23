@@ -301,7 +301,7 @@ fn attribute(
     packages: &[ResolvedPackage],
 ) -> CliResult<Attributed> {
     let emittable =
-        lowering::lower_to_emittable_mir(&lowered.krate, smelt_mir::CompileOptions::default())?;
+        lowering::lower_to_emittable_mir(&lowered.krate)?;
     let mut erasures = lowered.krate.erasures.clone();
     erasures.extend(emittable.settled);
     let settled = smelt_codegen_rust::SettledProgram::of(&emittable.mir)?;

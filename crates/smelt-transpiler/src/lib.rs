@@ -34,7 +34,6 @@
     reason = "manifest lowering orchestration is intentionally kept in one helper during the active feature phase"
 )]
 
-mod bounds_report;
 mod call_attribution_report;
 mod check_program;
 mod clean;

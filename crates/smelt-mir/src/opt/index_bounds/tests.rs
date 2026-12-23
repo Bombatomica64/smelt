@@ -1,4 +1,4 @@
-//! Behavioral checks for [`super::CertifiedBounds`] on lowered TypeScript.
+//! Behavioral checks for [`super::InBoundsReads`] on lowered TypeScript.
 //!
 //! Positive cases pin the reads a hand port would index directly (`!inb` in
 //! the MIR text); negative controls pin reads that must stay total because a
@@ -11,59 +11,18 @@
     reason = "a lowering failure or a missing function is a failed test, reported with its MIR"
 )]
 
-use super::{BoundsReport, CertifiedBounds, LpSolver, certify};
-use crate::{Mir, format_compact, lower_hir, opt, validate};
+use crate::{format_compact, lower_hir, opt, validate};
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
-use smelt_optimization::arith::Rat;
-use smelt_optimization::lp::{LpBackend, LpError, LpOutcome, LpProblem, ReferenceSimplex};
 
-/// A buggy solver: the reference simplex with the sign of the first non-zero
-/// multiplier of every answer flipped.
-struct Corrupting(ReferenceSimplex);
-
-impl LpBackend for Corrupting {
-    fn name(&self) -> &'static str {
-        "corrupting"
-    }
-
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "negating an exact rational cannot overflow"
-    )]
-    fn solve(&self, problem: &LpProblem) -> Result<LpOutcome, LpError> {
-        let flip = |mut y: Vec<Rat>| {
-            if let Some(entry) = y.iter_mut().find(|entry| !entry.is_zero()) {
-                *entry = -entry.clone();
-            }
-            y
-        };
-        Ok(match self.0.solve(problem)? {
-            LpOutcome::Optimal { x, y, value } => LpOutcome::Optimal {
-                x,
-                y: flip(y),
-                value,
-            },
-            LpOutcome::Infeasible { y } => LpOutcome::Infeasible { y: flip(y) },
-            unbounded @ LpOutcome::Unbounded { .. } => unbounded,
-        })
-    }
-}
-
-/// Lowers `source`, optimizes it, runs `pass` on it, and returns the text of
-/// function `name` with the report.
-fn analysed_with(
-    source: &str,
-    name: &str,
-    pass: impl FnOnce(&mut Mir) -> BoundsReport,
-) -> (String, BoundsReport) {
+/// Asserts the function `name` of `source` has exactly `expected` proven reads.
+fn assert_proven(source: &str, name: &str, expected: usize) {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
         .unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
     let mut mir =
         lower_hir(&ctx.krate).unwrap_or_else(|error| panic!("MIR lowering failed: {error:?}"));
     opt::optimize(&mut mir);
-    let report = pass(&mut mir);
     let errors = validate(&mir);
     assert!(errors.is_empty(), "invalid MIR: {errors:?}");
     let text = format_compact(&mir);
@@ -71,24 +30,8 @@ fn analysed_with(
     let body = text
         .split("\n\n")
         .find(|chunk| chunk.trim_start().starts_with(&header))
-        .unwrap_or_else(|| panic!("no function {name} in:\n{text}"))
-        .to_owned();
-    (body, report)
-}
-
-/// [`analysed_with`] on the default (reference simplex) solver.
-fn analysed(source: &str, name: &str) -> (String, BoundsReport) {
-    analysed_with(source, name, |mir| CertifiedBounds::default().run(mir))
-}
-
-/// Asserts the function has exactly `expected` proven reads and no rejected certificate.
-fn assert_proven(source: &str, name: &str, expected: usize) {
-    let (body, report) = analysed(source, name);
+        .unwrap_or_else(|| panic!("no function {name} in:\n{text}"));
     assert_eq!(body.matches("!inb").count(), expected, "{body}");
-    assert_eq!(
-        report.queries.rejected, 0,
-        "a certificate was rejected: {report:?}"
-    );
 }
 
 #[test]
@@ -125,17 +68,6 @@ fn offset_guard_proves_both_neighbours() {
         "pairs",
         2,
     );
-}
-
-#[test]
-fn the_paper_solver_proves_the_same_reads() {
-    let source = "function total(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[i]; } return s; }\nconsole.log(total([1, 2]));\n";
-    let (reference, _) = analysed(source, "total");
-    let (paper, report) = analysed_with(source, "total", |mir| {
-        CertifiedBounds::with_solver(LpSolver::Paper).run(mir)
-    });
-    assert_eq!(reference, paper);
-    assert_eq!(report.queries.rejected, 0, "{report:?}");
 }
 
 /// Negative control: `i <= xs.length` lets `i` reach the length.
@@ -199,18 +131,6 @@ fn unproven_number_bound_stays_total() {
     );
 }
 
-/// Planted defect, kept as a test: a solver whose multipliers are corrupted
-/// (one sign flipped) has every certificate rejected, so nothing is marked.
-#[test]
-fn corrupted_certificates_are_rejected() {
-    let source = "function total(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[i]; } return s; }\nconsole.log(total([1, 2]));\n";
-    let (body, report) = analysed_with(source, "total", |mir| {
-        certify(mir, &Corrupting(ReferenceSimplex::new()))
-    });
-    assert_eq!(body.matches("!inb").count(), 0, "{body}");
-    assert!(report.queries.rejected > 0, "{report:?}");
-}
-
 /// Negative control: a direct call between the guard and the read shrinks the
 /// list through a module binding the call never names. Only the rule that a
 /// call forgets every non-confined length rules the read out.
@@ -220,5 +140,73 @@ fn static_call_between_guard_and_read_stays_total() {
         "const data: number[] = [1, 2, 3, 4];\nfunction shrink(): void { data.pop(); data.pop(); }\nfunction walk(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { shrink(); s += xs[i]; } return s; }\nconsole.log(walk(data));\n",
         "walk",
         0,
+    );
+}
+
+/// Negative control: a write past the end grows `xs`, so `xs.length <= ys.length`
+/// from before it says nothing about the longer list.
+#[test]
+fn store_past_the_end_stays_total() {
+    assert_proven(
+        "function grow(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs[n + 1] = 7; for (let i = 0; i < xs.length; i++) { s += ys[i] ?? 100; } } return s; }\nconsole.log(grow([1], [2, 3]));\n",
+        "grow",
+        0,
+    );
+}
+
+/// The near-miss of [`store_past_the_end_stays_total`]: without the write the
+/// guard proves the read of the other list.
+#[test]
+fn guard_between_two_lengths_proves_the_other_list() {
+    assert_proven(
+        "function both(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { for (let i = 0; i < xs.length; i++) { s += ys[i] ?? 100; } } return s; }\nconsole.log(both([1], [2, 3]));\n",
+        "both",
+        1,
+    );
+}
+
+/// Negative control: `xs.length = n` may lengthen the list as well as cut it,
+/// so nothing known about its length survives, and `n` is not taken for it.
+#[test]
+fn growing_length_assignment_stays_total() {
+    assert_proven(
+        "function longer(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs.length = n + 2; for (let i = 0; i < xs.length; i++) { s += ys[i] ?? 100; } } return s; }\nfunction told(xs: number[]): number { let s = 0; xs.length = 4; for (let i = 0; i < 4; i++) { s += xs[i] ?? 100; } return s; }\nconsole.log(longer([1], [2, 3]), told([1]));\n",
+        "longer",
+        0,
+    );
+    assert_proven(
+        "function told(xs: number[]): number { let s = 0; xs.length = 4; for (let i = 0; i < 4; i++) { s += xs[i] ?? 100; } return s; }\nconsole.log(told([1]));\n",
+        "told",
+        0,
+    );
+}
+
+/// `n - k` of two variables: `i < n - k` and `k >= 0` give `i < n`.
+#[test]
+fn difference_of_two_variables_keeps_the_bound() {
+    assert_proven(
+        "function skip(xs: number[], ys: number[]): number { let s = 0; const n = xs.length; const k = ys.length; const end = n - k; for (let i = 0; i < end; i++) { s += xs[i]; } return s; }\nconsole.log(skip([1, 2, 3], [1]));\n",
+        "skip",
+        1,
+    );
+}
+
+/// Negative control: with `n + k` for `n - k` the loop runs past the end.
+#[test]
+fn sum_of_two_variables_stays_total() {
+    assert_proven(
+        "function past(xs: number[], ys: number[]): number { let s = 0; const n = xs.length; const k = ys.length; const end = n + k; for (let i = 0; i < end; i++) { s += xs[i] ?? 100; } return s; }\nconsole.log(past([1, 2, 3], [1]));\n",
+        "past",
+        0,
+    );
+}
+
+/// A step by a variable that is never negative keeps the counter's bounds.
+#[test]
+fn step_by_a_variable_keeps_the_lower_bound() {
+    assert_proven(
+        "function strides(xs: number[], ys: number[]): number { let s = 0; const step = ys.length; for (let i = 0; i < xs.length; i += step) { s += xs[i]; if (step === 0) { break; } } return s; }\nconsole.log(strides([1, 2, 3], [1, 1]));\n",
+        "strides",
+        1,
     );
 }

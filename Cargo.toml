@@ -12,7 +12,6 @@ members = [
     "crates/smelt-py-types",
     "crates/smelt-ts-model",
     "crates/smelt-ts-types",
-    "crates/smelt-optimization",
     "crates/workspace-hack",
 ]
 # smelt-gui is intentionally NOT a workspace member: it pulls in gpui (~25 min
