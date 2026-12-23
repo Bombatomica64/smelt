@@ -14,8 +14,8 @@ fn conversion(declarations: &str) -> String {
     let source = source_for(&format!(
         "{declarations}\nexport function convert(value: From): To {{ return value; }}\n"
     ));
-    let start = source.find("fn convert").expect("`convert` is emitted");
-    let body = source.get(start..).unwrap_or_default();
+    let (_, body) = source.split_once("fn convert").unwrap_or_default();
+    assert!(!body.is_empty(), "`convert` is emitted: {source}");
     body.get(..body.find("\n}").unwrap_or(body.len()))
         .unwrap_or(body)
         .to_owned()
