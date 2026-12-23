@@ -34,6 +34,7 @@
 #[path = "../harness/mod.rs"]
 mod harness;
 
+mod known;
 mod pipeline;
 mod program;
 mod reduce;
@@ -41,7 +42,8 @@ mod render;
 mod search;
 mod strategy;
 
-use search::{Findings, guilty, search};
+use known::FAULTS;
+use search::{Findings, fails, guilty, search};
 use smelt_specialize::prereq::missing_prerequisite;
 
 /// How many programs one crate holds.
@@ -94,6 +96,27 @@ fn random_programs_match_node() -> Result<(), String> {
 #[ignore = "slow: compiles thousands of generated programs"]
 fn many_random_programs_match_node() -> Result<(), String> {
     run("many_random_programs_match_node", 1_000, 2_048)
+}
+
+/// Every fault the generator avoids is still there; see [`known`].
+#[test]
+fn known_faults_still_fail() -> Result<(), String> {
+    if !harness::node_runs_typescript() {
+        return missing_prerequisite("known_faults_still_fail", "node >= 22.7");
+    }
+    let programs: Vec<&str> = FAULTS.iter().map(|fault| fault.program).collect();
+    let fixed: Vec<&str> = FAULTS
+        .iter()
+        .zip(fails(&programs))
+        .filter(|(_, fails)| !fails)
+        .map(|(fault, _)| fault.what)
+        .collect();
+    if fixed.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "fixed, so remove each from known.rs with the rule in render.rs that avoids it: {fixed:#?}"
+    ))
 }
 
 /// The change after the last right state is the guilty one, and a program wrong

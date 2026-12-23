@@ -202,14 +202,25 @@ pub(crate) enum Head {
     Do(Cond, Pick),
 }
 
+/// Who may assign a variable after its declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Writers {
+    /// Nobody: it is a `const`.
+    Nobody,
+    /// Every function that sees it.
+    Anyone,
+    /// Only closures, so its own function assigns it once although it changes.
+    Closures,
+}
+
 /// A statement. One whose target does not exist in scope renders as a log of
 /// its value.
 #[derive(Debug, Clone)]
 pub(crate) enum Stmt {
     /// Print a value.
     Log(Value),
-    /// `const v = value` or, when the flag is set, `let v = value`.
-    Let(bool, Value),
+    /// A variable declared with a value.
+    Let(Writers, Value),
     /// Assign to a `let` of the value's type.
     Assign(Pick, Value),
     /// `v += constant`, `v++`, ...

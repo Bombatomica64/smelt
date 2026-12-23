@@ -20,7 +20,7 @@ use crate::{
     },
     program::Program,
     reduce::variants,
-    render::{Rendered, file, render},
+    render::{Rendered, file, marker, render},
     setting,
     strategy::{Profile, programs},
 };
@@ -573,6 +573,43 @@ fn investigate(seed: u64) -> String {
         bisect(&text),
         without_unused_prelude(&text)
     )
+}
+
+/// Whether Smelt gets each of `programs`, the statements of a file, wrong.
+pub(crate) fn fails(programs: &[&str]) -> Vec<bool> {
+    let sources: Vec<Source> = programs
+        .iter()
+        .enumerate()
+        .map(|(index, program)| {
+            let text = format!(
+                "console.log(\"{}\");\n{program}\nconsole.log(\"#end\");\n",
+                marker(ALONE)
+            );
+            Source::new(&format!("known{index}"), text)
+        })
+        .collect();
+    let (facts, errors) = check(&sources);
+    assert!(
+        errors.is_empty(),
+        "a program does not type-check: {errors:#?}"
+    );
+    let compiled: Vec<(String, Mir)> = sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            let mir = lower(source, &facts).and_then(|mir| optimized(&mir));
+            (format!("known{index}"), mir.expect("Smelt accepts it"))
+        })
+        .collect();
+    let built = Built::new(&compiled).expect("Smelt emits it");
+    compiled
+        .iter()
+        .zip(&sources)
+        .map(|((name, _), source)| {
+            let node = run_in_node(&source.text).section(ALONE).unwrap_or_default();
+            judge(&built, name, &node).is_some()
+        })
+        .collect()
 }
 
 /// Compares the binary `name`, one program, with what Node printed; `None` when

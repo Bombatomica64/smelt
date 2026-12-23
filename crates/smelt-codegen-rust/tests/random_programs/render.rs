@@ -18,6 +18,7 @@ use std::fmt::Write as _;
 
 use crate::program::{
     Cond, Field, Head, Helper, Index, Item, List, Maybe, Num, Pick, Program, Stmt, Text, Value,
+    Writers,
 };
 
 /// What every generated file starts with: the `Item` type and the printers.
@@ -117,6 +118,8 @@ impl Ty {
 struct Effects {
     /// It can grow a list, or replace the list a variable or field holds.
     grows: bool,
+    /// It can change a list in any way.
+    writes: bool,
     /// It calls a closure.
     calls: bool,
 }
@@ -128,8 +131,8 @@ struct Var {
     name: String,
     /// Its type here.
     ty: Ty,
-    /// Whether it can be assigned.
-    mutable: bool,
+    /// Who may assign it.
+    writers: Writers,
     /// Whether a closure assigns it, so a test of it proves nothing later.
     closure_written: bool,
     /// Whether it is a `let` read at a narrowed type.
@@ -145,6 +148,8 @@ struct Frame {
     loops: Vec<Option<String>>,
     /// Whether an enclosing loop walks a list, so none may grow.
     frozen: bool,
+    /// Whether this is the callback of a list method.
+    callback: bool,
     /// Whether `return` carries a number.
     returns: bool,
     /// Whether this is a closure's body rather than a top-level function's.
@@ -241,21 +246,25 @@ fn constant<'pool>(pool: &[&'pool str], pick: Pick) -> &'pool str {
     choose(pool, pick).copied().unwrap_or_default()
 }
 
-/// `text`, a `number` expression, at type `number`: TypeScript refuses `===`
-/// between constants it knows to differ. Zero changes no comparison.
-fn widened(text: &str) -> String {
-    let is_place = text.starts_with(|ch: char| ch.is_ascii_lowercase())
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '.');
-    if is_place {
-        text.to_owned()
+/// `left`, a `number` compared with `right`, at type `number`: TypeScript
+/// refuses `===` between constants it knows to differ, and takes a variable
+/// found equal to a constant for that constant. Zero changes no comparison.
+fn widened(left: &str, right: &str) -> String {
+    let is_place = |text: &str| {
+        text.starts_with(|ch: char| ch.is_ascii_lowercase())
+            && text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '.')
+    };
+    if is_place(left) && is_place(right) {
+        left.to_owned()
     } else {
-        format!("({text} + 0)")
+        format!("({left} + 0)")
     }
 }
 
 /// Renders one program.
+#[derive(Clone)]
 struct Renderer {
     /// The entry function's name, the prefix of every top-level name.
     entry: String,
@@ -290,11 +299,11 @@ impl Renderer {
     }
 
     /// Brings `name` into scope.
-    fn declare(&mut self, name: &str, ty: Ty, mutable: bool, effects: Effects) {
+    fn declare(&mut self, name: &str, ty: Ty, writers: Writers, effects: Effects) {
         self.vars.push(Var {
             name: name.to_owned(),
             ty,
-            mutable,
+            writers,
             closure_written: false,
             narrowed: false,
             effects,
@@ -337,10 +346,20 @@ impl Renderer {
     /// Notes an effect of the current function; `false` when it is not allowed
     /// here.
     const fn grow(&mut self) -> bool {
-        if self.frame.frozen {
+        if self.frame.frozen || !self.write() {
             return false;
         }
         self.frame.effects.grows = true;
+        true
+    }
+
+    /// Notes a change to a list; `false` when it is not allowed here: see
+    /// [`crate::known::CALLBACK_WRITES_LIST`].
+    const fn write(&mut self) -> bool {
+        if self.frame.callback {
+            return false;
+        }
+        self.frame.effects.writes = true;
         true
     }
 
@@ -354,11 +373,13 @@ impl Renderer {
             .filter(|var| matches!(var.ty, Ty::Thunk | Ty::Function))
             .filter(|var| !(self.frame.frozen && var.effects.grows))
             .filter(|var| !(nested && var.effects.calls))
+            .filter(|var| !(self.frame.callback && var.effects.writes))
             .cloned()
             .collect();
         let callee = choose(&callable, pick)?.clone();
         self.frame.effects.calls = true;
         self.frame.effects.grows |= callee.effects.grows;
+        self.frame.effects.writes |= callee.effects.writes;
         Some(if callee.ty == Ty::Thunk {
             format!("{}()", callee.name)
         } else {
@@ -399,7 +420,8 @@ impl Renderer {
         let depth = self.vars.len();
         let (text, effects) = self.nested(true, |renderer| {
             renderer.frame.frozen = frozen;
-            renderer.declare(&parameter, Ty::Num, false, Effects::default());
+            renderer.frame.callback = true;
+            renderer.declare(&parameter, Ty::Num, Writers::Nobody, Effects::default());
             let text = body(renderer, &parameter);
             renderer.vars.truncate(depth);
             text
@@ -459,6 +481,7 @@ impl Renderer {
                     return self.num(argument);
                 };
                 self.frame.effects.grows |= effects.grows;
+                self.frame.effects.writes |= effects.writes;
                 let argument = self.num(argument);
                 let list = self.list(list);
                 format!("{name}({argument}, {list})")
@@ -504,7 +527,7 @@ impl Renderer {
                 let mut left = self.num(left);
                 let right = self.num(right);
                 if op.ends_with("==") {
-                    left = widened(&left);
+                    left = widened(&left, &right);
                 }
                 format!("({left} {op} {right})")
             }
@@ -638,7 +661,7 @@ impl Renderer {
             Maybe::Absent | Maybe::Of(_) => None,
             Maybe::Var(pick) => self.place(Ty::Maybe, *pick),
             Maybe::Take(pick, last) => {
-                let list = self.place(Ty::List, *pick)?;
+                let list = self.place(Ty::List, *pick).filter(|_| self.write())?;
                 Some(format!("{list}.{}()", if *last { "pop" } else { "shift" }))
             }
             Maybe::Find(pick, bound) => {
@@ -730,8 +753,9 @@ impl Renderer {
             returns: true,
             ..Frame::default()
         };
-        self.declare(&number, Ty::Num, true, Effects::default());
-        self.declare(&list, Ty::List, true, Effects::default());
+        self.declare(&number, Ty::Num, Writers::Anyone, Effects::default());
+        // Not assigned: see `crate::known::LIST_PARAMETER_ASSIGNED`.
+        self.declare(&list, Ty::List, Writers::Nobody, Effects::default());
         self.function_body(&helper.body, &helper.result);
         self.vars.clear();
         let frame = std::mem::take(&mut self.frame);
@@ -758,7 +782,14 @@ impl Renderer {
             .vars
             .iter()
             .enumerate()
-            .filter(|(_, var)| var.ty == ty && var.mutable)
+            .filter(|(index, var)| {
+                var.ty == ty
+                    && match var.writers {
+                        Writers::Nobody => false,
+                        Writers::Anyone => true,
+                        Writers::Closures => *index < self.frame.outer,
+                    }
+            })
             .map(|(index, _)| index)
             .collect();
         choose(&candidates, pick).copied()
@@ -782,12 +813,16 @@ impl Renderer {
                 let (text, ty) = self.value(value);
                 self.print(&text, ty);
             }
-            Stmt::Let(mutable, value) => {
+            Stmt::Let(writers, value) => {
                 let (text, ty) = self.value(value);
                 let name = self.fresh("v");
-                let keyword = if *mutable { "let" } else { "const" };
+                let keyword = if *writers == Writers::Nobody {
+                    "const"
+                } else {
+                    "let"
+                };
                 self.line(&format!("{keyword} {name}: {} = {text};", ty.annotation()));
-                self.declare(&name, ty, *mutable, Effects::default());
+                self.declare(&name, ty, *writers, Effects::default());
             }
             Stmt::Assign(pick, value) => self.assign(*pick, value),
             Stmt::Step(pick, step) => {
@@ -806,7 +841,7 @@ impl Renderer {
             Stmt::Push(pick, indexed, value) => self.push(*pick, *indexed, value),
             Stmt::SetElement(pick, at, value) => {
                 let value = self.num(value);
-                let Some(list) = self.place(Ty::List, *pick) else {
+                let Some(list) = self.place(Ty::List, *pick).filter(|_| self.write()) else {
                     self.print(&value, Ty::Num);
                     return false;
                 };
@@ -816,10 +851,10 @@ impl Renderer {
                 self.line(&format!(
                     "if ({at} < {list}.length) {{ {list}[{at}] = {name}; }}"
                 ));
-                self.declare(&name, Ty::Num, false, Effects::default());
+                self.declare(&name, Ty::Num, Writers::Nobody, Effects::default());
             }
             Stmt::Reverse(pick) => {
-                if let Some(list) = self.place(Ty::List, *pick) {
+                if let Some(list) = self.place(Ty::List, *pick).filter(|_| self.write()) {
                     self.line(&format!("{list}.reverse();"));
                 }
             }
@@ -930,7 +965,7 @@ impl Renderer {
                     let name = self.fresh("v");
                     self.line(&format!("const {name}: number = {value};"));
                     self.line(&format!("{list}[{list}.length] = {name};"));
-                    self.declare(&name, Ty::Num, false, Effects::default());
+                    self.declare(&name, Ty::Num, Writers::Nobody, Effects::default());
                 } else {
                     self.line(&format!("{list}.push({value});"));
                 }
@@ -986,8 +1021,8 @@ impl Renderer {
         if let Some(slot) = self.vars.get_mut(index) {
             *slot = Var {
                 ty: Ty::Num,
-                mutable: false,
-                narrowed: var.mutable,
+                writers: Writers::Nobody,
+                narrowed: var.writers != Writers::Nobody,
                 ..var.clone()
             };
         }
@@ -1005,6 +1040,9 @@ impl Renderer {
         if self.frame.loops.len() >= most {
             return self.bare_block(body);
         }
+        // Rendered again as a `while` when its body never reaches the test: see
+        // `crate::known::DO_TEST_NOT_REACHED`.
+        let before = matches!(head, Head::Do(..)).then(|| self.clone());
         let depth = self.vars.len();
         let label = labelled.then(|| self.fresh("l"));
         let prefix = label
@@ -1065,7 +1103,7 @@ impl Renderer {
             self.line(&first);
             self.indent = self.indent.saturating_sub(1);
         }
-        self.declare(&counter, Ty::Num, false, Effects::default());
+        self.declare(&counter, Ty::Num, Writers::Nobody, Effects::default());
         let frozen = self.frame.frozen;
         self.frame.frozen |= walks;
         self.frame.loops.push(label);
@@ -1074,7 +1112,11 @@ impl Renderer {
         self.frame.frozen = frozen;
         self.vars.truncate(depth);
         self.line(&close);
-        left && matches!(head, Head::Do(..))
+        if left && let (Some(before), Head::Do(test, fuel)) = (before, head) {
+            *self = before;
+            return self.looped(labelled, &Head::While(test.clone(), *fuel), body);
+        }
+        false
     }
 
     /// A closure bound to a `const`.
@@ -1088,14 +1130,14 @@ impl Renderer {
         let depth = self.vars.len();
         let ((), effects) = self.nested(true, |renderer| {
             if let Some(argument) = &argument {
-                renderer.declare(argument, Ty::Num, true, Effects::default());
+                renderer.declare(argument, Ty::Num, Writers::Anyone, Effects::default());
             }
             renderer.function_body(body, result);
             renderer.vars.truncate(depth);
         });
         self.line("};");
         let ty = if parameter { Ty::Function } else { Ty::Thunk };
-        self.declare(&name, ty, false, effects);
+        self.declare(&name, ty, Writers::Nobody, effects);
     }
 }
 

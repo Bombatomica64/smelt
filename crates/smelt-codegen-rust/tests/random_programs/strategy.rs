@@ -10,7 +10,7 @@ use proptest::{
 
 use crate::program::{
     Cond, FEATURES, Feature, Field, Head, Helper, Index, Item, List, Maybe, Num, Pick, Program,
-    Stmt, Text, Value,
+    Stmt, Text, Value, Writers,
 };
 
 /// How deep an expression nests.
@@ -340,6 +340,15 @@ impl Level {
     }
 }
 
+/// Who may assign a variable.
+fn writers() -> BoxedStrategy<Writers> {
+    one_of(vec![
+        (4, Just(Writers::Nobody).boxed()),
+        (3, Just(Writers::Anyone).boxed()),
+        (2, Just(Writers::Closures).boxed()),
+    ])
+}
+
 /// Statements that hold no other statement.
 fn simple_statements(profile: Profile, level: &Level) -> Vec<Arm<Stmt>> {
     let num = || level.num.clone();
@@ -370,14 +379,14 @@ fn simple_statements(profile: Profile, level: &Level) -> Vec<Arm<Stmt>> {
         (5, level.value(profile, false).prop_map(Stmt::Log).boxed()),
         (
             9,
-            (any::<bool>(), level.value(profile, true))
-                .prop_map(|(mutable, value)| Stmt::Let(mutable, value))
+            (writers(), level.value(profile, true))
+                .prop_map(|(writers, value)| Stmt::Let(writers, value))
                 .boxed(),
         ),
         (
             4,
-            (any::<bool>(), one_of(copies))
-                .prop_map(|(mutable, value)| Stmt::Let(mutable, value))
+            (writers(), one_of(copies))
+                .prop_map(|(writers, value)| Stmt::Let(writers, value))
                 .boxed(),
         ),
         (
