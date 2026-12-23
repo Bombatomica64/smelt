@@ -1,6 +1,6 @@
 // Two instantiations of one recursive alias are two types of one declaration.
 type E<T> = { k: "n"; v: T } | { k: "g"; o: E<T> };
-type Tree<T> = { l: Tree<T>; r: Tree<T> } | { leaf: T };
+type Tree<T> = { l: Tree<T>; r: Tree<T> } | { leaf: T; note: string };
 
 function depth(e: E<number>): number {
   return e.k === "n" ? e.v : 1 + depth(e.o);
@@ -20,4 +20,4 @@ if (n.k === "g" && n.o.k === "g") {
   held.o = { k: "n", v: 10 };
   console.log(depth(n), n.o === held);
 }
-console.log(sum({ l: { leaf: 1 }, r: { l: { leaf: 2 }, r: { leaf: 3 } } }));
+console.log(sum({ l: { leaf: 1, note: "a" }, r: { l: { leaf: 2, note: "b" }, r: { leaf: 3, note: "c" } } }));
