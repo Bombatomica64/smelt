@@ -100,9 +100,22 @@ impl Body {
     /// `exprs` can run, at any depth, each once.
     pub fn visit_statements(
         &self,
+        blocks: Vec<BlockId>,
+        exprs: Vec<ExprId>,
+        mut visit: impl FnMut(&Stmt),
+    ) {
+        self.visit_run(blocks, exprs, |_| {}, &mut visit);
+    }
+
+    /// Calls `expr` on every expression and `stmt` on every statement that
+    /// running `blocks` and evaluating `exprs` can evaluate or run, at any
+    /// depth, each once.
+    pub fn visit_run(
+        &self,
         mut blocks: Vec<BlockId>,
         mut exprs: Vec<ExprId>,
-        mut visit: impl FnMut(&Stmt),
+        mut on_expr: impl FnMut(ExprId),
+        mut on_stmt: impl FnMut(&Stmt),
     ) {
         let mut seen_blocks = HashSet::new();
         let mut seen_exprs = HashSet::new();
@@ -111,6 +124,7 @@ impl Body {
                 if !seen_exprs.insert(id) {
                     continue;
                 }
+                on_expr(id);
                 let kind = &self.exprs[id.0 as usize].kind;
                 if let ExprKind::Block(block) = kind {
                     blocks.push(*block);
@@ -125,7 +139,7 @@ impl Body {
                 exprs.extend(block.tail);
                 for stmt in &block.stmts {
                     let stmt = &self.stmts[stmt.0 as usize];
-                    visit(stmt);
+                    on_stmt(stmt);
                     let parts = stmt.parts();
                     exprs.extend(parts.exprs);
                     blocks.extend(parts.blocks);

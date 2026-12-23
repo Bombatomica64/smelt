@@ -12,6 +12,7 @@ mod generic_union_containers;
 mod instance_tests;
 mod literal_types;
 mod loops;
+mod operand_order;
 mod subclass_slots;
 mod type_parameter_text;
 mod union_type_arguments;
