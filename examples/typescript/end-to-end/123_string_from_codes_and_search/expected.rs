@@ -1120,7 +1120,7 @@ fn main() {
     let mut escape_re: SmeltRegExp;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
-    let mut _smelt_tmp_7: JsString;
+    let mut _smelt_tmp_7: [u16; 1];
     let mut _smelt_tmp_11: f64;
     let mut _smelt_tmp_12: JsString;
     let mut _smelt_tmp_14: JsString;
@@ -1139,8 +1139,8 @@ fn main() {
     _smelt_tmp_5 = codes.len();
     _smelt_tmp_6 = i < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    _smelt_tmp_7 = JsString::from_units(&[(codes.get(i).cloned().unwrap_or_else(|| smelt_number_hole()) % 65536.0) as i64 as u16]);
-    text = text + &_smelt_tmp_7;
+    _smelt_tmp_7 = [(codes.get(i).cloned().unwrap_or_else(|| smelt_number_hole()) % 65536.0) as i64 as u16];
+    text = text + JsStr::from_units(&_smelt_tmp_7);
     i = i + 1;
     }
     let _ = { println!("{}", text); };
