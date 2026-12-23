@@ -663,7 +663,7 @@ fn copied_places<'mir>(
         {
             let part_of = match place {
                 // Another name of the same value, whose every property counts.
-                Place::Local(source) => Some((*source, WrittenProperty::Computed)),
+                Place::Local(aliased) => Some((*aliased, WrittenProperty::Computed)),
                 Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                     projected_from(place)
                 }

@@ -72,6 +72,10 @@ pub(super) fn is_augmented(body: &Body, target: ExprId, value: ExprId) -> bool {
 
 /// What evaluating the place `target` reads before the value is stored: its
 /// root object, then each key on the way. Empty for a plain local.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other expression is the root of the place"
+)]
 fn place_operands(body: &Body, target: ExprId) -> Vec<ExprId> {
     let mut keys = Vec::new();
     let mut place = target;

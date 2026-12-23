@@ -565,11 +565,12 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         let narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> Result<T, SmeltPanic>> = { let erase = ::std::rc::Rc::clone(&erase); ::std::rc::Rc::new(move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) } }) };
         let pull_typed: ::std::rc::Rc<dyn Fn() -> SmeltListStep> = { let (typed_weak, erased_weak, narrow, erase) = (typed_weak.clone(), erased_weak.clone(), ::std::rc::Rc::clone(&narrow), ::std::rc::Rc::clone(&erase)); ::std::rc::Rc::new(move || {
             let (Some(typed), Some(erased)) = (typed_weak.upgrade(), erased_weak.upgrade()) else { return SmeltListStep::Gone };
-            let Ok(mut source) = erased.try_borrow_mut() else { return SmeltListStep::Busy };
+            let Ok(source) = erased.try_borrow() else { return SmeltListStep::Busy };
             smelt_list_typed_step(|| {
                 let mut values = Vec::with_capacity(source.len());
                 for value in source.iter() { match narrow(value.clone()) { Ok(held) => values.push(held), Err(error) => return SmeltListStep::Foreign(error) } }
-                typed.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| { smelt_list_adopt_slots(&values, &mut source, 0, 0, &*erase); *target = values; SmeltListStep::Done })
+                drop(source);
+                typed.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| { smelt_list_adopt_slots(&values, &erased, 0, 0, &*erase); *target = values; SmeltListStep::Done })
             })
         }) };
         let pull_erased: ::std::rc::Rc<dyn Fn() -> SmeltListStep> = { let (typed_weak, erased_weak, erase) = (typed_weak.clone(), erased_weak.clone(), ::std::rc::Rc::clone(&erase)); ::std::rc::Rc::new(move || {
@@ -586,10 +587,11 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         }) };
         let mirror_erased: ::std::rc::Rc<dyn Fn(usize) -> SmeltListStep> = { let (typed_weak, erased_weak, erase) = (typed_weak.clone(), erased_weak.clone(), ::std::rc::Rc::clone(&erase)); ::std::rc::Rc::new(move |index| {
             let (Some(typed), Some(erased)) = (typed_weak.upgrade(), erased_weak.upgrade()) else { return SmeltListStep::Gone };
-            let (Ok(mut source), Ok(mut target)) = (erased.try_borrow_mut(), typed.try_borrow_mut()) else { return SmeltListStep::Busy };
+            let (Ok(source), Ok(mut target)) = (erased.try_borrow(), typed.try_borrow_mut()) else { return SmeltListStep::Busy };
             let held = target.len();
             let step = smelt_list_typed_step(|| smelt_list_mirror_into(&source, &mut target, index, &*narrow));
-            if matches!(step, SmeltListStep::Done) { smelt_list_adopt_slots(&target, &mut source, held, index, &*erase); }
+            drop(source);
+            if matches!(step, SmeltListStep::Done) { smelt_list_adopt_slots(&target, &erased, held, index, &*erase); }
             step
         }) };
         let typed_any: ::std::rc::Weak<dyn ::std::any::Any> = typed_weak;
@@ -620,9 +622,12 @@ fn smelt_array_is_view(array: &SmeltArray) -> bool {
 /// Make each array in `erased[from..]` and at `index` the view of the typed list
 /// `typed` now holds for it: converting an array code outside put there
 /// (`(rows as unknown[]).push([3, 4])`) made a list with a buffer of its own.
-fn smelt_list_adopt_slots<T: Clone + 'static>(typed: &[T], erased: &mut [SmeltUnknown], from: usize, index: usize, erase: &impl Fn(T) -> SmeltUnknown) {
-    for (at, (value, slot)) in typed.iter().zip(erased).enumerate() {
-        if (at >= from || at == index) && matches!(slot, SmeltUnknown::Array(_)) && let view @ SmeltUnknown::Array(_) = erase(value.clone()) && matches!(&view, SmeltUnknown::Array(array) if smelt_array_is_view(array)) { *slot = view; }
+/// A step is asked for by any use of either list, so `erased` may be under a read:
+/// then its arrays stay as they are, and hold what they held.
+fn smelt_list_adopt_slots<T: Clone + 'static>(typed: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from: usize, index: usize, erase: &impl Fn(T) -> SmeltUnknown) {
+    let Ok(mut slots) = erased.try_borrow_mut() else { return };
+    for at in (from..typed.len()).chain((index < from).then_some(index)) {
+        if let (Some(value), Some(slot)) = (typed.get(at), slots.get_mut(at)) && matches!(slot, SmeltUnknown::Array(_)) && let view @ SmeltUnknown::Array(_) = erase(value.clone()) && matches!(&view, SmeltUnknown::Array(array) if smelt_array_is_view(array)) { *slot = view; }
     }
 }
 
