@@ -75,7 +75,9 @@
 use std::collections::HashSet;
 
 use smelt_hir::{PyInstanceTarget, Symbol, Type};
-use smelt_mir::{HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
+use smelt_mir::{
+    Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
+};
 
 /// Compute the set of class symbols that must be emitted as reference classes.
 ///
@@ -565,23 +567,30 @@ fn collect_body_field_write_triggers(
                 value:
                     Rvalue::DictRemoveKey {
                         dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
-                        ..
+                        key,
                     },
                 ..
             } = statement
-                && let Some(name) = class_name_of_decl(mir, locals, *base)
             {
-                references.insert(name);
+                references.extend(union_arms_written(
+                    mir,
+                    locals,
+                    *base,
+                    WrittenProperty::of_key(key),
+                ));
+                references.extend(class_name_of_decl(mir, locals, *base));
                 continue;
             }
             let Statement::AssignPlace { place, .. } = statement else {
                 continue;
             };
-            let base = match place {
-                Place::Field { base, .. } | Place::Index { base, .. } => *base,
+            let (base, property) = match place {
+                Place::Field { base, field } => (*base, WrittenProperty::Named(*field)),
+                Place::Index { base, index, .. } => (*base, WrittenProperty::of_key(index)),
                 // Neither names a base local whose class could be recorded.
                 Place::Local(_) | Place::Global { .. } => continue,
             };
+            references.extend(union_arms_written(mir, locals, base, property));
             let Some(name) = class_name_of_decl(mir, locals, base) else {
                 continue;
             };
@@ -593,6 +602,67 @@ fn collect_body_field_write_triggers(
             references.insert(name);
         }
     }
+}
+
+/// The property a write names.
+#[derive(Clone, Copy)]
+enum WrittenProperty<'mir> {
+    /// `value.name = ..`.
+    Named(Symbol),
+    /// `value["name"] = ..` and `delete value.name`.
+    Spelled(&'mir str),
+    /// `value[key] = ..`: known when the program runs.
+    Computed,
+}
+
+impl<'mir> WrittenProperty<'mir> {
+    /// The property the key operand `key` names.
+    fn of_key(key: &'mir Operand) -> Self {
+        match key {
+            Operand::Const(Constant::String(text)) => Self::Spelled(text),
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => Self::Computed,
+        }
+    }
+
+    /// Whether the record type `record` declares it.
+    fn is_declared_by(self, mir: &Mir, record: Symbol) -> bool {
+        match self {
+            Self::Named(field) => record_field_type(mir, record, field).is_some(),
+            Self::Spelled(key) => record_property(mir, record, key).is_some(),
+            Self::Computed => true,
+        }
+    }
+}
+
+/// The records a write of `property` through the union held by `base` can
+/// reach: every arm's record that declares it.
+///
+/// An arm holds the object the value entered with. By value that is a copy, and
+/// the write is lost to every other name of the object: after
+/// `const grow = (s: Round | Block) => { s.size = 9 }`, `grow(round)` left
+/// `round.size` as it was. An arm the program ruled out before the write is not
+/// in the type of `base`: a narrowed receiver is its own local.
+fn union_arms_written(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    base: LocalId,
+    property: WrittenProperty<'_>,
+) -> Vec<Symbol> {
+    let arms = usize::try_from(base.0)
+        .ok()
+        .and_then(|index| locals.get(index))
+        .and_then(|decl| match mir.types.get(decl.ty) {
+            Some(Type::Union(arms)) => Some(arms.as_slice()),
+            _ => None,
+        });
+    arms.unwrap_or_default()
+        .iter()
+        .filter_map(|arm| match mir.types.get(*arm) {
+            Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => Some(*name),
+            _ => None,
+        })
+        .filter(|record| property.is_declared_by(mir, *record))
+        .collect()
 }
 
 /// Record classes whose instances are installed as a call's `this` in a
