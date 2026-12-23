@@ -108,9 +108,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "node_parity"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     smelt_in(root, &["build"])?;
