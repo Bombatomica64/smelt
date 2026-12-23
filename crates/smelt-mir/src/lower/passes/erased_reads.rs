@@ -108,16 +108,36 @@ pub(in crate::lower) fn guard_erased_reads(
     Ok(())
 }
 
-/// The dictionaries `value` reads every value of.
-fn whole_dictionaries_read(value: &Rvalue) -> Vec<&Operand> {
-    match value {
-        Rvalue::DictProjection {
-            op: DictProjectionOp::Values | DictProjectionOp::Entries,
-            dict,
+/// The properties `operation` reads as an operation and not as a place, each
+/// with the value it reads it of: one (`o?.v`), or every one of a dictionary
+/// (`Object.values(d)`, `{ ...d }`).
+fn operation_reads(operation: Option<&Rvalue>) -> Vec<(&Operand, PropertyKey<'_>)> {
+    match operation {
+        Some(Rvalue::OptionalField { receiver, field }) => {
+            vec![(receiver, PropertyKey::Field(*field))]
         }
-        | Rvalue::DictCopy { dict }
-        | Rvalue::DictUpdate { other: dict, .. } => vec![dict],
-        Rvalue::DictAssign { sources, .. } => sources.iter().collect(),
+        Some(
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            }
+            | Rvalue::DictGet {
+                dict: receiver,
+                key: index,
+                ..
+            },
+        ) => vec![(receiver, PropertyKey::of_index(index))],
+        Some(
+            Rvalue::DictProjection {
+                op: DictProjectionOp::Values | DictProjectionOp::Entries,
+                dict,
+            }
+            | Rvalue::DictCopy { dict }
+            | Rvalue::DictUpdate { other: dict, .. },
+        ) => vec![(dict, PropertyKey::Computed)],
+        Some(Rvalue::DictAssign { sources, .. }) => sources
+            .iter()
+            .map(|source| (source, PropertyKey::Computed))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -259,35 +279,15 @@ impl GuardedBody<'_> {
             .is_some_and(|decl| self.strays.read_can_throw(decl.ty, key))
     }
 
-    /// Whether `statement` reads such a property as an operation (`o?.v`), or
-    /// every property of a dictionary, which a view of its object may have left
-    /// with such a value (`Object.values(d)`, `{ ...d }`).
+    /// Whether an operation of `statement` reads such a property.
     fn reads_stray(&self, statement: &Statement) -> bool {
-        let Some(value) = statement.value() else {
-            return false;
-        };
-        if whole_dictionaries_read(value)
+        operation_reads(statement.value())
             .into_iter()
-            .filter_map(Operand::local)
-            .any(|local| self.may_be_stray(local, PropertyKey::Computed))
-        {
-            return true;
-        }
-        let (object, key) = match value {
-            Rvalue::OptionalField { receiver, field } => (receiver, PropertyKey::Field(*field)),
-            Rvalue::OptionalIndex {
-                receiver, index, ..
-            }
-            | Rvalue::DictGet {
-                dict: receiver,
-                key: index,
-                ..
-            } => (receiver, PropertyKey::of_index(index)),
-            _ => return false,
-        };
-        object
-            .local()
-            .is_some_and(|local| self.may_be_stray(local, key))
+            .any(|(object, key)| {
+                object
+                    .local()
+                    .is_some_and(|local| self.may_be_stray(local, key))
+            })
     }
 
     /// The member of an erased value `statement` writes, as the local that holds

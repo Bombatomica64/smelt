@@ -513,10 +513,10 @@ impl<K, V> SmeltStoreCell<K, V> {
 // @smelt:if strays
         //~ A value `V` cannot be stays out of the cache: a read of its key asks
         //~ the record, and a read of every value throws first (`check_kept`).
-        let entries = match self.live_kept() {
-            Some(seen) => seen.into_iter().filter_map(|(name, value)| value.ok().map(|value| (name, value))).collect::<Vec<_>>(),
-            None => smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect::<Vec<_>>(),
-        };
+        let entries = self.live_kept().map_or_else(
+            || smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect::<Vec<_>>(),
+            |seen| seen.into_iter().filter_map(|(name, value)| value.ok().map(|value| (name, value))).collect::<Vec<_>>(),
+        );
 // @smelt:else
 //=         let entries = smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect::<Vec<_>>();
 // @smelt:end
