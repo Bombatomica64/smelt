@@ -19,19 +19,41 @@ type CallableAssignSources = (
 );
 
 impl ModuleBuilder<'_> {
+    /// Lower a call of `Object.assign` whose result the program drops, when its
+    /// target is a function. The call is then only for its effect on the
+    /// function; where the result is used, a decorated copy stands for both.
+    /// `None`, having lowered nothing, for any other call.
+    pub(in crate::lowering) fn object_assign_statement(
+        &mut self,
+        call: &CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        match call.arguments.as_slice() {
+            [target, sources @ ..] if !sources.is_empty() && self.calls_object_assign(call) => {
+                self.object_assign_function_target(target, sources, call, body)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether `call` calls the global `Object.assign`.
+    fn calls_object_assign(&self, call: &CallExpression<'_>) -> bool {
+        matches!(
+            &call.callee,
+            Expression::StaticMemberExpression(member)
+                if member.property.name == "assign"
+                    && matches!(&member.object, Expression::Identifier(object)
+                        if self.names_host(object.name.as_str(), "Object"))
+        )
+    }
+
     /// Lower TypeScript `Object.assign(target, ...sources)` for homogeneous record values.
     pub(in crate::lowering) fn object_assign_call(
         &mut self,
         call: &CallExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expression::StaticMemberExpression(member) = &call.callee else {
-            return Ok(None);
-        };
-        let Expression::Identifier(object) = &member.object else {
-            return Ok(None);
-        };
-        if !self.names_host(object.name.as_str(), "Object") || member.property.name != "assign" {
+        if !self.calls_object_assign(call) {
             return Ok(None);
         }
         let [target_arg, source_args @ ..] = call.arguments.as_slice() else {
@@ -121,7 +143,9 @@ impl ModuleBuilder<'_> {
             })));
         }
 
-        if let Some(expr) = self.object_assign_function_target(target_arg, source_args, call, body)? {
+        if let Some(expr) =
+            self.object_assign_function_target(target_arg, source_args, call, body)?
+        {
             return Ok(Some(expr));
         }
 

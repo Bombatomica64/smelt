@@ -758,6 +758,10 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(());
             }
+            if let Some(assigned) = self.object_assign_statement(call, body)? {
+                body.push_stmt_to_block(block, Stmt::Expr(assigned));
+                return Ok(());
+            }
         }
         if self.assertion_library_statement(expression, body)? {
             return Ok(());
