@@ -29,7 +29,7 @@
 //!    iteration keeps.
 //! 4. A read `xs[i]` is in bounds where `0 - i <= 0` and `i - len xs <= -1`.
 //!
-//! The rules of [`zone`] and [`flow`] are proved in AnTT on a model of them
+//! The rules of [`zone`] and [`flow`] are proved in `AnTT` on a model of them
 //! (`docs/antt-proofs.md`). Trusted are the translation in [`transfer`], its
 //! kill rules, and that this code does what the model does.
 //!

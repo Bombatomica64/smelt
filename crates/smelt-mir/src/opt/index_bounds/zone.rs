@@ -7,7 +7,7 @@
 //! a question is one look-up. Variable [`ZERO`] is the constant zero, which makes
 //! `x <= c` the fact `x - ZERO <= c`.
 //!
-//! The model of this file in `proofs/src` is proved in AnTT (`docs/antt-proofs.md`);
+//! The model of this file in `proofs/src` is proved in `AnTT` (`docs/antt-proofs.md`);
 //! each function here names its counterpart. The model's integers have no size.
 //! Here a sum that leaves `i64` gives no fact, which only forgets.
 
@@ -28,14 +28,14 @@ pub(super) fn plus(left: Bound, right: Bound) -> Bound {
 /// The stronger of two bounds that both hold (the model's `meet`).
 fn meet(left: Bound, right: Bound) -> Bound {
     match (left, right) {
-        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(one), Some(other)) => Some(one.min(other)),
         (known, None) | (None, known) => known,
     }
 }
 
 /// The bound that holds where either does (the model's `join`).
 fn join(left: Bound, right: Bound) -> Bound {
-    left.zip(right).map(|(a, b)| a.max(b))
+    left.zip(right).map(|(one, other)| one.max(other))
 }
 
 /// The fact `x - y <= c`.
@@ -73,27 +73,27 @@ pub(super) type Reached = Result<(), Unreachable>;
 impl Zone {
     /// Nothing known about `size` variables (the model's `anything`).
     pub(super) fn anything(size: usize) -> Self {
-        Self::table(size, |x, y| (x == y).then_some(0))
+        Self::table(size, |left, right| (left == right).then_some(0))
     }
 
-    /// The table with `entry(x, y)` at each pair.
+    /// The table with `entry(left, right)` at each pair.
     fn table(size: usize, entry: impl Fn(Var, Var) -> Bound) -> Self {
-        let pairs = (0..size).flat_map(|x| (0..size).map(move |y| (x, y)));
+        let pairs = (0..size).flat_map(|left| (0..size).map(move |right| (left, right)));
         Self {
             size,
-            bounds: pairs.map(|(x, y)| entry(x, y)).collect(),
+            bounds: pairs.map(|(left, right)| entry(left, right)).collect(),
         }
     }
 
-    /// The best known `c` of `x - y <= c` (the model's `entry`).
-    pub(super) fn bound(&self, x: Var, y: Var) -> Bound {
-        let row = x.checked_mul(self.size)?;
-        *self.bounds.get(row.checked_add(y)?)?
+    /// The best known `c` of `left - right <= c` (the model's `entry`).
+    pub(super) fn bound(&self, left: Var, right: Var) -> Bound {
+        let row = left.checked_mul(self.size)?;
+        *self.bounds.get(row.checked_add(right)?)?
     }
 
-    /// Whether `x - y <= c` holds in every state (the model's `implies`).
-    pub(super) fn implies(&self, x: Var, y: Var, c: i64) -> bool {
-        self.bound(x, y).is_some_and(|bound| bound <= c)
+    /// Whether `left - right <= most` holds in every state (the model's `implies`).
+    pub(super) fn implies(&self, left: Var, right: Var, most: i64) -> bool {
+        self.bound(left, right).is_some_and(|bound| bound <= most)
     }
 
     /// Whether `0 <= index` and `index < len` (the model's `in_bounds`).
@@ -103,9 +103,9 @@ impl Zone {
 
     /// Adds the bounds that go through `pivot` (the model's `relax`).
     fn relax(&mut self, pivot: Var) {
-        *self = Self::table(self.size, |x, y| {
-            let through = plus(self.bound(x, pivot), self.bound(pivot, y));
-            meet(self.bound(x, y), through)
+        *self = Self::table(self.size, |left, right| {
+            let through = plus(self.bound(left, pivot), self.bound(pivot, right));
+            meet(self.bound(left, right), through)
         });
     }
 
@@ -115,7 +115,7 @@ impl Zone {
         for pivot in pivots {
             self.relax(pivot);
         }
-        if (0..self.size).any(|x| self.bound(x, x).is_some_and(i64::is_negative)) {
+        if (0..self.size).any(|var| self.bound(var, var).is_some_and(i64::is_negative)) {
             return Err(Unreachable);
         }
         Ok(())
@@ -127,7 +127,7 @@ impl Zone {
     /// two ends of it are the only pivots to close over.
     pub(super) fn assume(&mut self, added: Fact) -> Reached {
         let Fact { left, right, bound } = added;
-        if bound.is_none_or(|c| self.implies(left, right, c)) {
+        if bound.is_none_or(|most| self.implies(left, right, most)) {
             return Ok(());
         }
         *self = self.with(added);
@@ -136,9 +136,9 @@ impl Zone {
 
     /// The table with `added` in it, not closed (the model's `insert`).
     pub(super) fn with(&self, added: Fact) -> Self {
-        Self::table(self.size, |x, y| {
-            let known = self.bound(x, y);
-            if (x, y) == (added.left, added.right) {
+        Self::table(self.size, |left, right| {
+            let known = self.bound(left, right);
+            if (left, right) == (added.left, added.right) {
                 meet(known, added.bound)
             } else {
                 known
@@ -146,41 +146,43 @@ impl Zone {
         })
     }
 
-    /// `x` now has some unknown value (the model's `forget`). The table is
-    /// closed, so what `x` said about the others stays.
-    pub(super) fn forget(&mut self, x: Var) {
-        *self = Self::table(self.size, |i, j| {
-            if i == j {
+    /// `var` now has some unknown value (the model's `forget`). The table is
+    /// closed, so what `var` said about the others stays.
+    pub(super) fn forget(&mut self, var: Var) {
+        *self = Self::table(self.size, |left, right| {
+            if left == right {
                 Some(0)
-            } else if i == x || j == x {
+            } else if left == var || right == var {
                 None
             } else {
-                self.bound(i, j)
+                self.bound(left, right)
             }
         });
     }
 
-    /// `x = y + d` for some `d` with `d <= most` and `-d <= least` (the model's
-    /// `move`, in `Sum`; its `assign` is `d = c`). `y` may be `x`.
-    pub(super) fn assign(&mut self, x: Var, y: Var, most: Bound, least: Bound) -> Reached {
-        if x == y {
-            // Each fact that names `x` moves with it.
-            *self = Self::table(self.size, |i, j| match (i == x, j == x) {
-                (true, false) => plus(self.bound(i, j), most),
-                (false, true) => plus(self.bound(i, j), least),
-                (true, true) | (false, false) => self.bound(i, j),
+    /// `var = from + d` for some `d` with `d <= most` and `-d <= least` (the
+    /// model's `move`, in `Sum`; its `assign` is `d = c`). `from` may be `var`.
+    pub(super) fn assign(&mut self, var: Var, from: Var, most: Bound, least: Bound) -> Reached {
+        if var == from {
+            // Each fact that names `var` moves with it.
+            *self = Self::table(self.size, |left, right| match (left == var, right == var) {
+                (true, false) => plus(self.bound(left, right), most),
+                (false, true) => plus(self.bound(left, right), least),
+                (true, true) | (false, false) => self.bound(left, right),
             });
             return Ok(());
         }
-        self.forget(x);
-        self.assume(fact(x, y, most))?;
-        self.assume(fact(y, x, least))
+        self.forget(var);
+        self.assume(fact(var, from, most))?;
+        self.assume(fact(from, var, least))
     }
 
     /// What holds in every state of either (the model's `merge`). The larger of
     /// two closed tables is closed.
     pub(super) fn merge(&self, other: &Self) -> Self {
-        Self::table(self.size, |x, y| join(self.bound(x, y), other.bound(x, y)))
+        Self::table(self.size, |left, right| {
+            join(self.bound(left, right), other.bound(left, right))
+        })
     }
 
     /// `self`, with each bound that `next` breaks moved up to the first of
@@ -190,8 +192,8 @@ impl Zone {
     /// widening: closing derives dropped bounds again, and repeating that need
     /// not end. [`Self::closed`] gives the state to work with.
     pub(super) fn widen(&self, next: &Self, thresholds: &[i64]) -> Self {
-        Self::table(self.size, |x, y| {
-            let (old, new) = (self.bound(x, y)?, next.bound(x, y)?);
+        Self::table(self.size, |left, right| {
+            let (old, new) = (self.bound(left, right)?, next.bound(left, right)?);
             if new <= old {
                 return Some(old);
             }

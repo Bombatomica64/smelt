@@ -289,7 +289,7 @@ impl Vars {
     }
 
     /// Whether the body has anything to reason about.
-    pub(super) fn is_empty(&self) -> bool {
+    pub(super) const fn is_empty(&self) -> bool {
         self.never_negative.is_empty()
     }
 
@@ -493,54 +493,60 @@ impl Vars {
         self.update(facts, dest, |zone, var| self.set(zone, var, definition))
     }
 
-    /// `x = left ± right` in `zone` (the model's `sum` and `difference`).
+    /// `var = left ± right` in `zone` (the model's `sum` and `difference`).
     ///
     /// A sum of two variables is not a difference bound. What the bounds of each
-    /// operand say about `x` and the other one is.
-    fn set(&self, zone: &mut Zone, x: Var, definition: Definition) -> Reached {
+    /// operand say about `var` and the other one is.
+    fn set(&self, zone: &mut Zone, var: Var, definition: Definition) -> Reached {
         let Definition {
             mut left,
             mut right,
             subtract,
         } = definition;
-        if !subtract && self.var(right) == x {
+        if !subtract && self.var(right) == var {
             std::mem::swap(&mut left, &mut right);
         }
-        let (a, b) = (self.var(left), self.var(right));
+        let (first, second) = (self.var(left), self.var(right));
         let (Some(minus_left), Some(minus_right)) =
             (left.offset.checked_neg(), right.offset.checked_neg())
         else {
-            zone.forget(x);
+            zone.forget(var);
             return Ok(());
         };
         // `right <= most` and `-right <= least`; the same for `left`.
-        let most = plus(zone.bound(b, ZERO), Some(right.offset));
-        let least = plus(zone.bound(ZERO, b), Some(minus_right));
+        let most = plus(zone.bound(second, ZERO), Some(right.offset));
+        let least = plus(zone.bound(ZERO, second), Some(minus_right));
         if subtract {
-            let above = plus(zone.bound(a, b), left.offset.checked_add(minus_right));
-            let below = plus(zone.bound(b, a), right.offset.checked_add(minus_left));
+            let above = plus(
+                zone.bound(first, second),
+                left.offset.checked_add(minus_right),
+            );
+            let below = plus(
+                zone.bound(second, first),
+                right.offset.checked_add(minus_left),
+            );
             zone.assign(
-                x,
-                a,
+                var,
+                first,
                 plus(least, Some(left.offset)),
                 plus(most, Some(minus_left)),
             )?;
-            zone.assume(fact(x, ZERO, above))?;
-            return zone.assume(fact(ZERO, x, below));
+            zone.assume(fact(var, ZERO, above))?;
+            return zone.assume(fact(ZERO, var, below));
         }
-        let left_most = plus(zone.bound(a, ZERO), Some(left.offset));
-        let left_least = plus(zone.bound(ZERO, a), Some(minus_left));
+        let left_most = plus(zone.bound(first, ZERO), Some(left.offset));
+        let left_least = plus(zone.bound(ZERO, first), Some(minus_left));
         zone.assign(
-            x,
-            a,
+            var,
+            first,
             plus(most, Some(left.offset)),
             plus(least, Some(minus_left)),
         )?;
-        if b == x {
+        if second == var {
             return Ok(());
         }
-        zone.assume(fact(x, b, plus(left_most, Some(right.offset))))?;
-        zone.assume(fact(b, x, plus(left_least, Some(minus_right))))
+        zone.assume(fact(var, second, plus(left_most, Some(right.offset))))?;
+        zone.assume(fact(second, var, plus(left_least, Some(minus_right))))
     }
 
     /// Applies one statement.
@@ -702,7 +708,8 @@ impl Vars {
     }
 }
 
-/// The facts of `x + c op y + d` (the model's `comparison_facts`).
+/// The facts of `left op right`, each a variable plus a constant (the model's
+/// `comparison_facts`).
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only `<`, `<=`, `>`, `>=` and equality give facts; `!=` and any other operator give none"
@@ -712,18 +719,22 @@ pub(super) fn comparison_facts(
     left: (Var, i64),
     right: (Var, i64),
 ) -> [Option<Fact>; 2] {
-    let ((x, c), (y, d)) = (left, right);
-    // `x - y <= d - c - strict`, and the same with the sides exchanged.
-    let below = |strict: i64| -> Bound { d.checked_sub(c)?.checked_sub(strict) };
-    let above = |strict: i64| -> Bound { c.checked_sub(d)?.checked_sub(strict) };
+    let ((left_var, left_offset), (right_var, right_offset)) = (left, right);
+    // `left_var - right_var <= right_offset - left_offset - strict`, and the
+    // same with the sides exchanged.
+    let below =
+        |strict: i64| -> Bound { right_offset.checked_sub(left_offset)?.checked_sub(strict) };
+    let above =
+        |strict: i64| -> Bound { left_offset.checked_sub(right_offset)?.checked_sub(strict) };
     match op {
-        BinOp::Lt => [Some(fact(x, y, below(1))), None],
-        BinOp::Lte => [Some(fact(x, y, below(0))), None],
-        BinOp::Gt => [Some(fact(y, x, above(1))), None],
-        BinOp::Gte => [Some(fact(y, x, above(0))), None],
-        BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => {
-            [Some(fact(x, y, below(0))), Some(fact(y, x, above(0)))]
-        }
+        BinOp::Lt => [Some(fact(left_var, right_var, below(1))), None],
+        BinOp::Lte => [Some(fact(left_var, right_var, below(0))), None],
+        BinOp::Gt => [Some(fact(right_var, left_var, above(1))), None],
+        BinOp::Gte => [Some(fact(right_var, left_var, above(0))), None],
+        BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => [
+            Some(fact(left_var, right_var, below(0))),
+            Some(fact(right_var, left_var, above(0))),
+        ],
         _ => [None, None],
     }
 }

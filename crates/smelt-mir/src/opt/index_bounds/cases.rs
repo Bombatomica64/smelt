@@ -1,9 +1,10 @@
-//! [`super::zone`] on the cases it shares with its AnTT model
+//! [`super::zone`] on the cases it shares with its `AnTT` model
 //! (`proofs/cases/zones.json`, format in `docs/antt-proofs.md`), and its
 //! incremental closure against the full one.
 
 #![expect(
     clippy::panic,
+    clippy::panic_in_result_fn,
     reason = "a case file that does not follow its format is a failed test"
 )]
 
@@ -147,23 +148,22 @@ fn zones_answer_the_shared_cases() {
     assert!(!cases.is_empty(), "zones.json has no cases");
     for case in cases {
         let names = Names::of(case);
-        let paths = case.get("join").map_or(std::slice::from_ref(case), items);
+        let paths = case
+            .get("join")
+            .map_or_else(|| std::slice::from_ref(case), items);
         let end = paths
             .iter()
             .filter_map(|path| names.path(path).ok())
             .reduce(|left, right| left.merge(&right));
-        let answer = match &end {
-            None => "unreachable",
-            Some(zone) => {
-                assert_closed(zone, case);
-                let Fact { left, right, bound } = names.fact(&case["query"]);
-                if bound.is_some_and(|c| zone.implies(left, right, c)) {
-                    "proved"
-                } else {
-                    "unproved"
-                }
+        let answer = end.as_ref().map_or("unreachable", |zone| {
+            assert_closed(zone, case);
+            let Fact { left, right, bound } = names.fact(&case["query"]);
+            if bound.is_some_and(|most| zone.implies(left, right, most)) {
+                "proved"
+            } else {
+                "unproved"
             }
-        };
+        });
         assert_eq!(case["answer"], answer, "{case}");
     }
 }
@@ -182,20 +182,24 @@ fn closing_over_the_ends_of_a_fact_is_enough() {
         (seed >> 33).checked_rem(below).unwrap_or(0)
     };
     let mut contradictions = 0_usize;
-    for _ in 0..500 {
+    for _ in 0..500_u32 {
         let mut zone = Zone::anything(SIZE);
-        for _ in 0..12 {
+        for _ in 0..12_u32 {
             let mut var = || usize::try_from(next(5)).unwrap_or(ZERO);
-            let (x, y) = (var(), var());
-            let c = i64::try_from(next(12)).unwrap_or(0).saturating_sub(3);
-            let full = zone.with(fact(x, y, Some(c))).closed();
-            let reached = zone.assume(fact(x, y, Some(c)));
-            assert_eq!(full.is_some(), reached.is_ok(), "{x} - {y} <= {c}");
+            let (left, right) = (var(), var());
+            let most = i64::try_from(next(12)).unwrap_or(0).saturating_sub(3);
+            let full = zone.with(fact(left, right, Some(most))).closed();
+            let reached = zone.assume(fact(left, right, Some(most)));
+            assert_eq!(
+                full.is_some(),
+                reached.is_ok(),
+                "{left} - {right} <= {most}"
+            );
             let Some(full) = full else {
                 contradictions = contradictions.saturating_add(1);
                 break;
             };
-            assert_eq!(full, zone, "{x} - {y} <= {c}");
+            assert_eq!(full, zone, "{left} - {right} <= {most}");
         }
     }
     assert!(contradictions > 0, "no program had a contradiction");

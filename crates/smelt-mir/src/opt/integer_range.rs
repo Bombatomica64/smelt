@@ -1882,7 +1882,7 @@ mod tests {
     use smelt_frontend_ts::{HirCtx, to_hir};
     use smelt_hir::FileId;
 
-    /// The cases [`Interval`] shares with its AnTT model
+    /// The cases [`Interval`] shares with its `AnTT` model
     /// (`proofs/cases/intervals.json`, format in `docs/antt-proofs.md`).
     #[test]
     fn intervals_answer_the_shared_cases() {
