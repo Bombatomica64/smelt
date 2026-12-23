@@ -1520,17 +1520,10 @@ impl ModuleBuilder<'_> {
         //
         // An optional erased member (`run?: any`) is one, unless the call tests
         // it (`o.run?.()`).
-        let erased_callee = match self.ctx.krate.types.get(callee_ty) {
-            Some(Type::Unknown) => Some(callee_ty),
-            Some(Type::Optional(inner, _))
-                if self.ctx.krate.types.get(*inner) == Some(&Type::Unknown)
-                    && !call.optional
-                    && !Self::static_chain_has_optional_link(member) =>
-            {
-                Some(*inner)
-            }
-            _ => None,
-        };
+        let tested = call.optional || Self::static_chain_has_optional_link(member);
+        let erased_callee = self
+            .erased_callee_type(callee_ty)
+            .filter(|erased| *erased == callee_ty || !tested);
         if let Some(erased_ty) = erased_callee {
             let span = self.span(call.span.start, call.span.end);
             let callee = self.bind_member_call_receiver(callee, member, body, span);
@@ -1728,15 +1721,23 @@ impl ModuleBuilder<'_> {
             (function_ty, function)
         });
         let args = self.private_callable_field_arguments(call, typed.as_ref(), body)?;
+        // Hono's `#renderer: Renderer` resolves through a conditional type
+        // (`ContextRenderer extends Function ? ...`) that carries no callable
+        // shape, so the read is erased, and so is its call.
+        if let Some(erased_ty) = self.erased_callee_type(callee_ty) {
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::ClosureCall { callee, args },
+                ty: erased_ty,
+                span: self.span(call.span.start, call.span.end),
+            })));
+        }
         let (function_ty, function) = match typed {
             Some((function_ty, Some(function))) => (function_ty, function),
             Some((_, None)) => return Ok(None),
-            // An ERASED callable field: Hono's `#renderer: Renderer` resolves
-            // through a conditional type (`ContextRenderer extends Function ?
-            // ...`) that carries no callable shape, so the read is `unknown`.
-            // The call is then the dynamic callable boundary, and the ABI is
-            // synthesized from the argument types exactly as the public
-            // callable-field path does for the same shape.
+            // A field whose type holds an erased part and no callable one. The
+            // call is the dynamic callable boundary, and the ABI is synthesized
+            // from the argument types exactly as the public callable-field path
+            // does for the same shape.
             None if self.is_nullishable_type(callee_ty)
                 || self.type_contains_unknown(callee_ty) =>
             {
@@ -1787,6 +1788,20 @@ impl ModuleBuilder<'_> {
             ty: function.return_ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// The erased type a callee of type `callee_ty` is called at: `callee_ty`
+    /// itself when erased, the erased member of an optional one (`run?: any`),
+    /// or none for a callee whose type says more.
+    fn erased_callee_type(&self, callee_ty: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+        let types = &self.ctx.krate.types;
+        match types.get(callee_ty) {
+            Some(Type::Unknown) => Some(callee_ty),
+            Some(Type::Optional(inner, _)) if types.get(*inner) == Some(&Type::Unknown) => {
+                Some(*inner)
+            }
+            _ => None,
+        }
     }
 
     /// Arguments of a private callable-field call.

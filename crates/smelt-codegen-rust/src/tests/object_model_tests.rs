@@ -472,13 +472,37 @@ export function doubled(): number[] {
 
 /// Calling an erased value that holds no function throws `TypeError` whatever
 /// the callee is, and the message names it as the source wrote it: a
-/// prototype-method read (`o.at`), any other member (`o.handler`), a binding.
+/// prototype-method read, any other member, an element, a computed key, a
+/// private field, a binding.
 #[test]
 fn an_erased_callee_is_named_in_its_type_error() {
     let source = source_for(
-        r"
-export function viaField(o: any): unknown {
-  return o.handler(1);
+        r#"
+export function viaField(o: any): unknown { return o.handler(1); }
+export function viaMethod(o: any): unknown { return o.at(1); }
+export function viaBinding(callback: any): unknown { return callback(1); }
+export function viaElement(list: any[]): unknown { return list[0](1); }
+export function viaKey(o: any, key: string): unknown { return o[key](1); }
+export class Host {
+  #run: any = 1;
+  start(): unknown { return this.#run(1); }
+}
+"#,
+    );
+    for (function, callee) in [
+        ("fn via_field(", "o.handler"),
+        ("fn via_method(", "o.at"),
+        ("fn via_binding(", "callback"),
+        ("fn via_element(", "list[0]"),
+        ("fn via_key(", "o[key]"),
+        ("fn start(", "this[#run]"),
+    ] {
+        let body = emitted_function_body(&source, function);
+        assert!(
+            body.contains("smelt_call_erased(") && body.contains(&format!("\"{callee}\")")),
+            "`{callee}` is not named:\n{body}"
+        );
+    }
 }
 
 export function viaMethod(o: any): unknown {

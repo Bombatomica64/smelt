@@ -1,0 +1,18 @@
+[9,2] | ["z","b"] | [] | 2 | 2 | [1,2]
+[1,9] | ["a","z"] | ["a"] | 2 | 2 | [1,1]
+[1,2,9] | ["a","b","z"] | ["a","b"] | 3 | 3 | [1,2,1]
+RangeError: Index 3 is out of bounds for an array of length 2 [1,2] | RangeError: Index 3 is out of bounds for an array of length 2 ["a","b"] | RangeError: Length 3 is out of bounds for an array of length 2 ["a","b"] | RangeError: Index 3 is out of bounds for an array of length 2 | RangeError: Index 3 is out of bounds for an array of length 2 | [1,2,null,1]
+RangeError: Index 5 is out of bounds for an array of length 2 [1,2] | RangeError: Index 5 is out of bounds for an array of length 2 ["a","b"] | RangeError: Length 5 is out of bounds for an array of length 2 ["a","b"] | RangeError: Index 5 is out of bounds for an array of length 2 | RangeError: Index 5 is out of bounds for an array of length 2 | [1,2,null,null,null,1]
+RangeError: Invalid array length ["a"] | RangeError: Invalid array length ["a"] | RangeError: Invalid array length ["a"]
+3 5
+RangeError: Index 1 is out of bounds for an array of length 0
+[[1,2]]
+2
+1
+0 0
+4 2 1 [1]
+loop 1
+[5]
+RangeError: Length 4 is out of bounds for an array of length 1
+RangeError: Length 2 is out of bounds for an array of length 1
+{"list":[1]}

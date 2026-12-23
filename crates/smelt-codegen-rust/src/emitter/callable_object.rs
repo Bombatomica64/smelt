@@ -333,10 +333,13 @@ impl FunctionEmitter<'_> {
                 if field_name.starts_with("__smelt_") {
                     return None;
                 }
-                Some(format!(
-                    "{}.{field_name}",
-                    self.local_description(*base, depth)?
-                ))
+                let base_name = self.local_description(*base, depth)?;
+                // V8 spells a private name in brackets: `this[#run]`.
+                Some(if field_name.starts_with('#') {
+                    format!("{base_name}[{field_name}]")
+                } else {
+                    format!("{base_name}.{field_name}")
+                })
             }
             Place::Index { base, index, .. } => {
                 let base_name = self.local_description(*base, depth)?;
