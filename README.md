@@ -322,6 +322,7 @@ Repository layout outside `crates/`:
 - [`specs/testing-strategy.md`](specs/testing-strategy.md): how generated Rust is checked against source behavior.
 - [`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md): the long-term goal of zero avoidable `SmeltUnknown`, with its milestones.
 - [`docs/null-and-undefined.md`](docs/null-and-undefined.md): how `null`, `undefined` and missing record keys are represented in Rust.
+- [`docs/list-gaps.md`](docs/list-gaps.md): a write that would leave a gap in a typed list throws, where Node leaves an empty slot.
 - [`docs/erasure-reasons.md`](docs/erasure-reasons.md), [`blocker-logs/typedness-report.md`](blocker-logs/typedness-report.md), [`blocker-logs/smelt-unknown-report.md`](blocker-logs/smelt-unknown-report.md): how type preservation is measured.
 - [`docs/metaprogramming.md`](docs/metaprogramming.md), [`docs/host-runtime-specialization.md`](docs/host-runtime-specialization.md): build-time specialization.
 - [`specs/config.md`](specs/config.md), [`specs/cli.md`](specs/cli.md): `Smelt.toml` and the CLI.

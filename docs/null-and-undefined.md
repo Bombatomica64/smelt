@@ -277,6 +277,6 @@ Still open, outside this rule:
 ## Open
 
 - Reads past the end of an array or a string. They are undecided and need their own decision, because the answer
-  affects the cost of every indexed loop.
+  affects the cost of every indexed loop. Writes past the end are decided: `list-gaps.md`.
 - A type that admits both, where nothing in the program can tell them apart, could be one `Option<T>`. That needs a
   whole-program proof that includes printing, JSON and `typeof`.
