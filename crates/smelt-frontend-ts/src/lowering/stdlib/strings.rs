@@ -1605,14 +1605,14 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.span.start, call.span.end);
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let mut text = None;
-        let mut join = |body: &mut Body, run: ExprKind| {
-            let part = body.push_expr(Expr {
+        let mut join = |target: &mut Body, run: ExprKind| {
+            let part = target.push_expr(Expr {
                 kind: run,
                 ty: string_ty,
                 span,
             });
             let joined = text.map_or(part, |before| {
-                body.push_expr(Expr {
+                target.push_expr(Expr {
                     kind: ExprKind::BinOp {
                         op: BinOp::Add,
                         lhs: before,
