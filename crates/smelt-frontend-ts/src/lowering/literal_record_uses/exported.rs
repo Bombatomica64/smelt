@@ -41,7 +41,7 @@
 //!   dictionary.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
@@ -63,7 +63,7 @@ pub(super) type ImportedUses = Result<Vec<SlotUse>, Disqualifier>;
 
 /// The uses importers make of the exported literal bindings of a crate.
 #[derive(Debug, Default)]
-pub(crate) struct ExportedLiterals {
+pub struct ExportedLiterals {
     /// The path of each module, by its [`SlotFile::Module`] index.
     files: Vec<String>,
     /// The imported uses of each module's exported literals, by the start of
@@ -181,7 +181,7 @@ fn plain_interfaces(
 #[derive(Default)]
 struct DeclaredInterfaces {
     /// Those at its top level, with their properties when they are plain.
-    top_level: HashMap<String, Option<Vec<InterfaceProperty>>>,
+    top_level: BTreeMap<String, Option<Vec<InterfaceProperty>>>,
     /// The names of those a namespace or a `declare module` block declares.
     nested: Vec<String>,
     /// How many such blocks enclose the node visited.
@@ -258,7 +258,7 @@ struct ProgramUses<'model, 'ast> {
     /// The imports of each binding.
     named: HashMap<QualifiedExport, Vec<Importer>>,
     /// The imports of each namespace object.
-    namespaces: HashMap<ModuleKey, Vec<Importer>>,
+    namespaces: BTreeMap<ModuleKey, Vec<Importer>>,
     /// The bindings code nobody lists can read; `None` when that is any.
     exposed: Option<HashSet<QualifiedExport>>,
 }
@@ -271,7 +271,7 @@ impl<'model, 'ast> ProgramUses<'model, 'ast> {
         public: &[ModuleKey],
     ) -> Self {
         let mut named: HashMap<_, Vec<_>> = HashMap::new();
-        let mut namespaces: HashMap<_, Vec<_>> = HashMap::new();
+        let mut namespaces: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for (module, record) in modules.iter().enumerate() {
             for (local, target) in graph.value_imports(&record.key) {
                 let importer = Importer { module, local };

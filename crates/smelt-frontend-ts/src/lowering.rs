@@ -19,7 +19,7 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
-pub(crate) use literal_record_uses::ExportedLiterals;
+pub use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;
 mod narrowing;

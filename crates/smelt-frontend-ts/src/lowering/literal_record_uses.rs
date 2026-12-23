@@ -137,7 +137,7 @@ use oxc::ast::ast::{
 use oxc::semantic::{AstNodes, NodeId, Scoping, Semantic, SemanticBuilder, SymbolId};
 use oxc::span::{GetSpan, Span};
 
-pub(crate) use self::exported::ExportedLiterals;
+pub use self::exported::ExportedLiterals;
 use self::exported::ImportedUses;
 use crate::context::ModuleKey;
 
