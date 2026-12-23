@@ -3702,7 +3702,11 @@ fn smelt_erased_invoke(function: &SmeltDynCallable, args: Vec<SmeltUnknown>) -> 
 /// throws JavaScript's `TypeError: <name> is not a function`.
 #[allow(dead_code)]
 fn smelt_call_erased(callee: SmeltUnknown, args: Vec<SmeltUnknown>, name: &str) -> SmeltUnknown {
-    match smelt_erased_callable(&callee) {
+    let function = match callee {
+        SmeltUnknown::Function(function) => Some(function),
+        holder => smelt_erased_callable(&holder),
+    };
+    match function {
         Some(function) => smelt_erased_invoke(&function, args),
         None => smelt_throw_not_callable(name),
     }

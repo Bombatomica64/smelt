@@ -62,3 +62,16 @@ grid[3] = [9];
 grid[0] = grid[0] ?? [];
 grid[0].push(1);
 console.log(grid[0].length, (grid[1] ?? []).length);
+const beds: number[][] = [];
+beds.length = 3;
+beds[0] = beds[0] ?? [];
+beds[0].push(1);
+console.log(beds.length, beds[0].length, (beds[1] ?? []).length);
+
+// The same array seen as `unknown[]` grows with it.
+const typed: number[] = [1];
+const view: unknown[] = typed;
+typed.length = 3;
+console.log(view.length, view === typed);
+view.push(4);
+console.log(typed.length, typed[3]);
