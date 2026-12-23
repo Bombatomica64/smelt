@@ -1308,14 +1308,14 @@ mod tests {
     /// gone by the time the order is computed.
     #[cfg(unix)]
     #[test]
-    fn every_spelling_of_a_file_is_one_source() -> Result<(), Box<dyn std::error::Error>> {
-        let directory = tempfile::tempdir()?;
+    fn every_spelling_of_a_file_is_one_source() {
+        let directory = tempfile::tempdir().expect("directory");
         let real = directory.path().join("real");
-        std::fs::create_dir_all(real.join("lib"))?;
-        std::fs::write(real.join("main.ts"), "import { b } from './lib/b';\nb;\n")?;
-        std::fs::write(real.join("lib/b.ts"), "export const b = 1;\n")?;
+        std::fs::create_dir_all(real.join("lib")).expect("directory");
+        std::fs::write(real.join("main.ts"), "import { b } from './lib/b';\nb;\n").expect("source");
+        std::fs::write(real.join("lib/b.ts"), "export const b = 1;\n").expect("source");
         let link = directory.path().join("link");
-        std::os::unix::fs::symlink(&real, &link)?;
+        std::os::unix::fs::symlink(&real, &link).expect("link");
 
         let roots = [
             link.join("main.ts"),
@@ -1324,9 +1324,10 @@ mod tests {
         ]
         .map(read_manifest_source)
         .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-        let sources = dependency_closure(roots, &[], &link, &[], None)?;
-        std::fs::remove_file(&link)?;
+        .collect::<Result<Vec<_>, _>>()
+        .expect("sources");
+        let sources = dependency_closure(roots, &[], &link, &[], None).expect("closure");
+        std::fs::remove_file(&link).expect("link");
 
         let names = sources
             .iter()
@@ -1335,7 +1336,6 @@ mod tests {
         assert_eq!(names, [Some("main.ts"), Some("b.ts")]);
         let order = module_run_order(&sources, &[real.join("lib/../main.ts")]);
         assert_eq!(order, [Some(1), Some(0)], "b runs before main imports it");
-        Ok(())
     }
 
     #[test]

@@ -214,11 +214,11 @@ impl ModuleKey {
 /// lowering starts, so a file that appears, moves or goes away meanwhile must
 /// not change which module it is.
 #[derive(Debug, Default)]
-pub(crate) struct ModuleKeys(HashMap<String, ModuleKey>);
+struct ModuleKeys(HashMap<String, ModuleKey>);
 
 impl ModuleKeys {
     /// The key of the module at `path`.
-    pub(crate) fn of_path(&mut self, path: &str) -> &ModuleKey {
+    fn of_path(&mut self, path: &str) -> &ModuleKey {
         self.0
             .entry(path.to_owned())
             .or_insert_with(|| ModuleKey::of_path(path))
@@ -374,7 +374,7 @@ pub struct HirCtx {
     /// see [`Self::latest_interface`].
     type_declarations: crate::type_declarations::TypeDeclarationIndex,
     /// The key of each path [`Self::module_key`] was asked for.
-    pub(crate) module_keys: ModuleKeys,
+    module_keys: ModuleKeys,
     /// What each module imports and exports, and which declaration an import
     /// names. The only answer to that question; see `crate::module_graph`.
     pub module_graph: crate::ModuleGraph,
@@ -866,6 +866,18 @@ impl HirCtx {
     /// compile.
     pub fn module_key(&mut self, path: &str) -> ModuleKey {
         self.module_keys.of_path(path).clone()
+    }
+
+    /// The first lowered module whose key `matches` accepts.
+    pub(crate) fn lowered_module(
+        &mut self,
+        matches: impl Fn(&ModuleKey) -> bool,
+    ) -> Option<&smelt_hir::Module> {
+        let keys = &mut self.module_keys;
+        self.krate
+            .modules
+            .iter()
+            .find(|module| matches(keys.of_path(&module.source.path)))
     }
 
     /// The item of the declaration `declared`, once its module published it.

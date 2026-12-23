@@ -6,23 +6,22 @@ use crate::HirCtx;
 /// meanwhile, and the next compile resolves it again.
 #[cfg(unix)]
 #[test]
-fn a_path_names_one_module_for_one_compile() -> std::io::Result<()> {
+fn a_path_names_one_module_for_one_compile() {
     let directory = std::env::temp_dir().join(format!("smelt-module-key-{}", std::process::id()));
-    std::fs::create_dir_all(&directory)?;
+    std::fs::create_dir_all(&directory).expect("directory");
     let real = directory.join("real.ts");
-    std::fs::write(&real, "")?;
+    std::fs::write(&real, "").expect("file");
     let link = directory.join("link.ts").display().to_string();
 
     let mut ctx = HirCtx::new();
     let missing = ctx.module_key(&link);
-    std::os::unix::fs::symlink(&real, &link)?;
+    std::os::unix::fs::symlink(&real, &link).expect("link");
     let kept = ctx.module_key(&link);
     let mut next = HirCtx::new();
     let resolved = next.module_key(&link);
     let target = next.module_key(&real.display().to_string());
-    std::fs::remove_dir_all(&directory)?;
+    std::fs::remove_dir_all(&directory).expect("cleanup");
 
     assert_eq!(kept, missing, "one compile sees one module");
     assert_eq!(resolved, target, "the next compile follows the new link");
-    Ok(())
 }
