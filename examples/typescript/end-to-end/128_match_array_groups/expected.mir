@@ -205,7 +205,7 @@ fn digits (FuncId(2)) -> String
     %14 = closure ClosureId(1) []
     %15 = list_map move %13, move %14
     %3 = string_join move %15, ""
-    %17 = unknown_is Null copy %1
+    %17 = copy %1 == none
     %18 = !move %17
     switch move %18 ? bb4 : bb5
   bb4:
