@@ -51,8 +51,7 @@ fn inner_count (FuncId(2)) -> Float
     %2 temp: Bool
     %3 temp: Float
     %4 temp: Float
-    %5 temp: Config
-    %6 temp: Float
+    %5 temp: Float
   bb0:
     %1 = copy %0.field9
     %2 = copy %1 == undefined
@@ -61,10 +60,9 @@ fn inner_count (FuncId(2)) -> Float
     %3 = -2.0
     goto bb4
   bb2:
-    %5 = move %1
-    %6 = call fn1(move %5) -> bb3
+    %5 = call fn1(move %1) -> bb3
   bb3:
-    %3 = move %6
+    %3 = move %5
     goto bb4
   bb4:
     return move %3

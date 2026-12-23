@@ -1004,9 +1004,18 @@ pub(crate) fn operand_type(
     caller: &MirFunction,
     operand: &Operand,
 ) -> Result<TypeId, BindingUnsupportedReason> {
+    operand_type_in(mir, &caller.locals, caller.language, operand)
+}
+
+/// [`operand_type`] in a body with these `locals`, written in `language`.
+pub(crate) fn operand_type_in(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    language: smelt_hir::Language,
+    operand: &Operand,
+) -> Result<TypeId, BindingUnsupportedReason> {
     match operand {
-        Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => caller
-            .locals
+        Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => locals
             .get(usize::try_from(local.0).unwrap_or(usize::MAX))
             .map(|decl| decl.ty)
             .ok_or(BindingUnsupportedReason::ShapeMismatch),
@@ -1014,7 +1023,7 @@ pub(crate) fn operand_type(
         | Operand::Move(Place::Field { .. } | Place::Index { .. } | Place::Global { .. }) => {
             Err(BindingUnsupportedReason::ProjectedOperand)
         }
-        Operand::Const(constant) => literal_type(mir, caller.language, constant)
+        Operand::Const(constant) => literal_type(mir, language, constant)
             .ok_or(BindingUnsupportedReason::MissingLiteralType),
     }
 }

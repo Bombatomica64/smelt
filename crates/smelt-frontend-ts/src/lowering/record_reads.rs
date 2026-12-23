@@ -465,10 +465,7 @@ impl ModuleBuilder<'_> {
         body: &Body,
     ) {
         if self.record_read_may_miss(body, value) {
-            self.ctx
-                .record_reads
-                .absent_locals
-                .insert(source_span(declaration));
+            self.note_absent_local(declaration);
         }
     }
 
@@ -484,6 +481,15 @@ impl ModuleBuilder<'_> {
             .record_reads
             .asserted_present
             .insert(source_span(span));
+    }
+
+    /// Record that the local declared at `declaration` may hold an absent value
+    /// its source type does not admit.
+    pub(in crate::lowering) fn note_absent_local(&mut self, declaration: Span) {
+        self.ctx
+            .record_reads
+            .absent_locals
+            .insert(source_span(declaration));
     }
 
     /// `value`, the lowering of the expression at `span`: where the source uses

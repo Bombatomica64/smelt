@@ -27,6 +27,12 @@
 //! (`FunctionEmitter::decide_call_monomorphization`): `put<T>(m: Map<string,
 //! T>, value: T)` called with a `Map<string, number | string>` and a `1` is
 //! `T = number | string`, which neither argument decides alone.
+//!
+//! A call whose result goes to a place of a wider type is instantiated at that
+//! type, where nothing can tell the difference
+//! ([`crate::destination_instances`]): `boxed(3)` into a `Box<number |
+//! string>`. The call still states `number`; the wider type is an answer of
+//! its own (`FunctionEmitter::widened_type_arguments`).
 
 use std::collections::HashMap;
 
@@ -80,6 +86,8 @@ pub(crate) struct CallKey {
     /// The callee's type parameters the call states a type for
     /// (`FunctionEmitter::stated_type_arguments`).
     stated: Vec<(Symbol, TypeId)>,
+    /// The ones the destination has wider (`crate::destination_instances`).
+    widened: Vec<(Symbol, TypeId)>,
 }
 
 /// One call's decision. A part that cannot be decided keeps its error for the
@@ -184,6 +192,7 @@ impl FunctionEmitter<'_> {
                 .collect::<Result<_, EmitError>>()?,
             dest: call.dest.filter(|_| reads_dest),
             stated: self.stated_type_arguments(call),
+            widened: self.widened_type_arguments(call).unwrap_or_default(),
         })
     }
 

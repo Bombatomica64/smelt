@@ -15,10 +15,15 @@
 //! that names no such field is an expando property the struct has no slot for,
 //! and is discarded.
 //!
-//! A field is a candidate when the value is assignable to it without a lossy
-//! conversion: the same type, or a function value stored into a
-//! callable-interface field (a record whose `__smelt_call` slot holds the
-//! call, which is how `HandlerInterface`-typed members are emitted). A
+//! A field is a candidate when the value can be one the field holds: the same
+//! type, a function value stored into a callable-interface field (a record
+//! whose `__smelt_call` slot holds the call, which is how
+//! `HandlerInterface`-typed members are emitted), or a value whose type shares
+//! an arm with the field's. The last covers a value typed by the union of the
+//! record's property types (`v: S[K]` with `K extends keyof S`, whose base
+//! constraint is that union) and an optional or union field: TypeScript ties the
+//! value's type to the key's, so the value holds an arm of the field the key
+//! selects, and is projected to it. An erased value can be any field's. A
 //! function field of a DIFFERENT signature is not a candidate: the key's
 //! static type (a union of member names in the source) is erased to `string`
 //! here, and only the fields the value's own signature fits can be the ones
@@ -60,17 +65,10 @@ impl FunctionEmitter<'_> {
             if key.starts_with('#') || key.starts_with("__smelt") {
                 continue;
             }
-            // A value typed by the union of the record's property types (`v:
-            // S[K]` with `K extends keyof S`, whose base constraint is that
-            // union) is stored into each field its union has an arm for,
-            // projected to that arm: TypeScript ties the value's type to the
-            // key's, so the arm the key selects is the one the value holds.
             let assignable = field.ty == value_ty
                 || (value_is_function && self.is_callable_interface_record(field.ty))
                 || self.same_call_signature(value_ty, field.ty)
-                || self
-                    .concrete_union_members(value_ty)
-                    .is_some_and(|members| members.contains(&field.ty));
+                || self.shares_arm(value_ty, field.ty);
             if !assignable {
                 continue;
             }
@@ -99,6 +97,28 @@ impl FunctionEmitter<'_> {
             self.operand_expr(value_operand)?.delimited(),
             arms.join(" "),
         ))))
+    }
+
+    /// Whether a value of type `value` can be one a slot of type `slot` holds
+    /// because both admit one same type, or `value` is erased and may hold any.
+    fn shares_arm(&self, value: TypeId, slot: TypeId) -> bool {
+        let slot_arms = self.present_arms(slot);
+        self.present_arms(value).iter().any(|arm| {
+            matches!(self.mir.types.get(*arm), Some(Type::Unknown)) || slot_arms.contains(arm)
+        })
+    }
+
+    /// The types a present value of type `ty` can have: `ty` without its
+    /// optional layers, a union as its arms.
+    fn present_arms(&self, ty: TypeId) -> Vec<TypeId> {
+        let (base, _, _) = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        match self.mir.types.get(base) {
+            Some(Type::Union(arms)) => arms
+                .iter()
+                .flat_map(|arm| self.present_arms(*arm))
+                .collect(),
+            _ => vec![base],
+        }
     }
 
     /// Whether two function types take the same parameters and return the

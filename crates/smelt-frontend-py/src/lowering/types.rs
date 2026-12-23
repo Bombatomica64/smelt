@@ -348,7 +348,7 @@ impl ModuleBuilder<'_> {
     /// * `type Result = Ok | Err` — the PEP 695 statement;
     /// * `Result = Union[Ok, Err]` / `Result = Ok | Err` — the pre-3.12 idiom,
     ///   accepted only when the right-hand side is itself a type expression
-    ///   (`Union[..]`/`Optional[..]`/`Callable[..]` or a PEP 604 `|` chain), so an ordinary
+    ///   (`Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` or a PEP 604 `|` chain), so an ordinary
     ///   value assignment is never mistaken for an alias.
     fn type_alias_parts(stmt: &Stmt) -> Option<(&str, &Expr)> {
         /// Whether an annotation names PEP 613's `TypeAlias`.
@@ -364,13 +364,13 @@ impl ModuleBuilder<'_> {
         /// Whether an expression is unambiguously a *type* expression.
         ///
         /// Only the forms that cannot appear as ordinary program data: a
-        /// `Union[..]`/`Optional[..]`/`Callable[..]` subscript, or a PEP 604 `A | B` chain of
+        /// `Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` subscript, or a PEP 604 `A | B` chain of
         /// type names.
         fn is_type_expression(value: &Expr) -> bool {
             match value {
                 Expr::Subscript(subscript) => matches!(
                     expr_type_name(&subscript.value),
-                    Some("Union" | "Optional" | "Callable")
+                    Some("Union" | "Optional" | "Callable" | "Literal")
                 ),
                 Expr::BinOp(binary) => {
                     binary.op == Operator::BitOr
@@ -668,6 +668,7 @@ impl ModuleBuilder<'_> {
                 };
                 self.union_from_types(types, span)
             }
+            "Literal" => self.literal_annotation(&sub.slice, span),
             "Callable" => {
                 // `Callable[[P1, P2], R]`
                 let (param_list_expr, return_expr) = two_type_args(&sub.slice, span)?;
@@ -713,6 +714,34 @@ impl ModuleBuilder<'_> {
                 Ok(self.intern_type(Type::Class { name: sym, args }))
             }
         }
+    }
+
+    /// Lower `Literal[v1, v2]` (PEP 586) to the type its values have: `str`
+    /// for `Literal["r", "w"]`, a union for values of several types, the enum
+    /// for `Literal[Color.RED]`. `ty` checked which values are allowed; the
+    /// Rust type holds any value of that type.
+    fn literal_annotation(&mut self, values: &Expr, span: Span) -> Result<TypeId, SmeltError> {
+        let members = match values {
+            Expr::Tuple(tuple) => tuple.elts.as_slice(),
+            single => std::slice::from_ref(single),
+        };
+        let mut types = Vec::new();
+        for member in members {
+            let ty = match member {
+                Expr::StringLiteral(_) => self.intern_type(Type::PyStr),
+                Expr::BooleanLiteral(_) => self.intern_type(Type::Bool),
+                // `Literal[-1]` is the other spelling of an `int`.
+                Expr::NumberLiteral(_) | Expr::UnaryOp(_) => self.intern_type(Type::PyInt),
+                Expr::BytesLiteral(bytes) => self.name_annotation("bytes", bytes.range)?,
+                Expr::Attribute(enum_member) => self.annotation_to_hir(&enum_member.value)?,
+                // `None`, or another `Literal[..]` or an alias of one.
+                nested => self.annotation_to_hir(nested)?,
+            };
+            if !types.contains(&ty) {
+                types.push(ty);
+            }
+        }
+        self.union_from_types(types, span)
     }
 
     /// Lower a PEP 604 `T | U | V` expression to Optional or Union.

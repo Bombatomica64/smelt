@@ -58,7 +58,8 @@ pub(in crate::lowering) struct ForwardingCallback {
 }
 
 impl ModuleBuilder<'_> {
-    /// Build `callback` as a closure taking `params`.
+    /// Build `callback` as a closure for a receiver that passes `params`. It
+    /// takes the leading ones it forwards.
     pub(in crate::lowering) fn forwarding_closure(
         &mut self,
         callback: ForwardingCallback,
@@ -90,6 +91,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let params = params.get(..callback.arity).unwrap_or(params);
         let mut closure_body = Body::new(None, span);
         let closure_params = params
             .iter()
@@ -223,7 +225,7 @@ impl ModuleBuilder<'_> {
         closure_body: &mut Body,
         span: Span,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let args = params.get(..callback.arity).unwrap_or(params).to_vec();
+        let args = params.to_vec();
         let kind = match callback.target {
             ForwardTarget::Item { function, ty } => {
                 let item = self.callback_function_item(function, span)?;

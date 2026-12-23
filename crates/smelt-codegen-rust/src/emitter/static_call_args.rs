@@ -502,15 +502,42 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Vec<RustExpr>, EmitError> {
-        arguments
-            .kinds
-            .iter()
-            .zip(args)
-            .filter_map(|(kind, arg)| {
-                self.render_static_call_argument(kind, function, arg, callee_bindings)
-                    .transpose()
-            })
-            .collect()
+        let mut rendered = Vec::with_capacity(args.len());
+        for (index, (kind, arg)) in arguments.kinds.iter().zip(args).enumerate() {
+            let omittable = function.rest != Some(index)
+                && function
+                    .required_params
+                    .is_some_and(|required| index >= required);
+            let zero_defaulted = if let StaticArgumentKind::AtType(ty)
+            | StaticArgumentKind::Coerced { target_ty: ty }
+            | StaticArgumentKind::MutableReference {
+                substituted_target_ty: ty,
+                ..
+            } = kind
+                && omittable
+            {
+                self.zero_defaulted_operand(
+                    arg,
+                    (*ty, omittable),
+                    &self.callee_parameter_render_scope(function),
+                )?
+            } else {
+                None
+            };
+            match zero_defaulted {
+                Some(value) if matches!(kind, StaticArgumentKind::MutableReference { .. }) => {
+                    rendered.push(RustExpr::loose(format!("&mut ({})", value.delimited())));
+                }
+                Some(value) => rendered.push(value),
+                None => rendered.extend(self.render_static_call_argument(
+                    kind,
+                    function,
+                    arg,
+                    callee_bindings,
+                )?),
+            }
+        }
+        Ok(rendered)
     }
 
     /// Decide how the arguments of the call `function(args)` cross, for a call

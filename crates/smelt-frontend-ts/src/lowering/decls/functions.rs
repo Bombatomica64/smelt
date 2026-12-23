@@ -5,14 +5,14 @@
 //! modules of `decls`.
 
 use crate::SmeltError;
+use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
-use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, LocalDecl,
-    Param, Pattern, Span, Stmt, Type,
+    Param, Span, Type,
 };
 
 /// A function declaration lowered by
@@ -93,13 +93,7 @@ impl ModuleBuilder<'_> {
         }
         // `Function.length` counts the leading parameters before the first
         // optional or defaulted one, the same rule named-function lowering uses.
-        let required_params = method
-            .value
-            .params
-            .items
-            .iter()
-            .position(|param| param.optional || Self::formal_parameter_has_default(param))
-            .unwrap_or(method.value.params.items.len());
+        let required_params = Self::required_parameter_count(&method.value.params);
         // The rest parameter is the LAST entry of `params`, at index
         // `items.len()`, as in every other function type.
         let rest = match method.value.params.rest.as_ref() {
@@ -312,8 +306,7 @@ impl ModuleBuilder<'_> {
                 body.set_generator(function.generator);
                 let mut params = Vec::new();
 
-                let mut destructured_params = Vec::new();
-                let mut defaulted_params = Vec::new();
+                let mut bound_params = Vec::new();
                 // A `function` that reads its own `arguments` is variadic: the object is the
                 // ACTUAL argument list, which a declared-arity signature cannot carry (see
                 // `lowering::arguments_forwarding`). Replace the parameter list with one rest
@@ -387,13 +380,14 @@ impl ModuleBuilder<'_> {
                         this.scope.mark_date_value(local);
                     }
                     if let Some(source_name) = source_name {
-                        this.scope.bind(source_name.clone(), local);
-                        if let Some(initializer) = default_initializer {
-                            defaulted_params.push((local, ty, initializer, param_name, source_name, span));
-                        }
-                    } else {
-                        destructured_params.push((&param.pattern, local, ty));
+                        this.scope.bind(source_name, local);
                     }
+                    bound_params.extend(BoundParam::new(
+                        param,
+                        default_initializer,
+                        (local, ty),
+                        (param_name, span),
+                    ));
                     params.push(Param {
                         name: param_name,
                         local,
@@ -498,31 +492,13 @@ impl ModuleBuilder<'_> {
                 };
                 let required_params = overload.map_or_else(
                     || {
-                        function
-                            .params
-                            .items
-                            .iter()
-                            .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                            .unwrap_or(function.params.items.len())
+                        Self::required_parameter_count(&function.params)
                     },
                     |overload| overload.params.len(),
                 );
 
                 let mut errors = Vec::new();
-                for (pattern, local, ty) in destructured_params {
-                    let root = body.root;
-                    let value = body.push_expr(Expr {
-                        kind: ExprKind::Local(local),
-                        ty,
-                        span: this.span(pattern.span().start, pattern.span().end),
-                    });
-                    if let Err(error) =
-                        this.binding_declaration(pattern, Some(value), Some(ty), false, &mut body, root)
-                    {
-                        errors.push(error);
-                    }
-                }
-                if let Err(error) = this.apply_parameter_defaults(defaulted_params, &mut body) {
+                if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                     errors.push(error);
                 }
                 if let Err(error) =
@@ -632,91 +608,13 @@ impl ModuleBuilder<'_> {
         param.initializer.is_some() || matches!(param.pattern, BindingPattern::AssignmentPattern(_))
     }
 
-    /// Emit the body prelude that applies declared parameter defaults.
-    ///
-    /// Each defaulted parameter arrives on the ABI as `Optional<T>` and is
-    /// shadowed by a body-scoped `T` local initialized to `param ?? <default>`,
-    /// mirroring JavaScript's per-call evaluation of defaults in callee scope.
-    /// Later defaults may reference earlier parameters, which by then already
-    /// resolve to their applied-default locals.
-    ///
-    /// Shared by free functions, methods, and constructors so all three agree on
-    /// the ABI and on when a default is applied.
-    pub(in crate::lowering) fn apply_parameter_defaults<'src>(
-        &mut self,
-        defaulted_params: Vec<(
-            smelt_hir::LocalId,
-            smelt_hir::TypeId,
-            &'src Expression<'src>,
-            smelt_hir::Symbol,
-            String,
-            Span,
-        )>,
-        body: &mut Body,
-    ) -> Result<(), SmeltError> {
-        let mut first_error = None;
-        for (abi_local, abi_ty, initializer, param_name, source_name, span) in defaulted_params {
-            let inner_ty = match self.ctx.krate.types.get(abi_ty) {
-                Some(Type::Optional(inner, _)) => *inner,
-                _ => abi_ty,
-            };
-            let optional = body.push_expr(Expr {
-                kind: ExprKind::Local(abi_local),
-                ty: abi_ty,
-                span,
-            });
-            let fallback = match self.expression_with_hint(initializer, body, Some(inner_ty)) {
-                Ok(value) => value,
-                Err(error) => {
-                    first_error = first_error.or(Some(error));
-                    continue;
-                }
-            };
-            let value = if matches!(
-                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, abi_ty),
-                (_, true, true)
-            ) {
-                // `x: T | null = d`: `??` would replace a `null` too, so only
-                // `undefined` selects the default and `null` passes through.
-                self.undefined_default_expr(abi_local, abi_ty, inner_ty, fallback, span, body)
-            } else {
-                body.push_expr(Expr {
-                    kind: ExprKind::OptionalCoalesce { optional, fallback },
-                    ty: inner_ty,
-                    span,
-                })
-            };
-            let applied = body.push_local(LocalDecl {
-                name: Some(param_name),
-                ty: inner_ty,
-                mutable: true,
-                span,
-            });
-            if self.type_is_known_date_value(inner_ty) {
-                self.scope.mark_date_value(applied);
-            }
-            self.scope.bind(source_name, applied);
-            let pat = body.push_pattern(Pattern::Binding(applied));
-            let root = body.root;
-            body.push_stmt_to_block(
-                root,
-                Stmt::Let {
-                    pat,
-                    ty: inner_ty,
-                    value: Some(value),
-                },
-            );
-        }
-        first_error.map_or(Ok(()), Err)
-    }
-
     /// `param === undefined ? fallback : param`, with the present arm at
     /// `inner_ty` (the parameter's own type, which still admits `null`).
     ///
     /// The default of a parameter whose annotation admits `null` (an ABI of
     /// both absences, `Option<Option<T>>`): JavaScript applies a default for
     /// `undefined` only.
-    fn undefined_default_expr(
+    pub(in crate::lowering) fn undefined_default_expr(
         &mut self,
         abi_local: smelt_hir::LocalId,
         abi_ty: smelt_hir::TypeId,
@@ -855,27 +753,15 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the checker reads `param`'s annotation as an object type with
-    /// named properties.
-    fn annotation_is_named_object_type(&self, param: &oxc::ast::ast::FormalParameter<'_>) -> bool {
-        let (Some(annotation), Some(facts)) = (&param.type_annotation, self.ts_facts) else {
-            return false;
-        };
-        let span = GetSpan::span(&annotation.type_annotation);
-        facts
-            .type_node_at(&self.path, span.start, span.end)
-            .is_some_and(|ty| matches!(&ty.kind, smelt_ts_model::TsTypeKind::Object(object) if !object.properties.is_empty()))
-    }
-
     /// The type a parameter annotated `ty` takes: what the function really
     /// accepts, where that is wider than the annotation.
     ///
     /// A parameter of a function in an `as any` object accepts any value
-    /// (`unchecked_params`, the erased type). An annotated record type is
-    /// `Option` when the body tests the parameter for presence
-    /// (`presence_tested_locals`): such a function accepts an absent value
-    /// whatever its annotation says, and a record struct has no way to hold
-    /// one.
+    /// (`unchecked_params`, the erased type). A parameter annotated as a
+    /// record is `Option` when the body tests the parameter for presence (`presence_tested_locals`): such a function
+    /// accepts an absent value whatever its annotation says (`if (!obj) return
+    /// {}`), and a record has no way to hold one. A use of the parameter as an
+    /// object where the test does not cover it throws on an absent one.
     pub(in crate::lowering) fn presence_widened_param_type(
         &mut self,
         param: &oxc::ast::ast::FormalParameter<'_>,
@@ -895,24 +781,27 @@ impl ModuleBuilder<'_> {
                 "parameter of a function in an `as any` object",
             );
         }
-        let tested = matches!(
-            &param.pattern,
-            BindingPattern::BindingIdentifier(binding)
-                if self.presence_widened_bindings.contains_key(&binding.span.start)
-        );
-        // A `Dict` here is either a record struct (an object type with named
-        // properties, spelled inline or through an alias) or a real `Record`,
-        // which holds no fields to miss and keeps its plain ABI. The name of an
-        // alias that already admits `null` is not a record item either.
-        let record = match self.ctx.krate.types.get(ty) {
+        let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
+            return ty;
+        };
+        if !self
+            .presence_widened_bindings
+            .contains_key(&binding.span.start)
+        {
+            return ty;
+        }
+        // The name of an alias that already admits `null` is not a record item.
+        let object = match self.ctx.krate.types.get(ty) {
             Some(Type::Class { name, .. }) => {
                 let item = *name;
                 self.find_interface(item).is_some() || self.class_by_symbol(item).is_some()
             }
-            Some(Type::Dict(..)) => self.annotation_is_named_object_type(param),
+            Some(Type::Dict(..)) => true,
             _ => false,
         };
-        if tested && record {
+        if object {
+            let declaration = self.span(binding.span.start, binding.span.end);
+            self.note_absent_local(declaration);
             self.ctx
                 .krate
                 .types
@@ -922,21 +811,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The ABI type of a `function` parameter together with the default
-    /// initializer its body prelude must apply, if any.
-    ///
-    /// This is the one rule every `function` form (top-level item, nested
-    /// local declaration, and the hoisting prepass that reserves the nested
-    /// declaration's local) shares, so a caller sees the same signature
-    /// wherever the callee is declared. A default initializer makes the
-    /// parameter optional for callers: the ABI parameter is `Optional<T>` and
-    /// [`Self::apply_parameter_defaults`] applies the default in the callee
-    /// (JavaScript evaluates defaults per call, in callee scope). A default
-    /// that equals the type's zero value keeps the plain ABI, because call
-    /// sites already synthesize exactly that value for an omitted argument
-    /// (see [`Self::initializer_is_type_zero_default`]). Only an identifier
-    /// parameter carries a prelude default; a destructured one is bound by
-    /// its own pattern lowering.
     /// The implementation parameter type at `index` of the overloaded
     /// function `name_text`, made optional when some overload omits it.
     ///
@@ -991,26 +865,11 @@ impl ModuleBuilder<'_> {
         param: &'src oxc::ast::ast::FormalParameter<'src>,
     ) -> Result<(smelt_hir::TypeId, Option<&'src Expression<'src>>), SmeltError> {
         let ty = self.function_parameter_type(param)?;
-        let default_initializer = matches!(param.pattern, BindingPattern::BindingIdentifier(_))
-            .then_some(param.initializer.as_deref())
-            .flatten()
-            .filter(|initializer| !self.initializer_is_type_zero_default(initializer));
         // Only `undefined` (an omitted argument included) takes the default;
         // `null` is a value. So the ABI admits `undefined` on top of what the
         // annotation admits: `x: T | null = d` is `Option<Option<T>>`, whose
         // outer `None` alone runs the default.
-        let (_, admits_undefined, _) =
-            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        let ty = if default_initializer.is_some() && !admits_undefined {
-            smelt_hir::type_normalize::wrap_optional(
-                &mut self.ctx.krate.types,
-                ty,
-                smelt_hir::Absence::Undefined,
-            )
-        } else {
-            ty
-        };
-        Ok((ty, default_initializer))
+        Ok(self.defaulted_parameter_abi(param, ty))
     }
 
     /// Return whether a constructor statement is a bare `super(...)` call.

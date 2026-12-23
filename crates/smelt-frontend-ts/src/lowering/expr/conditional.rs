@@ -133,6 +133,10 @@ impl ModuleBuilder<'_> {
             || then_is_primitive
         {
             type_hint
+        } else if self.match_array_absences(then_ty).is_some() {
+            // An array literal beside a match is the match's array view, not
+            // a match.
+            Some(self.match_array_view_type())
         } else {
             Some(then_ty)
         };
@@ -170,7 +174,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` names a stdlib class backed by a concrete Rust runtime
     /// type (`StdlibClass::has_concrete_runtime_type`).
-    fn concrete_stdlib_class_type(&self, ty: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn concrete_stdlib_class_type(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
             if self
                 .ctx
@@ -285,6 +289,66 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// Whether `ty` is a regex match or its array view, possibly absent: the
+    /// absences it holds (`undefined`, `null`), or `None` for any other type.
+    fn match_array_absences(&self, ty: smelt_hir::TypeId) -> Option<(bool, bool)> {
+        let types = &self.ctx.krate.types;
+        let (base, undefined, null) = smelt_hir::type_normalize::peel_optional(types, ty);
+        let is_match = match types.get(base) {
+            Some(Type::Class { name, .. }) => {
+                self.match_stdlib_class(*name) == Some(smelt_stdlib::StdlibClass::Match)
+            }
+            Some(Type::List(item)) => matches!(
+                types.get(*item),
+                Some(Type::Optional(group, smelt_hir::Absence::Undefined))
+                    if types.get(*group) == Some(&Type::String)
+            ),
+            _ => false,
+        };
+        is_match.then_some((undefined, null))
+    }
+
+    /// The join of a regex match, or its array view, with a list of strings:
+    /// the view ([`Self::match_array_view_type`]), whose groups keep the
+    /// `undefined` that TypeScript's `RegExpMatchArray` does not show.
+    fn match_array_join(
+        &mut self,
+        body: &Body,
+        then_expr: smelt_hir::ExprId,
+        else_expr: smelt_hir::ExprId,
+    ) -> Option<smelt_hir::TypeId> {
+        let mut absences = (false, false);
+        let mut matched = false;
+        for arm in [then_expr, else_expr] {
+            let arm_ty = Self::expr_ty(body, arm);
+            let (undefined, null) = if let Some(held) = self.match_array_absences(arm_ty) {
+                matched = true;
+                held
+            } else {
+                let types = &self.ctx.krate.types;
+                let (base, undefined, null) =
+                    smelt_hir::type_normalize::peel_optional(types, arm_ty);
+                let is_strings = matches!(types.get(base), Some(Type::List(item))
+                    if types.get(*item) == Some(&Type::String));
+                if !is_strings && !Self::is_empty_list_expr(body, arm) {
+                    return None;
+                }
+                (undefined, null)
+            };
+            absences = (absences.0 || undefined, absences.1 || null);
+        }
+        if !matched {
+            return None;
+        }
+        let view = self.match_array_view_type();
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            view,
+            absences.0,
+            absences.1,
+        ))
+    }
+
     /// The type of a ternary `c ? a : b` whose arms lowered to `then_expr`
     /// and `else_expr`: the conditional expression's own join, in value and
     /// argument position alike.
@@ -335,6 +399,8 @@ impl ModuleBuilder<'_> {
             joined
         } else if then_ty == else_ty {
             then_ty
+        } else if let Some(view) = self.match_array_join(body, then_expr, else_expr) {
+            view
         } else if self.numeric_type_compatible(then_ty, else_ty) {
             self.ctx.krate.types.intern(Type::Float)
         } else if matches!(

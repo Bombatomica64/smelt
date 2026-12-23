@@ -295,10 +295,7 @@ impl LoweringCtx<'_> {
                 self.write_back_place_receivers(writebacks)?;
                 Ok(())
             }
-            HirStmt::Expr(expr) => {
-                self.lower_expr(*expr)?;
-                Ok(())
-            }
+            HirStmt::Expr(expr) => self.lower_discarded(*expr),
             HirStmt::Return(Some(expr)) => {
                 let returned = self.lower_expr(*expr)?;
                 let info = self.hir_expr(*expr)?;
@@ -502,6 +499,68 @@ impl LoweringCtx<'_> {
 
         self.switch_to(after);
         Ok(())
+    }
+
+    /// Lowers an expression for its effects alone.
+    ///
+    /// A conditional is then the `if` a statement would spell
+    /// (`signal?.addEventListener(..);` runs the call where the receiver is
+    /// present): its arms join no value, so none is converted to their common
+    /// type or stored.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "two kinds have a statement form; every other expression is lowered as a value"
+    )]
+    fn lower_discarded(&mut self, expr: ExprId) -> Result<(), LowerError> {
+        if self.exprs.contains_key(&expr) {
+            return Ok(());
+        }
+        let info = self.hir_expr(expr)?.clone();
+        let span = info.span;
+        match info.kind {
+            smelt_hir::ExprKind::Block(block) => {
+                let tail = self.hir_block(block)?.tail;
+                self.lower_block_stmts(block)?;
+                tail.map_or(Ok(()), |value| self.lower_discarded(value))
+            }
+            smelt_hir::ExprKind::Conditional {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                let cond_operand = self.lower_expr(cond)?;
+                let then_block = self.function.push_block(span);
+                let else_block = self.function.push_block(span);
+                self.terminate(Terminator::Switch {
+                    cond: cond_operand,
+                    then_block,
+                    else_block,
+                })?;
+                self.switch_to(then_block);
+                self.lower_discarded(then_expr)?;
+                if matches!(
+                    self.hir_expr(else_expr)?.kind,
+                    smelt_hir::ExprKind::Literal(_)
+                ) {
+                    self.terminate_if_open(Terminator::Goto(else_block))?;
+                    self.switch_to(else_block);
+                    return Ok(());
+                }
+                let then_tail = self.current_block;
+                self.switch_to(else_block);
+                self.lower_discarded(else_expr)?;
+                let else_tail = self.current_block;
+                // After both arms' own blocks, as the value form does.
+                let join = self.function.push_block(span);
+                for arm in [then_tail, else_tail] {
+                    self.switch_to(arm);
+                    self.terminate_if_open(Terminator::Goto(join))?;
+                }
+                self.switch_to(join);
+                Ok(())
+            }
+            _ => self.lower_expr(expr).map(|_| ()),
+        }
     }
 
     /// Lowers an if statement to MIR with switch terminator.

@@ -587,7 +587,7 @@ impl ModuleBuilder<'_> {
             let key_ty = self.ts_type_to_hir(&indexed.index_type)?;
             if matches!(
                 self.ctx.krate.types.get(key_ty),
-                Some(Type::TypeParam { .. } | Type::Mapped(_))
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::String | Type::PropKey)
             ) && let Some(read) = self.keyof_record_read_type(object_ty, key_ty)
             {
                 return Ok(read);

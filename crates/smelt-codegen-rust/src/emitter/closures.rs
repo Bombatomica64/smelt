@@ -1273,6 +1273,16 @@ impl FunctionEmitter<'_> {
             Some(Type::Generator { return_ty, .. }) if self.function.is_generator => *return_ty,
             _ => self.function.return_ty,
         };
+        // A predicate may return any value (`rows.filter((row) => row.ok)`): its
+        // caller tests what it returned, so an absent value is a `false`.
+        if matches!(self.mir.types.get(declared), Some(Type::Bool))
+            && matches!(
+                self.mir.types.get(self.operand_ty(operand)?),
+                Some(Type::Optional(..))
+            )
+        {
+            return Ok((self.truthy_operand_expr(operand)?, declared));
+        }
         let settled_ty = match self.mir.types.get(declared) {
             Some(Type::Future(item)) => *item,
             _ => declared,
@@ -2038,6 +2048,28 @@ impl FunctionEmitter<'_> {
             },
             |id| self.closure_expr_for_type(id, dest_ty),
         )
+    }
+
+    /// The callback `operand` as a list, form or sort operation takes it: the
+    /// closure it was constructed as, or the function value it holds.
+    ///
+    /// The operation keeps the value it is given, so one a later statement
+    /// still reads (`const by = up ? asc : desc; xs.sort(by); ys.sort(by)`) is
+    /// a new handle to it. A callback parameter is borrowed.
+    pub(super) fn called_callback_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+        if let Ok(constructed) = self.closure_operand_expr_for_declared_type(operand) {
+            return Ok(constructed);
+        }
+        let value = self.operand_expr(operand)?;
+        let read_again = match operand {
+            Operand::Copy(place @ Place::Local(_)) => !self.is_function_parameter_place(place)?,
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
+        };
+        Ok(if read_again && !value.is_borrowed_callback() {
+            value.cloned_value()
+        } else {
+            value
+        })
     }
 
     /// The closure constructed into `local`.

@@ -475,12 +475,7 @@ impl ModuleBuilder<'_> {
                 for param in &function.params.items {
                     params.push(self.function_parameter_abi(param)?.0);
                 }
-                let required_params = function
-                    .params
-                    .items
-                    .iter()
-                    .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                    .unwrap_or(function.params.items.len());
+                let required_params = Self::required_parameter_count(&function.params);
                 let return_ty = function
                     .return_type
                     .as_ref()

@@ -20,6 +20,7 @@ fn pick (FuncId(0)) -> String
     %17 temp: Bool
     %18 temp: String
     %19 temp: String
+    %20 temp: __SmeltMatch
   bb0:
     %3 = global_get #0
     %1 = regex_find move %3, move %0
@@ -28,17 +29,15 @@ fn pick (FuncId(0)) -> String
   bb1:
     return "none"
   bb2:
-    %6 = copy %1
-    %7 = move %6
+    %20 = move %1
+    %7 = copy %20
     %2 = list_find move %7, "", 1.0
     %9 = "" + move %2
     %10 = move %9 + ":"
-    %11 = copy %1
-    %12 = len move %11
+    %12 = len copy %20
     %13 = move %10 + move %12
     %14 = move %13 + ":"
-    %15 = move %1
-    %16 = move %15?.[1.0]
+    %16 = move %20?.[1.0]
     %17 = move %16 == undefined
     switch move %17 ? bb3 : bb4
   bb3:
@@ -97,6 +96,7 @@ fn describe (FuncId(1)) -> None
     %41 temp: __SmeltMatch
     %42 temp: Bool
     %43 temp: None
+    %44 temp: __SmeltMatch
   bb0:
     %6 = external_new0("(\d+)-(\d+)?", "")
     %1 = regex_find move %6, move %0
@@ -105,15 +105,13 @@ fn describe (FuncId(1)) -> None
   bb1:
     %9 = call @console_log("no match") -> bb3
   bb2:
-    %10 = copy %1
-    %11 = move %10
+    %44 = move %1
+    %11 = copy %44
     %2 = list_slice move %11, 1.0, _
     %13 = len move %2
-    %14 = copy %1
-    %15 = move %14
+    %15 = copy %44
     %16 = string_join move %15, "|"
-    %17 = copy %1
-    %18 = move %17
+    %18 = copy %44
     %19 = closure ClosureId(0) []
     %20 = list_map move %18, move %19
     %21 = string_join move %20, ","
@@ -121,8 +119,7 @@ fn describe (FuncId(1)) -> None
   bb3:
     return undefined
   bb4:
-    %23 = copy %1
-    %24 = move %23
+    %24 = copy %44
     %25 = 0
     goto bb5
   bb5:
@@ -137,18 +134,14 @@ fn describe (FuncId(1)) -> None
     %25 = copy %25 + 1
     goto bb5
   bb8:
-    %32 = copy %1
-    %4 = copy %32?.[1.0]
-    %5 = move %32?.[2.0]
-    %35 = copy %1
-    %36 = move %35
+    %4 = copy %44?.[1.0]
+    %5 = copy %44?.[2.0]
+    %36 = copy %44
     %37 = []
     %38 = list_concat move %36, move %37
     %39 = len move %38
-    %40 = copy %1
-    %41 = move %1
     %42 = move %5 == undefined
-    %43 = call @console_log(move %39, copy %40.field14, copy %41.field25, move %4, move %42) -> bb13
+    %43 = call @console_log(move %39, copy %44.field14, copy %44.field25, move %4, move %42) -> bb13
   bb9:
     %29 = "undefined"
     goto bb11
@@ -221,7 +214,7 @@ fn digits (FuncId(2)) -> String
     %19 = move %21
     goto bb6
   bb5:
-    %19 = none
+    %19 = undefined
     goto bb6
   bb6:
     %22 = move %19 ?? 0.0

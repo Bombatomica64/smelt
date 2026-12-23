@@ -192,10 +192,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback receiver must be a list"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -336,10 +333,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback must be a function"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -404,10 +398,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback must be a function"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -448,10 +439,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("list callback must be a function"));
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration =
             self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
         let call_args = list_iteration.call_args;
@@ -1020,14 +1008,7 @@ impl FunctionEmitter<'_> {
                 borrowed_list_text = borrowed_list_text.cloned_value().tight()
             )
         };
-        let callback_closure = match self.closure_operand_expr_for_declared_type(callback) {
-            Ok(callback_closure) => callback_closure,
-            // A reduce callback passed as a borrowed function parameter (rather
-            // than a local closure) renders as the parameter name itself, which
-            // calls through the `&dyn Fn`. Fall back to it instead of dropping
-            // the reduce body to a default value.
-            Err(_) => self.operand_expr(callback)?,
-        };
+        let callback_closure = self.called_callback_expr(callback)?;
         // Coerce the callback result to the accumulator type so a reconcilable
         // (but not identical) return type still produces the next `acc` value.
         let call_expr = self.callback_invocation_expr(function_ty, &call_args.join(", "));
@@ -1051,11 +1032,8 @@ impl FunctionEmitter<'_> {
             dest_ty,
             &self.render_scope(),
         )?;
-        let callback_text = format!(
-            "{{ let smelt_callback = {callback_closure}; {callback_result_text} }}",
-            callback_closure = callback_closure.delimited(),
-            callback_result_text = callback_result_text.delimited()
-        );
+        let callback_closure = callback_closure.delimited();
+        let callback_text = callback_result_text.delimited();
         // Same read borrow, and the same known limitation, as the shared
         // callback iteration path above: a reducer that writes the array it is
         // reducing panics rather than failing to compile.
@@ -1063,14 +1041,14 @@ impl FunctionEmitter<'_> {
         let direction = if from_right { ".rev()" } else { "" };
         if let Some(initial_operand) = initial {
             let initial_text = self.operand_expr(initial_operand)?;
-            Ok(RustExpr::opaque(format!(
-                "{list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }})",
+            Ok(RustExpr::atom(format!(
+                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = list_read.tight(),
                 initial_text = initial_text.delimited()
             )))
         } else if dest_ty == element_ty {
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = list_read.delimited()
             )))
         } else {

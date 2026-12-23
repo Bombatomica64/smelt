@@ -3,6 +3,7 @@
 
 use super::static_call_args::StaticArgumentKind;
 use super::*;
+use crate::destination_instances::{DestinedCall, KeptInstance, instance_at_destination};
 use crate::generic_bindings::{
     CalleeTypeParamBindings, bind_class_type_params, collect_bindings_from_types,
     substituted_type_id, substitution_matches, type_param_occurs,
@@ -371,6 +372,23 @@ impl FunctionEmitter<'_> {
                 destination,
             ));
         }
+        // The destination's wider types come before the ones the call states.
+        let widened = self.widened_type_arguments(call).unwrap_or_default();
+        if !widened.is_empty() {
+            let mut bindings = from_arguments.clone();
+            for (name, ty) in self.stated_type_arguments(call).into_iter().chain(widened) {
+                bindings.state(name, ty);
+            }
+            let site = PinnedSite {
+                function,
+                own_params: &own_params,
+                declared: &declared,
+                actual: &actual,
+            };
+            if let Some(pinned) = self.pin_call(&site, bindings)? {
+                return Ok(Some(pinned));
+            }
+        }
         let mut stated = from_arguments.clone();
         for (name, ty) in self.stated_type_arguments(call) {
             stated.state(name, ty);
@@ -387,6 +405,43 @@ impl FunctionEmitter<'_> {
             return Ok(Some(pinned));
         }
         self.pin_call(&site, from_arguments)
+    }
+
+    /// The type parameters of `call`'s callee its destination has at a wider
+    /// type than the call states, with that type; or why the call keeps the
+    /// types it states (`crate::destination_instances`).
+    pub(super) fn widened_type_arguments(
+        &self,
+        call: StaticCall<'_>,
+    ) -> Result<Vec<(Symbol, TypeId)>, KeptInstance> {
+        call.dest.map_or_else(
+            || Ok(Vec::new()),
+            |destination| {
+                self.as_destined(call, |destined| {
+                    instance_at_destination(self.mir, destined, destination)
+                })
+            },
+        )
+    }
+
+    /// `call` as `crate::destination_instances` reads it.
+    pub(super) fn as_destined<R>(
+        &self,
+        call: StaticCall<'_>,
+        read: impl FnOnce(DestinedCall<'_>) -> R,
+    ) -> R {
+        let args: Vec<Option<TypeId>> = call
+            .args
+            .iter()
+            .map(|arg| self.operand_ty(arg).ok())
+            .collect();
+        read(DestinedCall {
+            function: call.function,
+            args: &args,
+            stated: call.stated,
+            language: self.function.language,
+            spelled: &self.current_function_type_params(),
+        })
     }
 
     /// The type each parameter of `call`'s callee is stated to be, for the ones

@@ -967,13 +967,11 @@ pub(crate) fn describe(init: Init) -> JsString {
 }
 
 pub(crate) fn describe_maybe(init: Option<Init>) -> JsString {
-    let _smelt_tmp_2: Init;
     let _smelt_tmp_1: bool = init.is_none();
     if _smelt_tmp_1 {
     return JsString::from("absent");
     } else {
-    _smelt_tmp_2 = init.expect("optional value was absent after narrowing");
-    let _smelt_tmp_3: JsString = describe(_smelt_tmp_2);
-    return _smelt_tmp_3;
+    let _smelt_tmp_2: JsString = describe(init.expect("optional value was absent after narrowing"));
+    return _smelt_tmp_2;
     }
 }

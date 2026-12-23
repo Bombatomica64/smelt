@@ -5343,7 +5343,7 @@ impl Context {
     __smelt_logical_value_1 = _smelt_tmp_4;
     self.0.borrow_mut()._req = Some(__smelt_logical_value_1);
     }
-    return self.0.borrow()._req.clone().unwrap_or_else(|| Default::default());
+    return self.0.borrow()._req.clone().expect("optional value was absent after narrowing");
     }
     fn text(&self, body: JsString) -> JsString {
     let _smelt_tmp_2: JsString = JsString::from("text:") + &body;

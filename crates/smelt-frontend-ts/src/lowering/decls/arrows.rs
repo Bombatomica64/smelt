@@ -3,6 +3,7 @@
 use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::{js_str_literal, js_str_text};
+use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::stdlib::symbols;
@@ -12,8 +13,8 @@ use oxc::ast::ast::{Argument, BindingPattern, Expression};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, Literal,
-    LocalDecl, Param, Stmt, Type,
+    Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, Literal, LocalDecl, Param,
+    Stmt, Type,
 };
 use smelt_stdlib::MathFunction;
 use std::borrow::Cow;
@@ -115,7 +116,7 @@ impl ModuleBuilder<'_> {
                 let arrow_body_span = arrow.body.span();
                 let mut body = Body::new(None, this.span(arrow_body_span.start, arrow_body_span.end));
                 let mut params = Vec::new();
-                let mut defaulted_params = Vec::new();
+                let mut bound_params = Vec::new();
                 for (param_index, param) in arrow.params.items.iter().enumerate() {
                     let param_annotation_ty = match param
                         .type_annotation
@@ -151,23 +152,8 @@ impl ModuleBuilder<'_> {
                         ty = smelt_hir::type_normalize::admit_undefined(&mut this.ctx.krate.types, ty);
                     }
                     // A default initializer (`size: number = 2`) gets the same ABI a
-                    // function declaration's does: an `Optional<T>` parameter and a
-                    // body prelude applying the default (see
-                    // `apply_parameter_defaults`). Without it the default was dropped
-                    // and an omitted argument arrived as the type's zero value.
-                    let default_initializer = match &param.pattern {
-                        BindingPattern::BindingIdentifier(_) => param
-                            .initializer
-                            .as_deref()
-                            .filter(|initializer| !this.initializer_is_type_zero_default(initializer)),
-                        _ => None,
-                    };
-                    // Only `undefined` takes the default, so a `T | null`
-                    // parameter's ABI also admits `undefined` (see
-                    // `function_parameter_abi`).
-                    if default_initializer.is_some() {
-                        ty = smelt_hir::type_normalize::admit_undefined(&mut this.ctx.krate.types, ty);
-                    }
+                    // function declaration's does (see `function_parameter_abi`).
+                    let (ty, default_initializer) = this.defaulted_parameter_abi(param, ty);
                     let (param_name, param_span) = match &param.pattern {
                         BindingPattern::BindingIdentifier(binding) => (
                             this.intern_source_name(binding.name.as_str()),
@@ -191,37 +177,15 @@ impl ModuleBuilder<'_> {
                         ty,
                         span: param_span,
                     });
-                    match &param.pattern {
-                        BindingPattern::BindingIdentifier(binding) => {
-                            this.scope.bind(binding.name.to_string(), local);
-                            if let Some(initializer) = default_initializer {
-                                defaulted_params.push((
-                                    local,
-                                    ty,
-                                    initializer,
-                                    param_name,
-                                    binding.name.to_string(),
-                                    param_span,
-                                ));
-                            }
-                        }
-                        pattern => {
-                            let value = body.push_expr(Expr {
-                                kind: ExprKind::Local(local),
-                                ty,
-                                span: this.span(pattern.span().start, pattern.span().end),
-                            });
-                            let root = body.root;
-                            this.binding_declaration(
-                                pattern,
-                                Some(value),
-                                Some(ty),
-                                false,
-                                &mut body,
-                                root,
-                            )?;
-                        }
+                    if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
+                        this.scope.bind(binding.name.to_string(), local);
                     }
+                    bound_params.extend(BoundParam::new(
+                        param,
+                        default_initializer,
+                        (local, ty),
+                        (param_name, param_span),
+                    ));
                 }
                 let rest = if let Some(rest) = &arrow.params.rest {
                     let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument else {
@@ -314,7 +278,7 @@ impl ModuleBuilder<'_> {
                 );
 
                 let mut errors = Vec::new();
-                if let Err(error) = this.apply_parameter_defaults(defaulted_params, &mut body) {
+                if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                     errors.push(error);
                 }
                 let mut inferred_return_ty = None;
@@ -474,12 +438,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn arrow_required_params(
         arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
     ) -> usize {
-        arrow
-            .params
-            .items
-            .iter()
-            .position(|param| param.optional || Self::formal_parameter_has_default(param))
-            .unwrap_or(arrow.params.items.len())
+        Self::required_parameter_count(&arrow.params)
     }
 
     /// Reserve the function item of a SELF-RECURSIVE arrow const before its
