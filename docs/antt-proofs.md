@@ -32,8 +32,8 @@ in it, a negative one included.
 
 ## What is proved
 
-Everything below is about the **model** in `proofs/src`, over exact integers, for any number of
-variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` is `x - zero <= c`.
+Everything below but `Walk` is about the **model** in `proofs/src`, over exact integers, for any
+number of variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` is `x - zero <= c`.
 
 | Module | Rust it models | Theorems |
 | --- | --- | --- |
@@ -45,6 +45,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
+| `Walk` | `walk_checks.rs`, the size check of a loop over a Python `dict` or `set` | `settled`: no run of a loop whose effects are all quiet changes the size of what it walks, so its check cannot fail |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -70,6 +71,8 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **the translation of MIR into facts**: which statement gives which fact, that a variable is an
   integer at all, that a length variable is the `Vec`'s length;
 - **the kill rules**: that every statement that can change a value or a length forgets it;
+- for `Walk`, which statement changes a size or calls a function, and that a private collection is
+  handed to nothing (`private_values`);
 - the control-flow graph, and that the facts are asked for at the right place;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
@@ -136,7 +139,7 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 
 ## CI
 
-`.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
+`.github/workflows/proofs.yml` runs the script when `proofs/`, a prover it models,
 the script or the pin changes. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
@@ -153,3 +156,4 @@ Planted defects (2026-12-23, each restored after):
 | `forget` that clears only the row | refused at `forget_column` |
 | a case with the wrong answer | refused at that case |
 | a file that no `mod` line names | refused by name |
+| `Walk`: a change of the loop's own collection counted as quiet; a call of a resizing function counted as quiet | refused, both |
