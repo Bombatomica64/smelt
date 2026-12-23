@@ -145,14 +145,14 @@ class Registry {
 fn a_literal_in_an_erased_optional_slot_keeps_its_items_types() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     lower_ok(
-        ts!(r"
+        ts!(r#"
 function flat(data?: unknown): void {}
 function items(data?: unknown[]): void {}
 export function run(): void {
   flat([[1, 2]]);
   items([["a"]]);
 }
-"),
+"#),
         &mut ctx,
     )?;
     let float = ctx.krate.types.intern(Type::Float);
