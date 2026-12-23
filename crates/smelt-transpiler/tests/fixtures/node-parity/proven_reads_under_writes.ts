@@ -193,3 +193,57 @@ const grownBoxes: Box[] = [{ v: 1 }, { v: 2 }];
 growByOwnBoxes(grownBoxes);
 grownBoxes[0].v = 50;
 console.log(JSON.stringify(grownBoxes));
+
+// A callee shortens a list through the record it is given, which is the caller's
+// own, so the guard says nothing about the read after the call.
+interface Bag { items: number[]; name: string; }
+
+function cut(bag: { items: number[] }): void {
+  if (bag.items.length > 2) bag.items.length = 2;
+}
+
+function cutAny<T>(bag: { items: T[]; name?: string }): void {
+  if (bag.items.length > 2) bag.items.pop();
+}
+
+function cutInner(outer: { bag: { items: number[] } }): void {
+  cut(outer.bag);
+}
+
+function readStored(cutter: number): string {
+  const xs = [1, 2, 3, 4];
+  const bag: Bag = { items: xs, name: "stored" };
+  let out = "";
+  for (let i = 0; i < xs.length; i++) {
+    if (i === 1 && cutter === 0) cut(bag);
+    if (i > 0 && cutter === 1) cutAny(bag);
+    if (i === 3 && cutter === 2) cutInner({ bag });
+    out += `${xs[i]},`;
+  }
+  return `${out}${xs.length}`;
+}
+
+function readHeld(bag: Bag, at: number): string {
+  const xs = bag.items;
+  let out = "";
+  for (let i = 0; i < xs.length; i++) {
+    if (i === at) cut(bag);
+    out += `${xs[i]},`;
+  }
+  return `${out}${xs.length}`;
+}
+
+// The list is in no record, so its read stays proven next to the same call.
+function readApart(bag: Bag): string {
+  const xs = [1, 2, 3];
+  let out = "";
+  for (let i = 0; i < xs.length; i++) {
+    cut(bag);
+    out += `${xs[i]},`;
+  }
+  return `${out}${bag.items.length}`;
+}
+
+console.log(readStored(0), readStored(1), readStored(2));
+console.log(readHeld({ items: [5, 6, 7, 8], name: "held" }, 1), readHeld({ items: [5, 6, 7, 8], name: "held" }, 3));
+console.log(readApart({ items: [5, 6, 7], name: "apart" }));

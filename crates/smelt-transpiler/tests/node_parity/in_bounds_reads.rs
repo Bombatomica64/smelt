@@ -11,7 +11,8 @@ use crate::verified_program;
 /// same list. A borrow still held there panics when the program runs.
 ///
 /// The fixture is only worth its name while its reads are proven, so each
-/// function has to keep the marks counted here.
+/// function has to keep the marks counted here. The ones with none read a list
+/// that a callee shortens through a record, past its new end.
 #[test]
 fn proven_reads_under_writes() -> TestResult {
     let program = verified_program("proven_reads_under_writes", &[])?;
@@ -42,6 +43,9 @@ fn proven_reads_under_writes() -> TestResult {
         ("grow_by_own_elements", 5),
         ("grow_by_own_boxes", 5),
         ("map_while", 1),
+        ("read_stored", 0),
+        ("read_held", 0),
+        ("read_apart", 1),
     ] {
         let body = mir
             .split("\n\n")
