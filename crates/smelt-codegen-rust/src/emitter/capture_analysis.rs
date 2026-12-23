@@ -90,6 +90,12 @@ impl FunctionEmitter<'_> {
                 // it stays an owned `mut` binding — matching this function's
                 // contract. Lumping `Place::Local` in here made owned rebinds emit
                 // `&mut SmeltList<…>` and then fail to accept an owned assignment.
+                // The store goes through a class handle, which any binding of it
+                // reaches.
+                Statement::AssignPlace {
+                    value: Rvalue::StoreBack(_),
+                    ..
+                } => false,
                 Statement::AssignPlace {
                     place:
                         Place::Field {
@@ -885,6 +891,12 @@ impl FunctionEmitter<'_> {
         closure.blocks.iter().any(|block| {
             let statement_writes = block.statements.iter().any(|statement| match statement {
                 Statement::Assign { dest, .. } if *dest == target => true,
+                // The store goes through a class handle, which any binding of it
+                // reaches.
+                Statement::AssignPlace {
+                    value: Rvalue::StoreBack(_),
+                    ..
+                } => false,
                 Statement::AssignPlace {
                     place:
                         Place::Local(candidate)

@@ -2687,10 +2687,21 @@ impl FunctionEmitter<'_> {
                 rhs_trunc_text = rhs_trunc_text.as_cast_operand()
             )));
         }
-        if matches!(
+        let is_bitwise = matches!(
             op,
             smelt_hir::BinOp::BitAnd | smelt_hir::BinOp::BitOr | smelt_hir::BinOp::BitXor
-        ) {
+        );
+        // Python's `&`, `|` and `^` of two `bool`s answer a `bool`. In
+        // JavaScript they always answer a number.
+        if is_bitwise && self.mir.types.get(dest_ty) == Some(&Type::Bool) {
+            return Ok(RustExpr::loose(format!(
+                "{} {} {}",
+                self.operand_expr(lhs)?.as_binary_operand(),
+                smelt_hir::bin_op_text(op),
+                self.operand_expr(rhs)?.as_binary_operand()
+            )));
+        }
+        if is_bitwise {
             // JavaScript bitwise `&`, `|`, `^` coerce both operands with
             // `ToInt32` (truncate to integer, take modulo 2^32 as a signed
             // 32-bit value), operate, and yield a signed 32-bit number.

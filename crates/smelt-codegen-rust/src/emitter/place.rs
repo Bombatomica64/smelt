@@ -237,20 +237,12 @@ impl<'mir> FunctionEmitter<'mir> {
             // An accessor that declares only a getter cannot be the target of a
             // SOURCE assignment -- `tsc` rejects `c.req = x` for a getter-only
             // `get req()` before Smelt ever sees it. So a write reaching here is
-            // always the writeback MIR synthesizes for a PROJECTED receiver
-            // (`c.req.routeIndex = i`, `PlaceWritebacks`): the projection was
-            // copied into a temporary, the real write landed in that temporary,
-            // and MIR replays the copy through the place it came from because it
-            // cannot tell a shared handle from a value representation.
-            //
-            // Through a getter-only accessor that replay is always a no-op:
-            // JavaScript hands the getter's object back BY REFERENCE, so the
-            // mutation the temporary received is already visible in the owner,
-            // and there is no setter for it to be committed through in the first
-            // place. Emitting the read-only note keeps the reason in the
-            // generated source instead of failing the whole crate.
+            // always the store MIR synthesizes after a write through a copy of
+            // a plain value the getter returned (`PlaceWritebacks`), and there
+            // is no setter to commit it through. Emitting the note keeps the
+            // reason in the generated source instead of failing the whole crate.
             return Ok(Some(format!(
-                "// `{}.{}` is a getter-only accessor: the projected write already landed through the handle it returns.",
+                "// `{}.{}` is a getter-only accessor: the write above reached only the copy it returned.",
                 self.symbol_name(owner.name).unwrap_or("<class>"),
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
@@ -803,10 +795,11 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
     ///
-    /// This is the one "missing element" notion the emitter has, and two places
-    /// must agree on it: an out-of-range element READ (`arr[99]`), and the holes
-    /// `Array(n)` allocates at construction. If they disagreed, `Array(3)[0]`
-    /// and `[][0]` would answer differently for the same element type.
+    /// This is the one "missing element" notion the emitter has, and every place
+    /// that needs one must agree on it: an out-of-range element READ (`arr[99]`),
+    /// the holes `Array(n)` allocates, and those a store past the end or a
+    /// larger `length` leaves. If they disagreed, `Array(3)[0]` and `[][0]`
+    /// would answer differently for the same element type.
     ///
     /// JS out-of-bounds element access is `undefined`, not `null`. A type
     /// parameter that is in scope for the current generic function is a real
@@ -825,11 +818,17 @@ impl<'mir> FunctionEmitter<'mir> {
         if item_is_in_scope_type_param {
             return self.generic_missing_value(item_ty);
         }
-        if matches!(
-            self.mir.types.get(item_ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-        ) && self.concrete_union_members(item_ty).is_none()
-        {
+        let is_erased = match self.mir.types.get(item_ty) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
+            // The crate may still store these as the carrier, whose default
+            // would be `null`.
+            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
+                self.indexes_utf16() && self.renders_erased(item_ty)?
+            }
+            _ => false,
+        };
+        if is_erased {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
         // A JavaScript `number` slot JavaScript leaves empty is the number

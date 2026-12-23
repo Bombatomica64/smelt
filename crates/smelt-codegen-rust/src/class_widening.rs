@@ -217,6 +217,31 @@ pub(crate) fn handle_may_be_view(
         })
 }
 
+/// Whether the type of `field` mentions a type parameter of its class, the type
+/// of the handle `ty`: then a view converts it.
+pub(crate) fn is_generic_field(mir: &Mir, ty: TypeId, field: Symbol) -> bool {
+    let Some(Type::Class { name, .. }) = mir.types.get(ty) else {
+        return false;
+    };
+    let Some(class) = find_class(mir, *name) else {
+        return false;
+    };
+    let mut mentioned = HashSet::new();
+    for declared in crate::classes::effective_class_fields(mir, class) {
+        if declared.name == field {
+            crate::generic_bindings::collect_type_param_occurrences(
+                mir,
+                declared.ty,
+                &mut mentioned,
+            );
+        }
+    }
+    class
+        .type_params
+        .iter()
+        .any(|param| mentioned.contains(&param.name))
+}
+
 /// One field of a widened class as its accessors spell it.
 pub(crate) struct WidenedField {
     /// The Rust field name.

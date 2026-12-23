@@ -170,6 +170,10 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// and test builds.
 pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
     check_after(mir, "lowering")?;
+    if crate::int_bools::settle(mir) {
+        after_pass(mir);
+        check_after(mir, "int_bools")?;
+    }
     if ProvenUnwrap.run(mir) {
         after_pass(mir);
         check_after(mir, ProvenUnwrap.name())?;
