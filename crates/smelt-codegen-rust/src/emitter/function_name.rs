@@ -306,6 +306,8 @@ impl FunctionEmitter<'_> {
     /// name, the recorded arity); without it (a value already rendered to
     /// text) the name is the anonymous `""` and the arity is the signature's.
     ///
+    /// A `target` that may be absent holds the record as a present value.
+    ///
     /// Answers `None` when `target` is not a record type or has a required
     /// member other than `name` and `length`, which keeps the caller's
     /// conversion.
@@ -318,6 +320,12 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(function)) = self.mir.types.get(source) else {
             return Ok(None);
         };
+        if let Some(&Type::Optional(present, _)) = self.mir.types.get(target) {
+            let record = self.function_record_expr(operand, source, present)?;
+            return Ok(record.map(|record| {
+                RustExpr::atom(format!("Some({record})", record = record.delimited()))
+            }));
+        }
         let Some(Type::Class { name: class, args }) = self.mir.types.get(target) else {
             return Ok(None);
         };

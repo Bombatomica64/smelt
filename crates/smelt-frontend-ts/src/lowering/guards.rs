@@ -1236,7 +1236,8 @@ impl ModuleBuilder<'_> {
     /// `slot` is the type of the place the value fills. An assertion changes no
     /// value, so where the slot is the asserted type with room for an absent
     /// value, the assertion takes the slot's type and an absent value gets
-    /// there (`part(json as Part)` with a `null` in `json`).
+    /// there (`part(json as Part)` with a `null` in `json`). A value whose own
+    /// type has no absence keeps the asserted type.
     pub(super) fn type_assertion_expression(
         &mut self,
         expression: &Expression<'_>,
@@ -1278,6 +1279,7 @@ impl ModuleBuilder<'_> {
             // remain rejected by their declaration and literal checks.
             return self.expression(expression, body);
         }
+        let annotated = asserted;
         let asserted = slot
             .filter(|slot| {
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, *slot).0 == asserted
@@ -1313,6 +1315,11 @@ impl ModuleBuilder<'_> {
         let value = self.expression_with_hint(expression, body, Some(target));
         self.asserted_call_return = previous;
         let value = value?;
+        let target = if asserted != annotated && !self.admits_absent(Self::expr_ty(body, value)) {
+            annotated
+        } else {
+            target
+        };
         if Self::expr_ty(body, value) == target {
             return Ok(value);
         }

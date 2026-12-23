@@ -40,7 +40,10 @@ impl ModuleBuilder<'_> {
         // the guard proves nothing new about it, and widening it to an erased
         // list would throw away its element types (`typeof p === 'object'`
         // leaves only the `[keyof T, unknown]` arm, then `Array.isArray(p)`).
-        if let Some(ty) = local_ty
+        // An array is never absent, so an optional one loses its absences.
+        let present_ty =
+            local_ty.map(|ty| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0);
+        if let Some(ty) = present_ty
             && matches!(
                 self.ctx.krate.types.get(ty),
                 Some(Type::List(_) | Type::Tuple(_))
@@ -48,14 +51,13 @@ impl ModuleBuilder<'_> {
         {
             return Some((name.to_owned(), ty));
         }
-        // The array arms of a union, an optional one's too: an array is
-        // never `undefined`, so `Array.isArray(v)` on `number | string[] |
-        // undefined` leaves `string[]`.
-        if let Some(ty) = local_ty
-            && let Some(members) = self.filtered_union_members(
-                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0,
-                |union_member| matches!(union_member, Type::List(_) | Type::Tuple(_)),
-            )
+        // The array arms of a union, an optional one's too:
+        // `Array.isArray(v)` on `number | string[] | undefined` leaves
+        // `string[]`.
+        if let Some(ty) = present_ty
+            && let Some(members) = self.filtered_union_members(ty, |union_member| {
+                matches!(union_member, Type::List(_) | Type::Tuple(_))
+            })
         {
             let narrowed = self.intern_filtered_union(members)?;
             return Some((name.to_owned(), narrowed));
