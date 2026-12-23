@@ -1,9 +1,8 @@
 -- The loop-head rule, and its general form: a map from places to points that holds at the entries and
 -- that every edge preserves holds in every state that a run reaches. How the map was found does not
 -- matter, so candidate selection, widening and the iteration order are not trusted.
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use ℕ, ◌<◌
 from native.Bool use all_below, of_all_below
-from native.Int use ℤ, ◌-◌, ◌≤◌
 from smelt.Bound use Bound, Within
 from smelt.Closure use State
 from smelt.Point use At, Point, Runs, Step, implies, implies_sound, run, run_sound

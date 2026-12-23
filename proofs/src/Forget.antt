@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.Int use linear, max, min, ℤ, 𝟘, ◌+◌, ◌-◌
 from smelt.Bound use
-    Bound, Within, Within-plus, Within-⊑, negative, plus, plus-none_left, plus-none_right, ⊑_refl,
+    Bound, Within, Within-⊑, plus, plus-none_left, plus-none_right,
     ◌⊑◌
 from smelt.Closure use Consistent, Holds, State, Through
 from smelt.Table use Table, entry, entry-table, table
