@@ -281,24 +281,41 @@ const UPCAST_IDENTITY_OUTPUT: &str = concat!(
     "true true\n",
 );
 
-/// An upcast keeps the class an instance was constructed as.
+/// An upcast keeps the class an instance was constructed as, however the
+/// hierarchy is stored: as shared objects where a subclass has a field its base
+/// lacks, by value where none has.
 #[test]
 fn upcast_instances_keep_their_class() -> TestResult {
-    let all = agrees_with_node(
+    let shared = agrees_with_node(
         UPCAST_IDENTITY_TS,
         UPCAST_IDENTITY_OUTPUT,
-        "upcast identity",
+        "upcast identity of shared objects",
     )?;
-    // Type preservation: the base type stays the typed `Base` struct, which
-    // carries the tag; the function still returns `Base`.
+    let by_value_ts = UPCAST_IDENTITY_TS
+        .replace("{ w = 2; }", "{}")
+        .replace("{ z = 3; }", "{}");
+    let by_value = agrees_with_node(
+        &by_value_ts,
+        UPCAST_IDENTITY_OUTPUT,
+        "upcast identity of values",
+    )?;
+    // Type preservation: the base type stays the typed `Base`, which carries
+    // the tag where it is a plain struct; the function still returns `Base`.
     ensure(
-        all.contains("_smelt_class: &'static str,"),
+        shared.contains("struct Base(::std::rc::Rc<dyn BaseSmeltCell>);"),
+        "a base slot holds the subclass's own object",
+    )?;
+    ensure(
+        by_value.contains("_smelt_class: &'static str,"),
         "the hierarchy's structs carry the class tag",
     )?;
-    ensure(
-        all.contains("fn f() -> Base {"),
-        "`f` returns the typed `Base`",
-    )
+    for all in [shared, by_value] {
+        ensure(
+            all.contains("fn f() -> Base {"),
+            "`f` returns the typed `Base`",
+        )?;
+    }
+    Ok(())
 }
 
 /// Generic instance and static methods, and static methods of a generic class.
