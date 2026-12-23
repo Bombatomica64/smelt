@@ -10,7 +10,7 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
@@ -25,6 +25,15 @@ use super::{
 };
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
+
+/// What one side of a branch answers.
+#[derive(Clone, Copy)]
+enum Arm {
+    /// The value of an expression, evaluated only there.
+    Expr(ExprId),
+    /// The boolean the condition has decided.
+    Decided(bool),
+}
 
 /// A lookup in a record: the record read and the key.
 type RecordLookup = (ExprId, ExprId);
@@ -95,6 +104,16 @@ impl LoweringCtx<'_> {
                     },
                 )?
             }
+            ExprKind::BinOp { op, lhs, rhs }
+                if self.volatile_locals.is_branch(self.body.id, expr_id) =>
+            {
+                let arms = if *op == BinOp::And {
+                    [Arm::Expr(*rhs), Arm::Decided(false)]
+                } else {
+                    [Arm::Decided(true), Arm::Expr(*rhs)]
+                };
+                self.lower_branch(*lhs, arms, &expr)?
+            }
             ExprKind::BinOp { op, lhs, rhs } => {
                 let lhs_operand = self.lower_expr(*lhs)?;
                 let rhs_operand = self.lower_expr(*rhs)?;
@@ -123,72 +142,7 @@ impl LoweringCtx<'_> {
                 cond,
                 then_expr,
                 else_expr,
-            } => {
-                let cond_operand = self.lower_expr(*cond)?;
-                let dest = self.push_temp(expr.ty, expr.span);
-                let then_block = self.function.push_block(expr.span);
-                let else_block = self.function.push_block(expr.span);
-                self.terminate(Terminator::Switch {
-                    cond: cond_operand,
-                    then_block,
-                    else_block,
-                })?;
-
-                self.switch_to(then_block);
-                let then_operand = self.lower_expr(*then_expr)?;
-                self.block_mut()?.statements.push(Statement::Assign {
-                    dest,
-                    value: Rvalue::Use(then_operand),
-                });
-                // Record where each arm falls through (if it does not already
-                // diverge) so the shared `join_block` can be wired only after it
-                // exists.
-                let then_tail = self
-                    .block()?
-                    .terminator
-                    .is_none()
-                    .then_some(self.current_block);
-
-                self.switch_to(else_block);
-                let else_operand = self.lower_expr(*else_expr)?;
-                self.block_mut()?.statements.push(Statement::Assign {
-                    dest,
-                    value: Rvalue::Use(else_operand),
-                });
-                let else_tail = self
-                    .block()?
-                    .terminator
-                    .is_none()
-                    .then_some(self.current_block);
-
-                // Allocate `join_block` *after* both arms are fully lowered so
-                // its block id ranks above every block either arm introduced
-                // (an arm may itself be a `Conditional`, e.g. `a || (b && c)`,
-                // pushing nested blocks). The Rust emitter treats a `goto` to a
-                // lower-id block as a loop back-edge; giving `join_block` the
-                // highest id keeps every `goto join_block` a forward edge, so a
-                // continuation that follows the conditional in the same source
-                // block (e.g. a `const x = a || (b && c);` initializer followed
-                // by more statements inside a `switch` case) is always emitted.
-                // Allocating `join_block` before lowering the else arm (as
-                // before) let the else arm's nested blocks outrank it, turning
-                // their `goto join_block` into a spurious back-edge that the
-                // emitter dropped along with the whole post-conditional tail —
-                // the es-toolkit isEqualWith `||`-in-switch-case tail loss. This
-                // mirrors the join-ordering fix already applied to `lower_match`.
-                let join_block = self.function.push_block(expr.span);
-                if let Some(tail) = then_tail {
-                    self.switch_to(tail);
-                    self.terminate(Terminator::Goto(join_block))?;
-                }
-                if let Some(tail) = else_tail {
-                    self.switch_to(tail);
-                    self.terminate(Terminator::Goto(join_block))?;
-                }
-
-                self.switch_to(join_block);
-                Operand::Copy(Place::Local(dest))
-            }
+            } => self.lower_branch(*cond, [Arm::Expr(*then_expr), Arm::Expr(*else_expr)], &expr)?,
             ExprKind::ListLit(items) => {
                 let lowered_items = items
                     .iter()
@@ -1601,6 +1555,51 @@ impl LoweringCtx<'_> {
         self.terminate(Terminator::Goto(join_block))?;
         self.switch_to(join_block);
         Ok(Some(Operand::Copy(Place::Local(dest))))
+    }
+
+    /// The value of `expr`, which is that of the first of `arms` where `cond`
+    /// holds and of the second where it does not.
+    fn lower_branch(
+        &mut self,
+        cond: ExprId,
+        arms: [Arm; 2],
+        expr: &Expr,
+    ) -> Result<Operand, LowerError> {
+        let cond_operand = self.lower_expr(cond)?;
+        let dest = self.push_temp(expr.ty, expr.span);
+        let then_block = self.function.push_block(expr.span);
+        let else_block = self.function.push_block(expr.span);
+        self.terminate(Terminator::Switch {
+            cond: cond_operand,
+            then_block,
+            else_block,
+        })?;
+        // Where each arm falls through, if it does not diverge.
+        let mut tails = Vec::with_capacity(arms.len());
+        for (block, arm) in [then_block, else_block].into_iter().zip(arms) {
+            self.switch_to(block);
+            let value = match arm {
+                Arm::Expr(value) => self.lower_expr(value)?,
+                Arm::Decided(answer) => Operand::Const(Constant::Bool(answer)),
+            };
+            self.block_mut()?.statements.push(Statement::Assign {
+                dest,
+                value: Rvalue::Use(value),
+            });
+            if self.block()?.terminator.is_none() {
+                tails.push(self.current_block);
+            }
+        }
+        // Allocated after both arms, so that its id ranks above every block an
+        // arm added (an arm may be a branch itself): the emitter takes a `goto`
+        // to a lower id for a loop's back edge.
+        let join_block = self.function.push_block(expr.span);
+        for tail in tails {
+            self.switch_to(tail);
+            self.terminate(Terminator::Goto(join_block))?;
+        }
+        self.switch_to(join_block);
+        Ok(Operand::Copy(Place::Local(dest)))
     }
 
     /// Whether evaluating `expr_id` eagerly is unobservable: it reads values

@@ -1,0 +1,121 @@
+.run() TypeError Cannot read properties of undefined (reading 'run')
+?.run() value undefined
+.run?.() TypeError Cannot read properties of undefined (reading 'run')
+?.run?.() value undefined
+?.[key]() value undefined
+?.[key]?.() value undefined
+?.a.run() value undefined
+?.a?.run() value undefined
+?.a.run().b value undefined
+?.a?.run().b value undefined
+?.a?.run().b.c value undefined
+?.a?.run?.().z.c value undefined
+?.toString() value undefined
+?.run.call value undefined
+?.run?.call value undefined
+.run() TypeError Cannot read properties of null (reading 'run')
+?.run() value undefined
+.run?.() TypeError Cannot read properties of null (reading 'run')
+?.run?.() value undefined
+?.[key]() value undefined
+?.[key]?.() value undefined
+?.a.run() value undefined
+?.a?.run() value undefined
+?.a.run().b value undefined
+?.a?.run().b value undefined
+?.a?.run().b.c value undefined
+?.a?.run?.().z.c value undefined
+?.toString() value undefined
+?.run.call value undefined
+?.run?.call value undefined
+.run() TypeError not a function
+?.run() TypeError not a function
+.run?.() value undefined
+?.run?.() value undefined
+?.[key]() TypeError not a function
+?.[key]?.() value undefined
+?.a.run() TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run() value undefined
+?.a.run().b TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run().b value undefined
+?.a?.run().b.c value undefined
+?.a?.run?.().z.c value undefined
+?.toString() value string
+?.run.call TypeError Cannot read properties of undefined (reading 'call')
+?.run?.call value undefined
+.run() TypeError not a function
+?.run() TypeError not a function
+.run?.() value undefined
+?.run?.() value undefined
+?.[key]() TypeError not a function
+?.[key]?.() value undefined
+?.a.run() TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run() value undefined
+?.a.run().b TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run().b value undefined
+?.a?.run().b.c value undefined
+?.a?.run?.().z.c value undefined
+?.toString() value string
+?.run.call TypeError Cannot read properties of undefined (reading 'call')
+?.run?.call value undefined
+.run() TypeError not a function
+?.run() TypeError not a function
+.run?.() value undefined
+?.run?.() value undefined
+?.[key]() TypeError not a function
+?.[key]?.() value undefined
+?.a.run() TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run() value undefined
+?.a.run().b TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run().b value undefined
+?.a?.run().b.c value undefined
+?.a?.run?.().z.c value undefined
+?.toString() value string
+?.run.call TypeError Cannot read properties of undefined (reading 'call')
+?.run?.call value undefined
+.run() value ran10
+?.run() value ran11
+.run?.() value ran12
+?.run?.() value ran13
+?.[key]() value ran14
+?.[key]?.() value ran15
+?.a.run() TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run() value undefined
+?.a.run().b TypeError Cannot read properties of undefined (reading 'run')
+?.a?.run().b value undefined
+?.a?.run().b.c value undefined
+?.a?.run?.().z.c value undefined
+?.toString() value string
+?.run.call value ran9
+?.run?.call value ran9
+.run() TypeError not a function
+?.run() TypeError not a function
+.run?.() value undefined
+?.run?.() value undefined
+?.[key]() TypeError not a function
+?.[key]?.() value undefined
+?.a.run() value [object Object]
+?.a?.run() value [object Object]
+?.a.run().b value 5
+?.a?.run().b value 5
+?.a?.run().b.c value undefined
+?.a?.run?.().z.c TypeError Cannot read properties of undefined (reading 'c')
+?.toString() value string
+?.run.call TypeError Cannot read properties of undefined (reading 'call')
+?.run?.call value undefined
+t run() value undefined
+t run?.() value undefined
+t run.x value undefined
+t text.length value undefined
+t text.trim value undefined
+t run() TypeError not a function
+t run?.() value undefined
+t run.x TypeError Cannot read properties of undefined (reading 'x')
+t text.length value 3
+t text.trim value 1
+t run() value 1
+t run?.() value 1
+t run.x value undefined
+t text.length value 1
+t text.trim value 1
+ran 20

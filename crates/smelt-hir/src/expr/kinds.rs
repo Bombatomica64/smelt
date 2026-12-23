@@ -252,6 +252,38 @@ macro_rules! define_expr_state_update {
 
 crate::for_each_op!(define_expr_state_update);
 
+/// Generates [`ExprKind::is_fallible`] from the op table's `fallible` facts.
+macro_rules! define_expr_is_fallible {
+    ($(
+        $(#[$meta:meta])*
+        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $($fact:ident $fact_value:tt)*
+        => $display:tt;
+    )*) => {
+        impl ExprKind {
+            /// Whether evaluating this op itself (not its operands) can throw, by
+            /// its `fallible` fact.
+            #[must_use]
+            #[expect(
+                unused_variables,
+                reason = "each arm binds every field; a fact reads the ones it needs"
+            )]
+            pub const fn is_fallible(&self) -> bool {
+                match self {
+                    $(
+                        Self::$name $({ $($field,)* })? => {
+                            $crate::op_fallible!($($fact $fact_value)*)
+                        }
+                    )*
+                    _ => false,
+                }
+            }
+        }
+    };
+}
+
+crate::for_each_op!(define_expr_is_fallible);
+
 /// Generates [`ExprKind::runs_code_or_stores`] from the op table's `mutates`
 /// and `side_effect` facts.
 macro_rules! define_expr_runs_code_or_stores {

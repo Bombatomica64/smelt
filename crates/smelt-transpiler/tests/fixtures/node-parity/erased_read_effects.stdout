@@ -1,0 +1,80 @@
+decl TypeError: Cannot read properties of null (reading 'x')  0
+declField TypeError: Cannot read properties of null (reading 'x')  0
+declCall TypeError: Cannot read properties of null (reading 'x')  0
+indexed TypeError: Cannot read properties of null (reading 'x')  0
+length TypeError: Cannot read properties of null (reading 'length')  0
+chained TypeError: Cannot read properties of null (reading 'a')  0
+late TypeError: Cannot read properties of null (reading 'x')  0
+lit TypeError: Cannot read properties of null (reading 'x')  0
+rec TypeError: Cannot read properties of null (reading 'x')  0
+tmpl TypeError: Cannot read properties of null (reading 'x')  0
+sum TypeError: Cannot read properties of null (reading 'x')  0
+unused TypeError: Cannot read properties of null (reading 'x')  0
+statement TypeError: Cannot read properties of null (reading 'x')  0
+reassigned TypeError: Cannot read properties of null (reading 'x')  0
+pushed TypeError: Cannot read properties of null (reading 'x')  0
+stored TypeError: Cannot read properties of null (reading 'x')  0
+branch TypeError: Cannot read properties of null (reading 'x')  0
+loop TypeError: Cannot read properties of null (reading 'x') i0 0
+generic TypeError: Cannot read properties of null (reading 'x')  0
+two TypeError: Cannot read properties of null (reading 'y')  0
+decl TypeError: Cannot read properties of undefined (reading 'x')  0
+declField TypeError: Cannot read properties of undefined (reading 'x')  0
+declCall TypeError: Cannot read properties of undefined (reading 'x')  0
+indexed TypeError: Cannot read properties of undefined (reading 'x')  0
+length TypeError: Cannot read properties of undefined (reading 'length')  0
+chained TypeError: Cannot read properties of undefined (reading 'a')  0
+late TypeError: Cannot read properties of undefined (reading 'x')  0
+lit TypeError: Cannot read properties of undefined (reading 'x')  0
+rec TypeError: Cannot read properties of undefined (reading 'x')  0
+tmpl TypeError: Cannot read properties of undefined (reading 'x')  0
+sum TypeError: Cannot read properties of undefined (reading 'x')  0
+unused TypeError: Cannot read properties of undefined (reading 'x')  0
+statement TypeError: Cannot read properties of undefined (reading 'x')  0
+reassigned TypeError: Cannot read properties of undefined (reading 'x')  0
+pushed TypeError: Cannot read properties of undefined (reading 'x')  0
+stored TypeError: Cannot read properties of undefined (reading 'x')  0
+branch TypeError: Cannot read properties of undefined (reading 'x')  0
+loop TypeError: Cannot read properties of undefined (reading 'x') i0 0
+generic TypeError: Cannot read properties of undefined (reading 'x')  0
+two TypeError: Cannot read properties of undefined (reading 'y')  0
+decl 1 after 0
+declField 1  1
+declCall 1 after 0
+indexed 1 after 0
+length 3 after 0
+chained 2 after 0
+late 1late late 0
+lit [1,"late"] late 0
+rec {"a":1,"b":"late"} late 0
+tmpl 1 late late 0
+sum 1late late 0
+unused unused after 0
+statement statement after 0
+reassigned 15 after 0
+pushed 2 late 0
+stored 1 after 0
+branch yes after 0
+loop 3 i0,i1,i2 0
+generic 1 after 0
+two 1undefined after 0
+decl 1 after 0
+declField 1  1
+declCall 1 after 0
+indexed 1 after 0
+length undefined after 0
+chained TypeError: Cannot read properties of null (reading 'b')  0
+late 1late late 0
+lit [1,"late"] late 0
+rec {"a":1,"b":"late"} late 0
+tmpl 1 late late 0
+sum 1late late 0
+unused unused after 0
+statement statement after 0
+reassigned 15 after 0
+pushed 2 late 0
+stored 1 after 0
+branch yes after 0
+loop 3 i0,i1,i2 0
+generic 1 after 0
+two 1undefined after 0

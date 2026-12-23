@@ -9,7 +9,7 @@
 //! The edge goes to the statement that holds the read, not to the read:
 //! `t = a.size !== b.size` becomes one call with two reads in it. Every operand
 //! of a statement is a pure read, so which of them throws first cannot be told
-//! from outside, and no value gets a temporary of its own. Only a statement that
+//! from outside, and no read gets a temporary of its own. Only a statement that
 //! cannot be a call takes its reads one by one, each into a temporary before it:
 //!
 //! - a write to a place, and a branch, which are not calls;
@@ -21,13 +21,13 @@
 use smelt_hir::{Span, Type, TypeId, TypeInterner};
 
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ExceptionHandler, LocalDecl, LocalId, LocalInit,
-    LocalKind, Mir, Operand, Place, Read, ReadMut, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, ExceptionHandler, LocalDecl, LocalId, Mir, Operand,
+    Place, Read, ReadMut, Rvalue, Statement, Terminator,
 };
 
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
-use super::checked_reads::{Check, guard_statement, insert_checks};
+use super::checked_reads::{Check, call_destinations, guard_statement, insert_checks, push_temp};
 
 /// Gives every read, inside a `try`, of a member of an erased value the
 /// handler's unwind edge (see the module docs), and keeps `facts` true of the
@@ -116,6 +116,7 @@ struct GuardedBody<'a> {
 impl GuardedBody<'_> {
     /// Guards every position of the body that needs it.
     fn guard(&mut self) -> Result<(), String> {
+        let call_dests = call_destinations(self.locals, self.blocks);
         // The blocks a split adds hold only what was already looked at: a block
         // is gone through from its end.
         for index in 0..self.blocks.len() {
@@ -132,16 +133,14 @@ impl GuardedBody<'_> {
                 match self.needed_guard(block, position) {
                     None => {}
                     Some(Guard::Whole) => {
-                        let first_new = self.blocks.len();
-                        let tail = guard_statement(
+                        guard_statement(
                             self.locals,
                             self.blocks,
-                            block,
-                            position,
+                            self.marks,
+                            &call_dests,
+                            (block, position),
                             Some(handler),
                         )?;
-                        self.marks
-                            .split(block, position.saturating_add(1), first_new, tail);
                     }
                     Some(Guard::PerRead) => self.guard_reads(block, position, handler)?,
                 }
@@ -259,16 +258,7 @@ impl GuardedBody<'_> {
             };
         }
         let ty = self.types.intern(Type::Unknown);
-        let dest = LocalId(
-            u32::try_from(self.locals.len())
-                .map_err(|error| format!("too many locals: {error}"))?,
-        );
-        self.locals.push(LocalDecl {
-            ty,
-            kind: LocalKind::Temp,
-            span,
-            init: LocalInit::Definite,
-        });
+        let dest = push_temp(self.locals, ty, span)?;
         let read = std::mem::replace(operand, Operand::Copy(Place::Local(dest)));
         reads.push(Check {
             op: Rvalue::Use(read),

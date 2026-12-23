@@ -37,11 +37,18 @@
 //! `log(re.lastIndex, re.test(s))`. The rule is keyed by type, as the field
 //! write rule is, and touches no other read.
 //!
+//! `a && b` and `a || b` between booleans evaluate `b` only when `a` does not
+//! decide. As one operation they evaluate both, which nothing can tell while `b`
+//! only reads; one whose `b` can run code or throw is lowered as a branch
+//! ([`VolatileLocals::is_branch`]).
+//!
 //! [`LoweringCtx::lower_expr`]: super::context::LoweringCtx
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, Stmt, Type, TypeInterner};
+use smelt_hir::{
+    BinOp, Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, Stmt, Type, TypeInterner,
+};
 
 use super::passes::erased_reads::member_read_can_throw;
 
@@ -52,6 +59,8 @@ pub(super) struct VolatileLocals {
     by_body: HashMap<BodyId, HashSet<LocalId>>,
     /// Field and element reads a later sibling can invalidate, by owning body.
     early_reads: HashMap<BodyId, HashSet<ExprId>>,
+    /// The `&&` and `||` whose right side must not run needlessly, by body.
+    branches: HashMap<BodyId, HashSet<ExprId>>,
 }
 
 impl VolatileLocals {
@@ -86,9 +95,15 @@ impl VolatileLocals {
             .iter()
             .map(|body| (body.id, early_reads(body, krate, &assigned_fields)))
             .collect();
+        let branches = krate
+            .bodies
+            .iter()
+            .map(|body| (body.id, branches(body, &krate.types)))
+            .collect();
         Self {
             by_body,
             early_reads,
+            branches,
         }
     }
 
@@ -105,6 +120,83 @@ impl VolatileLocals {
             .get(&body)
             .is_some_and(|reads| reads.contains(&expr))
     }
+
+    /// Whether `expr` of `body` is an `&&` or `||` to lower as a branch.
+    pub(super) fn is_branch(&self, body: BodyId, expr: ExprId) -> bool {
+        self.branches
+            .get(&body)
+            .is_some_and(|branches| branches.contains(&expr))
+    }
+}
+
+/// The `&&` and `||` of `body` whose right side can run code or throw.
+fn branches(body: &Body, types: &TypeInterner) -> HashSet<ExprId> {
+    let mut runs_code = HashMap::new();
+    let mut throws = HashMap::new();
+    (0..)
+        .map(ExprId)
+        .zip(&body.exprs)
+        .filter_map(|(id, expr)| match expr.kind {
+            ExprKind::BinOp {
+                op: BinOp::And | BinOp::Or,
+                rhs,
+                ..
+            } => Some((id, rhs)),
+            _ => None,
+        })
+        .filter(|(_, rhs)| {
+            can_run_code(body, types, *rhs, &mut runs_code)
+                || can_throw(body, types, *rhs, &mut throws)
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Whether evaluating `id` can throw without running source code: an op of it is
+/// fallible, or is a read that checks its value. `memo` is as in
+/// [`reads_global`].
+fn can_throw(
+    body: &Body,
+    types: &TypeInterner,
+    id: ExprId,
+    memo: &mut HashMap<ExprId, bool>,
+) -> bool {
+    if let Some(known) = memo.get(&id) {
+        return *known;
+    }
+    let answer = expr_kind(body, id).is_some_and(|kind| {
+        kind.is_fallible()
+            || is_checked_read(body, types, kind)
+            || children(kind)
+                .into_iter()
+                .any(|child| can_throw(body, types, child, memo))
+    });
+    memo.insert(id, answer);
+    answer
+}
+
+/// Whether `kind` reads a value through a check that fails for some: a member of
+/// an erased value, a value that has to be present, or one taken as a narrower
+/// type than it is held at.
+fn is_checked_read(body: &Body, types: &TypeInterner, kind: &ExprKind) -> bool {
+    match kind {
+        ExprKind::PresentValue { .. } | ExprKind::UnknownCast { .. } => true,
+        ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } => {
+            expr_type(body, *receiver).is_some_and(|ty| member_read_can_throw(types, ty))
+        }
+        ExprKind::TypeAssert { value } => matches!(
+            expr_type(body, *value).and_then(|ty| types.get(ty)),
+            Some(Type::Optional(..) | Type::Unknown | Type::Union(_))
+        ),
+        _ => false,
+    }
+}
+
+/// The type of the expression at `id` of `body`.
+fn expr_type(body: &Body, id: ExprId) -> Option<smelt_hir::TypeId> {
+    body.exprs
+        .get(usize::try_from(id.0).ok()?)
+        .map(|expr| expr.ty)
 }
 
 /// The direct child expressions of `kind`, in evaluation order.
