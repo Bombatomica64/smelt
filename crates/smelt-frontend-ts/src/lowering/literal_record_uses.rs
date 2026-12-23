@@ -90,7 +90,9 @@
 //! value, a replaced record-valued property, a slot of a type that still
 //! copies (a class, a generic record) or that the checker cannot type, an
 //! escape whose slot is not inspected (assigned into another object, thrown,
-//! captured by a closure, exported, reassigned), or a use this module does
+//! captured by a closure, reassigned, or exported to code outside the program;
+//! the uses other modules of the program make of an exported one are followed
+//! like its own, `exported`), or a use this module does
 //! not model.
 //!
 //! # Requirements
@@ -121,17 +123,23 @@
 //! the checker's type was representable. That is how the cost of each
 //! disqualifier is counted.
 
+mod exported;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    ArrayExpressionElement, BinaryOperator, BindingPattern, CallExpression, Expression,
-    ForStatementLeft, ObjectPropertyKind, Program, PropertyKey, PropertyKind, UnaryOperator,
-    VariableDeclarationKind,
+    ArrayExpressionElement, BinaryOperator, BindingIdentifier, BindingPattern, CallExpression,
+    Expression, ForStatementLeft, ObjectPropertyKind, Program, PropertyKey, PropertyKind,
+    UnaryOperator, VariableDeclarationKind,
 };
-use oxc::semantic::{AstNodes, NodeId, Scoping, SemanticBuilder, SymbolId};
+use oxc::semantic::{AstNodes, NodeId, Scoping, Semantic, SemanticBuilder, SymbolId};
 use oxc::span::{GetSpan, Span};
+
+pub use self::exported::ExportedLiterals;
+use self::exported::ImportedUses;
+use crate::context::ModuleKey;
 
 /// Why a literal binding keeps its map lowering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -153,7 +161,8 @@ pub(in crate::lowering) enum Disqualifier {
     /// (`checker_argument_shares`, `literal_slot_targets`).
     Call,
     /// The value leaves the binding: returned, thrown, stored in a container
-    /// or another variable, exported, or the binding is reassigned.
+    /// or another variable, exported to code the program does not hold, or the
+    /// binding is reassigned.
     Escape,
     /// A use this module does not model: a method call on the value, a type
     /// assertion, an operator.
@@ -174,6 +183,16 @@ impl Disqualifier {
     }
 }
 
+/// The module whose source spells a slot: its spans are read in that file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(in crate::lowering) enum SlotFile {
+    /// The module that declares the literal.
+    #[default]
+    Own,
+    /// A module that imports it, numbered by [`ExportedLiterals::path`].
+    Module(usize),
+}
+
 /// A flow handed to a call or a `new` as an argument.
 ///
 /// The callee's parameter decides what happens to it, and that is the
@@ -184,6 +203,8 @@ impl Disqualifier {
 /// asks, per use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::lowering) struct ArgumentUse {
+    /// The module whose source spells the call.
+    pub(in crate::lowering) file: SlotFile,
     /// Start of the callee expression (the function called or constructed).
     pub(in crate::lowering) callee_start: u32,
     /// End of the callee expression.
@@ -222,6 +243,8 @@ pub(in crate::lowering) enum SlotUse {
     /// (`const f: Flags = x`), or, with `element`, an element of the array
     /// literal that initializes it (`const all: Flags[] = [x]`).
     Annotated {
+        /// The module whose source spells the binding.
+        file: SlotFile,
         /// Start of the annotated binding identifier.
         start: u32,
         /// End of the annotated binding identifier.
@@ -234,6 +257,8 @@ pub(in crate::lowering) enum SlotUse {
     /// (`unknown`, `object`), a linked record when `T` is another plain
     /// object type.
     Asserted {
+        /// The module whose source spells the assertion.
+        file: SlotFile,
         /// Start of the assertion expression.
         start: u32,
         /// End of the assertion expression.
@@ -242,6 +267,8 @@ pub(in crate::lowering) enum SlotUse {
     /// The operand of a `return` in the function, with a declared return
     /// type, named by the binding identifier at `start..end`.
     Returned {
+        /// The module whose source spells the function.
+        file: SlotFile,
         /// Start of the function's name.
         start: u32,
         /// End of the function's name.
@@ -276,39 +303,30 @@ pub(in crate::lowering) struct LiteralRecordUses {
 }
 
 impl LiteralRecordUses {
-    /// Decide every candidate binding of `program`.
-    pub(in crate::lowering) fn collect(program: &Program<'_>) -> Self {
+    /// Decide every candidate binding of `program`, the module `key`, whose
+    /// exported ones other modules use as `exported` says.
+    pub(in crate::lowering) fn collect(
+        program: &Program<'_>,
+        key: &ModuleKey,
+        exported: &ExportedLiterals,
+    ) -> Self {
+        let imported = exported.of_module(key);
         let semantic = SemanticBuilder::new()
             .with_build_nodes(true)
             .build(program)
             .semantic;
-        let analysis = Analysis {
-            nodes: semantic.nodes(),
-            scoping: semantic.scoping(),
-            arguments: RefCell::new(Vec::new()),
-            values: RefCell::new(Vec::new()),
-            values_to_check: RefCell::new(Vec::new()),
-            ignored: ignored_disqualifiers(),
-        };
+        let analysis = Analysis::new(&semantic, SlotFile::Own);
         let mut decisions = HashMap::new();
         let mut kept_map_slots = HashMap::new();
         let mut primitive_values = HashMap::new();
         for node in analysis.nodes.iter() {
-            let AstKind::VariableDeclarator(declarator) = node.kind() else {
+            let Some((binding, init)) = candidate(node.kind()) else {
                 continue;
             };
-            let (BindingPattern::BindingIdentifier(binding), Some(init)) =
-                (&declarator.id, &declarator.init)
-            else {
-                continue;
-            };
-            if declarator.type_annotation.is_some() || !holds_object_literal(init) {
-                continue;
-            }
-            analysis.arguments.borrow_mut().clear();
-            analysis.values.borrow_mut().clear();
-            analysis.values_to_check.borrow_mut().clear();
-            let decision = match analysis.decide(node.id(), binding.symbol_id.get(), init) {
+            analysis.clear();
+            let decided = analysis.decide(binding.symbol_id.get(), init);
+            let imported = imported.and_then(|uses| uses.get(&binding.span.start));
+            let decision = match analysis.with_imported(decided, imported) {
                 Ok(()) => {
                     analysis.values.borrow_mut().clear();
                     let checked = analysis.values_to_check.take();
@@ -397,6 +415,25 @@ fn ignored_disqualifiers() -> Vec<Disqualifier> {
             .any(|name| name.trim() == disqualifier.name())
     })
     .collect()
+}
+
+/// The unannotated binding `kind` declares from a literal that holds an object
+/// literal, with that literal: what this module decides.
+fn candidate<'model, 'ast>(
+    kind: AstKind<'ast>,
+) -> Option<(&'model BindingIdentifier<'ast>, &'model Expression<'ast>)>
+where
+    'ast: 'model,
+{
+    let AstKind::VariableDeclarator(declarator) = kind else {
+        return None;
+    };
+    let (BindingPattern::BindingIdentifier(binding), Some(init)) =
+        (&declarator.id, &declarator.init)
+    else {
+        return None;
+    };
+    (declarator.type_annotation.is_none() && holds_object_literal(init)).then_some((binding, init))
 }
 
 /// Whether `expression` is an object literal, or an array literal holding one
@@ -617,17 +654,68 @@ struct Analysis<'model, 'ast> {
     /// The computed values of the binding being decided that must be
     /// primitives (`literal_shape`).
     values_to_check: RefCell<Vec<(u32, u32)>>,
+    /// The module read, as the slots found in it name it.
+    file: SlotFile,
+    /// The flows the module exports, by the name of the binding that holds
+    /// each, for the binding being decided.
+    left: RefCell<Vec<(String, Shape)>>,
     /// Disqualifiers switched off for a measurement
     /// ([`ignored_disqualifiers`]); empty in every ordinary build.
     ignored: Vec<Disqualifier>,
 }
 
-impl<'ast> Analysis<'_, 'ast> {
-    /// Decide the binding declared by the declarator `declarator_id` from the
-    /// literal `init`.
+impl<'model, 'ast> Analysis<'model, 'ast> {
+    /// The flows of the module `semantic` models, whose slots are named as
+    /// slots of `file`.
+    fn new(semantic: &'model Semantic<'ast>, file: SlotFile) -> Self {
+        Self {
+            nodes: semantic.nodes(),
+            scoping: semantic.scoping(),
+            arguments: RefCell::new(Vec::new()),
+            values: RefCell::new(Vec::new()),
+            values_to_check: RefCell::new(Vec::new()),
+            file,
+            left: RefCell::new(Vec::new()),
+            ignored: ignored_disqualifiers(),
+        }
+    }
+
+    /// Forget what the binding decided last left behind.
+    fn clear(&self) {
+        self.arguments.borrow_mut().clear();
+        self.values.borrow_mut().clear();
+        self.values_to_check.borrow_mut().clear();
+        self.left.borrow_mut().clear();
+    }
+
+    /// What the binding just decided by its own module's uses (`decided`) is,
+    /// with the uses its importers make of it: `imported`, when it is exported
+    /// and they are known.
+    fn with_imported(
+        &self,
+        decided: Result<(), Disqualifier>,
+        imported: Option<&ImportedUses>,
+    ) -> Result<(), Disqualifier> {
+        if imported.is_none() && self.left.take().is_empty() {
+            return decided;
+        }
+        match (decided, imported) {
+            (Ok(()), Some(Ok(slots))) => {
+                self.arguments.borrow_mut().extend(slots);
+                Ok(())
+            }
+            (Ok(()), Some(Err(disqualifier))) => Err(*disqualifier),
+            // Its uses are not all known, or its own module observes its key
+            // set, where only that module's records can adopt it.
+            (Ok(()), None) | (Err(Disqualifier::Keys), _) => Err(Disqualifier::Escape),
+            (Err(other), _) => Err(other),
+        }
+    }
+
+    /// Decide the binding `symbol` declared from the literal `init` by the uses
+    /// its own module makes of it.
     fn decide(
         &self,
-        declarator_id: NodeId,
         symbol: Option<SymbolId>,
         init: &Expression<'ast>,
     ) -> Result<(), Disqualifier> {
@@ -639,10 +727,6 @@ impl<'ast> Analysis<'_, 'ast> {
         // No symbol means the semantic model did not bind the name: nothing
         // about its uses is known.
         let symbol = symbol.ok_or(Disqualifier::Other)?;
-        if self.is_exported(declarator_id) {
-            // Another module's uses are not visible from here.
-            return Err(Disqualifier::Escape);
-        }
         let mut visiting = HashSet::new();
         // A key-set use of either kind of flow keeps the map, but any other
         // disqualifier wins (as within `symbol_flows`).
@@ -735,6 +819,9 @@ impl<'ast> Analysis<'_, 'ast> {
         if !visiting.insert(symbol) {
             return Ok(());
         }
+        if self.is_exported(self.scoping.symbol_declaration(symbol)) {
+            self.leaves(symbol, shape);
+        }
         // A key-set use keeps the dictionary, but the other uses are still
         // classified: any other disqualifier wins, and the record slots they
         // land in are what a kept dictionary is shared through.
@@ -760,6 +847,14 @@ impl<'ast> Analysis<'_, 'ast> {
             return Err(Disqualifier::Keys);
         }
         Ok(())
+    }
+
+    /// Record that the module exports `symbol`, a binding whose value is a flow
+    /// of `shape`: what its importers do with it is another module's to say
+    /// ([`ExportedLiterals`]).
+    fn leaves(&self, symbol: SymbolId, shape: &Shape) {
+        let name = self.scoping.symbol_name(symbol).to_owned();
+        self.left.borrow_mut().push((name, shape.clone()));
     }
 
     /// The node whose parent decides what happens to the flow at `node`:
@@ -813,6 +908,7 @@ impl<'ast> Analysis<'_, 'ast> {
                     // type, which the checker judges (`SlotUse::Annotated`).
                     self.slot(
                         SlotUse::Annotated {
+                            file: self.file,
                             start: alias.span.start,
                             end: alias.span.end,
                             element: false,
@@ -881,6 +977,7 @@ impl<'ast> Analysis<'_, 'ast> {
                 }
                 self.slot(
                     SlotUse::Asserted {
+                        file: self.file,
                         start: assertion.span.start,
                         end: assertion.span.end,
                     },
@@ -902,7 +999,14 @@ impl<'ast> Analysis<'_, 'ast> {
                 let (start, end) = self
                     .returning_function(parent)
                     .ok_or(Disqualifier::Escape)?;
-                self.slot(SlotUse::Returned { start, end }, span);
+                self.slot(
+                    SlotUse::Returned {
+                        file: self.file,
+                        start,
+                        end,
+                    },
+                    span,
+                );
                 Ok(())
             }
             AstKind::ArrayExpression(_) => {
@@ -911,6 +1015,7 @@ impl<'ast> Analysis<'_, 'ast> {
                     .ok_or(Disqualifier::Escape)?;
                 self.slot(
                     SlotUse::Annotated {
+                        file: self.file,
                         start,
                         end,
                         element: true,
@@ -923,9 +1028,20 @@ impl<'ast> Analysis<'_, 'ast> {
             | AstKind::YieldExpression(_)
             | AstKind::AwaitExpression(_)
             | AstKind::ObjectProperty(_)
-            | AstKind::AssignmentExpression(_)
-            | AstKind::ExportSpecifier(_)
-            | AstKind::ExportDefaultDeclaration(_) => Err(Disqualifier::Escape),
+            | AstKind::AssignmentExpression(_) => Err(Disqualifier::Escape),
+            // `export { x }` and `export default x` export the binding `x`.
+            AstKind::ExportSpecifier(_) | AstKind::ExportDefaultDeclaration(_) => {
+                let AstKind::IdentifierReference(name) = self.nodes.kind(node) else {
+                    return Err(Disqualifier::Escape);
+                };
+                let symbol = name
+                    .reference_id
+                    .get()
+                    .and_then(|reference| self.scoping.get_reference(reference).symbol_id())
+                    .ok_or(Disqualifier::Escape)?;
+                self.leaves(symbol, shape);
+                Ok(())
+            }
             _ => Err(Disqualifier::Other),
         }
     }
@@ -1027,6 +1143,7 @@ impl<'ast> Analysis<'_, 'ast> {
     fn passed(&self, callee: Span, whole: Span, index: usize, construct: bool, value: Span) {
         self.slot(
             SlotUse::Argument(ArgumentUse {
+                file: self.file,
                 callee_start: callee.start,
                 callee_end: callee.end,
                 index,
@@ -1133,7 +1250,11 @@ mod tests {
     use oxc::parser::Parser;
     use oxc::span::SourceType;
 
-    use super::{ArgumentUse, Disqualifier, LiteralDecision, LiteralRecordUses, SlotUse};
+    use super::{
+        ArgumentUse, Disqualifier, ExportedLiterals, LiteralDecision, LiteralRecordUses, SlotFile,
+        SlotUse,
+    };
+    use crate::context::ModuleKey;
 
     /// The decision for the first binding named `x` in `source`; `None` when
     /// it is not a candidate.
@@ -1141,7 +1262,11 @@ mod tests {
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
-        let uses = LiteralRecordUses::collect(&parsed.program);
+        let uses = LiteralRecordUses::collect(
+            &parsed.program,
+            &ModuleKey::of_path("x.ts"),
+            &ExportedLiterals::default(),
+        );
         let start = source.find(" x")? + 1;
         uses.decision(u32::try_from(start).ok()?)
     }
@@ -1220,6 +1345,7 @@ mod tests {
         assert_eq!(
             assert_passed(plain, 1),
             [ArgumentUse {
+                file: SlotFile::Own,
                 callee_start: plain_start,
                 callee_end: plain_start.saturating_add(1),
                 index: 1,
@@ -1344,7 +1470,11 @@ mod tests {
         assert_struct(source);
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
-        let uses = LiteralRecordUses::collect(&parsed.program);
+        let uses = LiteralRecordUses::collect(
+            &parsed.program,
+            &ModuleKey::of_path("x.ts"),
+            &ExportedLiterals::default(),
+        );
         let start = u32::try_from(source.find(" x").unwrap_or(0) + 1).unwrap_or(0);
         let checked: Vec<&str> = uses
             .primitive_values(start)
@@ -1458,6 +1588,7 @@ mod tests {
         assert_eq!(
             slots(annotated),
             [SlotUse::Annotated {
+                file: SlotFile::Own,
                 start,
                 end,
                 element: false
@@ -1466,6 +1597,7 @@ mod tests {
         let element = "const x = { a: 1, s: 'v' }; const all: T[] = [x, x];";
         let (all_start, all_end) = span_of(element, "all");
         let in_all = SlotUse::Annotated {
+            file: SlotFile::Own,
             start: all_start,
             end: all_end,
             element: true,
@@ -1476,6 +1608,7 @@ mod tests {
         assert_eq!(
             slots(returned),
             [SlotUse::Returned {
+                file: SlotFile::Own,
                 start: make_start,
                 end: make_end
             }]
@@ -1485,6 +1618,7 @@ mod tests {
         assert_eq!(
             slots(arrow),
             [SlotUse::Returned {
+                file: SlotFile::Own,
                 start: arrow_start,
                 end: arrow_end
             }]

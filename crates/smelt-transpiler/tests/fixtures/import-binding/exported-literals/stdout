@@ -1,0 +1,13 @@
+11 11 11 11 11p 1 1 1 1 7
+held true true true
+3 11held 3 1 1 1 7
+5 true {"inner":{"n":5,"tag":"t"},"on":true}
+4 2 [{"id":2,"name":"a"},{"id":4,"name":"b"}]
+9 w! true
+11held 3 5 2 2 6 seven fast
+one
+two
+[ 'x', 'label' ] 2
+1 1 namespace
+2 import()
+2 entry
