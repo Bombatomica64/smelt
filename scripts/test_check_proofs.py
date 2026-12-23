@@ -12,6 +12,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_proofs
 
 INTERVAL = {"name": "a", "op": "add", "left": [0, None], "right": [-1, 2], "result": [-1, None]}
+INT32 = {"name": "a", "op": "add", "left": [0, 1], "right": None, "result": None}
+INTEGERS = {"name": "a", "op": "quotient", "left": [0, 9], "right": [2, 3], "result": [0, 4]}
+NARROWING = {"name": "a", "test": ["&&", ["<", "i", 5], ["!", [">", None, "n"]]], "taken": True, "local": "n",
+             "range": [-1, 2]}
 
 
 def zone(**changes):
@@ -28,7 +32,7 @@ class Render(unittest.TestCase):
     """The shared cases as AnTT text."""
 
     def test_the_committed_cases_render(self):
-        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"))
+        check_proofs.render(*(check_proofs.load_cases(name) for name in ("zones", "intervals", "int32", "integers")))
 
     def test_a_case_keeps_its_facts_steps_and_answer(self):
         case = zone(then=[{"assign": ["i", "i", 1]}, {"forget": "j"}, {"guard": [["i", 2], ">=", 5, False]}])
@@ -43,20 +47,54 @@ class Render(unittest.TestCase):
     def test_an_open_end_is_no_bound(self):
         self.assertTrue(check_proofs.render_interval(INTERVAL).startswith("add (interval (some (of_nat 0)) none)"))
 
+    def test_an_int32_operation_or_test_keeps_its_operands(self):
+        self.assertEqual(check_proofs.render_int32(INT32),
+                         "Int32.add (some (Int32.range (of_nat 0) (of_nat 1))) none ≡ none")
+        self.assertEqual(
+            check_proofs.render_int32(NARROWING),
+            "Int32.refine (Int32.conjunction "
+            "(Int32.compare lt (Int32.local 0) (Int32.value 1 (some (Int32.range (of_nat 5) (of_nat 5))))) "
+            "(Int32.negation (Int32.compare gt (Int32.value 2 none) (Int32.local 1)))) true (λ _. Int32.int32) 1 "
+            "≡ Int32.range (neg_of_nat 1) (of_nat 2)")
+
+    def test_an_int32_case_outside_the_format_is_refused(self):
+        for case in (INT32 | {"op": "xor"}, INT32 | {"shift": 1}, INT32 | {"left": [0, None]},
+                     {"name": "a", "op": "shr", "left": None, "shift": 1, "result": None},
+                     NARROWING | {"taken": 1}, NARROWING | {"test": ["!", True, True]},
+                     NARROWING | {"test": ["<", "i"]}, NARROWING | {"test": ["~", True]}):
+            with self.subTest(case), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [case], [INTEGERS])
+
+    def test_an_integer_operation_keeps_its_operands(self):
+        self.assertEqual(check_proofs.render_integers(INTEGERS),
+                         "Integers.quotient (Int32.range (of_nat 0) (of_nat 9)) (Int32.range (of_nat 2) (of_nat 3)) "
+                         "≡ some (Int32.range (of_nat 0) (of_nat 4))")
+
+    def test_an_integer_case_outside_the_format_is_refused(self):
+        for case in (INTEGERS | {"op": "divide"}, INTEGERS | {"shift": 1}, INTEGERS | {"left": None},
+                     INTEGERS | {"op": "imul", "result": None}, INTEGERS | {"op": "or", "bits": -1},
+                     {"name": "a", "op": "shifted_left", "left": [0, 1], "shift": None, "result": [0, 1]}):
+            with self.subTest(case), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [INT32], [case])
+
     def test_a_case_outside_the_format_is_refused(self):
         for change in ({"fact": []}, {"answer": "maybe"}, {"query": ["i", "len", 0.5]}, {"query": ["i", "len", True]},
                        {"then": [{"assign": ["i", "i"]}]}, {"then": [{"guard": ["i", "<", "len", 1]}]},
                        {"then": [{"wait": "i"}]}, {"name": "A b"}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(zone(**change)), [INTERVAL])
+                check_proofs.render(zones(zone(**change)), [INTERVAL], [INT32], [INTEGERS])
 
     def test_a_repeated_name_or_a_missing_kind_of_answer_is_refused(self):
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(zone(), zone()), [INTERVAL])
+            check_proofs.render(zones(zone(), zone()), [INTERVAL], [INT32], [INTEGERS])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render([zone()], [INTERVAL])
+            check_proofs.render([zone()], [INTERVAL], [INT32], [INTEGERS])
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [])
+            check_proofs.render(zones(), [], [INT32], [INTEGERS])
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], [], [INTEGERS])
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], [INT32], [])
 
 
 class Verdict(unittest.TestCase):

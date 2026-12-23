@@ -1,0 +1,360 @@
+-- The rules of `integer_range/arithmetic.rs` that `Int32` does not have: `Math.floor(a / b)`, `<<`,
+-- `|`, `^`, `Math.imul`, and a shift of a value whose range is known. `+`, `-`, `*`, `%`, a negation,
+-- `&` and `>>>` are `Int32`'s, theorem by theorem.
+from Prim.Native.Nat use
+    bit_or, bit_xor, ℕ, ◌%◌ as ◌%ₙ◌, ◌*◌ as ◌*ₙ◌, ◌/◌ as ◌/ₙ◌, ◌<◌ as ◌<ₙ◌, ◌^◌ as ◌^ₙ◌
+from native.Bits use bit_or-div-two-pow, bit_or-zero, bit_xor-div-two-pow, two-pow-pos
+from native.Int use
+    add-mul, add-mul-mod_self_left, add_comm, computes, div-<_iff_<-mul, leb, leb-eq-true_iff,
+    linear, max, min, mod_nonneg, mul-div-add-mod, mul-le-mul_left, mul-le-mul_right,
+    mul-lt-mul_right, mul-one, mul_assoc, mul_comm, mul_right_comm, of_nat, of_nat-div, of_nat-mod,
+    of_nat-mul, of_nat-up, one-mul, up, up-of_nat, ℤ, ≤-div_iff_mul-≤, ≤_of_<, ≤_refl, ≤_trans, 𝟘,
+    𝟙, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+from native.Nat use div-eq_of_lt, div-lt_iff_lt-mul, mod-lt
+use smelt.Int32
+from smelt.Int32 use
+    Count, Holds, Number, Proved, Range, and_parts, bits, bits_lt, count_mod, div_mono, int32,
+    int32_bits, js_shr, js_ushr, max_exact, power_pos, range, shrink, signed, signed_range,
+    signed_small, small_bits, to_int32, whole, within, within_sound, ◌∈◌
+use smelt.Interval
+from smelt.Interval use greatest4, hull, least4
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── `Math.floor(a / b)`
+-- `Range::quotient`: for a dividend from 0 up to below 2^53, and a divisor of one or more
+unfoldable pub quotient : Range → Range → Option Range
+quotient i j =
+    cond (within 𝟘 (max_exact - 𝟙) i.lo i.hi && leb 𝟙 j.lo)
+      (some (range (i.lo / j.hi) (i.hi / j.lo))) none
+
+divided : (i j : Range) (a b : ℤ)
+    → 𝟘 ≤ i.lo
+    → 𝟙 ≤ j.lo
+    → a ∈ i
+    → b ∈ j
+    → a / b ∈ range (i.lo / j.hi) (i.hi / j.lo)
+divided i j a b n p h k =
+    let pl : 𝟘 <ℤ j.lo = omega (linear, p) in
+    let pb : 𝟘 <ℤ b = omega (linear, p, k.0) in
+    let ph : 𝟘 <ℤ j.hi = omega (linear, pb, k.1) in
+    let l0 : 𝟘 ≤ i.lo / j.hi = (≤-div_iff_mul-≤ ph).1 (omega (linear, n)) in
+    let l1 : i.lo / j.hi * j.hi ≤ i.lo = (≤-div_iff_mul-≤ ph).0 (≤_refl (i.lo / j.hi)) in
+    let l2 : i.lo / j.hi * b ≤ i.lo / j.hi * j.hi = mul-le-mul_left k.1 l0 in
+    let q0 : 𝟘 ≤ a / b = (≤-div_iff_mul-≤ pb).1 (omega (linear, n, h.0)) in
+    let q1 : a / b * b ≤ a = (≤-div_iff_mul-≤ pb).0 (≤_refl (a / b)) in
+    let q2 : a / b * j.lo ≤ a / b * b = mul-le-mul_left k.0 q0 in
+    ((≤-div_iff_mul-≤ pb).1 (omega (linear, l1, l2, h.0)),
+      (≤-div_iff_mul-≤ pl).1 (omega (linear, q1, q2, h.1)))
+
+-- JavaScript divides in doubles, and the emitted code in integers. The double nearest `a / b` is the
+-- fraction `n / d`. Two things are asked of it, which IEEE 754 gives: it is not below a whole number
+-- that `a / b` reaches, for those are doubles themselves, and it is above `a / b` by at most a part in
+-- 2^53. Then the double has the floor that the exact quotient has, so long as `a < 2^53`.
+pub floor_exact : (a b n d : ℤ)
+    → 𝟘 ≤ a
+    → a <ℤ max_exact
+    → 𝟘 <ℤ b
+    → 𝟘 <ℤ d
+    → ((m : ℤ) → 𝟘 ≤ m → m ≤ a → m * b ≤ a → m * d ≤ n)
+    → (n * b - a * d) * max_exact ≤ a * d
+    → n / d ≡ a / b
+floor_exact a b n d ha la hb hd reaches near =
+    omega (linear, (≤-div_iff_mul-≤ hd).1 (reaches (a / b) q0 small q1), high)
+  where
+    q0 : 𝟘 ≤ a / b
+    q0 = (≤-div_iff_mul-≤ hb).1 (omega (linear, ha))
+
+    q1 : a / b * b ≤ a
+    q1 = (≤-div_iff_mul-≤ hb).0 (≤_refl (a / b))
+
+    small : a / b ≤ a
+    small =
+        let t : a / b * 𝟙 ≤ a / b * b = mul-le-mul_left (omega (linear, hb)) q0 in
+        omega (linear, t, q1, mul-one (a / b))
+
+    -- a double that reaches the next whole number is further from `a / b` than rounding goes
+    over : ¬ ((a / b + 𝟙) * d ≤ n)
+    over h =
+        let next : a <ℤ (a / b + 𝟙) * b = (div-<_iff_<-mul hb).0 (omega linear) in
+        let t : (a / b + 𝟙) * d * b ≤ n * b = mul-le-mul_right h (≤_of_< hb) in
+        let u : (a + 𝟙) * d ≤ (a / b + 𝟙) * b * d =
+          mul-le-mul_right (omega (linear, next)) (≤_of_< hd) in
+        let e : d ≤ n * b - a * d =
+          omega (linear, t, u, mul_right_comm (a / b + 𝟙) d b, add-mul a 𝟙 d, one-mul d) in
+        let f : d * max_exact ≤ (n * b - a * d) * max_exact = mul-le-mul_right e (omega linear) in
+        let g : a * d <ℤ max_exact * d = mul-lt-mul_right la hd in
+        absurd (omega (linear, f, near, g, mul_comm d max_exact))
+
+    high : n / d <ℤ a / b + 𝟙
+    high = (div-<_iff_<-mul hd).1 (omega (linear, over))
+
+-- `n / d` is the double nearest `a / b`
+abbrev pub Nearest : ℤ → ℤ → ℤ → ℤ → Type 0
+Nearest a b n d =
+    𝟘 <ℤ d
+    × (((m : ℤ) → 𝟘 ≤ m → m ≤ a → m * b ≤ a → m * d ≤ n) × ((n * b - a * d) * max_exact ≤ a * d))
+
+-- What JavaScript computes is the integer division, and lies in the range.
+pub quotient_sound : (i j : Range) (a b n d : ℤ)
+    → a ∈ i
+    → b ∈ j
+    → Nearest a b n d
+    → quotient i j ≢ none
+    → (n / d ≡ a / b) × Proved (quotient i j) (whole (a / b))
+unfolding quotient
+quotient_sound i j a b n d h k r = go (within 𝟘 (max_exact - 𝟙) i.lo i.hi && leb 𝟙 j.lo) refl
+  where
+    go : (c : Bool)
+        → (within 𝟘 (max_exact - 𝟙) i.lo i.hi && leb 𝟙 j.lo) ≡ c
+        → cond c (some (range (i.lo / j.hi) (i.hi / j.lo))) none ≢ none
+        → (n / d ≡ a / b)
+          × Proved (cond c (some (range (i.lo / j.hi) (i.hi / j.lo))) none) (whole (a / b))
+    go false e s = absurd (s refl)
+    go true e s =
+        let p = and_parts (within 𝟘 (max_exact - 𝟙) i.lo i.hi) (leb 𝟙 j.lo) e in
+        let w = within_sound 𝟘 (max_exact - 𝟙) i.lo i.hi p.0 in
+        let o : 𝟙 ≤ j.lo = (leb-eq-true_iff 𝟙 j.lo).0 p.1 in
+        (floor_exact a b n d (≤_trans w.0 h.0) (omega (linear, h.1, w.1)) (omega (linear, o, k.0))
+            r.0 r.1.0 r.1.1,
+          divided i j a b w.0 o h k)
+
+-- ── `<<` and `Math.imul`
+unfoldable pub js_imul : Number → Number → Number
+js_imul x y = whole (signed ((bits x *ₙ bits y) %ₙ 4294967296))
+
+unfoldable pub js_shl : Number → Number → Number
+js_shl x n = whole (signed ((bits x *ₙ 2 ^ₙ (bits n %ₙ 32)) %ₙ 4294967296))
+
+-- only the low 32 bits of a factor reach the low 32 bits of a product
+low_factor : (a b : ℤ) → a % of_nat 4294967296 * b % of_nat 4294967296 ≡ a * b % of_nat 4294967296
+low_factor a b =
+    let m : ℤ = of_nat 4294967296 in
+    let e : a % m * b + m * (a / m * b) ≡ a * b =
+      ap (λ x. a % m * b + x) (sym (mul_assoc m (a / m) b))
+      ∙ sym (add-mul (a % m) (m * (a / m)) b)
+      ∙ ap (λ x. x * b) (add_comm (a % m) (m * (a / m)) ∙ mul-div-add-mod a m) in
+    sym (add-mul-mod_self_left (a % m * b) m (a / m * b)) ∙ ap (λ x. x % m) e
+
+low_bits : (a : ℤ) → of_nat (up (a % of_nat 4294967296)) ≡ a % of_nat 4294967296
+low_bits a = of_nat-up (mod_nonneg a λ z. omega (linear, z))
+
+-- 32 bits that agree with an int32 are that int32
+wrapped : (n : ℕ) (z : ℤ)
+    → of_nat (n %ₙ 4294967296) ≡ z % of_nat 4294967296
+    → z ∈ int32
+    → whole (signed (n %ₙ 4294967296)) ≡ whole z
+unfolding to_int32 bits
+wrapped n z e h =
+    ap (λ x. whole (signed x)) (sym (up-of_nat (n %ₙ 4294967296)) ∙ ap up e)
+    ∙ ap whole (int32_bits z h)
+
+pub imul_exact : (x y : ℤ) → x * y ∈ int32 → js_imul (whole x) (whole y) ≡ whole (x * y)
+unfolding js_imul bits
+imul_exact x y h =
+    let m : ℤ = of_nat 4294967296 in
+    wrapped (up (x % m) *ₙ up (y % m)) (x * y)
+      (of_nat-mod (up (x % m) *ₙ up (y % m)) 4294967296
+        ∙ ap (λ z. z % m) (of_nat-mul (up (x % m)) (up (y % m)))
+        ∙ rw (low_bits x, low_bits y) (low_factor x (y % m))
+        ∙ ap (λ z. z % m) (mul_comm x (y % m))
+        ∙ low_factor y x
+        ∙ ap (λ z. z % m) (mul_comm y x))
+      h
+
+pub shl_exact : (x : ℤ) (n : Number)
+    → x * of_nat (2 ^ₙ (bits n %ₙ 32)) ∈ int32
+    → js_shl (whole x) n ≡ whole (x * of_nat (2 ^ₙ (bits n %ₙ 32)))
+unfolding js_shl bits
+shl_exact x n h =
+    let m : ℤ = of_nat 4294967296 in
+    let p : ℕ = 2 ^ₙ (bits n %ₙ 32) in
+    wrapped (up (x % m) *ₙ p) (x * of_nat p)
+      (of_nat-mod (up (x % m) *ₙ p) 4294967296
+        ∙ ap (λ z. z % m) (of_nat-mul (up (x % m)) p)
+        ∙ rw (low_bits x) (low_factor x (of_nat p)))
+      h
+
+js_imul_int32 : (x y : Number) → Holds int32 (js_imul x y)
+unfolding js_imul
+js_imul_int32 x y = signed_range _ (mod-lt (bits x *ₙ bits y) omega)
+
+js_shl_int32 : (x n : Number) → Holds int32 (js_shl x n)
+unfolding js_shl
+js_shl_int32 x n = signed_range _ (mod-lt (bits x *ₙ 2 ^ₙ (bits n %ₙ 32)) omega)
+
+-- the range, or all of `int32` where the result may wrap
+unfoldable pub unwrapped : ℤ → ℤ → Range
+unwrapped a b = cond (within int32.lo int32.hi a b) (range a b) int32
+
+unwrapped_sound : (a b z : ℤ) (v : Number)
+    → a ≤ z
+    → z ≤ b
+    → Holds int32 v
+    → (z ∈ int32 → v ≡ whole z)
+    → Holds (unwrapped a b) v
+unfolding unwrapped
+unwrapped_sound a b z v h k w e = go (within int32.lo int32.hi a b) refl
+  where
+    go : (c : Bool) → within int32.lo int32.hi a b ≡ c → Holds (cond c (range a b) int32) v
+    go false f = w
+    go true f =
+        let p = within_sound int32.lo int32.hi a b f in
+        subst (Holds (range a b)) (sym (e (≤_trans p.0 h, ≤_trans k p.1))) (h, k)
+
+-- `Range::wrapping_product`
+unfoldable pub imul : Range → Range → Range
+imul i j =
+    unwrapped (least4 (i.lo * j.lo) (i.lo * j.hi) (i.hi * j.lo) (i.hi * j.hi))
+      (greatest4 (i.lo * j.lo) (i.lo * j.hi) (i.hi * j.lo) (i.hi * j.hi))
+
+pub imul_sound :
+    (i j : Range) (x y : ℤ) → x ∈ i → y ∈ j → Holds (imul i j) (js_imul (whole x) (whole y))
+unfolding imul
+imul_sound i j x y h k =
+    let p = hull i.lo i.hi j.lo j.hi x y h.0 h.1 k.0 k.1 in
+    unwrapped_sound _ _ (x * y) (js_imul (whole x) (whole y)) p.0 p.1
+      (js_imul_int32 (whole x) (whole y)) (imul_exact x y)
+
+-- `Range::shifted_left`, by a constant
+unfoldable pub shifted_left : ℤ → Range → Range
+shifted_left c i =
+    unwrapped (i.lo * of_nat (2 ^ₙ up (c % of_nat 32))) (i.hi * of_nat (2 ^ₙ up (c % of_nat 32)))
+
+pub shifted_left_sound :
+    (c : ℤ) (i : Range) (x : ℤ) → x ∈ i → Holds (shifted_left c i) (js_shl (whole x) (whole c))
+unfolding shifted_left
+shifted_left_sound c i x h =
+    let q : 𝟘 ≤ of_nat (2 ^ₙ up (c % of_nat 32)) = ≤_of_< (power_pos _) in
+    unwrapped_sound _ _ (x * of_nat (2 ^ₙ up (c % of_nat 32))) (js_shl (whole x) (whole c))
+      (mul-le-mul_right h.0 q) (mul-le-mul_right h.1 q) (js_shl_int32 (whole x) (whole c))
+      (subst
+        (λ k.
+          x * of_nat (2 ^ₙ k) ∈ int32 → js_shl (whole x) (whole c) ≡ whole (x * of_nat (2 ^ₙ k)))
+        (count_mod c) (shl_exact x (whole c)))
+
+-- ── `|` and `^`
+unfoldable pub js_or : Number → Number → Number
+js_or x y = whole (signed (bit_or (bits x) (bits y)))
+
+unfoldable pub js_xor : Number → Number → Number
+js_xor x y = whole (signed (bit_xor (bits x) (bits y)))
+
+below_power : (n k : ℕ) → n /ₙ 2 ^ₙ k ≡ 0 → n <ₙ 2 ^ₙ k
+below_power n k h =
+    omega ((div-lt_iff_lt-mul {k = 2 ^ₙ k} {x = n} {y = 1} (two-pow-pos k)).0 (omega h))
+
+-- no bit at or above `k` in either operand, none in the result
+pub or_below : (m n k : ℕ) → m <ₙ 2 ^ₙ k → n <ₙ 2 ^ₙ k → bit_or m n <ₙ 2 ^ₙ k
+or_below m n k h l =
+    below_power (bit_or m n) k (bit_or-div-two-pow k m n ∙ rw (div-eq_of_lt h, div-eq_of_lt l) refl)
+
+pub xor_below : (m n k : ℕ) → m <ₙ 2 ^ₙ k → n <ₙ 2 ^ₙ k → bit_xor m n <ₙ 2 ^ₙ k
+xor_below m n k h l =
+    below_power (bit_xor m n) k
+      (bit_xor-div-two-pow k m n ∙ rw (div-eq_of_lt h, div-eq_of_lt l) refl)
+
+-- `Range::either_bits`: for operands from 0 to 2^k - 1. Any `k` up to 31 will do; the Rust takes the
+-- least that covers both.
+unfoldable pub either_bits : ℕ → Range → Range → Range
+either_bits k i j =
+    cond
+      (within 𝟘 (of_nat (2 ^ₙ k) - 𝟙) i.lo i.hi
+        && (within 𝟘 (of_nat (2 ^ₙ k) - 𝟙) j.lo j.hi && leb (of_nat (2 ^ₙ k)) (of_nat 2147483648)))
+      (range 𝟘 (of_nat (2 ^ₙ k) - 𝟙)) int32
+
+either_sound : (op : ℕ → ℕ → ℕ)
+    → ((m n k : ℕ) → m <ₙ 2 ^ₙ k → n <ₙ 2 ^ₙ k → op m n <ₙ 2 ^ₙ k)
+    → (k : ℕ) (i j : Range) (x y : ℤ) → x ∈ i
+    → y ∈ j
+    → signed (op (bits (whole x)) (bits (whole y))) ∈ either_bits k i j
+unfolding either_bits
+either_sound op below k i j x y h l = go _ refl
+  where
+    t : ℤ
+    t = of_nat (2 ^ₙ k) - 𝟙
+
+    m : ℕ
+    m = bits (whole x)
+
+    n : ℕ
+    n = bits (whole y)
+
+    -- 32 bits in all, whatever the operands are
+    all : op m n <ₙ 4294967296
+    all = below m n 32 (bits_lt (whole x)) (bits_lt (whole y))
+
+    go : (c : Bool)
+        → (within 𝟘 t i.lo i.hi
+            && (within 𝟘 t j.lo j.hi && leb (of_nat (2 ^ₙ k)) (of_nat 2147483648)))
+          ≡ c
+        → signed (op m n) ∈ cond c (range 𝟘 t) int32
+    go false e = signed_range (op m n) all
+    go true e =
+        let p = and_parts (within 𝟘 t i.lo i.hi) _ e in
+        let q = and_parts (within 𝟘 t j.lo j.hi) _ p.1 in
+        let c = within_sound 𝟘 t i.lo i.hi p.0 in
+        let d = within_sound 𝟘 t j.lo j.hi q.0 in
+        let top = (leb-eq-true_iff (of_nat (2 ^ₙ k)) (of_nat 2147483648)).0 q.1 in
+        let u = small_bits x (≤_trans c.0 h.0) (omega (linear, h.1, c.1, top)) in
+        let v = small_bits y (≤_trans d.0 l.0) (omega (linear, l.1, d.1, top)) in
+        let b = below m n k (omega (linear, u, h.1, c.1)) (omega (linear, v, l.1, d.1)) in
+        rw (signed_small (op m n) (omega (linear, b, top))) (omega linear, omega (linear, b))
+
+pub or_sound : (k : ℕ) (i j : Range) (x y : ℤ)
+    → x ∈ i
+    → y ∈ j
+    → Holds (either_bits k i j) (js_or (whole x) (whole y))
+unfolding js_or
+or_sound = either_sound bit_or or_below
+
+pub xor_sound : (k : ℕ) (i j : Range) (x y : ℤ)
+    → x ∈ i
+    → y ∈ j
+    → Holds (either_bits k i j) (js_xor (whole x) (whole y))
+unfolding js_xor
+xor_sound = either_sound bit_xor xor_below
+
+-- `x | 0`, which is how JavaScript cuts a number to an int32
+pub or_zero_sound : (x : Number) → js_or x (whole 𝟘) ≡ whole (to_int32 x)
+unfolding computes js_or to_int32 bits
+or_zero_sound x = ap (λ n. whole (signed n)) (bit_or-zero (bits x))
+
+-- ── `>>` of an int32 whose range is known
+-- `Range::shifted_right`: by a known count, and by any count
+unfoldable pub shifted_right : Option ℤ → Range → Range
+shifted_right none i = range (min i.lo 𝟘) (max i.hi 𝟘)
+shifted_right (some c) i =
+    range (i.lo / of_nat (2 ^ₙ up (c % of_nat 32))) (i.hi / of_nat (2 ^ₙ up (c % of_nat 32)))
+
+pub shifted_right_sound : (c : Option ℤ) (i : Range) (x : ℤ) (n : Number)
+    → int32.lo ≤ i.lo
+    → i.hi ≤ int32.hi
+    → x ∈ i
+    → Count c n
+    → Holds (shifted_right c i) (js_shr (whole x) n)
+unfolding shifted_right js_shr
+shifted_right_sound none i x n l r h k = rw (int32_bits x (≤_trans l h.0, ≤_trans h.1 r)) (
+    shrink (min i.lo 𝟘) (max i.hi 𝟘) x (of_nat (2 ^ₙ (bits n %ₙ 32))) (omega (linear, h.0))
+      (omega (linear, h.1)) (omega linear) (omega linear) (power_pos _))
+shifted_right_sound (some c) i x n l r h k =
+    rw (int32_bits x (≤_trans l h.0, ≤_trans h.1 r), k, count_mod c)
+      (div_mono i.lo x (of_nat (2 ^ₙ up (c % of_nat 32))) (power_pos _) h.0,
+        div_mono x i.hi (of_nat (2 ^ₙ up (c % of_nat 32))) (power_pos _) h.1)
+
+-- ── The forms of the emitted code
+-- `(x & 4294967295) >> c`, on an integer wide enough for both, is `x >>> c`: masking takes the low 32
+-- bits of a negative number too, and `/` rounds down as the shift does
+pub unsigned_form : (x : ℤ) (n : Number)
+    → js_ushr (whole x) n ≡ whole (x % of_nat 4294967296 / of_nat (2 ^ₙ (bits n %ₙ 32)))
+unfolding js_ushr bits
+unsigned_form x n = ap whole (
+    of_nat-div (up (x % of_nat 4294967296)) (2 ^ₙ (bits n %ₙ 32))
+    ∙ ap (λ z. z / of_nat (2 ^ₙ (bits n %ₙ 32))) (low_bits x))
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding quotient unwrapped imul shifted_left either_bits shifted_right Int32.runs Interval.runs
+runs = tt

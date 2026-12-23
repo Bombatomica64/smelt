@@ -283,7 +283,7 @@ scaled a b x k h l = go (≤_total 𝟘 k)
         let p : x * k ≤ a * k = turned a x k h n in
         let q : b * k ≤ x * k = turned x b k l n in (omega linear, omega linear)
 
-hull : (a b c d x y : ℤ)
+pub hull : (a b c d x y : ℤ)
     → a ≤ x
     → x ≤ b
     → c ≤ y
