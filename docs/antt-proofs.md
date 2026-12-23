@@ -214,6 +214,15 @@ In `Int32` (the same day). "Cases" is how many shared cases fail as well.
 | `<` with the least of its bound; `<=` read as `<` | `limit_sound`, both | 3; 6 |
 | a comparison not taken, read as taken | `refine_sound` | 9 |
 | the right side of a comparison, read as the left | `refine_sound` | 4 |
-| `&&` that narrows when false; <code>\|\|</code> when true | `refine_sound`, both | 1; 1 |
+| `&&` that narrows when false; `\|\|` when true | `refine_sound`, both | 1; 1 |
 | `!` ignored | `refine_sound` | 2 |
 | `t ? u : v` read as `&&` when `v` is no constant | `refine_sound` | 3 |
+
+And in the Rust of `Int32Prover`, where only the shared cases and the frontend's tests can see it:
+
+| Planted | Shared cases that fail | Other tests that fail |
+| --- | --- | --- |
+| `%` of a dividend that may be negative | 1 | 0 |
+| `\|\|` that narrows when true | 1 | 0 |
+| `<` read as `<=` | 7 | 2 |
+| a range past 2^53 at one end | 3 | 1 |
