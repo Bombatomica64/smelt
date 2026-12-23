@@ -6296,10 +6296,10 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut next: Option<JsString>;
     let mut _smelt_tmp_10: usize;
     let mut _smelt_tmp_11: bool;
-    let mut _smelt_tmp_14: bool;
+    let mut _smelt_tmp_13: bool;
+    let mut _smelt_tmp_14: JsString;
     let mut _smelt_tmp_15: JsString;
-    let mut _smelt_tmp_16: JsString;
-    let mut _smelt_tmp_18: f64;
+    let mut _smelt_tmp_17: f64;
     let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     let mut out: Vec<JsString> = Vec::new();
     let mut i: f64 = 0.0;
@@ -6312,14 +6312,14 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     __smelt_update_tmp = i + 1.0;
     i = __smelt_update_tmp;
     next = parts.get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
-    _smelt_tmp_14 = next.is_none();
-    if _smelt_tmp_14 {
-    _smelt_tmp_16 = JsString::new() + &p;
-    _smelt_tmp_15 = _smelt_tmp_16 + &JsString::from("<last>");
+    _smelt_tmp_13 = next.is_none();
+    if _smelt_tmp_13 {
+    _smelt_tmp_15 = JsString::new() + &p;
+    _smelt_tmp_14 = _smelt_tmp_15 + &JsString::from("<last>");
     } else {
-    _smelt_tmp_15 = p;
+    _smelt_tmp_14 = p;
     }
-    _smelt_tmp_18 = { let smelt_push_item = _smelt_tmp_15; out.push(smelt_push_item); out.len() as f64 };
+    _smelt_tmp_17 = { let smelt_push_item = _smelt_tmp_14; out.push(smelt_push_item); out.len() as f64 };
     _smelt_tmp_9 = _smelt_tmp_9 + 1;
     continue;
     }

@@ -6244,7 +6244,7 @@ pub(crate) fn first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
 
 pub(crate) fn main__3() -> () {
     let mut same: Point;
-    let mut both: SmeltList<Point>;
+    let both: SmeltList<Point>;
     let _smelt_tmp_5: bool;
     let mut _smelt_tmp_9: Point;
     let _smelt_tmp_10: Point;
@@ -6263,7 +6263,6 @@ pub(crate) fn main__3() -> () {
     both = Into::<SmeltList<_>>::into(_smelt_tmp_8);
     _smelt_tmp_9 = both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_9.0.borrow_mut().label = JsString::from("first");
-    { let smelt_assign_index = { let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = _smelt_tmp_9; let smelt_assign_len = both.len(); if smelt_assign_index < smelt_assign_len { both.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { both.borrow_mut().resize_with(smelt_assign_index, || Default::default()); } both.borrow_mut().push(smelt_assign_value); } }
     _smelt_tmp_10 = both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_11 = (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize);
     let _ = { println!("{} {} {}", _smelt_tmp_10.0.borrow().label.clone(), point.0.borrow().label.clone(), _smelt_tmp_11); };

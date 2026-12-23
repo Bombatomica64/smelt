@@ -1533,7 +1533,6 @@ impl<T: Clone + Default + 'static> ListRouter<T> {
     fn add(&self, method: JsString, path: JsString, handler: T) -> () {
     let mut _smelt_tmp_4: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_5: f64 = { let smelt_push_item = handler; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
-    self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_4);
     return;
     }
     fn match_(&self, method: JsString, path: JsString) -> SmeltList<T> {

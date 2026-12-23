@@ -345,6 +345,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
         "py_repr" => Need::PyRepr,
+        "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "shared_captures" => Need::SharedCaptures,
         "uri_encode" => Need::UriEncode,

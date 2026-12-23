@@ -1501,26 +1501,25 @@ impl AppBase {
     fn new(label: JsString) -> Self {
     let _smelt_tmp_5: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
-    let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<AppBase>> = ::std::rc::Rc::new(::std::cell::RefCell::new(AppBase(::std::rc::Rc::new(::std::cell::RefCell::new(AppBaseInner { routes: SmeltList::new(Vec::<JsString>::new()), prefix: JsString::new(), add: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, handle: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })))));
+    let mut this: Self = AppBase(::std::rc::Rc::new(::std::cell::RefCell::new(AppBaseInner { routes: SmeltList::new(Vec::<JsString>::new()), prefix: JsString::new(), add: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, handle: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    (*smelt_capture_this.borrow()).0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
-    (*smelt_capture_this.borrow()).0.borrow_mut().prefix = JsString::new();
+    this.0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    this.0.borrow_mut().prefix = JsString::new();
     let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
     let _ = { println!("{}", _smelt_tmp_3); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
-    let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
+    let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone());
     let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_5: f64 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone().len() as f64;
     _smelt_tmp_5
     }
 });
-    (*smelt_capture_this.borrow()).0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5.clone();
     _smelt_tmp_6 = ::std::rc::Rc::new({
-    let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
+    let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
@@ -1533,8 +1532,8 @@ impl AppBase {
     _smelt_tmp_5
     }
 });
-    (*smelt_capture_this.borrow()).0.borrow_mut().handle = _smelt_tmp_6.clone();
-    return ((*smelt_capture_this.borrow())).clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    return this;
     }
 }
 
@@ -1549,26 +1548,25 @@ impl App {
     fn __smelt_init_AppBase(smelt_receiver: Self, label: JsString) -> Self {
     let _smelt_tmp_5: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
-    let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<Self>> = ::std::rc::Rc::new(::std::cell::RefCell::new(smelt_receiver));
+    let mut this: Self = smelt_receiver;
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    (*smelt_capture_this.borrow()).0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
-    (*smelt_capture_this.borrow()).0.borrow_mut().prefix = JsString::new();
+    this.0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    this.0.borrow_mut().prefix = JsString::new();
     let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
     let _ = { println!("{}", _smelt_tmp_3); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
-    let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
+    let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone());
     let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_5: f64 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone().len() as f64;
     _smelt_tmp_5
     }
 });
-    (*smelt_capture_this.borrow()).0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5.clone();
     _smelt_tmp_6 = ::std::rc::Rc::new({
-    let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
+    let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
@@ -1581,8 +1579,8 @@ impl App {
     _smelt_tmp_5
     }
 });
-    (*smelt_capture_this.borrow()).0.borrow_mut().handle = _smelt_tmp_6.clone();
-    return ((*smelt_capture_this.borrow())).clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    return this;
     }
 }
 
@@ -1597,26 +1595,25 @@ impl PlainApp {
     fn __smelt_init_AppBase(smelt_receiver: Self, label: JsString) -> Self {
     let _smelt_tmp_5: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
-    let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<Self>> = ::std::rc::Rc::new(::std::cell::RefCell::new(smelt_receiver));
+    let mut this: Self = smelt_receiver;
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    (*smelt_capture_this.borrow()).0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
-    (*smelt_capture_this.borrow()).0.borrow_mut().prefix = JsString::new();
+    this.0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    this.0.borrow_mut().prefix = JsString::new();
     let _smelt_tmp_3: JsString = JsString::from("base constructor for ") + &label;
     let _ = { println!("{}", _smelt_tmp_3); };
     _smelt_tmp_5 = ::std::rc::Rc::new({
-    let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
+    let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone());
     let _smelt_tmp_3: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
     let _smelt_tmp_4: f64 = { let smelt_push_item = _smelt_tmp_3; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().routes = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_5: f64 = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().routes).clone().len() as f64;
     _smelt_tmp_5
     }
 });
-    (*smelt_capture_this.borrow()).0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5.clone();
     _smelt_tmp_6 = ::std::rc::Rc::new({
-    let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
+    let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
     let mut _smelt_tmp_5: JsString;
     let full: JsString = (((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().prefix).clone()) + &closure_arg_0;
@@ -1629,8 +1626,8 @@ impl PlainApp {
     _smelt_tmp_5
     }
 });
-    (*smelt_capture_this.borrow()).0.borrow_mut().handle = _smelt_tmp_6.clone();
-    return ((*smelt_capture_this.borrow())).clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    return this;
     }
 }
 

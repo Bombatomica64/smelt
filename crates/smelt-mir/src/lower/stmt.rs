@@ -273,49 +273,7 @@ impl LoweringCtx<'_> {
                 });
                 Ok(())
             }
-            HirStmt::Assign { target, value } => {
-                // Inside a `try`, a store through a SETTER is a call that can
-                // throw, and the throw has to reach the handler, as a getter
-                // read's does (`lower_expr`'s `Field` arm): a place write
-                // gave the `try` no throwing call, so its handler was dropped.
-                if self.current_exception_handler().is_some()
-                    && let smelt_hir::ExprKind::Field { receiver, field } =
-                        self.hir_expr(*target)?.kind.clone()
-                    && let Some((setter, returned)) = self.setter_function_of_field(receiver, field)
-                {
-                    let receiver_operand = self.lower_expr(receiver)?;
-                    let lowered_value = self.lower_assigned_value(*target, *value)?;
-                    let span = self.hir_expr(*value)?.span;
-                    let dest = self.push_temp(returned, span);
-                    let next = self.function.push_block(span);
-                    self.terminate(Terminator::Call {
-                        callee: crate::Callee::Static(
-                            setter,
-                            smelt_hir::TypeArguments::SYNTHESIZED_USE,
-                        ),
-                        args: vec![receiver_operand, lowered_value],
-                        dest,
-                        target: next,
-                        unwind: self.current_exception_handler(),
-                    })?;
-                    self.switch_to(next);
-                    return Ok(());
-                }
-                if self.lower_late_checked_assign(*target, *value)? {
-                    return Ok(());
-                }
-                let (place, writebacks) = self.lower_place(*target)?;
-                let lowered_value = self.lower_assigned_value(*target, *value)?;
-                self.block_mut()?.statements.push(Statement::AssignPlace {
-                    place,
-                    value: Rvalue::Use(lowered_value),
-                });
-                // A projected receiver (`a.b[i] = v`) was copied into a
-                // temporary to root the place; commit it back or the write is
-                // lost for every value representation. See `PlaceWritebacks`.
-                self.write_back_place_receivers(writebacks)?;
-                Ok(())
-            }
+            HirStmt::Assign { target, value } => self.lower_assign(*target, *value),
             HirStmt::Expr(expr) => self.lower_discarded(*expr),
             HirStmt::Return(Some(expr)) => {
                 let returned = self.lower_expr(*expr)?;
@@ -388,6 +346,65 @@ impl LoweringCtx<'_> {
                 Err(self.error("a label marker outside its block's statement run", None))
             }
         }
+    }
+
+    /// Lowers `target = value`.
+    ///
+    /// JavaScript evaluates the object and the key of the target before the
+    /// value, Python after it, except in an augmented assignment, which has read
+    /// the target already (`operand_order`).
+    fn lower_assign(&mut self, target: ExprId, value: ExprId) -> Result<(), LowerError> {
+        let target_span = self.hir_expr(target)?.span;
+        let early_value = if self.source_language(target_span) == smelt_hir::Language::Python
+            && !super::operand_order::is_augmented(self.body, target, value)
+        {
+            Some(self.lower_assigned_value(target, value)?)
+        } else {
+            None
+        };
+        // Inside a `try`, a store through a SETTER is a call that can
+        // throw, and the throw has to reach the handler, as a getter
+        // read's does (`lower_expr`'s `Field` arm): a place write
+        // gave the `try` no throwing call, so its handler was dropped.
+        if self.current_exception_handler().is_some()
+            && let smelt_hir::ExprKind::Field { receiver, field } =
+                self.hir_expr(target)?.kind.clone()
+            && let Some((setter, returned)) = self.setter_function_of_field(receiver, field)
+        {
+            let receiver_operand = self.lower_expr(receiver)?;
+            let lowered_value = match early_value {
+                Some(lowered) => lowered,
+                None => self.lower_assigned_value(target, value)?,
+            };
+            let span = self.hir_expr(value)?.span;
+            let dest = self.push_temp(returned, span);
+            let next = self.function.push_block(span);
+            self.terminate(Terminator::Call {
+                callee: crate::Callee::Static(setter, smelt_hir::TypeArguments::SYNTHESIZED_USE),
+                args: vec![receiver_operand, lowered_value],
+                dest,
+                target: next,
+                unwind: self.current_exception_handler(),
+            })?;
+            self.switch_to(next);
+            return Ok(());
+        }
+        if early_value.is_none() && self.lower_late_checked_assign(target, value)? {
+            return Ok(());
+        }
+        let (place, writebacks) = self.lower_place(target)?;
+        let lowered_value = match early_value {
+            Some(lowered) => lowered,
+            None => self.lower_assigned_value(target, value)?,
+        };
+        self.block_mut()?.statements.push(Statement::AssignPlace {
+            place: place.clone(),
+            value: Rvalue::Use(lowered_value),
+        });
+        // A projected receiver (`a.b[i] = v`) was copied into a
+        // temporary to root the place; commit it back or the write is
+        // lost for every value representation. See `PlaceWritebacks`.
+        self.commit_assignment(&place, writebacks)
     }
 
     /// Whether an inlined `finally` clause can be trusted not to change `operand`.
@@ -713,10 +730,10 @@ impl LoweringCtx<'_> {
         let (place, writebacks) = self.lower_place(update_target)?;
         let value = self.lower_expr(update_value)?;
         self.block_mut()?.statements.push(Statement::AssignPlace {
-            place,
+            place: place.clone(),
             value: Rvalue::Use(value),
         });
-        self.write_back_place_receivers(writebacks)?;
+        self.commit_assignment(&place, writebacks)?;
         self.terminate_if_open(Terminator::Goto(header))?;
         self.switch_to(after);
         Ok(())

@@ -4,6 +4,7 @@
 //! Tests appended to the end of `python_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod bool_in_an_int;
 mod collection_walks;
 mod container_text;
 mod dynamic_values;
@@ -13,6 +14,7 @@ mod generic_union_containers;
 mod instance_tests;
 mod literal_types;
 mod loops;
+mod operand_order;
 mod subclass_slots;
 mod type_parameter_text;
 mod union_type_arguments;
