@@ -294,15 +294,13 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// With `SMELT_STRUCT_VIEW_TRACE` set, print one line to stderr for the
-    /// record-to-record conversion `source -> target` the adapter is about to
-    /// emit as a field-wise copy, naming why it is not a view. A measurement
-    /// aid, the counterpart of `SMELT_LITERAL_RECORD_TRACE`: it is how the
-    /// conversions that still copy are counted per cause.
-    pub(super) fn trace_record_copy(&self, source: TypeId, target: TypeId) {
-        if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_none() {
-            return;
-        }
+    /// Why the record-to-record conversion `source -> target` builds a copy
+    /// instead of a view. `None` when the two are not both records.
+    pub(super) fn record_copy_reason(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Option<&'static str> {
         let (
             Some(Type::Class {
                 name: from,
@@ -314,10 +312,10 @@ impl FunctionEmitter<'_> {
             }),
         ) = (self.mir.types.get(source), self.mir.types.get(target))
         else {
-            return;
+            return None;
         };
         let class = |name: Symbol| crate::classes::find_class(self.mir, name).is_some();
-        let reason = if from == to {
+        Some(if from == to {
             "same-record-other-arguments"
         } else if class(*to) {
             "class-target"
@@ -348,6 +346,29 @@ impl FunctionEmitter<'_> {
             } else {
                 "property-the-source-lacks"
             }
+        })
+    }
+
+    /// With `SMELT_STRUCT_VIEW_TRACE` set, print one line to stderr for the
+    /// record-to-record conversion `source -> target` the adapter is about to
+    /// emit as a field-wise copy, naming why it is not a view. A measurement
+    /// aid, the counterpart of `SMELT_LITERAL_RECORD_TRACE`: it is how the
+    /// conversions that still copy are counted per cause.
+    pub(super) fn trace_record_copy(&self, source: TypeId, target: TypeId) {
+        if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_none() {
+            return;
+        }
+        let (
+            Some(Type::Class { name: from, .. }),
+            Some(Type::Class { name: to, .. }),
+            Some(reason),
+        ) = (
+            self.mir.types.get(source),
+            self.mir.types.get(target),
+            self.record_copy_reason(source, target),
+        )
+        else {
+            return;
         };
         let name = |symbol: Symbol| self.mir.symbols.get(symbol).unwrap_or("?").to_owned();
         #[expect(

@@ -24,10 +24,16 @@
 //!   `Sub` compares the tag with `Sub` and its descendants
 //!   (`emitter::instance_of`).
 //!
-//! Pay-for-use: a class carries the tag only when its hierarchy is the
-//! hierarchy of some `instanceof` target that has a program base class, i.e.
-//! only where a value statically typed as an ancestor can be asked whether it
-//! is a subclass. Every other class keeps its exact previous emission.
+//! Pay-for-use: a class carries the tag only when the program asks an instance
+//! of its hierarchy for its class through a slot that may hold a subclass:
+//!
+//! - an `instanceof` whose target has a program base class;
+//! - a print or a `constructor` read ([`crate::class_observation`]) of a value
+//!   typed as a class some subclass instance is stored at
+//!   ([`crate::class_upcasts`]).
+//!
+//! A program that does neither, or whose subclasses never reach a slot of an
+//! ancestor, has no tag.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the identity helpers are shared by the struct emitters and the function emitter"
@@ -39,6 +45,7 @@ use std::fmt::Write as _;
 use smelt_hir::Symbol;
 use smelt_mir::{Mir, MirClass, Rvalue, Statement};
 
+use crate::class_observation::ObservedClasses;
 use crate::classes::find_class;
 
 /// The Rust name of the hidden identity field.
@@ -73,9 +80,41 @@ fn is_instance_class(class: &MirClass) -> bool {
 ///
 /// A class carries it when its hierarchy (all classes sharing its program
 /// root) contains an `instanceof` target that extends another generated
-/// class: only then can a value whose static type is an ancestor of the
-/// target hold an instance of the target.
+/// class, or a class observed otherwise while it may hold a subclass: only
+/// then can the answer differ from the static type's.
 pub(crate) fn identity_classes(mir: &Mir) -> HashSet<Symbol> {
+    let mut roots = tested_roots(mir);
+    roots.extend(observed_roots(mir));
+    if roots.is_empty() {
+        return HashSet::new();
+    }
+    mir.classes
+        .iter()
+        .filter(|class| is_instance_class(class))
+        .filter(|class| roots.contains(&hierarchy_root(mir, class.name)))
+        .map(|class| class.name)
+        .collect()
+}
+
+/// The hierarchies of the classes the program observes otherwise than by
+/// `instanceof`, at a slot a subclass instance reaches.
+fn observed_roots(mir: &Mir) -> HashSet<Symbol> {
+    let stored = crate::class_upcasts::stored(mir);
+    if stored.upcasts.is_empty() {
+        return HashSet::new();
+    }
+    let observed = ObservedClasses::of(mir, &stored);
+    stored
+        .upcasts
+        .into_iter()
+        .map(|(_, ancestor)| ancestor)
+        .filter(|ancestor| mir.has_class(*ancestor) && observed.holds(*ancestor))
+        .map(|ancestor| hierarchy_root(mir, ancestor))
+        .collect()
+}
+
+/// The hierarchies of the `instanceof` targets that extend a generated class.
+fn tested_roots(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = HashSet::new();
     let bodies = mir
         .functions
@@ -105,15 +144,7 @@ pub(crate) fn identity_classes(mir: &Mir) -> HashSet<Symbol> {
             }
         }
     }
-    if roots.is_empty() {
-        return HashSet::new();
-    }
-    mir.classes
-        .iter()
-        .filter(|class| is_instance_class(class))
-        .filter(|class| roots.contains(&hierarchy_root(mir, class.name)))
-        .map(|class| class.name)
-        .collect()
+    roots
 }
 
 /// The Rust string literal a tag of `class` holds: the class's source name,

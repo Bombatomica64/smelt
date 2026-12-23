@@ -74,6 +74,7 @@ mod bigint_prelude;
 pub(crate) mod bound_traits;
 pub(crate) mod class_getter_slots;
 pub(crate) mod class_identity;
+pub(crate) mod class_observation;
 pub(crate) mod class_polymorphism;
 pub(crate) mod class_proto;
 pub(crate) mod class_upcasts;
@@ -133,6 +134,7 @@ pub(crate) mod test_plan;
 pub(crate) mod thrown;
 pub(crate) mod type_substitution;
 mod typed_array_prelude;
+pub(crate) mod union_arm_fit;
 pub(crate) mod union_storage;
 
 pub use argument_lists::settle_argument_lists;

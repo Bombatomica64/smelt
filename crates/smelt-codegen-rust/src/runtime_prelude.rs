@@ -319,6 +319,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "absent_read" => Need::AbsentRead,
         "method_check" => Need::MethodCheck,
         "union_arm_excluded" => Need::UnionArmExcluded,
+        "union_arm_copied" => Need::UnionArmCopied,
         "list_length" => Need::ListLength,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,
