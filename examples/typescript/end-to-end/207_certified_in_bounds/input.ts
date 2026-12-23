@@ -1,12 +1,9 @@
-// Certified in-bounds list reads (`[build] certified-bounds = true`).
+// List reads proven in bounds (`docs/in-bounds-reads.md`).
 //
-// With the flag on, every read below that a hand port would write as `xs[i]`
-// is proven in bounds by a linear fact whose Farkas certificate the compiler
-// re-checks (`!inb` in `expected.certified.mir`), and is emitted as
-// `xs.borrow()[i].clone()` (`expected.certified.rs`). The negative controls
-// must stay total reads: a run exists where the index is out of range, or the
-// analysis cannot rule one out. Output is the same with the flag on and off,
-// and is diffed against Node.
+// Every read below that a hand port would write as `xs[i]` is proven in bounds
+// (`!inb` in `expected.mir`) and emitted as `xs.borrow()[i].clone()`. The
+// negative controls must stay total reads: a run exists where the index is out
+// of range, or the analysis cannot rule one out. Output is diffed against Node.
 
 function sum(xs: number[]): number {
   let s = 0;

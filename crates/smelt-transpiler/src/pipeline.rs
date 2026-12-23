@@ -44,9 +44,7 @@ pub(crate) fn print_hir(
 }
 
 /// Prints optimized MIR in compact format.
-pub(crate) fn print_mir(
-    krate: &smelt_hir::Crate,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn print_mir(krate: &smelt_hir::Crate) -> Result<(), Box<dyn std::error::Error>> {
     let mir = lowering::lower_to_emittable_mir(krate)?.mir;
     let mut stdout = io::stdout().lock();
     write!(stdout, "{}", smelt_mir::format_compact(&mir))?;

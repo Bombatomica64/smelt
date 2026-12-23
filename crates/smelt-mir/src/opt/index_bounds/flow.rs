@@ -224,11 +224,13 @@ fn mark_block(block: &mut BasicBlock, vars: &Vars, mut facts: Facts) -> bool {
             base,
             index,
             bounds,
+            ..
         })
         | Operand::Move(Place::Index {
             base,
             index,
             bounds,
+            ..
         }) = operand
             && vars.proves(facts, *base, index)
         {

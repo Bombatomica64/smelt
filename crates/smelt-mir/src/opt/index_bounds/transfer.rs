@@ -707,7 +707,11 @@ impl Vars {
     clippy::wildcard_enum_match_arm,
     reason = "only `<`, `<=`, `>`, `>=` and equality give facts; `!=` and any other operator give none"
 )]
-pub(super) fn comparison_facts(op: BinOp, left: (Var, i64), right: (Var, i64)) -> [Option<Fact>; 2] {
+pub(super) fn comparison_facts(
+    op: BinOp,
+    left: (Var, i64),
+    right: (Var, i64),
+) -> [Option<Fact>; 2] {
     let ((x, c), (y, d)) = (left, right);
     // `x - y <= d - c - strict`, and the same with the sides exchanged.
     let below = |strict: i64| -> Bound { d.checked_sub(c)?.checked_sub(strict) };

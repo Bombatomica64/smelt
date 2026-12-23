@@ -1803,9 +1803,51 @@ mod tests {
     //! forms it appears in; each negative test pins a shape the analysis must
     //! NOT prove, so it keeps its `f64`.
 
+    use super::Interval;
     use crate::{format_compact, lower_hir, opt, validate};
     use smelt_frontend_ts::{HirCtx, to_hir};
     use smelt_hir::FileId;
+
+    /// The cases [`Interval`] shares with its AnTT model
+    /// (`proofs/cases/intervals.json`, format in `docs/antt-proofs.md`).
+    #[test]
+    fn intervals_answer_the_shared_cases() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../proofs/cases/intervals.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
+        let file: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
+        let ends = |value: &serde_json::Value| {
+            Interval::new(
+                value[0].as_i64().map(i128::from),
+                value[1].as_i64().map(i128::from),
+            )
+        };
+        let mut ran = 0_usize;
+        for case in file["cases"].as_array().into_iter().flatten() {
+            let (left, right) = (ends(&case["left"]), ends(&case["right"]));
+            let result = match case["op"].as_str() {
+                Some("add") => left.add(right),
+                Some("sub") => left.sub(right),
+                Some("join") => left.join(right),
+                Some("widen") => {
+                    let thresholds: Vec<i128> = case["thresholds"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(serde_json::Value::as_i64)
+                        .map(i128::from)
+                        .collect();
+                    left.widen(right, &thresholds)
+                }
+                // `Interval` has no product yet.
+                Some("mul") => continue,
+                other => panic!("unknown operation {other:?}"),
+            };
+            assert_eq!(result, ends(&case["result"]), "{case}");
+            ran += 1;
+        }
+        assert!(ran > 0, "intervals.json has no case to run");
+    }
 
     /// Lowers `source` to optimized, validated MIR text.
     fn optimized(source: &str) -> String {

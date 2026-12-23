@@ -690,10 +690,7 @@ pub(crate) fn lower_to_emittable_mir(
     );
     smelt_codegen_rust::settle_class_getter_slots(&mut mir);
     smelt_codegen_rust::settle_destination_instances(&mut mir);
-    Ok(EmittableMir {
-        mir,
-        settled,
-    })
+    Ok(EmittableMir { mir, settled })
 }
 
 /// Whether panic messages are currently silenced on this thread.
