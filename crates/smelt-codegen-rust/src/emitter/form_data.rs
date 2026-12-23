@@ -258,7 +258,7 @@ impl FunctionEmitter<'_> {
                 };
                 arms.push(format!(
                     "{}::M{index}(smelt_entry) => {arm}",
-                    union::union_name(value_ty)
+                    self.union_name(value_ty)
                 ));
             }
             return Ok(RustExpr::atom(format!(

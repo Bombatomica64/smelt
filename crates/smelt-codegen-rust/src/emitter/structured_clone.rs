@@ -143,12 +143,15 @@ pub(crate) fn emit_structured_clone_support(
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
+        if context.union_instance(mir, ty).is_some() {
+            continue;
+        }
         let arity = members.len();
         if !emitter.structured_cloneable_in(ty, &records, &mut HashSet::new())? {
             continue;
         }
         text.push('\n');
-        text.push_str(&union_impl_text(&super::union::union_name(ty), arity));
+        text.push_str(&union_impl_text(&context.union_name(mir, ty), arity));
     }
     Ok(text)
 }

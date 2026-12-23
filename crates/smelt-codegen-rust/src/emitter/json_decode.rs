@@ -381,7 +381,7 @@ impl FunctionEmitter<'_> {
                 for (index, item) in items.iter().enumerate() {
                     let item_call = self.json_decode_call(*item, &RustExpr::path("value"), deps);
                     let success = if concrete {
-                        format!("return Ok({}::M{index}(decoded))", union::union_name(ty))
+                        format!("return Ok({}::M{index}(decoded))", self.union_name(ty))
                     } else {
                         // The union's storage is already the dynamic value
                         // (a member such as `null` keeps it out of the tagged

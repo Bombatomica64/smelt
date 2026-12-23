@@ -919,7 +919,7 @@ fn widened_value_text(
             })?;
             format!(
                 "{}::M{arm}({value})",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         // `unknown`, or a union the generated crate stores erased.
@@ -963,7 +963,7 @@ fn narrowed_value_text(
             })?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => smelt_present, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         _ => format!("smelt_view_store::<{held_text}>({value})"),

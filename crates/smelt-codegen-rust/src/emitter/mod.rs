@@ -14,6 +14,7 @@ use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
 use crate::type_substitution::{Resolved, TypeSubstitution};
+use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
 use literals::operand_mutation_root;
@@ -327,6 +328,11 @@ pub(crate) struct EmitContext {
     /// The object types asked which arm of a union they enter
     /// ([`crate::union_arm_fit`]).
     pub(crate) record_facts: crate::union_arm_fit::RecordFacts,
+    /// The unions the fields of generic declarations are declared with, found
+    /// on first ask; see [`Self::union_instance`].
+    field_unions: std::cell::OnceCell<crate::union_instances::FieldUnions>,
+    /// Which union's enum stores each union asked about so far.
+    union_instances: RefCell<HashMap<TypeId, Option<std::rc::Rc<UnionInstance>>>>,
     /// Each class's flattened field layout, derived on first ask; see
     /// [`Self::class_layout`].
     class_layouts: crate::classes::ClassLayouts,
@@ -517,6 +523,66 @@ impl Drop for ContextCheckpoint<'_> {
 }
 
 impl EmitContext {
+    /// Whether the union `ty` of `mir` is stored as a generated enum.
+    pub(crate) fn is_stored_union(&self, mir: &Mir, ty: TypeId) -> bool {
+        let cached = self.concrete_unions.borrow().get(&ty).copied();
+        cached.unwrap_or_else(|| {
+            let answer = crate::union_storage::union_is_concrete(mir, ty, &|name| {
+                self.is_union_arm_param(mir, name)
+            });
+            self.concrete_unions.borrow_mut().insert(ty, answer);
+            answer
+        })
+    }
+
+    /// Whether a union may hold the type parameter `name` as a generic arm:
+    /// it is one `crate::generic_lifting::liftable_type_params` lifts.
+    fn is_union_arm_param(&self, mir: &Mir, name: Symbol) -> bool {
+        if self.union_arm_params.borrow().is_none() {
+            let lifted = mir
+                .functions
+                .iter()
+                .filter(|function| crate::generic_lifting::may_declare_own_generics(mir, function))
+                .flat_map(|function| self.liftable_type_params(mir, function))
+                .collect();
+            *self.union_arm_params.borrow_mut() = Some(lifted);
+        }
+        self.union_arm_params
+            .borrow()
+            .as_ref()
+            .is_some_and(|params| params.contains(&name))
+    }
+
+    /// The generic union whose enum stores the union `ty` of `mir`, at the
+    /// arguments it does (`crate::union_instances`); `None` for a union with an
+    /// enum of its own.
+    pub(crate) fn union_instance(
+        &self,
+        mir: &Mir,
+        ty: TypeId,
+    ) -> Option<std::rc::Rc<UnionInstance>> {
+        if let Some(known) = self.union_instances.borrow().get(&ty) {
+            return known.clone();
+        }
+        let instance = self
+            .field_unions
+            .get_or_init(|| crate::union_instances::FieldUnions::of(mir))
+            .instance(mir, ty, &|generic| self.is_stored_union(mir, generic))
+            .map(std::rc::Rc::new);
+        self.union_instances
+            .borrow_mut()
+            .insert(ty, instance.clone());
+        instance
+    }
+
+    /// The name of the generated enum that stores the union `ty` of `mir`.
+    pub(crate) fn union_name(&self, mir: &Mir, ty: TypeId) -> String {
+        let stored = self
+            .union_instance(mir, ty)
+            .map_or(ty, |instance| instance.generic);
+        format!("SmeltUnion{}", stored.0)
+    }
+
     /// The flattened field layout of `class` in `mir` (the MIR this context
     /// emits), derived once per class.
     pub(crate) fn class_layout(
@@ -680,6 +746,8 @@ impl EmitContext {
             owned_callback_params,
             concrete_unions: ::std::cell::RefCell::default(),
             record_facts: crate::union_arm_fit::RecordFacts::default(),
+            field_unions: std::cell::OnceCell::new(),
+            union_instances: ::std::cell::RefCell::default(),
             class_layouts: crate::classes::ClassLayouts::default(),
             field_descriptors: crate::classes::ClassMemberMemo::default(),
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),

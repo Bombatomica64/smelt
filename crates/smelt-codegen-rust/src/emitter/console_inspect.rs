@@ -38,7 +38,6 @@
 //! Requirements: see the behavioral and type-preservation statement on
 //! [`crate::console_inspect_prelude`].
 
-use super::union::union_name;
 use super::*;
 use crate::console_inspect_prelude::{
     self, InspectField, InspectGenerics, InspectedInstance, InspectedSubclass,
@@ -592,6 +591,9 @@ pub(crate) fn emit_console_inspect_support(
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
+        if context.union_instance(mir, ty).is_some() {
+            continue;
+        }
         let member_types = members.to_vec();
         let params = emitter.union_type_params(ty)?;
         if !emitter.union_is_inspectable(ty, Some(&params), &records, &mut HashSet::new()) {
@@ -611,7 +613,7 @@ pub(crate) fn emit_console_inspect_support(
         };
         text.push('\n');
         text.push_str(&console_inspect_prelude::union_impl_text(
-            &union_name(ty),
+            &context.union_name(mir, ty),
             &inspectors_for(&params)?,
             &inspectors_for(&[])?,
             item.inspect_generics(&params, item.union_impl_generics(&params)?)?

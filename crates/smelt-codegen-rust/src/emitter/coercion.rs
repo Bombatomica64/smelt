@@ -1227,7 +1227,7 @@ impl FunctionEmitter<'_> {
             // here the source is a wider (non-concrete) union still stored erased.
             Some(Type::Union(_)) if self.concrete_union_members(target).is_some() => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{}::from_smelt_unknown(({text}).into_smelt_unknown())",
-                union::union_name(target), text = text.delimited()
+                self.union_name(target), text = text.delimited()
             )))),
             Some(Type::Never | Type::Union(_)) => Ok(text.to_owned()),
             Some(Type::Optional(inner, absence)) => {

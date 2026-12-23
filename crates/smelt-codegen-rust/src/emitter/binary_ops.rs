@@ -1866,7 +1866,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(self
             .concrete_union_members(ty)
-            .map(|_| (kinds, Some(union::union_name(ty)))))
+            .map(|_| (kinds, Some(self.union_name(ty)))))
     }
 
     /// JavaScript `==` between two operands whose every value is a `number`,

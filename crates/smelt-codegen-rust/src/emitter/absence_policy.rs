@@ -313,7 +313,7 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(ty) else {
             return Ok(None);
         };
-        let name = union::union_name(ty);
+        let name = self.union_name(ty);
         let arms = members
             .iter()
             .enumerate()

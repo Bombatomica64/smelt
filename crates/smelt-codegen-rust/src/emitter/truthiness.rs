@@ -1,6 +1,5 @@
 //! JavaScript truthiness of a value, per type.
 
-use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -121,7 +120,7 @@ impl FunctionEmitter<'_> {
     )]
     fn concrete_union_truthy_text(&self, reference: &RustExpr, union_ty: TypeId) -> Option<String> {
         let members = self.concrete_union_members(union_ty)?;
-        let name = union_name(union_ty);
+        let name = self.union_name(union_ty);
         let mut always = Vec::new();
         let mut tested = Vec::new();
         for (index, member) in members.iter().enumerate() {

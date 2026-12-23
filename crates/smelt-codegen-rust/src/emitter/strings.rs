@@ -1168,7 +1168,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let number_to_string = smelt_stdlib::runtime_symbols::number_text::NUMBER_TO_STRING_FN;
-        let union_enum_name = union::union_name(union_ty);
+        let union_enum_name = self.union_name(union_ty);
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
             let conversion = match self.mir.types.get(*member) {
