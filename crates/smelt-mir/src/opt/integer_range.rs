@@ -2005,8 +2005,9 @@ fn choose_widths(
 /// The groups whose operators gain more than their conversions cost.
 ///
 /// A gain is an operator that is cheaper on integers ([`Form::gain`]), a cost is
-/// a read of a member where a `number` is wanted; each counts eight times as
-/// much per loop around it.
+/// a read of a member where a `number` is wanted, and passing a member to an
+/// integer parameter saves one; each counts eight times as much per loop around
+/// it.
 fn profitable(
     blocks: &[BasicBlock],
     members: &[(LocalId, LocalId)],
@@ -2068,9 +2069,10 @@ fn profitable(
         }) = &block.terminator
         {
             for (position, arg) in args.iter().enumerate() {
-                if !definers.integers.contains(&(*callee, position)) {
-                    arg.read_locals(&mut |local| score(local, block_index, -1));
-                }
+                // Here it is a `number` that would be converted.
+                let is_integer = definers.integers.contains(&(*callee, position));
+                let points = if is_integer { 1 } else { -1 };
+                arg.read_locals(&mut |local| score(local, block_index, points));
             }
         } else if let Some(terminator) = &block.terminator {
             terminator.reads(|operand| {
@@ -2281,6 +2283,10 @@ impl Rewriter<'_> {
         width: IntWidth,
         prelude: &mut Vec<Statement>,
     ) {
+        if let Some(result) = constant_result(value, form, self.quotients) {
+            *value = Rvalue::Use(Operand::Const(Constant::Int(result)));
+            return;
+        }
         match form {
             Form::Plain => {
                 if let Rvalue::Use(operand) = value {
@@ -2313,13 +2319,17 @@ impl Rewriter<'_> {
                 if let Rvalue::Binary { op, lhs, rhs } = value {
                     integer_constant_operand(lhs);
                     integer_constant_operand(rhs);
-                    let word = Rvalue::Binary {
-                        op: BinOp::BitAnd,
-                        lhs: lhs.clone(),
-                        rhs: Operand::Const(Constant::Int(i64::from(u32::MAX))),
-                    };
                     *op = BinOp::Shr;
-                    *lhs = self.temporary(width, word, prelude);
+                    *lhs = if let Operand::Const(Constant::Int(word)) = lhs {
+                        Operand::Const(Constant::Int(*word & i64::from(u32::MAX)))
+                    } else {
+                        let word = Rvalue::Binary {
+                            op: BinOp::BitAnd,
+                            lhs: lhs.clone(),
+                            rhs: Operand::Const(Constant::Int(i64::from(u32::MAX))),
+                        };
+                        self.temporary(width, word, prelude)
+                    };
                     if let Some(count) = count {
                         *rhs = Operand::Const(Constant::Int(count));
                     }
@@ -2364,23 +2374,40 @@ impl Rewriter<'_> {
             };
             return;
         }
-        let [lhs, rhs] = [lhs, rhs].map(|operand| match operand {
-            Operand::Const(constant) => {
-                Operand::Const(operations::int32_constant(constant).unwrap_or(Constant::Int(0)))
-            }
-            Operand::Copy(_) | Operand::Move(_) => {
-                let word = Rvalue::PrimitiveCast {
-                    op: PrimitiveCastOp::ToInt32,
-                    operand: operand.clone(),
-                };
-                self.temporary(IntWidth::I32, word, prelude)
-            }
-        });
+        let is_shift = matches!(op, BinOp::Shl | BinOp::Shr);
+        let lhs = self.int32_operand(lhs, operations::int32_constant, prelude);
+        let rhs = if is_shift {
+            self.int32_operand(rhs, operations::shift_count, prelude)
+        } else {
+            self.int32_operand(rhs, operations::int32_constant, prelude)
+        };
+        let (Some(lhs), Some(rhs)) = (lhs, rhs) else {
+            debug_assert!(false, "an integer operand has no 32 bits");
+            self.rewrite_rvalue(value, prelude);
+            return;
+        };
         let wrapped = Rvalue::Binary { op: *op, lhs, rhs };
         *value = Rvalue::PrimitiveCast {
             op: PrimitiveCastOp::ToInt32,
             operand: self.temporary(IntWidth::I32, wrapped, prelude),
         };
+    }
+
+    /// An integer operand as an `i32`; `constant` says which one a constant is.
+    fn int32_operand(
+        &mut self,
+        operand: &Operand,
+        constant: fn(&Constant) -> Option<Constant>,
+        prelude: &mut Vec<Statement>,
+    ) -> Option<Operand> {
+        if let Operand::Const(value) = operand {
+            return constant(value).map(Operand::Const);
+        }
+        let word = Rvalue::PrimitiveCast {
+            op: PrimitiveCastOp::ToInt32,
+            operand: operand.clone(),
+        };
+        Some(self.temporary(IntWidth::I32, word, prelude))
     }
 
     /// A read of a fresh integer temporary that holds `value`.
@@ -2539,6 +2566,21 @@ impl Rewriter<'_> {
         });
         temp
     }
+}
+
+/// What an operator on two constants gives. Rust would have no type for them.
+fn constant_result(value: &Rvalue, form: Form, quotients: &Quotients) -> Option<i64> {
+    let constant = |operand: &Operand| match operand {
+        Operand::Const(constant) => integral_constant(constant),
+        Operand::Copy(_) | Operand::Move(_) => None,
+    };
+    let [lhs, rhs] = operations::operands(value, form, quotients)[..] else {
+        return None;
+    };
+    // A count that is known may still be read from a local.
+    let right = form.count().map(i128::from).or_else(|| constant(rhs))?;
+    let result = check::expected(form, value, constant(lhs)?, right);
+    i64::try_from(integral_constant(&Constant::Float(result))?).ok()
 }
 
 /// Writes `a + -1` as `a - 1`, and `a - -1` as `a + 1`, for a type without a sign.
@@ -2925,6 +2967,41 @@ mod tests {
         assert_eq!(binding_type(&fraction, "f", "i"), "Float", "{fraction}");
     }
 
+    /// A function that another module, or a caller this pass cannot see, may give
+    /// any number keeps its parameter, whatever the visible call passes.
+    #[test]
+    fn parameter_of_a_function_others_can_call_stays_float() {
+        let private = "function f(at: number, xs: number[]): number { return xs[at + 1]; }";
+        let call = "console.log(f(2, [1]));";
+        let parameter = |source: String| {
+            let output = optimized(&source);
+            let line = output.lines().find(|line| line.contains(" param at: "));
+            line.unwrap_or_else(|| panic!("no parameter in:\n{output}"))
+                .to_owned()
+        };
+        assert!(
+            parameter(format!("{private}\n{call}\n")).ends_with("usize"),
+            "every call is known"
+        );
+        for open in [
+            format!("export {private}\n{call}\n"),
+            format!("{private}\n{call}\nexport {{ f }};\n"),
+            format!("{private}\n{call}\nexport {{ f as other }};\n"),
+            format!("{private}\n{call}\nexport default f;\n"),
+            format!("export default {private}\n{call}\n"),
+            format!("{private}\n{call}\nexport const held = {{ f }};\n"),
+            format!("{private}\n{call}\nexport const held = f;\n"),
+            format!("{private}\n{call}\nconsole.log([0.5].map((at) => f(at, [1])));\n"),
+            format!(
+                "{private}\n{call}\nfunction run(g: typeof f): number {{ return g(0.5, [1]); }}\nconsole.log(run(f));\n"
+            ),
+            format!("{private}\n{call}\nconsole.log(f.call(null, 0.5, [1]));\n"),
+        ] {
+            let found = parameter(open.clone());
+            assert!(found.ends_with("Float"), "{found} in:\n{open}");
+        }
+    }
+
     #[test]
     fn guard_against_an_unproven_number_stays_float() {
         let output = optimized(
@@ -2990,6 +3067,32 @@ mod tests {
         assert_eq!(binding_type(&output, "f", "same"), "usize", "{output}");
         assert_eq!(binding_type(&output, "f", "cut"), "i64", "{output}");
         assert!(!output.contains(" | "), "{output}");
+    }
+
+    /// Rust would give two bare constants the type `i32`, and refuse a count of 33.
+    #[test]
+    fn operators_on_constants_are_computed() {
+        let output = body(
+            "let at = 4294967297 >>> 1; at = at + (Math.imul(5, 2147483647) & 7); let s = 0; for (let i = 0; i < 9; i++) { const w = (i * 1000000000) << 33; s += xs[w] + xs[at]; } return s;",
+        );
+        assert!(output.contains(" = 0\n"), "{output}");
+        assert!(output.contains(" << 1\n"), "{output}");
+        for unfolded in ["4294967297", "2147483647", "33"] {
+            assert!(!output.contains(unfolded), "{output}");
+        }
+    }
+
+    /// The count is a local that holds a constant, so the shift is one of constants
+    /// once the count is written out; a constant past 32 bits is cut to them.
+    #[test]
+    fn constant_shifted_by_a_known_local_is_computed() {
+        let output = body(
+            "let count = 30; let at = 2147483648 >>> count; let s = xs[at]; for (let i = 0; i < 9; i++) { const w = 4294967299 >>> i; s += xs[w]; } return s;",
+        );
+        assert!(output.contains(" = 2\n"), "{output}");
+        assert!(!output.contains("2147483648"), "{output}");
+        assert!(output.contains(" = 3 >> copy"), "{output}");
+        assert!(!output.contains(" & "), "{output}");
     }
 
     /// The recursion passes the parameter on as the integer it is, and the

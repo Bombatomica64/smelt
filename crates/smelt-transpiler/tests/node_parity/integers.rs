@@ -20,7 +20,7 @@ fn integer_arithmetic() -> TestResult {
             .to_owned()
     };
     for (name, expected) in [
-        ("cell", "width: usize, y: i64, x: i64"),
+        ("cell", "width: i64, y: i64, x: i64"),
         ("digits", "n: usize"),
         ("half", "value: f64"),
         ("thirds", "n: f64"),

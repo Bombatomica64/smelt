@@ -147,11 +147,7 @@ impl Claims<'_> {
             _ => Vec::new(),
         };
         for (a, b) in pairs {
-            let expected = match (form, value) {
-                (Form::Quotient, _) => (double(a) / double(b)).floor(),
-                (_, Rvalue::Binary { op, .. }) => javascript(*op, double(a), double(b)),
-                _ => double(a),
-            };
+            let expected = expected(form, value, a, b);
             if !within(expected) {
                 return Some(Defect::Value(site));
             }
@@ -167,6 +163,16 @@ impl Claims<'_> {
             }
         }
         None
+    }
+}
+
+/// What JavaScript gives for the definition `value` on the operands `a` and `b`.
+#[expect(clippy::float_arithmetic, reason = "JavaScript divides doubles")]
+pub(super) fn expected(form: Form, value: &Rvalue, a: i128, b: i128) -> f64 {
+    match (form, value) {
+        (Form::Quotient, _) => (double(a) / double(b)).floor(),
+        (_, Rvalue::Binary { op, .. }) => javascript(*op, double(a), double(b)),
+        _ => double(a),
     }
 }
 

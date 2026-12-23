@@ -47,6 +47,14 @@ impl Form {
         )
     }
 
+    /// The count of a shift, modulo 32, when it is known.
+    pub(super) const fn count(self) -> Option<i64> {
+        match self {
+            Self::Direct { count, .. } | Self::Unsigned { count } => count,
+            Self::Plain | Self::Int32 | Self::Quotient | Self::Number => None,
+        }
+    }
+
     /// Whether the operator is one that costs less on integers than on `f64`s.
     pub(super) const fn gain(self) -> i64 {
         match self {
@@ -359,4 +367,10 @@ pub(super) fn int32_constant(constant: &Constant) -> Option<Constant> {
     let wrapped = integral_constant(constant)?.rem_euclid(1 << 32);
     let word = u32::try_from(wrapped).ok()?;
     Some(Constant::Int(i64::from(word.cast_signed())))
+}
+
+/// The integer constant for the low five bits of `constant`, all that a shift uses.
+pub(super) fn shift_count(constant: &Constant) -> Option<Constant> {
+    let count = integral_constant(constant)?.rem_euclid(32);
+    i64::try_from(count).ok().map(Constant::Int)
 }
