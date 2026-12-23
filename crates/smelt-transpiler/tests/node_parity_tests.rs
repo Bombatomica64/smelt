@@ -1659,6 +1659,25 @@ fn collection_typed_arrays() -> TestResult {
     verify_node_parity("collection_typed_arrays")
 }
 
+/// An integer view stores the value modulo two to its width and 0 for the
+/// infinities (ECMA-262 `ToInt8` .. `ToUint32`), whichever way the element is
+/// written and whether the view is typed or erased; `value as i64` saturated,
+/// so `Infinity` and `2 ** 64` stored -1. Twenty thousand sampled doubles
+/// compare the 32-bit views with `| 0` and `>>> 0`.
+#[test]
+fn typed_array_conversions() -> TestResult {
+    verify_node_parity("typed_array_conversions")
+}
+
+/// A number halfway between its two shortest texts prints the even one
+/// (ECMA-262 `Number::toString`); Rust's own formatting takes the larger, so
+/// `562949953421312.25` printed `.3`. Through `String`, a template, an erased
+/// value, `console.log`, `JSON.stringify` and `toExponential`.
+#[test]
+fn number_text_ties() -> TestResult {
+    verify_node_parity("number_text_ties")
+}
+
 /// Callable objects, overload slots, rest adapters, tuples at erased boundaries.
 #[test]
 fn collection_callable_objects() -> TestResult {

@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Check the AnTT proofs in proofs/ (docs/antt-proofs.md).
+
+    scripts/check_proofs.py            check every proof and every shared case
+    scripts/check_proofs.py --build    the same, building AnTT first if it is missing
+    scripts/check_proofs.py --prepare  only render the cases and copy AnTT's library,
+                                       for work with `antt` or an editor
+
+One run renders proofs/cases/*.json as the AnTT module `Cases`, checks the whole
+project from source with no cache, and fails unless the verdict is `accepted`: no
+error, no hole, no axiom, and no file in proofs/src that the check did not read.
+
+AnTT is built from its source at the commit pinned in .github/compat/libraries.json
+and kept in ~/.cache/smelt/antt/<commit> ($SMELT_ANTT_CACHE overrides the folder).
+The first build takes about 17 CPU-minutes (6 minutes on 4 cores) and 1 GB of disk
+while it runs, so it only happens when asked for with `--build`.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import ci_pin
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PROOFS = ROOT / "proofs"
+UPSTREAM = "https://github.com/anthropics/rattle"
+
+# Upstream's release profile links with fat LTO in one unit: 23 minutes, for a
+# check of seconds. Overflow checks and the rest of the profile stay as they are.
+BUILD_PROFILE = {
+    "CARGO_PROFILE_RELEASE_LTO": "off",
+    "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16",
+    "CARGO_INCREMENTAL": "0",
+}
+
+ANSWERS = ("proved", "unproved", "unreachable")
+COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
+CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
+ZERO = "zero"
+
+
+class CaseError(Exception):
+    """A shared case that does not follow the format."""
+
+
+def integer(value):
+    """An AnTT integer."""
+    if type(value) is not int:
+        raise CaseError(f"{value!r} is not an integer")
+    return f"of_nat {value}" if value >= 0 else f"neg_of_nat {-value}"
+
+
+def bound(value):
+    """An end of an interval: an integer, or null for none."""
+    return "none" if value is None else f"(some ({integer(value)}))"
+
+
+def interval(ends):
+    """An interval `[lo, hi]`."""
+    low, high = ends
+    return f"(interval {bound(low)} {bound(high)})"
+
+
+def only_keys(entry, allowed):
+    """Refuse a misspelt key, which would otherwise be a silently weaker case."""
+    unknown = set(entry) - set(allowed)
+    if unknown:
+        raise CaseError(f"unknown key(s) {sorted(unknown)}")
+
+
+class Variables:
+    """The numbers of a case's variables; `zero` is always 0."""
+
+    def __init__(self):
+        self.numbers = {ZERO: 0}
+
+    def number(self, name):
+        """The number of `name`, a new one at its first use."""
+        if not isinstance(name, str):
+            raise CaseError(f"{name!r} is not a variable name")
+        return self.numbers.setdefault(name, len(self.numbers))
+
+    def fact(self, triple):
+        """`[x, y, c]`, which says x - y <= c."""
+        left, right, limit = triple
+        return f"fact {self.number(left)} {self.number(right)} ({integer(limit)})"
+
+    def operand(self, value):
+        """A variable, an integer, or `[variable, offset]`."""
+        if isinstance(value, str):
+            value = [value, 0]
+        elif type(value) is int:
+            value = [ZERO, value]
+        name, offset = value
+        return f"({self.number(name)}, {integer(offset)})"
+
+    def step(self, entry):
+        """One step, as the steps AnTT runs for it."""
+        if len(entry) != 1:
+            raise CaseError(f"a step has one key: {entry}")
+        (kind, value), = entry.items()
+        if kind == "assume":
+            return f"[ assume ({self.fact(value)}) ]"
+        if kind == "assign":
+            target, source, offset = value
+            return f"[ assign {self.number(target)} {self.number(source)} ({integer(offset)}) ]"
+        if kind == "forget":
+            return f"[ havoc {self.number(value)} ]"
+        if kind == "guard":
+            left, sign, right, taken = value
+            if type(taken) is not bool:
+                raise CaseError(f"{taken!r} is not true or false")
+            return (f"given (guard {COMPARISONS[sign]} {self.operand(left)} {self.operand(right)} "
+                    f"{str(taken).lower()})")
+        raise CaseError(f"unknown step `{kind}`")
+
+    def path(self, entry):
+        """`facts`, and `then` the steps after them, as one list of steps."""
+        steps = [f"[ assume ({self.fact(fact)}) ]" for fact in entry["facts"]]
+        steps += [self.step(step) for step in entry.get("then", [])]
+        return "(" + " ++ ".join(steps or ["[]"]) + ")"
+
+
+def render_zone(case):
+    """The AnTT type of one case of zones.json."""
+    variables = Variables()
+    if "join" in case:
+        only_keys(case, ("name", "join", "query", "answer"))
+        for path in case["join"]:
+            only_keys(path, ("facts", "then"))
+        paths = [variables.path(path) for path in case["join"]]
+    else:
+        only_keys(case, ("name", "facts", "then", "query", "answer"))
+        paths = [variables.path(case)]
+    left, right, limit = case["query"]
+    query = f"{variables.number(left)} {variables.number(right)} ({integer(limit)})"
+    if case["answer"] not in ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    # The table's size is known only now that every name has been seen.
+    return (f"answer {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
+            f"≡ {case['answer']}")
+
+
+def render_interval(case):
+    """The AnTT type of one case of intervals.json."""
+    if case["op"] not in INTERVAL_OPS:
+        raise CaseError(f"unknown operation `{case['op']}`")
+    call = f"{case['op']} {interval(case['left'])} {interval(case['right'])}"
+    allowed = ["name", "op", "left", "right", "result"]
+    if case["op"] == "widen":
+        allowed.append("thresholds")
+        thresholds = [integer(value) for value in case["thresholds"]]
+        call += f" [ {', '.join(thresholds)} ]" if thresholds else " []"
+    only_keys(case, allowed)
+    return f"{call} ≡ {interval(case['result'])}"
+
+
+HEADER = """\
+-- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
+-- Each case is an equation that AnTT checks by running the model.
+from smelt.Answer use answer, given, proved, unproved, unreachable
+use smelt.Answer
+from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
+from smelt.Interval use add, interval, join, mul, sub, widen
+use smelt.Interval
+from smelt.Point use assign, assume, havoc
+from native.Int use computes, neg_of_nat, of_nat
+from std.Bool use false, true
+from std.List use [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+mod _ where
+  unfolding computes Answer.runs Interval.runs
+"""
+
+
+def render(zones, intervals):
+    """The text of the AnTT module `Cases`."""
+    text = [HEADER]
+    seen = set()
+    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval)):
+        if not cases:
+            raise CaseError(f"no {prefix} cases")
+        for case in cases:
+            name = case.get("name", "")
+            if not CASE_NAME.match(name) or (prefix, name) in seen:
+                raise CaseError(f"{prefix} case {name!r}: the name is missing, malformed or taken")
+            seen.add((prefix, name))
+            try:
+                statement = one(case)
+            except (CaseError, KeyError, TypeError, ValueError) as error:
+                raise CaseError(f"{prefix} case `{name}`: {error!r}") from error
+            text.append(f"  {prefix}_{name} : {statement}\n  {prefix}_{name} = refl\n")
+    missing = set(ANSWERS) - {case["answer"] for case in zones}
+    if missing:
+        raise CaseError(f"no zone case expects {sorted(missing)}")
+    return "\n".join(text)
+
+
+def load_cases(name):
+    """The cases of proofs/cases/<name>.json."""
+    return json.loads((PROOFS / "cases" / f"{name}.json").read_text(encoding="utf-8"))["cases"]
+
+
+def cache_folder(commit):
+    """Where the build of `commit` is kept."""
+    if override := os.environ.get("SMELT_ANTT_CACHE"):
+        return pathlib.Path(override).resolve() / commit
+    base = os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache"
+    return pathlib.Path(base) / "smelt" / "antt" / commit
+
+
+def build(commit, folder):
+    """Fetch AnTT at `commit`, build it, and keep the binary and its library in `folder`."""
+    print(f"building AnTT {commit[:12]} from {UPSTREAM}: about 17 CPU-minutes", flush=True)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder.parent, prefix="build-") as scratch:
+        source = pathlib.Path(scratch) / "source"
+
+        def git(*arguments):
+            subprocess.run(["git", "-C", source, *arguments], check=True)
+
+        source.mkdir()
+        git("init", "--quiet")
+        git("fetch", "--quiet", "--depth", "1", UPSTREAM, commit)
+        git("checkout", "--quiet", "FETCH_HEAD")
+        antt = source / "antt"
+        # In AnTT's folder, so that rustup reads its toolchain file, not ours.
+        environment = {**os.environ, **BUILD_PROFILE, "CARGO_TARGET_DIR": str(source / "target")}
+        environment.pop("RUSTUP_TOOLCHAIN", None)
+        subprocess.run(["rustup", "toolchain", "install", "--no-self-update"],
+                       cwd=antt, env=environment, check=True)
+        subprocess.run(["cargo", "build", "--release", "--locked", "-p", "antt"],
+                       cwd=antt, env=environment, check=True)
+        ready = pathlib.Path(scratch) / "ready"
+        ready.mkdir()
+        shutil.copy2(source / "target" / "release" / "antt", ready / "antt")
+        # Upstream's library holds links into third_party/; copy what they lead to.
+        shutil.copytree(antt / "lib", ready / "lib")
+        for licence in ("LICENSE", "NOTICE.md"):
+            shutil.copy2(antt / licence, ready / licence)
+        ready.rename(folder)
+
+
+def prepare(folder):
+    """Render the cases, and put AnTT's library where proofs/antt-project.json mounts it."""
+    cases = render(load_cases("zones"), load_cases("intervals"))
+    (PROOFS / "src" / "Cases.antt").write_text(cases, encoding="utf-8")
+    mounted = PROOFS / ".antt"
+    shutil.rmtree(mounted, ignore_errors=True)
+    shutil.copytree(folder / "lib", mounted / "lib")
+
+
+def report_problems(report, sources):
+    """What keeps `antt report` on the project from being a clean acceptance."""
+    problems = []
+    if report["verdict"] != "accepted":
+        problems.append(f"the verdict is `{report['verdict']}`, not `accepted`")
+    read = {module["name"] for module in report["modules"]}
+    problems += [f"{name}: no `mod` line names this file, so nothing checked it"
+                 for name in sorted(sources - read)]
+    return problems
+
+
+def module_names(folder):
+    """The modules that the files of `folder` should be; `Lib.antt` is the root."""
+    names = {
+        ".".join(("smelt", *path.relative_to(folder).with_suffix("").parts))
+        for path in folder.rglob("*.antt")
+    }
+    return names - {"smelt.Lib"} | {"smelt"}
+
+
+def check(folder):
+    """Check the project, and the libraries it mounts, from source; return the exit status."""
+    antt = str(folder / "antt")
+    limits = ["--no-cache", "--process-memory", "6GiB"]
+    result = subprocess.run([antt, "report", *limits, str(PROOFS)],
+                            check=False, capture_output=True, text=True)
+    try:
+        report = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        print(result.stdout, result.stderr, sep="\n", file=sys.stderr)
+        print("proofs: antt gave no report", file=sys.stderr)
+        return 1
+    problems = report_problems(report, module_names(PROOFS / "src"))
+    if result.returncode and not problems:
+        problems.append(f"antt ended with status {result.returncode}")
+    if problems:
+        # The same check again, for its messages: the report is for programs.
+        subprocess.run([antt, "check", *limits, str(PROOFS / "src")], check=False)
+        for problem in problems:
+            print(f"proofs: {problem}", file=sys.stderr)
+        return 1
+    own = [module for module in report["modules"] if module["library"] == "smelt"]
+    admitted = sum(module["counts"]["admitted"] for module in own)
+    print(f"proofs: accepted: {admitted} declarations in {len(own)} modules, no axiom, no hole")
+    return 0
+
+
+def main(argv):
+    """CLI entry point; returns the process exit status."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--build", action="store_true", help="build AnTT if it is not in the cache")
+    parser.add_argument("--prepare", action="store_true", help="stop before the check")
+    options = parser.parse_args(argv)
+    with open(ci_pin.CONFIG, encoding="utf-8") as handle:
+        commit = ci_pin.pin(json.load(handle), "tool", "antt")
+    folder = cache_folder(commit)
+    if not folder.is_dir():
+        if not options.build:
+            print(f"no AnTT in {folder}; run again with --build (about 17 CPU-minutes, once)", file=sys.stderr)
+            return 2
+        build(commit, folder)
+    try:
+        prepare(folder)
+    except CaseError as error:
+        print(f"proofs/cases: {error}", file=sys.stderr)
+        return 1
+    if options.prepare:
+        print(f"ready: {folder / 'antt'} check proofs/src")
+        return 0
+    return check(folder)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

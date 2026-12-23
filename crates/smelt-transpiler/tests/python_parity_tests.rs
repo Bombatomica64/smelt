@@ -215,6 +215,21 @@ fn sequence_indexing() -> TestResult {
     verify_python_parity("sequence_indexing")
 }
 
+/// A slice step or bound at either end of `i64` reads, assigns and deletes the
+/// positions `CPython` picks: stepping past the last position overflowed, a
+/// panic in a debug build and extra elements in a release one.
+#[test]
+fn slice_extremes() -> TestResult {
+    verify_python_parity("slice_extremes")
+}
+
+/// `repr(float)` takes the even one of two equally close shortest texts, in
+/// each of its layouts; Rust's own formatting takes the larger.
+#[test]
+fn float_repr_ties() -> TestResult {
+    verify_python_parity("float_repr_ties")
+}
+
 /// `x /= n` rebinds an `int` name to a `float` in straight-line code.
 #[test]
 fn int_rebinds_to_float() -> TestResult {
