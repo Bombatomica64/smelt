@@ -145,7 +145,6 @@ let _smelt_tmp_1: SmeltRegExp = SmeltRegExp::new(JsString::from("[a-z]+"), JsStr
 let _smelt_tmp_2: Option<SmeltList<JsString>> = _smelt_tmp_1.match_all_strings(&text).map(SmeltList::from);
 let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
-let mut _smelt_tmp_5: Option<f64> = None::<f64>;
 if _smelt_tmp_4 {
 _smelt_tmp_6 = Into::<SmeltList<_>>::into(_smelt_tmp_2.expect("optional value was absent after narrowing"));
 _smelt_tmp_7 = _smelt_tmp_6.len() as f64;

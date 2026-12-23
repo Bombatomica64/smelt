@@ -448,7 +448,6 @@ let _smelt_tmp_4: f64 = index + 1.0;
 let next_p: Option<JsString> = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_4; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
 let _smelt_tmp_5: bool = next_p.is_none();
 let _smelt_tmp_6: bool = if _smelt_tmp_5 { !(p.clone()).is_empty() } else { false };
-let mut _smelt_tmp_7: bool = false;
 if _smelt_tmp_6 {
 _smelt_tmp_8 = p.index_of(&JsString::from("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
 _smelt_tmp_9 = p.len() as f64;

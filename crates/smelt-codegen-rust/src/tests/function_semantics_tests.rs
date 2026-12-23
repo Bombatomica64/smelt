@@ -91,7 +91,6 @@ export function pickStatus(arg?: number | PlainInit | Response): number {
 let mut _smelt_tmp_2: f64;
 let _smelt_tmp_3: Option<f64>;
 let _smelt_tmp_1: bool = arg.as_ref().is_some_and(|smelt_value| matches!(smelt_value, SmeltUnion3::M0(_)));
-let mut _smelt_tmp_2: f64 = 0.0;
 if _smelt_tmp_1 {
 _smelt_tmp_2 = arg.map(|smelt_value| match smelt_value { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("number", "PlainInit"), SmeltUnion3::M2(_) => smelt_throw_union_arm("number", "Response") }).expect("optional value was absent after narrowing");
 } else {

@@ -1659,12 +1659,8 @@ console.log(counter.step(true, 2));
     assert_eq!(
         rust_items(&source, &["fn step"]),
         r"fn step(&self, flag: bool, amount: f64) -> f64 {
-let mut next: f64 = smelt_number_hole();
-if flag {
-next = self.0.borrow().total.clone() + amount;
-} else {
-next = self.0.borrow().total.clone() - amount;
-}
+let mut next: f64;
+let next: f64 = if flag { self.0.borrow().total.clone() + amount } else { self.0.borrow().total.clone() - amount };
 self.0.borrow_mut().total = next;
 return next;
 }"
