@@ -1,0 +1,6 @@
+5 6 15 20 20
+20 42 21
+times times
+threw Refused: no threw text
+threw Refused: no threw text
+caught true Refused: no caught false text returned caught false TypeError: callee is not a function caught false TypeError: callee is not a function

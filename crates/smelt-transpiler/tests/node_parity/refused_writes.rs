@@ -34,6 +34,14 @@ fn named_uncallable_callees() -> TestResult {
     verified_program("named_uncallable_callees", &[]).map(drop)
 }
 
+/// Behaviour, against Node: a call on an erased value runs a function, a
+/// function with members and a callable interface alike, and hands the caller
+/// what the callee throws, a class instance or a plain value.
+#[test]
+fn erased_call_dispatch() -> TestResult {
+    verified_program("erased_call_dispatch", &[]).map(drop)
+}
+
 /// Behaviour, against Node: the `RangeError` of each number format, string
 /// radix, array length and Unicode form, and the arguments just inside it.
 ///
@@ -48,10 +56,11 @@ fn range_errors() -> TestResult {
     )
 }
 
-/// A write past the end of a typed list fills the slots between with the
-/// element type's default (`docs/null-and-undefined.md`), where Node leaves
-/// them empty: a list of numbers, of strings and of lists. The written slots
-/// and the length agree with Node.
+/// A write past the end of a typed list, and a `length` that grows one, fill
+/// the new slots with the element type's default
+/// (`docs/null-and-undefined.md`), where Node leaves them empty. Each slot is
+/// its own value, every holder of the list sees them, and the written slots and
+/// the length agree with Node.
 #[test]
 fn typed_list_gaps() -> TestResult {
     verify_decided_difference("typed_list_gaps")

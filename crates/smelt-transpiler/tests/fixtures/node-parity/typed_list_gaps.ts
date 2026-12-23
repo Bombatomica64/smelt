@@ -75,3 +75,13 @@ typed.length = 3;
 console.log(view.length, view === typed);
 view.push(4);
 console.log(typed.length, typed[3]);
+
+// A list inside a module constant is one shared list, and fills like any other.
+const conf = { rows: [1], names: ["a"] };
+const rowsAlias = conf.rows;
+function extend(): number {
+  conf.rows[3] = 7;
+  conf.names.length = 3;
+  return conf.rows.length;
+}
+console.log(extend(), rowsAlias.length, conf.rows[3], rowsAlias[3], conf.rows === rowsAlias, conf.names.length);
