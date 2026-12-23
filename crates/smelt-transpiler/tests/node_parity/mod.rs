@@ -23,6 +23,7 @@ mod generic_union_containers;
 mod generic_value_text;
 mod inline_object_types;
 mod instance_printing;
+mod json_records;
 mod keyof_records;
 mod list_identity;
 mod live_record_arguments;

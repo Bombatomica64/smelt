@@ -1,0 +1,8 @@
+[5, True, True, False, True, False] 8 (True, False) (True, False)
+True None
+called
+called
+True False False True True
+((True, 'a'), 3)
+True a
+True
