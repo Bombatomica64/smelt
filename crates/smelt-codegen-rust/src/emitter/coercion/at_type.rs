@@ -297,6 +297,15 @@ impl FunctionEmitter<'_> {
             }
             return self.optional_value_map_expr(&value_text, *source_inner, *target_inner, scope);
         }
+        // A union asserted to be one of its arms (`raw as string`) fills the
+        // slot with that arm.
+        if let Some(projected) = self.optional_union_cast_expr(
+            &self.operand_expr(operand)?,
+            self.operand_ty(operand)?,
+            target,
+        )? {
+            return Ok(projected);
+        }
         if matches!(self.mir.types.get(target), Some(Type::Optional(..)))
             && matches!(
                 operand,

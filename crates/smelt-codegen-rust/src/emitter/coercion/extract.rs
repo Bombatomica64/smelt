@@ -423,7 +423,7 @@ impl FunctionEmitter<'_> {
     /// `target` over one of its arms: the arm, present, and an absent value as
     /// it is. `None` when the union has no such arm, or `target` tells other
     /// absences apart than the source does.
-    fn optional_union_cast_expr(
+    pub(super) fn optional_union_cast_expr(
         &self,
         value: &RustExpr,
         source: TypeId,
@@ -444,10 +444,10 @@ impl FunctionEmitter<'_> {
         } else {
             value.clone()
         };
-        let Some(projected) = self.project_union_value(&held, union, arm)? else {
+        let Some(arm_value) = self.project_union_value(&held, union, arm)? else {
             return Ok(None);
         };
-        let projected = projected.delimited();
+        let projected = arm_value.delimited();
         let both = undefined && null;
         Ok(Some(match (absent, both) {
             (false, false) => RustExpr::atom(format!("Some({projected})")),

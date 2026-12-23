@@ -90,3 +90,28 @@ interface Named { name: string; length: number }
 function shown(f: Named | null | undefined): string { return f ? f.name + f.length : String(f); }
 function hello(a: number): number { return a; }
 console.log(shown(hello), shown(null), shown(undefined));
+
+// An arm asserted at an optional slot, outside a `try` and from a property.
+interface Raw {
+  held: string | number;
+}
+
+function chosen(raw: string | number, texts?: string[]): string {
+  const direct = texts ? texts[raw as number] : (raw as string);
+  return `${direct}`;
+}
+
+function heldText(raw: Raw, texts?: string[]): string {
+  const direct = texts ? texts[raw.held as number] : (raw.held as string);
+  return `${direct}`;
+}
+
+console.log(chosen(1, ["a", "b"]), chosen(4, ["a"]), chosen("own"));
+console.log(heldText({ held: 0 }, ["a"]), heldText({ held: 3 }, []), heldText({ held: "own" }));
+
+// A declared optional array: a read past its end stays `undefined`.
+function firstTwo(values?: string[]): string {
+  return Array.isArray(values) ? values[0] + values[1] : "none";
+}
+
+console.log(firstTwo(["a", "b"]), firstTwo(["a"]), firstTwo());

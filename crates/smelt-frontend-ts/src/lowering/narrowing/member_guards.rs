@@ -31,18 +31,27 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let name = identifier.name.as_str();
-        let local_ty = self
+        let declared_ty = self
             .scope
             .lookup(name)
-            .and_then(|local| Self::local_ty_checked(body, local))
-            .and_then(|ty| self.narrowed_type(name).or(Some(ty)));
+            .and_then(|local| Self::local_ty_checked(body, local));
+        let local_ty = declared_ty.and_then(|ty| self.narrowed_type(name).or(Some(ty)));
+        // An array is never absent, so what is left of a union loses its
+        // absences (`typeof p === 'object'` keeps the `null`). A local declared
+        // as an optional array keeps its type: each read of it asks whether it
+        // is there.
+        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0;
+        let from_union = declared_ty
+            .is_some_and(|ty| matches!(self.ctx.krate.types.get(peel(ty)), Some(Type::Union(_))));
+        let present_ty = if from_union {
+            local_ty.map(peel)
+        } else {
+            local_ty
+        };
         // A local already narrowed to one array or tuple type stays that type:
         // the guard proves nothing new about it, and widening it to an erased
         // list would throw away its element types (`typeof p === 'object'`
         // leaves only the `[keyof T, unknown]` arm, then `Array.isArray(p)`).
-        // An array is never absent, so an optional one loses its absences.
-        let present_ty = local_ty
-            .map(|ty| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0);
         if let Some(ty) = present_ty
             && matches!(
                 self.ctx.krate.types.get(ty),
@@ -51,7 +60,7 @@ impl ModuleBuilder<'_> {
         {
             return Some((name.to_owned(), ty));
         }
-        // The array arms of a union, an optional one's too:
+        // The array arms of a union:
         // `Array.isArray(v)` on `number | string[] | undefined` leaves
         // `string[]`.
         if let Some(ty) = present_ty
