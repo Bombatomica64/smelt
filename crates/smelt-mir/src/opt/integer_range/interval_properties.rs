@@ -12,7 +12,7 @@ use proptest::test_runner::RngSeed;
 
 use smelt_hir::BinOp;
 
-use super::{EXACT_LIMIT, Interval, compared, join_value, negate};
+use super::{EXACT_LIMIT, Interval, Value, compared, join_value, negate};
 
 /// The same bounded cases on every run, so a failure in CI is the failure here.
 fn fixed_cases(cases: u32) -> ProptestConfig {
@@ -146,12 +146,16 @@ proptest! {
     fn a_join_contains_both_sides(
         (left, a) in interval_and_member(),
         (right, b) in interval_and_member(),
+        (left_nan, right_nan) in any::<(bool, bool)>(),
     ) {
-        for joined in [Some(left.join(right)), join_value(Some(left), Some(right))].into_iter().flatten() {
-            prop_assert!(contains(joined, a) && contains(joined, b), "{} and {} in {:?}", a, b, joined);
-        }
-        prop_assert_eq!(join_value(Some(left), None), Some(left), "no value adds nothing");
-        prop_assert_eq!(join_value(None, Some(right)), Some(right), "no value adds nothing");
+        let joined = left.join(right);
+        prop_assert!(contains(joined, a) && contains(joined, b), "{} and {} in {:?}", a, b, joined);
+        let one = Some(Value { range: left, maybe_nan: left_nan });
+        let other = Some(Value { range: right, maybe_nan: right_nan });
+        let either = Value { range: joined, maybe_nan: left_nan || right_nan };
+        prop_assert_eq!(join_value(one, other), Some(either), "a `NaN` on either side is kept");
+        prop_assert_eq!(join_value(one, None), one, "no value adds nothing");
+        prop_assert_eq!(join_value(None, other), other, "no value adds nothing");
     }
 
     /// Widening holds both sides, and a chain of widenings stops: each bound

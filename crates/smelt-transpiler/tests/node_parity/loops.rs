@@ -1,4 +1,4 @@
-//! What a loop evaluates once.
+//! What a loop evaluates once, and the counters it steps.
 
 use crate::common::{TestResult, ensure};
 use crate::verified_program;
@@ -30,5 +30,24 @@ fn loop_holds_its_iterable() -> TestResult {
     ensure(
         body("levels").contains("= level.len();") && !body("levels").contains("= level;"),
         format!("a loop that never writes its variable holds a copy:\n{program}"),
+    )
+}
+
+/// A counter whose guard reads the value the same block just stepped keeps the
+/// values below zero, and a guard on a `NaN` takes both its false edges.
+/// Type preservation: those counters are `i64`, not `usize`.
+#[test]
+fn integer_counters_past_zero() -> TestResult {
+    let program = verified_program("integer_counters_past_zero", &[])?;
+    let step_two = program
+        .split("fn step_two(")
+        .nth(1)
+        .ok_or("no `step_two` in the generated program")?;
+    ensure(
+        step_two
+            .lines()
+            .take(12)
+            .any(|line| line.contains("let mut n: i64")),
+        format!("`n` must be an `i64`:\n{program}"),
     )
 }
