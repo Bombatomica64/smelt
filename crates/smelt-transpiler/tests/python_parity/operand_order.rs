@@ -9,3 +9,10 @@ use crate::verify_python_parity;
 fn assignment_order() -> TestResult {
     verify_python_parity("assignment_order")
 }
+
+/// A list, a dictionary, a set or an object changed in place through a field
+/// leaves the field alone: it keeps what an argument put there.
+#[test]
+fn shared_receivers() -> TestResult {
+    verify_python_parity("shared_receivers")
+}

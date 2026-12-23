@@ -151,40 +151,35 @@ impl LoweringFacts {
 /// Mapping from HIR function-item ids to their assigned MIR [`FuncId`]s.
 type FunctionIds = HashMap<smelt_hir::ItemId, FuncId>;
 
-/// Original place and temporary local used for collection mutation writeback.
-///
-/// The third field is the place's own type when the receiver was asserted at
-/// another one (`(xs as number[]).push(9)` on an `unknown[]`): the temporary
-/// is then a converted copy, and the writeback replaces the place's elements
-/// in place rather than rebinding it (see `write_back_mutation_receiver`).
-type MutationWriteback = Option<(Place, LocalId, Option<TypeId>)>;
+/// Where the temporary a collection mutation ran on is stored back to.
+struct MutationWriteback {
+    /// The place the temporary was read from.
+    place: Place,
+    /// The temporary.
+    local: LocalId,
+    /// The place's own type when the receiver was asserted at another one
+    /// (`(xs as number[]).push(9)` on an `unknown[]`): the temporary can then be
+    /// a converted copy (see `write_back_mutation_receiver`).
+    asserted_from: Option<TypeId>,
+    /// The copies the place itself is rooted in.
+    outer: PlaceWritebacks,
+}
 
 /// Lowered collection mutation receiver and its optional writeback.
-type LoweredMutationReceiver = (Operand, MutationWriteback);
+type LoweredMutationReceiver = (Operand, Option<MutationWriteback>);
 
-/// Copies of PROJECTED assignment receivers that a place write must commit back,
-/// outermost first.
+/// Copies of PROJECTED assignment receivers a place write may have to commit
+/// back, outermost first.
 ///
-/// A MIR place is rooted at a local, so `a.b[i] = v` materializes `a.b` into a
-/// temporary and writes through that. Whether the write reaches `a` then depends
-/// on the receiver's REPRESENTATION: a Smelt collection handle (`SmeltList`,
-/// `SmeltRecord`, a reference class) shares its storage across clones, so the
-/// write lands in the original, while a value representation (a plain
-/// `HashMap`/`Vec` field, a value-class struct) is deep-copied and the write is
-/// silently lost -- with no rustc error, because the generated code type-checks
-/// perfectly. MIR cannot tell the two apart: which Rust type a `Dict`/`List`
-/// becomes is a codegen representation choice.
-///
-/// So the assignment path does what the collection-mutation path already does
-/// (`lower_mutation_receiver`): it records the projection it copied and stores
-/// the temporary back through it once the write has been emitted. Correct for
-/// both representations -- committing a handle stores an equal handle, and
-/// committing a value commits the copy -- and it needs no answer to the
-/// representation question. Nested receivers (`a.b.c[i] = v`) push one entry per
-/// level and are replayed INNERMOST FIRST, so each level commits into a base
-/// that is itself still live.
-///
-/// See `hono-h31-projected-receiver-writeback.md` (in git history).
+/// A MIR place is rooted at a local, so `a.b[i] = v` copies `a.b` into a
+/// temporary and writes through that. A shared handle
+/// ([`crate::shared_storage::is_shared_handle`]) takes the write in the storage
+/// `a.b` shares with it, and must NOT be stored back: `v` may have put another
+/// object into `a.b`, which the store would undo. A plain value (a tuple) took
+/// the write in the copy alone, so the copy is stored back into the place it was
+/// read from. Each level of a nested receiver (`a.b.c[i] = v`) has one entry;
+/// they are committed innermost first, up to the first handle, which everything
+/// outside it already shares.
 type PlaceWritebacks = Vec<(WritebackTarget, LocalId)>;
 
 /// Where a receiver copy commits back to once the write through it is done.

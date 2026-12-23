@@ -55,6 +55,8 @@ pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
+/// Which types share their storage when a value of them is copied.
+pub mod shared_storage;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.

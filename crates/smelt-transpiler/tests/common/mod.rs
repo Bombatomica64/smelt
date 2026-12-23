@@ -1111,6 +1111,17 @@ pub(crate) fn generated_fn<'program>(
         .ok_or_else(|| format!("no `{name}` in the generated program").into())
 }
 
+/// The text of the first generated method `name` that borrows its receiver.
+pub(crate) fn generated_method<'program>(
+    program: &'program str,
+    name: &str,
+) -> TestResult<&'program str> {
+    program
+        .split_once(&format!("    fn {name}(&self"))
+        .and_then(|(_, found)| found.split("\n    }\n").next())
+        .ok_or_else(|| format!("no method `{name}` in the generated program").into())
+}
+
 /// Fails the test when `condition` is false.
 pub(crate) fn ensure(condition: bool, message: impl Into<String>) -> TestResult {
     if condition {

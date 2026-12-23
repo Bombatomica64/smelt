@@ -363,8 +363,8 @@ impl LoweringCtx<'_> {
     /// The unwrap ITSELF gets a writeback: the inner value is a copy of what the
     /// optional holds, so it is stored back into the optional place afterwards
     /// (the emitter re-wraps an inner-typed operand for an optional
-    /// destination). For a shared handle that store is a no-op in effect; for a
-    /// value representation it is the difference between keeping and losing the
+    /// destination). A shared handle needs no such store (`PlaceWritebacks`);
+    /// for a plain value it is the difference between keeping and losing the
     /// write.
     fn narrowed_receiver_base(
         &mut self,
@@ -395,16 +395,11 @@ impl LoweringCtx<'_> {
     /// Not when evaluating the key or the value can put another map into the
     /// global: the write goes to the map the global held before.
     fn global_writes_in_place(&self, receiver: ExprId) -> Result<bool, LowerError> {
-        Ok(self.is_map(receiver)? && !self.volatile_locals.is_replaced(self.body.id, receiver))
-    }
-
-    /// Whether `expr` is a map (`Type::Dict`), which is a shared handle.
-    fn is_map(&self, expr: ExprId) -> Result<bool, LowerError> {
-        let ty = self.hir_expr(expr)?.ty;
-        Ok(matches!(
-            self.krate.types.get(ty),
-            Some(smelt_hir::Type::Dict(..))
-        ))
+        let ty = self.hir_expr(receiver)?.ty;
+        Ok(
+            matches!(self.krate.types.get(ty), Some(smelt_hir::Type::Dict(..)))
+                && !self.volatile_locals.is_replaced(self.body.id, receiver),
+        )
     }
 
     /// A copy of the global `receiver` reads, as a write root, with the
@@ -412,9 +407,8 @@ impl LoweringCtx<'_> {
     ///
     /// The write through a class instance, a list or any other non-map global
     /// (`_counter.value = 5`, `items[0] = x`) then lowers exactly as through a
-    /// local -- plain fields, descriptor setters, index writes -- and the copy
-    /// is committed afterwards. For a shared handle the commit stores an equal
-    /// handle; for a value representation it is what keeps the write.
+    /// local -- plain fields, descriptor setters, index writes -- and a copy
+    /// that is a plain value is committed afterwards (`PlaceWritebacks`).
     fn global_receiver_copy(
         &mut self,
         global: u32,
@@ -424,11 +418,6 @@ impl LoweringCtx<'_> {
         let receiver_ty = self.hir_expr(receiver)?.ty;
         let operand = self.lower_expr(receiver)?;
         let copy = self.materialize_operand_local(operand, receiver_ty, span)?;
-        // A map is written through a copy only when the global can hold another
-        // one by now, which a commit would undo.
-        if self.is_map(receiver)? {
-            return Ok((copy, PlaceWritebacks::new()));
-        }
         Ok((copy, vec![(WritebackTarget::Global(global), copy)]))
     }
 

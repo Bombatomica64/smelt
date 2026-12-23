@@ -6304,7 +6304,6 @@ impl Counter {
     let mut _smelt_tmp_5: f64;
     let mut _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().accept.clone()); (smelt_callable)(value) };
     let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
     return Ok(_smelt_tmp_5);
@@ -6342,7 +6341,6 @@ impl Plain {
     let mut _smelt_tmp_5: f64;
     let mut _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    self.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().accept.clone()); (smelt_callable)(value) };
     let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
     return Ok(_smelt_tmp_5);

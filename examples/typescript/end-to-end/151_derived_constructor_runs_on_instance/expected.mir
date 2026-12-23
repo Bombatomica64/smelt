@@ -412,8 +412,7 @@ closure ClosureId(1) -> Float
   bb0:
     %2 = copy %1.field7
     %3 = copy %1.field8 + move %0
-    %4 = list_push copy %2, move %3
-    %1.field7 = move %2
+    %4 = list_push move %2, move %3
     %5 = len copy %1.field7
     return move %5
 

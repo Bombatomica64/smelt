@@ -5443,7 +5443,6 @@ impl Context {
     fn header(&self, value: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().headers.clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    self.0.borrow_mut().headers = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     let _smelt_tmp_4: f64 = self.0.borrow().count.clone() + 1.0;
     self.0.borrow_mut().count = _smelt_tmp_4;
     return;

@@ -70,7 +70,6 @@ closure ClosureId(0) -> Chain<T>
   bb0:
     %1.field2 = copy %0
     %2 = copy %1.field4
-    %3 = list_push copy %2, move %0
-    %1.field4 = move %2
+    %3 = list_push move %2, move %0
     return copy %1
 

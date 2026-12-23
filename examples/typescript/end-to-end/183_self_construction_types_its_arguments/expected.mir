@@ -13,8 +13,7 @@ fn add (FuncId(0)) -> None
     %5 temp: Float
   bb0:
     %4 = copy %0.field7
-    %5 = list_push copy %4, move %3
-    %0.field7 = move %4
+    %5 = list_push move %4, move %3
     return undefined
 
 fn match (FuncId(1)) -> List<T>

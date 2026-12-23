@@ -1719,7 +1719,7 @@ impl LoweringCtx<'_> {
         ty: TypeId,
         span: Span,
         value: Rvalue,
-        writeback: MutationWriteback,
+        writeback: Option<MutationWriteback>,
     ) -> Result<Operand, LowerError> {
         let operand = self.assign_temp(ty, span, value)?;
         self.write_back_mutation_receiver(writeback)?;
@@ -1788,11 +1788,6 @@ impl LoweringCtx<'_> {
         } else {
             self.mutated_place_copy(&expr, &place)?
         };
-        // The receiver's OWN base may itself have been a projection copied into
-        // a temporary (`a.b.list.push(x)`); those inner levels commit first, so
-        // this receiver's writeback lands in a base that is still live. The
-        // mutation arms replay the returned entry after the mutation statement.
-        self.write_back_place_receivers(writebacks)?;
         // The place's own type, when the receiver asserts another one.
         let mut place_expr = &expr;
         while let ExprKind::TypeAssert { value }
@@ -1801,10 +1796,15 @@ impl LoweringCtx<'_> {
         {
             place_expr = self.hir_expr(*value)?;
         }
-        let place_ty = Some(place_expr.ty).filter(|ty| *ty != expr.ty);
+        let asserted_from = Some(place_expr.ty).filter(|ty| *ty != expr.ty);
         Ok((
             Operand::Copy(Place::Local(local)),
-            Some((place, local, place_ty)),
+            Some(MutationWriteback {
+                place,
+                local,
+                asserted_from,
+                outer: writebacks,
+            }),
         ))
     }
 
@@ -1899,18 +1899,20 @@ impl LoweringCtx<'_> {
         })
     }
 
-    /// Commits every copied projection of a place write back through its own
-    /// place, INNERMOST FIRST.
+    /// Commits the copied projections of a place write back through their own
+    /// places, INNERMOST FIRST, up to the first shared handle.
     ///
-    /// `PlaceWritebacks` explains why the copies exist and why they must be
-    /// committed. Innermost first is what makes a nested receiver work: the
-    /// entries were pushed outermost-to-innermost as the projection was walked
-    /// down, and committing `a.b.c` before `a.b` would store a stale `a.b`.
+    /// `PlaceWritebacks` explains which copies are committed. Innermost first is
+    /// what makes a nested receiver work: committing `a.b` before `a.b.c` would
+    /// store a stale `a.b`.
     pub(super) fn write_back_place_receivers(
         &mut self,
         writebacks: super::PlaceWritebacks,
     ) -> Result<(), LowerError> {
         for (target, local) in writebacks.into_iter().rev() {
+            if self.is_shared_local(local) {
+                break;
+            }
             match target {
                 super::WritebackTarget::Place(place) => {
                     self.block_mut()?.statements.push(Statement::AssignPlace {
@@ -1941,12 +1943,26 @@ impl LoweringCtx<'_> {
         Ok(())
     }
 
-    /// Writes a mutated temporary collection back through its original place.
+    /// Whether a write through `local`, a copy, reaches the value it copies.
+    fn is_shared_local(&self, local: LocalId) -> bool {
+        self.function
+            .locals
+            .get(local.index())
+            .is_some_and(|decl| crate::shared_storage::is_shared_handle(&self.krate.types, decl.ty))
+    }
+
+    /// Makes a mutation of a temporary collection reach its original place.
     pub(super) fn write_back_mutation_receiver(
         &mut self,
-        writeback: MutationWriteback,
+        writeback: Option<MutationWriteback>,
     ) -> Result<(), LowerError> {
-        let Some((place, local, asserted_from)) = writeback else {
+        let Some(MutationWriteback {
+            place,
+            local,
+            asserted_from,
+            mut outer,
+        }) = writeback
+        else {
             return Ok(());
         };
         // A list mutated through an assertion at another element type
@@ -2009,11 +2025,24 @@ impl LoweringCtx<'_> {
             self.switch_to(target);
             return Ok(());
         }
-        self.block_mut()?.statements.push(Statement::AssignPlace {
-            place,
-            value: Rvalue::Use(Operand::Copy(Place::Local(local))),
+        // Asserted at another type than the present value of the place's own, the
+        // temporary is a converted copy, whatever its representation.
+        let is_converted = asserted_from.is_some_and(|place_ty| {
+            let present = smelt_hir::type_normalize::peel_optional(&self.krate.types, place_ty).0;
+            self.function
+                .locals
+                .get(local.index())
+                .is_none_or(|decl| decl.ty != present)
         });
-        Ok(())
+        if is_converted {
+            self.block_mut()?.statements.push(Statement::AssignPlace {
+                place,
+                value: Rvalue::Use(Operand::Copy(Place::Local(local))),
+            });
+        } else {
+            outer.push((super::WritebackTarget::Place(place), local));
+        }
+        self.write_back_place_receivers(outer)
     }
 
     /// Materializes an operand into a local so it can be used as a MIR place base.
