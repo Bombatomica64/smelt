@@ -1199,8 +1199,7 @@ impl FunctionEmitter<'_> {
                     self.dynamic_callable_dispatch_expr(
                         &callee_text,
                         &args_expr,
-                        self.callee_spelling(indirect_callee)
-                            .as_deref(),
+                        self.callee_spelling(indirect_callee).as_deref(),
                     )?,
                 )?
                 .into());

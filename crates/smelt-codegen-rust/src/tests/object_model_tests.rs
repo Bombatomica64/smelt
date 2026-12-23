@@ -504,29 +504,3 @@ export class Host {
         );
     }
 }
-
-export function viaMethod(o: any): unknown {
-  return o.at(1);
-}
-
-export function viaBinding(callback: any): unknown {
-  return callback(1);
-}
-",
-    );
-    let field = emitted_function_body(&source, "fn via_field(");
-    assert!(
-        field.contains("smelt_throw_not_callable(\"o.handler\")"),
-        "a member callee is named with its receiver:\n{field}"
-    );
-    let binding = emitted_function_body(&source, "fn via_binding(");
-    assert!(
-        binding.contains("smelt_throw_not_callable(\"callback\")"),
-        "a binding callee is named:\n{binding}"
-    );
-    let method = emitted_function_body(&source, "fn via_method(");
-    assert!(
-        method.contains("smelt_throw_not_callable(\"o.at\")"),
-        "a table method read throws JavaScript's TypeError:\n{method}"
-    );
-}

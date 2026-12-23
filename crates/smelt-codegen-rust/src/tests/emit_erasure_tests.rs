@@ -1191,7 +1191,11 @@ export function three(): number[] { return new Array<number>(3); }
     );
     for function in ["fn fill(", "fn twice(", "fn cents(", "fn three("] {
         let body = emitted_function_body(&source, function);
-        for check in ["smelt_check_list_gap(", "smelt_array_length(", "smelt_number_format("] {
+        for check in [
+            "smelt_check_list_gap(",
+            "smelt_array_length(",
+            "smelt_number_format(",
+        ] {
             assert!(!body.contains(check), "`{check}..)` is not needed:\n{body}");
         }
     }
