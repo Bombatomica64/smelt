@@ -1,0 +1,50 @@
+//! A write to a property of a value whose type is a union.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against Node: the caller's object holds what was written through
+/// a union, for each way to write (`=`, `+=`, `++`, a destructuring target, a
+/// quoted key) and each place the union comes from (a parameter, an optional
+/// one, a local alias, a field, a list item, a loop variable, a map value, a
+/// closure's capture). Each case has its own two types, so that no other write
+/// stores them behind a handle.
+///
+/// Type preservation: an arm the check ruled out is not written, so its type
+/// stays a plain value.
+#[test]
+fn a_write_through_a_union_reaches_the_caller() -> TestResult {
+    let program = verified_program("union_write_reaches_the_caller", &[])?;
+    for shared in [
+        "struct AAssignInner",
+        "struct BAssignInner",
+        "struct BRuledInner",
+        "struct ALeftInner",
+    ] {
+        ensure(
+            program.contains(shared),
+            format!("expected `{shared}` in the generated program:\n{program}"),
+        )?;
+    }
+    for ruled_out in ["struct ARuledInner", "struct BLeftInner"] {
+        ensure(
+            !program.contains(ruled_out),
+            format!("`{ruled_out}` is never written, so it stays a value:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: `delete`, a key only the run knows, a value read
+/// from the object being written, a class with a setter, and a module variable.
+///
+/// Type preservation: each arm writes its own typed property, never through the
+/// erased carrier.
+#[test]
+fn each_kind_of_write_goes_to_the_arm_held() -> TestResult {
+    let program = verified_program("union_write_kinds", &[])?;
+    ensure(
+        !program.contains("smelt_index_assign(&mut smelt_erased"),
+        format!("no write rebuilds the value from an erased copy:\n{program}"),
+    )
+}

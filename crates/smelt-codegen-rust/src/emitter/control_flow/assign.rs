@@ -508,6 +508,16 @@ impl FunctionEmitter<'_> {
                 ));
             }
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
+                // Objects of known types keep them, and stay the objects the
+                // rest of the program holds.
+                if let Some(statement) =
+                    self.concrete_union_keyed_assign_expr(base, index, value)?
+                {
+                    out.push_str("    ");
+                    out.push_str(statement.as_str());
+                    out.push('\n');
+                    return Ok(());
+                }
                 let rendered_value =
                     self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
                 let index_ty = self.operand_ty(index)?;
