@@ -24,10 +24,10 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{FuncId, Language, SymbolInterner, Type, TypeInterner};
+use smelt_hir::{Language, SymbolInterner, Type, TypeInterner};
 use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 
-use crate::{Constant, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
+use crate::{Constant, FuncId, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
 
 /// Removes the unread values of every module body (see the module docs).
 pub(in crate::lower) fn remove_unread_module_values(

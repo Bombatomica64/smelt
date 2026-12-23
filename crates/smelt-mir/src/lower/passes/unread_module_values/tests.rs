@@ -3,10 +3,10 @@
 //! programs print is pinned by the parity fixtures in `smelt-transpiler`.
 
 use smelt_frontend_ts::{HirCtx, to_hir};
-use smelt_hir::{FileId, HirOrigin};
+use smelt_hir::FileId;
 
 use super::is_valid_regexp;
-use crate::{Constant, Mir, Operand, Rvalue, lower_hir, validate};
+use crate::{Constant, HirOrigin, Mir, Operand, Rvalue, lower_hir, validate};
 
 /// Fails the test with `message`.
 fn fail(message: String) -> ! {
