@@ -431,18 +431,16 @@ if (m !== null) {
         r#"fn main() {
 let letter: Option<JsString>;
 let boxed: SmeltUnknown;
-let _smelt_tmp_7: SmeltMatch;
 let _smelt_tmp_8: SmeltMatch;
-let _smelt_tmp_9: SmeltMatch;
+let _smelt_tmp_12: SmeltMatch;
 let re: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<letter>[a-z])"), JsString::new());
 let m: Option<SmeltMatch> = re.exec(&JsString::from("a"));
 let _smelt_tmp_6: bool = !(m.is_none());
 if _smelt_tmp_6 {
-_smelt_tmp_7 = m.clone().expect("optional value was absent after narrowing");
-_smelt_tmp_8 = _smelt_tmp_7.clone();
+_smelt_tmp_12 = m.expect("optional value was absent after narrowing");
+_smelt_tmp_8 = _smelt_tmp_12.clone();
 letter = _smelt_tmp_8.named_group_owned("letter").clone();
-_smelt_tmp_9 = m.expect("optional value was absent after narrowing");
-boxed = _smelt_tmp_9.clone().into_smelt_unknown();
+boxed = _smelt_tmp_12.clone().into_smelt_unknown();
 let _ = { println!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
 let _ = { println!("{}", SmeltInspect::smelt_console_text(&boxed)); };
 }

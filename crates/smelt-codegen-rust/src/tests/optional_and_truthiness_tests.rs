@@ -185,9 +185,10 @@ return _smelt_tmp_5;
     );
 }
 
-/// `!obj` on a record or list is a constant `false`.
+/// `!items` on a list is a constant `false`; `!obj` on a record parameter tests
+/// the absent value a caller may hand it.
 #[test]
-fn every_object_is_truthy_including_maps_and_lists() {
+fn a_list_is_truthy_and_a_tested_record_may_be_absent() {
     let source = source_for(
         r"
 export function size<TKey extends string | number | symbol, TValue>(obj: Record<TKey, TValue>): number {
@@ -206,23 +207,25 @@ export function itemCount(items: number[]): number {
     );
     // `size`'s value parameter is unconstrained, so only its guard is pinned.
     assert!(
-        rust_fn(&source, "size").contains("let _smelt_tmp_1: bool = !(true);"),
+        rust_fn(&source, "size").contains("let _smelt_tmp_1: bool = !(obj.clone().is_some());"),
         "{source}"
     );
     assert_eq!(
         [rust_fn(&source, "size2"), rust_fn(&source, "item_count")].join("\n\n"),
-        r#"fn size2(obj: SmeltRecord<JsString, f64>) -> f64 {
+        r#"fn size2(obj: Option<SmeltRecord<JsString, f64>>) -> f64 {
 let _smelt_tmp_2: f64;
-let _smelt_tmp_3: Vec<JsString>;
-let _smelt_tmp_4: f64;
-let _smelt_tmp_1: bool = !(true);
+let _smelt_tmp_3: SmeltRecord<JsString, f64>;
+let _smelt_tmp_4: Vec<JsString>;
+let _smelt_tmp_5: f64;
+let _smelt_tmp_1: bool = !(obj.clone().is_some());
 if _smelt_tmp_1 {
 _smelt_tmp_2 = -1.0;
 return _smelt_tmp_2;
 } else {
-_smelt_tmp_3 = Into::<Vec<_>>::into(obj.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&obj, smelt_key)).collect::<Vec<_>>());
-_smelt_tmp_4 = _smelt_tmp_3.len() as f64;
-return _smelt_tmp_4;
+_smelt_tmp_3 = obj.expect("optional value was absent after narrowing");
+_smelt_tmp_4 = Into::<Vec<_>>::into(_smelt_tmp_3.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_3, smelt_key)).collect::<Vec<_>>());
+_smelt_tmp_5 = _smelt_tmp_4.len() as f64;
+return _smelt_tmp_5;
 }
 }
 

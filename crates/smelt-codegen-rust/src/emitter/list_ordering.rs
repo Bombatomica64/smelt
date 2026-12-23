@@ -137,10 +137,7 @@ impl FunctionEmitter<'_> {
                 &self.render_scope(),
             )?
         };
-        let closure_expr = match self.closure_operand_expr_for_declared_type(key_operand) {
-            Ok(closure_expr) => closure_expr,
-            Err(_) => self.operand_expr(key_operand)?,
-        };
+        let closure_expr = self.called_callback_expr(key_operand)?;
         Ok((
             format!("let mut smelt_sort_key = {}; ", closure_expr.delimited()),
             format!(

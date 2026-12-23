@@ -903,7 +903,7 @@ impl ModuleBuilder<'_> {
                         });
                         body.params.push(local);
                         if let Some(source_name) = source_name {
-                            this.scope.bind(source_name.clone(), local);
+                            this.scope.bind(source_name, local);
                         }
                         bound_params.extend(BoundParam::new(
                             param,

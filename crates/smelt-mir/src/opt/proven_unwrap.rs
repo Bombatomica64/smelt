@@ -186,16 +186,13 @@ impl Dominators {
         let mut seen = HashSet::from([body.entry]);
         let mut stack = vec![(body.entry, successors(body.blocks, body.entry))];
         while let Some((id, pending)) = stack.last_mut() {
-            match pending.pop() {
-                Some(next) => {
-                    if seen.insert(next) {
-                        stack.push((next, successors(body.blocks, next)));
-                    }
+            if let Some(next) = pending.pop() {
+                if seen.insert(next) {
+                    stack.push((next, successors(body.blocks, next)));
                 }
-                None => {
-                    postorder.push(*id);
-                    stack.pop();
-                }
+            } else {
+                postorder.push(*id);
+                stack.pop();
             }
         }
         postorder.reverse();

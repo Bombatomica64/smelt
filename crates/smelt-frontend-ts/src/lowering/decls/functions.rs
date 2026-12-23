@@ -380,7 +380,7 @@ impl ModuleBuilder<'_> {
                         this.scope.mark_date_value(local);
                     }
                     if let Some(source_name) = source_name {
-                        this.scope.bind(source_name.clone(), local);
+                        this.scope.bind(source_name, local);
                     }
                     bound_params.extend(BoundParam::new(
                         param,
@@ -811,19 +811,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The ABI type of a `function` parameter together with the default
-    /// initializer its body prelude must apply, if any.
-    ///
-    /// This is the one rule every `function` form (top-level item, nested
-    /// local declaration, and the hoisting prepass that reserves the nested
-    /// declaration's local) shares, so a caller sees the same signature
-    /// wherever the callee is declared. A default initializer makes the
-    /// parameter optional for callers: the ABI parameter is `Optional<T>` and
-    /// [`Self::bind_parameters`] applies the default in the callee
-    /// (JavaScript evaluates defaults per call, in callee scope). A default
-    /// that equals the type's zero value keeps the plain ABI, because call
-    /// sites already synthesize exactly that value for an omitted argument
-    /// (see [`Self::parameter_default`]).
     /// The implementation parameter type at `index` of the overloaded
     /// function `name_text`, made optional when some overload omits it.
     ///
