@@ -489,7 +489,7 @@ let mut _smelt_tmp_4: SmeltList<JsString>;
 let _smelt_tmp_2: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = ({ let smelt_local_t = ((closure_arg_0).get_time()) as f64; if smelt_local_t.is_finite() { smelt_date_local_offset(smelt_local_t as i64).map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) } else { f64::NAN } }) as f64; if smelt_timestamp_ms.is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| smelt_date.day() as f64) } else { f64::NAN } };
 let _smelt_tmp_3: bool = _smelt_tmp_2 == 1.0;
 if _smelt_tmp_3 {
-_smelt_tmp_4 = Into::<SmeltList<_>>::into(closure_arg_1.clone());
+_smelt_tmp_4 = closure_arg_1.clone();
 } else {
 _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
 }

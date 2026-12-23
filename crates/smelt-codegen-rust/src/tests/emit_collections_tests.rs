@@ -907,7 +907,7 @@ export function describeViews(): string {
     assert_eq!(
         rust_items(&source, &["fn describe_views"]),
         r#"fn describe_views() -> JsString {
-let names: SmeltList<JsString> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_VIEW_NAMES_0.with(|smelt_value| smelt_value.borrow().clone()));
+let names: SmeltList<JsString> = SMELT_GLOBAL_VIEW_NAMES_0.with(|smelt_value| smelt_value.borrow().clone());
 let _smelt_tmp_2: JsString = JsString::join(names.borrow().iter(), &JsString::from(","));
 return _smelt_tmp_2;
 }"#
@@ -1088,8 +1088,8 @@ export function f(items: number[]): number {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r"fn f(items: SmeltList<f64>) -> f64 {
-let mut acc: SmeltList<f64> = Into::<SmeltList<_>>::into(items.clone());
-acc = Into::<SmeltList<_>>::into(items);
+let mut acc: SmeltList<f64> = items.clone();
+acc = items;
 let _smelt_tmp_2: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
 let _smelt_tmp_3 = ::std::rc::Rc::new({
 let mut acc = acc.clone();

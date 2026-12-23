@@ -1013,7 +1013,7 @@ export function numberCount(): number {
     assert_eq!(
         rust_items(&source, &["fn number_count"]),
         r"fn number_count() -> f64 {
-let values: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMALL_NUMBERS_0.with(|smelt_value| smelt_value.borrow().clone()));
+let values: SmeltList<f64> = SMELT_GLOBAL_SMALL_NUMBERS_0.with(|smelt_value| smelt_value.borrow().clone());
 let _smelt_tmp_2: f64 = values.len() as f64;
 return _smelt_tmp_2;
 }"
