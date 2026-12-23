@@ -124,14 +124,22 @@ impl FunctionEmitter<'_> {
                 branch_trailing_assignment(else_.statements.as_slice()),
             ) && then_dest == else_dest
                 && !self.flow.escapes_catch(then_dest)
+                // A local declared above is assigned in the arms like any
+                // other (below); declaring it again would shadow it.
+                && !self.is_local_declared(then_dest)
             {
                 let local = self.local_decl(then_dest)?;
                 let name = self.local_name(then_dest)?;
-                let default_text = self.local_default_value(then_dest, local.ty)?;
+                // Both arms end by assigning it, so it is declared without a
+                // value.
+                let mutability = if self.local_written_beyond(then_dest, 2) {
+                    "mut "
+                } else {
+                    ""
+                };
                 out.push_str(&format!(
-                    "    let mut {name}: {} = {default_text};\n",
+                    "    let {mutability}{name}: {};\n",
                     self.local_declaration_type(then_dest, local.ty)?,
-                    default_text = default_text.delimited()
                 ));
                 self.mark_local_declared(then_dest);
                 let branch_declared = self.declared_scope();

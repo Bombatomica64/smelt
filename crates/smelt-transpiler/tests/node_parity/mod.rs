@@ -13,6 +13,7 @@ mod builtin_receivers;
 mod call_arguments;
 mod call_attribution;
 mod control_flow;
+mod declarations;
 mod destination_instances;
 mod erased_reads;
 mod function_keys;

@@ -1,0 +1,175 @@
+//! Removal of an `undefined` store nothing can read.
+//!
+//! `let x;` gives `x` the value `undefined`, which lowering writes as a store
+//! where the declaration stands. When every path assigns `x` before reading it
+//! (`let x; if (c) { x = 1 } else { x = 2 }`) the store is never seen, and a
+//! hand port writes the declaration alone: `let x;`. With the store left in,
+//! the backend declares the local with a value of its type that means nothing
+//! (`let mut x: f64 = f64::NAN;`).
+//!
+//! # Correctness
+//!
+//! A store `x = undefined` is removed only when both hold:
+//!
+//! * `x` is dead right after it: backward liveness over the CFG, with the
+//!   unwind edges of calls and the `throw`/`return` edges of a `yield`. A
+//!   closure capturing `x` counts as a read of it.
+//! * No closure that shares `x` can exist when the store runs. A closure body
+//!   reads `x` whenever it is called, which liveness of this body does not
+//!   see; so a store a construction capturing `x` can reach is kept, and so is
+//!   every store to a closure's own captures, whose readers are outside its
+//!   body.
+//!
+//! A [`LocalInit::MaybeUnbound`] local is left alone: there the store is what
+//! ends the binding's dead zone.
+//!
+//! The value stored is a constant, so removing the store removes no effect.
+
+use std::collections::HashSet;
+
+use super::Pass;
+use super::move_on_last_use::LivePoints;
+use crate::{
+    BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalInit, Mir, Operand, Rvalue, Statement,
+};
+
+/// Removes `x = undefined` where `x` is assigned again before any read.
+#[derive(Debug, Default)]
+pub struct OverwrittenUndefined;
+
+impl Pass for OverwrittenUndefined {
+    /// Applies the pass to `mir`, returning true if it was modified.
+    fn run(&self, mir: &mut Mir) -> bool {
+        let none = HashSet::new();
+        let mut changed = false;
+        for function in &mut mir.functions {
+            changed |= run_body(&function.locals, &mut function.blocks, &none);
+        }
+        for closure in &mut mir.closures {
+            let captured = closure
+                .captures
+                .iter()
+                .filter_map(|capture| capture.target_local)
+                .collect();
+            changed |= run_body(&closure.locals, &mut closure.blocks, &captured);
+        }
+        changed
+    }
+}
+
+/// Removes the unread `undefined` stores of one body. `captured` are the
+/// locals a closure body shares with the body that built it.
+fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<LocalId>) -> bool {
+    let removable = |local: LocalId| {
+        !captured.contains(&local)
+            && locals
+                .get(local.index())
+                .is_some_and(|decl| decl.init != LocalInit::MaybeUnbound)
+    };
+    let stores: Vec<(usize, usize, LocalId)> = blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(position, block)| {
+            block
+                .statements
+                .iter()
+                .enumerate()
+                .filter_map(move |(index, statement)| {
+                    Some((position, index, undefined_store(statement)?))
+                })
+        })
+        .filter(|(_, _, local)| removable(*local))
+        .collect();
+    if stores.is_empty() {
+        return false;
+    }
+    let live = LivePoints::of(blocks);
+    // Read off the unmodified body. Removing a store of a dead local makes no
+    // other local live, so the verdicts stay true as the stores go.
+    let dead: HashSet<(usize, usize)> = stores
+        .into_iter()
+        .filter(|&(position, index, local)| {
+            !live.is_live_after(position, index, local)
+                && !capture_reaches(blocks, local, position, index)
+        })
+        .map(|(position, index, _)| (position, index))
+        .collect();
+    for (position, block) in blocks.iter_mut().enumerate() {
+        let mut index = 0_usize;
+        block.statements.retain(|_| {
+            let kept = !dead.contains(&(position, index));
+            index = index.saturating_add(1);
+            kept
+        });
+    }
+    !dead.is_empty()
+}
+
+/// The local `statement` sets to the constant `undefined`.
+fn undefined_store(statement: &Statement) -> Option<LocalId> {
+    match statement {
+        Statement::Assign {
+            dest,
+            value: Rvalue::Use(Operand::Const(Constant::Undefined)),
+        } => Some(*dest),
+        _ => None,
+    }
+}
+
+/// Whether a closure capturing `local` may have been built when the statement
+/// at `index` of block `position` runs.
+fn capture_reaches(blocks: &[BasicBlock], local: LocalId, position: usize, index: usize) -> bool {
+    let captures = |statement: &Statement| match statement.value() {
+        Some(Rvalue::Closure { captures, .. }) => captures
+            .iter()
+            .any(|operand| operand.local() == Some(local)),
+        _ => false,
+    };
+    let Some(target) = blocks.get(position).map(|block| block.id) else {
+        return true;
+    };
+    blocks.iter().enumerate().any(|(at, block)| {
+        block
+            .statements
+            .iter()
+            .enumerate()
+            .any(|(site, statement)| {
+                captures(statement)
+                    && ((at == position && site < index) || leads_to(blocks, block.id, target))
+            })
+    })
+}
+
+/// Whether some path of at least one edge goes from the block `from` to the
+/// block `to`.
+fn leads_to(blocks: &[BasicBlock], from: BlockId, to: BlockId) -> bool {
+    let mut seen = HashSet::new();
+    let mut pending = vec![from];
+    while let Some(id) = pending.pop() {
+        let Some(block) = blocks.iter().find(|block| block.id == id) else {
+            continue;
+        };
+        let yielded = block
+            .statements
+            .iter()
+            .flat_map(crate::definite_assignment::yield_edges)
+            .map(|(target, _)| target);
+        let jumps = block
+            .terminator
+            .iter()
+            .flat_map(|terminator| terminator.edges())
+            .map(|edge| edge.target);
+        for next in yielded.chain(jumps) {
+            if next == to {
+                return true;
+            }
+            if seen.insert(next) {
+                pending.push(next);
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests;

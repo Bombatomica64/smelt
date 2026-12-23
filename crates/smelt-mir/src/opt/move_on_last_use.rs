@@ -135,6 +135,40 @@ impl LiveIn<'_> {
     }
 }
 
+/// The locals live after each statement of a body, by backward liveness over
+/// its CFG. A closure's capture operands count as reads.
+pub(super) struct LivePoints {
+    /// By block position, then statement position.
+    after: Vec<ProgramPoints>,
+}
+
+impl LivePoints {
+    /// Computes the liveness of the body made of `blocks`.
+    pub(super) fn of(blocks: &[BasicBlock]) -> Self {
+        let index_of = block_positions(blocks);
+        let live_in = compute_block_live_in(blocks, &index_of);
+        let lookup = LiveIn {
+            index_of: &index_of,
+            sets: &live_in,
+        };
+        Self {
+            after: blocks
+                .iter()
+                .map(|block| block_program_point_liveness(block, &lookup, true).after_statement)
+                .collect(),
+        }
+    }
+
+    /// Whether some path reads `local` after statement `index` of block
+    /// `position` before assigning it. A point the body does not have is live.
+    pub(super) fn is_live_after(&self, position: usize, index: usize, local: LocalId) -> bool {
+        self.after
+            .get(position)
+            .and_then(|points| points.get(index))
+            .is_none_or(|live| live.contains(&local))
+    }
+}
+
 /// Compute the block's live-in set and, when `record`, the live-after sets of
 /// every statement and of the terminator.
 fn block_program_point_liveness(
