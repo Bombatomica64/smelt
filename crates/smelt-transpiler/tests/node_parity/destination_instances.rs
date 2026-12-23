@@ -187,6 +187,43 @@ fn destination_instances_null() -> TestResult {
     Ok(())
 }
 
+/// An object that is exactly one arm of the wider union enters it as itself.
+///
+/// Rule: `boxed(xs)` with a `number[]` into a `Box<number[] | string>` is
+/// instantiated at the union, and the arm holds the caller's handle. An object
+/// that would have to be converted keeps the call as it was.
+///
+/// Behaviour, against Node, for a list, a record, a dictionary, a class
+/// instance and a `Map`: a write through the original shows in the box and the
+/// other way round, and the two are `===`. Before, none of these calls compiled
+/// (`E0308`). Type preservation: the box is the destination's, with nothing
+/// erased.
+#[test]
+fn destination_instances_object_arm() -> TestResult {
+    verified_program("destination_instances_object_arm", &[])?;
+    let report = attribution("destination_instances_object_arm.ts")?;
+    for (owner, callee) in [
+        ("lists", "boxed"),
+        ("points", "boxed"),
+        ("dictionaries", "boxed"),
+        ("instances", "noted"),
+        ("maps", "noted"),
+        ("absent", "noted"),
+        ("fallback", "maybe"),
+        ("both", "boxed"),
+    ] {
+        let argument = type_argument(&report, owner, callee, "T")?;
+        let wider = argument
+            .pointer("/destination/taken/rust")
+            .and_then(Value::as_str);
+        ensure(
+            wider.is_some_and(|rust| rust.contains("SmeltUnion")) && entered_at(&argument) == wider,
+            format!("`{callee}` in `{owner}` enters at the union: {argument:#}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A call whose argument would not enter by wrapping keeps its own instance,
 /// and the report says why.
 #[test]
@@ -198,7 +235,7 @@ fn destination_instances_kept() -> TestResult {
         (
             "object",
             "boxed",
-            "an argument is an object, not a value to wrap",
+            "an argument is an object of another type than the wider one holds",
         ),
         ("list", "first", container),
         ("callback", "made", container),
