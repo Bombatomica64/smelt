@@ -51,6 +51,27 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
         .join("\n"))
 }
 
+/// [`verified_program`] for a rule on which Smelt differs from Node on purpose:
+/// `<name>.stdout` holds the generated program's output and `<name>.node.stdout`
+/// Node's, so the lines in which they differ are the whole difference.
+fn verify_decided_difference(name: &str) -> TestResult {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let node = fs::read_to_string(fixtures.join(format!("{name}.node.stdout")))?;
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &[])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &node, name)?;
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &expected,
+    )
+}
+
 /// Build fixture `name` in the time zones `zones`: one `smelt build`, then for
 /// each zone the golden `<name>.<zone>.stdout` (`/` spelled `_`) is checked
 /// against Node and against the generated program, both run with `TZ` set to
@@ -2011,6 +2032,14 @@ fn handled_rejections() -> TestResult {
 #[test]
 fn race_continuations_before_timers() -> TestResult {
     verify_node_parity("race_continuations_before_timers")
+}
+
+/// A function declared to return `Promise<T>` that returns an erased value hands
+/// out the promise that value holds, arrow, `async` or declared, and its
+/// rejection.
+#[test]
+fn erased_promise_returns() -> TestResult {
+    verify_node_parity("erased_promise_returns")
 }
 
 /// Typed and erased promise reactions share JavaScript's one FIFO job queue: a

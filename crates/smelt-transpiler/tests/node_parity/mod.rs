@@ -31,6 +31,7 @@ mod one_type_argument_per_call;
 mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
+mod refused_writes;
 mod selected_callbacks;
 mod stated_type_arguments;
 mod subclass_slots;

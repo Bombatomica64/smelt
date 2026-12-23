@@ -539,7 +539,7 @@ export function build(total: number): number[] {
         r"fn build(total: f64) -> SmeltList<f64> {
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_6: ();
-let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity((total as f64).max(0.0).floor() as usize));
+let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity(smelt_array_length(total) as usize));
 let mut i: f64 = 0.0;
 loop {
 _smelt_tmp_4 = i < total;
@@ -575,14 +575,14 @@ export function strings(n: number): string[] {
     assert_eq!(
         rust_fn(&source, "numbers"),
         r"fn numbers(n: f64) -> SmeltList<f64> {
-let result: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = (n as f64).max(0.0).floor() as usize; (0..smelt_array_from_length).map(|_| smelt_number_hole()).collect::<Vec<_>>() });
+let result: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = smelt_array_length(n) as usize; (0..smelt_array_from_length).map(|_| smelt_number_hole()).collect::<Vec<_>>() });
 return result;
 }"
     );
     assert_eq!(
         rust_fn(&source, "strings"),
         r"fn strings(n: f64) -> SmeltList<JsString> {
-let result: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = (n as f64).max(0.0).floor() as usize; (0..smelt_array_from_length).map(|_| JsString::new()).collect::<Vec<_>>() });
+let result: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = smelt_array_length(n) as usize; (0..smelt_array_from_length).map(|_| JsString::new()).collect::<Vec<_>>() });
 return result;
 }"
     );
