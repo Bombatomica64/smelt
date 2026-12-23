@@ -50,6 +50,7 @@ fn smelt_py_str_slice(text: &str, start: i64, end: i64) -> String {
     let clamped = |index: i64| smelt_py_str_offset(text, index).unwrap_or(if index < 0 { 0 } else { text.len() });
     text.get(clamped(start)..clamped(end)).unwrap_or_default().to_owned()
 }
+// @smelt:item-end
 
 // @smelt:item smelt_py_str_title when py_str_methods
 /// The characters whose Unicode title case differs from their upper case, with

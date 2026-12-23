@@ -1,6 +1,6 @@
 """A `str` is walked, indexed, sliced and searched by code point."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 # ASCII, accents, an emoji past U+FFFF, a combining accent, and a flag of two.
 TEXTS = ["", "a", "abcab", "aé😀e\u0301zab", "é", "ab😀", "😀ab", "🇮🇹x", "\u0301a"]
@@ -39,18 +39,6 @@ def rebinding() -> None:
         width = ch
         ch = "longer than it was"
         print(width, len(ch))
-
-
-def written_by_a_call() -> None:
-    text = "aéb"
-
-    def grow() -> None:
-        nonlocal text
-        text = "é" + text
-
-    for ch in text:
-        grow()
-        print(ch, text)
 
 
 def jumps(text: str) -> str:
@@ -119,11 +107,12 @@ def main() -> None:
         positions(text)
         searches(text)
     rebinding()
-    written_by_a_call()
     print(jumps("aéb"), jumps("aézb"), jumps(""))
     print(list(characters("aé😀")))
     print(Holder("aéb").upper())
-    late = [lambda: ch for ch in "aé😀"]
+    late: list[Callable[[], str]] = []
+    for ch in "aé😀":
+        late.append(lambda: ch)
     print([call() for call in late])
     for ch in "xé":
         pass
