@@ -285,13 +285,13 @@ impl FunctionEmitter<'_> {
             Rvalue::UrlOp { op, url, args } => self.url_op_expr(*op, url, args, dest_ty),
             Rvalue::PythonDivision { op, lhs, rhs, .. } => self.python_division_expr(*op, lhs, rhs),
             Rvalue::PyExceptionNew { classes, args } => self.py_exception_new_expr(classes, args),
-            Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, "py_str"),
+            Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, false),
             Rvalue::PyValueTypeName { value: named } => self.python_type_name(named),
             Rvalue::PyValueInstance {
                 value: tested,
                 targets,
             } => self.python_value_instance(tested, targets),
-            Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, "py_repr"),
+            Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, true),
             Rvalue::PyJsonDumps {
                 value: json_value,
                 indent,
@@ -355,6 +355,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
+            | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::PythonSequenceRead { .. }

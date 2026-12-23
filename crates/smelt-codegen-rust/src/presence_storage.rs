@@ -111,6 +111,15 @@ pub(crate) fn from_option_expr(value_text: &RustExpr) -> RustExpr {
     ))
 }
 
+/// The storage `storage_text` with its value converted: `converted` is the
+/// conversion of an `Option` value bound as `smelt_held`. An absent key stays
+/// absent.
+pub(crate) fn mapped_text(storage_text: &str, converted: &str) -> String {
+    format!(
+        "match {storage_text} {{ {ABSENT} => {ABSENT}, {PRESENCE_TYPE}::Present(smelt_held) => {PRESENCE_TYPE}::Present({converted}) }}"
+    )
+}
+
 /// Whether the record behind the presence field `field_text` carries the key.
 pub(crate) fn is_present_expr(field_text: &RustExpr) -> RustExpr {
     field_text.postfix(".is_present()")

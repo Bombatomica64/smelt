@@ -621,9 +621,10 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .map(|a| self.expression(a, body))
                     .collect::<Result<_, _>>()?;
-                // `print(x)` writes `str(x)`: a class instance's own text.
+                // `print(x)` writes `str(x)`: a class instance's own text, or the
+                // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
-                    if self.class_text_method(Self::expr_ty(body, *arg), false).is_some() || self.py_collection_item_type(Self::expr_ty(body, *arg)).is_some() {
+                    if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
                     }

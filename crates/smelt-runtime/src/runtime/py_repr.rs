@@ -89,6 +89,20 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
     }
 }
 // @smelt:end
+// @smelt:if js_keyed
+//~ A set or a dict whose items have no hash of their own: a float, a tuple.
+impl<T: SmeltPyRepr> SmeltPyRepr for SmeltJsSet<T> {
+    fn py_repr(&self) -> String {
+        let items = smelt_py_repr_items(self.store.borrow().entries.iter());
+        if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
+    }
+}
+impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltJsMap<K, V> {
+    fn py_repr(&self) -> String {
+        format!("{{{}}}", self.store.borrow().entries.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
+    }
+}
+// @smelt:end
 
 // Python's `json.dumps(value)` with its default arguments, by type.
 //

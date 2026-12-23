@@ -3049,6 +3049,20 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@property_write_check".to_owned())
                 => (format!("property_write_check {receiver}, {key}"));
+            /// A check, before a statement that reads a property inside a `try`,
+            /// that the property holds a value of the type it is read at. One a
+            /// view of the object left with another value throws a `TypeError`.
+            ///
+            /// MIR lowering places it (`lower::passes::erased_reads`) where the
+            /// statement itself cannot have the handler's unwind edge. It answers
+            /// nothing.
+            PropertyReadCheck {
+                /// The property read.
+                read: one @READ,
+            }
+                fallible(true)
+                call("@property_read_check".to_owned())
+                => (format!("property_read_check {read}"));
             /// A check that an erased value has the method an operation stands
             /// for: an absent value, and one without it, throw a `TypeError`.
             /// It answers nothing.
