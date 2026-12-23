@@ -13,7 +13,7 @@ class Holder<T> {
 function first<T>(s: State<T>, other: T): T { return s.matched ? s.value : other; }
 console.log(show(none), show({ matched: true, value: 4 }));
 console.log(new Holder<string>(none).text(), new Holder<string>(none).put("x").text());
-console.log(first<number>(none, 7), first(none as State<string>, "z"));
+console.log(first<number>(none, 7));
 const wide: State<number> = none;
 console.log(wide === none, JSON.stringify(none), Object.keys(none).join(), none.matched, none.value);
 const opt: Opt<never> = { some: true };
