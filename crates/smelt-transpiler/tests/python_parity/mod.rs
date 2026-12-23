@@ -5,6 +5,7 @@
 //! into each other without a conflict; two modules do not.
 
 mod container_text;
+mod control_flow;
 mod dynamic_values;
 mod function_identity;
 mod generic_callables;
