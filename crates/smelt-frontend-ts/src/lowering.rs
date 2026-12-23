@@ -19,6 +19,10 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
+)]
 pub(crate) use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;
