@@ -1,0 +1,5 @@
+Kennel { size: 1, guest: Regular { nights: 2 } }
+[ Crate { price: 3, lid: Hinged { width: 4 } }, Toy { price: 5 } ]
+Dog { age: 7 }
+Dog { age: 6 }
+Sheep { age: 8, coat: Curly { length: 9 } }
