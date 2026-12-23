@@ -398,10 +398,11 @@ impl FunctionEmitter<'_> {
     /// Return whether a local stores an erased object whose fields need writeback.
     fn list_alias_base_is_erased_object(&self, base: LocalId) -> Result<bool, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
-        Ok(matches!(
+        Ok((matches!(
             self.mir.types.get(base_ty),
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
-        ) || self.is_erased_class_type(base_ty))
+        ) && self.concrete_union_members(base_ty).is_none())
+            || self.is_erased_class_type(base_ty))
     }
 
     /// Converts a list extend operation to Rust text.
