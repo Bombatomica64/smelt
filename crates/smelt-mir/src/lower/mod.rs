@@ -35,6 +35,8 @@ mod expr;
 mod generics;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
 mod late_check;
+/// The order in which one operation evaluates its operands.
+mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
@@ -295,7 +297,9 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .iter()
         .map(|module| (module.source.file, module.source.path.clone()))
         .collect();
-    let volatile = volatile_locals::VolatileLocals::of(krate);
+    let languages = index_source_languages(krate);
+    let volatile =
+        volatile_locals::VolatileLocals::of(krate, |span| context::language_of(&languages, span));
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
@@ -345,7 +349,6 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     let mut slots = function_slots::FunctionSlots::default();
     let item_functions = assign_function_ids(krate, &mut slots)?;
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
-    let languages = index_source_languages(krate);
     let rebound_host_classes = rebound_host_classes(krate);
     let tables = LoweringTables {
         item_functions: &item_functions,

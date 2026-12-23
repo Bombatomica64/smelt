@@ -1732,8 +1732,11 @@ impl LoweringCtx<'_> {
         expr_id: ExprId,
     ) -> Result<LoweredMutationReceiver, LowerError> {
         let expr = self.hir_expr(expr_id)?.clone();
-        // The mutation has to reach the local, so this is no read to snapshot.
-        if let ExprKind::Local(local) = expr.kind {
+        // The mutation has to reach the local, so this is no read to snapshot,
+        // unless a later operand replaces the object the local holds.
+        if let ExprKind::Local(local) = expr.kind
+            && !self.volatile_locals.is_replaced(self.body.id, expr_id)
+        {
             return Ok((self.local_read(local, &expr)?, None));
         }
         if !matches!(

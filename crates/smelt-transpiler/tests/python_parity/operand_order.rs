@@ -1,0 +1,11 @@
+//! What a write names, and when.
+
+use crate::common::TestResult;
+use crate::verify_python_parity;
+
+/// An assignment evaluates its value first, then the object and the key, and
+/// an augmented one reads its target before the value.
+#[test]
+fn assignment_order() -> TestResult {
+    verify_python_parity("assignment_order")
+}

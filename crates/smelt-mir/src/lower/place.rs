@@ -392,8 +392,15 @@ impl LoweringCtx<'_> {
     /// Whether a write through the global `receiver` reads lands in the cell
     /// itself (`Place::Global`): only a map global (`Type::Dict`, a
     /// `SmeltRecord`/`Map` in Rust) has an in-cell write the emitter spells.
+    /// Not when evaluating the key or the value can put another map into the
+    /// global: the write goes to the map the global held before.
     fn global_writes_in_place(&self, receiver: ExprId) -> Result<bool, LowerError> {
-        let ty = self.hir_expr(receiver)?.ty;
+        Ok(self.is_map(receiver)? && !self.volatile_locals.is_replaced(self.body.id, receiver))
+    }
+
+    /// Whether `expr` is a map (`Type::Dict`), which is a shared handle.
+    fn is_map(&self, expr: ExprId) -> Result<bool, LowerError> {
+        let ty = self.hir_expr(expr)?.ty;
         Ok(matches!(
             self.krate.types.get(ty),
             Some(smelt_hir::Type::Dict(..))
@@ -417,6 +424,11 @@ impl LoweringCtx<'_> {
         let receiver_ty = self.hir_expr(receiver)?.ty;
         let operand = self.lower_expr(receiver)?;
         let copy = self.materialize_operand_local(operand, receiver_ty, span)?;
+        // A map is written through a copy only when the global can hold another
+        // one by now, which a commit would undo.
+        if self.is_map(receiver)? {
+            return Ok((copy, PlaceWritebacks::new()));
+        }
         Ok((copy, vec![(WritebackTarget::Global(global), copy)]))
     }
 
