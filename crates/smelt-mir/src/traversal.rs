@@ -805,6 +805,14 @@ impl crate::Mir {
             .chain(self.closures.iter().map(MirClosure::as_mir_body))
     }
 
+    /// [`Self::bodies`], mutably.
+    pub fn bodies_mut(&mut self) -> impl Iterator<Item = MirBodyMut<'_>> {
+        self.functions
+            .iter_mut()
+            .map(MirFunction::as_mir_body_mut)
+            .chain(self.closures.iter_mut().map(MirClosure::as_mir_body_mut))
+    }
+
     /// The body `owner` names, if it is in range.
     #[must_use]
     pub fn body(&self, owner: BodyOwner) -> Option<MirBody<'_>> {
