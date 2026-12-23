@@ -70,11 +70,14 @@ use smelt_stdlib::DiagnosticCategory;
 use super::ModuleBuilder;
 use crate::SmeltError;
 
+mod containers;
 mod records;
 #[cfg(test)]
 mod shared_cases;
+mod wider;
 
 use records::{Differs, Extent, Member, Records};
+use wider::ReadOnlyParameters;
 
 /// The module whose `int32` export carries the meaning.
 pub(super) const BUN_MODULE: &str = "bun";
@@ -122,6 +125,19 @@ fn int32_slot(types: &smelt_hir::TypeInterner, ty: TypeId) -> Option<bool> {
         }
         _ => None,
     }
+}
+
+/// Whether a value is written out part by part, and checked that way.
+const fn is_followed(kind: &ExprKind) -> bool {
+    matches!(
+        kind,
+        ExprKind::DictLit(_)
+            | ExprKind::ListLit(_)
+            | ExprKind::SetLit(_)
+            | ExprKind::TupleLit(_)
+            | ExprKind::Conditional { .. }
+            | ExprKind::Block(_)
+    )
 }
 
 /// Builds a diagnostic of the int32 family.
@@ -631,6 +647,8 @@ struct StoreWalk<'r> {
     result: Option<&'r (TypeId, Option<String>)>,
     /// The classes and interfaces that carry an int32.
     records: &'r Records,
+    /// The parameters of called functions that are only read.
+    read_only: &'r ReadOnlyParameters,
     /// The tests that dominate the position, innermost last.
     guards: Vec<Guard>,
     /// The innermost statement being walked.
@@ -653,6 +671,24 @@ enum Slot {
     Of(TypeId, Int32Place),
     /// Its members are copied into a record of this type.
     CopiedInto(TypeId),
+    /// Under a name of this type that is only read ([`wider`]).
+    ReadUnder(TypeId),
+    /// Somewhere in a value of this type, as a part of it that it can be.
+    Among(TypeId),
+    /// It is a container, and these parts of it go somewhere in a value.
+    Gives {
+        /// The types of the parts.
+        parts: Vec<TypeId>,
+        /// The type of the value they go into.
+        into: TypeId,
+    },
+    /// It is a function that the operation calls.
+    Callback {
+        /// The type of each argument; `None` for a number.
+        given: Vec<Option<TypeId>>,
+        /// The type of what its results go into, when they are kept.
+        returned: Option<TypeId>,
+    },
     /// Nothing states where: anywhere the operation's other operands and its
     /// result have room for it. An operation this module does not know is one.
     Unstated,
@@ -896,6 +932,7 @@ impl ModuleBuilder<'_> {
         let records = Records::of(&self.ctx.krate);
         self.check_int32_members_agree(&records, module_items)?;
         let results = self.body_results();
+        let read_only = self.int32_read_only_parameters(first_body, &records);
         // The pass rewrites bodies in place and reads only items, types and
         // symbols. The bodies are moved out of the crate for its duration, so
         // `krate.bodies` is empty while it runs: a read of another body through
@@ -904,7 +941,7 @@ impl ModuleBuilder<'_> {
         let mut bodies = std::mem::take(&mut self.ctx.krate.bodies);
         let outcome = bodies.iter_mut().skip(first_body).try_for_each(|body| {
             let id = body.id;
-            self.finish_int32_body(body, &records, results.get(&id))
+            self.finish_int32_body(body, &records, &read_only, results.get(&id))
         });
         self.ctx.krate.bodies = bodies;
         outcome
@@ -958,6 +995,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         body: &mut Body,
         records: &Records,
+        read_only: &ReadOnlyParameters,
         result: Option<&(TypeId, Option<String>)>,
     ) -> Result<(), SmeltError> {
         self.check_int32_function_values(body)?;
@@ -966,6 +1004,7 @@ impl ModuleBuilder<'_> {
         let mut walk = StoreWalk {
             result,
             records,
+            read_only,
             guards: Vec::new(),
             statement: None,
             depth: 0,
@@ -1018,11 +1057,36 @@ impl ModuleBuilder<'_> {
                 } else {
                     let value_ty = body.exprs[value.0 as usize].ty;
                     walk.records
-                        .agree(&self.ctx.krate.types, value_ty, *ty, Extent::Shared)
+                        .agree(&self.ctx.krate.types, value_ty, *ty, Extent::Copied)
                         .map_err(|differs| {
                             self.int32_differs(&differs, body.exprs[value.0 as usize].span)
                         })?;
                 }
+            }
+            Slot::ReadUnder(ty) => {
+                let expr = expr_at(body, value);
+                let types = &self.ctx.krate.types;
+                let agrees = walk.records.agree(types, expr.ty, *ty, Extent::Read);
+                if agrees.is_err() || is_followed(&expr.kind) {
+                    let refined = self.refinements(body, walk);
+                    self.check_int32_flow(body, value, *ty, walk.records, &refined)?;
+                }
+            }
+            Slot::Among(ty) => self.check_int32_among(body, value, &[*ty], walk)?,
+            Slot::Gives { parts, into } => {
+                let expr = expr_at(body, value);
+                if is_followed(&expr.kind) {
+                    self.check_int32_among(body, value, &[*into], walk)?;
+                } else {
+                    let types = &self.ctx.krate.types;
+                    parts
+                        .iter()
+                        .try_for_each(|part| walk.records.agree_as_part(types, *part, *into))
+                        .map_err(|differs| self.int32_differs(&differs, expr.span))?;
+                }
+            }
+            Slot::Callback { given, returned } => {
+                self.check_int32_callback(body, value, given, *returned, walk)?;
             }
             Slot::Read | Slot::Unstated => {}
         }
@@ -1096,7 +1160,13 @@ impl ModuleBuilder<'_> {
                     let types = &self.ctx.krate.types;
                     let number = matches!(types.get(decl.ty), Some(Type::Float))
                         || int32_slot(types, decl.ty) == Some(false);
-                    let slot = Slot::Of(decl.ty, Int32Place::Variable(name));
+                    let slot = if int32_slot(types, decl.ty).is_none()
+                        && self.int32_read_only_variable(body, local, walk.records)
+                    {
+                        Slot::ReadUnder(decl.ty)
+                    } else {
+                        Slot::Of(decl.ty, Int32Place::Variable(name))
+                    };
                     if number && !decl.mutable {
                         let refined = self.refinements(body, walk);
                         let prover = Int32Prover {
@@ -1910,10 +1980,16 @@ impl ModuleBuilder<'_> {
         let mut stored = Vec::with_capacity(operands.len());
         for (operand, slot) in operands
             .iter()
-            .zip(self.int32_operand_slots(body, id, walk.records))
+            .zip(self.int32_operand_slots(body, id, walk))
         {
             if matches!(slot, Slot::Unstated) {
-                self.check_int32_unstated(body, *operand, id, &operands, walk)?;
+                let others: Vec<TypeId> = operands
+                    .iter()
+                    .filter(|other| *other != operand)
+                    .chain([&id])
+                    .map(|other| expr_at(body, *other).ty)
+                    .collect();
+                self.check_int32_among(body, *operand, &others, walk)?;
             }
             stored.push(self.store(body, *operand, &slot, walk)?);
         }
@@ -1930,7 +2006,8 @@ impl ModuleBuilder<'_> {
 
     /// Where the expression `id` puts each of its operands, in the order of
     /// [`ExprKind::child_exprs`].
-    fn int32_operand_slots(&self, body: &Body, id: ExprId, records: &Records) -> Vec<Slot> {
+    fn int32_operand_slots(&self, body: &Body, id: ExprId, walk: &StoreWalk<'_>) -> Vec<Slot> {
+        let records = walk.records;
         let expr = &body.exprs[id.0 as usize];
         let types = &self.ctx.krate.types;
         let ty_of = |operand: ExprId| body.exprs[operand.0 as usize].ty;
@@ -1968,7 +2045,18 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 };
                 match (function, types.get(ty_of(*callee))) {
-                    (Some(_), _) => called(1, function, args.len()),
+                    (Some(function), _) => {
+                        let mut slots = called(1, Some(function), args.len());
+                        for (slot, param) in slots.iter_mut().skip(1).zip(&function.params) {
+                            if let (Slot::Of(ty, _), Some(callee)) = (&*slot, function.body)
+                                && int32_slot(types, *ty).is_none()
+                                && walk.read_only.contains(&(callee, param.local))
+                            {
+                                *slot = Slot::ReadUnder(*ty);
+                            }
+                        }
+                        slots
+                    }
                     (None, Some(Type::Function(function))) => std::iter::once(Slot::Read)
                         .chain((0..args.len()).map(|index| {
                             function.params.get(index).map_or(Slot::Unstated, |ty| {
@@ -2103,7 +2191,9 @@ impl ModuleBuilder<'_> {
             | ExprKind::Field { .. }
             | ExprKind::Index { .. }
             | ExprKind::Await(_) => vec![Slot::Read; count],
-            _ => vec![Slot::Unstated; count],
+            _ => self
+                .int32_container_slots(body, id)
+                .unwrap_or_else(|| vec![Slot::Unstated; count]),
         }
     }
 
@@ -2138,37 +2228,54 @@ impl ModuleBuilder<'_> {
             })
     }
 
-    /// Checks an operand of the operation `id` that nothing states a slot for:
-    /// it may land in any part of the other operands' types and the result's.
-    fn check_int32_unstated(
+    /// Checks a function that an operation calls with arguments of the types
+    /// `given`, and whose results go into a value of type `returned`.
+    fn check_int32_callback(
         &self,
         body: &Body,
-        operand: ExprId,
-        id: ExprId,
-        operands: &[ExprId],
+        callback: ExprId,
+        given: &[Option<TypeId>],
+        returned: Option<TypeId>,
         walk: &StoreWalk<'_>,
     ) -> Result<(), SmeltError> {
         let types = &self.ctx.krate.types;
-        let others = operands
+        let expr = expr_at(body, callback);
+        let Some(Type::Function(function)) = types.get(expr.ty) else {
+            let others: Vec<TypeId> = given.iter().copied().flatten().chain(returned).collect();
+            return self.check_int32_among(body, callback, &others, walk);
+        };
+        given
             .iter()
-            .filter(|other| **other != operand)
-            .chain([&id])
-            .map(|other| body.exprs[other.0 as usize].ty);
-        let value = &body.exprs[operand.0 as usize];
-        for other in others {
+            .zip(&function.params)
+            .filter_map(|(argument, param)| Some(((*argument)?, *param)))
+            .try_for_each(|(argument, param)| {
+                walk.records.agree(types, argument, param, Extent::Whole)
+            })
+            .and_then(|()| {
+                returned.map_or(Ok(()), |returned| {
+                    walk.records
+                        .agree_with_parts(types, function.return_ty, returned)
+                })
+            })
+            .map_err(|differs| self.int32_differs(&differs, expr.span))
+    }
+
+    /// Checks a value that may land in any part of the types `others` that it
+    /// can be.
+    fn check_int32_among(
+        &self,
+        body: &Body,
+        operand: ExprId,
+        others: &[TypeId],
+        walk: &StoreWalk<'_>,
+    ) -> Result<(), SmeltError> {
+        let types = &self.ctx.krate.types;
+        let value = expr_at(body, operand);
+        for other in others.iter().copied() {
             if !(walk.records.holds(types, other) || walk.records.holds(types, value.ty)) {
                 continue;
             }
-            let literal = matches!(
-                value.kind,
-                ExprKind::DictLit(_)
-                    | ExprKind::ListLit(_)
-                    | ExprKind::SetLit(_)
-                    | ExprKind::TupleLit(_)
-                    | ExprKind::Conditional { .. }
-                    | ExprKind::Block(_)
-            );
-            if literal {
+            if is_followed(&value.kind) {
                 let refined = self.refinements(body, walk);
                 for part in records::parts(types, other) {
                     let fits = match (types.get(value.ty), types.get(part)) {
@@ -2248,10 +2355,10 @@ impl ModuleBuilder<'_> {
                             if let Some(function) = self.item_function(*id)
                                 && matches!(function.owner, smelt_hir::FunctionOwner::ClassMethod { method: m, .. } if m == method)
                             {
+                                let params = records::written_params(function);
                                 return Some((
-                                    function.params.iter().map(|param| param.ty).collect(),
-                                    function
-                                        .params
+                                    params.iter().map(|param| param.ty).collect(),
+                                    params
                                         .iter()
                                         .map(|param| self.source_symbol(param.name))
                                         .collect(),

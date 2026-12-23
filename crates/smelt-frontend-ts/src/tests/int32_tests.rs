@@ -496,6 +496,23 @@ fn every_kind_of_store_is_proven_or_refused() -> Result<(), String> {
             "interface A { get(): int32; }\nconst a: A = { get: () => 1.5 };",
             not_int32,
         ),
+        // A method's first argument, its second one, and one under another type.
+        (
+            "class C { take(n: int32): number { return n; } }\nnew C().take(1.5);",
+            not_int32,
+        ),
+        (
+            "class C { take(a: number, n: int32): number { return a + n; } }\nconst c = new C();\nc.take(0.5, 1.5);",
+            not_int32,
+        ),
+        (
+            "class C { n = 0; take(r: Cursor): void { this.n = r.column; } }\nconst l: Loose = { column: 1.5 };\nnew C().take(l);",
+            differs,
+        ),
+        (
+            "interface A { set(a: number, n: int32): number; }\nclass B { set(a: number, n: number): number { return a + n; } }\nconst a: A = new B();",
+            differs,
+        ),
         // The field keeps its parent's type, so the store is what is refused.
         (
             "interface Wide extends Cursor { column: number; }\nconst w: Wide = { column: 1.5 };",
@@ -518,6 +535,97 @@ fn every_kind_of_store_is_proven_or_refused() -> Result<(), String> {
         };
         if codes != [code] {
             wrong.push(format!("{source}\n  expected {code}, got {codes:?}"));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// Every operation on a list, map, set, record or tuple in a program that stores
+/// no `number` into an int32 slot. `node_parity` runs the same one against Node.
+#[test]
+fn an_operation_that_stores_no_int32_is_accepted() -> Result<(), String> {
+    accepted(include_str!(
+        "../../../smelt-transpiler/tests/fixtures/node-parity/int32_containers.ts"
+    ))
+    .map(drop)
+}
+
+/// An int32 record under a name that says `number`, and a `number` record in a
+/// container of int32 ones: each lets a value that is no int32 reach the slot,
+/// or reads a copy of a record that has changed.
+#[test]
+fn a_wider_name_that_is_not_only_read_is_refused() -> Result<(), String> {
+    let cases = [
+        // The name is written, or something reached from it.
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column = 1.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column += 0.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { const q = p; q.column = 1.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { let q: Loose = { column: 2.5 }; q = p; q.column = 1.5; }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, up: boolean): void { const q = up ? p : { column: 2.5 }; q.column = 1.5; }\nf(c, true);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { for (const p of ps) { p.column = 1.5; } }\nf(cs);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps[0].column = 1.5; }\nf(cs);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps[0] = { column: 1.5 }; }\nf(cs);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps.push({ column: 1.5 }); }\nf(cs);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f([p]: Loose[]): void { p.column = 1.5; }\nf(cs);",
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nfunction f(l: LooseDoc): void { const at = l.at; at.column = 1.5; }\nf(d);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { Object.assign(p, { column: 1.5 }); }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nclass V { put(p: Loose): void { p.column = 1.5; } }\nnew V().put(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nclass V { static put(p: Loose): void { p.column = 1.5; } }\nV.put(c);",
+        "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nl.column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nfunction f(): void { l.column = 1.5; }\nf();",
+        // It is passed on, returned, captured or stored.
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction g(p: Loose): void { p.column = 1.5; }\nfunction f(p: Loose): void { g(p); }\nf(c);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): Loose { return p; }\nf(c).column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): () => void { return () => { p.column = 1.5; }; }\nf(c)();",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, held: Loose[]): void { held.push(p); }\nconst held: Loose[] = [];\nf(c, held);\nheld[0].column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): { at: Loose } { const o = { at: p }; return o; }\nf(c).at.column = 1.5;",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps.forEach((p) => { p.column = 1.5; }); }\nf(cs);",
+        // The record changes while its copy is read.
+        "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nc.column = 2;\nconsole.log(l.column);",
+        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, q: Cursor): number { q.column = 2; return p.column; }\nf(c, c);",
+        "const cs: Cursor[] = [];\nconst ls: Loose[] = cs;\ncs.push({ column: 1 });\nconsole.log(ls.length);",
+        // A list, map or set takes a value of the other type.
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(...ls);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.unshift(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.splice(0, 0, l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.fill(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs[0] = l;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst s = new Set<Cursor>();\ns.add(l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<string, Cursor>();\nm.set(\"a\", l);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<Cursor, string>();\nm.set(l, \"a\");",
+        "const ls: Loose[] = [{ column: 1.5 }];\nls.forEach((x: Cursor) => { const n: int32 = x.column; console.log(n); });",
+        // The result, or the callback, takes one.
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.slice();",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.filter((x) => x.column > 1);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = [...ls];",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.map((x) => x);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.concat(ls);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor | undefined = ls.find((x) => x.column > 1);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<string, Loose>();\nm.set(\"a\", l);\nconst r: Cursor[] = [...m.values()];",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst see = (x: Cursor): void => { console.log(x.column); };\nls.forEach(see);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst take = (x: Cursor): number => x.column;\nls.map(take);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst wide = (x: Loose): void => { x.column = 1.5; };\ncs.forEach(wide);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst by = (a: Cursor, b: Cursor): number => a.column - b.column;\nls.sort(by);",
+        // A copy shares what its fields refer to.
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { at: { column: 0.5 } };\nObject.assign(w, d);\nw.at.column = 1.5;",
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { ...d };\nw.at.column = 1.5;",
+        "const l: Loose = { column: 1.5 };\nconst c: Cursor = { column: 1 };\nObject.assign(c, l);",
+        "const l: Loose = { column: 1.5 };\nconst c: Cursor = { ...l };",
+    ];
+    let mut wrong = Vec::new();
+    for source in cases {
+        let program = format!(
+            "import type {{ int32 }} from \"bun\";\ninterface Cursor {{ column: int32; }}\ninterface Loose {{ column: number; }}\n{source}\n"
+        );
+        let mut ctx = HirCtx::new();
+        let codes: Vec<&str> = match lower_checked(&[("main.ts", &program)], &mut ctx)? {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.iter().map(|error| error.code).collect(),
+        };
+        if !matches!(codes[..], [code] if code.starts_with("smelt::int32-")) {
+            wrong.push(format!("{source}\n  got {codes:?}"));
         }
     }
     ensure!(wrong.is_empty(), "{}", wrong.join("\n"));

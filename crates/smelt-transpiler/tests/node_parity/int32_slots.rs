@@ -21,3 +21,18 @@ fn int32_stores() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: ordinary programs in which no operation on a list,
+/// map, set, record or tuple stores a `number` into an int32 slot. Each builds
+/// and keeps its fractions: what a callback returns goes into the result, a
+/// copy has a number of its own, and a name of a wider type may be read.
+///
+/// Type preservation: the element stays an `i32` field.
+#[test]
+fn int32_containers() -> TestResult {
+    let program = verified_program("int32_containers", &[])?;
+    ensure(
+        program.contains("column: i32") && program.contains("column: f64"),
+        format!("both records keep their own type:\n{program}"),
+    )
+}
