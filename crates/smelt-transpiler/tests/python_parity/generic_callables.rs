@@ -180,3 +180,24 @@ numbers: list[int] = [1]
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: a generic function that changes several of its
+/// arguments: a list of `T` next to a dict of `T`, a dict of lists of `T`, a
+/// list of `str` and an object, called with the caller's own values and with
+/// its own parameters passed on. The caller sees every change.
+///
+/// Type preservation: the functions stay generic, and each argument is lent.
+#[test]
+fn a_generic_call_lends_every_argument_it_changes() -> TestResult {
+    let program = verified_program("generic_mutable_arguments")?;
+    for name in ["store", "three", "both"] {
+        ensure(
+            program.contains(&format!("pub(crate) fn {name}<")),
+            format!("`{name}` is no longer generic"),
+        )?;
+    }
+    ensure(
+        program.contains("&mut index, &mut words)"),
+        "a changed argument is not lent",
+    )
+}
