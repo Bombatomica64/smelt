@@ -245,7 +245,10 @@ impl ModuleBuilder<'_> {
         let item_ty = self.erase_with(ErasureReason::UntypedBuiltin, "Buffer.alloc bytes");
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let bytes = body.push_expr(Expr {
-            kind: ExprKind::ListFromLength { length },
+            kind: ExprKind::ListFromLength {
+                length,
+                length_checked: false,
+            },
             ty: list_ty,
             span,
         });

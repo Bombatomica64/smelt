@@ -2602,7 +2602,7 @@ mod list_link_family {
         assert_eq!(erased.id(), typed.id(), "the erased view is the same array");
         erased.borrow_mut().push(SmeltUnknown::Number(3.0));
         typed.push_item(4.0);
-        erased.set_index(0, SmeltUnknown::Number(10.0), || SmeltUnknown::Undefined);
+        erased.set_index(0, SmeltUnknown::Number(10.0), |_| SmeltUnknown::Undefined);
         typed.borrow_mut().reverse();
         assert_eq!(typed.to_vec(), vec![4.0, 3.0, 2.0, 10.0]);
         assert_eq!(numbers(&erased), vec![4.0, 3.0, 2.0, 10.0]);

@@ -74,6 +74,35 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
+    /// Converts a normalization to a form only known at run time to a call of
+    /// the runtime's, which throws for a name that is none of the four.
+    pub(super) fn string_normalize_to_expr(
+        &self,
+        operand: &Operand,
+        form: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let text = self.host_utf8_text(self.string_like_operand_expr(operand, "string normalize")?);
+        let form_ty = self.operand_ty(form)?;
+        let form_text = if matches!(self.mir.types.get(form_ty), Some(Type::String)) {
+            let name =
+                self.host_utf8_text(self.string_like_operand_expr(form, "normalization form")?);
+            format!("Some({}.as_str())", name.tight())
+        } else {
+            let optional = self.type_id(Type::Optional(
+                self.type_id(Type::String)?,
+                smelt_hir::Absence::Undefined,
+            ))?;
+            format!(
+                "{}.map(|smelt_form| smelt_form.to_string()).as_deref()",
+                self.value_at_type(form, optional)?.tight()
+            )
+        };
+        Ok(RustExpr::opaque(self.text_from_string(&format!(
+            "smelt_string_normalize({text}.as_str(), {form_text})",
+            text = text.tight()
+        ))))
+    }
+
     /// Converts one of the four JavaScript URI transcoding globals to a call to
     /// its runtime helper.
     ///

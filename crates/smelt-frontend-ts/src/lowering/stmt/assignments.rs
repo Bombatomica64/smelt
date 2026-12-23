@@ -757,11 +757,8 @@ impl ModuleBuilder<'_> {
     /// every element from the new length onward (`arr.splice(new_len)`), reusing
     /// the existing list-splice machinery rather than inventing a new op.
     ///
-    /// Growing a list past its current length is intentionally *not* modeled: a
-    /// Smelt list is a homogeneous `Vec<T>`, so padding it with `undefined` holes
-    /// has no representation for a non-optional element type. That case (rare in
-    /// practice — `length` writes overwhelmingly shrink) lowers to a no-op growth,
-    /// which is an explicit deferral of JavaScript's hole-padding semantics.
+    /// Growing a typed list throws a `RangeError`: a Smelt list is a `Vec<T>`,
+    /// which has no value for the gap JavaScript leaves (`docs/list-gaps.md`).
     ///
     /// Returns `Ok(true)` when the target matched a list `.length` write and a
     /// statement was emitted, `Ok(false)` when normal assignment lowering should
@@ -791,6 +788,7 @@ impl ModuleBuilder<'_> {
         let float_ty = self.ctx.krate.types.intern(Type::Float);
         let start = self.expression_with_hint(&assign.right, body, Some(float_ty))?;
         let span = self.span(assign.span.start, assign.span.end);
+        let start = self.checked_list_length(start, list, span, body);
         // `splice(new_len)` with no delete count removes everything from the new
         // length to the end, truncating the list in place. The splice yields the
         // removed elements (typed as the list); discarded as an expression stmt.
@@ -807,6 +805,39 @@ impl ModuleBuilder<'_> {
         });
         body.push_stmt_to_block(block, Stmt::Expr(splice));
         Ok(true)
+    }
+
+    /// `length`, checked to be one the typed list `list` can be set to. Every
+    /// list can be emptied, so `xs.length = 0` needs no check, and an
+    /// `unknown[]` has a value for a gap.
+    fn checked_list_length(
+        &mut self,
+        length: smelt_hir::ExprId,
+        list: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let empties = matches!(
+            body.expr_at(length).map(|expr| &expr.kind),
+            Some(ExprKind::Literal(Literal::Float(value))) if *value == 0.0
+        );
+        let types = &self.ctx.krate.types;
+        let erased = matches!(types.get(Self::expr_ty(body, list)), Some(Type::List(item))
+            if matches!(types.get(*item), Some(Type::Unknown)));
+        if empties || erased {
+            return length;
+        }
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        let current = body.push_expr(Expr {
+            kind: ExprKind::Len { operand: list },
+            ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::CheckedListLength { length, current },
+            ty,
+            span,
+        })
     }
 
     /// Lower a plain array destructuring assignment statement.

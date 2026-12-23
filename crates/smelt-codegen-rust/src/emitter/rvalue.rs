@@ -342,6 +342,8 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueCall { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
+            | Rvalue::PropertyWriteCheck { .. }
+            | Rvalue::ListGapCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }
@@ -561,8 +563,14 @@ impl FunctionEmitter<'_> {
                 method,
                 operand,
                 digits,
-                ..
-            } => self.numeric_format_expr(*method, operand, digits.as_ref()),
+                digits_checked,
+            } => {
+                if *digits_checked {
+                    self.checked_numeric_format_expr(*method, operand, digits.as_ref())
+                } else {
+                    self.numeric_format_expr(*method, operand, digits.as_ref())
+                }
+            }
             Rvalue::ParseIntRadix { operand, radix } => self.parse_int_radix_expr(operand, radix),
             Rvalue::PrimitiveCast { op, operand } => {
                 self.primitive_cast_expr(*op, operand, dest_ty)
@@ -575,6 +583,9 @@ impl FunctionEmitter<'_> {
                 self.string_well_formed_expr(operand, true, dest_ty)
             }
             Rvalue::StringNormalize { form, operand } => self.string_normalize_expr(*form, operand),
+            Rvalue::StringNormalizeTo { operand, form } => {
+                self.string_normalize_to_expr(operand, form)
+            }
             Rvalue::UriTranscode { op, operand } => self.uri_transcode_expr(*op, operand),
             Rvalue::StringLocaleCompare { left, right } => {
                 self.string_locale_compare_expr(left, right)
@@ -664,6 +675,11 @@ impl FunctionEmitter<'_> {
                 haystack,
                 affix,
             } => self.string_remove_affix_expr(*op, haystack, affix),
+            Rvalue::CheckedListLength { length, current } => Ok(RustExpr::chain(format!(
+                "smelt_checked_list_length({}, {})",
+                self.float_operand_expr(length)?.delimited(),
+                self.float_operand_expr(current)?.delimited()
+            ))),
             Rvalue::StringRepeat {
                 operand,
                 count,
@@ -789,10 +805,14 @@ impl FunctionEmitter<'_> {
             Rvalue::ListCallback { op, list, callback } => {
                 self.list_callback_expr(*op, list, callback, dest_ty)
             }
-            Rvalue::ListFromLength { length } => self.list_from_length_expr(length, dest_ty),
-            Rvalue::ListWithCapacity { capacity } => {
-                self.list_with_capacity_expr(capacity, dest_ty)
-            }
+            Rvalue::ListFromLength {
+                length,
+                length_checked,
+            } => self.list_from_length_expr(length, *length_checked, dest_ty),
+            Rvalue::ListWithCapacity {
+                capacity,
+                capacity_checked,
+            } => self.list_with_capacity_expr(capacity, *capacity_checked, dest_ty),
             Rvalue::ListFromLengthMap { length, callback } => {
                 self.list_from_length_map_expr(length, callback, dest_ty)
             }

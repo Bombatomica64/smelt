@@ -541,9 +541,9 @@ macro_rules! op_group_transcribed {
             /// Format a number with one of `Number.prototype`'s formatting
             /// methods (`toFixed`, `toPrecision`, `toExponential`, `toString(radix)`).
             ///
-            /// An argument outside the method's range is a `RangeError`, so the op
-            /// is fallible unless the frontend proved the argument is absent or a
-            /// constant inside that range.
+            /// An argument outside the method's range is a `RangeError`. The op
+            /// tests for it unless the frontend proved the argument is absent or
+            /// a constant inside that range.
             NumericFormat {
                 /// Which method.
                 method: [$crate::NumericFormatMethod],
@@ -554,8 +554,6 @@ macro_rules! op_group_transcribed {
                 /// Whether the argument can fall outside the method's range.
                 digits_checked: [bool],
             }
-                fallible(*digits_checked)
-                call(format!("@number_{}", method.js_name()))
                 => (format!("numeric_format {} {operand}, {digits:?} checked={digits_checked:?}", method.js_name()));
             /// Parse an integer from a string with a JavaScript-style numeric radix.
             ParseIntRadix {
@@ -603,6 +601,15 @@ macro_rules! op_group_transcribed {
                 operand: one,
             }
                 => (format!("string_normalize_{form} {operand}"));
+            /// Normalize a string to a form only known at run time. A form that
+            /// is none of the four throws a `RangeError`; an absent one is NFC.
+            StringNormalizeTo {
+                /// String operand to normalize.
+                operand: one,
+                /// The name of the form.
+                form: one,
+            }
+                => (format!("string_normalize_to {operand}, {form}"));
             /// JavaScript `Object.prototype.toString.call(operand)`: the classic
             /// `"[object Tag]"` type probe. Resolves the tag from the erased value's
             /// runtime variant and host identity markers (see the runtime
@@ -772,6 +779,18 @@ macro_rules! op_group_transcribed {
                 affix: one,
             }
                 => (format!("string_{} {haystack}, {affix}", op.remove_text()));
+            /// The length a typed list is being set to (`xs.length = n`), once
+            /// it is known to be one the list can take: `n` when it shortens
+            /// the list or keeps it. A longer one would leave a gap, and one
+            /// that is no array length is an error in JavaScript: both throw a
+            /// `RangeError` (`docs/list-gaps.md`).
+            CheckedListLength {
+                /// The length asked for.
+                length: one,
+                /// The length the list has.
+                current: one,
+            }
+                => (format!("checked_list_length {length}, {current}"));
             /// Repeat a string a numeric number of times.
             ///
             /// JavaScript throws a `RangeError` for a negative or infinite count
@@ -1566,9 +1585,12 @@ macro_rules! op_group_transcribed {
             ListFromLength {
                 /// Numeric length source.
                 length: one @READ,
+                /// Whether `length` can be one no array has, which `new Array`
+                /// throws a `RangeError` for (`Array.from` rounds it instead).
+                length_checked: [bool],
             }
                 fresh(true)
-                => (format!("list_from_length {length}"));
+                => (format!("list_from_length {length}{}", if *length_checked { " checked" } else { "" }));
             /// An EMPTY list with room reserved for `capacity` elements. No
             /// frontend produces it: MIR's `ListAscendingFill` rewrites a
             /// [`ListFromLength`](Self::ListFromLength) into it once it proves
@@ -1577,9 +1599,11 @@ macro_rules! op_group_transcribed {
             ListWithCapacity {
                 /// Numeric capacity; floored and clamped at zero like a length.
                 capacity: one @READ,
+                /// [`ListFromLength`](Self::ListFromLength)'s `length_checked`.
+                capacity_checked: [bool],
             }
                 fresh(true)
-                => (format!("list_with_capacity {capacity}"));
+                => (format!("list_with_capacity {capacity}{}", if *capacity_checked { " checked" } else { "" }));
             /// Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
                 /// Numeric length source.
@@ -2974,6 +2998,36 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@list_check".to_owned())
                 => (format!("list_check {list}"));
+            /// A check, before a write of a member of an erased value inside a
+            /// `try`, that the value can hold the member: an absent or a
+            /// primitive one cannot, and the write then throws a `TypeError`.
+            ///
+            /// MIR lowering places it (`lower::passes::erased_reads`) so that
+            /// throw has the handler's unwind edge. It answers nothing.
+            PropertyWriteCheck {
+                /// The erased value written to.
+                receiver: one @READ,
+                /// The member's key.
+                key: one @READ,
+            }
+                fallible(true)
+                call("@property_write_check".to_owned())
+                => (format!("property_write_check {receiver}, {key}"));
+            /// A check, before a write of an element of a typed list inside a
+            /// `try`, that the write leaves no gap: an index past the length
+            /// throws a `RangeError` (`docs/list-gaps.md`).
+            ///
+            /// MIR lowering places it (`lower::passes::erased_reads`) so that
+            /// throw has the handler's unwind edge. It answers nothing.
+            ListGapCheck {
+                /// The list written to.
+                list: one @READ,
+                /// The index of the element.
+                index: one @READ,
+            }
+                fallible(true)
+                call("@list_gap_check".to_owned())
+                => (format!("list_gap_check {list}, {index}"));
             /// Python's `d[k]` read, which raises `KeyError` on a missing key.
             PythonDictRead {
                 /// The dictionary.

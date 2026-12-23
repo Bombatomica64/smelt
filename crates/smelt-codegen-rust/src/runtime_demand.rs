@@ -83,6 +83,12 @@ declare_needs! {
     /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
     /// an arm ([`EMITTED_NEEDS`]), not by the scan.
     UnionArmExcluded,
+    /// The `RangeError` of a write that would leave a gap in a typed list
+    /// (`smelt_list_gap`). Recorded by the emitter when it writes such a store
+    /// ([`EMITTED_NEEDS`]), and by the scan for a check of one.
+    ListGap,
+    /// `xs.length = n` on a typed list (`smelt_checked_list_length`).
+    ListLength,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -188,6 +194,10 @@ declare_needs! {
     TypedArrayViewChecked,
     /// A string repeated a count of times JavaScript may reject.
     StringRepeatChecked,
+    /// A number formatted with a digit count JavaScript may reject.
+    NumberFormatChecked,
+    /// A string normalized to a form only known at run time.
+    StringNormalizeTo,
     /// `TextEncoder`.
     TextEncoder,
     /// `TextDecoder`.
@@ -525,6 +535,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
+    (Need::ListGap, &[Need::PanicRaise]),
+    (Need::ListLength, &[Need::ListGap]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
@@ -568,6 +580,14 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::StringRepeatChecked,
         &[Need::PanicRaise, Need::JsString],
+    ),
+    (
+        Need::NumberFormatChecked,
+        &[Need::PanicRaise, Need::NumberMethods],
+    ),
+    (
+        Need::StringNormalizeTo,
+        &[Need::PanicRaise, Need::DepUnicodeNormalization],
     ),
     (
         Need::DataViewAccess,
@@ -743,8 +763,12 @@ pub(crate) struct CarrierUse {
 /// settles the prelude once the program is written, so a need here may gate
 /// runtime items only: no rendering choice reads it, and its `requires`
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
-pub(crate) const EMITTED_NEEDS: &[Need] =
-    &[Need::UnionArmExcluded, Need::PanicRaise, Need::PanicRoute];
+pub(crate) const EMITTED_NEEDS: &[Need] = &[
+    Need::UnionArmExcluded,
+    Need::ListGap,
+    Need::PanicRaise,
+    Need::PanicRoute,
+];
 
 /// The closed set of everything one program demands of the runtime.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

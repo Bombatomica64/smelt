@@ -310,8 +310,9 @@ impl FunctionEmitter<'_> {
             // A JavaScript array is an object with named properties too, so
             // an ARRAY receiver stores the property in the array's side
             // table (`SmeltArray::set_named_property`) and stays an array.
-            // The fallback arm — a primitive receiver, where JavaScript
-            // silently discards the write — keeps replacing the value.
+            // The fallback arm throws for an absent value and a primitive,
+            // which hold no property (`smelt_set_non_object_property`), after
+            // the assigned value was evaluated.
             //
             // The SOURCE property name, not the Rust-mangled symbol. An
             // erased object is a keyed map whose keys are JavaScript
@@ -358,7 +359,7 @@ impl FunctionEmitter<'_> {
                     String::new()
                 };
                 out.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value.clone());{view_write}{static_write} }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => {{ *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([({field_name:?}.to_owned(), smelt_value)]))); }} }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
+                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value.clone());{view_write}{static_write} }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => smelt_set_non_object_property(other, {field_name:?}, smelt_value) }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
                 )));
                 return Ok(true);
             }
@@ -370,11 +371,11 @@ impl FunctionEmitter<'_> {
             // one-property record, so `(f as any).x = 1` lost `f`.
             if value.reads_local(base) {
                 out.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => {{ *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([({field_name:?}.to_owned(), smelt_value)]))); }} }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
+                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => smelt_set_non_object_property(other, {field_name:?}, smelt_value) }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
                 )));
             } else {
                 out.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                    "    match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, {rendered_value}); }}, other => {{ *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([({field_name:?}.to_owned(), {rendered_value})]))); }} }}\n", base_text = base_text.tight(), rendered_value = rendered_value.delimited()
+                    "    match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, {rendered_value}); }}, other => smelt_set_non_object_property(other, {field_name:?}, {rendered_value}) }}\n", base_text = base_text.tight(), rendered_value = rendered_value.delimited()
                 )));
             }
             return Ok(true);
@@ -461,17 +462,24 @@ impl FunctionEmitter<'_> {
                 let base_read = self.local_value(base)?;
                 let index_text =
                     self.normalized_index_expr(&base_read.postfix(".len()"), index, negative)?;
-                // Growing past the end leaves JS *holes*, which read as
-                // `undefined`, not `null` (see `array_hole_value`).
-                let default_value = self.array_hole_value(*item)?;
+                // A store past the end would leave a gap, which a typed list
+                // has no value for: it throws (`docs/list-gaps.md`). An
+                // `unknown[]` holds `undefined` there, as JavaScript reads it.
+                let leaves_gap = negative == NegativeIndex::OutOfRange
+                    && !matches!(self.mir.types.get(*item), Some(Type::Unknown));
+                let fill = if leaves_gap {
+                    self.context.note_emitted_need(Need::ListGap);
+                    RustExpr::chain("smelt_list_gap(smelt_assign_index, smelt_assign_len)")
+                } else {
+                    self.array_hole_value(*item)?
+                };
                 // The assigned value is bound before the write for the same
                 // reason the index is: `a[i] = a[j]` would otherwise evaluate
                 // a READ borrow of the same shared cell whose guard is still
                 // live when the write takes its `borrow_mut()`, panicking
                 // "already borrowed". A `let` ends the read guard first.
                 // A store at the end appends, and only a store past it builds
-                // the hole value (`default_value` may allocate: an empty list
-                // for a list element), so an in-bounds or appending store
+                // the hole value, or throws, so an in-bounds or appending store
                 // never pays for it. `set_index` takes it as a closure for the
                 // same reason.
                 // A program that links typed lists to `unknown[]` views
@@ -481,16 +489,25 @@ impl FunctionEmitter<'_> {
                 // no view, and is written in place below.
                 if self.context.demand().has(Need::ListLinks) && !base_read.is_plain_vec() {
                     out.push_str(&format!(
-                        "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, || {default_value}); }}\n",
+                        "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, |smelt_assign_len| {fill}); }}\n",
                         index_text = index_text.delimited(),
                         rendered_value = rendered_value.delimited(),
                         base_read = base_read.tight(),
-                        default_value = default_value.delimited()
+                        fill = fill.delimited()
                     ));
                     return Ok(());
                 }
+                let grow = if leaves_gap {
+                    fill.postfix(";")
+                } else {
+                    base_mut.postfix(format!(
+                        ".resize(smelt_assign_index, {});",
+                        fill.delimited()
+                    ))
+                };
+                let grow = grow.tight();
                 out.push_str(&format!(
-                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {base_mut}.resize(smelt_assign_index, {default_value}); }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight(), default_value = default_value.delimited()
+                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {grow} }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight()
                 ));
             }
             Some(Type::Tuple(items)) => {
