@@ -126,7 +126,9 @@ fn inline_literal_arguments() -> TestResult {
     )?;
     let mixed = generated_fn(&program, "mixed")?;
     ensure(
-        !mixed.contains("SmeltUnknown") && mixed.contains("SmeltList<SmeltRecord"),
+        mixed.contains("|closure_arg_0: &SmeltRecord")
+            && !mixed.contains("|closure_arg_0: &SmeltRecord<")
+            && !mixed.contains("SmeltList<SmeltUnknown>"),
         format!("the spread lists are one list of structs:\n{mixed}"),
     )?;
     let beside = generated_fn(&program, "beside")?;
