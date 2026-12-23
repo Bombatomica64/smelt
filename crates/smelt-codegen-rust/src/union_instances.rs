@@ -93,8 +93,8 @@ impl FieldUnions {
                 }
             }
         }
-        for unions in unions.by_shape.values_mut() {
-            unions.sort_by_key(|(ty, params)| (std::cmp::Reverse(*params), ty.0));
+        for same_shape in unions.by_shape.values_mut() {
+            same_shape.sort_by_key(|(ty, params)| (std::cmp::Reverse(*params), ty.0));
         }
         unions
     }

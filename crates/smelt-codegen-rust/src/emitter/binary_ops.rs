@@ -562,16 +562,16 @@ impl FunctionEmitter<'_> {
         present: &Operand,
         inner: Option<TypeId>,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(inner) = inner.filter(|inner| self.has_js_equality_leaf(*inner)) else {
+        let Some(leaf) = inner.filter(|held| self.has_js_equality_leaf(*held)) else {
             return Ok(None);
         };
-        if self.operand_ty(present)? != inner {
+        if self.operand_ty(present)? != leaf {
             return Ok(None);
         }
         let equal = self.structural_leaf_equality_expr(
             &RustExpr::path("smelt_present"),
             &self.operand_expr(present)?,
-            inner,
+            leaf,
         )?;
         Ok(Some(self.operand_expr(optional)?.postfix(format!(
             ".as_ref().is_some_and(|smelt_present| {})",

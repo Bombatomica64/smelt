@@ -366,12 +366,12 @@ impl RecursiveAliases {
                     .collect()
             })
             .collect();
-        let component = &components(&edges);
-        let edges = &edges;
+        let graph = &edges;
+        let component = &components(graph);
         // The references of an alias to aliases of its own component.
         let inside = move |index: usize| {
             let own = component.get(index);
-            edges
+            graph
                 .get(index)
                 .into_iter()
                 .flatten()
@@ -397,7 +397,7 @@ impl RecursiveAliases {
                 .insert(alias.start);
             let same_name = named
                 .get(&(*module, alias.name.as_str()))
-                .and_then(|same| same.iter().position(|found| *found == index))
+                .and_then(|same| same.iter().position(|declared| *declared == index))
                 .unwrap_or_default();
             for place in &alias.literals {
                 if inside(index)
@@ -508,6 +508,8 @@ fn components<T>(edges: &[Vec<(usize, T)>]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
     use super::components;
 
     /// Edges without data.
@@ -518,25 +520,39 @@ mod tests {
             .collect()
     }
 
+    /// Whether the components of `edges` are the groups of nodes `expected`.
+    fn components_are(edges: &[&[usize]], expected: &[&[usize]]) -> bool {
+        let found = components(&graph(edges));
+        let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (node, component) in found.into_iter().enumerate() {
+            groups.entry(component).or_default().push(node);
+        }
+        groups.into_values().collect::<BTreeSet<_>>()
+            == expected.iter().map(|group| group.to_vec()).collect()
+    }
+
     #[test]
     fn nodes_of_one_cycle_share_a_component() {
-        let found = components(&graph(&[&[1], &[2], &[0, 3], &[3], &[0]]));
-        assert_eq!(found[0], found[1]);
-        assert_eq!(found[1], found[2]);
-        assert_ne!(found[2], found[3]);
-        assert_ne!(found[0], found[4]);
+        assert!(components_are(
+            &[&[1], &[2], &[0, 3], &[3], &[0]],
+            &[&[0, 1, 2], &[3], &[4]],
+        ));
     }
 
     #[test]
     fn two_cycles_through_one_node_are_one_component() {
-        let found = components(&graph(&[&[1, 2], &[0], &[3], &[0]]));
-        assert!(found.iter().all(|component| *component == found[0]));
+        assert!(components_are(
+            &[&[1, 2], &[0], &[3], &[0]],
+            &[&[0, 1, 2, 3]],
+        ));
     }
 
     #[test]
     fn a_long_chain_does_not_exhaust_the_stack() {
-        let edges: Vec<Vec<(usize, ())>> = (0..200_000).map(|node| vec![(node + 1, ())]).collect();
-        let found = components(&[edges, vec![Vec::new()]].concat());
-        assert_ne!(found[0], found[1]);
+        const LENGTH: usize = 200_000;
+        let mut edges: Vec<Vec<(usize, ())>> = (1..=LENGTH).map(|next| vec![(next, ())]).collect();
+        edges.push(Vec::new());
+        let distinct: BTreeSet<usize> = components(&edges).into_iter().collect();
+        assert_eq!(distinct.len(), LENGTH + 1);
     }
 }

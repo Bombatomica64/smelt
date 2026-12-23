@@ -112,8 +112,8 @@ impl FunctionEmitter<'_> {
         let args = params
             .iter()
             .map(|param| {
-                if let Some(instance) = &instance {
-                    let argument = instance.argument(*param).ok_or_else(|| {
+                if let Some(bound) = &instance {
+                    let argument = bound.argument(*param).ok_or_else(|| {
                         EmitError::new("union instance leaves a parameter unbound")
                     })?;
                     return self.union_argument(argument, substitution);
@@ -1649,11 +1649,11 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// Mints the method of the generated enum of `union` that answers the
+    /// Mints the method of the generated enum of `stored` that answers the
     /// JavaScript type name of the arm a value holds.
-    fn union_arm_names(&self, union: TypeId, members: &[TypeId]) -> Result<(), EmitError> {
-        let instance = self.context.union_instance(self.mir, union);
-        let union = instance.map_or(union, |of| of.generic);
+    fn union_arm_names(&self, stored: TypeId, members: &[TypeId]) -> Result<(), EmitError> {
+        let instance = self.context.union_instance(self.mir, stored);
+        let union = instance.map_or(stored, |of| of.generic);
         let minted = &self.context.minted.union_arm_names;
         if minted.borrow().contains_key(&union.0) {
             return Ok(());

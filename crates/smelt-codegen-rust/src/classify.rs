@@ -466,7 +466,7 @@ impl<'a> ByValueGraph<'a> {
                 // `Holder<T> { items: T[] }`).
                 let held = self.held.get(name);
                 for (param, arg) in declared.iter().zip(args) {
-                    if held.is_some_and(|held| held.contains(param)) {
+                    if held.is_some_and(|stored| stored.contains(param)) {
                         self.collect(*arg, shapes, params);
                     }
                 }

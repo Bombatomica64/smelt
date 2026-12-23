@@ -538,7 +538,7 @@ pub struct HirCtx {
     /// The struct of each object type on the cycle of a recursive alias, by the
     /// name its shape would have were it not on one
     /// (`lowering::decls::anonymous_record`).
-    pub(crate) recursive_records: HashMap<String, smelt_hir::TypeId>,
+    pub(crate) recursive_records: HashMap<String, TypeId>,
     /// Each class declaration's constructor parameter types, lowered in the
     /// class's own type-parameter scope by a prepass
     /// (`collect_class_constructor_param_types`), keyed like
@@ -710,15 +710,15 @@ impl HirCtx {
     /// the same wherever the project lies. A file outside the project starts
     /// with `..`.
     pub(crate) fn project_relative(&self, path: &str) -> String {
-        let located = |path: &std::path::Path| {
-            let path = if path.as_os_str().is_empty() {
+        let located = |place: &std::path::Path| {
+            let named = if place.as_os_str().is_empty() {
                 std::path::Path::new(".")
             } else {
-                path
+                place
             };
-            std::fs::canonicalize(path)
-                .or_else(|_| std::path::absolute(path))
-                .unwrap_or_else(|_| path.to_path_buf())
+            std::fs::canonicalize(named)
+                .or_else(|_| std::path::absolute(named))
+                .unwrap_or_else(|_| named.to_path_buf())
         };
         let (from, to) = (
             located(&self.project_dir),

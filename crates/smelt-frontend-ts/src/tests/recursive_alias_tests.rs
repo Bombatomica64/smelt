@@ -71,8 +71,12 @@ fn the_inner_occurrence_is_the_alias_itself() -> Result<(), String> {
         &mut ctx,
     )?;
     let whole = param_type(&ctx, "read", 0)?;
-    let group = arms(&ctx, whole)?[1];
-    assert_eq!(field(&ctx, group, "o")?.0, whole);
+    let held: Vec<_> = arms(&ctx, whole)?
+        .into_iter()
+        .filter_map(|arm| field(&ctx, arm, "o").ok())
+        .map(|(ty, _)| ty)
+        .collect();
+    ensure_eq!(held, [whole]);
     Ok(())
 }
 
@@ -87,8 +91,10 @@ fn extract_and_exclude_take_the_arms_of_the_union() -> Result<(), String> {
         &mut ctx,
     )?;
     let whole = arms(&ctx, param_type(&ctx, "read", 0)?)?;
-    assert_eq!(param_type(&ctx, "read", 1)?, whole[1]);
-    assert_eq!(param_type(&ctx, "read", 2)?, whole[0]);
+    ensure_eq!(
+        whole,
+        [param_type(&ctx, "read", 2)?, param_type(&ctx, "read", 1)?]
+    );
     Ok(())
 }
 
@@ -103,8 +109,8 @@ fn a_filter_no_arm_passes_leaves_the_whole_union_to_exclude() -> Result<(), Stri
         &mut ctx,
     )?;
     let whole = param_type(&ctx, "read", 0)?;
-    assert_eq!(param_type(&ctx, "read", 1)?, whole);
-    assert_eq!(param_type(&ctx, "read", 2)?, whole);
+    ensure_eq!(param_type(&ctx, "read", 1)?, whole);
+    ensure_eq!(param_type(&ctx, "read", 2)?, whole);
     Ok(())
 }
 
@@ -119,8 +125,8 @@ fn partial_and_required_map_each_arm() -> Result<(), String> {
     let partial = param_type(&ctx, "read", 0)?;
     let required = param_type(&ctx, "read", 1)?;
     for name in ["v", "o"] {
-        assert!(optional_in_its_arm(&ctx, partial, name)?);
-        assert!(!optional_in_its_arm(&ctx, required, name)?);
+        ensure!(optional_in_its_arm(&ctx, partial, name)?);
+        ensure!(!optional_in_its_arm(&ctx, required, name)?);
     }
     Ok(())
 }
@@ -159,8 +165,8 @@ fn a_narrowed_path_is_the_arm_its_properties_name() -> Result<(), String> {
         &mut ctx,
     )?;
     let group = param_type(&ctx, "read", 0)?;
-    assert!(arms(&ctx, param_type(&ctx, "read", 1)?)?.contains(&group));
-    assert_eq!(narrowed_reads(&ctx, "o"), [group]);
+    ensure!(arms(&ctx, param_type(&ctx, "read", 1)?)?.contains(&group));
+    ensure_eq!(narrowed_reads(&ctx, "o"), [group]);
     Ok(())
 }
 
@@ -177,6 +183,6 @@ fn arms_with_the_same_properties_are_not_told_apart_by_type() -> Result<(), Stri
         ),
         &mut ctx,
     )?;
-    assert_eq!(narrowed_reads(&ctx, "slot"), []);
+    ensure!(narrowed_reads(&ctx, "slot").is_empty());
     Ok(())
 }

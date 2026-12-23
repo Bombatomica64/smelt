@@ -737,15 +737,14 @@ function run(): void { const doll: Doll = { size: 1 }; }
 /// path through them would take 30! steps.
 #[test]
 fn a_recursive_union_of_many_arms_is_classified() {
-    use std::fmt::Write as _;
-    let mut source = String::from("interface Leaf { k: 'leaf'; v: number }\n");
-    let mut arms = String::from("Leaf");
-    for arm in 0..30 {
-        writeln!(source, "interface A{arm} {{ k: 'a{arm}'; o: E }}").expect("a string takes text");
-        write!(arms, " | A{arm}").expect("a string takes text");
-    }
+    let arms: Vec<String> = (0..30_u8).map(|arm| format!("A{arm}")).collect();
+    let declared: String = arms
+        .iter()
+        .map(|arm| format!("interface {arm} {{ k: '{arm}'; o: E }}\n"))
+        .collect();
+    let union = arms.join(" | ");
     let names = reference_class_names(&format!(
-        "{source}type E = {arms};\nfunction run(e: E): void {{ console.log(e, JSON.stringify(e)); const back = JSON.parse('') as E; }}\n"
+        "interface Leaf {{ k: 'leaf'; v: number }}\n{declared}type E = Leaf | {union};\nfunction run(e: E): void {{ console.log(e, JSON.stringify(e)); const back = JSON.parse('') as E; }}\n"
     ));
     assert_eq!(names.len(), 30, "every arm but the leaf holds the union");
 }
