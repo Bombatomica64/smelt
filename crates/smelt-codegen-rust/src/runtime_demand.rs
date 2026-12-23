@@ -727,8 +727,9 @@ pub(crate) fn has_generic_items(mir: &Mir) -> bool {
 }
 
 /// Whether a body asks something only the type argument of a type parameter
-/// knows (`SmeltPyTyped`): which class a value is of, or how it is stored as a
-/// value of no static type, which it may be where the body holds both.
+/// knows (`SmeltPyTyped`): which class a value is of, what its Python text is,
+/// or how it is stored as a value of no static type, which it may be where the
+/// body holds both.
 fn asks_type_argument(
     mir: &Mir,
     locals: &[LocalDecl],
@@ -747,7 +748,9 @@ fn asks_type_argument(
             })
     };
     holds(|ty| matches!(ty, Type::TypeParam { .. }))
-        && (holds(|ty| matches!(ty, Type::PyValue)) || asks_python_class(blocks))
+        && (holds(|ty| matches!(ty, Type::PyValue))
+            || asks_python_class(blocks)
+            || writes_type_param_text(mir, locals, blocks))
 }
 
 /// Whether a body asks which class a value is of when it runs.
@@ -759,6 +762,33 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
                 | Rvalue::PyValueTypeName { .. }
                 | Rvalue::PyValueRead { .. }
         )
+    })
+}
+
+/// Whether a body asks the Python text of a value that is, or holds, one of a
+/// type parameter.
+fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
+    let holds_param = |operand: &Operand| {
+        let local = match operand.place() {
+            Some(
+                Place::Local(local)
+                | Place::Field { base: local, .. }
+                | Place::Index { base: local, .. },
+            ) => local,
+            Some(Place::Global { .. }) | None => return false,
+        };
+        local_type(locals, *local)
+            .and_then(|ty| mir.types.get(ty))
+            .is_some_and(|ty| type_holds(mir, ty, |found| matches!(found, Type::TypeParam { .. })))
+    };
+    assigned_values(blocks).any(|value| {
+        if let Rvalue::PyStr { value: text_of } | Rvalue::PyRepr { value: text_of } = value {
+            return holds_param(text_of);
+        }
+        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args } = value {
+            return args.iter().any(holds_param);
+        }
+        false
     })
 }
 
