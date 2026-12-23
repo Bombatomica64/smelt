@@ -19,11 +19,15 @@ interface Counter {
   (step: number): number;
   total: number;
 }
-const counter = ((step: number): number => {
-  counter.total += step;
-  return counter.total;
-}) as Counter;
-counter.total = 10;
+function makeCounter(start: number): Counter {
+  let total = start;
+  const step = (amount: number): number => {
+    total += amount;
+    return total;
+  };
+  return Object.assign(step, { total: start });
+}
+const counter = makeCounter(10);
 
 console.log(call(add, 2, 3), call(labelled, 2, 3), call(counter, 5), call(counter, 5), counter.total);
 const holder: any = { run: labelled, list: [add, labelled], nested: { counter } };
