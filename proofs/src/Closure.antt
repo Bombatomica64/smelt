@@ -154,3 +154,8 @@ relax_through_pivot n k z l c i j p q =
     rw (entry-relax n k z i j p q, entry-relax n k z i k p l, entry-relax n k z k j l q)
       (⊑_trans (meet ij to) to (plus (meet ik (plus ik kk)) (meet kj (plus kk kj))) short
         (plus_mono ik kj (meet ik (plus ik kk)) (meet kj (plus kk kj)) left right))
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding walk last relax close_to close consistent
+runs = tt

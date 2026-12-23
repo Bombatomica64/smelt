@@ -81,9 +81,6 @@ Moves (assign x y c) σ τ = (i : ℕ) → τ i ≡ set σ x (σ y + c) i
 Moves (havoc x) σ τ = (i : ℕ) → i ≢ x → τ i ≡ σ i
 
 -- `x = x + c` moves each fact that names x by c
-unfoldable moved : ℕ → ℤ → ℕ → ℤ
-moved x c i = cond (eqb i x) c 𝟘
-
 unfoldable pub shift : ℕ → ℕ → ℤ → Table → Table
 shift n x c z =
     table n λ i j. plus (entry z i j) (some (cond (eqb i x) c 𝟘 - cond (eqb j x) c 𝟘))
@@ -340,6 +337,10 @@ merge_good n none q g h = h
 merge_good n (some z) none g h = g
 merge_good n (some z) (some w) g h = settle_good n (table n (λ i j. join (entry z i j) (entry w i j)))
 
+pub merge_none : (n : ℕ) → merge n none none ≡ none
+unfolding merge
+merge_none n = refl
+
 -- does the point give `x - y ≤ c`?
 unfoldable pub implies : Point → ℕ → ℕ → ℤ → Bool
 implies none x y c = true
@@ -402,6 +403,11 @@ unfolding join
 least none b h k = absurd h
 least (some a) none h k = absurd k
 least (some a) (some b) h k = omega linear
+
+-- a point that no run reaches gives every fact
+pub empty_yes : (x y : ℕ) (c : ℤ) → implies none x y c ≡ true
+unfolding implies
+empty_yes x y c = refl
 
 -- a join gives each fact that both points give: no table does better
 pub merge_best : (n : ℕ) (p q : Point) (x y : ℕ) (c : ℤ) → x < n → y < n → Good n p → Good n q
@@ -472,3 +478,8 @@ centre n (some z) σ h = λ i j p q. moved_both (σ i) (σ j) (σ 0) (entry z i 
     moved_both : (a b o : ℤ) (d : Bound) → Within a b d → Within (a - o) (b - o) d
     moved_both a b o none h = tt
     moved_both a b o (some d) h = omega linear
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding settle anything shift step run merge implies in_bounds
+runs = tt

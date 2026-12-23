@@ -189,3 +189,8 @@ pub plus-none_right : (a b : Bound) → b ≡ none → plus a b ≡ none
 unfolding plus
 plus-none_right none b e = refl
 plus-none_right (some a) b e = ap (plus (some a)) e
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding plus meet join negative at_most
+runs = tt

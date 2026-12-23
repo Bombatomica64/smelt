@@ -1,0 +1,72 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "guarded_read", "facts": [["zero", "i", 0], ["i", "len", -1]], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "inclusive_guard_is_not_enough", "facts": [["zero", "i", 0], ["i", "len", 0]], "query": ["i", "len", -1], "answer": "unproved"},
+    {"name": "weaker_bound_follows", "facts": [["i", "len", -3]], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "bound_is_not_symmetric", "facts": [["i", "len", -1]], "query": ["len", "i", -1], "answer": "unproved"},
+    {"name": "nothing_known", "facts": [], "query": ["i", "len", 0], "answer": "unproved"},
+    {"name": "itself", "facts": [], "query": ["i", "i", 0], "answer": "proved"},
+    {"name": "not_below_itself", "facts": [], "query": ["i", "i", -1], "answer": "unproved"},
+
+    {"name": "path_of_two", "facts": [["x", "y", 2], ["y", "z", -5]], "query": ["x", "z", -3], "answer": "proved"},
+    {"name": "path_of_two_is_exact", "facts": [["x", "y", 2], ["y", "z", -5]], "query": ["x", "z", -4], "answer": "unproved"},
+    {"name": "path_against_pivot_order", "facts": [["c", "d", 1], ["a", "b", 1], ["b", "c", 1]], "query": ["a", "d", 3], "answer": "proved"},
+    {"name": "path_of_four", "facts": [["a", "e", 9], ["d", "b", -1], ["a", "d", -1], ["b", "c", -1], ["c", "e", -1]], "query": ["a", "e", -4], "answer": "proved"},
+    {"name": "path_through_zero", "facts": [["i", "zero", 3], ["zero", "len", -4]], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "repeated_fact_keeps_the_stronger", "facts": [["x", "y", 1], ["x", "y", 7]], "query": ["x", "y", 1], "answer": "proved"},
+
+    {"name": "negative_cycle", "facts": [["x", "y", -1], ["y", "z", 0], ["z", "x", 0]], "query": ["x", "y", 0], "answer": "unreachable"},
+    {"name": "zero_cycle_is_no_contradiction", "facts": [["x", "y", -1], ["y", "z", 1], ["z", "x", 0]], "query": ["y", "x", 0], "answer": "unproved"},
+    {"name": "zero_cycle_fixes_the_difference", "facts": [["x", "y", -1], ["y", "z", 1], ["z", "x", 0]], "query": ["y", "x", 1], "answer": "proved"},
+    {"name": "contradiction_apart_from_the_query", "facts": [["x", "y", -1], ["y", "x", 0]], "query": ["i", "len", -1], "answer": "unreachable"},
+    {"name": "no_integer_between", "facts": [["zero", "x", -1], ["x", "zero", 0]], "query": ["x", "zero", 0], "answer": "unreachable"},
+    {"name": "beyond_64_bits", "facts": [["x", "y", 9223372036854775807], ["y", "z", 9223372036854775807]], "query": ["x", "z", 9223372036854775807], "answer": "unproved"},
+
+    {"name": "counter_step", "facts": [["i", "len", -1]], "then": [{"assign": ["i", "i", 1]}], "query": ["i", "len", 0], "answer": "proved"},
+    {"name": "counter_step_loses_the_guard", "facts": [["i", "len", -1]], "then": [{"assign": ["i", "i", 1]}], "query": ["i", "len", -1], "answer": "unproved"},
+    {"name": "counter_step_down", "facts": [["zero", "i", 0], ["i", "len", 0]], "then": [{"assign": ["i", "i", -1]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "counter_step_down_may_go_below_zero", "facts": [["zero", "i", 0], ["i", "len", 0]], "then": [{"assign": ["i", "i", -1]}], "query": ["zero", "i", 0], "answer": "unproved"},
+    {"name": "constant", "facts": [["zero", "len", -4]], "then": [{"assign": ["i", "zero", 3]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "constant_replaces_the_old_value", "facts": [["i", "len", -1]], "then": [{"assign": ["i", "zero", 0]}], "query": ["i", "len", -1], "answer": "unproved"},
+    {"name": "copy_with_offset", "facts": [["n", "len", 0]], "then": [{"assign": ["i", "n", -1]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "copy_is_not_an_alias", "facts": [], "then": [{"assign": ["j", "i", 0]}, {"assign": ["i", "i", 1]}], "query": ["i", "j", 0], "answer": "unproved"},
+    {"name": "old_value_links_the_others", "facts": [["a", "x", 0], ["x", "b", -1]], "then": [{"assign": ["x", "zero", 0]}], "query": ["a", "b", -1], "answer": "proved"},
+
+    {"name": "forget_keeps_the_path", "facts": [["a", "x", 0], ["x", "b", -1]], "then": [{"forget": "x"}], "query": ["a", "b", -1], "answer": "proved"},
+    {"name": "forget_drops_the_variable", "facts": [["a", "x", 0], ["x", "b", -1]], "then": [{"forget": "x"}], "query": ["a", "x", 0], "answer": "unproved"},
+    {"name": "forgotten_length", "facts": [["zero", "i", 0], ["i", "len", -1]], "then": [{"forget": "len"}], "query": ["i", "len", -1], "answer": "unproved"},
+    {"name": "forget_keeps_unreachable", "facts": [["x", "zero", -1], ["zero", "x", 0]], "then": [{"forget": "x"}], "query": ["a", "b", 0], "answer": "unreachable"},
+
+    {"name": "less_taken", "facts": [], "then": [{"guard": ["i", "<", "len", true]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "less_not_taken", "facts": [], "then": [{"guard": ["i", "<", "len", false]}], "query": ["len", "i", 0], "answer": "proved"},
+    {"name": "less_not_taken_is_not_strict", "facts": [], "then": [{"guard": ["i", "<", "len", false]}], "query": ["len", "i", -1], "answer": "unproved"},
+    {"name": "at_most_taken", "facts": [], "then": [{"guard": ["i", "<=", "len", true]}], "query": ["i", "len", -1], "answer": "unproved"},
+    {"name": "at_most_not_taken", "facts": [], "then": [{"guard": ["i", "<=", "len", false]}], "query": ["len", "i", -1], "answer": "proved"},
+    {"name": "greater_taken", "facts": [], "then": [{"guard": ["len", ">", "i", true]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "at_least_not_taken", "facts": [], "then": [{"guard": ["i", ">=", 0, false]}], "query": ["i", "zero", -1], "answer": "proved"},
+    {"name": "offset_guard", "facts": [], "then": [{"guard": [["i", 1], "<", "len", true]}], "query": ["i", "len", -2], "answer": "proved"},
+    {"name": "equal_taken", "facts": [], "then": [{"guard": ["n", "==", "len", true]}], "query": ["len", "n", 0], "answer": "proved"},
+    {"name": "not_equal_gives_nothing", "facts": [["i", "len", 0]], "then": [{"guard": ["i", "!=", "len", true]}], "query": ["i", "len", -1], "answer": "unproved"},
+    {"name": "not_equal_not_taken", "facts": [], "then": [{"guard": ["i", "!=", 0, false]}], "query": ["i", "zero", 0], "answer": "proved"},
+
+    {"name": "join_keeps_the_weaker", "join": [{"facts": [["i", "len", -1]]}, {"facts": [["i", "len", -4]]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "join_needs_both", "join": [{"facts": [["i", "len", -1]]}, {"facts": []}], "query": ["i", "len", -1], "answer": "unproved"},
+    {"name": "join_of_derived_facts", "join": [{"facts": [["a", "x", 0], ["x", "b", -1]]}, {"facts": [["a", "b", -2]]}], "query": ["a", "b", -1], "answer": "proved"},
+    {"name": "join_ignores_an_unreachable_side", "join": [{"facts": [["i", "len", -1]]}, {"facts": [["x", "x", -1]]}], "query": ["i", "len", -1], "answer": "proved"},
+    {"name": "join_of_unreachable_sides", "join": [{"facts": [["x", "x", -1]]}, {"facts": [["x", "zero", -1], ["zero", "x", 0]]}], "query": ["x", "zero", 0], "answer": "unreachable"},
+
+    {"name": "forward_loop_lower_bound", "join": [
+        {"facts": [["zero", "len", 0]], "then": [{"assign": ["i", "zero", 0]}]},
+        {"facts": [["zero", "len", 0], ["zero", "i", 0]], "then": [{"guard": ["i", "<", "len", true]}, {"assign": ["i", "i", 1]}]}],
+      "query": ["zero", "i", 0], "answer": "proved"},
+    {"name": "forward_loop_upper_bound", "join": [
+        {"facts": [["zero", "len", 0]], "then": [{"assign": ["i", "zero", 0]}]},
+        {"facts": [["zero", "len", 0], ["i", "len", 0]], "then": [{"guard": ["i", "<", "len", true]}, {"assign": ["i", "i", 1]}]}],
+      "query": ["i", "len", 0], "answer": "proved"},
+    {"name": "loop_that_shrinks_its_list", "join": [
+        {"facts": [["zero", "len", 0]], "then": [{"assign": ["i", "zero", 0]}]},
+        {"facts": [["i", "len", 0]], "then": [{"guard": ["i", "<", "len", true]}, {"forget": "len"}, {"assume": ["zero", "len", 0]}, {"assign": ["i", "i", 1]}]}],
+      "query": ["i", "len", 0], "answer": "unproved"}
+  ]
+}

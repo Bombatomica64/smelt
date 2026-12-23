@@ -223,3 +223,8 @@ forget_exact n x z σ l t h = go (between n σ a b compatible)
         pick i j p q (inr e) (inr f) =
             rw (set_other σ x v i e, set_other σ x v j f)
               (subst (Within (σ i) (σ j)) (forget_other n x z i j p q e f) (h i j p q))
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding set forget
+runs = tt

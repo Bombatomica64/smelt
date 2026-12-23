@@ -1,0 +1,299 @@
+-- `Interval` of crates/smelt-mir/src/opt/integer_range.rs, function by function, over exact integers.
+-- Each operation's interval holds every result of the operation on members of its arguments.
+from native.Int use
+    abs, leb, leb-eq-false_iff, leb-eq-true_iff, linear, max, min, neg, neg-mul, mul-neg, mul_comm,
+    mul-le-mul_left, neg_of_nat, of_nat, ℤ, ≤_total, ≤_trans, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], reverse, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- `None` is no bound on that side
+pub record Interval : Type 0 where
+  pub lo : Option ℤ
+  pub hi : Option ℤ
+
+abbrev pub interval : Option ℤ → Option ℤ → Interval
+interval a b = record { lo = a; hi = b }
+
+abbrev pub AtLeast : Option ℤ → ℤ → Type 0
+AtLeast none v = Unit
+AtLeast (some a) v = a ≤ v
+
+abbrev pub AtMost : Option ℤ → ℤ → Type 0
+AtMost none v = Unit
+AtMost (some b) v = v ≤ b
+
+abbrev pub ◌∈◌ : ℤ → Interval → Type 0
+v ∈ i = AtLeast (i.lo) v × AtMost (i.hi) v
+
+infix 50 ◌∈◌
+
+-- EXACT_LIMIT, 2^53
+abbrev pub exact_limit : ℤ
+exact_limit = of_nat 9007199254740992
+
+unfoldable pub clamp : Option ℤ → Option ℤ
+clamp none = none
+clamp (some b) = cond (leb (abs b) exact_limit) (some b) none
+
+-- `Interval::new`
+unfoldable pub new : Option ℤ → Option ℤ → Interval
+new a b = interval (clamp a) (clamp b)
+
+-- `a.zip(b).map(f)`
+unfoldable pub zip : (ℤ → ℤ → ℤ) → Option ℤ → Option ℤ → Option ℤ
+zip f none b = none
+zip f (some a) none = none
+zip f (some a) (some b) = some (f a b)
+
+unfoldable pub join : Interval → Interval → Interval
+join i j = interval (zip min (i.lo) (j.lo)) (zip max (i.hi) (j.hi))
+
+unfoldable pub add : Interval → Interval → Interval
+add i j = new (zip (◌+◌) (i.lo) (j.lo)) (zip (◌+◌) (i.hi) (j.hi))
+
+unfoldable pub sub : Interval → Interval → Interval
+sub i j = new (zip (◌-◌) (i.lo) (j.hi)) (zip (◌-◌) (i.hi) (j.lo))
+
+-- `thresholds.iter().find(p)`
+unfoldable pub find : (ℤ → Bool) → List ℤ → Option ℤ
+find p [] = none
+find p (t ∷ ts) = cond (p t) (some t) (find p ts)
+
+unfoldable pub widen_low : Option ℤ → Option ℤ → List ℤ → Option ℤ
+widen_low none b ts = none
+widen_low (some a) none ts = none
+widen_low (some a) (some b) ts = cond (leb a b) (some a) (find (λ t. leb t b) (reverse ts))
+
+unfoldable pub widen_high : Option ℤ → Option ℤ → List ℤ → Option ℤ
+widen_high none b ts = none
+widen_high (some a) none ts = none
+widen_high (some a) (some b) ts = cond (leb b a) (some a) (find (λ t. leb b t) ts)
+
+unfoldable pub widen : Interval → Interval → List ℤ → Interval
+widen i j ts = interval (widen_low (i.lo) (j.lo) ts) (widen_high (i.hi) (j.hi) ts)
+
+-- `Interval::at_least`, `Interval::at_most`: a guard's refinement
+unfoldable pub at_least : Interval → Option ℤ → Interval
+at_least i none = i
+at_least i (some b) = interval (raise (i.lo)) (i.hi)
+  where
+    raise : Option ℤ → Option ℤ
+    raise none = some b
+    raise (some a) = some (max a b)
+
+unfoldable pub at_most : Interval → Option ℤ → Interval
+at_most i none = i
+at_most i (some b) = interval (i.lo) (lower (i.hi))
+  where
+    lower : Option ℤ → Option ℤ
+    lower none = some b
+    lower (some a) = some (min a b)
+
+unfoldable pub least4 : ℤ → ℤ → ℤ → ℤ → ℤ
+least4 a b c d = min (min a b) (min c d)
+
+unfoldable pub greatest4 : ℤ → ℤ → ℤ → ℤ → ℤ
+greatest4 a b c d = max (max a b) (max c d)
+
+-- The hull of the four products of the ends; no bound unless all four ends are finite.
+-- The Rust has no `mul` yet: this is the rule for it to follow.
+unfoldable pub mul : Interval → Interval → Interval
+mul i j = go (i.lo) (i.hi) (j.lo) (j.hi)
+  where
+    go : Option ℤ → Option ℤ → Option ℤ → Option ℤ → Interval
+    go (some a) (some b) (some c) (some d) =
+        new (some (least4 (a * c) (a * d) (b * c) (b * d)))
+          (some (greatest4 (a * c) (a * d) (b * c) (b * d)))
+    go a b c d = interval none none
+
+clamp_low : (a : Option ℤ) (v : ℤ) → AtLeast a v → AtLeast (clamp a) v
+unfolding clamp
+clamp_low none v h = tt
+clamp_low (some a) v h = go (leb (abs a) exact_limit)
+  where
+    go : (b : Bool) → AtLeast (cond b (some a) none) v
+    go true = h
+    go false = tt
+
+clamp_high : (a : Option ℤ) (v : ℤ) → AtMost a v → AtMost (clamp a) v
+unfolding clamp
+clamp_high none v h = tt
+clamp_high (some a) v h = go (leb (abs a) exact_limit)
+  where
+    go : (b : Bool) → AtMost (cond b (some a) none) v
+    go true = h
+    go false = tt
+
+pub new_sound : (a b : Option ℤ) (v : ℤ) → AtLeast a v → AtMost b v → v ∈ new a b
+unfolding new
+new_sound a b v h k = (clamp_low a v h, clamp_high b v k)
+
+pub join_sound : (i j : Interval) (v : ℤ) → (v ∈ i) ⊎ (v ∈ j) → v ∈ join i j
+unfolding join zip
+join_sound i j v h = (low (i.lo) (j.lo) (first h), high (i.hi) (j.hi) (second h))
+  where
+    first : (v ∈ i) ⊎ (v ∈ j) → AtLeast (i.lo) v ⊎ AtLeast (j.lo) v
+    first (inl h) = inl h.0
+    first (inr h) = inr h.0
+    second : (v ∈ i) ⊎ (v ∈ j) → AtMost (i.hi) v ⊎ AtMost (j.hi) v
+    second (inl h) = inl h.1
+    second (inr h) = inr h.1
+    low : (a b : Option ℤ) → AtLeast a v ⊎ AtLeast b v → AtLeast (zip min a b) v
+    low none b h = tt
+    low (some a) none h = tt
+    low (some a) (some b) (inl h) = omega linear
+    low (some a) (some b) (inr h) = omega linear
+    high : (a b : Option ℤ) → AtMost a v ⊎ AtMost b v → AtMost (zip max a b) v
+    high none b h = tt
+    high (some a) none h = tt
+    high (some a) (some b) (inl h) = omega linear
+    high (some a) (some b) (inr h) = omega linear
+
+pub add_sound : (i j : Interval) (x y : ℤ) → x ∈ i → y ∈ j → x + y ∈ add i j
+unfolding add zip
+add_sound i j x y h k =
+    new_sound (zip (◌+◌) (i.lo) (j.lo)) (zip (◌+◌) (i.hi) (j.hi)) (x + y)
+      (low (i.lo) (j.lo) h.0 k.0) (high (i.hi) (j.hi) h.1 k.1)
+  where
+    low : (a b : Option ℤ) → AtLeast a x → AtLeast b y → AtLeast (zip (◌+◌) a b) (x + y)
+    low none b h k = tt
+    low (some a) none h k = tt
+    low (some a) (some b) h k = omega linear
+    high : (a b : Option ℤ) → AtMost a x → AtMost b y → AtMost (zip (◌+◌) a b) (x + y)
+    high none b h k = tt
+    high (some a) none h k = tt
+    high (some a) (some b) h k = omega linear
+
+pub sub_sound : (i j : Interval) (x y : ℤ) → x ∈ i → y ∈ j → x - y ∈ sub i j
+unfolding sub zip
+sub_sound i j x y h k =
+    new_sound (zip (◌-◌) (i.lo) (j.hi)) (zip (◌-◌) (i.hi) (j.lo)) (x - y)
+      (low (i.lo) (j.hi) h.0 k.1) (high (i.hi) (j.lo) h.1 k.0)
+  where
+    low : (a b : Option ℤ) → AtLeast a x → AtMost b y → AtLeast (zip (◌-◌) a b) (x - y)
+    low none b h k = tt
+    low (some a) none h k = tt
+    low (some a) (some b) h k = omega linear
+    high : (a b : Option ℤ) → AtMost a x → AtLeast b y → AtMost (zip (◌-◌) a b) (x - y)
+    high none b h k = tt
+    high (some a) none h k = tt
+    high (some a) (some b) h k = omega linear
+
+find_low : (b v : ℤ) (ts : List ℤ) → b ≤ v → AtLeast (find (λ t. leb t b) ts) v
+unfolding find
+find_low b v [] h = tt
+find_low b v (t ∷ ts) h = go (leb t b) refl (find_low b v ts h)
+  where
+    go : (c : Bool) → leb t b ≡ c → AtLeast (find (λ t. leb t b) ts) v
+        → AtLeast (cond c (some t) (find (λ t. leb t b) ts)) v
+    go true e r = ≤_trans ((leb-eq-true_iff t b).0 e) h
+    go false e r = r
+
+find_high : (b v : ℤ) (ts : List ℤ) → v ≤ b → AtMost (find (λ t. leb b t) ts) v
+unfolding find
+find_high b v [] h = tt
+find_high b v (t ∷ ts) h = go (leb b t) refl (find_high b v ts h)
+  where
+    go : (c : Bool) → leb b t ≡ c → AtMost (find (λ t. leb b t) ts) v
+        → AtMost (cond c (some t) (find (λ t. leb b t) ts)) v
+    go true e r = ≤_trans h ((leb-eq-true_iff b t).0 e)
+    go false e r = r
+
+-- holds for any list of thresholds, sorted or not
+pub widen_sound : (i j : Interval) (ts : List ℤ) (v : ℤ) → (v ∈ i) ⊎ (v ∈ j) → v ∈ widen i j ts
+unfolding widen widen_low widen_high
+widen_sound i j ts v h = (low (i.lo) (j.lo) (first h), high (i.hi) (j.hi) (second h))
+  where
+    first : (v ∈ i) ⊎ (v ∈ j) → AtLeast (i.lo) v ⊎ AtLeast (j.lo) v
+    first (inl h) = inl h.0
+    first (inr h) = inr h.0
+    second : (v ∈ i) ⊎ (v ∈ j) → AtMost (i.hi) v ⊎ AtMost (j.hi) v
+    second (inl h) = inl h.1
+    second (inr h) = inr h.1
+    low : (a b : Option ℤ) → AtLeast a v ⊎ AtLeast b v → AtLeast (widen_low a b ts) v
+    low none b h = tt
+    low (some a) none h = tt
+    low (some a) (some b) h = go (leb a b) refl
+      where
+        go : (c : Bool) → leb a b ≡ c
+            → AtLeast (cond c (some a) (find (λ t. leb t b) (reverse ts))) v
+        go true e = let l : a ≤ b = (leb-eq-true_iff a b).0 e in
+          elim h [ inl k ↦ k | inr k ↦ ≤_trans l k ]
+        go false e = let l : b <ℤ a = (leb-eq-false_iff a b).0 e in
+          find_low b v (reverse ts) (elim h [ inl k ↦ omega linear | inr k ↦ k ])
+    high : (a b : Option ℤ) → AtMost a v ⊎ AtMost b v → AtMost (widen_high a b ts) v
+    high none b h = tt
+    high (some a) none h = tt
+    high (some a) (some b) h = go (leb b a) refl
+      where
+        go : (c : Bool) → leb b a ≡ c → AtMost (cond c (some a) (find (λ t. leb b t) ts)) v
+        go true e = let l : b ≤ a = (leb-eq-true_iff b a).0 e in
+          elim h [ inl k ↦ k | inr k ↦ ≤_trans k l ]
+        go false e = let l : a <ℤ b = (leb-eq-false_iff b a).0 e in
+          find_high b v ts (elim h [ inl k ↦ omega linear | inr k ↦ k ])
+
+pub at_least_sound : (i : Interval) (b : Option ℤ) (v : ℤ) → v ∈ i → AtLeast b v → v ∈ at_least i b
+unfolding at_least
+at_least_sound i none v h k = h
+at_least_sound (record { lo = none; hi = u }) (some b) v h k = (k, h.1)
+at_least_sound (record { lo = some a; hi = u }) (some b) v h k = (omega (linear, h.0, k), h.1)
+
+pub at_most_sound : (i : Interval) (b : Option ℤ) (v : ℤ) → v ∈ i → AtMost b v → v ∈ at_most i b
+unfolding at_most
+at_most_sound i none v h k = h
+at_most_sound (record { lo = l; hi = none }) (some b) v h k = (h.0, k)
+at_most_sound (record { lo = l; hi = some a }) (some b) v h k = (h.0, omega (linear, h.1, k))
+
+-- x * k lies between the products of k with the ends of x's interval
+scaled : (a b x k : ℤ) → a ≤ x → x ≤ b → (min (a * k) (b * k) ≤ x * k) × (x * k ≤ max (a * k) (b * k))
+scaled a b x k h l = go (≤_total 𝟘 k)
+  where
+    grown : (p q k : ℤ) → p ≤ q → 𝟘 ≤ k → p * k ≤ q * k
+    grown p q k h n = rw (mul_comm p k, mul_comm q k) (mul-le-mul_left h n)
+    turned : (p q k : ℤ) → p ≤ q → k ≤ 𝟘 → q * k ≤ p * k
+    turned p q k h n =
+        let m : p * neg k ≤ q * neg k = grown p q (neg k) h (omega linear) in
+        let u : p * neg k ≡ neg (p * k) = mul-neg p k in
+        let w : q * neg k ≡ neg (q * k) = mul-neg q k in
+        omega (linear, m, u, w)
+    go : (𝟘 ≤ k) ⊎ (k ≤ 𝟘) → (min (a * k) (b * k) ≤ x * k) × (x * k ≤ max (a * k) (b * k))
+    go (inl n) =
+        let p : a * k ≤ x * k = grown a x k h n in
+        let q : x * k ≤ b * k = grown x b k l n in
+        (omega linear, omega linear)
+    go (inr n) =
+        let p : x * k ≤ a * k = turned a x k h n in
+        let q : b * k ≤ x * k = turned x b k l n in
+        (omega linear, omega linear)
+
+hull : (a b c d x y : ℤ) → a ≤ x → x ≤ b → c ≤ y → y ≤ d
+    → (least4 (a * c) (a * d) (b * c) (b * d) ≤ x * y)
+      × (x * y ≤ greatest4 (a * c) (a * d) (b * c) (b * d))
+unfolding least4 greatest4
+hull a b c d x y h k l m =
+    let p : (min (a * y) (b * y) ≤ x * y) × (x * y ≤ max (a * y) (b * y)) = scaled a b x y h k in
+    let q : (min (a * c) (a * d) ≤ a * y) × (a * y ≤ max (a * c) (a * d)) =
+      rw (mul_comm a c, mul_comm a d, mul_comm a y) (scaled c d y a l m) in
+    let r : (min (b * c) (b * d) ≤ b * y) × (b * y ≤ max (b * c) (b * d)) =
+      rw (mul_comm b c, mul_comm b d, mul_comm b y) (scaled c d y b l m) in
+    (omega linear, omega linear)
+
+pub mul_sound : (i j : Interval) (x y : ℤ) → x ∈ i → y ∈ j → x * y ∈ mul i j
+unfolding mul
+mul_sound (record { lo = some a; hi = some b }) (record { lo = some c; hi = some d }) x y h k =
+    let p = hull a b c d x y h.0 h.1 k.0 k.1 in
+    new_sound (some (least4 (a * c) (a * d) (b * c) (b * d)))
+      (some (greatest4 (a * c) (a * d) (b * c) (b * d))) (x * y) p.0 p.1
+mul_sound (record { lo = none; hi = b }) j x y h k = (tt, tt)
+mul_sound (record { lo = some a; hi = none }) j x y h k = (tt, tt)
+mul_sound (record { lo = some a; hi = some b }) (record { lo = none; hi = d }) x y h k = (tt, tt)
+mul_sound (record { lo = some a; hi = some b }) (record { lo = some c; hi = none }) x y h k = (tt, tt)
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding
+    clamp new zip join add sub find widen_low widen_high widen at_least at_most least4 greatest4 mul
+runs = tt

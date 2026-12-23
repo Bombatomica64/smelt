@@ -169,3 +169,8 @@ pub guard_not_taken : (o : Comparison) (a b : Operand) (σ : State)
 unfolding guard
 guard_not_taken o a b σ h =
     comparison_sound (negated o) a b σ (negated_means o (value σ a) (value σ b) h)
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding insert negated comparison_facts guard
+runs = tt
