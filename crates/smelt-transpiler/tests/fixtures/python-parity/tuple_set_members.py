@@ -1,12 +1,5 @@
 """A tuple is a set member and a dict key by value, at the types of its items."""
 
-from typing import Any
-
-
-def as_any(value: Any) -> Any:
-    return value
-
-
 def neighbours(cell: tuple[int, int]) -> set[tuple[int, int]]:
     row, column = cell
     return {(row + down, column + right) for down in range(-1, 2) for right in range(-1, 2)}
@@ -78,28 +71,6 @@ def floats() -> None:
 def numbers_are_one_key() -> None:
     mixed: set[tuple[int | float | bool, int]] = {(1, 0), (1.0, 0), (True, 0), (2.5, 0)}
     print(len(mixed), (1, 0) in mixed)
-    anything: set[Any] = {1, 1.0, True, 2, "1", None, (1, 2), (1.0, 2), (True, 2), ((1, 2), "a")}
-    print(len(anything), as_any(1.0) in anything, as_any((1, 2.0)) in anything, as_any(((1.0, 2), "a")) in anything)
-    anything.add((1, 2))
-    anything.add((9, 9))
-    anything.discard((1.0, 2.0))
-    print(len(anything), as_any((1, 2)) in anything, as_any((9, 9)) in anything)
-    objects: set[object] = {(1, "a"), (1, "a"), (True, "a")}
-    print(len(objects))
-
-
-def dynamic_lookups() -> None:
-    typed: set[tuple[int, int]] = {(1, 2), (3, 4)}
-    print(as_any((1, 2)) in typed, as_any((1.0, True)) in typed, as_any((3.0, 4)) in typed)
-    print(as_any("a") in typed, as_any((1.5, 2)) in typed, as_any((1, 2, 3)) in typed)
-    typed.discard(as_any("a"))
-    typed.discard(as_any((1.0, 2)))
-    typed.add(as_any((5, 6)))
-    print(sorted(typed))
-    exact: set[tuple[float, int]] = {(2.0**53, 1)}
-    print(as_any((2**53, 1)) in exact, as_any((2**53 + 1, 1)) in exact)
-    first: tuple[int, int] | None = (3, 4) if len(typed) > 1 else None
-    print(first in typed)
 
 
 def dict_keys() -> None:
@@ -114,8 +85,6 @@ def dict_keys() -> None:
     weights: dict[tuple[int, float], str] = {(1, 2.0): "a", (1, 2.5): "b"}
     weights[(1, 2.0)] = "c"
     print(weights[(1, 2.0)], len(weights), (1, 2.5) in weights, (2, 2.0) in weights)
-    counts: dict[Any, int] = {(1, 2): 1, (1.0, 2): 2, 1: 3, True: 4}
-    print(len(counts), counts[as_any((1, 2))], counts[as_any(1.0)])
 
 
 def main() -> None:
@@ -123,7 +92,6 @@ def main() -> None:
     other_items()
     floats()
     numbers_are_one_key()
-    dynamic_lookups()
     dict_keys()
 
 

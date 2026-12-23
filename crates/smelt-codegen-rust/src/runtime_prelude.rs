@@ -311,9 +311,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // A Python program's tuples are set members and dict keys by value.
         "py_tuple_keys" => Some(demand.has(Need::PyDictOrder)),
         // Both a tuple's JSON text and its member test read items by borrow.
-        "cloned_tuple_items" => {
-            Some(demand.has(Need::JsonTyped) || demand.has(Need::PyDictOrder))
-        }
+        "cloned_tuple_items" => Some(demand.has(Need::JsonTyped) || demand.has(Need::PyDictOrder)),
         _ => need_of_flag(name).map(|need| demand.has(need)),
     }
 }
