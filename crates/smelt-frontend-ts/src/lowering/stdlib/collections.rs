@@ -1376,13 +1376,11 @@ impl ModuleBuilder<'_> {
                         )
                     })
                     .or(explicit);
-                let entry_types = type_hint.and_then(|hint| {
-                    match self.ctx.krate.types.get(hint) {
-                        Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
-                            Some((*key_ty, *value_ty))
-                        }
-                        _ => None,
+                let entry_types = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
+                    Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
+                        Some((*key_ty, *value_ty))
                     }
+                    _ => None,
                 });
                 let entries = self.map_constructor_entries(array, entry_types, body)?;
                 let ty = if let Some(hint) = type_hint {

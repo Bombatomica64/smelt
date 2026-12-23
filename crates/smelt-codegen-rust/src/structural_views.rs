@@ -917,10 +917,7 @@ fn widened_value_text(
             let arm = items.iter().position(|item| *item == held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
-            format!(
-                "{}::M{arm}({value})",
-                context.union_name(mir, wanted)
-            )
+            format!("{}::M{arm}({value})", context.union_name(mir, wanted))
         }
         // `unknown`, or a union the generated crate stores erased.
         _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),

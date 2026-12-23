@@ -331,9 +331,7 @@ impl FunctionEmitter<'_> {
         let Type::Union(items) = self.mir.types.get(ty)? else {
             return None;
         };
-        self.context
-            .is_stored_union(self.mir, ty)
-            .then_some(items)
+        self.context.is_stored_union(self.mir, ty).then_some(items)
     }
 
     /// The union arm `member` at the bindings of the call whose result is
