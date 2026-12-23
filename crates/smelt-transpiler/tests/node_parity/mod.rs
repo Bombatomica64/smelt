@@ -12,6 +12,7 @@ mod bracket_keys;
 mod builtin_receivers;
 mod call_arguments;
 mod call_attribution;
+mod const_objects;
 mod control_flow;
 mod destination_instances;
 mod erased_reads;

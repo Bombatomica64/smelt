@@ -1749,7 +1749,7 @@ impl LoweringCtx<'_> {
             return Ok((self.lower_expr(expr_id)?, None));
         }
 
-        let (place, writebacks) = self.lower_place(expr_id)?;
+        let (place, writebacks) = self.lower_mutated_place(expr_id)?;
         // A bare local is mutated in place -- unless the receiver ASSERTS it
         // at another type (`callbacks.push(..)` on an `Optional<List<T>>` local
         // proved present), in which case it takes the copy-and-write-back
