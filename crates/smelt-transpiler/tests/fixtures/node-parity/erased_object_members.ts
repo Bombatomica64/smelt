@@ -20,3 +20,15 @@ function kind(o: Text): string {
     typeof o.deep === "string", typeof o.deep === "object", typeof o.deep === "undefined"].join();
 }
 console.log(kind({}), kind({ text: "t", deep: null }), kind({ deep: "d" }));
+function when(o: Text): string {
+  let out = "";
+  if (typeof o.text === "undefined") out += "none,";
+  if (typeof o.text !== "undefined") out += "some,";
+  if (typeof o.text === "string") out += "text,";
+  if (typeof o.text !== "string") out += "other,";
+  if (typeof o.deep === "undefined") out += "no deep,";
+  if (typeof o.deep === "object") out += "null deep,";
+  if (typeof o.deep === "string") out += "deep,";
+  return out;
+}
+console.log(when({}), when({ text: "t", deep: null }), when({ deep: "d" }));

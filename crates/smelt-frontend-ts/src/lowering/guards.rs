@@ -958,9 +958,14 @@ impl ModuleBuilder<'_> {
                 let first = matches.next()?;
                 matches.all(|item| item == first).then_some(first)
             }
-            Some(Type::Optional(inner, _)) => {
+            // `typeof null` is `"object"`.
+            Some(Type::Optional(inner, absence)) => {
                 let present = self.static_typeof_match(inner, expected)?;
-                let absent = expected == "undefined";
+                let absent = expected
+                    == match absence {
+                        smelt_hir::Absence::Undefined => "undefined",
+                        smelt_hir::Absence::Null => "object",
+                    };
                 (present == absent).then_some(present)
             }
             // The absent value itself: callers decide an absent case the

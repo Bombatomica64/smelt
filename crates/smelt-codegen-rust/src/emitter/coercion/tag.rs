@@ -142,12 +142,15 @@ impl FunctionEmitter<'_> {
         }
         if let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty) {
             // A nullish test: absent at any layer (`T | null | undefined` has
-            // two).
+            // two), except that a test for `undefined` alone asks its own.
             if matches!(
                 kind,
                 smelt_hir::UnknownKind::Null | smelt_hir::UnknownKind::Undefined
             ) {
-                if matches!(self.mir.types.get(inner), Some(Type::Optional(..))) {
+                let undefined_layer = kind == smelt_hir::UnknownKind::Undefined
+                    && self.optional_absence(value_ty) == smelt_hir::Absence::Undefined;
+                if !undefined_layer && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
+                {
                     return Ok(format!(
                         "{text}.as_ref().map_or(true, Option::is_none)",
                         text = text.tight()

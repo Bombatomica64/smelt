@@ -85,3 +85,17 @@ fn optional_computed_reads() -> TestResult {
 fn erased_chain_links() -> TestResult {
     verified_program("erased_chain_links", &[]).map(drop)
 }
+
+/// Behaviour, against Node: `typeof` of a `null` is `"object"` and of an
+/// `undefined` is `"undefined"`, for a typed parameter and field that hold both.
+///
+/// Type preservation, on the same source: the parameter stays an `Option`.
+#[test]
+fn typeof_two_absences() -> TestResult {
+    let program = verified_program("typeof_two_absences", &[])?;
+    let both = generated_fn(&program, "both")?;
+    ensure(
+        !both.contains("SmeltUnknown"),
+        format!("a typed operand of `typeof` is erased:\n{both}"),
+    )
+}
