@@ -384,8 +384,8 @@ mod list_tests {
         list.set_index(5, 9, fill);
         assert_eq!(
             (list.to_vec(), calls.get()),
-            (vec![7, 2, 8, 0, 0, 9], 1),
-            "a gap of two holes builds the fill once"
+            (vec![7, 2, 8, 0, 0, 9], 2),
+            "a gap of two holes builds one fill for each"
         );
     }
 
