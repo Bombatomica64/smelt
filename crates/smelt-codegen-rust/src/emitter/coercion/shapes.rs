@@ -333,7 +333,10 @@ impl FunctionEmitter<'_> {
                 // A declared union without an enum of its own is stored erased
                 // whatever the record is instantiated at: every write, read and
                 // adapter sees the declared storage, not the instance's enum.
-                if !self.is_stored_as_declared(field.ty) {
+                // A callable field is a slot with the ABI it declares, which its
+                // writes and its calls adapt (`emitter::record_slot_abi`).
+                let is_slot = matches!(self.mir.types.get(field.ty), Some(Type::Function(_)));
+                if is_slot || !self.is_stored_as_declared(field.ty) {
                     field.ty = substitute_existing_type(self.mir, field.ty, &substitutions);
                 } else if self.is_erased_union(field.ty)
                     && let Some(unknown) = self.existing_type_id(Type::Unknown)
@@ -354,9 +357,7 @@ impl FunctionEmitter<'_> {
         }
         match self.mir.types.get(ty) {
             Some(Type::Union(_)) => self.is_erased_union(ty),
-            // A function slot has its own ABI for the parameters and the result
-            // it declares (`emitter::record_slot_abi`), which its calls adapt.
-            Some(Type::TypeParam { .. } | Type::Function(_)) | None => false,
+            Some(Type::TypeParam { .. }) | None => false,
             Some(container) => container.children().all(|child| {
                 !crate::deep_equality::mentions_type_param(self.mir, child, 0)
                     || self.is_stored_as_declared(child)
