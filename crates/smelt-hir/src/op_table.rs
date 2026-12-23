@@ -779,14 +779,6 @@ macro_rules! op_group_transcribed {
                 affix: one,
             }
                 => (format!("string_{} {haystack}, {affix}", op.remove_text()));
-            /// The length a list is being set to (`xs.length = n`), once it is
-            /// known to be one an array can have: any other throws JavaScript's
-            /// `RangeError`.
-            CheckedListLength {
-                /// The length asked for.
-                length: one,
-            }
-                => (format!("checked_list_length {length}"));
             /// Repeat a string a numeric number of times.
             ///
             /// JavaScript throws a `RangeError` for a negative or infinite count
@@ -1669,6 +1661,20 @@ macro_rules! op_group_transcribed {
                         items.join(", ")
                     )
                 );
+            /// Set a list's length (`xs.length = n`): a smaller one drops the
+            /// elements from it onward, a larger one fills the new slots with
+            /// the element type's default, as a store past the end does.
+            ListResize {
+                /// List value to mutate.
+                list: one @RECV_MUT,
+                /// The number of elements it is to have.
+                length: one @READ,
+                /// Whether `length` can be one no array has, which throws a
+                /// `RangeError`.
+                length_checked: [bool],
+            }
+                mutates(Some(list))
+                => (format!("list_resize {list}, {length}{}", if *length_checked { " checked" } else { "" }));
             /// Fill a list range with one value.
             ListFill {
                 /// List value to mutate.

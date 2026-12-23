@@ -1135,7 +1135,7 @@ export function fresh(): unknown { const v: any = {}; v.x = 1; return v; }
     );
     let unproven = emitted_function_body(&source, "fn unproven(");
     assert!(
-        unproven.contains("smelt_check_property_write(&v"),
+        unproven.contains("other => smelt_set_non_object_property(other, \"x\""),
         "a write to an absent value must throw:\n{unproven}"
     );
     let fresh = emitted_function_body(&source, "fn fresh(");

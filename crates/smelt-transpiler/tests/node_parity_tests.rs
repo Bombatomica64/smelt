@@ -2015,6 +2015,14 @@ fn race_continuations_before_timers() -> TestResult {
     verify_node_parity("race_continuations_before_timers")
 }
 
+/// A function declared to return `Promise<T>` that returns an erased value hands
+/// out the promise that value holds, arrow, `async` or declared, and its
+/// rejection.
+#[test]
+fn erased_promise_returns() -> TestResult {
+    verify_node_parity("erased_promise_returns")
+}
+
 /// Typed and erased promise reactions share JavaScript's one FIFO job queue: a
 /// reaction on a settled promise is queued when it is registered, one on a
 /// pending promise when that promise settles, so typed and erased chains

@@ -375,8 +375,22 @@ impl FunctionEmitter<'_> {
             LocalKind::Param { symbol: None } => return None,
             LocalKind::Temp => {}
         }
+        if let Some(name) = self.read_global_name(local) {
+            return Some(name.to_owned());
+        }
         let source = self.single_assigned_source(local, depth)?;
         self.place_description(source, depth.saturating_add(1))
+    }
+
+    /// The name of the module variable a compiler temporary was read from, when
+    /// that read is all it is assigned.
+    fn read_global_name(&self, local: LocalId) -> Option<&str> {
+        let mut assigned = self.temp_assigned_values(local);
+        let (Some(Rvalue::GlobalGet { global }), None) = (assigned.next(), assigned.next()) else {
+            return None;
+        };
+        let global = self.mir.globals.get(usize::try_from(*global).ok()?)?;
+        self.symbol_source_name(global.name).ok()
     }
 
     /// Emits `Object.assign` when the target is a callable JavaScript value.

@@ -686,10 +686,6 @@ impl FunctionEmitter<'_> {
                 haystack,
                 affix,
             } => self.string_remove_affix_expr(*op, haystack, affix),
-            Rvalue::CheckedListLength { length } => Ok(RustExpr::chain(format!(
-                "smelt_array_length({})",
-                self.float_operand_expr(length)?.delimited()
-            ))),
             Rvalue::StringRepeat {
                 operand,
                 count,
@@ -842,6 +838,11 @@ impl FunctionEmitter<'_> {
                 items,
                 mutate,
             } => self.list_splice_expr(list, start, delete_count.as_ref(), items, *mutate, dest_ty),
+            Rvalue::ListResize {
+                list,
+                length,
+                length_checked,
+            } => self.list_resize_expr(list, length, *length_checked),
             Rvalue::ListFill {
                 list,
                 value: fill_value,

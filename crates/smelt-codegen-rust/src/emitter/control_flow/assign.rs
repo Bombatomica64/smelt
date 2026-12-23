@@ -491,7 +491,7 @@ impl FunctionEmitter<'_> {
                     return Ok(());
                 }
                 out.push_str(&format!(
-                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {base_mut}.resize(smelt_assign_index, {default_value}); }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight(), default_value = default_value.delimited()
+                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {base_mut}.resize_with(smelt_assign_index, || {default_value}); }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight(), default_value = default_value.delimited()
                 ));
             }
             Some(Type::Tuple(items)) => {

@@ -36,3 +36,11 @@ class Hidden {
 }
 console.log(m(() => new Hidden().member()));
 console.log(m(() => new Hidden().field()));
+// A module variable, called itself and through a member.
+let shared: any = { bag: {} };
+const swap = (next: any): void => { shared = next; };
+console.log(m(() => shared(1)));
+console.log(m(() => shared.run(1)));
+console.log(m(() => shared.bag.run(1)));
+swap({ bag: { run: () => "ran" } });
+console.log(m(() => shared.bag.run(1)));

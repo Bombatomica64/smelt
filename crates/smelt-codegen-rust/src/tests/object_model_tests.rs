@@ -406,7 +406,7 @@ export function last(v: any): unknown {
         "the member is read dynamically:\n{body}"
     );
     assert!(
-        body.contains("smelt_throw_not_callable(\"v.at\")"),
+        body.contains("smelt_call_erased(") && body.contains(", \"v.at\")"),
         "the dynamic call must throw a TypeError naming the callee:\n{body}"
     );
     assert!(

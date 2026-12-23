@@ -177,7 +177,10 @@ impl LoweringCtx<'_> {
             && !matches!(
                 value,
                 Rvalue::PresentValue { .. }
-                    | Rvalue::CheckedListLength { .. }
+                    | Rvalue::ListResize {
+                        length_checked: true,
+                        ..
+                    }
                     | Rvalue::ListFromLength {
                         length_checked: true,
                         ..

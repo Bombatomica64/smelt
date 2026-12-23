@@ -3,3 +3,6 @@ m m
 2 one,three,extra
 p 1
 5 5 2
+one,three,extra,label 3 1 label,p
+object { one: [Function: one] { mark: 'm' }, three: 3, extra: 2, label: 'p' } object
+one,three,extra

@@ -122,7 +122,11 @@ impl RuntimeDemand {
             Rvalue::StringNormalizeTo { .. } => {
                 self.add(Need::StringNormalizeTo);
             }
-            Rvalue::ListFromLength {
+            Rvalue::ListResize {
+                length_checked: true,
+                ..
+            }
+            | Rvalue::ListFromLength {
                 length_checked: true,
                 ..
             }
@@ -508,9 +512,6 @@ impl RuntimeDemand {
             // Its receiver is erased, which the receiver's type asks for.
             Rvalue::PropertyWriteCheck { .. } => {}
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
-            Rvalue::CheckedListLength { .. } => {
-                self.add(Need::ListLength);
-            }
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }
@@ -669,6 +670,7 @@ impl RuntimeDemand {
             | Rvalue::ListReduce { .. }
             | Rvalue::ListSlice { .. }
             | Rvalue::ListSplice { .. }
+            | Rvalue::ListResize { .. }
             | Rvalue::ListFill { .. }
             | Rvalue::ListCopyWithin { .. }
             | Rvalue::ListWith { .. }

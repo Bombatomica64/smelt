@@ -22,3 +22,7 @@ TypeError: local is not a function
 TypeError: this.inner.go is not a function
 TypeError: this[#inner].go is not a function
 TypeError: this[#run] is not a function
+TypeError: shared is not a function
+TypeError: shared.run is not a function
+TypeError: shared.bag.run is not a function
+no throw

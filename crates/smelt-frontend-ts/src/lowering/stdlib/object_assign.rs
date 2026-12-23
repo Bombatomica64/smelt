@@ -152,8 +152,21 @@ impl ModuleBuilder<'_> {
         let mut sources = Vec::with_capacity(source_args.len());
         let mut record_ty = None;
         for source_arg in source_args {
-            let source = self.argument_with_hint(source_arg, body, record_ty)?;
-            let source_ty = Self::expr_ty(body, source);
+            let mut source = self.argument_with_hint(source_arg, body, record_ty)?;
+            let mut source_ty = Self::expr_ty(body, source);
+            // A function's own members are read through its erased view.
+            let resolved = self.type_param_constraint_or_self(source_ty);
+            if matches!(self.ctx.krate.types.get(resolved), Some(Type::Function(_))) {
+                source_ty = self.erase_with(ErasureReason::UnmodeledType, "callable object");
+                source = body.push_expr(Expr {
+                    kind: ExprKind::UnknownCast {
+                        value: source,
+                        target: source_ty,
+                    },
+                    ty: source_ty,
+                    span: self.span(source_arg.span().start, source_arg.span().end),
+                });
+            }
             if let Some(source_record_ty) = self.object_assign_record_source_type(source_ty) {
                 if let Some(expected_ty) = record_ty {
                     if source_record_ty != expected_ty {

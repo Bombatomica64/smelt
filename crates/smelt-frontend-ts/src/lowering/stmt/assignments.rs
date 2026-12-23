@@ -752,9 +752,8 @@ impl ModuleBuilder<'_> {
     ///
     /// Every spelling of a store (`=`, `op=`, `++`, in a statement or in an
     /// expression) goes through here, because one target is an operation and not
-    /// a place: `list.length`. Setting it resizes the list. A smaller length
-    /// removes every element from it onward, which is `list.splice(length)`.
-    /// A larger one leaves the list as it is.
+    /// a place: `list.length`. Setting it resizes the list
+    /// ([`ExprKind::ListResize`]).
     pub(in crate::lowering) fn store_statement(
         &mut self,
         target: smelt_hir::ExprId,
@@ -770,42 +769,36 @@ impl ModuleBuilder<'_> {
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Stmt::Assign { target, value };
         }
-        let span = Self::body_expr_span(body, target);
-        let start = self.checked_list_length(value, span, body);
-        Stmt::Expr(body.push_expr(Expr {
-            kind: ExprKind::ListSplice {
+        let literal = match body.expr_at(value).map(|expr| &expr.kind) {
+            Some(ExprKind::Literal(Literal::Float(length))) => Some(*length),
+            _ => None,
+        };
+        // A length of zero only removes, and is the splice a program that
+        // empties its list writes.
+        let (kind, ty) = if literal == Some(0.0) {
+            let splice = ExprKind::ListSplice {
                 list,
-                start,
+                start: value,
                 delete_count: None,
                 items: Vec::new(),
                 mutate: true,
-            },
-            ty: list_ty,
-            span,
-        }))
-    }
-
-    /// `length`, checked to be one an array can have. A literal one needs no
-    /// check.
-    fn checked_list_length(
-        &mut self,
-        length: smelt_hir::ExprId,
-        span: Span,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        if matches!(
-            body.expr_at(length).map(|expr| &expr.kind),
-            Some(ExprKind::Literal(Literal::Float(value)))
-                if value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(value)
-        ) {
-            return length;
-        }
-        let ty = self.ctx.krate.types.intern(Type::Float);
-        body.push_expr(Expr {
-            kind: ExprKind::CheckedListLength { length },
+            };
+            (splice, list_ty)
+        } else {
+            let resize = ExprKind::ListResize {
+                list,
+                length: value,
+                length_checked: !literal.is_some_and(|length| {
+                    length.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&length)
+                }),
+            };
+            (resize, self.ctx.krate.types.intern(Type::UNDEFINED))
+        };
+        Stmt::Expr(body.push_expr(Expr {
+            kind,
             ty,
-            span,
-        })
+            span: Self::body_expr_span(body, target),
+        }))
     }
 
     /// Lower a plain array destructuring assignment statement.

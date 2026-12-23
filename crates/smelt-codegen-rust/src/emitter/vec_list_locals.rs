@@ -58,8 +58,8 @@
 //! * the receiver of `push` and of a length read (`Vec` has both), and the
 //!   base of an element write `xs[i] = v` (grown with `resize`, written
 //!   through `IndexMut`);
-//! * the base of an element read `xs[i]`, in any position (rendered through
-//!   [`super::list_read_expr`], which reads a `Vec` in place);
+//! * the base of an element read `xs[i]`, in any position but a callee
+//!   (rendered through [`super::list_read_expr`], which reads a `Vec` in place);
 //! * a hand-off: the moved operand of a `return`, a tuple/list/struct
 //!   literal element, a pushed item, a stored element, or a plain
 //!   `let`/assignment. The
@@ -283,6 +283,12 @@ fn read_tally(function: &MirFunction, local: LocalId) -> ReadTally {
             .native
             .saturating_add(usize::from(is_element_read(operand, local)));
     };
+    // Calling an element (`handlers[0]()`) also passes the list as `this`, which
+    // is the shared array: a second read, in no supported position.
+    let count_receiver = |counts: &mut ReadTally, callee: Option<&Operand>| {
+        let read = callee.is_some_and(|operand| is_element_read(operand, local));
+        counts.total = counts.total.saturating_add(usize::from(read));
+    };
     for block in &function.blocks {
         for statement in &block.statements {
             statement.reads(|read| match read {
@@ -292,9 +298,20 @@ fn read_tally(function: &MirFunction, local: LocalId) -> ReadTally {
                 Read::Operand(operand) => count_operand(&mut tally, operand),
             });
             tally = tally.add(supported_statement_reads(statement, local));
+            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
+                count_receiver(&mut tally, called_value(value));
+            }
         }
         if let Some(terminator) = &block.terminator {
             terminator.reads(|operand| count_operand(&mut tally, operand));
+            if let Terminator::Call { callee, .. } = terminator {
+                let called = match callee {
+                    Callee::Indirect(operand) => Some(operand),
+                    Callee::Op(value, _) => called_value(value),
+                    _ => None,
+                };
+                count_receiver(&mut tally, called);
+            }
             if let Terminator::Return(operand) = terminator {
                 tally.hand_offs = tally
                     .hand_offs
@@ -303,6 +320,15 @@ fn read_tally(function: &MirFunction, local: LocalId) -> ReadTally {
         }
     }
     tally
+}
+
+/// The function value `value` calls, for a call of one.
+fn called_value(value: &Rvalue) -> Option<&Operand> {
+    if let Rvalue::ClosureCall { callee, .. } | Rvalue::ClosureCallSpread { callee, .. } = value {
+        Some(callee)
+    } else {
+        None
+    }
 }
 
 /// Whether `local` is moved whole into another candidate (lowering's chain

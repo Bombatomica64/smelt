@@ -874,7 +874,8 @@ impl FunctionEmitter<'_> {
     /// The number of elements an array of `length` has, as a `usize`: `length`
     /// rounded into range, or, where JavaScript throws for one that is no array
     /// length, checked to be one.
-    fn array_length_expr(&self, length: &Operand, checked: bool) -> Result<RustExpr, EmitError> {
+    pub(super) fn array_length_expr(
+        &self, length: &Operand, checked: bool) -> Result<RustExpr, EmitError> {
         if checked {
             return Ok(RustExpr::cast(format!(
                 "smelt_array_length({}) as usize",

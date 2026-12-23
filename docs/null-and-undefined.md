@@ -51,9 +51,12 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   nothing at run time: `kind::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n)`. The representation plan decides which
   functions get it (`emitter::absence_policy`); every other generic function keeps its plain signature. A `T` held by a
   class is not covered yet: its `null` reads as `undefined` there.
-- A write past the end of a typed list (`xs[5] = v` on a list of two) fills the slots between with the element type's
-  default, where JavaScript leaves them empty, because real code writes such lists and never reads those slots (Hono's
-  router builds one from index 1); decided by the project owner on 2026-12-23.
+- A write past the end of a typed list (`xs[5] = v` on a list of two), and a `length` that grows one (`xs.length = 5`),
+  fill the new slots with the element type's default, where JavaScript leaves them empty, because real code writes such
+  lists and never reads those slots (Hono's router builds one from index 1); decided by the project owner on 2026-12-23.
+  A slot is `undefined` where the element type allows it. Otherwise it is made up: a class instance with every field at
+  its default, a function that answers its return type's default, an empty `Map`, an invalid `Date`. Reading such a slot
+  answers that value where JavaScript answers `undefined`.
 - Apart from that, an absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 

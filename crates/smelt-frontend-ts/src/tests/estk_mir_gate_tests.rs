@@ -44,10 +44,10 @@ export function raw(name: string): string {
     Ok(())
 }
 
-/// `arr.length = n` (the array-resize idiom) lowers to an in-place truncating
-/// splice rather than an assignment to a `Len` expression, which MIR rejects.
+/// `arr.length = n` (the array-resize idiom) lowers to an in-place resize
+/// rather than an assignment to a `Len` expression, which MIR rejects.
 #[test]
-fn array_length_assignment_lowers_to_splice() -> Result<(), String> {
+fn array_length_assignment_lowers_to_a_resize() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r"
@@ -64,13 +64,12 @@ export function truncate<T>(arr: T[], n: number): T[] {
     ensure!(
         body.exprs.iter().any(|expr| matches!(
             &expr.kind,
-            ExprKind::ListSplice {
-                delete_count: None,
-                mutate: true,
+            ExprKind::ListResize {
+                length_checked: true,
                 ..
             }
         )),
-        "expected `arr.length = n` to lower to a truncating in-place splice",
+        "expected `arr.length = n` to lower to a checked in-place resize",
     );
     Ok(())
 }
