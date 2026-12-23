@@ -298,7 +298,9 @@ fn read_tally(function: &MirFunction, local: LocalId) -> ReadTally {
                 Read::Operand(operand) => count_operand(&mut tally, operand),
             });
             tally = tally.add(supported_statement_reads(statement, local));
-            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
+            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
+                statement
+            {
                 count_receiver(&mut tally, called_value(value));
             }
         }

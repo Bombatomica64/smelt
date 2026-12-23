@@ -791,11 +791,8 @@ pub(crate) struct CarrierUse {
 /// settles the prelude once the program is written, so a need here may gate
 /// runtime items only: no rendering choice reads it, and its `requires`
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
-pub(crate) const EMITTED_NEEDS: &[Need] = &[
-    Need::UnionArmExcluded,
-    Need::PanicRaise,
-    Need::PanicRoute,
-];
+pub(crate) const EMITTED_NEEDS: &[Need] =
+    &[Need::UnionArmExcluded, Need::PanicRaise, Need::PanicRoute];
 
 /// The closed set of everything one program demands of the runtime.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

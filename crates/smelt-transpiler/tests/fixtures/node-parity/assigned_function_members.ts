@@ -19,5 +19,5 @@ const proto = (plain as any).prototype;
 proto.used = true;
 const copy: any = Object.assign({}, kit as any, plain);
 console.log(Object.keys(copy).join(), copy.three, Object.values(plain).length, Object.entries(plain).join());
-console.log(typeof copy, copy, typeof Object.assign({ base: 1 }, plain));
+console.log(typeof copy, copy.one(4), copy.label, typeof Object.assign({ base: 1 }, plain));
 console.log(Object.keys({ ...(kit as any) }).join());
