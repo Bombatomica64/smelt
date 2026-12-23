@@ -227,11 +227,80 @@ impl Interval {
     }
 }
 
+/// What is known about one candidate at one program point.
+///
+/// Candidates are closed under `+` and `-`, and one that no guard bounds can
+/// overflow to an infinity, so `x - x` of it is `NaN`: a value outside every
+/// interval, for which `<` and `>=` are both false.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Value {
+    /// Holds the value whenever it is not `NaN`.
+    range: Interval,
+    /// Whether the value may be `NaN`.
+    maybe_nan: bool,
+}
+
+impl Value {
+    /// A number (never `NaN`) inside `range`.
+    const fn number(range: Interval) -> Self {
+        Self {
+            range,
+            maybe_nan: false,
+        }
+    }
+
+    /// Any value at all.
+    const fn any() -> Self {
+        Self {
+            range: Interval { lo: None, hi: None },
+            maybe_nan: true,
+        }
+    }
+
+    /// The value of `a + b`; adding opposite infinities gives `NaN`.
+    fn add(self, other: Self) -> Self {
+        let (left, right) = (self.range, other.range);
+        let opposite =
+            (left.lo.is_none() && right.hi.is_none()) || (left.hi.is_none() && right.lo.is_none());
+        Self {
+            range: left.add(right),
+            maybe_nan: self.maybe_nan || other.maybe_nan || opposite,
+        }
+    }
+
+    /// The value of `a - b`; subtracting equal infinities gives `NaN`.
+    fn sub(self, other: Self) -> Self {
+        let (left, right) = (self.range, other.range);
+        let equal =
+            (left.lo.is_none() && right.lo.is_none()) || (left.hi.is_none() && right.hi.is_none());
+        Self {
+            range: left.sub(right),
+            maybe_nan: self.maybe_nan || other.maybe_nan || equal,
+        }
+    }
+
+    /// The smallest value containing both.
+    fn join(self, other: Self) -> Self {
+        Self {
+            range: self.range.join(other.range),
+            maybe_nan: self.maybe_nan || other.maybe_nan,
+        }
+    }
+
+    /// `self` widened by `next`; see [`Interval::widen`].
+    fn widen(self, next: Self, thresholds: &[i128]) -> Self {
+        Self {
+            range: self.range.widen(next.range, thresholds),
+            maybe_nan: self.maybe_nan || next.maybe_nan,
+        }
+    }
+}
+
 /// Abstract value of every candidate local at one program point.
 ///
 /// `None` for the whole state means the point is unreachable; `None` for one
 /// candidate means it holds no value yet on any path reaching the point.
-type State = Option<Vec<Option<Interval>>>;
+type State = Option<Vec<Option<Value>>>;
 
 /// Each candidate's definition sites.
 type Definitions = HashMap<LocalId, Vec<Definition>>;
@@ -243,7 +312,7 @@ type Offset = (LocalId, LocalId, i128);
 type LocalSet = HashSet<LocalId>;
 
 /// Joins two candidate values.
-fn join_value(left: Option<Interval>, right: Option<Interval>) -> Option<Interval> {
+fn join_value(left: Option<Value>, right: Option<Value>) -> Option<Value> {
     match (left, right) {
         (Some(left), Some(right)) => Some(left.join(right)),
         (value, None) | (None, value) => value,
@@ -710,16 +779,16 @@ impl Analysis<'_> {
     /// MIR treats a user binding as defined on entry (it is declared with its
     /// type's default, `0` for a number), so its entry value is `[0, 0]`; a
     /// temporary holds nothing until its definition.
-    fn initial_state(&self) -> Vec<Option<Interval>> {
+    fn initial_state(&self) -> Vec<Option<Value>> {
         self.user_bindings
             .iter()
-            .map(|is_binding| is_binding.then(|| Interval::point(0)))
+            .map(|is_binding| is_binding.then(|| Value::number(Interval::point(0))))
             .collect()
     }
 
-    /// The state that assumes nothing: every candidate may hold any integer.
-    fn top_state(&self) -> Vec<Option<Interval>> {
-        vec![Some(Interval { lo: None, hi: None }); self.candidates.locals.len()]
+    /// The state that assumes nothing: every candidate may hold anything.
+    fn top_state(&self) -> Vec<Option<Value>> {
+        vec![Some(Value::any()); self.candidates.locals.len()]
     }
 
     /// Reverse post-order of the blocks reachable from the entry.
@@ -859,7 +928,7 @@ impl Analysis<'_> {
     }
 
     /// Applies one statement's effect on candidate values.
-    fn apply(&self, statement: &Statement, state: &mut [Option<Interval>]) {
+    fn apply(&self, statement: &Statement, state: &mut [Option<Value>]) {
         let (dest, value) = match statement {
             Statement::Assign { dest, value }
             | Statement::AssignPlace {
@@ -875,38 +944,38 @@ impl Analysis<'_> {
         }
     }
 
-    /// Interval of an integer definition form under `state`.
-    fn evaluate(&self, value: &Rvalue, state: &[Option<Interval>]) -> Option<Interval> {
+    /// Value of an integer definition form under `state`.
+    fn evaluate(&self, value: &Rvalue, state: &[Option<Value>]) -> Option<Value> {
         match value {
-            Rvalue::Use(operand) => self.operand_interval(operand, state),
+            Rvalue::Use(operand) => self.operand_value(operand, state),
             Rvalue::Binary {
                 op: BinOp::Add,
                 lhs,
                 rhs,
             } => Some(
-                self.operand_interval(lhs, state)?
-                    .add(self.operand_interval(rhs, state)?),
+                self.operand_value(lhs, state)?
+                    .add(self.operand_value(rhs, state)?),
             ),
             Rvalue::Binary {
                 op: BinOp::Sub,
                 lhs,
                 rhs,
             } => Some(
-                self.operand_interval(lhs, state)?
-                    .sub(self.operand_interval(rhs, state)?),
+                self.operand_value(lhs, state)?
+                    .sub(self.operand_value(rhs, state)?),
             ),
-            Rvalue::Len { .. } => Some(Interval::new(Some(0), Some(MAX_LENGTH))),
-            _ => Some(Interval { lo: None, hi: None }),
+            Rvalue::Len { .. } => Some(Value::number(Interval::new(Some(0), Some(MAX_LENGTH)))),
+            _ => Some(Value::any()),
         }
     }
 
-    /// Interval of a candidate local or integral constant; `None` when the
-    /// local holds nothing yet. Anything else is unbounded.
-    fn operand_interval(&self, operand: &Operand, state: &[Option<Interval>]) -> Option<Interval> {
+    /// Value of a candidate local or integral constant; `None` when the local
+    /// holds nothing yet. Anything else may be any value.
+    fn operand_value(&self, operand: &Operand, state: &[Option<Value>]) -> Option<Value> {
         if let Operand::Const(constant) = operand {
             return Some(
                 integral_constant(constant)
-                    .map_or(Interval { lo: None, hi: None }, Interval::point),
+                    .map_or_else(Value::any, |value| Value::number(Interval::point(value))),
             );
         }
         match operand
@@ -914,7 +983,7 @@ impl Analysis<'_> {
             .and_then(|local| self.candidates.index.get(&local))
         {
             Some(&position) => state[position],
-            None => Some(Interval { lo: None, hi: None }),
+            None => Some(Value::any()),
         }
     }
 
@@ -948,7 +1017,7 @@ impl Analysis<'_> {
             .collect()
     }
 
-    /// The comparison a `switch` condition tests, normalized so `true` means `lhs op rhs`.
+    /// The comparison a `switch` condition tests.
     ///
     /// The condition must be defined in the same block by a comparison (through
     /// any number of `!`), and neither compared operand may be redefined between
@@ -997,7 +1066,6 @@ impl Analysis<'_> {
                     if redefined {
                         return None;
                     }
-                    let op = if negated { negate(*op) } else { *op };
                     let offsets = compared
                         .iter()
                         .filter_map(|local| self.offset_of(&statements[..position], *local))
@@ -1011,7 +1079,8 @@ impl Analysis<'_> {
                         })
                         .collect();
                     return Some(Guard {
-                        op,
+                        op: *op,
+                        negated,
                         lhs: lhs.clone(),
                         rhs: rhs.clone(),
                         offsets,
@@ -1024,7 +1093,8 @@ impl Analysis<'_> {
 
     /// `(compared, base, offset)` when `compared` was last defined in
     /// `statements` as `base + offset` (or `base - c`) for a candidate `base`
-    /// that the rest of `statements` does not redefine.
+    /// that still holds the value the definition read: neither the definition
+    /// itself (`i = i - 1`) nor a later statement redefines it.
     fn offset_of(&self, statements: &[Statement], compared: LocalId) -> Option<Offset> {
         let (position, value) = statements.iter().enumerate().rev().find_map(
             |(position, statement)| match statement {
@@ -1060,7 +1130,7 @@ impl Analysis<'_> {
         if !self.candidates.contains(base) {
             return None;
         }
-        let redefined = statements[position + 1..].iter().any(|statement| {
+        let redefined = statements[position..].iter().any(|statement| {
             matches!(statement,
                 Statement::Assign { dest, .. }
                 | Statement::AssignPlace { place: Place::Local(dest), .. } if *dest == base)
@@ -1072,17 +1142,26 @@ impl Analysis<'_> {
     ///
     /// A compared temporary that is `base + offset` also bounds `base`, so
     /// `i + 1 < xs.length` bounds `i` itself.
+    ///
+    /// Only `!=` holds for a `NaN`. So where an ordering or `==` holds, both
+    /// operands are numbers; where `!=` holds or an ordering fails, an operand
+    /// that may be `NaN` is a reason of its own, and nothing is learned.
     fn refine(&self, state: &State, guard: &Guard, sense: bool) -> State {
         let mut state = state.clone()?;
         let (lhs, rhs) = (&guard.lhs, &guard.rhs);
-        let op = if sense { guard.op } else { negate(guard.op) };
-        let (Some(left), Some(right)) = (
-            self.operand_interval(lhs, &state),
-            self.operand_interval(rhs, &state),
+        let holds = sense != guard.negated;
+        let op = if holds { guard.op } else { negate(guard.op) };
+        let (Some(left_value), Some(right_value)) = (
+            self.operand_value(lhs, &state),
+            self.operand_value(rhs, &state),
         ) else {
             return Some(state);
         };
-        let (left, right) = compared(op, left, right);
+        let nan_explains = op.is_negated_equality() || (!holds && !op.is_equality());
+        if nan_explains && (left_value.maybe_nan || right_value.maybe_nan) {
+            return Some(state);
+        }
+        let (left, right) = compared(op, left_value.range, right_value.range);
         if left.is_empty() || right.is_empty() {
             return None;
         }
@@ -1091,7 +1170,7 @@ impl Analysis<'_> {
                 .local()
                 .and_then(|local| self.candidates.index.get(&local))
             {
-                state[position] = Some(refined);
+                state[position] = Some(Value::number(refined));
             }
         }
         for (compared, base, offset) in &guard.offsets {
@@ -1104,19 +1183,27 @@ impl Analysis<'_> {
             let (Some(compared), Some(current)) = (state[compared], state[base]) else {
                 continue;
             };
-            let shifted = |bound: Option<i128>| bound.map(|value| value - offset);
+            // A sum that rounds to `2^53` can be any of its neighbours; below
+            // that the addition was exact.
+            let shifted = |bound: Option<i128>| {
+                bound
+                    .filter(|value| value.abs() < EXACT_LIMIT)
+                    .map(|value| value - offset)
+            };
             let refined = current
-                .at_least(shifted(compared.lo))
-                .at_most(shifted(compared.hi));
+                .range
+                .at_least(shifted(compared.range.lo))
+                .at_most(shifted(compared.range.hi));
             if refined.is_empty() {
                 return None;
             }
-            state[base] = Some(refined);
+            state[base] = Some(Value::number(refined));
         }
         Some(state)
     }
 
-    /// Per candidate: the join of the intervals of all its reachable definitions.
+    /// Per candidate that is never `NaN`: the join of the intervals of all its
+    /// reachable definitions.
     ///
     /// A user binding also includes its implicit entry value `0`.
     fn definition_hulls(
@@ -1162,12 +1249,14 @@ impl Analysis<'_> {
         }
         let mut hulls = HashMap::new();
         for (position, local) in self.candidates.locals.iter().enumerate() {
-            let mut hull = self.user_bindings[position].then(|| Interval::point(0));
+            let mut hull = self.user_bindings[position].then(|| Value::number(Interval::point(0)));
             for value in values[position].iter().flatten() {
                 hull = join_value(hull, *value);
             }
-            if let Some(hull) = hull {
-                hulls.insert(*local, hull);
+            if let Some(hull) = hull
+                && !hull.maybe_nan
+            {
+                hulls.insert(*local, hull.range);
             }
         }
         hulls
@@ -1178,12 +1267,14 @@ impl Analysis<'_> {
 type DefinitionStop = (usize, usize, usize);
 
 /// One definition's interval: `None` until a reachable sweep has evaluated it.
-type DefinitionValue = Option<Option<Interval>>;
+type DefinitionValue = Option<Option<Value>>;
 
 /// A `switch` condition resolved to the comparison it tests.
 struct Guard {
-    /// The comparison, already negated for any `!` between it and the switch.
+    /// The comparison.
     op: BinOp,
+    /// Whether an odd number of `!` stands between it and the switch.
+    negated: bool,
     /// Left compared operand.
     lhs: Operand,
     /// Right compared operand.
@@ -1245,7 +1336,7 @@ fn exclude_point(value: Interval, other: Interval) -> Interval {
     value
 }
 
-/// The comparison that holds exactly when `op` does not (operands are never `NaN`).
+/// The comparison that holds exactly when `op` does not, for operands that are not `NaN`.
 const fn negate(op: BinOp) -> BinOp {
     match op.negated() {
         Some(negated) => negated,
@@ -1867,6 +1958,50 @@ mod tests {
             output.contains("primitive_cast_float copy %0"),
             "a number context reads the counter through ToFloat:\n{output}"
         );
+    }
+
+    /// `i = i - 1; if (i >= 0)` tests the stepped `i`: the guard says nothing
+    /// about the value the step read, which no longer exists.
+    #[test]
+    fn guard_after_a_step_does_not_shift_the_stepped_counter() {
+        let output = optimized(
+            "function down(xs: number[]): number { let i = 3; let s = 0; \
+             do { i--; s += xs[i] ?? 100; } while (i >= 0); return s; }\n\
+             function two(): number { let n = 5; let c = 0; \
+             do { n -= 2; c++; } while (n > 0); return n * 100 + c; }\n\
+             function out(): number { let k = 3; \
+             while (true) { k -= 1; if (k < 0) break; } return k; }\n\
+             console.log(down([1]), two(), out());\n",
+        );
+        assert_eq!(binding_type(&output, "down", "i"), "i64", "{output}");
+        assert_eq!(binding_type(&output, "two", "n"), "i64", "{output}");
+        assert_eq!(binding_type(&output, "out", "k"), "i64", "{output}");
+    }
+
+    /// The same mistake on the upper side made a reachable edge look dead, so
+    /// the definition behind it was not counted.
+    #[test]
+    fn guard_after_a_step_keeps_the_edge_reachable() {
+        let output = optimized(
+            "function f(xs: number[]): number { let i = 0; let k = 0; i++; \
+             if (i < 2) { k = k - 1; } return (xs[k] ?? 100) + k; }\n\
+             console.log(f([1]));\n",
+        );
+        assert_eq!(binding_type(&output, "f", "k"), "i64", "{output}");
+    }
+
+    /// `x - x` of an overflowing `x` is `NaN`: neither `n < 5` nor `n >= 5`
+    /// holds, so the inner definition runs.
+    #[test]
+    fn guard_on_a_possible_nan_refines_only_the_edge_where_it_holds() {
+        let output = optimized(
+            "function f(xs: number[]): number { let x = 1; \
+             for (let r = 0; r < 1100; r++) x = x + x; \
+             const n = x - x; let k = 0; \
+             if (!(n < 5)) { if (!(n >= 5)) { k = k - 1; } } \
+             return (xs[k] ?? 100) + k; }\nconsole.log(f([1]));\n",
+        );
+        assert_eq!(binding_type(&output, "f", "k"), "i64", "{output}");
     }
 
     #[test]

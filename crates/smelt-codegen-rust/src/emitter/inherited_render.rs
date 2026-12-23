@@ -324,6 +324,31 @@ impl<'mir> FunctionEmitter<'mir> {
             .map(|receiver| receiver.owner)
     }
 
+    /// The class the source names for `receiver`, the receiver of a call. In a
+    /// body copied into a subclass, `this` is an instance of the subclass, but
+    /// `this.m()` still calls the method the instance has: only a body written
+    /// in the class that overrides `m` reaches the ancestor's with `super`.
+    pub(super) fn written_receiver_class(
+        &self,
+        receiver: &Operand,
+    ) -> Result<Option<Symbol>, EmitError> {
+        let written = receiver
+            .local()
+            .filter(|local| self.is_method_receiver(*local))
+            .and_then(|local| {
+                let body = self.mir.function(self.function.id)?;
+                crate::classify::declared_local_type(&body.locals, local)
+            });
+        let ty = match written {
+            Some(ty) => ty,
+            None => self.operand_ty(receiver)?,
+        };
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => Some(*name),
+            _ => None,
+        })
+    }
+
     /// The receiver of this copied body as a closure with `captures` holds it.
     pub(super) fn captured_copied_receiver(
         &self,
