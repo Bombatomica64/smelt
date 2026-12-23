@@ -62,3 +62,31 @@ for (const v of [none, missing, { name: "ok" }] as any[]) {
   try { read = unchecked(v, ""); } catch (e) { read = String(e); }
   console.log(read, "|", unchecked(v, "s"));
 }
+
+// An array test leaves the array, without the absences.
+function items(v: string[] | number | null | undefined): string {
+  if (typeof v === "number") return "n";
+  if (Array.isArray(v)) return v.join("+") + v.length;
+  return v === null ? "null" : "undefined";
+}
+function pair(v: [string, number] | number | undefined): string {
+  if (typeof v === "number") return "n";
+  return Array.isArray(v) ? v[0] + v[1] : "u";
+}
+console.log(items(["a", "b"]), items(3), items(null), items(undefined), pair(["a", 1]), pair(4), pair(undefined));
+
+// An assertion to one arm, where the result may be absent, keeps an absent value.
+function textOr(skip: boolean, x: string | number | undefined): string | undefined {
+  return skip ? undefined : (x as string);
+}
+function textOrBoth(skip: boolean, x: string | number | null | undefined): string | null | undefined {
+  return skip ? undefined : (x as string);
+}
+console.log(textOr(false, "a"), textOr(true, "a"), textOr(false, undefined));
+console.log(textOrBoth(false, "b"), textOrBoth(false, null), textOrBoth(false, undefined), textOrBoth(true, "z"));
+
+// A function is a present object of its own name and length.
+interface Named { name: string; length: number }
+function shown(f: Named | null | undefined): string { return f ? f.name + f.length : String(f); }
+function hello(a: number): number { return a; }
+console.log(shown(hello), shown(null), shown(undefined));

@@ -41,8 +41,8 @@ impl ModuleBuilder<'_> {
         // list would throw away its element types (`typeof p === 'object'`
         // leaves only the `[keyof T, unknown]` arm, then `Array.isArray(p)`).
         // An array is never absent, so an optional one loses its absences.
-        let present_ty =
-            local_ty.map(|ty| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0);
+        let present_ty = local_ty
+            .map(|ty| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0);
         if let Some(ty) = present_ty
             && matches!(
                 self.ctx.krate.types.get(ty),
