@@ -1724,7 +1724,8 @@ impl ModuleBuilder<'_> {
         fields
     }
 
-    /// Parameter types, names and the method's display name of `method` on a receiver of type `receiver`.
+    /// Parameter types, names and the method's display name of `method` on a
+    /// receiver of type `receiver`: one parameter for each argument of a call.
     fn method_parameters(
         &self,
         receiver: TypeId,
@@ -1746,10 +1747,12 @@ impl ModuleBuilder<'_> {
                             if let Some(function) = self.item_function(*id)
                                 && matches!(function.owner, smelt_hir::FunctionOwner::ClassMethod { method: m, .. } if m == method)
                             {
+                                // The first parameter is `this`, which a
+                                // call does not list among its arguments.
+                                let params = function.params.get(1..).unwrap_or_default();
                                 return Some((
-                                    function.params.iter().map(|param| param.ty).collect(),
-                                    function
-                                        .params
+                                    params.iter().map(|param| param.ty).collect(),
+                                    params
                                         .iter()
                                         .map(|param| self.source_symbol(param.name))
                                         .collect(),
