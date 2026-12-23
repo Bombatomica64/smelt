@@ -21,7 +21,7 @@
 use oxc::ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentOperator,
     AssignmentTarget, BinaryExpression, BinaryOperator, CallExpression, ComputedMemberExpression, Expression, ForOfStatement,
-    Program, StaticMemberExpression,
+    Program, StaticMemberExpression, UnaryExpression, UnaryOperator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -124,16 +124,6 @@ impl ModuleBuilder<'_> {
             ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
                 let key = self.ctx.krate.symbols.get(*field);
                 key.is_some() && self.record_lookup_may_miss(body, *receiver, key, None)
-            }
-            // `identity(p)`: an instance of a generic return takes the type of
-            // the argument that binds it, absent case included.
-            ExprKind::Call { args, .. }
-                if matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) =>
-            {
-                args.iter().any(|argument| {
-                    Self::expr_ty(body, *argument) == expr.ty
-                        && self.record_read_may_miss(body, *argument)
-                })
             }
             // A conversion that keeps the absent case.
             ExprKind::UnknownCast { value: inner, .. } | ExprKind::TypeAssert { value: inner }
@@ -582,11 +572,27 @@ impl ModuleBuilder<'_> {
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if self.record_read_may_miss(body, value) {
+        if self.record_read_may_miss(body, value) || self.is_nullish_record(body, value) {
             self.checked_present(value, object_use, body)
         } else {
             value
         }
+    }
+
+    /// Whether `value` is a record its type tells `null` from `undefined` for.
+    /// The source uses one as an object only where no `null` is in sight: a
+    /// parameter an unchecked one reaches, or what a generic function or a
+    /// callback made of it.
+    fn is_nullish_record(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        let types = &self.ctx.krate.types;
+        let (record, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
+        undefined
+            && null
+            && matches!(
+                types.get(record),
+                Some(Type::Class { .. } | Type::Dict(..))
+            )
     }
 
     /// `value` without its absent cases, which throw the `TypeError` of
@@ -620,6 +626,9 @@ impl ModuleBuilder<'_> {
         })
     }
 }
+
+/// The `TypeError` of JavaScript's `ToObject` for an absent value.
+const TO_OBJECT_ERROR: &str = "Cannot convert undefined or null to object";
 
 /// AST visitor collecting the expressions used where JavaScript needs an object.
 struct ObjectPositions<'source> {
@@ -683,7 +692,7 @@ fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<Option<&'a s
     match &member.object {
         Expression::Identifier(namespace) => matches!(
             member.property.name.as_str(),
-            "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
+            "assign" | "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
         )
         .then(|| Some(namespace.name.as_str())),
         Expression::StaticMemberExpression(method) => (member.property.name == "call"
@@ -715,6 +724,19 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
             ),
             _ => {}
         }
+    }
+
+    /// The object of `delete object.name`, which converts it to one instead of
+    /// reading the member.
+    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
+        walk::walk_unary_expression(self, unary);
+        let object = match &unary.argument {
+            _ if unary.operator != UnaryOperator::Delete => return,
+            Expression::StaticMemberExpression(member) if !member.optional => &member.object,
+            Expression::ComputedMemberExpression(member) if !member.optional => &member.object,
+            _ => return,
+        };
+        self.record(object, ObjectUse::Other(TO_OBJECT_ERROR.to_owned()));
     }
 
     /// The object of `key in object`.
@@ -759,9 +781,7 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
             && let Some(source) = call.arguments.first().and_then(Argument::as_expression)
         {
             let position = ObjectPosition {
-                object_use: ObjectUse::Other(
-                    "Cannot convert undefined or null to object".to_owned(),
-                ),
+                object_use: ObjectUse::Other(TO_OBJECT_ERROR.to_owned()),
                 host: host.map(str::to_owned),
             };
             self.positions.push((source.span(), position));

@@ -26,7 +26,8 @@ use tsrs_core::P;
 
 use crate::convert::{Converter, location_of};
 
-/// A parameter or variable: its file's program path, and where its name starts.
+/// A parameter or variable: its file's program path, and where its name (or a
+/// parameter's pattern) starts.
 type Binding = (String, u32);
 
 /// The arguments seen so far, as the values they bring to parameters.
@@ -246,9 +247,14 @@ fn arguments_order(declaration: P<Node>) -> impl Iterator<Item = P<Node>> {
         })
 }
 
-/// `parameter`, when it declares one name.
+/// `parameter`, when it declares one name or the members of an object.
 fn named_parameter(parameter: P<Node>) -> Option<Binding> {
-    named_binding(parameter.as_parameter_declaration().name())
+    let name = parameter.as_parameter_declaration().name();
+    if name.kind() == Kind::ObjectBindingPattern {
+        let location = location_of(name)?;
+        return Some((location.file, location.start));
+    }
+    named_binding(name)
 }
 
 /// The binding `name` declares, when it is one name.

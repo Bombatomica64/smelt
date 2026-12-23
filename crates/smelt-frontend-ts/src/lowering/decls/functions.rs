@@ -11,6 +11,7 @@ use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
+use oxc::span::GetSpan;
 use smelt_ts_model::TsTypeKind;
 use smelt_hir::{
     Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl, Param, Type,
@@ -778,19 +779,21 @@ impl ModuleBuilder<'_> {
                 "parameter of a function in an `as any` object",
             );
         }
-        let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
-            return ty;
+        // Where the parameter's name or pattern is, and what its local is
+        // declared at (`received_param_name`).
+        let (binding, declaration) = match &param.pattern {
+            BindingPattern::BindingIdentifier(binding) => (binding.span, binding.span),
+            BindingPattern::ObjectPattern(pattern) => (pattern.span, param.span),
+            _ => return ty,
         };
-        let unchecked = self.receives_unchecked_absence(binding.span);
-        if !unchecked
-            && !self
-                .presence_widened_bindings
-                .contains_key(&binding.span.start)
-        {
+        let unchecked = self
+            .ts_facts
+            .is_some_and(|facts| facts.receives_unchecked_absence(&self.path, binding.start));
+        if !unchecked && !self.presence_widened_bindings.contains_key(&binding.start) {
             return ty;
         }
-        if self.is_record_binding(binding.span, ty) {
-            let declaration = self.span(binding.span.start, binding.span.end);
+        if self.is_record_parameter(param, ty) {
+            let declaration = self.span(declaration.start, declaration.end);
             self.note_absent_local(declaration);
             smelt_hir::type_normalize::rebuild_optional(
                 &mut self.ctx.krate.types,
@@ -803,23 +806,17 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether an absent value TypeScript did not check reaches the parameter
-    /// named at `binding` (`TsTypeFacts::receives_unchecked_absence`).
-    fn receives_unchecked_absence(
-        &self,
-        binding: oxc::span::Span,
-    ) -> bool {
-        self.ts_facts
-            .is_some_and(|facts| facts.receives_unchecked_absence(&self.path, binding.start))
-    }
-
-    /// Whether a binding named at `binding` and annotated `ty` holds a record:
+    /// Whether `param`, annotated `ty`, takes a record:
     /// a class or interface of the program, an object type or a dictionary.
     ///
     /// A type imported with `import type` orders no modules, so the item of `ty`
     /// may not be lowered yet; the checker answers for that one. (The name of an
     /// alias that already admits `null` is no record.)
-    fn is_record_binding(&self, binding: oxc::span::Span, ty: smelt_hir::TypeId) -> bool {
+    fn is_record_parameter(
+        &self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+        ty: smelt_hir::TypeId,
+    ) -> bool {
         let item = match self.ctx.krate.types.get(ty) {
             Some(Type::Class { name, .. }) => *name,
             Some(Type::Dict(..)) => return true,
@@ -829,10 +826,11 @@ impl ModuleBuilder<'_> {
             return true;
         }
         self.ts_facts.is_some_and(|facts| {
-            match facts
-                .type_at(&self.path, binding.start, binding.end)
-                .map(|ty| &ty.kind)
-            {
+            let annotated = param.type_annotation.as_ref().and_then(|annotation| {
+                let node = annotation.type_annotation.span();
+                facts.type_node_at(&self.path, node.start, node.end)
+            });
+            match annotated.map(|ty| &ty.kind) {
                 Some(TsTypeKind::Named { symbol, .. }) => symbol
                     .declaration
                     .as_ref()

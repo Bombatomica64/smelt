@@ -1145,6 +1145,14 @@ impl ModuleBuilder<'_> {
                     let item_ty = self.erase_with(ErasureReason::MissingAnnotation, "new Set([])");
                     self.ctx.krate.types.intern(Type::Set(item_ty))
                 };
+                let item_ty = match self.ctx.krate.types.get(ty) {
+                    Some(Type::Set(item)) => Some(*item),
+                    _ => None,
+                };
+                let items = items
+                    .into_iter()
+                    .map(|item| self.present_at_slot(item, item_ty, body))
+                    .collect();
                 (items, ty)
             }
             [argument] => {
@@ -1346,7 +1354,7 @@ impl ModuleBuilder<'_> {
                 (Vec::new(), ty)
             }
             [Argument::ArrayExpression(array)] => {
-                let entries = self.map_constructor_entries(array, body)?;
+                let mut entries = self.map_constructor_entries(array, body)?;
                 // Explicit `new Map<K, V>([..])` type arguments state the entry
                 // types the way an annotation does; inference from the entries
                 // is only the fallback.
@@ -1399,7 +1407,9 @@ impl ModuleBuilder<'_> {
                     // to the declared type (erasing to the union ABI) when the
                     // dict literal is emitted.
                     let (key_ty, value_ty) = (*key_ty, *value_ty);
-                    for (key, value) in &entries {
+                    for (key, value) in &mut entries {
+                        *key = self.present_at_slot(*key, Some(key_ty), body);
+                        *value = self.present_at_slot(*value, Some(value_ty), body);
                         let entry_key_ty = Self::expr_ty(body, *key);
                         let entry_value_ty = Self::expr_ty(body, *value);
                         if !self.type_assignable_to(entry_key_ty, key_ty)

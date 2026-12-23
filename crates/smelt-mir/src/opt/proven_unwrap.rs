@@ -153,7 +153,7 @@ fn reaches_around(
 }
 
 /// The blocks control can enter from `id`.
-fn successors(blocks: &[BasicBlock], id: BlockId) -> Vec<BlockId> {
+pub(super) fn successors(blocks: &[BasicBlock], id: BlockId) -> Vec<BlockId> {
     let Some(block) = blocks.get(id.index()) else {
         return Vec::new();
     };
@@ -171,7 +171,7 @@ fn successors(blocks: &[BasicBlock], id: BlockId) -> Vec<BlockId> {
 }
 
 /// The immediate dominator of every reachable block.
-struct Dominators {
+pub(super) struct Dominators {
     /// By block; the entry block has none.
     immediate: HashMap<BlockId, BlockId>,
     /// Each reachable block's place in reverse postorder.
@@ -181,7 +181,7 @@ struct Dominators {
 impl Dominators {
     /// Computes them for `body` (Cooper, Harvey and Kennedy's fixpoint over the
     /// reverse postorder).
-    fn of(body: MirBody<'_>) -> Self {
+    pub(super) fn of(body: MirBody<'_>) -> Self {
         let mut postorder = Vec::new();
         let mut seen = HashSet::from([body.entry]);
         let mut stack = vec![(body.entry, successors(body.blocks, body.entry))];
@@ -230,6 +230,17 @@ impl Dominators {
             }
         }
         dominators
+    }
+
+    /// Whether every way into `block` goes through `above`.
+    pub(super) fn dominates(&self, above: BlockId, block: BlockId) -> bool {
+        self.order.contains_key(&block) && self.common(above, block) == above
+    }
+
+    /// The place of `block` in an order that visits each block after those
+    /// dominating it; `None` when nothing reaches it.
+    pub(super) fn position(&self, block: BlockId) -> Option<usize> {
+        self.order.get(&block).copied()
     }
 
     /// The closest block dominating both `left` and `right`.
@@ -297,16 +308,8 @@ fn apply(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], unwraps: &[Unwr
                 .defs()
                 .is_some_and(|dest| aliases.contains_key(&dest))
         });
-        for statement in &mut block.statements {
-            statement.reads_mut(|read| match read {
-                ReadMut::Base(base) => rename(base, &aliases),
-                ReadMut::Operand(operand) => rename_operand(operand, &aliases),
-            });
-        }
-        if let Some(terminator) = &mut block.terminator {
-            terminator.reads_mut(|operand| rename_operand(operand, &aliases));
-        }
     }
+    rename_reads(blocks, &aliases);
     for (unwrap, value) in added {
         if let Some(block) = blocks.get_mut(unwrap.block.index()) {
             block.statements.insert(
@@ -319,6 +322,21 @@ fn apply(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], unwraps: &[Unwr
         }
     }
     true
+}
+
+/// Makes every read of a local in `aliases` a copy of the value it now is.
+pub(super) fn rename_reads(blocks: &mut [BasicBlock], aliases: &HashMap<LocalId, LocalId>) {
+    for block in blocks.iter_mut() {
+        for statement in &mut block.statements {
+            statement.reads_mut(|read| match read {
+                ReadMut::Base(base) => rename(base, aliases),
+                ReadMut::Operand(operand) => rename_operand(operand, aliases),
+            });
+        }
+        if let Some(terminator) = &mut block.terminator {
+            terminator.reads_mut(|operand| rename_operand(operand, aliases));
+        }
+    }
 }
 
 /// Replaces `local` by the value it now is.
