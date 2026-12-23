@@ -1343,9 +1343,12 @@ impl FunctionEmitter<'_> {
         let size_text = self.operand_expr(size)?;
         let seen_text = self.operand_expr(seen)?;
         Ok(RustExpr::chain(format!(
-            "smelt_py_next_position({set}, {next}, {end}, {len}, {size_text}, {seen_text})",
-            end = source.clone().postfix(".smelt_end()"),
-            len = source.postfix(".len()"),
+            "smelt_py_next_position({set}, {next}, {end}, {len}, {size}, {seen})",
+            next = next.delimited(),
+            end = source.clone().postfix(".smelt_end()").delimited(),
+            len = source.postfix(".len()").delimited(),
+            size = size_text.delimited(),
+            seen = seen_text.delimited(),
         )))
     }
 

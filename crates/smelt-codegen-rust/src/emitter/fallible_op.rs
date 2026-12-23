@@ -579,7 +579,9 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(
                     self.checked_collection_next_expr(*set, collection, after, size, seen)?,
                 ),
-                dest_ty,
+                dest_ty.ok_or_else(|| {
+                    EmitError::new("a step of a walk has a place for its position")
+                })?,
             ),
             Rvalue::ListPop { list, .. } => self.python_list_pop_call(list)?,
             Rvalue::PyListPopAt { list, index } => self.python_list_pop_at_call(list, index)?,
