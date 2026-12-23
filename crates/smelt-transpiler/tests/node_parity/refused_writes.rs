@@ -67,10 +67,17 @@ fn typed_list_gaps() -> TestResult {
 }
 
 /// Behaviour, against Node: the slots a larger `length`, a store past the end
-/// or a new list leaves empty hold `undefined` where the element is a type
-/// parameter, erased or not, a union with one, an indexed access or `unknown`,
-/// in a function and in a class.
+/// or a new list leaves empty hold `undefined` where the element type can hold
+/// it: an erased type parameter, a union with one, an indexed access, `unknown`
+/// and `number`, in a function and in a class.
 #[test]
 fn erased_list_gaps() -> TestResult {
     verified_program("erased_list_gaps", &[]).map(drop)
+}
+
+/// A generic list grown past its end holds the default of the type `T` stands
+/// for, when that type has no absence, as a list declared with it does.
+#[test]
+fn generic_list_gaps() -> TestResult {
+    verify_decided_difference("generic_list_gaps")
 }
