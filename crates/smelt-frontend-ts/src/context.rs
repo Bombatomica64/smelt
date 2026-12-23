@@ -208,6 +208,23 @@ impl ModuleKey {
     }
 }
 
+/// The key of each path one compile asked for, resolved the first time.
+///
+/// A path names one module for the whole compile: its source was read before
+/// lowering starts, so a file that appears, moves or goes away meanwhile must
+/// not change which module it is.
+#[derive(Debug, Default)]
+pub(crate) struct ModuleKeys(HashMap<String, ModuleKey>);
+
+impl ModuleKeys {
+    /// The key of the module at `path`.
+    pub(crate) fn of_path(&mut self, path: &str) -> &ModuleKey {
+        self.0
+            .entry(path.to_owned())
+            .or_insert_with(|| ModuleKey::of_path(path))
+    }
+}
+
 /// A binding of one module: the key of every crate-wide table that carries
 /// facts from a declaring module to its importers.
 ///
@@ -357,7 +374,7 @@ pub struct HirCtx {
     /// see [`Self::latest_interface`].
     type_declarations: crate::type_declarations::TypeDeclarationIndex,
     /// The key of each path [`Self::module_key`] was asked for.
-    module_keys: HashMap<String, ModuleKey>,
+    pub(crate) module_keys: ModuleKeys,
     /// What each module imports and exports, and which declaration an import
     /// names. The only answer to that question; see `crate::module_graph`.
     pub module_graph: crate::ModuleGraph,
@@ -771,7 +788,7 @@ impl HirCtx {
         Self {
             krate: HirCrate::new(),
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
-            module_keys: HashMap::new(),
+            module_keys: ModuleKeys::default(),
             module_graph: crate::ModuleGraph::default(),
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
@@ -845,18 +862,10 @@ impl HirCtx {
 }
 
 impl HirCtx {
-    /// The key of the module at `path`, resolved the first time it is asked for.
-    ///
-    /// A path names one module for the whole compile: its source was read
-    /// before lowering starts, so a file that appears, moves or goes away
-    /// meanwhile must not change which module it is.
+    /// The key of the module at `path`, which stays the same for this whole
+    /// compile.
     pub fn module_key(&mut self, path: &str) -> ModuleKey {
-        if let Some(key) = self.module_keys.get(path) {
-            return key.clone();
-        }
-        let key = ModuleKey::of_path(path);
-        self.module_keys.insert(path.to_owned(), key.clone());
-        key
+        self.module_keys.of_path(path).clone()
     }
 
     /// The item of the declaration `declared`, once its module published it.

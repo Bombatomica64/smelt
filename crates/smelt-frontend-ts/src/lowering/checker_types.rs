@@ -1712,12 +1712,11 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let target = program_relative(&declaration.file);
-        let module = self
-            .ctx
-            .krate
-            .modules
-            .iter()
-            .find(|module| module_program_relative(&module.source.path) == target)?;
+        let keys = &mut self.ctx.module_keys;
+        let module =
+            self.ctx.krate.modules.iter().find(|module| {
+                module_program_relative(keys.of_path(&module.source.path)) == target
+            })?;
         let (name, type_params) = module.items.iter().find_map(|item| {
             let found = self.ctx.krate.items.get(usize::try_from(item.0).ok()?)?;
             let (name, type_params) = match found {
