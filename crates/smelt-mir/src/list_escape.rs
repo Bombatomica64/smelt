@@ -108,7 +108,7 @@
 //! [`Rvalue::ListClear`], [`Rvalue::ListSort`], [`Rvalue::ListPop`],
 //! [`Rvalue::ListShift`], [`Rvalue::ListRemove`], [`Rvalue::ListFill`],
 //! [`Rvalue::ListCopyWithin`], [`Rvalue::ListSplice`] with `mutate: true`,
-//! [`Rvalue::ListNext`] (it advances the iteration cursor), and
+//! [`Rvalue::ListResize`], [`Rvalue::ListNext`] (it advances the iteration cursor), and
 //! `AssignPlace { place: Place::Index { .. } }` (`arr[i] = v`).
 //!
 //! An immutable `Local` list is the cheapest possible win — it needs neither a

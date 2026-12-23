@@ -915,19 +915,34 @@ impl FunctionEmitter<'_> {
 }
 
 impl FunctionEmitter<'_> {
-    /// What returning `operand` settles the body's promise with: the awaited
-    /// promise and its type. `None` when it is no promise, or this body hands
-    /// promises out (`Self::settles_returns`).
+    /// What returning `operand` settles the body's promise, of a `target`, with:
+    /// the awaited promise and its type. `None` when it is no promise, or this
+    /// body hands promises out (`Self::settles_returns`).
+    ///
+    /// An erased value may be a promise (`async (): Promise<string> =>
+    /// host.load()` with `host: any`), so it is awaited where the body answers a
+    /// concrete type; where it answers an erased one, whoever awaits it does.
     pub(super) fn settled_return(
         &self,
         operand: &Operand,
+        target: TypeId,
     ) -> Result<Option<(RustExpr, TypeId)>, EmitError> {
-        let Some(&Type::Future(settled_ty)) = self.mir.types.get(self.operand_ty(operand)?) else {
-            return Ok(None);
-        };
         if !self.settles_returns {
             return Ok(None);
         }
+        let operand_ty = self.operand_ty(operand)?;
+        if self.returns_possible_promise(operand_ty)
+            && self.rendered_type(target)?.as_str() != "SmeltUnknown"
+        {
+            let awaited = format!(
+                "smelt_await_flatten({}).await?",
+                self.operand_expr(operand)?.delimited()
+            );
+            return Ok(Some((RustExpr::chain(awaited), operand_ty)));
+        }
+        let Some(&Type::Future(settled_ty)) = self.mir.types.get(operand_ty) else {
+            return Ok(None);
+        };
         let awaited = self.operand_expr(operand)?.postfix(".await?");
         Ok(Some((awaited, settled_ty)))
     }
@@ -940,7 +955,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<(), EmitError> {
         let body_return_ty = self.body_return_ty();
         let operand = self.returned_operand(returned)?;
-        if let Some((settled, settled_ty)) = self.settled_return(operand)? {
+        if let Some((settled, settled_ty)) = self.settled_return(operand, body_return_ty)? {
             self.binding_uses.record_early_return();
             if body_return_ty == self.none_ty {
                 out.push_str(&format!(

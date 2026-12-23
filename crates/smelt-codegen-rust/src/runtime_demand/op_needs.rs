@@ -113,13 +113,28 @@ impl RuntimeDemand {
                     self.add(Need::StringRepeatChecked);
                 }
             }
-            // A computed digit count can throw its `RangeError`, which
-            // crosses the erased error channel.
             Rvalue::NumericFormat { digits_checked, .. } => {
                 self.add(Need::NumberMethods);
                 if *digits_checked {
-                    self.add(Need::Unknown);
+                    self.add(Need::NumberFormatChecked);
                 }
+            }
+            Rvalue::StringNormalizeTo { .. } => {
+                self.add(Need::StringNormalizeTo);
+            }
+            Rvalue::ListResize {
+                length_checked: true,
+                ..
+            }
+            | Rvalue::ListFromLength {
+                length_checked: true,
+                ..
+            }
+            | Rvalue::ListWithCapacity {
+                capacity_checked: true,
+                ..
+            } => {
+                self.add(Need::ListLength);
             }
             Rvalue::ErasedPatternCall { .. } => {
                 self.add(Need::ErasedPatternCall);
@@ -494,6 +509,9 @@ impl RuntimeDemand {
             Rvalue::ListCheck { .. } => {
                 self.add(Need::ListCheck);
             }
+            // Its receiver is erased, which the receiver's type asks for.
+            Rvalue::PropertyWriteCheck { .. } => {}
+            Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }
@@ -653,6 +671,7 @@ impl RuntimeDemand {
             | Rvalue::ListReduce { .. }
             | Rvalue::ListSlice { .. }
             | Rvalue::ListSplice { .. }
+            | Rvalue::ListResize { .. }
             | Rvalue::ListFill { .. }
             | Rvalue::ListCopyWithin { .. }
             | Rvalue::ListWith { .. }

@@ -1122,6 +1122,71 @@ export function weigh(raw: unknown): number {
     }
 }
 
+/// A write to an erased value is checked where the value may be absent or a
+/// primitive, and only there: a value the flow proved an object is written
+/// directly.
+#[test]
+fn a_write_to_an_erased_value_is_checked_unless_the_flow_proves_an_object() {
+    let source = source_for(
+        r"
+export function unproven(v: any): void { v.x = 1; }
+export function fresh(): unknown { const v: any = {}; v.x = 1; return v; }
+",
+    );
+    let unproven = emitted_function_body(&source, "fn unproven(");
+    assert!(
+        unproven.contains("other => smelt_set_non_object_property(other, \"x\""),
+        "a write to an absent value must throw:\n{unproven}"
+    );
+    let fresh = emitted_function_body(&source, "fn fresh(");
+    assert!(
+        !fresh.contains("smelt_check_property_write"),
+        "a fresh object needs no check:\n{fresh}"
+    );
+}
+
+/// The checks of a length and a numeric argument take typed
+/// values, so a typed program that reaches one stays typed.
+#[test]
+fn a_refused_typed_argument_erases_nothing() {
+    let source = source_for(
+        r"
+export function resize(xs: string[], n: number): void { xs.length = n; }
+export function sized(n: number): number[] { return new Array<number>(n); }
+export function digits(x: number, n: number): string { return x.toFixed(n); }
+export function form(s: string, f: string): string { return s.normalize(f); }
+",
+    );
+    for (function, check) in [
+        ("fn resize(", "smelt_array_length("),
+        ("fn sized(", "smelt_array_length("),
+        ("fn digits(", "smelt_number_format("),
+        ("fn form(", "smelt_string_normalize("),
+    ] {
+        let body = emitted_function_body(&source, function);
+        assert!(body.contains(check), "`{check}..)` is missing:\n{body}");
+        assert!(!body.contains("SmeltUnknown"), "erased:\n{body}");
+    }
+}
+
+/// A literal digit count and a literal length need no check and keep their direct form.
+#[test]
+fn a_proven_argument_needs_no_check() {
+    let source = source_for(
+        r"
+export function cents(x: number): string { return x.toFixed(2); }
+export function three(): number[] { return new Array<number>(3); }
+export function clear(xs: number[]): void { xs.length = 0; }
+",
+    );
+    for function in ["fn cents(", "fn three(", "fn clear("] {
+        let body = emitted_function_body(&source, function);
+        for check in ["smelt_array_length(", "smelt_number_format("] {
+            assert!(!body.contains(check), "`{check}..)` is not needed:\n{body}");
+        }
+    }
+}
+
 /// `h` answers `None` for its `T`, so it is emitted erased. It asks whether the
 /// value is an `int`: a JavaScript number, which is what an `int` erases to
 /// elsewhere, would answer that it is a `float`.

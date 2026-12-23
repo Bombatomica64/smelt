@@ -188,24 +188,17 @@ impl ModuleBuilder<'_> {
         }
         let form = match call.arguments.as_slice() {
             [] => StringNormalizeForm::Nfc,
-            [Argument::StringLiteral(literal)] => match js_str_text(literal.value).as_ref() {
-                "NFC" => StringNormalizeForm::Nfc,
-                "NFD" => StringNormalizeForm::Nfd,
-                "NFKC" => StringNormalizeForm::Nfkc,
-                "NFKD" => StringNormalizeForm::Nfkd,
-                _ => {
-                    return Err(SmeltError::unsupported(
-                        self.span(literal.span.start, literal.span.end),
-                        "string normalize form must be NFC, NFD, NFKC, or NFKD",
-                    ));
+            [name @ Argument::StringLiteral(literal)] => {
+                match js_str_text(literal.value).as_ref() {
+                    "NFC" => StringNormalizeForm::Nfc,
+                    "NFD" => StringNormalizeForm::Nfd,
+                    "NFKC" => StringNormalizeForm::Nfkc,
+                    "NFKD" => StringNormalizeForm::Nfkd,
+                    // Any other name throws when the call runs.
+                    _ => return self.string_normalize_to_call(call, member, name, body),
                 }
-            },
-            [_] => {
-                return Err(SmeltError::unsupported(
-                    self.span(call.span.start, call.span.end),
-                    "string normalize requires a literal normalization form",
-                ));
             }
+            [form] => return self.string_normalize_to_call(call, member, form, body),
             _ => {
                 return Err(SmeltError::unsupported(
                     self.span(call.span.start, call.span.end),
@@ -224,6 +217,32 @@ impl ModuleBuilder<'_> {
         let ty = self.ctx.krate.types.intern(Type::String);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::StringNormalize { form, operand },
+            ty,
+            span: self.span(call.span.start, call.span.end),
+        })))
+    }
+
+    /// Lower `receiver.normalize(form)` for a form only known when it runs.
+    fn string_normalize_to_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        form: &Argument<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let operand = self.expression(&member.object, body)?;
+        let operand_ty = Self::expr_ty(body, operand);
+        if !(self.is_string_compatible_type(operand_ty) || self.type_contains_unknown(operand_ty)) {
+            return Ok(None);
+        }
+        let form = self.argument(form, body)?;
+        let ty = self.ctx.krate.types.intern(Type::String);
+        self.ctx
+            .krate
+            .types
+            .intern(Type::Optional(ty, smelt_hir::Absence::Undefined));
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::StringNormalizeTo { operand, form },
             ty,
             span: self.span(call.span.start, call.span.end),
         })))

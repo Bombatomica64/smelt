@@ -161,6 +161,16 @@ fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(
 
 // @smelt:item-end
 
+// @smelt:item smelt_array_length when list_length
+/// `length`, which `new Array(length)` and `xs.length = length` take only when it
+/// is a whole number an array can have: any other throws a `RangeError`.
+fn smelt_array_length(length: f64) -> f64 {
+    if !(0.0..=f64::from(u32::MAX)).contains(&length) || length.fract() != 0.0 { smelt_panic_raise(SmeltPanic { class: "RangeError".to_owned(), message: "Invalid array length".to_owned() }) }
+    length
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_present_erased when absent_read & unknown
 /// An erased value about to be used as an object: `undefined` throws, as
 /// JavaScript does, and any other value is returned unchanged.
@@ -635,6 +645,21 @@ fn smelt_typed_array_view_throwing(kind: SmeltTypedArrayKind, buffer: &SmeltArra
 }
 // @smelt:item-end
 
+// @smelt:item smelt_string_normalize when string_normalize_to
+/// `text` in the Unicode normalization form `form` names, NFC when it is absent.
+/// Any other name throws JavaScript's `RangeError`.
+fn smelt_string_normalize(text: &str, form: Option<&str>) -> String {
+    use ::unicode_normalization::UnicodeNormalization as _;
+    match form.unwrap_or("NFC") {
+        "NFC" => text.nfc().collect(),
+        "NFD" => text.nfd().collect(),
+        "NFKC" => text.nfkc().collect(),
+        "NFKD" => text.nfkd().collect(),
+        _ => smelt_panic_raise(SmeltPanic { class: "RangeError".to_owned(), message: "The normalization form should be one of NFC, NFD, NFKC, NFKD.".to_owned() }),
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_string_repeat when string_repeat_checked
 /// `text` repeated `count` times. A count JavaScript rejects throws its
 /// `RangeError`.
@@ -722,7 +747,9 @@ fn smelt_global_object() -> SmeltUnknown { thread_local! { static SMELT_GLOBAL_O
 // enumerable static fields (`smelt_class_value_view`), not its markers.
 // @smelt:item smelt_unknown_assign when unknown & unknown_assign
 /// `Object.assign(target, source)` onto an erased target, in place.
-fn smelt_unknown_assign(target: &mut SmeltUnknown, source: &SmeltUnknown) { let entries: Vec<(String, SmeltUnknown)> = match source { SmeltUnknown::Object(object) => /*@if class_value*/smelt_class_value_view(object).map_or_else(|| /*@end*/{ let shape = smelt_for_in_object_shape(object); object.iter().filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || (key.eq_str_prefix("__smelt_symbol") && !shape.host)).map(|(key, value)| (key.to_string_lossy(), value)).collect() }/*@if class_value*/, |view| view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:")).map(|(key, value)| (key.to_string_lossy(), value)).collect())/*@end*/, SmeltUnknown::Array(values) => values.clone().into_vec().into_iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect(), SmeltUnknown::String(text) => text.units().iter().enumerate().map(|(index, unit)| (index.to_string(), SmeltUnknown::String(JsString::from_units(&[*unit])))).collect(), _ => Vec::new() }; for (key, value) in entries { smelt_index_assign(target, key, value); } smelt_assign_host_slots(target, source); }
+//~ The members of an unmodeled import are not known, so a function target keeps
+//~ the import itself, and a read of a member it lacks answers it.
+fn smelt_unknown_assign(target: &mut SmeltUnknown, source: &SmeltUnknown) { match target { SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => *target = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, SmeltUnknown)>::new())), _ => {} } if let (SmeltUnknown::Function(function), SmeltUnknown::Object(object)) = (&*target, source) && object.contains_key("__smelt_unmodeled") { smelt_set_function_property(function, "__smelt_method:__smelt_unmodeled", source.clone()); return; } let entries: Vec<(String, SmeltUnknown)> = match source { SmeltUnknown::Object(object) => /*@if class_value*/smelt_class_value_view(object).map_or_else(|| /*@end*/{ let shape = smelt_for_in_object_shape(object); object.iter().filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || (key.eq_str_prefix("__smelt_symbol") && !shape.host)).map(|(key, value)| (key.to_string_lossy(), value)).collect() }/*@if class_value*/, |view| view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:")).map(|(key, value)| (key.to_string_lossy(), value)).collect())/*@end*/, SmeltUnknown::Array(values) => values.clone().into_vec().into_iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect(), SmeltUnknown::String(text) => text.units().iter().enumerate().map(|(index, unit)| (index.to_string(), SmeltUnknown::String(JsString::from_units(&[*unit])))).collect(), SmeltUnknown::Function(function) => smelt_function_members(function).into_iter().map(|(key, value)| (key.to_string_lossy(), value)).collect(), _ => Vec::new() }; for (key, value) in entries { smelt_index_assign(target, key, value); } smelt_assign_host_slots(target, source); }
 //~ A class instance target needs nothing: its methods are on its class
 //~ prototype (`smelt_class_inherited_method`), as in JavaScript.
 /// Give an erased target created from a host object's own prototype that
