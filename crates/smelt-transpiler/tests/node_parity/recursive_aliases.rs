@@ -1,0 +1,105 @@
+//! A type alias that refers to itself and declares its object types in place.
+//!
+//! Type preservation, for every fixture: the alias is ONE union, whose own
+//! fields hold that union again. No level is unfolded, and no value of it goes
+//! through the erased carrier.
+
+use std::collections::BTreeSet;
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// The types the arms of each union enum of `program` hold.
+fn union_arms(program: &str) -> Vec<BTreeSet<&str>> {
+    let mut unions = Vec::new();
+    let mut lines = program.lines();
+    while let Some(line) = lines.next() {
+        if line.starts_with("pub enum SmeltUnion") {
+            unions.push(
+                lines
+                    .by_ref()
+                    .take_while(|arm| *arm != "}")
+                    .filter_map(|arm| arm.split_once('(').map(|(_, held)| held))
+                    .collect(),
+            );
+        }
+    }
+    unions
+}
+
+/// Checks that `program` declares `count` unions and no dictionary of erased
+/// values.
+///
+/// A check that rules an arm out leaves a union of the others; it is part of
+/// the declared one, so it is not counted.
+fn ensure_unions(program: &str, count: usize) -> TestResult {
+    let unions = union_arms(program);
+    let declared = unions
+        .iter()
+        .filter(|arms| {
+            !unions
+                .iter()
+                .any(|other| other.len() > arms.len() && other.is_superset(arms))
+        })
+        .count();
+    ensure(
+        declared == count,
+        format!("expected {count} unions, found {declared} in {unions:?}:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("SmeltDict<JsString, SmeltUnknown>"),
+        format!("an object literal became a dictionary of erased values:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: reads, writes and identity through a parameter, a
+/// result, a list, a map, an optional property, a tuple, and two aliases that
+/// refer to each other.
+///
+/// Type preservation: one union per alias (`E`, `P` and `Q`).
+#[test]
+fn an_alias_is_one_type_wherever_it_stands() -> TestResult {
+    ensure_unions(&verified_program("recursive_alias_positions", &[])?, 3)
+}
+
+/// Behaviour, against Node: two instantiations of one alias, and one with a
+/// property the arms do not share.
+///
+/// Type preservation: `E<number>` and `E<string>` are one generic enum at two
+/// arguments, as the declaration is one.
+#[test]
+fn two_instantiations_share_the_generic_declaration() -> TestResult {
+    ensure_unions(&verified_program("recursive_alias_generic", &[])?, 2)
+}
+
+/// Behaviour, against Node: a value assigned from one alias to another of the
+/// same shape stays the same object at every depth.
+#[test]
+fn two_aliases_of_one_shape_name_one_object() -> TestResult {
+    verified_program("recursive_alias_same_shape", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `Extract`, `Exclude`, an indexed access, `Partial`,
+/// a literal passed without an annotation, and a round trip through `unknown`.
+#[test]
+fn a_derived_type_names_the_declared_arms() -> TestResult {
+    verified_program("recursive_alias_derived", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an alias imported directly, through a re-export
+/// under another name, and through an alias of the alias.
+///
+/// Type preservation: one declaration is one union, whatever names reach it.
+#[test]
+fn an_imported_alias_is_the_declared_type() -> TestResult {
+    let program = verified_program("recursive_alias_modules", &["shapes.ts", "index.ts"])?;
+    ensure_unions(&program, 1)
+}
+
+/// Behaviour, against Node: an alias whose inner occurrence has other
+/// arguments, `N<X[]>` inside `N<X>`, has no finite expansion. It terminates
+/// and runs.
+#[test]
+fn a_non_regular_alias_terminates() -> TestResult {
+    verified_program("recursive_alias_non_regular", &[]).map(drop)
+}
