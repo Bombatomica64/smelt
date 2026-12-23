@@ -125,7 +125,7 @@ impl<T: Clone> SmeltList<T> {
     fn get_index(&self, index: usize) -> Option<T> { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().get(index).cloned() }
     //~ Set the element at a numeric index, as JS `arr[i] = v`: overwrite, append at
     //~ the end, or extend with holes built by `fill`, which runs only in that case.
-    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } /*@if linked_lists*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
+    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if linked_lists*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
     // @smelt:if linked_lists
     //~ Append one element (JS `arr.push(v)`), keeping a linked
     //~ view in step by that one element (`smelt_list_sync`).
@@ -384,8 +384,8 @@ mod list_tests {
         list.set_index(5, 9, fill);
         assert_eq!(
             (list.to_vec(), calls.get()),
-            (vec![7, 2, 8, 0, 0, 9], 1),
-            "a gap of two holes builds the fill once"
+            (vec![7, 2, 8, 0, 0, 9], 2),
+            "a gap of two holes builds one fill for each"
         );
     }
 

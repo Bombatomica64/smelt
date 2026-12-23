@@ -356,7 +356,8 @@ types; no value is erased by a conversion; the SmeltUnknown and typedness ratche
 * **`Map` and `Set` at an erased generic** (`Map<K, V>` with `K` or `V` erased) are copied.
 * **A foreign value read directly inside `try`**: the typed list's read there is not lowered as a throwing
   operation, so its `TypeError` is caught only when the read is behind a call.
-* Generic classes and generic shapes keep the field-wise conversion (one cell type per instantiation).
+* Generic classes keep the field-wise conversion (one cell type per instantiation). Generic shapes are view
+  targets (`structural_views.rs`, "Generic records").
 
 ## 8. Object literals with methods: bound receivers (decision A1)
 

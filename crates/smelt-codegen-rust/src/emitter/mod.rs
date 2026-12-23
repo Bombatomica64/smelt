@@ -324,6 +324,9 @@ pub(crate) struct EmitContext {
     /// Whether each union asked about so far is stored as a generated enum; a
     /// pure function of the MIR that every read of a union member asks.
     pub(crate) concrete_unions: RefCell<HashMap<TypeId, bool>>,
+    /// The object types asked which arm of a union they enter
+    /// ([`crate::union_arm_fit`]).
+    pub(crate) record_facts: crate::union_arm_fit::RecordFacts,
     /// Each class's flattened field layout, derived on first ask; see
     /// [`Self::class_layout`].
     class_layouts: crate::classes::ClassLayouts,
@@ -430,6 +433,8 @@ pub(crate) struct EmitContext {
     /// The reference records whose erased and map views read and write the
     /// record itself (see [`live_view`]), computed once from the set above.
     live_records: HashSet<Symbol>,
+    /// See [`live_view::map_viewed_classes`].
+    map_viewed_classes: HashSet<Symbol>,
     /// The records with a generated `impl SmeltDeepEq` (`crate::deep_equality`).
     deep_equality: crate::deep_equality::DeepEquality,
     /// Classes whose instances carry the hidden runtime class tag, computed
@@ -447,6 +452,9 @@ pub(crate) struct EmitContext {
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
+    /// The properties a view may leave holding a value their field cannot
+    /// ([`crate::stray_storage`]).
+    strays: crate::stray_storage::StrayPlan,
     /// Which static methods take their receiver class as a generic, and each
     /// class's statics trait ([`crate::static_receiver`]).
     static_receivers: crate::static_receiver::StaticReceiverPlan,
@@ -643,6 +651,13 @@ impl EmitContext {
         let owned_callback_params = compute_owned_callback_params(mir)?;
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
+        let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
+        crate::stray_storage::trace(mir, &structural_views, &strays);
+        let mut map_viewed_classes =
+            live_view::map_viewed_classes(mir, &reference_classes, &demand);
+        map_viewed_classes.retain(|name| {
+            !crate::class_polymorphism::in_polymorphic_hierarchy(mir, &polymorphic_classes, *name)
+        });
         // A collected record's handle is the plain `Rc<RefCell<Inner>>`; a view
         // or polymorphic handle is opaque to the collector.
         let cycle_handles: HashSet<Symbol> = reference_classes
@@ -676,6 +691,7 @@ impl EmitContext {
             function_return_types,
             owned_callback_params,
             concrete_unions: ::std::cell::RefCell::default(),
+            record_facts: crate::union_arm_fit::RecordFacts::default(),
             class_layouts: crate::classes::ClassLayouts::default(),
             field_descriptors: crate::classes::ClassMemberMemo::default(),
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),
@@ -710,8 +726,10 @@ impl EmitContext {
             polymorphic_classes,
             widened_classes,
             structural_views,
+            strays,
             cycle_plan,
             live_records: live_view::live_records(mir, &reference_classes, &demand),
+            map_viewed_classes,
             deep_equality: crate::deep_equality::DeepEquality::plan(mir, &reference_classes),
             reference_classes,
             static_receivers: crate::static_receiver::StaticReceiverPlan::compute(mir),
@@ -907,6 +925,12 @@ impl EmitContext {
         self.live_records.contains(&symbol)
     }
 
+    /// Whether `symbol` is a class read as a typed dictionary (see
+    /// [`live_view::map_viewed_classes`]).
+    pub(crate) fn is_map_viewed_class(&self, symbol: Symbol) -> bool {
+        self.map_viewed_classes.contains(&symbol)
+    }
+
     /// The records the program's deep comparisons compare field with field
     /// (see [`crate::deep_equality`]).
     pub(crate) fn deep_equality(&self) -> &crate::deep_equality::DeepEquality {
@@ -916,7 +940,7 @@ impl EmitContext {
     /// Whether the crate emits any live record, which is what the live-view
     /// runtime (`smelt-runtime/src/runtime/live_view.rs`) is emitted for.
     pub(crate) fn has_live_records(&self) -> bool {
-        !self.live_records.is_empty()
+        !(self.live_records.is_empty() && self.map_viewed_classes.is_empty())
     }
 
     /// Which types sit on a possible reference cycle and are traced by the
@@ -978,6 +1002,11 @@ impl EmitContext {
     /// The structural views of the program ([`crate::structural_views`]).
     pub(crate) fn structural_views(&self) -> &crate::structural_views::StructuralViews {
         &self.structural_views
+    }
+
+    /// The stray-capable properties ([`crate::stray_storage`]).
+    pub(crate) const fn strays(&self) -> &crate::stray_storage::StrayPlan {
+        &self.strays
     }
 
     /// The static methods taking a receiver class ([`crate::static_receiver`]).

@@ -31,7 +31,7 @@
 //! key and are never candidates.
 
 use crate::rust::RustExpr;
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{LocalId, Operand, Rvalue};
 use smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
 
@@ -53,11 +53,33 @@ impl FunctionEmitter<'_> {
         let Rvalue::Use(value_operand) = value else {
             return Ok(None);
         };
-        let Some(fields) = self.structural_record_fields(base_ty) else {
+        let Some(write) = self.keyed_field_write_match(base_ty, value_operand, |field| {
+            let place = self.assignment_place_expr(&Place::Field { base, field })?;
+            Ok(place.delimited().to_owned())
+        })?
+        else {
+            return Ok(None);
+        };
+        let key_text = self.record_key_text(index)?;
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_keyed_value = {}; let smelt_key = {key_text}; {write} }}",
+            self.operand_expr(value_operand)?.delimited(),
+        ))))
+    }
+
+    /// The `match` on `smelt_key` that stores `smelt_keyed_value`, the value of
+    /// `value_operand`, in the property of a `record_ty` the key names. `place`
+    /// spells a property for writing. `None` when no property can hold it.
+    pub(super) fn keyed_field_write_match(
+        &self,
+        record_ty: TypeId,
+        value_operand: &Operand,
+        place: impl Fn(Symbol) -> Result<String, EmitError>,
+    ) -> Result<Option<String>, EmitError> {
+        let Some(fields) = self.structural_record_fields(record_ty) else {
             return Ok(None);
         };
         let value_ty = self.operand_ty(value_operand)?;
-        let value_is_function = matches!(self.mir.types.get(value_ty), Some(Type::Function(_)));
         let scope = self.render_scope();
         let mut arms = Vec::new();
         for field in fields {
@@ -65,17 +87,10 @@ impl FunctionEmitter<'_> {
             if key.starts_with('#') || key.starts_with("__smelt") {
                 continue;
             }
-            let assignable = field.ty == value_ty
-                || (value_is_function && self.is_callable_interface_record(field.ty))
-                || self.same_call_signature(value_ty, field.ty)
-                || self.shares_arm(value_ty, field.ty);
-            if !assignable {
+            if !self.slot_takes(value_ty, field.ty) {
                 continue;
             }
-            let lvalue = self.assignment_place_expr(&Place::Field {
-                base,
-                field: field.name,
-            })?;
+            let lvalue = place(field.name)?;
             let converted = self.rendered_at_type(
                 &RustExpr::path("smelt_keyed_value").cloned_value(),
                 value_ty,
@@ -84,19 +99,55 @@ impl FunctionEmitter<'_> {
             )?;
             arms.push(format!(
                 "{key:?} => {{ {lvalue} = {converted}; }}",
-                lvalue = lvalue.delimited(),
                 converted = converted.delimited()
             ));
         }
         if arms.is_empty() {
             return Ok(None);
         }
-        let key_text = self.record_key_text(index)?;
-        Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_keyed_value = {}; let smelt_key = {key_text}; match smelt_key.as_str() {{ {} _ => {{}} }} }}",
-            self.operand_expr(value_operand)?.delimited(),
-            arms.join(" "),
-        ))))
+        Ok(Some(format!(
+            "match smelt_key.as_str() {{ {} _ => {{}} }}",
+            arms.join(" ")
+        )))
+    }
+
+    /// The store of `smelt_keyed_value`, the value of `value_operand`, under
+    /// `smelt_key` in the dictionary `smelt_union_arm` of type `dictionary`.
+    /// `None` when the dictionary's values cannot be it.
+    pub(super) fn keyed_entry_write(
+        &self,
+        dictionary: TypeId,
+        (key_ty, item_ty): (TypeId, TypeId),
+        value_operand: &Operand,
+    ) -> Result<Option<String>, EmitError> {
+        let value_ty = self.operand_ty(value_operand)?;
+        if !self.slot_takes(value_ty, item_ty) {
+            return Ok(None);
+        }
+        let stored = self.rendered_at_type(
+            &RustExpr::path("smelt_keyed_value").cloned_value(),
+            value_ty,
+            item_ty,
+            &self.render_scope(),
+        )?;
+        let store = self.dict_store_text(
+            &RustExpr::path("smelt_union_arm"),
+            dictionary,
+            key_ty,
+            &RustExpr::atom("smelt_key.clone().into()"),
+            &stored,
+        );
+        Ok(Some(format!("{{ {store}; }}")))
+    }
+
+    /// Whether a computed write stores a value of type `value` in a slot of type
+    /// `slot`.
+    fn slot_takes(&self, value: TypeId, slot: TypeId) -> bool {
+        slot == value
+            || (matches!(self.mir.types.get(value), Some(Type::Function(_)))
+                && self.is_callable_interface_record(slot))
+            || self.same_call_signature(value, slot)
+            || self.shares_arm(value, slot)
     }
 
     /// Whether a value of type `value` can be one a slot of type `slot` holds

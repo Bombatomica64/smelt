@@ -36,31 +36,31 @@ impl FunctionEmitter<'_> {
             .is_some_and(|field_ty| matches!(self.mir.types.get(field_ty), Some(Type::Function(_))))
     }
 
-    /// Emits a field-wise adapter between structurally compatible record types.
-    pub(in crate::emitter) fn structural_record_adapter(
+    /// `value_text`, an object of type `source`, at `target` when that stays the
+    /// same object; `None` when a conversion would have to build another one.
+    /// The one place that decides it.
+    pub(in crate::emitter) fn shared_object_expr(
         &self,
         value_text: &RustExpr,
         source: TypeId,
         target: TypeId,
-        scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        // The callee's own `Box<T>` of the same record: its `T` is bound from this
-        // value, so there is nothing to convert and no spelling of `T` here.
-        if let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
-            (self.mir.types.get(source), self.mir.types.get(target))
-            && from == to
-            && !args.is_empty() && args.iter().all(|arg| {
-            matches!(
-                self.mir.types.get(*arg),
-                Some(Type::TypeParam { name, .. }) if !self.current_function_has_type_param(*name)
-            )
-        }) {
-            return Ok(Some(value_text.cloned_value()));
-        }
         // An instance seen at other type arguments of a widened class
         // (`Parser<number>` as `Parser<unknown>`) stays the same object: the
         // handle retargets it (`crate::class_widening`).
         if let Some(retarget) = self.widened_retarget_expr(value_text, source, target)? {
+            return Ok(Some(retarget));
+        }
+        // A record seen at other type arguments than its object has is that
+        // object behind a converting view (`crate::view_retarget`).
+        // A parameter of the callee's own is bound from this value instead.
+        let spelled = self.current_function_type_params();
+        let binds = crate::generic_bindings::visit_type_params(self.mir, target, &mut |name| {
+            !spelled.contains(&name)
+        });
+        if !binds
+            && let Some(retarget) = self.view_retarget_expr(value_text, source, target, &spelled)?
+        {
             return Ok(Some(retarget));
         }
         // A reference class is a handle newtype over `Rc<RefCell<Inner>>`, not a
@@ -89,6 +89,33 @@ impl FunctionEmitter<'_> {
         // (`crate::structural_views`), never copies it.
         if let Some(view) = self.structural_view_expr(value_text, source, target)? {
             return Ok(Some(view));
+        }
+        Ok(None)
+    }
+
+    /// Emits a field-wise adapter between structurally compatible record types.
+    pub(in crate::emitter) fn structural_record_adapter(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        // The callee's own `Box<T>` of the same record: its `T` is bound from this
+        // value, so there is nothing to convert and no spelling of `T` here.
+        if let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+            && from == to
+            && !args.is_empty() && args.iter().all(|arg| {
+            matches!(
+                self.mir.types.get(*arg),
+                Some(Type::TypeParam { name, .. }) if !self.current_function_has_type_param(*name)
+            )
+        }) {
+            return Ok(Some(value_text.cloned_value()));
+        }
+        if let Some(shared) = self.shared_object_expr(value_text, source, target)? {
+            return Ok(Some(shared));
         }
         // A MODELED HOST class has no generated fields to pair up — its data
         // lives behind the prelude struct's accessors — but it still EXPOSES
@@ -383,14 +410,12 @@ impl FunctionEmitter<'_> {
         target_field: &MirField,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let source_field_name = self.context.names().field_text(self.mir, source_field.name);
-        let cell = if self.is_reference_class_type(source) {
-            ".0.borrow()"
-        } else {
-            ""
-        };
-        let storage =
-            RustExpr::path("smelt_struct_value").postfix(format!("{cell}.{source_field_name}"));
+        let storage = self.presence_storage_place(
+            &RustExpr::path("smelt_struct_value"),
+            source,
+            source_field.name,
+            false,
+        )?;
         if crate::presence_storage::is_presence_field_of_type(self.mir, source, source_field.name) {
             let value = crate::presence_storage::read_place(&storage).cloned_value();
             let adapted = self.rendered_at_type(&value, source_field.ty, target_field.ty, scope)?;
@@ -885,9 +910,12 @@ impl FunctionEmitter<'_> {
                     &subclass_origins,
                     self.context.is_live_record(*name),
                 )
-            } else if let Some(adopted) =
-                self.typed_dict_adopting_rebuild(&rebuild, source_key, source_value, *name, scope)?
-            {
+            } else if let Some(adopted) = self.typed_dict_adopting_rebuild(
+                &rebuild,
+                (source_key, source_value),
+                target,
+                scope,
+            )? {
                 adopted
             } else {
                 rebuild
@@ -922,12 +950,11 @@ impl FunctionEmitter<'_> {
     fn typed_dict_adopting_rebuild(
         &self,
         rebuild: &RustExpr,
-        source_key: TypeId,
-        source_value: TypeId,
-        target: Symbol,
+        (source_key, source_value): (TypeId, TypeId),
+        target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.context.is_live_record(target)
+        if !self.is_live_record_type(target)
             || crate::runtime_prelude::flag(self.context, "live_views") != Some(true)
             || !self.dict_uses_smelt_record(source_key)
             || matches!(self.mir.types.get(source_value), Some(Type::Unknown))
@@ -952,7 +979,7 @@ impl FunctionEmitter<'_> {
         } else {
             return Ok(None);
         };
-        let target_name = self.type_rust_name(target)?;
+        let target_name = self.rendered_type(target)?;
         Ok(Some(RustExpr::atom(format!(
             "match smelt_record_map.smelt_origin::<{target_name}>() {{ Some(smelt_origin) => smelt_origin, None => {{ let smelt_rebuilt = {rebuild}; smelt_record_map.smelt_adopt_typed(&smelt_rebuilt, move |smelt_value: SmeltUnknown| {wrap}, |smelt_typed| {unwrap}); smelt_rebuilt }} }}",
             rebuild = rebuild.delimited(),

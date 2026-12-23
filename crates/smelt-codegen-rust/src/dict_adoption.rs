@@ -20,7 +20,7 @@
 //!
 //! A record type is an *adopter* when a body converts a string-keyed
 //! dictionary of a concrete value type to it, the record being a plain object
-//! shape (a non-generic interface or object type, not a class, with no call
+//! shape (an interface or object type, not a class, with no call
 //! signature, accessor or index store: [`adoptable`]) and the dictionary
 //! outliving the conversion (a dictionary literal read once, the way an
 //! annotated object literal is lowered, is not: [`fresh_dictionaries`]). The
@@ -61,8 +61,8 @@ use std::collections::HashSet;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{BasicBlock, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
-/// Whether the record named `name` can adopt a dictionary: a non-generic
-/// object shape (an interface or a lowered object type, not a class) with no
+/// Whether the record named `name` can adopt a dictionary: an object
+/// shape (an interface or a lowered object type, not a class) with no
 /// call signature, no accessor-backed property and no dynamic index store,
 /// which is what a live record is (`emitter::live_view`).
 pub(crate) fn adoptable(mir: &Mir, name: Symbol) -> bool {
@@ -70,7 +70,6 @@ pub(crate) fn adoptable(mir: &Mir, name: Symbol) -> bool {
         && !crate::classify::class_has_index_store(mir, name)
         && mir.interfaces.iter().any(|interface| {
             interface.name == name
-                && interface.type_params.is_empty()
                 && !crate::classify::is_callable_shape(mir, interface)
                 && !crate::classify::has_accessor_fields(mir, interface)
         })

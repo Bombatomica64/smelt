@@ -406,7 +406,7 @@ export function last(v: any): unknown {
         "the member is read dynamically:\n{body}"
     );
     assert!(
-        body.contains("smelt_throw_not_callable(\"v.at\")"),
+        body.contains("smelt_call_erased(") && body.contains(", \"v.at\")"),
         "the dynamic call must throw a TypeError naming the callee:\n{body}"
     );
     assert!(
@@ -471,31 +471,36 @@ export function doubled(): number[] {
 }
 
 /// Calling an erased value that holds no function throws `TypeError` whatever
-/// the callee is. A prototype-method read (`o.at`) names the callee in the
-/// message, as V8 does; any other callee (`o.handler`) throws through the dispatch
-/// without a spelling (see `prototype_method_not_callable`).
+/// the callee is, and the message names it as the source wrote it: a
+/// prototype-method read, any other member, an element, a computed key, a
+/// private field, a binding.
 #[test]
-fn a_table_method_read_names_its_callee_and_others_throw_unnamed() {
+fn an_erased_callee_is_named_in_its_type_error() {
     let source = source_for(
         r"
-export function viaField(o: any): unknown {
-  return o.handler(1);
-}
-
-export function viaMethod(o: any): unknown {
-  return o.at(1);
+export function viaField(o: any): unknown { return o.handler(1); }
+export function viaMethod(o: any): unknown { return o.at(1); }
+export function viaBinding(callback: any): unknown { return callback(1); }
+export function viaElement(list: any[]): unknown { return list[0](1); }
+export function viaKey(o: any, key: string): unknown { return o[key](1); }
+export class Host {
+  #run: any = 1;
+  start(): unknown { return this.#run(1); }
 }
 ",
     );
-    let field = emitted_function_body(&source, "fn via_field(");
-    assert!(
-        !field.contains("smelt_throw_not_callable(")
-            && field.contains("smelt_value_not_callable()"),
-        "a non-table callee throws TypeError without a spelling:\n{field}"
-    );
-    let method = emitted_function_body(&source, "fn via_method(");
-    assert!(
-        method.contains("smelt_throw_not_callable(\"o.at\")"),
-        "a table method read throws JavaScript's TypeError:\n{method}"
-    );
+    for (function, callee) in [
+        ("fn via_field(", "o.handler"),
+        ("fn via_method(", "o.at"),
+        ("fn via_binding(", "callback"),
+        ("fn via_element(", "list[0]"),
+        ("fn via_key(", "o[key]"),
+        ("fn start(", "this[#run]"),
+    ] {
+        let body = emitted_function_body(&source, function);
+        assert!(
+            body.contains("smelt_call_erased(") && body.contains(&format!("\"{callee}\")")),
+            "`{callee}` is not named:\n{body}"
+        );
+    }
 }

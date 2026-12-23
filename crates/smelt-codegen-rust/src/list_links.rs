@@ -102,10 +102,9 @@ pub(crate) fn links_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool 
 /// narrower one has no way to be the wider one.
 pub(crate) fn shares_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool {
     match (mir.types.get(source), mir.types.get(target)) {
-        (Some(Type::Class { name, args }), Some(Type::Dict(key, _)))
-        | (Some(Type::Dict(key, _)), Some(Type::Class { name, args })) => {
-            args.is_empty()
-                && matches!(mir.types.get(*key), Some(Type::String))
+        (Some(Type::Class { name, .. }), Some(Type::Dict(key, _)))
+        | (Some(Type::Dict(key, _)), Some(Type::Class { name, .. })) => {
+            matches!(mir.types.get(*key), Some(Type::String))
                 && crate::dict_adoption::adoptable(mir, *name)
         }
         (Some(Type::List(from)), Some(Type::List(to))) => shares_elements(mir, *from, *to),

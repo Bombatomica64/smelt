@@ -47,9 +47,15 @@ impl FunctionEmitter<'_> {
     /// SmeltList<T>>` because `RegExpRouter<T>::add` happens to declare a `T`
     /// (8 `E0308`s in the Hono router slice).
     pub(super) fn callee_parameter_render_scope(&self, function: &MirFunction) -> RenderScope {
+        self.render_scope()
+            .narrowed_to(&self.callee_emitted_type_params(function))
+    }
+
+    /// The type parameters `function`'s own Rust signature spells.
+    pub(super) fn callee_emitted_type_params(&self, function: &MirFunction) -> HashSet<Symbol> {
         let mut emitted = self.callee_class_type_params(function);
         emitted.extend(self.callee_free_function_type_params(function));
-        self.render_scope().narrowed_to(&emitted)
+        emitted
     }
 
     /// Return the generic type parameters declared by a generic free function.
@@ -336,6 +342,14 @@ impl FunctionEmitter<'_> {
                 }
             }
         }
+        // A record seen in place as the parameter's record is one of that type.
+        let seen: Vec<Option<TypeId>> = declared
+            .iter()
+            .zip(&actual)
+            .map(|(target_ty, supplied)| {
+                supplied.map(|own| self.seen_type(own, *target_ty).unwrap_or(own))
+            })
+            .collect();
         let caller_generics = self.current_function_type_params();
         let evidence = |positions: &[Option<TypeId>]| {
             crate::generic_bindings::collect_bindings_from_types_in_scope(
@@ -347,12 +361,12 @@ impl FunctionEmitter<'_> {
                 &|name| self.is_union_arm_param(name),
             )
         };
-        let mut from_arguments = evidence(&actual);
+        let mut from_arguments = evidence(&seen);
         // A container is one Rust type on both sides of the call, so what it
         // holds decides where a value beside it disagrees.
         let containers: Vec<Option<TypeId>> = declared
             .iter()
-            .zip(&actual)
+            .zip(&seen)
             .map(|(target_ty, supplied)| supplied.filter(|_| self.is_shared_container(*target_ty)))
             .collect();
         from_arguments.settle_conflicts_with(&evidence(&containers));
@@ -404,7 +418,29 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Some(pinned));
         }
+        if self.may_hold_beyond(call, &declared) {
+            return Ok(None);
+        }
         self.pin_call(&site, from_arguments)
+    }
+
+    /// Whether `call` states a type argument no Rust generic can be instantiated
+    /// at (`number | null`) for a record whose properties may hold more than the
+    /// argument's own type says (`crate::stray_storage`): the types of the
+    /// arguments alone would be too narrow, so the callee takes the erased value.
+    fn may_hold_beyond(&self, call: StaticCall<'_>, declared: &[TypeId]) -> bool {
+        let holds = declared.iter().any(|ty| {
+            matches!(self.mir.types.get(*ty), Some(Type::Class { name, .. })
+                if self.context.strays().leaves_any(*name))
+        });
+        let own = self.mir.own_type_params(call.function);
+        let resolved = own.iter().filter(|param| {
+            matches!(
+                call.stated.of(param.name),
+                Some(TypeArgumentValue::Resolved(_))
+            )
+        });
+        holds && resolved.count() > self.stated_type_arguments(call).len()
     }
 
     /// The type parameters of `call`'s callee its destination has at a wider
@@ -717,6 +753,8 @@ impl FunctionEmitter<'_> {
         crate::generic_bindings::substituted_type_id_interning(self.mir, declared, bindings)
             .is_some_and(|target| {
                 crate::generic_bindings::injects(self.mir, self.function.language, actual, target)
+                    || self.record_fits(actual, target)
+                    || self.is_one_object_at(actual, target)
             })
     }
 

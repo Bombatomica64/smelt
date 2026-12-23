@@ -59,7 +59,7 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 use super::ModuleBuilder;
 
 pub(in crate::lowering) mod iterator_shape;
-use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotUse};
+use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotFile, SlotUse};
 
 /// Nesting depth beyond which a re-spelling gives up.
 const MAX_DEPTH: usize = 12;
@@ -285,6 +285,14 @@ impl ModuleBuilder<'_> {
                     .map(|ty| matches!(ty.kind, TsTypeKind::Unknown))
             })
             .unwrap_or(false)
+    }
+
+    /// Whether the checker types the expression at `start..end` as `any` or
+    /// `unknown`: the source knows nothing of the value. `false` without facts.
+    pub(in crate::lowering) fn checker_types_as_erased(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .and_then(|facts| facts.type_at(&self.path, start, end))
+            .is_some_and(|ty| matches!(ty.kind, TsTypeKind::Any | TsTypeKind::Unknown))
     }
 
     /// The return type of the function the checker types the expression at
@@ -691,7 +699,11 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let facts = self.ts_facts?;
-        let callee = facts.type_id_at(&self.path, argument.callee_start, argument.callee_end)?;
+        let callee = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.callee_start,
+            argument.callee_end,
+        )?;
         let signatures = callee_signatures(facts, callee, argument.construct, 0)?;
         let parameters = signatures
             .iter()
@@ -712,7 +724,11 @@ impl ModuleBuilder<'_> {
         // Another argument may have fixed `T` at a dictionary, which this
         // literal then is too.
         let fixed_at_dictionary = facts
-            .instantiation(&self.path, argument.call_start, argument.call_end)
+            .instantiation(
+                self.slot_path(argument.file),
+                argument.call_start,
+                argument.call_end,
+            )
             .is_some_and(|call| {
                 call.arguments.iter().any(|(name, ty)| {
                     parameters.contains(&name.as_str()) && checker_slot_is_dictionary(facts, *ty, 0)
@@ -765,7 +781,11 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let kind = |id: TsTypeId| facts.types.get(id).map(|ty| &ty.kind);
-        let value = facts.type_id_at(&self.path, argument.value_start, argument.value_end)?;
+        let value = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.value_start,
+            argument.value_end,
+        )?;
         signatures.iter().find_map(|signature| {
             let mut lists = 0_usize;
             let mut slot = signature_parameter(facts, signature, argument.index);
@@ -870,7 +890,11 @@ impl ModuleBuilder<'_> {
                 return false;
             };
             facts
-                .type_id_at(&self.path, argument.callee_start, argument.callee_end)
+                .type_id_at(
+                    self.slot_path(argument.file),
+                    argument.callee_start,
+                    argument.callee_end,
+                )
                 .and_then(|callee| callee_signatures(facts, callee, argument.construct, 0))
                 .is_some_and(|signatures| {
                     signatures.iter().any(|signature| {
@@ -895,6 +919,15 @@ impl ModuleBuilder<'_> {
         }
         let key = self.ctx.krate.types.intern(Type::String);
         Some(self.ctx.krate.types.intern(Type::Dict(key, value)))
+    }
+
+    /// The path of the module that spells a slot of `file`.
+    fn slot_path(&self, file: SlotFile) -> &str {
+        match file {
+            SlotFile::Own => &self.path,
+            // Numbered by the pass that wrote the slot, so always there.
+            SlotFile::Module(index) => self.ctx.exported_literals.path(index).unwrap_or(&self.path),
+        }
     }
 
     /// The record types of the declared slots a literal binding lands in
@@ -953,10 +986,18 @@ impl ModuleBuilder<'_> {
                         continue;
                     }
                     let callee = facts
-                        .type_id_at(&self.path, argument.callee_start, argument.callee_end)
+                        .type_id_at(
+                            self.slot_path(argument.file),
+                            argument.callee_start,
+                            argument.callee_end,
+                        )
                         .ok_or_else(|| declined(Disqualifier::Call))?;
                     let value = facts
-                        .type_id_at(&self.path, argument.value_start, argument.value_end)
+                        .type_id_at(
+                            self.slot_path(argument.file),
+                            argument.value_start,
+                            argument.value_end,
+                        )
                         .ok_or_else(|| declined(Disqualifier::Call))?;
                     let signatures = callee_signatures(facts, callee, argument.construct, 0)
                         .ok_or_else(|| declined(Disqualifier::Call))?;
@@ -986,6 +1027,7 @@ impl ModuleBuilder<'_> {
                     }
                 }
                 SlotUse::Annotated {
+                    file,
                     start: slot_start,
                     end: slot_end,
                     element,
@@ -996,7 +1038,7 @@ impl ModuleBuilder<'_> {
                         Disqualifier::Other
                     };
                     let mut ty = facts
-                        .type_id_at(&self.path, slot_start, slot_end)
+                        .type_id_at(self.slot_path(file), slot_start, slot_end)
                         .ok_or_else(|| declined(disqualifier))?;
                     if element {
                         ty = match facts.types.get(ty).map(|found| &found.kind) {
@@ -1016,11 +1058,12 @@ impl ModuleBuilder<'_> {
                     }
                 }
                 SlotUse::Asserted {
+                    file,
                     start: slot_start,
                     end: slot_end,
                 } => {
                     let ty = facts
-                        .type_id_at(&self.path, slot_start, slot_end)
+                        .type_id_at(self.slot_path(file), slot_start, slot_end)
                         .ok_or_else(|| declined(Disqualifier::Other))?;
                     if checker_slot_shares(facts, ty, 0) {
                         continue;
@@ -1034,11 +1077,12 @@ impl ModuleBuilder<'_> {
                     }
                 }
                 SlotUse::Returned {
+                    file,
                     start: slot_start,
                     end: slot_end,
                 } => {
                     let function = facts
-                        .type_id_at(&self.path, slot_start, slot_end)
+                        .type_id_at(self.slot_path(file), slot_start, slot_end)
                         .ok_or_else(|| declined(Disqualifier::Escape))?;
                     let signatures = callee_signatures(facts, function, false, 0)
                         .filter(|signatures| !signatures.is_empty())
@@ -1131,7 +1175,10 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let records_before = self.ctx.krate.erasures.len();
-        let lowered = self.respell_and_lower_spelling(facts, id, start, end, false);
+        let lowered = match self.unnamed_interface(facts, id) {
+            Some(symbol) => self.interface_of_another_module(facts, &symbol, start, end),
+            None => self.respell_and_lower_spelling(facts, id, start, end, false),
+        };
         if self.ctx.krate.erasures.len() != records_before {
             self.ctx.krate.erasures.truncate(records_before);
             return None;
@@ -1152,6 +1199,63 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The class or interface checker type `id` names, when the program
+    /// declares it and this module has no name for it.
+    fn unnamed_interface(&self, facts: &TsTypeFacts, id: TsTypeId) -> Option<TsSymbolRef> {
+        let TsTypeKind::Named { symbol, .. } = &facts.types.get(id)?.kind else {
+            return None;
+        };
+        let declaration = symbol.declaration.as_ref()?;
+        (!is_lib_file(&declaration.file) && !self.type_name_visible(symbol)).then(|| symbol.clone())
+    }
+
+    /// The record type of the interface `symbol`, declared by another module
+    /// and imported here under no name: its own struct when its module has
+    /// lowered, else the struct of its properties, which a value converted to
+    /// the interface shares with (`smelt-codegen-rust/src/structural_views.rs`).
+    /// `None` when neither is known, or the properties lower to a dictionary,
+    /// which the interface is not.
+    fn interface_of_another_module(
+        &mut self,
+        facts: &TsTypeFacts,
+        symbol: &TsSymbolRef,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
+        if let Some(declared) = self.checker_declared_class_type(symbol) {
+            return Some(declared);
+        }
+        let file = &symbol.declaration.as_ref()?.file;
+        let (path, properties) = self
+            .ctx
+            .exported_literals
+            .plain_interface(&symbol.name, |path| same_file(file, path))?;
+        let members = {
+            let respeller = Respeller {
+                builder: &*self,
+                facts,
+                annotation: (start, end),
+                records: true,
+            };
+            properties
+                .iter()
+                .map(|property| {
+                    let ty = facts.type_node_id_at(path, property.ty.0, property.ty.1)?;
+                    let ty = respeller.respell(ty, 1)?;
+                    let key = if is_identifier(&property.name) {
+                        property.name.clone()
+                    } else {
+                        string_literal(&property.name)
+                    };
+                    let optional = if property.optional { "?" } else { "" };
+                    Some(format!("{key}{optional}: {ty};"))
+                })
+                .collect::<Option<Vec<_>>>()?
+        };
+        self.lower_respelled_annotation(&format!("{{ {} }}", members.join(" ")), start, end)
+            .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
     }
 
     /// The type a literal binding whose own record is `own` is declared at:
@@ -1367,8 +1471,16 @@ impl ModuleBuilder<'_> {
     /// keys into `target`). `None` when the checker types neither.
     fn checker_merged_members(&self, argument: &ArgumentUse) -> Option<(TsTypeId, Vec<TsTypeId>)> {
         let facts = self.ts_facts?;
-        let call = facts.type_id_at(&self.path, argument.call_start, argument.call_end)?;
-        let own = facts.type_id_at(&self.path, argument.value_start, argument.value_end)?;
+        let call = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.call_start,
+            argument.call_end,
+        )?;
+        let own = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.value_start,
+            argument.value_end,
+        )?;
         let members = match facts.types.get(call).map(|ty| &ty.kind) {
             Some(TsTypeKind::Intersection(members)) => members.clone(),
             _ => vec![call],
@@ -1502,8 +1614,11 @@ impl ModuleBuilder<'_> {
         let Some(facts) = self.ts_facts else {
             return false;
         };
-        let Some(callee) = facts.type_id_at(&self.path, argument.callee_start, argument.callee_end)
-        else {
+        let Some(callee) = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.callee_start,
+            argument.callee_end,
+        ) else {
             return false;
         };
         callee_signatures(facts, callee, argument.construct, 0).is_some_and(|signatures| {
@@ -1539,8 +1654,11 @@ impl ModuleBuilder<'_> {
         let Some(facts) = self.ts_facts else {
             return false;
         };
-        let Some(callee) = facts.type_id_at(&self.path, argument.callee_start, argument.callee_end)
-        else {
+        let Some(callee) = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.callee_start,
+            argument.callee_end,
+        ) else {
             return false;
         };
         callee_signatures(facts, callee, argument.construct, 0).is_some_and(|signatures| {

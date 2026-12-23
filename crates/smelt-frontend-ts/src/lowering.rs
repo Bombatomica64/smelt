@@ -19,6 +19,7 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
+pub use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;
 mod narrowing;
@@ -965,7 +966,7 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
     );
 }
 
-/// One way the program runs, for [`find_assignment_proofs`].
+/// One way the program runs, for [`analyze_program`].
 ///
 /// Evaluating the modules at `roots` (an entry, a test file) runs the bodies of
 /// the modules at `order`, in that order (each module's imports first, each
@@ -976,9 +977,14 @@ pub struct ProgramRun<'p> {
     pub roots: Vec<&'p str>,
     /// The paths of the modules it evaluates, in evaluation order.
     pub order: Vec<&'p str>,
+    /// Whether code outside the program can import the roots: an entry, whose
+    /// exports are the crate's surface, and not a test file.
+    pub public: bool,
 }
 
-/// Prove which reads of a module `var` or uninitialized `let` find it assigned.
+/// Decide what only the whole program says: which reads of a module `var` or
+/// uninitialized `let` find it assigned, and what importers do with an exported
+/// object literal (`literal_record_uses`).
 ///
 /// One walk of the whole program per run (`absent_reads`), over every
 /// TypeScript `(path, source, file)` of the crate. Runs once every module is
@@ -986,7 +992,7 @@ pub struct ProgramRun<'p> {
 /// ([`record_module_declarations`](crate::record_module_declarations)), before
 /// any module body lowers; a module it does not cover is walked alone when it
 /// lowers.
-pub fn find_assignment_proofs(
+pub fn analyze_program(
     sources: &[(&str, &str, FileId)],
     runs: &[ProgramRun<'_>],
     ctx: &mut HirCtx,
@@ -1016,7 +1022,15 @@ pub fn find_assignment_proofs(
             program,
         })
         .collect();
-    let keys = |paths: &[&str]| paths.iter().map(|path| ModuleKey::of_path(path)).collect();
+    let keys = |paths: &[&str]| -> Vec<ModuleKey> {
+        paths.iter().map(|path| ModuleKey::of_path(path)).collect()
+    };
+    let public: Vec<ModuleKey> = runs
+        .iter()
+        .filter(|run| run.public)
+        .flat_map(|run| keys(&run.roots))
+        .collect();
+    ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
     let runs: Vec<_> = runs
         .iter()
         .map(|run| absent_reads::ProgramRun {

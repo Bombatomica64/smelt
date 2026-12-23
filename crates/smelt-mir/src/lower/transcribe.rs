@@ -177,6 +177,19 @@ impl LoweringCtx<'_> {
             && !matches!(
                 value,
                 Rvalue::PresentValue { .. }
+                    | Rvalue::ListResize {
+                        length_checked: true,
+                        ..
+                    }
+                    | Rvalue::ListFromLength {
+                        length_checked: true,
+                        ..
+                    }
+                    | Rvalue::NumericFormat {
+                        digits_checked: true,
+                        ..
+                    }
+                    | Rvalue::StringNormalizeTo { .. }
                     | Rvalue::StringRepeat {
                         count_checked: true,
                         ..

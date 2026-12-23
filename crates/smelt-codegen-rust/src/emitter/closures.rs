@@ -1233,7 +1233,8 @@ impl FunctionEmitter<'_> {
     /// or another future without awaiting it first) the wrapper must `.await`
     /// it before producing the resolved output. This is decided from the MIR
     /// return operand types: the closure yields a future iff every `Return`
-    /// terminator carries an operand whose type is `Type::Future(_)`.
+    /// terminator carries an operand whose type is `Type::Future(_)`, or an
+    /// erased one that may hold a promise.
     ///
     /// Returns `false` when the closure has no `Return` terminator so the
     /// wrapper falls back to treating the body value as already-resolved, which
@@ -1243,15 +1244,22 @@ impl FunctionEmitter<'_> {
         for block in &self.function.blocks {
             if let Some(Terminator::Return(operand)) = &block.terminator {
                 saw_return = true;
-                if !matches!(
-                    self.mir.types.get(self.operand_ty(operand)?),
-                    Some(Type::Future(_))
-                ) {
+                let operand_ty = self.operand_ty(operand)?;
+                if !matches!(self.mir.types.get(operand_ty), Some(Type::Future(_)))
+                    && !self.returns_possible_promise(operand_ty)
+                {
                     return Ok(false);
                 }
             }
         }
         Ok(saw_return)
+    }
+
+    /// Whether a TypeScript body that returns a value of type `ty` may return a
+    /// promise its type does not mention. Python awaits only where it says so.
+    pub(super) fn returns_possible_promise(&self, ty: TypeId) -> bool {
+        self.function.language == smelt_hir::Language::TypeScript
+            && self.mir.types.get(ty) == Some(&Type::Unknown)
     }
 
     /// Emits a closure block with return terminators scoped to the closure body.
@@ -1287,15 +1295,16 @@ impl FunctionEmitter<'_> {
             Some(Type::Future(item)) => *item,
             _ => declared,
         };
-        if let Some((settled, from)) = self.settled_return(operand)? {
+        if let Some((settled, from)) = self.settled_return(operand, settled_ty)? {
             let value = self.rendered_at_type(&settled, from, settled_ty, &self.render_scope())?;
             return Ok((value, settled_ty));
         }
-        let operand_is_future = matches!(
-            self.mir.types.get(self.operand_ty(operand)?),
-            Some(Type::Future(_))
-        );
-        let return_ty = if operand_is_future {
+        // Not in an `async` block, so an erased value is handed out as the
+        // promise it holds, seen at the declared type.
+        let operand_ty = self.operand_ty(operand)?;
+        let return_ty = if matches!(self.mir.types.get(operand_ty), Some(Type::Future(_)))
+            || !self.settles_returns && self.returns_possible_promise(operand_ty)
+        {
             declared
         } else {
             settled_ty

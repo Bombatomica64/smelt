@@ -1720,7 +1720,10 @@ impl FunctionEmitter<'_> {
             // A widened handle may be a placeholder over a view
             // (`crate::class_widening`); its identity is the cell the view
             // roots at, which for a real cell is its own address.
-            Type::Class { name, .. } if self.context.is_widened_class(*name) => {
+            Type::Class { name, .. }
+                if self.context.is_widened_class(*name)
+                    || self.context.structural_views().retargets(*name) =>
+            {
                 Some(RustExpr::atom(format!(
                     "(({text}).smelt_identity() as usize)",
                     text = text.delimited()

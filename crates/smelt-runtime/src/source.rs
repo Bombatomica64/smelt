@@ -87,6 +87,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/presence.rs"),
     },
     RuntimeModule {
+        name: "stray",
+        source: include_str!("runtime/stray.rs"),
+    },
+    RuntimeModule {
         name: "json_extras",
         source: include_str!("runtime/json_extras.rs"),
     },
