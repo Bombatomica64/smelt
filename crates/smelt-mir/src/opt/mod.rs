@@ -144,8 +144,12 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 }
 
 /// Optimizes the MIR: [`ProvenUnwrap`] once, on the reads as the source wrote
-/// them, [`OverwrittenUndefined`] once, the fixpoint passes until a round changes nothing, then
-/// [`IntegerRange`] once.
+/// them, the fixpoint passes until a round changes nothing, then
+/// [`OverwrittenUndefined`] and [`IntegerRange`] once each.
+///
+/// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
+/// fold a temporary into the assignment of a declared local, and it turns such
+/// assignments into the local's definitions.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
 /// into the fixpoint is a type error. It reasons about the final shape of every
@@ -171,11 +175,11 @@ pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
         after_pass(mir);
         check_after(mir, ProvenUnwrap.name())?;
     }
+    run_fixpoint(mir, &fixpoint_passes())?;
     if OverwrittenUndefined.run(mir) {
         after_pass(mir);
         check_after(mir, OverwrittenUndefined.name())?;
     }
-    run_fixpoint(mir, &fixpoint_passes())?;
     IntegerRange.run(mir);
     after_pass(mir);
     check_after(mir, "IntegerRange")
