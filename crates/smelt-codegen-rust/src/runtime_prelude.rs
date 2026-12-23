@@ -338,6 +338,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "string_to_number" => Need::StringToNumber,
         "js_string" => Need::JsString,
         "js_null" => Need::JsNull,
+        "absences" => Need::Absences,
         "py_repr" => Need::PyRepr,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "shared_captures" => Need::SharedCaptures,

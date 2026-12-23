@@ -529,7 +529,11 @@ impl FunctionEmitter<'_> {
         } else if args.is_empty() {
             RustExpr::chain(format!("smelt_method_receiver.{method_name}()"))
         } else {
-            RustExpr::chain(format!("smelt_method_receiver.{method_name}({args})"))
+            // The slot hands on erased values: each says which absent value it is.
+            let turbofish = self.absence_turbofish(source_function, &[])?;
+            RustExpr::chain(format!(
+                "smelt_method_receiver.{method_name}{turbofish}({args})"
+            ))
         };
         let source_can_throw = !dispatches_to_source_field
             && source_function.can_throw

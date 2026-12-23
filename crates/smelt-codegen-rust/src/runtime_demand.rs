@@ -340,6 +340,9 @@ declare_needs! {
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
+    /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
+    /// `emitter::absence_policy`).
+    Absences,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,

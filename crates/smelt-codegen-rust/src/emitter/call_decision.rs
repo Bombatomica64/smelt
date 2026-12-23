@@ -271,14 +271,9 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Decide every static call of this body into `decisions`.
-    fn decide_body_calls(&self, decisions: &mut CallDecisions) -> Result<(), EmitError> {
-        let mut decide = |call: StaticCall<'_>| {
-            decisions
-                .entry(self.call_key(call)?)
-                .or_insert_with(|| self.decide_call(call));
-            Ok::<(), EmitError>(())
-        };
+    /// Every static call this body makes.
+    pub(super) fn static_calls(&self) -> Result<Vec<StaticCall<'_>>, EmitError> {
+        let mut calls = Vec::new();
         for block in &self.function.blocks {
             let Some(Terminator::Call {
                 callee, args, dest, ..
@@ -297,13 +292,13 @@ impl FunctionEmitter<'_> {
                         dest: Some(self.local_decl(*dest)?.ty),
                         stated,
                     };
-                    decide(call)?;
+                    calls.push(call);
                     // Rendered again, erased, where its one reader erases it.
                     if self.function_call_result_dead_when_erased(*dest)? {
-                        decide(StaticCall {
+                        calls.push(StaticCall {
                             dest: Some(self.type_id(Type::Unknown)?),
                             ..call
-                        })?;
+                        });
                     }
                 }
                 Callee::Op(operation, _) => {
@@ -318,25 +313,43 @@ impl FunctionEmitter<'_> {
                         && let Some(target) =
                             self.static_dispatch_target(receiver.unwrap_or(*class), *member)
                     {
-                        decide(StaticCall {
+                        calls.push(StaticCall {
                             function: target,
                             args: dispatched,
                             dest: None,
                             stated,
-                        })?;
+                        });
                     }
                 }
                 Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
             }
         }
-        Ok(())
+        Ok(calls)
     }
 }
 
-/// Decide every static call the program emitted under `context` makes: each
-/// function's own body, each copy a class re-emits, and the closures of both.
+/// Decide every static call the program emitted under `context` makes.
 pub(super) fn decide_calls(mir: &Mir, context: &EmitContext) -> Result<CallDecisions, EmitError> {
     let mut decisions = CallDecisions::new();
+    for_each_emitted_body(mir, context, |emitter, _| {
+        for call in emitter.static_calls()? {
+            decisions
+                .entry(emitter.call_key(call)?)
+                .or_insert_with(|| emitter.decide_call(call));
+        }
+        Ok(())
+    })?;
+    Ok(decisions)
+}
+
+/// Visit every body the program emitted under `context` renders, with the
+/// emitter it renders in and the function it is part of: each function's own
+/// body, each copy a class re-emits, and the closures of both.
+pub(super) fn for_each_emitted_body(
+    mir: &Mir,
+    context: &EmitContext,
+    mut visit: impl FnMut(&FunctionEmitter<'_>, FuncId) -> Result<(), EmitError>,
+) -> Result<(), EmitError> {
     let mut closures: HashMap<usize, Vec<&MirClosure>> = HashMap::new();
     let owners = closure_owners(mir);
     for closure in &mir.closures {
@@ -344,26 +357,24 @@ pub(super) fn decide_calls(mir: &Mir, context: &EmitContext) -> Result<CallDecis
             closures.entry(*owner).or_default().push(closure);
         }
     }
-    let mut decide = |emitter: &FunctionEmitter<'_>| {
-        emitter.decide_body_calls(&mut decisions)?;
-        for closure in closures
-            .get(&emitter.function.id.index())
-            .into_iter()
-            .flatten()
-        {
+    let mut enter = |emitter: &FunctionEmitter<'_>| {
+        let owner = emitter.function.id;
+        visit(emitter, owner)?;
+        for closure in closures.get(&owner.index()).into_iter().flatten() {
             let function = FunctionEmitter::closure_function(mir, closure, None)?;
-            let decide_closure = |calls: &mut CallDecisions| {
-                emitter
-                    .child_for_closure(&function, &closure.captures)?
-                    .decide_body_calls(calls)
-            };
-            decide_closure(&mut decisions)?;
+            visit(
+                &emitter.child_for_closure(&function, &closure.captures)?,
+                owner,
+            )?;
             // The wrapper of a function read as a value is rendered again in
             // that function's shared accessor, a module-level item no type
             // parameter is in scope of.
             if closure.function_item_key.is_some() {
                 let _module_level = HoistedModuleItemScope::enter(emitter);
-                decide_closure(&mut decisions)?;
+                visit(
+                    &emitter.child_for_closure(&function, &closure.captures)?,
+                    owner,
+                )?;
             }
         }
         Ok::<(), EmitError>(())
@@ -371,17 +382,17 @@ pub(super) fn decide_calls(mir: &Mir, context: &EmitContext) -> Result<CallDecis
     for function in &mir.functions {
         let mut emitter = FunctionEmitter::new(mir, context, function)?;
         emitter.apply_crate_generic_decision();
-        decide(&emitter)?;
+        enter(&emitter)?;
     }
     for class in &mir.classes {
         for body in class_bodies(mir, context, class)? {
             // The class's own methods are among the functions above.
             if !matches!(body.role, ClassBodyRole::Own) {
-                decide(&FunctionEmitter::for_class_body(
+                enter(&FunctionEmitter::for_class_body(
                     mir, context, &body, class.name,
                 )?)?;
             }
         }
     }
-    Ok(decisions)
+    Ok(())
 }
