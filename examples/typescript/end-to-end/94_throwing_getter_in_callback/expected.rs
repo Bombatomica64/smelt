@@ -5254,8 +5254,8 @@ impl Registry {
     }
     fn __smelt_get_first(&self) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_5: SmeltList<JsString>;
-    let _smelt_tmp_1: usize = self.0.borrow().slots.clone().len();
-    let _smelt_tmp_2: bool = _smelt_tmp_1 == 0;
+    let _smelt_tmp_1: f64 = self.0.borrow().slots.clone().len() as f64;
+    let _smelt_tmp_2: bool = _smelt_tmp_1 == 0.0;
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("registry is empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
@@ -5270,8 +5270,8 @@ impl Registry {
     }
     fn describe(&self) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_1: usize = self.0.borrow().slots.clone().len();
-    let _smelt_tmp_2: bool = _smelt_tmp_1 > 3;
+    let _smelt_tmp_1: f64 = self.0.borrow().slots.clone().len() as f64;
+    let _smelt_tmp_2: bool = _smelt_tmp_1 > 3.0;
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("too many".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
