@@ -2264,7 +2264,7 @@ impl ModuleBuilder<'_> {
                 list: haystack,
                 item: needle,
             },
-            Some(Type::Set(item_ty)) if needle_ty == *item_ty => ExprKind::SetContains {
+            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, *item_ty) => ExprKind::SetContains {
                 set: haystack,
                 item: needle,
             },

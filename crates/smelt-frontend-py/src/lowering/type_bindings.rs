@@ -259,7 +259,7 @@ impl ModuleBuilder<'_> {
     /// `target`, or a subclass instance (the code generator upcasts it to the
     /// base's handle, as it does for `b: Base = Leaf()`). A union is one when
     /// each of its arms is.
-    fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
+    pub(crate) fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
         if value == target {
             return true;
         }
@@ -271,6 +271,10 @@ impl ModuleBuilder<'_> {
             (Some(Type::Optional(inner, _)), value_ty) => {
                 value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner)
             }
+            // A tuple is one when each of its items is.
+            (Some(Type::Tuple(slots)), Some(Type::Tuple(items))) => {
+                slots.len() == items.len() && items.iter().zip(slots).all(|(item, slot)| self.is_value_of(*item, *slot))
+            }
             (_, Some(Type::Union(arms))) => arms.iter().all(|arm| self.is_value_of(*arm, target)),
             (Some(Type::Union(arms)), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
             (
@@ -279,6 +283,13 @@ impl ModuleBuilder<'_> {
             ) => base_args.is_empty() && leaf_args.is_empty() && self.class_extends(*leaf, *base),
             _ => false,
         }
+    }
+
+    /// Whether a value of type `needle` can be looked up among items of type
+    /// `item`: it is one, or it is an optional of one, whose `None` is no item.
+    pub(crate) fn is_lookup_of(&self, needle: TypeId, item: TypeId) -> bool {
+        self.is_value_of(needle, item)
+            || matches!(self.ctx.krate.types.get(needle), Some(Type::Optional(inner, _)) if *inner == item)
     }
 
     /// `expr` lowered as a value stored in a container whose items have type

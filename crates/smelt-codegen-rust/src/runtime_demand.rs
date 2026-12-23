@@ -31,7 +31,7 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::reachable_types::ReachableTypes;
-use crate::stdlib::{module_hash_set_key_safe, stdlib_class_of_class_symbol};
+use crate::stdlib::{has_python, module_hash_set_key_safe, stdlib_class_of_class_symbol};
 
 /// Declares [`Need`] and [`Need::ALL`] from one list, so the list of every
 /// variant cannot miss one: a variant added to the enum is in `ALL` by
@@ -1311,6 +1311,16 @@ impl RuntimeDemand {
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
                     self.add(Need::Unknown);
+                    // A Python union of numbers is a key by its exact value
+                    // (`SmeltPyNumberKey`), an `int` whatever its arms are.
+                    if let Type::Union(arms) = ty
+                        && has_python(mir)
+                        && arms.iter().any(|arm| {
+                            matches!(mir.types.get(*arm), Some(Type::Bool | Type::Float))
+                        })
+                    {
+                        self.add(Need::PyInt);
+                    }
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
                 Type::Class { name, .. } => {

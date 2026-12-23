@@ -50,23 +50,14 @@ impl FunctionEmitter<'_> {
     ///
     /// `HashSet` is used only for value-equality primitives (`bool`, `i64`,
     /// `String`) where Rust `Eq + Hash` both exists and matches JavaScript
-    /// SameValueZero. Every other element type — `f64` (no `Eq`), generated
+    /// SameValueZero, and for a Python program's tuples of them. Every other element type — `f64` (no `Eq`), generated
     /// unions and generic type parameters (no `Eq + Hash` bound), and
     /// object-like values whose JS equality is by reference, not structure —
     /// routes through the `SmeltJsSet` runtime container instead, which
     /// projects each element through its `IntoSmeltUnknown` erasure for
     /// SameValueZero membership and preserves insertion order.
     pub(super) fn type_is_hash_set_key_safe(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-            Some(Type::Optional(inner, _) | Type::Future(inner)) => {
-                self.type_is_hash_set_key_safe(*inner)
-            }
-            Some(Type::Union(items)) => items
-                .iter()
-                .all(|item| self.type_is_hash_set_key_safe(*item)),
-            _ => false,
-        }
+        crate::stdlib::module_hash_set_key_safe(self.mir, ty)
     }
 
     /// Names the generated container that backs a source `Set` of `item_ty`:

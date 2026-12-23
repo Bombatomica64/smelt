@@ -3765,7 +3765,11 @@ pub(crate) fn emit_union_definitions(
                 erased = erased.delimited()
             ));
         }
-        output.push_str("        }\n    }\n}\n");
+        output.push_str("        }\n    }\n");
+        if context.demand().has(Need::PyDictOrder) {
+            output.push_str(&python_value::python_union_member_text(mir, members));
+        }
+        output.push_str("}\n");
         output.push_str(&format!("impl{impl_generics} {target} {{\n"));
         // Genuine dynamic boundary: recovering a union from an erased value is
         // the adapter's whole job, and `smelt-unknown-report` counts it as one.

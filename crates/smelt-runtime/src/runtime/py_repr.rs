@@ -89,6 +89,15 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
     }
 }
 // @smelt:end
+//~ The set and the dict of members a Rust hash set cannot hold: a `float`.
+// @smelt:if js_keyed
+impl<T: SmeltPyRepr> SmeltPyRepr for SmeltJsSet<T> {
+    fn py_repr(&self) -> String {
+        let items = smelt_py_repr_items(self.store.borrow().entries.iter());
+        if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
+    }
+}
+// @smelt:end
 
 // Python's `json.dumps(value)` with its default arguments, by type.
 //

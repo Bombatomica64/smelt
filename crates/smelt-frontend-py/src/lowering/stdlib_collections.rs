@@ -510,13 +510,20 @@ impl ModuleBuilder<'_> {
                 "set add/discard/remove require exactly one item argument",
             ));
         }
-        let item = self.expression(&call.arguments.args[0], body)?;
-        if Self::expr_ty(body, item) != element_ty {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "set add/discard/remove item must match the set element type",
-            ));
-        }
+        let item_arg = &call.arguments.args[0];
+        let mismatch = "set add/discard/remove item must match the set element type";
+        // `add` stores the item at the set's type. The other two look it up, so
+        // an `Any` of another type is no member rather than a `TypeError`.
+        let item = if method == "add" {
+            let stored = self.stored_value(item_arg, element_ty, mismatch, body)?;
+            self.at_dynamic_slot(stored, element_ty, body)
+        } else {
+            let found = self.expression(item_arg, body)?;
+            if !self.is_value_of(Self::expr_ty(body, found), element_ty) {
+                return Err(SmeltError::unsupported(self.span(item_arg.range()), mismatch));
+            }
+            found
+        };
         let ty = self.intern_type(Type::UNDEFINED);
         let kind = match method {
             "add" => ExprKind::SetAdd { set, item },
