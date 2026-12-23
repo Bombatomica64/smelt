@@ -406,7 +406,9 @@ fn prepare_run<'run>(
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
-    let lowering = SeededLowering::new(seed).predeclare(&ordered, &run.file_ids, ts_facts)?;
+    let lowering = SeededLowering::new(seed)
+        .in_project(&run.project_dir)
+        .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
 

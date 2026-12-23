@@ -690,6 +690,10 @@ pub struct HirCtx {
     /// built. Empty when a module is lowered on its own (a unit test,
     /// `dump-hir`), and then the path is used as before.
     pub module_identities: HashMap<String, String>,
+    /// The directory of the project's manifest. A name derived from where a
+    /// declaration is written spells its module from here
+    /// ([`Self::project_relative`]); empty when a module is lowered on its own.
+    pub project_dir: std::path::PathBuf,
     /// Module-level `const X = Symbol(..)` bindings, recorded crate-wide by
     /// [`crate::record_module_declarations`] before any module body is lowered:
     /// the symbol's value spelling.
@@ -702,6 +706,36 @@ pub struct HirCtx {
 }
 
 impl HirCtx {
+    /// `path` as seen from the project's directory, with `/` between its parts:
+    /// the same wherever the project lies. A file outside the project starts
+    /// with `..`.
+    pub(crate) fn project_relative(&self, path: &str) -> String {
+        let located = |path: &std::path::Path| {
+            let path = if path.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                path
+            };
+            std::fs::canonicalize(path)
+                .or_else(|_| std::path::absolute(path))
+                .unwrap_or_else(|_| path.to_path_buf())
+        };
+        let (from, to) = (
+            located(&self.project_dir),
+            located(std::path::Path::new(path)),
+        );
+        let shared = from
+            .components()
+            .zip(to.components())
+            .take_while(|(left, right)| left == right)
+            .count();
+        let up = from.components().skip(shared).map(|_| "..".to_owned());
+        let down = to
+            .components()
+            .skip(shared)
+            .map(|part| part.as_os_str().to_string_lossy().into_owned());
+        up.chain(down).collect::<Vec<_>>().join("/")
+    }
     /// Find which declarations a module lowered earlier imports, given the
     /// `paths` of the crate's modules in the order they lower.
     ///
@@ -841,6 +875,7 @@ impl HirCtx {
             declared_member_names: HashSet::new(),
             local_class_expressions: HashSet::new(),
             module_identities: HashMap::new(),
+            project_dir: std::path::PathBuf::new(),
             predeclared_unique_symbols: HashMap::new(),
         }
     }

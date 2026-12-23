@@ -1876,15 +1876,10 @@ impl Respeller<'_, '_> {
     fn is_recursive(&self, symbol: &TsSymbolRef) -> bool {
         symbol.declaration.as_ref().is_some_and(|declaration| {
             !is_lib_file(&declaration.file)
-                && self
-                    .builder
-                    .ctx
-                    .module_graph
-                    .recursive_aliases()
-                    .declares(
-                        &ModuleKey::of_path(&declaration.file),
-                        declaration.start..declaration.end,
-                    )
+                && self.builder.ctx.module_graph.recursive_aliases().declares(
+                    &ModuleKey::of_path(&declaration.file),
+                    declaration.start..declaration.end,
+                )
         })
     }
 

@@ -284,7 +284,10 @@ impl ModuleGraph {
             };
             self.modules.insert(key.namespace(path), members);
         }
-        let known = self.modules.get(&key).map(|recorded| &recorded.type_aliases);
+        let known = self
+            .modules
+            .get(&key)
+            .map(|recorded| &recorded.type_aliases);
         if known.map_or(!record.type_aliases.is_empty(), |known| {
             *known != record.type_aliases
         }) {

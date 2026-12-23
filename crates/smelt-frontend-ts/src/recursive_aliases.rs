@@ -29,8 +29,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use oxc::ast::ast::{
-    Program, TSSignature, TSType, TSTypeAliasDeclaration, TSTypeLiteral, TSTypeName,
-    TSTypeReference,
+    Program, TSIntersectionType, TSMethodSignature, TSPropertySignature, TSSignature, TSTupleType,
+    TSType, TSTypeAliasDeclaration, TSTypeLiteral, TSTypeName, TSTypeParameterInstantiation,
+    TSTypeReference, TSUnionType,
 };
 use oxc::ast_visit::{Visit, walk};
 
@@ -47,10 +48,22 @@ pub(crate) struct AliasDeclaration {
     params: Vec<String>,
     /// The types its right-hand side names.
     references: Vec<Reference>,
-    /// Where each object type of its right-hand side starts and ends.
-    literals: Vec<(u32, u32)>,
+    /// The object types of its right-hand side.
+    literals: Vec<LiteralPlace>,
     /// Whether it declares a plain object type, which lowers to an interface.
     is_interface: bool,
+}
+
+/// Where an object type stands in the right-hand side of an alias.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LiteralPlace {
+    /// Where it starts in the source.
+    start: u32,
+    /// Where it ends in the source.
+    end: u32,
+    /// The steps from the alias to it: `|1.o` is the property `o` of the second
+    /// arm. No edit elsewhere in the file changes them.
+    path: String,
 }
 
 /// One type name in the right-hand side of an alias.
@@ -92,6 +105,7 @@ impl<'a> Visit<'a> for Collector {
                 .collect(),
             references: Vec::new(),
             literals: Vec::new(),
+            path: String::new(),
         };
         body.visit_ts_type(&alias.type_annotation);
         self.declarations.push(AliasDeclaration {
@@ -108,11 +122,11 @@ impl<'a> Visit<'a> for Collector {
 /// Whether `ty` is an object type of properties and methods only.
 fn is_plain_object_type(ty: &TSType<'_>) -> bool {
     matches!(ty, TSType::TSTypeLiteral(literal)
-        if !literal.members.is_empty()
-            && literal.members.iter().all(|member| matches!(
-                member,
-                TSSignature::TSPropertySignature(_) | TSSignature::TSMethodSignature(_)
-            )))
+    if !literal.members.is_empty()
+        && literal.members.iter().all(|member| matches!(
+            member,
+            TSSignature::TSPropertySignature(_) | TSSignature::TSMethodSignature(_)
+        )))
 }
 
 /// What the right-hand side of one alias names.
@@ -122,13 +136,91 @@ struct AliasBody {
     /// The type names found.
     references: Vec<Reference>,
     /// The object types found.
-    literals: Vec<(u32, u32)>,
+    literals: Vec<LiteralPlace>,
+    /// The steps to the type being visited ([`LiteralPlace::path`]).
+    path: String,
+}
+
+impl AliasBody {
+    /// Visit what is one step further in.
+    fn step(&mut self, step: &str, visit: impl FnOnce(&mut Self)) {
+        let outer = self.path.len();
+        self.path.push_str(step);
+        visit(self);
+        self.path.truncate(outer);
+    }
 }
 
 impl<'a> Visit<'a> for AliasBody {
     fn visit_ts_type_literal(&mut self, literal: &TSTypeLiteral<'a>) {
-        self.literals.push((literal.span.start, literal.span.end));
-        walk::walk_ts_type_literal(self, literal);
+        // Steps no name or number tells apart (the branches of a conditional
+        // type) end in how many came before.
+        let same = self
+            .literals
+            .iter()
+            .filter(|place| {
+                place
+                    .path
+                    .strip_prefix(self.path.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
+            })
+            .count();
+        let ordinal = if same == 0 {
+            String::new()
+        } else {
+            format!("#{same}")
+        };
+        self.step(&ordinal, |body| {
+            body.literals.push(LiteralPlace {
+                start: literal.span.start,
+                end: literal.span.end,
+                path: body.path.clone(),
+            });
+            walk::walk_ts_type_literal(body, literal);
+        });
+    }
+
+    fn visit_ts_union_type(&mut self, union: &TSUnionType<'a>) {
+        for (index, arm) in union.types.iter().enumerate() {
+            self.step(&format!("|{index}"), |body| body.visit_ts_type(arm));
+        }
+    }
+
+    fn visit_ts_intersection_type(&mut self, intersection: &TSIntersectionType<'a>) {
+        for (index, part) in intersection.types.iter().enumerate() {
+            self.step(&format!("&{index}"), |body| body.visit_ts_type(part));
+        }
+    }
+
+    fn visit_ts_type_parameter_instantiation(
+        &mut self,
+        arguments: &TSTypeParameterInstantiation<'a>,
+    ) {
+        for (index, argument) in arguments.params.iter().enumerate() {
+            self.step(&format!("<{index}"), |body| body.visit_ts_type(argument));
+        }
+    }
+
+    fn visit_ts_tuple_type(&mut self, tuple: &TSTupleType<'a>) {
+        for (index, element) in tuple.element_types.iter().enumerate() {
+            self.step(&format!("[{index}"), |body| {
+                body.visit_ts_tuple_element(element);
+            });
+        }
+    }
+
+    fn visit_ts_property_signature(&mut self, property: &TSPropertySignature<'a>) {
+        let name = property.key.static_name().unwrap_or_default();
+        self.step(&format!(".{name}"), |body| {
+            walk::walk_ts_property_signature(body, property);
+        });
+    }
+
+    fn visit_ts_method_signature(&mut self, method: &TSMethodSignature<'a>) {
+        let name = method.key.static_name().unwrap_or_default();
+        self.step(&format!(".{name}()"), |body| {
+            walk::walk_ts_method_signature(body, method);
+        });
     }
 
     fn visit_ts_type_reference(&mut self, reference: &TSTypeReference<'a>) {
@@ -175,8 +267,8 @@ fn nests_param(argument: &TSType<'_>, params: &[String]) -> bool {
     }
     impl<'a> Visit<'a> for Mentions<'_> {
         fn visit_ts_type_reference(&mut self, reference: &TSTypeReference<'a>) {
-            self.found |=
-                type_name_path(&reference.type_name).is_some_and(|path| self.params.contains(&path));
+            self.found |= type_name_path(&reference.type_name)
+                .is_some_and(|path| self.params.contains(&path));
             walk::walk_ts_type_reference(self, reference);
         }
     }
@@ -196,8 +288,11 @@ fn nests_param(argument: &TSType<'_>, params: &[String]) -> bool {
 /// An object type written in place that lies on the cycle of a recursive alias.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecursiveLiteral {
-    /// The alias that declares it.
-    pub(crate) alias: String,
+    /// The alias that declares it, and which of the module's aliases of that
+    /// name it is (two functions may each declare one).
+    pub(crate) alias: (String, usize),
+    /// Its place inside the alias ([`LiteralPlace::path`]).
+    pub(crate) path: String,
     /// The type parameters of that alias, in declaration order.
     pub(crate) params: Vec<String>,
 }
@@ -291,12 +386,19 @@ impl RecursiveAliases {
                 .entry((*module).clone())
                 .or_default()
                 .insert(alias.start);
-            for (start, end) in &alias.literals {
-                if inside(index).any(|(_, reference)| (*start..*end).contains(&reference.start)) {
+            let same_name = named
+                .get(&(*module, alias.name.as_str()))
+                .and_then(|same| same.iter().position(|found| *found == index))
+                .unwrap_or_default();
+            for place in &alias.literals {
+                if inside(index)
+                    .any(|(_, reference)| (place.start..place.end).contains(&reference.start))
+                {
                     found.literals.entry((*module).clone()).or_default().insert(
-                        *start,
+                        place.start,
                         RecursiveLiteral {
-                            alias: alias.name.clone(),
+                            alias: (alias.name.clone(), same_name),
+                            path: place.path.clone(),
                             params: alias.params.clone(),
                         },
                     );

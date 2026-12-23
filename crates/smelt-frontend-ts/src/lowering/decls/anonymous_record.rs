@@ -175,10 +175,16 @@ impl ModuleBuilder<'_> {
         if self.lowering_respelled {
             return None;
         }
-        let start = literal.span.start;
-        let RecursiveLiteral { alias, params } = self.recursive_literals.get(&start)?;
+        let RecursiveLiteral {
+            alias,
+            path,
+            params,
+        } = self.recursive_literals.get(&literal.span.start)?;
+        // The module as the project spells it, the alias and the place inside
+        // it: neither where the project lies nor an edit elsewhere in the file
+        // renames the struct.
         let mut hasher = DefaultHasher::new();
-        (alias, self.file_id.0, start).hash(&mut hasher);
+        (self.ctx.project_relative(&self.path), alias, path).hash(&mut hasher);
         Some(RecursiveRecord {
             name: smelt_hir::SynthesizedName::new(format!("SmeltRecord{:016x}", hasher.finish())),
             params: params.clone(),
