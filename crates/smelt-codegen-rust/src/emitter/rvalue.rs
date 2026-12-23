@@ -285,13 +285,13 @@ impl FunctionEmitter<'_> {
             Rvalue::UrlOp { op, url, args } => self.url_op_expr(*op, url, args, dest_ty),
             Rvalue::PythonDivision { op, lhs, rhs, .. } => self.python_division_expr(*op, lhs, rhs),
             Rvalue::PyExceptionNew { classes, args } => self.py_exception_new_expr(classes, args),
-            Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, "py_str"),
+            Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, false),
             Rvalue::PyValueTypeName { value: named } => self.python_type_name(named),
             Rvalue::PyValueInstance {
                 value: tested,
                 targets,
             } => self.python_value_instance(tested, targets),
-            Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, "py_repr"),
+            Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, true),
             Rvalue::PyJsonDumps {
                 value: json_value,
                 indent,
@@ -336,6 +336,17 @@ impl FunctionEmitter<'_> {
                 };
                 Ok(instance_text.postfix(format!(".{method}()")))
             }
+            Rvalue::MethodCheck {
+                receiver,
+                method,
+                callee,
+            } => {
+                let receiver_text = self.operand_borrow_expr(receiver)?;
+                Ok(RustExpr::atom(format!(
+                    "smelt_check_method(&{receiver_text}, {method:?}, {callee:?})",
+                    receiver_text = receiver_text.tight()
+                )))
+            }
             // Lowering gives each of these a call terminator (`fallible_op`).
             Rvalue::Base64Transcode { .. }
             | Rvalue::PythonDictRead { .. }
@@ -343,6 +354,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueCall { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
+            | Rvalue::PropertyWriteCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }
@@ -562,8 +574,14 @@ impl FunctionEmitter<'_> {
                 method,
                 operand,
                 digits,
-                ..
-            } => self.numeric_format_expr(*method, operand, digits.as_ref()),
+                digits_checked,
+            } => {
+                if *digits_checked {
+                    self.checked_numeric_format_expr(*method, operand, digits.as_ref())
+                } else {
+                    self.numeric_format_expr(*method, operand, digits.as_ref())
+                }
+            }
             Rvalue::ParseIntRadix { operand, radix } => self.parse_int_radix_expr(operand, radix),
             Rvalue::PrimitiveCast { op, operand } => {
                 self.primitive_cast_expr(*op, operand, dest_ty)
@@ -576,6 +594,9 @@ impl FunctionEmitter<'_> {
                 self.string_well_formed_expr(operand, true, dest_ty)
             }
             Rvalue::StringNormalize { form, operand } => self.string_normalize_expr(*form, operand),
+            Rvalue::StringNormalizeTo { operand, form } => {
+                self.string_normalize_to_expr(operand, form)
+            }
             Rvalue::UriTranscode { op, operand } => self.uri_transcode_expr(*op, operand),
             Rvalue::StringLocaleCompare { left, right } => {
                 self.string_locale_compare_expr(left, right)
@@ -790,10 +811,14 @@ impl FunctionEmitter<'_> {
             Rvalue::ListCallback { op, list, callback } => {
                 self.list_callback_expr(*op, list, callback, dest_ty)
             }
-            Rvalue::ListFromLength { length } => self.list_from_length_expr(length, dest_ty),
-            Rvalue::ListWithCapacity { capacity } => {
-                self.list_with_capacity_expr(capacity, dest_ty)
-            }
+            Rvalue::ListFromLength {
+                length,
+                length_checked,
+            } => self.list_from_length_expr(length, *length_checked, dest_ty),
+            Rvalue::ListWithCapacity {
+                capacity,
+                capacity_checked,
+            } => self.list_with_capacity_expr(capacity, *capacity_checked, dest_ty),
             Rvalue::ListFromLengthMap { length, callback } => {
                 self.list_from_length_map_expr(length, callback, dest_ty)
             }
@@ -813,6 +838,11 @@ impl FunctionEmitter<'_> {
                 items,
                 mutate,
             } => self.list_splice_expr(list, start, delete_count.as_ref(), items, *mutate, dest_ty),
+            Rvalue::ListResize {
+                list,
+                length,
+                length_checked,
+            } => self.list_resize_expr(list, length, *length_checked),
             Rvalue::ListFill {
                 list,
                 value: fill_value,

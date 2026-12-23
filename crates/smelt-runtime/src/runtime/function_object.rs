@@ -74,6 +74,17 @@ fn smelt_function_prototype(identity: &SmeltFunctionIdentity, constructor: Smelt
 //~ anonymous function's `""` and `0`.
 fn smelt_function_value_property(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>, name: &str) -> SmeltUnknown { let identity = smelt_canonical_function_identity(function); if let Some(value) = smelt_function_property_lookup(&identity, name) { return value; } if name == "prototype" && identity.0.constructor.get() { return smelt_function_prototype(&identity, SmeltUnknown::Function(function.clone())); } if name == "name" { return SmeltUnknown::String(identity.0.name.borrow().as_deref().unwrap_or_default().into()); } if name == "length" { return SmeltUnknown::Number(identity.0.length.get().unwrap_or(0.0)); } SmeltUnknown::Undefined }
 
+/// The members a program gave an erased function value, in the order it wrote
+/// them: what `Object.keys(f)`, `{...f}` and `Object.assign(target, f)` see. Its
+/// `prototype`, `name` and `length` are not enumerable.
+#[allow(dead_code)]
+fn smelt_function_members(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> Vec<(JsString, SmeltUnknown)> { let identity = smelt_canonical_function_identity(function); let bag = identity.0.properties.borrow(); bag.iter().flat_map(|members| members.iter().collect::<Vec<_>>()).filter(|(key, _)| !key.eq_str_prefix("__smelt_method:") && !["prototype", "name", "length"].iter().any(|hidden| key == hidden)).collect() }
+
+/// An erased function value read as a dictionary: its members, and the call
+/// it answers.
+#[allow(dead_code)]
+fn smelt_function_record(function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> SmeltRecord<JsString, SmeltUnknown> { let mut members = smelt_function_members(&function); members.push((JsString::from("__smelt_call"), SmeltUnknown::Function(function))); members.into_iter().collect() }
+
 /// Mark a function value as a JavaScript constructor (a `function`
 /// declaration or expression): it owns a `prototype` object.
 #[allow(dead_code)]

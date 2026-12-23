@@ -1,0 +1,4 @@
+['value'] {'key': 'value'}
+['other', 'other'] {'key': 'other'}
+3
+[1, 7] ['other', 'other', 'n'] {'all': [1, 7]} 1

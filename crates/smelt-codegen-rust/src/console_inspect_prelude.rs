@@ -175,6 +175,10 @@ pub(crate) struct ViewInspect {
     /// The Rust type names of the other records whose cell the handle can
     /// hold and that are inspectable themselves, tried in order.
     pub records: Vec<String>,
+    /// The record's Rust type name, when the handle may hold a cell this impl
+    /// cannot name (`StructuralViews::holds_unnamed_cells`): such an object is
+    /// drawn from its erased form.
+    pub other_cells: Option<String>,
     /// The accessor of each inspected field, in the fields' order.
     pub getters: Vec<String>,
 }
@@ -278,7 +282,7 @@ pub(crate) fn struct_impl_text(
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }
     if let Some(found) = view {
-        if !found.records.is_empty() {
+        if !found.records.is_empty() || found.other_cells.is_some() {
             text.push_str(
                 "        let smelt_view_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n",
             );
@@ -288,51 +292,50 @@ pub(crate) fn struct_impl_text(
                 "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{record}Inner>>() {{ return SmeltInspect::smelt_inspect(&{record}(smelt_cell), ctx, depth); }}\n"
             ));
         }
-        for (index, getter) in found.getters.iter().enumerate() {
+        if let Some(own) = &found.other_cells {
+            let params = generics.map_or_else(String::new, |spelled| {
+                format!("<{}>", spelled.params.join(", "))
+            });
             text.push_str(&format!(
-                "        let smelt_field_{index} = self.0.{getter}();\n"
+                "        if smelt_view_any.downcast::<::std::cell::RefCell<{own}Inner{params}>>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
             ));
         }
-        text.push_str("        let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();\n");
-        for (index, field) in fields.iter().enumerate() {
-            let key = &field.key;
-            if field.skip_when_absent {
-                text.push_str(&format!(
-                    "        if let Some(value) = &*smelt_field_{index} {{ entries.push(({key:?}, value)); }}\n"
-                ));
-            } else {
-                text.push_str(&format!(
-                    "        entries.push(({key:?}, &*smelt_field_{index}));\n"
-                ));
-            }
+        for (index, getter) in found.getters.iter().enumerate() {
+            text.push_str(&format!(
+                "        let smelt_lent_{index} = self.0.{getter}();\n"
+            ));
         }
-        text.push_str(&format!(
-            "        smelt_inspect_object(ctx, depth, {constructor}, &entries)\n    "
-        ));
-        return inspect_impl_text(rust_name, generics, &text, "");
     }
-    if reference {
+    if reference && view.is_none() {
         text.push_str("        let __smelt_inner = self.0.borrow();\n");
     }
+    // Where a field is read: the record's own, or lent by the view.
+    let place_of = |index: usize, field: &InspectField| {
+        if view.is_some() {
+            format!("(*smelt_lent_{index})")
+        } else {
+            format!("{receiver}.{}", field.rust_name)
+        }
+    };
     // A field drawn by an inspector is wrapped first, so the entry list can
     // borrow the wrapper for the rest of the call.
     for (index, field) in fields.iter().enumerate() {
         let Some(inspector) = &field.inspector else {
             continue;
         };
-        let name = &field.rust_name;
+        let read = place_of(index, field);
         // A presence field is drawn from its value, an `Option` place.
         let place = if field.presence {
-            format!("*{receiver}.{name}.value()")
+            format!("*{read}.value()")
         } else {
-            format!("{receiver}.{name}")
+            read.clone()
         };
         text.push_str(&format!(
             "        let smelt_inspect_{index}: SmeltInspector<'_, _> = &{inspector};\n"
         ));
         if field.skip_when_absent {
             text.push_str(&format!(
-                "        let smelt_field_{index} = {receiver}.{name}.as_ref().map(|value| SmeltInspectWith {{ value, inspect: smelt_inspect_{index} }});\n"
+                "        let smelt_field_{index} = {read}.as_ref().map(|value| SmeltInspectWith {{ value, inspect: smelt_inspect_{index} }});\n"
             ));
         } else {
             text.push_str(&format!(
@@ -343,15 +346,15 @@ pub(crate) fn struct_impl_text(
     text.push_str("        let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();\n");
     for (index, field) in fields.iter().enumerate() {
         let key = &field.key;
-        let name = &field.rust_name;
+        let read = place_of(index, field);
         if field.presence {
             let value = if field.inspector.is_some() {
                 format!("&smelt_field_{index}")
             } else {
-                format!("&*{receiver}.{name}.value()")
+                format!("&*{read}.value()")
             };
             text.push_str(&format!(
-                "        if {receiver}.{name}.is_present() {{ entries.push(({key:?}, {value})); }}\n"
+                "        if {read}.is_present() {{ entries.push(({key:?}, {value})); }}\n"
             ));
             continue;
         }
@@ -365,12 +368,10 @@ pub(crate) fn struct_impl_text(
             ));
         } else if field.skip_when_absent {
             text.push_str(&format!(
-                "        if let Some(value) = &{receiver}.{name} {{ entries.push(({key:?}, value)); }}\n"
+                "        if let Some(value) = &{read} {{ entries.push(({key:?}, value)); }}\n"
             ));
         } else {
-            text.push_str(&format!(
-                "        entries.push(({key:?}, &{receiver}.{name}));\n"
-            ));
+            text.push_str(&format!("        entries.push(({key:?}, &{read}));\n"));
         }
     }
     // A by-value record's undeclared properties (`crate::json_extras`) follow
