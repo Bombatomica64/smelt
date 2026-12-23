@@ -241,9 +241,9 @@ impl ModuleBuilder<'_> {
                     | ExprKind::DictClear { .. }
                     | ExprKind::DictUpdate { .. }
                     | ExprKind::DictAssign { .. }
-            ) && expr.kind.child_exprs().first().is_some_and(|changed| {
+            ) && expr.kind.child_exprs().first().is_some_and(|operand| {
                 // `Object.assign` changes the record behind its erased view.
-                let mut changed = *changed;
+                let mut changed = *operand;
                 while let ExprKind::TypeAssert { value } = expr_at(body, changed).kind {
                     changed = value;
                 }
