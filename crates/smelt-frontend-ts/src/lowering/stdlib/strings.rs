@@ -1592,8 +1592,7 @@ impl ModuleBuilder<'_> {
                 ty: string_ty,
                 span,
             });
-            text = Some(match text {
-                None => part,
+            let joined = match text.take() {
                 Some(before) => body.push_expr(Expr {
                     kind: ExprKind::BinOp {
                         op: BinOp::Add,
@@ -1603,7 +1602,9 @@ impl ModuleBuilder<'_> {
                     ty: string_ty,
                     span,
                 }),
-            });
+                None => part,
+            };
+            text = Some(joined);
         };
         let mut codes = Vec::new();
         for argument in &call.arguments {

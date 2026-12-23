@@ -105,6 +105,9 @@ impl Pass for AppendInPlace {
     }
 }
 
+/// A field, by its record and its name.
+type FieldKey = (Symbol, Symbol);
+
 /// The string-typed storage a text append can write.
 struct TextSlots {
     /// The types that are strings.
@@ -112,7 +115,7 @@ struct TextSlots {
     /// The record each record type names.
     records: HashMap<TypeId, Symbol>,
     /// Every stored field of a record whose type is a string, with that type.
-    fields: HashMap<(Symbol, Symbol), TypeId>,
+    fields: HashMap<FieldKey, TypeId>,
     /// The type of each module variable that holds a string.
     globals: HashMap<u32, TypeId>,
     /// The type of a statement that produces no value.
@@ -365,9 +368,8 @@ impl Append {
         let mut built: Option<LocalId> = None;
         let mut text_ty = None;
         for (index, statement) in statements.iter().enumerate() {
-            let continues = |operand: &Operand| match built {
-                Some(built) => facts.single_use_read(operand) == Some(built),
-                None => true,
+            let continues = |operand: &Operand| {
+                built.is_none_or(|temp| facts.single_use_read(operand) == Some(temp))
             };
             let slot = match statement {
                 Statement::Assign {

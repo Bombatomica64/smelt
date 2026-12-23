@@ -164,7 +164,7 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
         "impl NamedSmeltView for ::std::cell::RefCell<PointInner>",
         "rename(Named(a.clone().0.clone()))",
         "(*p.0.label_mut()) = ",
-        "(*p.0.label()).clone()",
+        "JsString::from(\"!\") + &(*p.0.label())",
         "(*p.0.label_mut()).push_str(",
     ] {
         assert!(body.contains(expected), "missing `{expected}`:\n{body}");
