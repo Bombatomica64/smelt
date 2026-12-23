@@ -390,6 +390,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_exception" => Need::PyException,
         "py_int" => Need::PyInt,
         "py_str_methods" => Need::PyStrMethods,
+        "py_str_positions" => Need::PyStrPositions,
         "py_format" => Need::PyFormat,
         "py_sort" => Need::PySort,
         "py_collections" => Need::PyCollections,

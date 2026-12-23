@@ -12,5 +12,6 @@ mod instance_tests;
 mod literal_types;
 mod loops;
 mod subclass_slots;
+mod text_walks;
 mod union_type_arguments;
 mod value_positions;

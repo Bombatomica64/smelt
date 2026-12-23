@@ -38,7 +38,7 @@ impl ModuleBuilder<'_> {
     /// (`zip`, `enumerate`): [`Self::for_iterable`], and a `str` as the list
     /// of its code points, one-character strings in order, as iterating a
     /// `str` yields them.
-    fn iterable_as_list(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+    pub(super) fn iterable_as_list(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
         let iter_ty = Self::expr_ty(body, iter);
         if !matches!(self.ctx.krate.types.get(iter_ty), Some(Type::PyStr)) {
             return self.for_iterable(iter, body);

@@ -2127,6 +2127,36 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("string_chars {haystack}"));
+            /// The UTF-8 length of a Python `str`: where a walk over its
+            /// characters ends, and how far one character moves it (see
+            /// `PyStrCharAt`).
+            PyStrByteLen {
+                /// The text.
+                text: one @READ,
+            }
+                => (format!("py_str_byte_len {text}"));
+            /// The one-character string that starts at a byte offset of a
+            /// Python `str`. A walk reads it from offset 0 and moves by the
+            /// `PyStrByteLen` of what it read, so every step costs one
+            /// character and never a count from the start.
+            PyStrCharAt {
+                /// The text.
+                text: one @READ,
+                /// The offset of a character, a `usize` below the byte length.
+                byte: one @READ,
+            }
+                => (format!("py_str_char_at {text}[byte {byte}]"));
+            /// Python's `text[start:end]`: the code points between two bounds,
+            /// each clamped to the text, a negative one counted from its end.
+            PyStrSlice {
+                /// The text.
+                text: one @READ,
+                /// The first code point, `None` for the start.
+                start: opt @READ,
+                /// The code point after the last, `None` for the end.
+                end: opt @READ,
+            }
+                => (format!("py_str_slice {text}, {}, {}", opt(&start), opt(&end)));
             /// Join a list of strings with a separator string.
             StringJoin {
                 /// String items to join.
