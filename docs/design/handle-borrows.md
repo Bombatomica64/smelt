@@ -1,10 +1,10 @@
 # Handle borrows and unshared values
 
-Status: proposal, 2026-12-23. Nothing here is implemented. Code starts from a `main` that has #831, #824,
-`fix/const-object-identity` and `t3/706-live-record-arguments`.
+Status: accepted, 2026-12-23. Nothing here is implemented. Code starts from a `main` that has #831, #824,
+`fix/const-object-identity`, `t3/706-live-record-arguments` and the fix of step A1.
 
-Two facts, each computed once by an analysis in `smelt-mir`, stored in the representation plan (#706), and read at
-one place in codegen. No check in the emitter decides anything, and trial rendering (#707) is not involved.
+Two facts, each computed once by an analysis in `smelt-mir`, kept in `RepresentationPlan` (`emitter/plan.rs`), and
+read at one place in codegen. No check in the emitter decides anything, and trial rendering (#707) is not involved.
 
 | | Fact | Used for |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Reading:
 
 ## Part A
 
-### Step 1: no write-back of a handle (a correctness fix)
+### A1: no write-back of a handle (a correctness fix)
 
 `this.items.push(x)` lowers to: copy the field's handle, push through it, store the handle back. For a list field
 the store is never needed, since both handles name one buffer. It is also wrong when the argument replaces the field:
@@ -50,11 +50,14 @@ add() { this.items.push(this.refill()); }   // refill() { this.items = [10, 20];
 ```
 
 Node pushes to the old array and keeps the new one (`10,20`). The generated `add` stores the old handle back, which
-undoes `refill`. `this.items[0] = this.refill()` has the same store. The rule needs no region: *a receiver whose
+undoes `refill` (confirmed). `this.items[0] = this.refill()` has the same store. The rule needs no region: *a receiver whose
 representation is a shared handle is never stored back.* A list field is always a `SmeltList`. Dictionaries and sets
 follow once the plan answers for them; value representations keep the write-back.
 
-### Step 2: use the field in place
+This step is not part of this work: #702 fixes it as its own commit, with its other edits of `lower_mutation_receiver`
+and `place_base_local`. A2 starts from the `main` that has it.
+
+### A2: use the field in place
 
 ```rust
 // before
@@ -68,7 +71,10 @@ self.0.borrow().items.borrow_mut().push(item);
 Rule: between the read of the field and the use, nothing writes that field, and the operation itself runs no source
 code. Otherwise the clone stays: it is what keeps the old array alive.
 
-### Step 3: one borrow over a region
+The rule needs to know that the field holds a shared handle, so the answer is a fact of the plan, not a pass in
+`opt/`. A pass there may only prepare the MIR in a form that stays true after every later pass.
+
+### A3: one borrow over a region
 
 Regions, largest first: the body, a loop, a loop body, a straight run of statements. A guard is a Rust `let` in that
 scope, so an early return or an unwind ends it.
@@ -80,7 +86,17 @@ scope, so an early return or an unwind ends it.
   a callback which can reach the object. Start with no calls. Then allow static callees whose summary writes no
   field of a type that may alias.
 - *May be `o`*: same class, a class related by inheritance, or a type joined to it by a structural view. Erased
-  values and `dyn` handles may be anything. Freshly built, unpublished objects are distinct from everything else.
+  values may be anything. A base-class handle (`Rc<dyn ..SmeltCell>`) may be any object of its hierarchy. Freshly built, unpublished objects are distinct from everything else.
+
+Ways to reach or write the object that name no field of it, each a write for this rule unless proven otherwise:
+
+| Way | Rule |
+| --- | --- |
+| a write through an erased live view | a store through an erased value or a structural view may write any object that has such a view |
+| `console.log`, `JSON.stringify`, text conversion | may run a getter, `toJSON` or `toString`: source code, unless the static type has none of them. An erased argument always may |
+| a base-class handle of the same object | aliases through the hierarchy, as above |
+| `finally` | its blocks are in the region on every path that reaches them, the exceptional ones included |
+| a panic caught by `try` | a guard must end inside the `try` it starts in, or the handler counts as part of the region. Unwinding drops a guard that lives inside |
 
 ```rust
 // trees, before                                  // after
@@ -98,12 +114,30 @@ A plain list loop is held only where it removes code; it gives no speed.
 
 ### Where it lives
 
-- Fact: new `smelt-mir/src/borrow_region.rs`, with the effect summaries of `list_borrow.rs` extended by the
+- **Analysis**: new `smelt-mir/src/borrow_region.rs`, with the effect summaries of `list_borrow.rs` extended by the
   `(class, field)` pairs a body may write. Existing list answers must not change.
-- Check: the region is walked again by separate code before rendering, and a region that fails is a compiler error.
-- Element views (`a = bodies[i]`): `list_borrow/element_local.rs` counts a field write through the element as
-  needing a copy. For a handle it does not; the plan supplies which types are handles.
-- Use: one new module, `emitter/held_borrow.rs`, asked by the field-place renderer.
+- **Handle types** are an argument. `smelt-mir` cannot ask codegen, so `classify.rs` makes the set and passes it in.
+  `list_borrow/element_local.rs` gets the same set: today it counts a field write through an element
+  (`a = bodies[i]; a.vx = ..`) as needing a copy, which a handle does not.
+- **When**: at the end of `RepresentationPlan::decide_with`, after the last MIR rewrite, in one field beside `calls`
+  and `absences`. A fact computed earlier, in `opt/`, would go stale. The trials that run before it find no region
+  and render the clone.
+- **Key**: function or closure, and MIR site. Where codegen finds no answer it takes the clone, as today.
+- **Use**: one new module, `emitter/held_borrow.rs`, asked by the field-place renderer.
+
+### The second check, and how a failure shows
+
+A separate function walks each region again, sharing no code with the analysis that chose it beyond the MIR walk, and
+returns the regions that fail with the site and the reason.
+
+- **Built without debug assertions** (the published `smelt`): the failed region is dropped and the clone is rendered.
+  An optimization never fails a user's build.
+- **Built with debug assertions**: the failure is an emission error naming the function, the site and the reason.
+
+No option is needed. `plan.rs` already checks itself this way, with `debug_assert!`. CI's tests, examples and all six
+corpora run `target/debug/smelt`, so a failure fails the job that hit it; only the published binary is a release
+build. A unit test plants a wrong region and expects the check to name it and the drop to leave the clone, so the
+release path is tested too.
 
 ## Part B
 
@@ -112,35 +146,41 @@ closure capture; storage in a container that is itself shared; an erased positio
 (#831); a module-level constant object; `this` leaving the constructor; a generator or async body. Anything not
 modelled counts as shared.
 
-1. **List locals already proven.** Extend the spellings of `vec_list_locals` (`for` loops, `map`, `join`, `includes`,
-   spread). No new proof. First measure how many of the 1,745 are worth it.
-2. **List parameters only read: `&[T]`.** At most 89 in the libraries and 46 in the examples. The callee neither
+1. **B1, list locals already proven.** Extend the spellings of `vec_list_locals` (`for` loops, `map`, `join`, `includes`,
+   spread), only for lists where a `Vec` saves something measurable. No new proof. First measure which of the 1,745
+   those are.
+2. **B2, list parameters only read: `&[T]`.** At most 89 in the libraries and 46 in the examples. The callee neither
    writes nor keeps the list, *and* nothing it runs may write it, since the caller lends its borrow. That is fact A
-   over the callee's body.
-3. **Object types.** After #717. `classify.rs` stays the one place that decides; the new fact is an input that can
-   withdraw the "is mutated" trigger only. Every other trigger stands.
+   over the callee's body. An exported function, or one used as a value, keeps its signature.
+3. **B3, object types.** Last, and after #717. If the measured gain looks too small for the cost, the numbers go to
+   Lorenzo, who decides whether to drop it. `classify.rs` stays the one place that decides; the new fact is an input that can
+   withdraw the "is mutated" trigger only. Every other trigger stands, and so does every exported type.
 
 ```rust
 // before: struct Counter(Rc<RefCell<CounterInner>>);  fn bump(&self) { let v = self.0.borrow().n + 1.0; self.0.borrow_mut().n = v; }
 // after:  struct Counter { n: f64 }                   fn bump(&mut self) { self.n += 1.0; }
 ```
 
-### Question for Lorenzo: exported types
+### Exported types stay as they are
 
-An exported type must not change form because of what the program does inside. Step 3 needs that rule to be
-enforced, and today it is not: `classify.rs` decides from mutations anywhere in the program and has no notion of
-"exported". Options: leave exported types as they are now and apply step 3 only to types no entry module exports
-(needs an "exported" mark in MIR), or drop step 3. Step 2 has the same question for exported functions' signatures.
+An exported type keeps exactly the form it has today. That form can already depend on mutations inside the program
+(`classify.rs` has no notion of "exported"); this work neither changes that nor adds to it.
+
+*Exported* is everything reachable from an entry module's exports: fields, parameters, results, type arguments, base
+classes, and the types reached through an exported function value or class. MIR has no mark for it, so the frontends
+have to carry the entry modules' exports into MIR. `reachable_types.rs` already closes a set of types over their
+parts, but its seeds are every type position of the program. It needs a second entry point seeded with the exports
+alone, which then also follows method signatures, base classes, and the fields of non-generic classes and interfaces:
+today those come in as seeds, not through the closure. A type the closure cannot follow counts as exported.
 
 ## Files and open work
 
 | Step | Files | Also changed by |
 | --- | --- | --- |
-| A1 | `smelt-mir/src/lower/{expr,place,stmt,mod}.rs` | `fix/const-object-identity` (first three), #827, #830, #832 (`stmt.rs`), `t3/absent-writes-throw` (`expr.rs`) |
-| A2 | new pass in `smelt-mir/src/opt/`, `opt/mod.rs`; receivers in `emitter/place.rs`, `emitter/list_mutation.rs` | `opt/mod.rs`: list preallocation, string building, overwritten defaults, random programs |
-| A3 | `smelt-mir/src/{borrow_region,list_borrow}.rs`, `list_borrow/element_local.rs`; `emitter/{held_borrow,element_ref,place,plan}.rs`; a field in `emitter/mod.rs` | `emitter/mod.rs`: #799, #772, `t3/706-live-record-arguments` |
+| A2 | `smelt-mir/src/borrow_region.rs` (new), `lib.rs`; `emitter/{plan,place,list_mutation,held_borrow}.rs`; a field in `emitter/mod.rs` | `emitter/mod.rs`: #799, #772, `t3/706-live-record-arguments` |
+| A3 | `smelt-mir/src/{borrow_region,list_borrow}.rs`, `list_borrow/element_local.rs`; `emitter/{held_borrow,element_ref,place,plan}.rs` | none found |
 | B1 | `emitter/vec_list_locals.rs`, `emitter/list_query.rs` | `t3/absent-writes-throw` (both), list preallocation (`list_query.rs`) |
-| B2 | `smelt-mir/src/list_escape/summary.rs`, `emitter/{function_item,static_call_args}.rs` | #799, `t3/706-live-record-arguments` (`static_call_args.rs`) |
+| B2 | the export mark (frontends, HIR, MIR), `reachable_types.rs`, `smelt-mir/src/list_escape/summary.rs`, `emitter/{function_item,static_call_args}.rs` | #799, `t3/706-live-record-arguments` (`static_call_args.rs`) |
 | B3 | `classify.rs`, `reference_storage.rs`, `emitter/place.rs` | #831, #824, #772, `fix/const-object-identity`, `t3/706-live-record-arguments` |
 
 `move_on_last_use.rs` and `cycle_collection.rs` are not touched. A held guard is safe with the cycle collector: it
@@ -153,12 +193,16 @@ treats a borrowed cell as live (`memory.md`, §6).
   at most one live name exists, copying on transfer and sharing give the same reads. Shared cases in
   `proofs/cases/borrows.json`, run by both sides. The translation from MIR to a trace stays trusted.
 - **Planted defects**: ignore a callee's write; treat two parameters as distinct; miss a view as an alias; keep a guard
-  across a callback; skip `===`.
+  across a callback; skip `===`; let a guard outlive its `try`; treat an erased store as harmless.
 - **Parity fixtures** against Node and CPython, one negative control per way to a second name: alias, parameter
-  passed twice, list slot, map value, capture, field of another object, view, base slot, getter, callback, `finally`.
+  passed twice, list slot, map value, capture, field of another object, view, erased live view,
+  base slot, getter, `toJSON` under `JSON.stringify`, callback, `finally`, a caught panic.
 - **Random programs** aimed at aliasing: the generator needs classes with list fields and two names for one object.
 - Sites, generated lines, and minimum CPU time over interleaved builds, before and after.
 
 ## Order
 
-A1 on its own first, as a bug fix. Then A2, A3 without calls, A3 with summaries, B1, B2, and B3 after the answer above.
+1. A2.
+2. A3 for regions without calls. Then measure and report, and stop until told to go on.
+3. A3 with callee summaries.
+4. B1, B2, and B3 last.
