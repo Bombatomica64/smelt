@@ -75,12 +75,15 @@ describe("module binding", shared, current);
 current = [...current];
 describe("module binding copy", shared, current);
 
-const rows: number[][] = [[1], [2]];
-const outer = [...rows];
-console.log(outer === rows, outer[0] === rows[0]);
-rows[0].push(5);
-rows.push([3]);
-console.log(outer.length, rows.length, outer[0].join());
+function nested(): void {
+  const rows: number[][] = [[1], [2]];
+  const outer = [...rows];
+  console.log(outer === rows, outer[0] === rows[0]);
+  rows[0].push(5);
+  rows.push([3]);
+  console.log(outer.length, rows.length, outer[0].join());
+}
+nested();
 
 const generic = <T>(xs: T[]): T[] => xs;
 const genericCopy = <T>(xs: T[]): T[] => [...xs];

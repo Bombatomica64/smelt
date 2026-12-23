@@ -15,7 +15,8 @@ use crate::verified_program;
 fn list_copies_stay_distinct() -> TestResult {
     let program = verified_program("list_copies_stay_distinct", &[])?;
     for conversion in [
-        "Into::<SmeltList<_>>::into(SmeltList::",
+        "Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items",
+        "Into::<SmeltList<_>>::into(SmeltList::new(",
         "Into::<SmeltList<_>>::into(xs.clone())",
         "Into::<SmeltList<_>>::into(SMELT_GLOBAL_",
     ] {
