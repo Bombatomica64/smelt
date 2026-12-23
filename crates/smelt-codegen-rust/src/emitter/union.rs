@@ -2683,21 +2683,34 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(base_ty) else {
             return Ok(None);
         };
-        let resolved: Option<Vec<TypeId>> = members
-            .iter()
-            .map(|member| self.class_named_field_ty(*member, field))
-            .collect();
-        let Some(field_types) = resolved else {
-            return Ok(None);
+        // Asked before anything renders: a value rendered for a statement that
+        // is then given up would leave its erasures on record.
+        let is_written = |member: &TypeId| {
+            self.descriptor_for_field(*member, field).map_or_else(
+                || self.class_named_field_ty(*member, field).is_some(),
+                |(_, descriptor)| descriptor.setter.is_some(),
+            )
         };
+        if !members.iter().all(is_written) {
+            return Ok(None);
+        }
         let union_enum_name = union_name(base_ty);
-        let mut arms = Vec::with_capacity(field_types.len());
-        for (index, (field_ty, member)) in field_types.into_iter().zip(members).enumerate() {
-            let rendered_value = self.rvalue_expr_for_dest(value, field_ty)?;
-            let slot = self.union_arm_write_place(*member, field)?;
+        let arm = RustExpr::path("smelt_union_arm");
+        let mut arms = Vec::with_capacity(members.len());
+        for (index, member) in members.iter().enumerate() {
+            let write = if let Some(write) = self.descriptor_write(&arm, *member, field, value)? {
+                write
+            } else if let Some(field_ty) = self.class_named_field_ty(*member, field) {
+                format!(
+                    "{} = {};",
+                    self.union_arm_write_place(*member, field)?,
+                    self.rvalue_expr_for_dest(value, field_ty)?.delimited()
+                )
+            } else {
+                return Ok(None);
+            };
             arms.push(format!(
-                "{union_enum_name}::M{index}(smelt_union_arm) => {{ {slot} = {rendered_value}; }}",
-                rendered_value = rendered_value.delimited()
+                "{union_enum_name}::M{index}(smelt_union_arm) => {{ {write} }}"
             ));
         }
         Ok(Some(RustExpr::atom(format!(
