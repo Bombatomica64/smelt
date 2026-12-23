@@ -26,9 +26,10 @@ function repeated<T>(items: T[], times: number): T[] {
   return result;
 }
 
-// Its body inspects a `T`, so Rust gets no generic; the `string` stays typed.
+// Its body reads into a `T` (`??` may answer it), so Rust gets no generic; the
+// `string` stays typed.
 function tag<T>(value: T): string {
-  return typeof value === "string" ? "text" : `${value}`;
+  return typeof value === "string" ? "text" : `${value ?? "none"}`;
 }
 
 function parsePort(text: string): number {

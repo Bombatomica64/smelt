@@ -1452,8 +1452,17 @@ impl FunctionEmitter<'_> {
                 // present value projects back to `SmeltUnknown` before the erased
                 // string-coercion match.
                 // A real Rust generic payload (`Option<V>` inside `impl<V>`)
-                // erases through its `IntoSmeltUnknown` bound.
-                let scrutinee = if self.concrete_union_members(*inner).is_none()
+                // erases through its absence policy, or its `IntoSmeltUnknown`
+                // bound where it has none.
+                let payload = RustExpr::path("smelt_value");
+                let by_policy = if let Some(Type::TypeParam { name }) = self.mir.types.get(*inner) {
+                    self.erased_by_policy(*name, &payload)?
+                } else {
+                    None
+                };
+                let scrutinee = if let Some(erased) = by_policy {
+                    erased
+                } else if self.concrete_union_members(*inner).is_none()
                     && !self.renders_erased(*inner)?
                 {
                     RustExpr::path("smelt_value").postfix(

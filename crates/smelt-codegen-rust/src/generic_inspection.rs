@@ -3,7 +3,7 @@
 //! # The rule
 //!
 //! A generic free function may ask a value typed as its own bare type
-//! parameter (`x: T`, or `x?: T`) one of the questions below and keep `T` a
+//! parameter (`x: T`, `x?: T`, or a property of that type) one of the questions below and keep `T` a
 //! real Rust generic. The question is answered on an erased COPY of the value,
 //! obtained through the `IntoSmeltUnknown` bound every lifted parameter
 //! declares (`classes::GENERATED_TYPE_PARAM_BOUNDS`):
@@ -11,7 +11,8 @@
 //! - whether it is absent: `x == null`, `x != null`, `x === undefined`,
 //!   `x === null` and their negations;
 //! - its run-time kind: `typeof x`, and a `typeof x === "string"` guard;
-//! - its truthiness: `!x`, `Boolean(x)`, `if (x)`, `x ? a : b`.
+//! - its truthiness: `!x`, `Boolean(x)`, `if (x)`, `x ? a : b`;
+//! - its text: `String(x)`, `` `${x}` ``, `"" + x`.
 //!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
@@ -38,9 +39,11 @@
 //! - A question asked of a CONTAINER of `T` (`items: T[]`): erasing a list
 //!   copies its buffer, and the existing presence rules already answer
 //!   `items == null` and `!items` without reading into it.
-//! - A comparison of two `T` values, an ordering, arithmetic, `x ?? y`: the
-//!   answer is not a property of one value's erased copy alone, or the value
-//!   itself is the result.
+//! - A comparison of two `T` values, an ordering, arithmetic (a `+` with no
+//!   string beside the `T` included), `x ?? y`: the answer is not a property of
+//!   one value's erased copy alone, or the value itself is the result.
+//! - The text of an element that may be missing (`const last = items[i]`): it is
+//!   `undefined`, which a typed read does not give ([`crate::missing_elements`]).
 //!
 //! # A guard does not license a reinterpretation
 //!
@@ -56,15 +59,78 @@
     reason = "crate-visible items are shared with the lifting analysis and the emitter"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, PrimitiveCastOp, Symbol, Type, UnaryOp};
+use smelt_hir::{BinOp, PrimitiveCastOp, Symbol, Type, TypeId, TypeParamDef, UnaryOp};
 use smelt_mir::{
-    BasicBlock, Constant, LocalDecl, LocalId, LocalKind, Mir, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, Constant, LocalDecl, LocalId, LocalKind, Mir, MirClosure, MirField, Operand, Place,
+    Rvalue, Statement, Terminator,
 };
 
 use crate::id_index;
+
+/// The type an inspected `operand` is read at: a whole local's, or a record's
+/// property at the record's own type arguments (`o.v` with `o: Two<T>` and
+/// `v: A` declared by `Two<A>` is a `T`).
+///
+/// `None` for a place read any other way. An element `items[i]` is one: past
+/// the end it is no `T` ([`crate::missing_elements`]).
+fn inspected_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
+    let local_type = |local: LocalId| {
+        let index = id_index(local.0, "local index does not fit usize").ok()?;
+        locals.get(index).map(|decl| decl.ty)
+    };
+    match operand.place()? {
+        Place::Local(local) => local_type(*local),
+        Place::Field { base, field } => {
+            let owner = mir.types.get(local_type(*base)?)?;
+            // A missing key reads as the `None` of an optional value.
+            if let Type::Dict(_, value) = owner {
+                return (optional_payload(mir, *value) != *value).then_some(*value);
+            }
+            let Type::Class { name, args } = owner else {
+                return None;
+            };
+            let (parameters, fields) = record_declaration(mir, *name)?;
+            let declared = fields
+                .into_iter()
+                .find(|candidate| candidate.name == *field)?
+                .ty;
+            let payload = optional_payload(mir, declared);
+            let Some(Type::TypeParam { name: parameter }) = mir.types.get(payload) else {
+                return Some(declared);
+            };
+            let position = parameters
+                .iter()
+                .position(|known| known.name == *parameter)?;
+            args.get(position).copied()
+        }
+        Place::Index { .. } | Place::Global { .. } => None,
+    }
+}
+
+/// The type parameters and the fields, inherited ones included, of the class
+/// or interface `name`.
+fn record_declaration(mir: &Mir, name: Symbol) -> Option<(&[TypeParamDef], Vec<MirField>)> {
+    if let Some(class) = crate::classes::find_class(mir, name) {
+        let fields = crate::classes::effective_class_fields(mir, class);
+        return Some((&class.type_params, fields));
+    }
+    let interface = mir
+        .interfaces
+        .iter()
+        .find(|candidate| candidate.name == name)?;
+    let fields = crate::classes::effective_interface_fields(mir, interface);
+    Some((&interface.type_params, fields))
+}
+
+/// `ty` without one `Option` around it.
+fn optional_payload(mir: &Mir, ty: TypeId) -> TypeId {
+    match mir.types.get(ty) {
+        Some(Type::Optional(inner, _)) => *inner,
+        _ => ty,
+    }
+}
 
 /// Whether `operand` reads a whole local typed as the bare type parameter
 /// `name`, or as an optional of it.
@@ -208,19 +274,80 @@ pub(crate) const fn is_equality(op: BinOp) -> bool {
     )
 }
 
+/// What the scalar inspections of one body depend on beyond the operation.
+pub(crate) struct InspectedBody {
+    /// The temporaries that only hold an absent value ([`absent_only_locals`]).
+    absent: HashMap<LocalId, Absent>,
+    /// The locals that may hold an element that is not there
+    /// ([`crate::missing_elements`]). A typed one has no text to give for it.
+    missing: HashSet<LocalId>,
+}
+
+impl InspectedBody {
+    /// The facts of the body with these `locals` and `blocks`.
+    ///
+    /// `captured` are the locals of a closure's body whose value may be missing
+    /// where the closure is created.
+    pub(crate) fn of(
+        mir: &Mir,
+        locals: &[LocalDecl],
+        blocks: &[BasicBlock],
+        captured: HashSet<LocalId>,
+    ) -> Self {
+        Self {
+            absent: absent_only_locals(locals, blocks),
+            missing: crate::missing_elements::maybe_missing_elements(mir, locals, blocks, captured),
+        }
+    }
+
+    /// The locals of `closure`, created in this body, that may be missing.
+    pub(crate) fn captured_by(&self, closure: &MirClosure) -> HashSet<LocalId> {
+        crate::missing_elements::captured_missing(closure, &self.missing)
+    }
+
+    /// Whether `operand` may be a list element that is not there.
+    fn may_be_missing(&self, operand: &Operand) -> bool {
+        matches!(operand.place(), Some(Place::Local(local)) if self.missing.contains(local))
+    }
+}
+
+/// Whether `operand` is a string, so that `+` with it is a concatenation
+/// whatever the other operand is.
+fn operand_is_text(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
+    matches!(operand, Operand::Const(Constant::String(_)))
+        || inspected_type(mir, locals, operand)
+            .and_then(|ty| mir.types.get(ty))
+            .is_some_and(Type::is_text)
+}
+
 /// Whether `rvalue` is a scalar inspection (see the module docs) of a value of
 /// the bare type parameter `name`: every operand of it that could carry a `T`
-/// is a whole local of type `T` (or `T | undefined`), and the operation is
-/// answered from an erased copy alone.
+/// is read at type `T` (or `T | undefined`), from a local or a record's property,
+/// and the operation is answered from an erased copy alone.
 pub(crate) fn is_scalar_inspection(
     mir: &Mir,
     locals: &[LocalDecl],
     rvalue: &Rvalue,
     name: Symbol,
-    absent_locals: &HashMap<LocalId, Absent>,
+    body: &InspectedBody,
 ) -> bool {
-    let bare = |operand: &Operand| operand_is_bare_type_param(mir, locals, operand, name);
+    let absent_locals = &body.absent;
+    let bare = |operand: &Operand| {
+        inspected_type(mir, locals, operand).is_some_and(|ty| {
+            matches!(
+                mir.types.get(optional_payload(mir, ty)),
+                Some(Type::TypeParam { name: found }) if *found == name
+            )
+        })
+    };
     if let Rvalue::Binary { op, lhs, rhs } = rvalue {
+        let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
+        if *op == BinOp::Add {
+            let part = |operand: &Operand| {
+                is_text(operand) || bare(operand) && !body.may_be_missing(operand)
+            };
+            return (is_text(lhs) || is_text(rhs)) && part(lhs) && part(rhs);
+        }
         return is_equality(*op)
             && ((bare(lhs) && operand_absence(rhs, absent_locals).is_some())
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
@@ -235,6 +362,13 @@ pub(crate) fn is_scalar_inspection(
     | Rvalue::PyValueRead { value, .. } = rvalue
     {
         return bare(value);
+    }
+    if let Rvalue::PrimitiveCast {
+        op: PrimitiveCastOp::ToString,
+        operand,
+    } = rvalue
+    {
+        return bare(operand) && !body.may_be_missing(operand);
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,
@@ -285,7 +419,7 @@ pub(crate) fn reinterprets_type_param(
     let Some(Type::Function(function)) = signature else {
         return false;
     };
-    let is_bare = |ty: smelt_hir::TypeId| {
+    let is_bare = |ty: TypeId| {
         let payload = match mir.types.get(ty) {
             Some(Type::Optional(inner, _)) => *inner,
             _ => ty,

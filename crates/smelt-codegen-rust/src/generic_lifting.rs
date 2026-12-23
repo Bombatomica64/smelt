@@ -123,7 +123,14 @@ pub(crate) fn function_emits_rust_generics(
 /// lifted type parameter.
 pub(crate) fn type_param_only_moved(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
     let mut seen: HashSet<u32> = HashSet::new();
-    body_only_moves(mir, &function.locals, &function.blocks, name, &mut seen)
+    body_only_moves(
+        mir,
+        &function.locals,
+        &function.blocks,
+        name,
+        &mut seen,
+        HashSet::new(),
+    )
 }
 
 /// Walk one MIR body — a function's or a closure's — for inspections of `name`.
@@ -137,12 +144,15 @@ pub(crate) fn type_param_only_moved(mir: &Mir, function: &MirFunction, name: Sym
 /// or reads into a `T` still keeps the function erased.)
 ///
 /// `seen` guards against a closure cycle; the ids are `ClosureId`'s inner value.
+/// `captured_missing` are the closure's locals that may hold a missing element
+/// ([`crate::missing_elements`]).
 fn body_only_moves(
     mir: &Mir,
     locals: &[LocalDecl],
     blocks: &[BasicBlock],
     name: Symbol,
     seen: &mut HashSet<u32>,
+    captured_missing: HashSet<LocalId>,
 ) -> bool {
     let local_mentions = |local: LocalId| -> bool {
         let Ok(index) = id_index(local.0, "local index does not fit usize") else {
@@ -296,7 +306,8 @@ fn body_only_moves(
             }
         }
     }
-    let absent_only = crate::generic_inspection::absent_only_locals(locals, blocks);
+    let inspected =
+        crate::generic_inspection::InspectedBody::of(mir, locals, blocks, captured_missing);
     for block in blocks {
         for statement in &block.statements {
             let value = match statement {
@@ -341,7 +352,14 @@ fn body_only_moves(
             if let Rvalue::Closure { id, .. } = value
                 && seen.insert(id.0)
                 && let Some(closure) = mir.closures.iter().find(|candidate| candidate.id == *id)
-                && !body_only_moves(mir, &closure.locals, &closure.blocks, name, seen)
+                && !body_only_moves(
+                    mir,
+                    &closure.locals,
+                    &closure.blocks,
+                    name,
+                    seen,
+                    inspected.captured_by(closure),
+                )
             {
                 return false;
             }
@@ -384,13 +402,8 @@ fn body_only_moves(
             // A question answered from an erased copy of one bare `T` value
             // (`x == null`, `typeof x`, `!x`): the copy is only read, so `T`
             // itself stays opaque (`crate::generic_inspection`).
-            if crate::generic_inspection::is_scalar_inspection(
-                mir,
-                locals,
-                value,
-                name,
-                &absent_only,
-            ) {
+            if crate::generic_inspection::is_scalar_inspection(mir, locals, value, name, &inspected)
+            {
                 continue;
             }
             // An operation ON a bare `T` value reads into the `T`: `u.length`

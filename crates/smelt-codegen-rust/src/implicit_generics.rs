@@ -29,7 +29,10 @@
     reason = "`settled` is shared with the crate's emission entry points"
 )]
 
-use std::{borrow::Cow, collections::HashMap};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 
 use smelt_hir::{ErasureReason, ErasureRecord, Symbol, Type, TypeId};
 use smelt_mir::{Callee, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement, Terminator};
@@ -202,7 +205,12 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
             .is_some_and(|place| place_mentions(place, param))
     };
     let whole = |operand: &Operand| matches!(operand, Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) if *local == param);
-    let absent_only = crate::generic_inspection::absent_only_locals(&locals, &function.blocks);
+    let inspected = crate::generic_inspection::InspectedBody::of(
+        mir,
+        &locals,
+        &function.blocks,
+        HashSet::new(),
+    );
     for block in &function.blocks {
         for statement in &block.statements {
             match statement {
@@ -219,11 +227,7 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
                         continue;
                     }
                     if crate::generic_inspection::is_scalar_inspection(
-                        mir,
-                        &locals,
-                        value,
-                        name,
-                        &absent_only,
+                        mir, &locals, value, name, &inspected,
                     ) {
                         continue;
                     }
