@@ -25,6 +25,21 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
+/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
+/// of two equally close candidates, the even one.
+#[allow(dead_code)]
+fn smelt_shortest_exponential(value: f64) -> String {
+    let text = format!("{value:e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
+    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
+    if digits < 16 { return text; }
+    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
+    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
+    if halfway.total_cmp(&1.0).is_ne() { return text; }
+    let even = format!("{value:.*e}", digits - 1);
+    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
+}
+
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
@@ -32,7 +47,7 @@ fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     if value == 0.0 { return "0".to_owned(); }
     if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
     if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = format!("{value:e}");
+    let exponential = smelt_shortest_exponential(value);
     let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);

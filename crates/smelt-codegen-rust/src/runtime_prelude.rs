@@ -363,6 +363,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "text_encoder" => Need::TextEncoder,
         "text_decoder" => Need::TextDecoder,
         "byte_array" => Need::ByteArray,
+        "element_store" => Need::ElementStore,
         "data_view" => Need::DataView,
         "data_view_access" => Need::DataViewAccess,
         "typed_array_view_checked" => Need::TypedArrayViewChecked,
