@@ -5265,7 +5265,6 @@ impl Registry {
     fn add(&self, name: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());
     let _smelt_tmp_3: f64 = { let smelt_push_item = name; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
-    self.0.borrow_mut().slots = Into::<SmeltList<_>>::into(_smelt_tmp_2);
     return;
     }
     fn describe(&self) -> Result<JsString, Box<dyn std::error::Error>> {

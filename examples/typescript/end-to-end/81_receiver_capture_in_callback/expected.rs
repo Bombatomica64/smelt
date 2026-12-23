@@ -1271,7 +1271,6 @@ impl Index {
     fn add(&self, key: JsString) -> () {
     let mut _smelt_tmp_2: SmeltRecord<JsString, bool> = self.0.borrow()._known.clone();
     _smelt_tmp_2.insert(key.clone(), true);
-    self.0.borrow_mut()._known = _smelt_tmp_2;
     return;
     }
     fn keep(&self, keys: SmeltList<JsString>) -> SmeltList<JsString> {

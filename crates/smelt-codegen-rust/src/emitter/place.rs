@@ -237,20 +237,12 @@ impl<'mir> FunctionEmitter<'mir> {
             // An accessor that declares only a getter cannot be the target of a
             // SOURCE assignment -- `tsc` rejects `c.req = x` for a getter-only
             // `get req()` before Smelt ever sees it. So a write reaching here is
-            // always the writeback MIR synthesizes for a PROJECTED receiver
-            // (`c.req.routeIndex = i`, `PlaceWritebacks`): the projection was
-            // copied into a temporary, the real write landed in that temporary,
-            // and MIR replays the copy through the place it came from because it
-            // cannot tell a shared handle from a value representation.
-            //
-            // Through a getter-only accessor that replay is always a no-op:
-            // JavaScript hands the getter's object back BY REFERENCE, so the
-            // mutation the temporary received is already visible in the owner,
-            // and there is no setter for it to be committed through in the first
-            // place. Emitting the read-only note keeps the reason in the
-            // generated source instead of failing the whole crate.
+            // always the store MIR synthesizes after a write through a copy of
+            // a plain value the getter returned (`PlaceWritebacks`), and there
+            // is no setter to commit it through. Emitting the note keeps the
+            // reason in the generated source instead of failing the whole crate.
             return Ok(Some(format!(
-                "// `{}.{}` is a getter-only accessor: the projected write already landed through the handle it returns.",
+                "// `{}.{}` is a getter-only accessor: the write above reached only the copy it returned.",
                 self.symbol_name(owner.name).unwrap_or("<class>"),
                 self.symbol_name(field).unwrap_or("<field>"),
             )));

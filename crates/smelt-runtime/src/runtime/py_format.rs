@@ -144,6 +144,11 @@ const fn smelt_py_format_sign(spec: &SmeltPyFormatSpec, negative: bool) -> &'sta
 /// `format(n, spec)` for a Python `int`.
 #[allow(dead_code)]
 fn smelt_py_format_int(value: &SmeltPyInt, spec: &str) -> Result<String, Box<dyn ::std::error::Error>> {
+    // @smelt:if int_bools
+    if spec.is_empty() {
+        return Ok(value.to_string());
+    }
+    // @smelt:end
     let parsed = smelt_py_parse_format_spec(spec, "int")?;
     match parsed.kind {
         Some('e' | 'E' | 'f' | 'F' | 'g' | 'G' | '%') => return smelt_py_format_float_spec(value.to_f64()?, &parsed),
