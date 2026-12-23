@@ -466,10 +466,18 @@ impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
 
 /// A string-keyed record, each value drawn by `inspect`.
 fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsString, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, V>) -> String {
-    let pairs = record.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
+// @smelt:if strays
+    //~ A value a view left in the object is drawn as the value it is.
+    let pairs = record.smelt_carried().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
     let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
-    let values = pairs.iter().map(|(_, value)| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
-    let entries = values.iter().zip(&key_texts).map(|(value, key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
+    let values = pairs.iter().map(|(_, seen)| match seen { Ok(value) => Ok(SmeltInspectWith { value, inspect }), Err(value) => Err(value) }).collect::<Vec<_>>();
+    let entries = values.iter().zip(&key_texts).map(|(seen, key)| (key.as_str(), match seen { Ok(value) => value as &dyn SmeltInspect, Err(value) => *value as &dyn SmeltInspect })).collect::<Vec<_>>();
+// @smelt:else
+//=     let pairs = record.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
+//=     let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
+//=     let values = pairs.iter().map(|(_, value)| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
+//=     let entries = values.iter().zip(&key_texts).map(|(value, key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
+// @smelt:end
     smelt_inspect_object(ctx, depth, "", &entries)
 }
 // @smelt:item-end

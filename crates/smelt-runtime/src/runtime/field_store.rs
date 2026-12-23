@@ -406,6 +406,12 @@ struct SmeltLiveLink<K, V> {
     //~ or function): the view then keeps the handle it hands out, so a
     //~ second read of the same property is the same value (`live_get`).
     keeps: fn(&V) -> bool,
+// @smelt:if strays
+    //~ Whether an erased value is one of `V`'s, asked of a value the object
+    //~ keeps beside its fields (`smelt_stray_get`). `None` when only the
+    //~ conversion can tell.
+    fits: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> bool>>,
+// @smelt:end
 }
 
 /// Who answers a read of one key of a store.
@@ -504,7 +510,16 @@ impl<K, V> SmeltStoreCell<K, V> {
     fn sync_live(&self) {
         let Some((object, key, wrap, same, apply)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key, ::std::rc::Rc::clone(&link.wrap), link.same, link.apply)) else { return };
         if self.cell.try_borrow_mut().is_err() { return; }
-        let entries = smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect::<Vec<_>>();
+// @smelt:if strays
+        //~ A value `V` cannot be stays out of the cache: a read of its key asks
+        //~ the record, and a read of every value throws first (`check_kept`).
+        let entries = match self.live_kept() {
+            Some(seen) => seen.into_iter().filter_map(|(name, value)| value.ok().map(|value| (name, value))).collect::<Vec<_>>(),
+            None => smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect::<Vec<_>>(),
+        };
+// @smelt:else
+//=         let entries = smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect::<Vec<_>>();
+// @smelt:end
         if let Ok(mut store) = self.cell.try_borrow_mut() { apply(&mut store, entries, same); }
     }
 // @smelt:end
@@ -549,6 +564,9 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
         let Some((object, name)) = self.live_target(key) else { return SmeltLiveRead::Store };
         let Some(fresh) = smelt_live_get(&object, name) else { return SmeltLiveRead::Record(None) };
         let Some((wrap, same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
+// @smelt:if strays
+        self.check_kept_at(name, &fresh);
+// @smelt:end
         let fresh = wrap(fresh);
         if let Ok(store) = self.cell.try_borrow() && store.len() != 0 && let Some(cached) = store.get(key) && same(cached, &fresh) { return SmeltLiveRead::Record(Some(cached.clone())); }
         if keeps(&fresh) && let Ok(mut store) = self.cell.try_borrow_mut() { drop(store.insert(own(name.to_js_string()), fresh.clone())); }

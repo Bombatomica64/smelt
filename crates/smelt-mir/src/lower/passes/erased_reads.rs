@@ -29,7 +29,9 @@
 //! check ([`Rvalue::PropertyWriteCheck`]) comes last before the write. A `delete`
 //! of a member is an operation, and gets the edge as one.
 
-use smelt_hir::{OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner};
+use smelt_hir::{
+    DictProjectionOp, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner,
+};
 
 use crate::stray_properties::{PropertyKey, StrayProperties};
 use crate::{
@@ -104,6 +106,20 @@ pub(in crate::lower) fn guard_erased_reads(
         })?;
     }
     Ok(())
+}
+
+/// The dictionaries `value` reads every value of.
+fn whole_dictionaries_read(value: &Rvalue) -> Vec<&Operand> {
+    match value {
+        Rvalue::DictProjection {
+            op: DictProjectionOp::Values | DictProjectionOp::Entries,
+            dict,
+        }
+        | Rvalue::DictCopy { dict }
+        | Rvalue::DictUpdate { other: dict, .. } => vec![dict],
+        Rvalue::DictAssign { sources, .. } => sources.iter().collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// How a statement with a throwing read gets the unwind edge.
@@ -243,22 +259,30 @@ impl GuardedBody<'_> {
             .is_some_and(|decl| self.strays.read_can_throw(decl.ty, key))
     }
 
-    /// Whether `statement` reads such a property as an operation (`o?.v`).
+    /// Whether `statement` reads such a property as an operation (`o?.v`), or
+    /// every property of a dictionary, which a view of its object may have left
+    /// with such a value (`Object.values(d)`, `{ ...d }`).
     fn reads_stray(&self, statement: &Statement) -> bool {
-        let (object, key) = match statement.value() {
-            Some(Rvalue::OptionalField { receiver, field }) => {
-                (receiver, PropertyKey::Field(*field))
+        let Some(value) = statement.value() else {
+            return false;
+        };
+        if whole_dictionaries_read(value)
+            .into_iter()
+            .filter_map(Operand::local)
+            .any(|local| self.may_be_stray(local, PropertyKey::Computed))
+        {
+            return true;
+        }
+        let (object, key) = match value {
+            Rvalue::OptionalField { receiver, field } => (receiver, PropertyKey::Field(*field)),
+            Rvalue::OptionalIndex {
+                receiver, index, ..
             }
-            Some(
-                Rvalue::OptionalIndex {
-                    receiver, index, ..
-                }
-                | Rvalue::DictGet {
-                    dict: receiver,
-                    key: index,
-                    ..
-                },
-            ) => (receiver, PropertyKey::of_index(index)),
+            | Rvalue::DictGet {
+                dict: receiver,
+                key: index,
+                ..
+            } => (receiver, PropertyKey::of_index(index)),
             _ => return false,
         };
         object

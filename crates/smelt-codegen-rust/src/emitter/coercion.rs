@@ -1144,8 +1144,9 @@ impl FunctionEmitter<'_> {
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
                     let typed_view = format!(
-                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {copied} }}",
-                        erased_item = erased_item.delimited()
+                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
+                        erased_item = erased_item.delimited(),
+                        admitting = crate::stray_storage::admitting_text(self.mir, self.context, *item)
                     );
                     if self.context.demand().has(Need::ClassValue) {
                         format!(
