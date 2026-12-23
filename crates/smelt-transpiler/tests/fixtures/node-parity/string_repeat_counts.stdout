@@ -1,0 +1,15 @@
+repeat -1 RangeError Invalid count value: -1 true
+repeat -0.5 value 
+repeat -1.5 RangeError Invalid count value: -1.5 true
+repeat 0 value 
+repeat 2.7 value abab
+repeat NaN value 
+repeat Infinity RangeError Invalid count value: Infinity true
+repeat -Infinity RangeError Invalid count value: -Infinity true
+repeat 1073741824 RangeError Invalid string length true
+repeat empty value 0
+repeat constant RangeError Invalid count value: -1 true
+repeat finally value cf
+repeat in map RangeError Invalid count value: -3 true
+repeat discarded RangeError Invalid count value: -1 true
+repeat discarded in try value RangeError

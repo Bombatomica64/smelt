@@ -447,6 +447,20 @@ impl FunctionEmitter<'_> {
         Ok(receiver.postfix(format!(".repeat({count_text})")))
     }
 
+    /// Renders a string repeated a count of times JavaScript may reject: the
+    /// checked runtime helper, which throws the `RangeError`.
+    pub(super) fn checked_string_repeat_expr(
+        &self,
+        operand: &Operand,
+        count: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::chain(format!(
+            "smelt_string_repeat(&{}, {})",
+            self.operand_expr(operand)?.tight(),
+            self.float_operand_expr(count)?.delimited()
+        )))
+    }
+
     /// Converts a string padding operation to Rust text.
     ///
     /// The generated code counts Rust `char`s rather than JavaScript UTF-16 code units.

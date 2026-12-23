@@ -652,7 +652,17 @@ impl FunctionEmitter<'_> {
                 haystack,
                 affix,
             } => self.string_remove_affix_expr(*op, haystack, affix),
-            Rvalue::StringRepeat { operand, count } => self.string_repeat_expr(operand, count),
+            Rvalue::StringRepeat {
+                operand,
+                count,
+                count_checked,
+            } => {
+                if *count_checked {
+                    self.checked_string_repeat_expr(operand, count)
+                } else {
+                    self.string_repeat_expr(operand, count)
+                }
+            }
             Rvalue::StringPad {
                 op,
                 operand,

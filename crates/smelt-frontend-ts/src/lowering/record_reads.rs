@@ -581,7 +581,7 @@ impl ModuleBuilder<'_> {
 
     /// `value` without its absent cases, which throw the `TypeError` of
     /// `object_use` naming the one found. An erased value keeps its type.
-    fn checked_present(
+    pub(in crate::lowering) fn checked_present(
         &self,
         value: smelt_hir::ExprId,
         object_use: &ObjectUse,

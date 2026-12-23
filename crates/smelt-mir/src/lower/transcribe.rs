@@ -163,9 +163,9 @@ impl LoweringCtx<'_> {
     }
 
     /// Places an op that cannot throw by itself: an assignment, unless it runs a
-    /// function value or asserts a value present inside a `try`. A throw leaves
-    /// through such an op, so there it takes a call terminator for the handler's
-    /// unwind edge.
+    /// function value, asserts a value present or checks a `repeat` count inside
+    /// a `try`. A throw leaves through such an op, so there it takes a call
+    /// terminator for the handler's unwind edge.
     pub(super) fn place_callback_op(
         &mut self,
         ty: TypeId,
@@ -174,7 +174,14 @@ impl LoweringCtx<'_> {
     ) -> Result<Operand, LowerError> {
         if !self.takes_function(&value)
             && !self.converts_to_record(&value)
-            && !matches!(value, Rvalue::PresentValue { .. })
+            && !matches!(
+                value,
+                Rvalue::PresentValue { .. }
+                    | Rvalue::StringRepeat {
+                        count_checked: true,
+                        ..
+                    }
+            )
         {
             return self.assign_temp(ty, span, value);
         }

@@ -108,6 +108,11 @@ impl RuntimeDemand {
             Rvalue::RegexFind { .. } => {
                 self.add(Need::DepRegress);
             }
+            Rvalue::StringRepeat { count_checked, .. } => {
+                if *count_checked {
+                    self.add(Need::StringRepeatChecked);
+                }
+            }
             // A computed digit count can throw its `RangeError`, which
             // crosses the erased error channel.
             Rvalue::NumericFormat { digits_checked, .. } => {
@@ -607,7 +612,6 @@ impl RuntimeDemand {
             | Rvalue::StringAffix { .. }
             | Rvalue::StringReplace { .. }
             | Rvalue::StringRemoveAffix { .. }
-            | Rvalue::StringRepeat { .. }
             | Rvalue::StringPad { .. }
             | Rvalue::StringPredicate { .. }
             | Rvalue::StringCharAt { .. }

@@ -773,13 +773,19 @@ macro_rules! op_group_transcribed {
             }
                 => (format!("string_{} {haystack}, {affix}", op.remove_text()));
             /// Repeat a string a numeric number of times.
+            ///
+            /// JavaScript throws a `RangeError` for a negative or infinite count
+            /// and for a result past its longest string. The op tests for it
+            /// unless the frontend proved the count is a small constant.
             StringRepeat {
                 /// String value to repeat.
                 operand: one,
                 /// Number of repetitions.
                 count: one,
+                /// Whether the count can be one JavaScript rejects.
+                count_checked: [bool],
             }
-                => (format!("string_repeat {operand}, {count}"));
+                => (format!("string_repeat {operand}, {count}{}", if *count_checked { " checked" } else { "" }));
             /// Pad a string to a target length.
             StringPad {
                 /// Padding side.

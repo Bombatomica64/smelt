@@ -210,6 +210,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_data_view_get_bigint_throwing"),
     Entry::Blank("typed_array_view_checked"),
     Entry::Item("smelt_typed_array_view_throwing"),
+    Entry::Blank("string_repeat_checked"),
+    Entry::Item("smelt_string_repeat"),
     Entry::Blank("base64"),
     Entry::Item("SMELT_BASE64_FORGIVING"),
     Entry::Blank("global_object & unknown"),

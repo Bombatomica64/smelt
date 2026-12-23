@@ -156,7 +156,7 @@ closure ClosureId(9) -> String
     %0 param n: Float
     %1 temp: String
   bb0:
-    %1 = string_repeat "x", move %0
+    %1 = string_repeat "x", move %0 checked
     return move %1
 
 closure ClosureId(10) -> String

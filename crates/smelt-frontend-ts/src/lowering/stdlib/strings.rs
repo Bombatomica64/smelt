@@ -1,6 +1,7 @@
 //! `String.prototype` methods and `String.fromCharCode`/`fromCodePoint`.
 
 use crate::SmeltError;
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::{Literal, ModuleBuilder, Span, StringPadOp};
@@ -10,6 +11,10 @@ use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, PrimitiveCastOp, StringAffixOp, StringCaseOp,
     StringNormalizeForm, StringReplaceOp, StringSearchOp, StringTrimSide, Type,
 };
+
+/// The largest constant `repeat` count taken without a check: a result past
+/// JavaScript's longest string then needs a text of half a million units.
+const MAX_UNCHECKED_REPEATS: f64 = 1_024.0;
 
 impl ModuleBuilder<'_> {
     /// Lower `isWellFormed()` / `toWellFormed()` on a string receiver.
@@ -515,7 +520,7 @@ impl ModuleBuilder<'_> {
                 "string search requires one needle and an optional fromIndex argument",
             ));
         }
-        let haystack = self.expression(&member.object, body)?;
+        let haystack = self.present_builtin_receiver(&member.object, body)?;
         let Some(needle_argument) = call.arguments.first() else {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -726,9 +731,19 @@ impl ModuleBuilder<'_> {
                 "string repeat requires a string receiver and number argument",
             ));
         }
+        // A count JavaScript takes whatever the string is stays a plain
+        // expression; any other may be the `RangeError`.
+        let count_checked = !matches!(
+            body.expr_at(count).map(|expr| &expr.kind),
+            Some(ExprKind::Literal(Literal::Float(value))) if (0.0_f64..=MAX_UNCHECKED_REPEATS).contains(value)
+        );
         let ty = self.ctx.krate.types.intern(Type::String);
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::StringRepeat { operand, count },
+            kind: ExprKind::StringRepeat {
+                operand,
+                count,
+                count_checked,
+            },
             ty,
             span: self.span(call.span.start, call.span.end),
         })))
@@ -994,8 +1009,7 @@ impl ModuleBuilder<'_> {
             let separator = call.arguments.get(1);
             return self.finish_string_join_call(call, items, separator, body);
         }
-        let items = self.expression(&member.object, body)?;
-        let items = self.narrowed_receiver(items, body);
+        let items = self.present_builtin_receiver(&member.object, body)?;
         let separator = match call.arguments.as_slice() {
             [] => None,
             [separator_argument] => Some(separator_argument),
@@ -1456,7 +1470,7 @@ impl ModuleBuilder<'_> {
                 "string includes requires a needle and an optional position argument",
             ));
         }
-        let mut haystack = self.expression(&member.object, body)?;
+        let mut haystack = self.present_builtin_receiver(&member.object, body)?;
         let Some(needle_argument) = call.arguments.first() else {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
