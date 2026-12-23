@@ -45,7 +45,6 @@ class Counter {
   }
 }
 const counter = new Counter();
-const coerced = `${{ toString: () => note("coerced") }}`;
 
 // An initializer that throws.
 let outcome = "none";

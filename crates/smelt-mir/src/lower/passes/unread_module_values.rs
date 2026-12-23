@@ -18,16 +18,23 @@
 //!   change state. A local that a call also writes keeps all its assignments,
 //!   because one of them brings the local into being.
 //!
-//! Removing an assignment can leave the locals it read unread, so the rule is
-//! applied until it finds nothing: a table goes with the parts it was built
-//! from. What stays runs as often as before and in the same order.
+//! A read by an assignment that is itself removed does not count, so a table
+//! goes with the parts it was built from. What stays runs as often as before
+//! and in the same order.
+//!
+//! One assignment stays although nothing reads it: the one that names a value
+//! that is computed anyway. `const server = start()` is a call into a temporary
+//! and its copy into `server`; without the copy the program would do the same
+//! and lose the name the source gave the result.
 
 use std::collections::HashSet;
 
 use smelt_hir::{Language, SymbolInterner, Type, TypeInterner};
 use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 
-use crate::{Constant, FuncId, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
+use crate::{
+    Constant, FuncId, LocalId, LocalKind, Mir, MirFunction, Operand, Place, Rvalue, Statement,
+};
 
 /// Removes the unread values of every module body (see the module docs).
 pub(in crate::lower) fn remove_unread_module_values(
@@ -38,22 +45,20 @@ pub(in crate::lower) fn remove_unread_module_values(
         if !module_bodies.contains(&function.id) {
             continue;
         }
-        loop {
-            let unread = unread_values(function, &mir.types, &mir.symbols);
-            if unread.is_empty() {
-                break;
-            }
-            for block in &mut function.blocks {
-                block.statements.retain(|statement| {
-                    statement.defs().is_none_or(|dest| !unread.contains(&dest))
-                });
-            }
+        let unread = unread_values(function, &mir.types, &mir.symbols);
+        if unread.is_empty() {
+            continue;
+        }
+        for block in &mut function.blocks {
+            block
+                .statements
+                .retain(|statement| statement.defs().is_none_or(|dest| !unread.contains(&dest)));
         }
     }
 }
 
-/// The assigned locals of `function` that nothing reads and whose every write
-/// is an inert assignment.
+/// The largest set of locals of `function` that can go together: every write to
+/// one is an inert assignment, and what stays reads none of them.
 fn unread_values(
     function: &MirFunction,
     types: &TypeInterner,
@@ -64,36 +69,34 @@ fn unread_values(
         types,
         symbols,
     };
-    let mut assigned = HashSet::new();
-    let mut needed = HashSet::new();
-    for block in &function.blocks {
-        for statement in &block.statements {
-            statement.read_locals(|local| {
-                needed.insert(local);
-            });
-            let Some(dest) = statement.defs() else {
-                continue;
-            };
-            assigned.insert(dest);
-            let inert = match statement {
-                Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                    values.is_inert(value)
+    let mut unread = values.inertly_assigned();
+    loop {
+        let before = unread.len();
+        for block in &function.blocks {
+            for statement in &block.statements {
+                match statement.defs() {
+                    Some(dest) if unread.contains(&dest) => {
+                        if let Some(named) = values.named_temp(statement)
+                            && !unread.contains(&named)
+                        {
+                            unread.remove(&dest);
+                        }
+                    }
+                    _ => statement.read_locals(|local| {
+                        unread.remove(&local);
+                    }),
                 }
-                Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => false,
-            };
-            if !inert {
-                needed.insert(dest);
+            }
+            if let Some(terminator) = &block.terminator {
+                terminator.read_locals(|local| {
+                    unread.remove(&local);
+                });
             }
         }
-        if let Some(terminator) = &block.terminator {
-            terminator.read_locals(|local| {
-                needed.insert(local);
-            });
-            needed.extend(terminator.edges().iter().filter_map(|edge| edge.defines));
+        if unread.len() == before {
+            return unread;
         }
     }
-    assigned.retain(|local| !needed.contains(local));
-    assigned
 }
 
 /// What the values of one body are made of.
@@ -107,6 +110,48 @@ struct Values<'m> {
 }
 
 impl Values<'_> {
+    /// The locals whose every write is an assignment of an inert value.
+    fn inertly_assigned(&self) -> HashSet<LocalId> {
+        let mut assigned = HashSet::new();
+        let mut otherwise = HashSet::new();
+        for block in &self.function.blocks {
+            for statement in &block.statements {
+                let Some(dest) = statement.defs() else {
+                    continue;
+                };
+                let inert = match statement {
+                    Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
+                        self.is_inert(value)
+                    }
+                    Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => false,
+                };
+                if inert {
+                    assigned.insert(dest);
+                } else {
+                    otherwise.insert(dest);
+                }
+            }
+            if let Some(terminator) = &block.terminator {
+                otherwise.extend(terminator.edges().iter().filter_map(|edge| edge.defines));
+            }
+        }
+        assigned.retain(|local| !otherwise.contains(local));
+        assigned
+    }
+
+    /// The temporary whose value `statement` only gives a name to:
+    /// `total = %3`, for `const total = add(1, 2)`.
+    fn named_temp(&self, statement: &Statement) -> Option<LocalId> {
+        let Some(Rvalue::Use(
+            Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source)),
+        )) = statement.value()
+        else {
+            return None;
+        };
+        let decl = self.function.locals.get(source.index())?;
+        matches!(decl.kind, LocalKind::Temp).then_some(*source)
+    }
+
     /// Whether evaluating `value` only makes a value: it cannot throw, run
     /// source code or change state. Every form not named here may do one of
     /// them, or has not been looked at, and is not inert.

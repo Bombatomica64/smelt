@@ -622,6 +622,7 @@ const mapping: Map<string, number> = new Map();
 const literal = new Map([["a", 1], ["b", 2]]);
 const has = mapping.has("a");
 const value = mapping.get("a");
+console.log(literal.size);
 "#,
     );
     assert_eq!(

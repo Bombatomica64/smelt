@@ -334,6 +334,7 @@ fn emits_unknown_record_literals_with_tagged_values() {
     let source = source_for(
         r#"
 const value: Record<string, unknown> = { done: false, name: "skip" };
+console.log(value);
 "#,
     );
     assert_eq!(

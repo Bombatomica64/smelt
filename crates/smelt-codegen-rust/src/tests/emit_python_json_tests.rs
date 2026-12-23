@@ -431,6 +431,7 @@ const has = values.has(2);
 const empty: Set<string> = new Set();
 const source: number[] = [1, 2, 3];
 const fromSource = new Set(source);
+console.log(empty.size);
 ",
     );
 

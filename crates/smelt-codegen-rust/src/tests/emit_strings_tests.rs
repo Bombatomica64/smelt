@@ -206,6 +206,7 @@ const right = left >> 1n;
 const pivot = (4 + 10) >>> 1;
 const numberLeft = 1 << 31;
 const numberRight = -8 >> 1;
+console.log(pivot, numberLeft, numberRight);
 function shiftRaw(raw: bigint): bigint {
   return raw >> 1n;
 }

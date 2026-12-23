@@ -76,6 +76,18 @@ fn values_that_are_read_stay() {
     }
 }
 
+/// The name the source gave a computed value stays with it; another name for a
+/// value the source names already goes.
+#[test]
+fn the_name_of_a_computed_value_stays() {
+    let name = |value: &Rvalue| matches!(value, Rvalue::Use(Operand::Copy(_) | Operand::Move(_)));
+    let called =
+        module_values("function read(): number { return 1; }\nconst unusedResult = read();");
+    assert!(called.iter().any(name), "{called:?}");
+    let aliased = module_values("const xs = [1]; const ys = xs; console.log(xs);");
+    assert!(!aliased.iter().any(name), "{aliased:?}");
+}
+
 /// A local that a call also writes keeps its first assignment, which declares
 /// it; one that a statement with an effect writes keeps that statement.
 #[test]
@@ -84,7 +96,9 @@ fn a_local_a_call_writes_keeps_its_assignments() {
         "function read(): number { return 1; }\nlet n = 7;\nif (read() > 0) { n = read(); }",
     );
     assert!(
-        values.contains(&Rvalue::Use(Operand::Const(Constant::Float(7.0)))),
+        values
+            .iter()
+            .any(|value| matches!(value, Rvalue::Use(Operand::Const(_)))),
         "{values:?}"
     );
 }

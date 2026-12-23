@@ -104,6 +104,7 @@ annotated = 5;
 
 let initialized: number = 1;
 initialized = 6;
+console.log(annotated, initialized);
 ",
     );
 
@@ -301,6 +302,7 @@ function consume(value: unknown): boolean {
 const result = consume(null as unknown as never);
 const tuple = [1] as unknown as [never];
 const record = {} as Record<string, never>;
+console.log(tuple, record);
 ",
     );
 
