@@ -340,8 +340,7 @@ fn collect_thrown_class_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
 /// functions, promises), already holds its contents behind a shared handle and
 /// breaks the cycle, so `interface Tree { kids: Tree[] }` stays a value.
 fn collect_by_value_cycle_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
-    let mut shapes: std::collections::HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)> =
-        std::collections::HashMap::new();
+    let mut shapes: HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)> = HashMap::new();
     for interface in &mir.interfaces {
         let params = interface
             .type_params
@@ -386,7 +385,7 @@ struct ByValueGraph<'a> {
     /// The crate.
     mir: &'a Mir,
     /// Each shape's type parameter names and stored field types.
-    shapes: &'a std::collections::HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>,
+    shapes: &'a HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>,
     /// Shapes already emitted behind a handle (an indirection).
     references: &'a HashSet<Symbol>,
 }

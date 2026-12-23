@@ -223,7 +223,7 @@ pub(crate) fn is_generic_field(mir: &Mir, ty: TypeId, field: Symbol) -> bool {
     let Some(Type::Class { name, .. }) = mir.types.get(ty) else {
         return false;
     };
-    let Some(class) = crate::classes::find_class(mir, *name) else {
+    let Some(class) = find_class(mir, *name) else {
         return false;
     };
     let mut mentioned = HashSet::new();

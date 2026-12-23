@@ -38,8 +38,10 @@ pub fn is_shared_handle(types: &TypeInterner, ty: TypeId) -> bool {
     }
 }
 
-/// Whether `ty` is a class whose arguments mention the erased type or a type
-/// parameter. An instance of it can be a view of one built at other arguments,
+/// Whether an instance of the class `ty` can be a view of another.
+///
+/// Its arguments then mention the erased type or a type parameter: it can be a
+/// view of one built at other arguments,
 /// which converts the fields it hands out ([`crate::Rvalue::StoreBack`]).
 #[must_use]
 pub fn may_be_view(types: &TypeInterner, ty: TypeId) -> bool {
