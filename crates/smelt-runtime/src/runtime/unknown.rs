@@ -16,6 +16,13 @@ pub enum SmeltUnknown {
     //~ bigint only arrives here through the same erasure a number does.
     BigInt(::num_bigint::BigInt),
 // @smelt:end
+// @smelt:if unknown & py_value
+    //~ A Python value of no static type, carried as itself: `3`, `3.0` and
+    //~ `True` stay three values, and an object stays the same object. It is
+    //~ here only because a generic body erases its `T` through this carrier.
+    //~ It is boxed so that the carrier stays four words.
+    Python(::std::rc::Rc<SmeltPyValue>),
+// @smelt:end
 // @smelt:if unknown
     //~ A `JsString` shares its buffer across clones, so
     //~ `SmeltUnknown::clone` -- and therefore every `SmeltObject::get`
@@ -39,6 +46,9 @@ impl Clone for SmeltUnknown {
 // @smelt:end
 // @smelt:if bigint
             Self::BigInt(value) => Self::BigInt(value.clone()),
+// @smelt:end
+// @smelt:if unknown & py_value
+            Self::Python(value) => Self::Python(value.clone()),
 // @smelt:end
 // @smelt:if unknown
             Self::String(value) => Self::String(value.clone()),
@@ -69,6 +79,9 @@ impl ::std::fmt::Debug for SmeltUnknown {
 // @smelt:end
 // @smelt:if bigint
             Self::BigInt(value) => formatter.debug_tuple("BigInt").field(value).finish(),
+// @smelt:end
+// @smelt:if unknown & py_value
+            Self::Python(value) => formatter.debug_tuple("Python").field(value).finish(),
 // @smelt:end
 // @smelt:if unknown
             Self::String(value) => formatter.debug_tuple("String").field(value).finish(),
@@ -116,7 +129,7 @@ impl SmeltUnknown {
             Self::String(value) => value.len(),
             Self::Array(value) => value.len(),
             Self::Object(value) => value.len(),
-            /*@if bigint*/Self::BigInt(_) => 0, /*@end*/Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => 0,
+            /*@if bigint*/Self::BigInt(_) => 0, /*@end*//*@if py_value*/Self::Python(value) => SmeltPyValue::clone(value).into_js().len(), /*@end*/Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => 0,
         }
     }
     //~ Return a JavaScript-like weekday for erased Date-compatible numeric timestamps.
@@ -141,7 +154,7 @@ impl SmeltUnknown {
             Self::Object(value) => match value.get("__smelt_date") { Some(Self::Number(value)) => value, _ => f64::NAN },
             Self::String(value) => smelt_js_string_to_number(value),
             Self::Bool(value) => if *value { 1.0 } else { 0.0 },
-            /*@if bigint*/Self::BigInt(value) => smelt_bigint_to_number(value), /*@end*/Self::Null | Self::Undefined | Self::Symbol(_) | Self::Array(_) | Self::Function(_) | Self::Promise(_) => f64::NAN,
+            /*@if bigint*/Self::BigInt(value) => smelt_bigint_to_number(value), /*@end*//*@if py_value*/Self::Python(value) => value.to_js_number(), /*@end*/Self::Null | Self::Undefined | Self::Symbol(_) | Self::Array(_) | Self::Function(_) | Self::Promise(_) => f64::NAN,
         };
         chrono::DateTime::<chrono::Utc>::from_timestamp_millis(timestamp_ms as i64).map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_else(|| "Invalid Date".to_owned())
     }
@@ -188,6 +201,9 @@ impl ::std::fmt::Display for SmeltUnknown {
 // @smelt:end
 // @smelt:if bigint
             Self::BigInt(value) => write!(formatter, "{value}"),
+// @smelt:end
+// @smelt:if unknown & py_value
+            Self::Python(value) => write!(formatter, "{value}"),
 // @smelt:end
 // @smelt:if unknown
             Self::Array(_) | Self::Object(_) => formatter.write_str("[object Object]"),
@@ -253,6 +269,9 @@ impl PartialOrd<f64> for SmeltUnknown {
 // @smelt:if bigint
             Self::BigInt(value) => smelt_bigint_compare_number(value, *other),
 // @smelt:end
+// @smelt:if unknown & py_value
+            Self::Python(value) => value.to_js_number().partial_cmp(other),
+// @smelt:end
 // @smelt:if unknown
             Self::String(value) => smelt_js_string_to_number(value).partial_cmp(other),
             Self::Bool(value) => (if *value { 1.0 } else { 0.0 }).partial_cmp(other),
@@ -304,6 +323,9 @@ fn smelt_unknown_rank(value: &SmeltUnknown) -> u8 {
 // @smelt:if bigint
         SmeltUnknown::BigInt(_) => 2,
 // @smelt:end
+// @smelt:if unknown & py_value
+        SmeltUnknown::Python(value) => smelt_unknown_rank(&SmeltPyValue::clone(value).into_js()),
+// @smelt:end
 // @smelt:if unknown
         SmeltUnknown::String(_) => 3,
         SmeltUnknown::Symbol(_) => 4,
@@ -350,6 +372,9 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
 // @smelt:end
 // @smelt:if bigint
         SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),
+// @smelt:end
+// @smelt:if unknown & py_value
+        SmeltUnknown::Python(value) => value.to_js_number(),
 // @smelt:end
 // @smelt:if unknown
         SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },

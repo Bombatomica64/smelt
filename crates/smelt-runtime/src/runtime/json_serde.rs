@@ -20,6 +20,9 @@ impl serde::Serialize for SmeltUnknown {
             //~ `JSON.stringify(1n)` throws: JSON has no bigint.
             Self::BigInt(_) => Err(serde::ser::Error::custom("Do not know how to serialize a BigInt")),
 // @smelt:end
+// @smelt:if unknown & py_value
+            Self::Python(value) => serde::Serialize::serialize(&SmeltPyValue::clone(value).into_js(), serializer),
+// @smelt:end
 // @smelt:if unknown
             Self::String(value) => value.serialize(serializer),
             Self::Symbol(_) => serializer.serialize_none(),
@@ -284,6 +287,9 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, out: &mu
         SmeltUnknown::Number(number) => smelt_json_number(*number, out),
 // @smelt:if bigint
         SmeltUnknown::BigInt(_) => return Err("Do not know how to serialize a BigInt"),
+// @smelt:end
+// @smelt:if py_value
+        SmeltUnknown::Python(value) => smelt_json_write(&SmeltPyValue::clone(value).into_js(), replacer, out)?,
 // @smelt:end
         SmeltUnknown::String(text) => smelt_json_quote(text, out),
         SmeltUnknown::Promise(_) => out.push_str("\"[object Promise]\""),

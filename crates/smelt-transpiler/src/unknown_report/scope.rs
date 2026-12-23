@@ -33,14 +33,41 @@
 
 use std::ops::Range;
 
-/// The two token spellings the report counts as an erased value (see
-/// `count_value_erasures` in `scan.rs`).
-pub(super) const ERASED_TOKENS: [&str; 2] = ["SmeltUnknown", "SmeltErasedFunction"];
+/// The token spellings the report counts as an erased value (see
+/// `count_value_erasures` in `scan.rs`): the erased runtime's own, and those of
+/// a Python value of no static type ([`PYTHON_TOKENS`]).
+pub(super) const ERASED_TOKENS: [&str; 8] = [
+    "SmeltUnknown",
+    "SmeltErasedFunction",
+    PYTHON_TOKENS[0],
+    PYTHON_TOKENS[1],
+    PYTHON_TOKENS[2],
+    PYTHON_TOKENS[3],
+    PYTHON_TOKENS[4],
+    PYTHON_TOKENS[5],
+];
+
+/// The spellings of a Python value of no static type: its type, the store that
+/// makes one from a typed value, its checked read, and its crossings to and
+/// from the erased runtime.
+pub(super) const PYTHON_TOKENS: [&str; 6] = [
+    smelt_codegen_rust::PYTHON_VALUE_TYPE,
+    smelt_codegen_rust::PYTHON_VALUE_STORE_FN,
+    smelt_codegen_rust::PYTHON_VALUE_READ_FN,
+    smelt_codegen_rust::PYTHON_VALUE_INTO_ERASED_FN,
+    smelt_codegen_rust::PYTHON_VALUE_INTO_JS_FN,
+    smelt_codegen_rust::PYTHON_VALUE_FROM_ERASED_FN,
+];
+
+/// Whether the counted token at `span` on `line` is a Python value's.
+pub(super) fn is_python_token(line: &str, span: &Range<usize>) -> bool {
+    line.get(span.clone())
+        .is_some_and(|token| PYTHON_TOKENS.contains(&token))
+}
 
 /// Byte ranges of every counted erased token on `line`, in order.
 ///
-/// `SmeltErasedFunction` does not contain `SmeltUnknown`, so the two searches
-/// never count one byte twice.
+/// No spelling contains another, so the searches never count one byte twice.
 pub(super) fn erased_token_spans(line: &str) -> Vec<Range<usize>> {
     let mut spans: Vec<Range<usize>> = ERASED_TOKENS
         .iter()

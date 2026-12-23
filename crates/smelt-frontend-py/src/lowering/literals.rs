@@ -25,7 +25,50 @@ impl ModuleBuilder<'_> {
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let lowered = self.callable_operand(expr, body, type_hint)?;
-        self.function_value(lowered, type_hint, body)
+        let value = self.function_value(lowered, type_hint, body)?;
+        Ok(type_hint.map_or(value, |slot| self.at_dynamic_slot(value, slot, body)))
+    }
+
+    /// `value` in a slot of type `slot`, where one of the two has a part of no
+    /// static type (`Any`). A typed value goes in as it is. A dynamic one is
+    /// read at the slot's type, which raises `TypeError` for a value the slot
+    /// cannot hold: `CPython` checks nothing here and fails later, where the
+    /// value is used.
+    pub(crate) fn at_dynamic_slot(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        if ty == slot || self.holds_free_type_param(slot) {
+            return value;
+        }
+        let span = Self::expr_span(body, value);
+        let kind = if self.holds_python_value(slot) {
+            ExprKind::TypeAssert { value }
+        } else if self.holds_python_value(ty) {
+            ExprKind::PyValueRead { value, target: slot }
+        } else {
+            return value;
+        };
+        body.push_expr(HirExpr { kind, ty: slot, span })
+    }
+
+    /// Whether a value of type `ty` holds a value of no static type.
+    pub(crate) fn holds_python_value(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|kind| {
+            matches!(kind, Type::PyValue) || kind.children().any(|child| self.holds_python_value(child))
+        })
+    }
+
+    /// Whether `ty` mentions a type parameter the function being lowered does
+    /// not declare: the parameter of a callee, which its call has yet to bind.
+    fn holds_free_type_param(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|kind| match kind {
+            Type::TypeParam { name } => !self
+                .ctx
+                .krate
+                .symbols
+                .get(*name)
+                .is_some_and(|text| self.function_type_params.iter().any(|param| param == text)),
+            _ => kind.children().any(|child| self.holds_free_type_param(child)),
+        })
     }
 
     /// [`Self::expression_with_hint`], with a module function left as the item
@@ -284,10 +327,10 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .map(|e| self.expression(e, body))
                     .collect::<Result<_, _>>()?;
-                let ty = if let Some(hint) = type_hint {
+                let ty = if let Some(hint) = self.display_hint(type_hint) {
                     hint
                 } else {
-                    let elem_ty = self.literal_elements_type(body, &elts, l.range)?;
+                    let elem_ty = self.display_elements_type(body, &elts, l.range, type_hint)?;
                     self.intern_type(Type::List(elem_ty))
                 };
                 Ok(body.push_expr(HirExpr {
@@ -319,10 +362,10 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .map(|e| self.expression(e, body))
                     .collect::<Result<_, _>>()?;
-                let ty = if let Some(hint) = type_hint {
+                let ty = if let Some(hint) = self.display_hint(type_hint) {
                     hint
                 } else {
-                    let elem_ty = self.literal_elements_type(body, &elts, s.range)?;
+                    let elem_ty = self.display_elements_type(body, &elts, s.range, type_hint)?;
                     self.intern_type(Type::Set(elem_ty))
                 };
                 if let Some(&Type::Set(elem_ty)) = self.ctx.krate.types.get(ty) {
@@ -348,13 +391,13 @@ impl ModuleBuilder<'_> {
                     let val = self.expression(&item.value, body)?;
                     entries.push((key, val));
                 }
-                let ty = if let Some(hint) = type_hint {
+                let ty = if let Some(hint) = self.display_hint(type_hint) {
                     hint
                 } else {
                     let keys: Vec<_> = entries.iter().map(|&(key, _)| key).collect();
                     let values: Vec<_> = entries.iter().map(|&(_, value)| value).collect();
-                    let k_ty = self.literal_elements_type(body, &keys, d.range)?;
-                    let v_ty = self.literal_elements_type(body, &values, d.range)?;
+                    let k_ty = self.display_elements_type(body, &keys, d.range, type_hint)?;
+                    let v_ty = self.display_elements_type(body, &values, d.range, type_hint)?;
                     self.intern_type(Type::Dict(k_ty, v_ty))
                 };
                 if !entries.is_empty()
@@ -447,6 +490,49 @@ impl ModuleBuilder<'_> {
                 self.union_from_types(types, span)
             }
         }
+    }
+
+    /// The type a list, set or dict display takes from its context. A slot of
+    /// no static type says nothing about the items: the display keeps the type
+    /// its items give it, and goes into the slot as itself.
+    fn display_hint(&self, type_hint: Option<TypeId>) -> Option<TypeId> {
+        type_hint.filter(|&hint| self.dynamic_slot(hint).is_none())
+    }
+
+    /// The type of no static type a slot of type `slot` holds: its own, or the
+    /// payload of the optional a defaulted parameter is to its callers.
+    pub(super) fn dynamic_slot(&self, slot: TypeId) -> Option<TypeId> {
+        match self.ctx.krate.types.get(slot)? {
+            Type::PyValue => Some(slot),
+            Type::Optional(inner, _) => self.dynamic_slot(*inner),
+            _ => None,
+        }
+    }
+
+    /// The item type of a display with no typed context
+    /// ([`Self::literal_elements_type`]). In a slot of no static type the items
+    /// of an empty display, and items of several types, have no static type
+    /// either: nothing there names a union of them.
+    fn display_elements_type(
+        &mut self,
+        body: &mut Body,
+        elts: &[smelt_hir::ExprId],
+        range: TextRange,
+        type_hint: Option<TypeId>,
+    ) -> Result<TypeId, SmeltError> {
+        let dynamic = type_hint.and_then(|hint| self.dynamic_slot(hint));
+        let joined = self.literal_elements_type(body, elts, range);
+        let Some(slot) = dynamic else {
+            return joined;
+        };
+        let untyped = elts.is_empty() || joined.as_ref().map_or(true, |&ty| {
+            let (item, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+            matches!(self.ctx.krate.types.get(item), Some(Type::Union(_)))
+        });
+        Ok(match joined {
+            Ok(ty) if !untyped => ty,
+            _ => slot,
+        })
     }
 
     /// Whether `expr` is an empty list, set or dict literal whose element type
@@ -715,6 +801,7 @@ impl ModuleBuilder<'_> {
         // string `+` fold below would spell the
         // JavaScript way.
         let expr_ty = Self::expr_ty(body, interpolated);
+        let formats_itself = spec.is_some() && self.dynamic_slot(expr_ty).is_some();
         let expr = if conversion == ruff_python_ast::ConversionFlag::Ascii {
             self.python_ascii_expr(interpolated, interp_span, body)?
         } else if conversion == ruff_python_ast::ConversionFlag::Repr {
@@ -723,7 +810,8 @@ impl ModuleBuilder<'_> {
             || !matches!(
                 self.ctx.krate.types.get(expr_ty),
                 Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)
-            ) && (self.has_python_text(expr_ty)
+            ) && !formats_itself
+                && (self.has_python_text(expr_ty)
                 || self.class_text_method(expr_ty, false).is_some())
         {
             self.python_text_expr(interpolated, false, interp_span, body)?
@@ -797,8 +885,14 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let shown = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+        let value_ty = Self::expr_ty(body, value);
+        let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
+            // A value of no static type is formatted by the type it holds.
+            _ if self.dynamic_slot(value_ty).is_some() => {
+                let ty = self.intern_type(Type::PyValue);
+                self.at_dynamic_slot(value, ty, body)
+            }
             Some(Type::Bool) => {
                 let ty = self.intern_type(Type::PyInt);
                 body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span })
@@ -869,8 +963,14 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let shown = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+        let value_ty = Self::expr_ty(body, value);
+        let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
+            // A value of no static type is formatted by the type it holds.
+            _ if self.dynamic_slot(value_ty).is_some() => {
+                let ty = self.intern_type(Type::PyValue);
+                self.at_dynamic_slot(value, ty, body)
+            }
             Some(Type::Bool) => {
                 let ty = self.intern_type(Type::PyInt);
                 body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span })
@@ -904,8 +1004,10 @@ impl ModuleBuilder<'_> {
         // branch's value is stored at that type where the branch ends.
         let then_ty = Self::expr_ty(body, then_expr);
         let else_ty = Self::expr_ty(body, else_expr);
-        let ty = if then_ty == else_ty {
+        let ty = if then_ty == else_ty || self.is_python_value(then_ty) {
             then_ty
+        } else if self.is_python_value(else_ty) {
+            else_ty
         } else {
             let joined = self.union_from_types(vec![then_ty, else_ty], self.span(if_expr.range))?;
             if !self.type_assignable_to(then_ty, joined) || !self.type_assignable_to(else_ty, joined) {
@@ -964,7 +1066,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let target_ty = Self::expr_ty(body, target);
-        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::Set(_))) {
+        // What a value of no static type holds decides the operator when it runs.
+        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::Set(_))) || self.is_python_value(Self::expr_ty(body, other)) {
             return Ok(None);
         }
         let set_op = match op {
@@ -1001,7 +1104,8 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<bool, SmeltError> {
         let target_ty = Self::expr_ty(body, target);
-        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::List(_))) {
+        // What a value of no static type holds decides the operator when it runs.
+        if !matches!(self.ctx.krate.types.get(target_ty), Some(Type::List(_))) || self.is_python_value(Self::expr_ty(body, other)) {
             return Ok(false);
         }
         let none_ty = self.intern_type(Type::UNDEFINED);
@@ -1117,6 +1221,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
+        }
+        if let Some(dynamic) = self.dynamic_arithmetic(op, false, lhs, rhs, span, body) {
+            return Ok(dynamic);
         }
         let operand_kinds = (
             self.ctx.krate.types.get(Self::expr_ty(body, lhs)).cloned(),
@@ -1235,6 +1342,46 @@ impl ModuleBuilder<'_> {
                 SmeltError::unsupported(span, "shift and bitwise operators need two int operands"),
             ),
         }
+    }
+
+    /// `lhs <op> rhs` where an operand has no static type (`Any`): the types
+    /// the operands hold when it runs decide it (`ExprKind::PyValueCall`), so
+    /// its result has no static type either. `in_place` is the augmented
+    /// assignment's form, which changes a mutable container in place. `None`
+    /// for typed operands, and for an operator with no dynamic form yet.
+    #[expect(clippy::too_many_arguments, reason = "one operation, its operands and its lowering position")]
+    fn dynamic_arithmetic(
+        &mut self,
+        op: PythonArithmetic,
+        in_place: bool,
+        lhs: smelt_hir::ExprId,
+        rhs: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        use smelt_hir::PyValueOp;
+        if !self.is_python_value(Self::expr_ty(body, lhs)) && !self.is_python_value(Self::expr_ty(body, rhs)) {
+            return None;
+        }
+        let (plain, updating) = match op {
+            PythonArithmetic::Plain(BinOp::Add) => (PyValueOp::Add, PyValueOp::AddInPlace),
+            PythonArithmetic::Plain(BinOp::Sub) => (PyValueOp::Sub, PyValueOp::SubInPlace),
+            PythonArithmetic::Plain(BinOp::Mul) => (PyValueOp::Mul, PyValueOp::MulInPlace),
+            PythonArithmetic::Division(PythonDivisionOp::TrueDiv) => (PyValueOp::Div, PyValueOp::DivInPlace),
+            PythonArithmetic::Plain(_)
+            | PythonArithmetic::Division(PythonDivisionOp::FloorDiv | PythonDivisionOp::Mod)
+            | PythonArithmetic::Power
+            | PythonArithmetic::Shift(_)
+            | PythonArithmetic::Bitwise(_) => return None,
+        };
+        let ty = self.intern_type(Type::PyValue);
+        let kind = ExprKind::PyValueCall { op: if in_place { updating } else { plain }, left: lhs, right: rhs };
+        Some(body.push_expr(HirExpr { kind, ty, span }))
+    }
+
+    /// Whether `ty` is a value of no static type (`Any`, `object`).
+    pub(super) fn is_python_value(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::PyValue))
     }
 
     /// `lhs <op> rhs` where an operand is a concrete union: Python
@@ -1872,8 +2019,11 @@ impl ModuleBuilder<'_> {
         rhs_ty: TypeId,
         type_hint: Option<TypeId>,
     ) -> Option<TypeId> {
-        if lhs_ty == rhs_ty {
+        if lhs_ty == rhs_ty || self.is_python_value(lhs_ty) {
             return Some(lhs_ty);
+        }
+        if self.is_python_value(rhs_ty) {
+            return Some(rhs_ty);
         }
         if let Some(hint) = type_hint
             && let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(hint)
@@ -1944,6 +2094,33 @@ impl ModuleBuilder<'_> {
             CmpOp::Is => BinOp::Eq,
             CmpOp::IsNot => BinOp::NotEq,
         };
+        // Two operands of one type compare as that type does, whatever is in
+        // them; only an order can raise. Any other pair compares as the Python
+        // values the two are.
+        let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
+        let ordering = matches!(bin_op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
+        if self.is_python_value(lhs_ty)
+            || self.is_python_value(rhs_ty)
+            || ((ordering || lhs_ty != rhs_ty) && (self.holds_python_value(lhs_ty) || self.holds_python_value(rhs_ty)))
+        {
+            let ty = self.intern_type(Type::Bool);
+            let kind = match bin_op {
+                BinOp::Lt => ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Lt, left: lhs, right: rhs },
+                BinOp::Lte => ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Lte, left: lhs, right: rhs },
+                BinOp::Gt => ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Gt, left: lhs, right: rhs },
+                BinOp::Gte => ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Gte, left: lhs, right: rhs },
+                // `is` of a dynamic value compares the objects it holds.
+                equality => {
+                    let compared_op = match op {
+                        CmpOp::Is => BinOp::JsStrictEq,
+                        CmpOp::IsNot => BinOp::JsStrictNotEq,
+                        _ => equality,
+                    };
+                    ExprKind::BinOp { op: compared_op, lhs, rhs }
+                }
+            };
+            return Ok(body.push_expr(HirExpr { kind, ty, span }));
+        }
         if matches!(op, CmpOp::Eq | CmpOp::NotEq)
             && let Some(equal) = self.py_collection_equality(op == CmpOp::NotEq, lhs, rhs, span, body)
         {

@@ -135,8 +135,9 @@ pub use argument_lists::settle_argument_lists;
 pub use class_getter_slots::settle_class_getter_slots;
 pub use contract::{
     MODULE_SOURCE_HEADER, NULLISH_UNKNOWN_OR_UNDEFINED_FN, OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
-    PRELUDE_END_MARKER, RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX,
-    WIDENED_VIEW_MARKERS,
+    PRELUDE_END_MARKER, PYTHON_VALUE_FROM_ERASED_FN, PYTHON_VALUE_INTO_ERASED_FN,
+    PYTHON_VALUE_INTO_JS_FN, PYTHON_VALUE_READ_FN, PYTHON_VALUE_STORE_FN, PYTHON_VALUE_TYPE,
+    RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, WIDENED_VIEW_MARKERS,
 };
 pub use crate_builder::{emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};

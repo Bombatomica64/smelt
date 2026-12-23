@@ -286,6 +286,13 @@ impl FunctionEmitter<'_> {
             Rvalue::PythonDivision { op, lhs, rhs, .. } => self.python_division_expr(*op, lhs, rhs),
             Rvalue::PyExceptionNew { classes, args } => self.py_exception_new_expr(classes, args),
             Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, "py_str"),
+            Rvalue::PyValueTypeName { value: named } => Ok(self
+                .python_operand(named)?
+                .postfix(".type_name().to_owned()")),
+            Rvalue::PyValueInstance {
+                value: tested,
+                targets,
+            } => self.python_value_instance(tested, targets),
             Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, "py_repr"),
             Rvalue::PyJsonDumps {
                 value: json_value,
@@ -331,6 +338,8 @@ impl FunctionEmitter<'_> {
             // Lowering gives each of these a call terminator (`fallible_op`).
             Rvalue::Base64Transcode { .. }
             | Rvalue::PythonDictRead { .. }
+            | Rvalue::PyValueRead { .. }
+            | Rvalue::PyValueCall { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::DictPopItem { .. }

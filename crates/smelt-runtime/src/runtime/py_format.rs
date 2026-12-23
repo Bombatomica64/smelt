@@ -281,5 +281,19 @@ fn smelt_py_format_str(value: &str, spec: &str) -> Result<String, Box<dyn ::std:
         _ => format!("{text}{}", repeat(pad)),
     })
 }
+// @smelt:if py_value
 
+/// `format(value, spec)` of a value of no static type, by the type it holds.
+#[allow(dead_code)]
+fn smelt_py_value_format(value: &SmeltPyValue, spec: &str) -> Result<String, Box<dyn ::std::error::Error>> {
+    match value {
+        _ if spec.is_empty() => Ok(value.py_str()),
+        SmeltPyValue::Bool(flag) => smelt_py_format_int(&SmeltPyInt::from(*flag), spec),
+        SmeltPyValue::Int(int) => smelt_py_format_int(int, spec),
+        SmeltPyValue::Float(float) => smelt_py_format_float(*float, spec),
+        SmeltPyValue::Str(text) => smelt_py_format_str(text, spec),
+        SmeltPyValue::None | SmeltPyValue::Object(_) | SmeltPyValue::Callable(_) => Err(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("unsupported format string passed to {}.__format__", value.type_name()))]).into_error()),
+    }
+}
+// @smelt:end
 // @smelt:item-end

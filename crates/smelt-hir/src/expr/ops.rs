@@ -289,6 +289,89 @@ impl PyNumericOp {
     }
 }
 
+/// A type Python's `isinstance` tests a value of no static type for
+/// (see [`crate::Type::PyValue`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyInstanceTarget {
+    /// `int`, which a `bool` is too.
+    Int,
+    /// `float`, which an `int` is not.
+    Float,
+    /// `str`.
+    Str,
+    /// `bool`.
+    Bool,
+    /// `list`, whatever its items.
+    List,
+    /// `dict` and its subclasses, whatever their keys and values.
+    Dict,
+    /// `set`, whatever its items.
+    Set,
+    /// `tuple`, whatever its items.
+    Tuple,
+    /// A class of the program, or one below it.
+    Class(crate::Symbol),
+}
+
+/// A Python operator whose operand has no static type
+/// (see [`crate::Type::PyValue`]), decided by the types the operands hold when
+/// it runs. A pair of types with no rule raises `TypeError`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyValueOp {
+    /// `a + b`, a dynamic value.
+    Add,
+    /// `a - b`, a dynamic value.
+    Sub,
+    /// `a * b`, a dynamic value.
+    Mul,
+    /// `a / b`, a dynamic value.
+    Div,
+    /// `a += b`: the value `a` is bound to afterwards. A mutable container is
+    /// changed in place.
+    AddInPlace,
+    /// `a -= b`, as [`Self::AddInPlace`].
+    SubInPlace,
+    /// `a *= b`, as [`Self::AddInPlace`].
+    MulInPlace,
+    /// `a /= b`, as [`Self::AddInPlace`].
+    DivInPlace,
+    /// `a < b`, a `bool`.
+    Lt,
+    /// `a <= b`, a `bool`.
+    Lte,
+    /// `a > b`, a `bool`.
+    Gt,
+    /// `a >= b`, a `bool`.
+    Gte,
+}
+
+impl PyValueOp {
+    /// Whether the operation answers a `bool`, not another dynamic value.
+    #[must_use]
+    pub const fn is_ordering(self) -> bool {
+        matches!(self, Self::Lt | Self::Lte | Self::Gt | Self::Gte)
+    }
+
+    /// The Python spelling of the operation, for dumps and diagnostics.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::AddInPlace => "+=",
+            Self::SubInPlace => "-=",
+            Self::MulInPlace => "*=",
+            Self::DivInPlace => "/=",
+            Self::Lt => "<",
+            Self::Lte => "<=",
+            Self::Gt => ">",
+            Self::Gte => ">=",
+        }
+    }
+}
+
 /// A Python `str` method with `CPython`'s own rules (see the runtime's
 /// `py_str.rs`). The receiver is the first operand; every position and count
 /// operand is a machine integer, bounds already saturated.

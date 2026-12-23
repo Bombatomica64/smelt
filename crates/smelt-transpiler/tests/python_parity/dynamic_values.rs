@@ -1,0 +1,153 @@
+//! Values of no static type: `Any` and `object`.
+
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: an `int`, `float`, `bool`, `str`, `None` and a
+/// large `int` in an `Any` slot, printed, formatted (with a spec too), compared, tested for
+/// truth, added, ordered and raising; a list, a dict, an instance and a
+/// function stored as themselves, so a later change shows through both names;
+/// an instance of a subclass; a dataclass field; and a value read back at a
+/// declared type, which raises `TypeError` where that type cannot hold it.
+///
+/// Type preservation: a dynamic value is the Python value and never the erased
+/// JavaScript one, and the typed names around it keep their types.
+///
+/// Planted defect (2026-12-22, restored after): a container converted by kind
+/// on its way into the slot loses the item appended afterwards.
+#[test]
+fn dynamic_values() -> TestResult {
+    let program = verified_program("any_values")?;
+    for name in [
+        "scalars",
+        "arithmetic",
+        "objects",
+        "functions",
+        "reads",
+        "make",
+    ] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("nknown"),
+            format!("a dynamic value reached the erased runtime:\n{body}"),
+        )?;
+    }
+    let body = generated_fn(&program, "containers")?;
+    ensure(
+        !body.contains("nknown"),
+        format!("a container reached the erased runtime:\n{body}"),
+    )?;
+    for typed in ["SmeltList<SmeltPyInt>", "SmeltPyValue"] {
+        ensure(body.contains(typed), format!("missing `{typed}`:\n{body}"))?;
+    }
+    Ok(())
+}
+
+/// A generic function called with `T = Any` is instantiated at the Python
+/// value itself: `first(items)` of a `list[Any]` never touches the erased
+/// runtime.
+#[test]
+fn dynamic_values_in_generic_functions() -> TestResult {
+    let program = verified_program("any_generics")?;
+    let body = generated_fn(&program, "instantiated")?;
+    ensure(
+        body.contains("SmeltPyValue") && !body.contains("nknown"),
+        format!("a call with `T = Any` crosses the erased runtime:\n{body}"),
+    )
+}
+
+/// Behaviour, against `CPython`: a `deque`, `Counter`, `defaultdict` and
+/// `OrderedDict` held as themselves (their own `repr`, a later change seen,
+/// a `deque` unequal to a list and a mapping equal to its dict); a builtin and
+/// a user exception; an enum member; a generator read back and advanced; a
+/// union's live member; and list, dict and tuple displays, conditionals and
+/// `or`/`and` whose slot or operand has no static type.
+///
+/// Type preservation: every display keeps its own item types and goes into the
+/// slot as itself.
+#[test]
+fn dynamic_objects() -> TestResult {
+    let program = verified_program("any_objects")?;
+    let body = generated_fn(&program, "collections")?;
+    ensure(
+        body.contains("SmeltPyDeque<SmeltPyInt>") && !body.contains("nknown"),
+        format!("a collection held in a dynamic slot lost its type:\n{body}"),
+    )
+}
+
+/// Behaviour, against `CPython`: `isinstance` with each builtin type, a class,
+/// a class above it through one or several bases, a generic class, an
+/// exception and a tuple of types; class patterns with fields; and literal
+/// patterns, which compare as `==` does.
+///
+/// Type preservation: a value read after the test is a checked read at the
+/// tested type and never touches the erased runtime.
+///
+/// Planted defect (2026-12-22, restored after): an instance that names only its
+/// own class fails the tests against the classes above it.
+#[test]
+fn dynamic_instances() -> TestResult {
+    let program = verified_program("any_instances")?;
+    for name in ["total", "where_", "literal", "described"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("nknown"),
+            format!("a tested value reached the erased runtime:\n{body}"),
+        )?;
+    }
+    let body = generated_fn(&program, "where_")?;
+    ensure(
+        body.contains("smelt_py_value_read::<Point>("),
+        format!("a matched instance is not read as its class:\n{body}"),
+    )
+}
+
+/// Generic code that is not lifted to Rust generics carries its `T` erased, so
+/// a dynamic value crosses the erased runtime there. It comes back as the same
+/// Python value: an `int` is no `float`, `True` no number, and a list and a
+/// function are the objects that went in.
+///
+/// The crossing is the named call, so the erasure and typedness reports count
+/// it; once these bodies are lifted, the first assertion fails and goes.
+#[test]
+fn dynamic_values_carried_by_erased_generics() -> TestResult {
+    let program = verified_program("any_carried")?;
+    let body = generated_fn(&program, "carried")?;
+    ensure(
+        body.contains("smelt_py_value_into_erased("),
+        format!("no value of this program crosses the erased runtime:\n{body}"),
+    )?;
+    ensure(
+        !body.contains("smelt_py_value_into_js("),
+        format!("a carried value is converted by kind:\n{body}"),
+    )
+}
+
+/// Behaviour, against `CPython`: `+=`, `-=`, `*=` and `/=` on a value of no
+/// static type. A `list`, `deque`, `Counter` or `set` changes in place under
+/// every name it has, a typed one included, a bounded `deque` keeps its bound
+/// and a `Counter` only its positive counts; a `tuple`, a `str` and a number
+/// are rebound; every other pair raises `CPython`'s error and changes nothing.
+///
+/// Type preservation: a typed container goes into the slot as itself.
+///
+/// Planted defect (2026-12-22, restored after): a `deque` without its in-place
+/// operators raises the `TypeError` of `deque + list` at the first `+=`.
+#[test]
+fn dynamic_in_place_operators() -> TestResult {
+    let program = verified_program("any_in_place")?;
+    for (name, container) in [
+        ("lists", "SmeltList<SmeltPyInt>"),
+        ("deques", "SmeltPyDeque<SmeltPyInt>"),
+        ("counters", "SmeltPyCounter<String>"),
+        ("sets", "SmeltPrimSet<SmeltPyInt>"),
+        ("floats", "SmeltJsSet<f64>"),
+    ] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            body.contains(container) && !body.contains("nknown"),
+            format!("`{name}` lost the type of its container:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

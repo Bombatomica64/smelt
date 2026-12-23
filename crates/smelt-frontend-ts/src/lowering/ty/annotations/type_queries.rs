@@ -62,6 +62,7 @@ impl ModuleBuilder<'_> {
                 | Type::Symbol
                 | Type::PropKey
                 | Type::Unknown
+                | Type::PyValue
                 | Type::TypeParam { .. }
                 | Type::Class { .. }
                 | Type::Function(_)

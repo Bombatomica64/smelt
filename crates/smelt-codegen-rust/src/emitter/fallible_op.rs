@@ -523,6 +523,26 @@ impl FunctionEmitter<'_> {
                 })?,
             ),
             Rvalue::PythonDictRead { dict, key } => self.python_dict_read_call(dict, key)?,
+            Rvalue::PyValueRead { value, target } => (
+                RenderedCall::propagating(self.python_value_read_text(
+                    &self.operand_borrow_expr(value)?,
+                    self.operand_ty(value)?,
+                    *target,
+                )?),
+                *target,
+            ),
+            Rvalue::PyValueCall {
+                op: operator,
+                left,
+                right,
+            } => (
+                self.python_value_call(*operator, left, right)?,
+                self.type_id(if operator.is_ordering() {
+                    Type::Bool
+                } else {
+                    Type::PyValue
+                })?,
+            ),
             Rvalue::BindingCheck { binding, unbound } => {
                 self.binding_check_call(binding, *unbound)?
             }

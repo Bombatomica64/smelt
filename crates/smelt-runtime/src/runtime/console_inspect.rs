@@ -517,6 +517,9 @@ impl SmeltInspect for SmeltUnknown {
 // @smelt:if bigint
             Self::BigInt(value) => format!("{value}n"),
 // @smelt:end
+// @smelt:if py_value
+            Self::Python(value) => value.py_repr(),
+// @smelt:end
             Self::String(value) => smelt_inspect_string(ctx, value),
             Self::Array(array) => {
                 //~ An array's own named properties (a match's `index`, `input`,

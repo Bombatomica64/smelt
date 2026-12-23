@@ -611,6 +611,7 @@ fn type_ref(mir: &Mir, ty: TypeId) -> String {
         Type::Bool => "Bool".to_owned(),
         Type::Int => "Int".to_owned(),
         Type::PyInt => "PyInt".to_owned(),
+        Type::PyValue => "PyValue".to_owned(),
         Type::Float => "Float".to_owned(),
         Type::FixedInt(width) => width.rust_name().to_owned(),
         Type::BigInt => "BigInt".to_owned(),

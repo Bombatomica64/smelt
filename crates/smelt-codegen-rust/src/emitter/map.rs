@@ -355,6 +355,22 @@ impl FunctionEmitter<'_> {
                     })
                 }
             }
+            // A missing key answers Python's one `None`, which a value of no
+            // static type already holds.
+            (Some(Type::PyValue), Some(Type::PyValue)) => {
+                let receiver = self.operand_borrow_expr(dict)?;
+                let found = if self.map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty)
+                    || self.map_op_uses_js_key_map(self.operand_ty(dict)?, *key_ty)
+                {
+                    ""
+                } else {
+                    ".cloned()"
+                };
+                Ok(receiver.postfix(format!(
+                    ".get({key_text}){found}.unwrap_or_default()",
+                    key_text = key_text.delimited()
+                )))
+            }
             _ => Err(EmitError::new(
                 "dict get destination without default must be optional value",
             )),

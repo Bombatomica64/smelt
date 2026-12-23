@@ -543,6 +543,7 @@ pub(crate) fn dict_key_uses_js_key_map(mir: &Mir, key_ty: TypeId) -> bool {
             Type::Bool
             | Type::Int
             | Type::PyInt
+            | Type::PyValue
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String

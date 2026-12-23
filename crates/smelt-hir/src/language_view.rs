@@ -38,10 +38,15 @@ impl SourceLanguage {
     /// Text crosses both ways. A Python `int` ([`Type::PyInt`], unbounded)
     /// is a `number` once TypeScript holds it, as it is when Node reads a
     /// Python integer; a TypeScript `number` is already a Python `float`, so
-    /// nothing maps the other way.
+    /// nothing maps the other way. A Python `Any` ([`Type::PyValue`]) is an
+    /// `unknown` there.
     const fn foreign_types(self) -> &'static [(Type, Type)] {
         match self {
-            Self::TypeScript => &[(Type::PyStr, Type::String), (Type::PyInt, Type::Float)],
+            Self::TypeScript => &[
+                (Type::PyStr, Type::String),
+                (Type::PyInt, Type::Float),
+                (Type::PyValue, Type::Unknown),
+            ],
             Self::Python => &[(Type::String, Type::PyStr)],
         }
     }
@@ -136,6 +141,7 @@ fn children(ty: &Type) -> Vec<TypeId> {
         | Type::Symbol
         | Type::PropKey
         | Type::Unknown
+        | Type::PyValue
         | Type::Never
         | Type::TypeParam { .. }
         | Type::None(_) => Vec::new(),
@@ -214,6 +220,7 @@ fn map(types: &mut TypeInterner, ty: TypeId, language: SourceLanguage, depth: us
         | Type::Symbol
         | Type::PropKey
         | Type::Unknown
+        | Type::PyValue
         | Type::Never
         | Type::TypeParam { .. }
         | Type::None(_)) => leaf,

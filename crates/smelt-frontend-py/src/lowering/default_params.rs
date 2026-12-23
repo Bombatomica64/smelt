@@ -57,10 +57,11 @@ impl ModuleBuilder<'_> {
         Ok(Some(DefaultedParam { declared_ty: declared, optional_ty, shared }))
     }
 
-    /// Whether `ty` holds `None` (an optional, `None` itself, a union with it).
+    /// Whether `ty` holds `None` (an optional, `None` itself, a union with it, a
+    /// type that holds anything).
     fn type_admits_none(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Optional(..) | Type::None(_) | Type::Unknown) => true,
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown | Type::PyValue) => true,
             Some(Type::Union(members)) => {
                 members.iter().any(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::None(_))))
             }

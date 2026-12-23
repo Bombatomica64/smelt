@@ -161,7 +161,8 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// Python's `format(value, spec)` over an `int`, a `float` or a `str`:
+    /// Python's `format(value, spec)` over an `int`, a `float`, a `str` or a
+    /// value of no static type:
     /// the runtime's `py_format.rs` helper for the value's type. `spec` is the
     /// Rust `&str` expression of the spec: a literal, or a borrow of the text
     /// a dynamic spec built.
@@ -181,6 +182,10 @@ impl FunctionEmitter<'_> {
             ),
             Some(Type::PyStr) => format!(
                 "smelt_py_format_str(&{}, {spec})",
+                self.operand_borrow_expr(value)?.tight()
+            ),
+            Some(Type::PyValue) => format!(
+                "smelt_py_value_format(&{}, {spec})",
                 self.operand_borrow_expr(value)?.tight()
             ),
             _ => {

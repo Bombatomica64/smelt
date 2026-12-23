@@ -182,7 +182,7 @@ impl FunctionEmitter<'_> {
             // A Python `int` reads through the lenient parse and the carrier's
             // adapter (`SmeltFromUnknown for SmeltPyInt`); the strict decoder
             // is the TypeScript `JSON.parse` target's.
-            Some(Type::PyInt) => false,
+            Some(Type::PyInt | Type::PyValue) => false,
             // Nor a symbol; a property key only ever reaches here as the key of
             // a record, which the dict arm reads.
             Some(Type::Symbol | Type::PropKey) => false,

@@ -25,8 +25,8 @@ use smelt_hir::{
     FunctionType, Import, Item, ItemId, Language, ListCallbackOp, Literal, LocalDecl, MatchArm,
     MethodSig, Module, ModuleId, NumericExtremaOp, NumericPredicateOp, NumericRoundOp,
     NumericUnaryFuncOp, Param, ParamSig, Pattern as HirPattern, PrimitiveCastOp, PropertyLookup,
-    PyNumericOp, PythonDivisionOp, RegexMatchOp, SetProjectionOp, SourceFile, Span,
-    Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
+    PyInstanceTarget, PyNumericOp, PythonDivisionOp, RegexMatchOp, SetProjectionOp, SourceFile,
+    Span, Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
     StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, UnaryOp, Visibility,
 };
 use smelt_stdlib::RuleId;

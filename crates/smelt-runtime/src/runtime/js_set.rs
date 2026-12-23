@@ -446,7 +446,9 @@ fn smelt_js_member_hash_key(value: &SmeltUnknown) -> Option<u64> {
         SmeltUnknown::Array(value) => { 6_u8.hash(&mut hasher); value.id().hash(&mut hasher); },
         SmeltUnknown::Object(value) => { 7_u8.hash(&mut hasher); value.id.hash(&mut hasher); },
         SmeltUnknown::Promise(value) => { 8_u8.hash(&mut hasher); value.id.hash(&mut hasher); },
-        SmeltUnknown::Function(_) => return None,
+        //~ A Python value may equal a value of another tag (`1` a `Number`), so
+        //~ no hash of its own tells it apart.
+        /*@if py_value*/SmeltUnknown::Python(_) | /*@end*/SmeltUnknown::Function(_) => return None,
     }
     Some(::std::hash::Hasher::finish(&hasher))
 }

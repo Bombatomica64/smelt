@@ -361,6 +361,7 @@ impl ThisChannelPlan {
             | Type::Never
             | Type::None(_) => false,
             Type::Unknown
+            | Type::PyValue
             | Type::Function(_)
             | Type::Future(_)
             | Type::Generator { .. }
