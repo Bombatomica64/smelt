@@ -1,0 +1,21 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "add_finite", "op": "add", "left": [1, 2], "right": [10, 20], "result": [11, 22]},
+    {"name": "add_half_open", "op": "add", "left": [1, null], "right": [10, 20], "result": [11, null]},
+    {"name": "add_beyond_exact_limit", "op": "add", "left": [0, 9007199254740992], "right": [0, 1], "result": [0, null]},
+    {"name": "add_at_exact_limit", "op": "add", "left": [0, 9007199254740991], "right": [0, 1], "result": [0, 9007199254740992]},
+    {"name": "sub_crosses_the_ends", "op": "sub", "left": [1, 2], "right": [10, 20], "result": [-19, -8]},
+    {"name": "sub_half_open", "op": "sub", "left": [0, 5], "right": [0, null], "result": [null, 5]},
+    {"name": "join_overlapping", "op": "join", "left": [0, 5], "right": [-3, 2], "result": [-3, 5]},
+    {"name": "join_apart", "op": "join", "left": [0, 0], "right": [9, 9], "result": [0, 9]},
+    {"name": "join_half_open", "op": "join", "left": [0, 5], "right": [1, null], "result": [0, null]},
+    {"name": "widen_to_threshold", "op": "widen", "left": [0, 1], "right": [0, 2], "thresholds": [-1, 0, 10, 100], "result": [0, 10]},
+    {"name": "widen_down_to_threshold", "op": "widen", "left": [0, 1], "right": [-2, 1], "thresholds": [-50, -5, 0, 10], "result": [-5, 1]},
+    {"name": "widen_past_the_last_threshold", "op": "widen", "left": [0, 1], "right": [0, 200], "thresholds": [0, 10, 100], "result": [0, null]},
+    {"name": "widen_keeps_a_stable_bound", "op": "widen", "left": [0, 7], "right": [3, 5], "thresholds": [0, 10], "result": [0, 7]},
+    {"name": "mul_mixed_signs", "op": "mul", "left": [-2, 3], "right": [-5, 7], "result": [-15, 21]},
+    {"name": "mul_negative", "op": "mul", "left": [-3, -2], "right": [-5, -4], "result": [8, 15]},
+    {"name": "mul_half_open", "op": "mul", "left": [0, null], "right": [2, 2], "result": [null, null]}
+  ]
+}

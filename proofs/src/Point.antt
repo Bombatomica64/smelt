@@ -1,0 +1,565 @@
+-- What is known at one program point, and how each step changes it.
+-- `none` means that no run reaches the point. A table at a point is always closed and has a state.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Int use
+    leb, leb-eq-false_iff, leb-eq-true_iff, linear, neg, ℤ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+from smelt.Bound use
+    Bound, Within, Within-⊑, at_most, at_most-⊑, join, plus, ⊑-join_left, ⊑-join_right, ◌⊑◌
+from smelt.Closure use Holds, State, close, close_exact, consistent, contradiction_sound
+from smelt.Complete use close_tight, counterexample, nonempty
+from smelt.Fact use Fact, True, fact, insert, insert_back, insert_sound
+from smelt.Forget use
+    Tight, forget, forget_exact, forget_sound, forget_tight, same_or_not, set, set_other, set_same
+from smelt.Table use Table, entry, entry-table, table
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Point : Type 0
+Point = Option Table
+
+-- the states that a point allows
+abbrev pub At : ℕ → Point → State → Type 0
+At n none σ = ⊥
+At n (some z) σ = Holds n z σ
+
+abbrev pub Good : ℕ → Point → Type 0
+Good n none = Unit
+Good n (some z) = Tight n z
+
+-- closes a table, and finds out whether it has a state
+unfoldable pub settle : ℕ → Table → Point
+settle n z = cond (consistent n (close n z)) (some (close n z)) none
+
+pub settle_sound : (n : ℕ) (z : Table) (σ : State) → Holds n z σ → At n (settle n z) σ
+unfolding settle
+settle_sound n z σ h = go (consistent n (close n z)) refl
+  where
+    go : (b : Bool) → consistent n (close n z) ≡ b → At n (cond b (some (close n z)) none) σ
+    go true e = (close_exact n z σ).0 h
+    go false e = contradiction_sound n z e σ h
+
+pub settle_back : (n : ℕ) (z : Table) (σ : State) → At n (settle n z) σ → Holds n z σ
+unfolding settle
+settle_back n z σ = go (consistent n (close n z))
+  where
+    go : (b : Bool) → At n (cond b (some (close n z)) none) σ → Holds n z σ
+    go true h = (close_exact n z σ).1 h
+    go false h = absurd h
+
+pub settle_good : (n : ℕ) (z : Table) → Good n (settle n z)
+unfolding settle
+settle_good n z = go (consistent n (close n z)) refl
+  where
+    go : (b : Bool) → consistent n (close n z) ≡ b → Good n (cond b (some (close n z)) none)
+    go true e = close_tight n z e
+    go false e = tt
+
+-- nothing known
+unfoldable pub anything : ℕ → Point
+anything n = settle n (table n λ i j. none)
+
+pub anything_sound : (n : ℕ) (σ : State) → At n (anything n) σ
+unfolding anything
+anything_sound n σ =
+    settle_sound n (table n λ i j. none) σ
+      λ i j p q. subst (Within (σ i) (σ j)) (sym (entry-table n (λ i j. none) i j p q)) tt
+
+pub data Step : Type 0 where
+  assume : Fact → Step  -- a fact holds here
+  assign : ℕ → ℕ → ℤ → Step  -- `x = y + c`; `x = c` is `x = zero + c`
+  havoc : ℕ → Step  -- x takes some value
+
+-- what a step does to the state
+abbrev pub Moves : Step → State → State → Type 0
+Moves (assume f) σ τ = True f σ × ((i : ℕ) → τ i ≡ σ i)
+Moves (assign x y c) σ τ = (i : ℕ) → τ i ≡ set σ x (σ y + c) i
+Moves (havoc x) σ τ = (i : ℕ) → i ≢ x → τ i ≡ σ i
+
+-- `x = x + c` moves each fact that names x by c
+unfoldable pub shift : ℕ → ℕ → ℤ → Table → Table
+shift n x c z = table n λ i j. plus (entry z i j) (some (cond (eqb i x) c 𝟘 - cond (eqb j x) c 𝟘))
+
+unfoldable pub step : ℕ → Step → Point → Point
+step n s none = none
+step n (assume f) (some z) = settle n (insert n f z)
+step n (assign x y c) (some z) =
+    cond (eqb y x) (settle n (shift n x c z))
+      (settle n (insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z))))
+step n (havoc x) (some z) = some (forget n x z)
+
+unfoldable pub run : ℕ → List Step → Point → Point
+run n [] p = p
+run n (s ∷ ss) p = run n ss (step n s p)
+
+abbrev pub Runs : List Step → State → State → Type 0
+Runs [] σ τ = (i : ℕ) → τ i ≡ σ i
+Runs (s ∷ ss) σ τ = (ρ : State) × Moves s σ ρ × Runs ss ρ τ
+
+At_ext : (n : ℕ) (p : Point) (σ τ : State) → ((i : ℕ) → τ i ≡ σ i) → At n p σ → At n p τ
+At_ext n none σ τ e h = h
+At_ext n (some z) σ τ e h = λ i j p q. rw (e i, e j) (h i j p q)
+
+entry-shift : (n x : ℕ) (c : ℤ) (z : Table) (i j : ℕ)
+    → i < n
+    → j < n
+    → entry (shift n x c z) i j
+      ≡ plus (entry z i j) (some (cond (eqb i x) c 𝟘 - cond (eqb j x) c 𝟘))
+unfolding shift
+entry-shift n x c z i j p q =
+    entry-table n (λ i j. plus (entry z i j) (some (cond (eqb i x) c 𝟘 - cond (eqb j x) c 𝟘))) i j p
+      q
+
+set_moved : (σ : State) (x : ℕ) (c : ℤ) (i : ℕ) → set σ x (σ x + c) i ≡ σ i + cond (eqb i x) c 𝟘
+set_moved σ x c i = elim (same_or_not i x) [
+  | inl e ↦ set_same σ x (σ x + c) i e ∙ rw ((eqb-eq-true_iff i x).1 e, e) refl
+  | inr e ↦ set_other σ x (σ x + c) i e ∙ rw ((eqb-eq-false_iff i x).1 e) (omega linear)
+]
+
+shift_bound :
+    (a b s t : ℤ) (d : Bound) → Within a b d → Within (a + s) (b + t) (plus d (some (s - t)))
+unfolding plus
+shift_bound a b s t none h = tt
+shift_bound a b s t (some d) h = omega linear
+
+shift_bound_back :
+    (a b s t : ℤ) (d : Bound) → Within (a + s) (b + t) (plus d (some (s - t))) → Within a b d
+unfolding plus
+shift_bound_back a b s t none h = tt
+shift_bound_back a b s t (some d) h = omega linear
+
+shift_sound : (n x : ℕ) (c : ℤ) (z : Table) (σ : State)
+    → Holds n z σ
+    → Holds n (shift n x c z) (set σ x (σ x + c))
+shift_sound n x c z σ h i j p q =
+    rw (entry-shift n x c z i j p q, set_moved σ x c i, set_moved σ x c j)
+      (shift_bound (σ i) (σ j) (cond (eqb i x) c 𝟘) (cond (eqb j x) c 𝟘) (entry z i j) (h i j p q))
+
+shift_back : (n x : ℕ) (c : ℤ) (z : Table) (σ : State)
+    → Holds n (shift n x c z) (set σ x (σ x + c))
+    → Holds n z σ
+shift_back n x c z σ h i j p q =
+    shift_bound_back (σ i) (σ j) (cond (eqb i x) c 𝟘) (cond (eqb j x) c 𝟘) (entry z i j) (
+      rw (sym (set_moved σ x c i), sym (set_moved σ x c j), sym (entry-shift n x c z i j p q))
+        (h i j p q))
+
+assign_other : (n x y : ℕ) (c : ℤ) (z : Table) (σ : State)
+    → y ≢ x
+    → Holds n z σ
+    → Holds n
+        (insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z)))
+        (set σ x (σ y + c))
+assign_other n x y c z σ e h =
+    insert_sound n (fact x y c) (insert n (fact y x (neg c)) (forget n x z)) τ
+      (insert_sound n (fact y x (neg c)) (forget n x z) τ (forget_sound n x z σ (σ y + c) h)
+        (rw (at_x, at_y) (omega linear)))
+      (rw (at_x, at_y) (omega linear))
+  where
+    τ : State
+    τ = set σ x (σ y + c)
+
+    at_x : set σ x (σ y + c) x ≡ σ y + c
+    at_x = set_same σ x (σ y + c) x refl
+
+    at_y : set σ x (σ y + c) y ≡ σ y
+    at_y = set_other σ x (σ y + c) y e
+
+-- each step keeps every state that a run can be in
+pub step_sound :
+    (n : ℕ) (s : Step) (p : Point) (σ τ : State) → At n p σ → Moves s σ τ → At n (step n s p) τ
+unfolding step
+step_sound n s none σ τ h m = absurd h
+step_sound n (assume f) (some z) σ τ h (t, e) =
+    At_ext n (settle n (insert n f z)) σ τ e
+      (settle_sound n (insert n f z) σ (insert_sound n f z σ h t))
+step_sound n (assign x y c) (some z) σ τ h m = go (eqb y x) refl
+  where
+    new : Table
+    new = insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z))
+
+    go : (b : Bool)
+        → eqb y x ≡ b
+        → At n
+            (cond b
+              (settle n (shift n x c z))
+              (settle n (insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z)))))
+            τ
+    go true e =
+        At_ext n (settle n (shift n x c z)) (set σ x (σ x + c)) τ
+          (subst (λ y. (i : ℕ) → τ i ≡ set σ x (σ y + c) i) ((eqb-eq-true_iff y x).0 e) m)
+          (settle_sound n (shift n x c z) (set σ x (σ x + c)) (shift_sound n x c z σ h))
+    go false e = At_ext n (settle n new) (set σ x (σ y + c)) τ m (
+        settle_sound n new (set σ x (σ y + c))
+          (assign_other n x y c z σ ((eqb-eq-false_iff y x).0 e) h))
+step_sound n (havoc x) (some z) σ τ h m =
+    At_ext n (some (forget n x z)) (set σ x (τ x)) τ same (forget_sound n x z σ (τ x) h)
+  where
+    same : (i : ℕ) → τ i ≡ set σ x (τ x) i
+    same i = elim (same_or_not i x) [
+      | inl e ↦ ap τ e ∙ sym (set_same σ x (τ x) i e)
+      | inr e ↦ m i e ∙ sym (set_other σ x (τ x) i e)
+    ]
+
+pub run_sound : (n : ℕ) (ss : List Step) (p : Point) (σ τ : State)
+    → At n p σ
+    → Runs ss σ τ
+    → At n (run n ss p) τ
+unfolding run
+run_sound n [] p σ τ h r = At_ext n p σ τ r h
+run_sound n (s ∷ ss) p σ τ h (ρ, m, r) =
+    run_sound n ss (step n s p) ρ τ (step_sound n s p σ ρ h m) r
+
+pub step_good : (n : ℕ) (s : Step) (p : Point) → Good n p → Good n (step n s p)
+unfolding step
+step_good n s none g = tt
+step_good n (assume f) (some z) g = settle_good n (insert n f z)
+step_good n (assign x y c) (some z) g = go (eqb y x)
+  where
+    go : (b : Bool)
+        → Good n (
+            cond b
+              (settle n (shift n x c z))
+              (settle n (insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z)))))
+    go true = settle_good n (shift n x c z)
+    go false = settle_good n (insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z)))
+step_good n (havoc x) (some z) g = forget_tight n x z g
+
+pub run_good : (n : ℕ) (ss : List Step) (p : Point) → Good n p → Good n (run n ss p)
+unfolding run
+run_good n [] p g = g
+run_good n (s ∷ ss) p g = run_good n ss (step n s p) (step_good n s p g)
+
+-- the step names variables of the table, and does not write to zero
+abbrev pub Fits : ℕ → Step → Type 0
+Fits n (assume f) = (f.left < n) × (f.right < n)
+Fits n (assign x y c) = (0 < x) × (x < n) × (y < n)
+Fits n (havoc x) = (0 < x) × (x < n)
+
+abbrev pub AllFit : ℕ → List Step → Type 0
+AllFit n [] = Unit
+AllFit n (s ∷ ss) = Fits n s × AllFit n ss
+
+taken_back : (a c : ℤ) → a ≡ a - c + c
+taken_back a c = omega linear
+
+-- and no step loses precision: each state that the result allows comes from one before the step
+pub step_exact : (n : ℕ) (s : Step) (p : Point) (τ : State)
+    → Fits n s
+    → Good n p
+    → At n (step n s p) τ
+    → (σ : State) × At n p σ × Moves s σ τ
+unfolding step
+step_exact n s none τ f g h = absurd h
+step_exact n (assume f) (some z) τ (l, m) g h =
+    let b = insert_back n f z τ l m (settle_back n (insert n f z) τ h) in (τ, b.0, (b.1, λ i. refl))
+step_exact n (assign x y c) (some z) τ (o, l, m) g h = go (eqb y x) refl h
+  where
+    go : (b : Bool)
+        → eqb y x ≡ b
+        → At n
+            (cond b
+              (settle n (shift n x c z))
+              (settle n (insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z)))))
+            τ
+        → (σ : State) × Holds n z σ × ((i : ℕ) → τ i ≡ set σ x (σ y + c) i)
+    go true e h = (σ,
+        shift_back n x c z (set τ x (τ x - c))
+          λ i j p q. rw (sym (same i), sym (same j)) (settle_back n (shift n x c z) τ h i j p q),
+        subst (λ y. (i : ℕ) → τ i ≡ set σ x (set τ x (τ x - c) y + c) i)
+          (sym ((eqb-eq-true_iff y x).0 e)) same)
+      where
+        σ : State
+        σ = set τ x (τ x - c)
+
+        same : (i : ℕ) → τ i ≡ set (set τ x (τ x - c)) x (set τ x (τ x - c) x + c) i
+        same i = elim (same_or_not i x) [
+          | inl a ↦
+              ap τ a
+              ∙ taken_back (τ x) c
+              ∙ ap (◌+ c) (sym (set_same τ x (τ x - c) x refl))
+              ∙ sym (set_same (set τ x (τ x - c)) x (set τ x (τ x - c) x + c) i a)
+          | inr a ↦ sym (
+              set_other (set τ x (τ x - c)) x (set τ x (τ x - c) x + c) i a
+              ∙ set_other τ x (τ x - c) i a)
+        ]
+    go false e h = found (forget_exact n x z τ l g b.0)
+      where
+        ne : y ≢ x
+        ne = (eqb-eq-false_iff y x).0 e
+
+        inner : Table
+        inner = insert n (fact y x (neg c)) (forget n x z)
+
+        a : Holds n (insert n (fact y x (neg c)) (forget n x z)) τ × True (fact x y c) τ
+        a =
+            insert_back n (fact x y c) (insert n (fact y x (neg c)) (forget n x z)) τ l m (
+              settle_back n (insert n (fact x y c) (insert n (fact y x (neg c)) (forget n x z))) τ
+                h)
+
+        b : Holds n (forget n x z) τ × True (fact y x (neg c)) τ
+        b = insert_back n (fact y x (neg c)) (forget n x z) τ m l a.0
+
+        found :
+            (v : ℤ) × Holds n z (set τ x v)
+            → (σ : State) × Holds n z σ × ((i : ℕ) → τ i ≡ set σ x (σ y + c) i)
+        found (v, k) = (set τ x v, k, same)
+          where
+            value : τ x ≡ τ y + c
+            value = omega (linear, a.1, b.1)
+
+            same : (i : ℕ) → τ i ≡ set (set τ x v) x (set τ x v y + c) i
+            same i = elim (same_or_not i x) [
+              | inl q ↦
+                  ap τ q
+                  ∙ value
+                  ∙ ap (◌+ c) (sym (set_other τ x v y ne))
+                  ∙ sym (set_same (set τ x v) x (set τ x v y + c) i q)
+              | inr q ↦ sym (set_other (set τ x v) x (set τ x v y + c) i q ∙ set_other τ x v i q)
+            ]
+step_exact n (havoc x) (some z) τ (o, l) g h = found (forget_exact n x z τ l g h)
+  where
+    found :
+        (v : ℤ) × Holds n z (set τ x v) → (σ : State) × Holds n z σ × ((i : ℕ) → i ≢ x → τ i ≡ σ i)
+    found (v, k) = (set τ x v, k, λ i e. sym (set_other τ x v i e))
+
+pub run_exact : (n : ℕ) (ss : List Step) (p : Point) (τ : State)
+    → AllFit n ss
+    → Good n p
+    → At n (run n ss p) τ
+    → (σ : State) × At n p σ × Runs ss σ τ
+unfolding run
+run_exact n [] p τ f g h = (τ, h, λ i. refl)
+run_exact n (s ∷ ss) p τ (f, fs) g h = back (run_exact n ss (step n s p) τ fs (step_good n s p g) h)
+  where
+    back :
+        (ρ : State) × At n (step n s p) ρ × Runs ss ρ τ → (σ : State) × At n p σ × Runs (s ∷ ss) σ τ
+    back (ρ, a, r) = front (step_exact n s p ρ f g a)
+      where
+        front : (σ : State) × At n p σ × Moves s σ ρ → (σ : State) × At n p σ × Runs (s ∷ ss) σ τ
+        front (σ, b, m) = (σ, b, (ρ, m, r))
+
+-- zero stays zero
+pub zero_kept : (n : ℕ) (ss : List Step) (σ τ : State) → AllFit n ss → Runs ss σ τ → τ 0 ≡ σ 0
+zero_kept n [] σ τ f r = r 0
+zero_kept n (s ∷ ss) σ τ (f, fs) (ρ, m, r) = zero_kept n ss ρ τ fs r ∙ one s f m
+  where
+    one : (s : Step) → Fits n s → Moves s σ ρ → ρ 0 ≡ σ 0
+    one (assume f) l (t, e) = e 0
+    one (assign x y c) l e = e 0 ∙ set_other σ x (σ y + c) 0 omega
+    one (havoc x) l e = e 0 omega
+
+-- the join of two points: the facts that both give
+unfoldable pub merge : ℕ → Point → Point → Point
+merge n none q = q
+merge n (some z) none = some z
+merge n (some z) (some w) = settle n (table n λ i j. join (entry z i j) (entry w i j))
+
+pub merge_sound : (n : ℕ) (p q : Point) (σ : State) → At n p σ ⊎ At n q σ → At n (merge n p q) σ
+unfolding merge
+merge_sound n none q σ (inl h) = absurd h
+merge_sound n none q σ (inr h) = h
+merge_sound n (some z) none σ (inl h) = h
+merge_sound n (some z) none σ (inr h) = absurd h
+merge_sound n (some z) (some w) σ h =
+    settle_sound n (table n λ i j. join (entry z i j) (entry w i j)) σ λ i j p q.
+      subst (Within (σ i) (σ j))
+        (sym (entry-table n (λ i j. join (entry z i j) (entry w i j)) i j p q))
+        (elim h [
+          | inl a ↦
+              Within-⊑ (σ i) (σ j) (entry z i j) (join (entry z i j) (entry w i j))
+                (⊑-join_left (entry z i j) (entry w i j)) (a i j p q)
+          | inr a ↦
+              Within-⊑ (σ i) (σ j) (entry w i j) (join (entry z i j) (entry w i j))
+                (⊑-join_right (entry z i j) (entry w i j)) (a i j p q)
+        ])
+
+pub merge_good : (n : ℕ) (p q : Point) → Good n p → Good n q → Good n (merge n p q)
+unfolding merge
+merge_good n none q g h = h
+merge_good n (some z) none g h = g
+merge_good n (some z) (some w) g h = settle_good n (table n λ i j. join (entry z i j) (entry w i j))
+
+pub merge_none : (n : ℕ) → merge n none none ≡ none
+unfolding merge
+merge_none n = refl
+
+-- does the point give `x - y ≤ c`?
+unfoldable pub implies : Point → ℕ → ℕ → ℤ → Bool
+implies none x y c = true
+implies (some z) x y c = at_most (entry z x y) c || (eqb x y && leb 𝟘 c)
+
+at_most-below : (a : Bound) (c : ℤ) → a ⊑ some c → at_most a c ≡ true
+unfolding at_most
+at_most-below none c h = absurd h
+at_most-below (some b) c h = (leb-eq-true_iff b c).1 h
+
+either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true b e = inl refl
+either false b e = inr e
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+neither : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+neither true b e = absurd (grind_qf e)
+neither false b e = (refl, e)
+
+-- the answer "yes" is right
+pub implies_sound : (n : ℕ) (p : Point) (x y : ℕ) (c : ℤ) (σ : State)
+    → x < n
+    → y < n
+    → implies p x y c ≡ true
+    → At n p σ
+    → σ x - σ y ≤ c
+unfolding implies
+implies_sound n none x y c σ l m e h = absurd h
+implies_sound n (some z) x y c σ l m e h =
+    elim (either (at_most (entry z x y) c) (eqb x y && leb 𝟘 c) e) [
+      | inl a ↦
+          Within-⊑ (σ x) (σ y) (entry z x y) (some c) (at_most-⊑ (entry z x y) c a) (h x y l m)
+      | inr a ↦ same (both (eqb x y) (leb 𝟘 c) a)
+    ]
+  where
+    same : (eqb x y ≡ true) × (leb 𝟘 c ≡ true) → σ x - σ y ≤ c
+    same (a, b) =
+        rw ((eqb-eq-true_iff x y).0 a) let k : 𝟘 ≤ c = (leb-eq-true_iff 𝟘 c).0 b in omega linear
+
+-- the answer "no" is right too: some state at the point breaks the fact
+pub implies_complete : (n : ℕ) (p : Point) (x y : ℕ) (c : ℤ)
+    → x < n
+    → y < n
+    → Good n p
+    → implies p x y c ≡ false
+    → (σ : State) × At n p σ × (c <ℤ σ x - σ y)
+unfolding implies
+implies_complete n none x y c l m g e = absurd (grind_qf e)
+implies_complete n (some z) x y c l m g e =
+    go (neither (at_most (entry z x y) c) (eqb x y && leb 𝟘 c) e) (same_or_not x y)
+  where
+    go :
+        (at_most (entry z x y) c ≡ false) × ((eqb x y && leb 𝟘 c) ≡ false)
+        → (x ≡ y) ⊎ (x ≢ y)
+        → (σ : State) × Holds n z σ × (c <ℤ σ x - σ y)
+    go (a, b) (inr ne) =
+        counterexample n z x y c g l m ne λ h. cc (a, at_most-below (entry z x y) c h)
+    go (a, b) (inl q) = pack (nonempty n z g)
+      where
+        low : c <ℤ 𝟘
+        low =
+            (leb-eq-false_iff 𝟘 c).0
+              (subst (λ t. (t && leb 𝟘 c) ≡ false) ((eqb-eq-true_iff x y).1 q) b)
+
+        pack : (σ : State) × Holds n z σ → (σ : State) × Holds n z σ × (c <ℤ σ x - σ y)
+        pack (σ, h) = (σ, h, rw q (omega (linear, low)))
+
+least : (a b : Bound) {c : ℤ} → a ⊑ some c → b ⊑ some c → join a b ⊑ some c
+unfolding join
+least none b h k = absurd h
+least (some a) none h k = absurd k
+least (some a) (some b) h k = omega linear
+
+-- a point that no run reaches gives every fact
+pub empty_yes : (x y : ℕ) (c : ℤ) → implies none x y c ≡ true
+unfolding implies
+empty_yes x y c = refl
+
+-- a join gives each fact that both points give: no table does better
+pub merge_best : (n : ℕ) (p q : Point) (x y : ℕ) (c : ℤ)
+    → x < n
+    → y < n
+    → Good n p
+    → Good n q
+    → implies (merge n p q) x y c ≡ false
+    → (implies p x y c ≡ false) ⊎ (implies q x y c ≡ false)
+unfolding implies merge
+merge_best n none q x y c l m g h e = inr e
+merge_best n (some z) none x y c l m g h e = inl e
+merge_best n (some z) (some w) x y c l m g h e =
+    go (implies (some z) x y c) (implies (some w) x y c) refl refl
+  where
+    t : Table
+    t = table n λ i j. join (entry z i j) (entry w i j)
+
+    -- both say yes, so the join does
+    clash : implies (some z) x y c ≡ true → implies (some w) x y c ≡ true → ⊥
+    clash a b = refute
+      where
+        all : (σ : State) → Holds n t σ → σ x - σ y ≤ c
+        all σ k = elim (same_or_not x y) [
+          | inl q ↦ nonneg q σ
+          | inr ne ↦
+              Within-⊑ (σ x) (σ y) (entry t x y) (some c)
+                (subst (λ b. b ⊑ some c)
+                  (sym (entry-table n (λ i j. join (entry z i j) (entry w i j)) x y l m))
+                  (least (entry z x y) (entry w x y) (bound z g ne a) (bound w h ne b)))
+                (k x y l m)
+        ]
+          where
+            nonneg : x ≡ y → (σ : State) → σ x - σ y ≤ c
+            nonneg q σ =
+                let s : (τ : State) × Holds n z τ = nonempty n z g in
+                let d : s.0 x - s.0 y ≤ c = implies_sound n (some z) x y c s.0 l m a s.1 in
+                let u : s.0 x ≡ s.0 y = ap s.0 q in let v : σ x ≡ σ y = ap σ q in omega linear
+
+            bound : (z : Table)
+                → Tight n z
+                → x ≢ y
+                → implies (some z) x y c ≡ true
+                → entry z x y ⊑ some c
+            bound z g ne a = elim (either (at_most (entry z x y) c) (eqb x y && leb 𝟘 c) a) [
+              | inl a ↦ at_most-⊑ (entry z x y) c a
+              | inr a ↦ absurd (ne ((eqb-eq-true_iff x y).0 (both (eqb x y) (leb 𝟘 c) a).0))
+            ]
+
+        refute : ⊥
+        refute =
+            let s : (σ : State) × At n (settle n t) σ × (c <ℤ σ x - σ y) =
+              implies_complete n (settle n t) x y c l m (settle_good n t) e in
+            let f : s.0 x - s.0 y ≤ c = all s.0 (settle_back n t s.0 s.1) in
+            let d : c <ℤ s.0 x - s.0 y = s.2 in omega linear
+
+    go : (a b : Bool)
+        → implies (some z) x y c ≡ a
+        → implies (some w) x y c ≡ b
+        → (implies (some z) x y c ≡ false) ⊎ (implies (some w) x y c ≡ false)
+    go false b a d = inl a
+    go true false a d = inr d
+    go true true a d = absurd (clash a d)
+
+-- what codegen needs of a read `xs[i]`: the index is not negative, and below the length
+unfoldable pub in_bounds : Point → ℕ → ℕ → Bool
+in_bounds p i len = implies p 0 i 𝟘 && implies p i len (neg 𝟙)
+
+pub in_bounds_sound : (n : ℕ) (p : Point) (i len : ℕ) (σ : State)
+    → i < n
+    → len < n
+    → σ 0 ≡ 𝟘
+    → in_bounds p i len ≡ true
+    → At n p σ
+    → (𝟘 ≤ σ i) × (σ i <ℤ σ len)
+unfolding in_bounds
+in_bounds_sound n p i len σ l m z e h = go (both (implies p 0 i 𝟘) (implies p i len (neg 𝟙)) e)
+  where
+    go : (implies p 0 i 𝟘 ≡ true) × (implies p i len (neg 𝟙) ≡ true) → (𝟘 ≤ σ i) × (σ i <ℤ σ len)
+    go (a, b) =
+        let low : σ 0 - σ i ≤ 𝟘 = implies_sound n p 0 i 𝟘 σ (omega l) l a h in
+        let high : σ i - σ len ≤ neg 𝟙 = implies_sound n p i len (neg 𝟙) σ l m b h in
+        (omega linear, omega linear)
+
+-- a state is only known up to a common shift, so zero can be put at 0
+pub centre : (n : ℕ) (p : Point) (σ : State) → At n p σ → At n p λ i. σ i - σ 0
+centre n none σ h = h
+centre n (some z) σ h = λ i j p q. moved_both (σ i) (σ j) (σ 0) (entry z i j) (h i j p q)
+  where
+    moved_both : (a b o : ℤ) (d : Bound) → Within a b d → Within (a - o) (b - o) d
+    moved_both a b o none h = tt
+    moved_both a b o (some d) h = omega linear
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding settle anything shift step run merge implies in_bounds
+runs = tt
