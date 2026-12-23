@@ -244,8 +244,9 @@ declare_needs! {
     /// Python's arithmetic and ordering on a `SmeltPyValue`
     /// (`py_value_ops.rs`).
     PyValueOps,
-    /// Some generic body puts a value of a type parameter in a `SmeltPyValue`
-    /// slot, so every type parameter carries the `SmeltPyTyped` bound.
+    /// Some generic body asks what only the type argument knows
+    /// ([`asks_type_argument`]), so every type parameter carries the
+    /// `SmeltPyTyped` bound.
     PyTypedParams,
     /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
     /// (`SmeltPyLruCache`), over the `lru` crate.
@@ -692,22 +693,48 @@ pub(crate) fn has_generic_items(mir: &Mir) -> bool {
             .any(|function| !function.type_params.is_empty())
 }
 
-/// Whether `function` holds both a value of a type parameter and one of no
-/// static type, so it may store the first as the second.
-fn puts_type_param_in_python_value(mir: &Mir, function: &smelt_mir::MirFunction) -> bool {
+/// Whether a body asks something only the type argument of a type parameter
+/// knows (`SmeltPyTyped`): which class a value is of, or how it is stored as a
+/// value of no static type, which it may be where the body holds both.
+fn asks_type_argument(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    blocks: &[BasicBlock],
+    return_ty: smelt_hir::TypeId,
+) -> bool {
     let holds = |wanted: fn(&Type) -> bool| {
-        function
-            .locals
+        locals
             .iter()
             .map(|local| local.ty)
-            .chain([function.return_ty])
+            .chain([return_ty])
             .any(|ty| {
                 mir.types
                     .get(ty)
                     .is_some_and(|found| type_holds(mir, found, wanted))
             })
     };
-    holds(|ty| matches!(ty, Type::PyValue)) && holds(|ty| matches!(ty, Type::TypeParam { .. }))
+    holds(|ty| matches!(ty, Type::TypeParam { .. }))
+        && (holds(|ty| matches!(ty, Type::PyValue)) || asks_python_class(blocks))
+}
+
+/// Whether a body asks which class a value is of when it runs.
+fn asks_python_class(blocks: &[BasicBlock]) -> bool {
+    assigned_values(blocks).any(|value| {
+        matches!(
+            value,
+            Rvalue::PyValueInstance { .. }
+                | Rvalue::PyValueTypeName { .. }
+                | Rvalue::PyValueRead { .. }
+        )
+    })
+}
+
+/// Every value a statement of a body assigns.
+fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
+    blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(Statement::value)
 }
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
@@ -1015,6 +1042,9 @@ impl RuntimeDemand {
         blocks: &[BasicBlock],
         return_ty: smelt_hir::TypeId,
     ) {
+        if asks_type_argument(mir, locals, blocks, return_ty) {
+            self.add(Need::PyTypedParams);
+        }
         self.scan_body(mir, locals, blocks, return_ty);
         self.scan_operands(language, mir, locals, blocks);
         if self.has(Need::RegexOps) {
@@ -1171,9 +1201,6 @@ impl RuntimeDemand {
             self.add(Need::Unknown);
         }
         for function in &mir.functions {
-            if puts_type_param_in_python_value(mir, function) {
-                self.add(Need::PyTypedParams);
-            }
             if function.language == smelt_hir::Language::Python {
                 self.add(Need::PythonNumberFormat);
                 // A container `print` may show is drawn by Python's `repr`.

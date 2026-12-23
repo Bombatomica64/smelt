@@ -316,7 +316,7 @@ impl SmeltFromUnknown for () {
 //~ converts each element/entry through the element type's own
 //~ `SmeltFromUnknown`. A non-matching `SmeltUnknown` variant yields an empty
 //~ container (the JS-coercion fallback, matching the scalar impls above).
-impl<T: SmeltFromUnknown + 'static> SmeltFromUnknown for SmeltList<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*/let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
+impl<T: SmeltFromUnknown /*@if py_value*/+ Clone /*@end*/+ 'static> SmeltFromUnknown for SmeltList<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*/let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
 
 //~ A string-keyed record that a generic body erases is a live view of itself
 //~ (`SmeltLiveDict`, `into_live_smelt_unknown_with`), as a typed dictionary
@@ -328,7 +328,7 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
         /*@if live_views*/if let Some(dictionary) = (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>() { return dictionary.clone().into_live_smelt_unknown_with(|value: &V| value.clone().into_smelt_unknown()); }/*@end*/
         self.into_smelt_unknown()
     }
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))), _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Object(object) => SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))), _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
 
 //~ Un-erase a `Map`. A `__smelt_map` marker object restores the original
 //~ entries (from the `[[k, v], ...]` pair array) and the source `id`, so the
@@ -337,7 +337,7 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
 //~ internally" tolerance — and any other value yields an empty map. A live
 //~ view of a map of exactly this type (`smelt_live_container`) is that map:
 //~ the same handle comes back, so writes through it reach every alias.
-impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(map) = smelt_live_container_take::<Self>(&object) { return map; } /*@end*/let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
+impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(map) = smelt_live_container_take::<Self>(&object) { return map; } /*@end*/let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
 
 //~ Un-erase a `Set`. A `__smelt_set` marker object restores the original
 //~ members (from the members array) and the source `id`, so the erasure
@@ -347,7 +347,7 @@ impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown +
 //~ or a genuine dynamic-interop array coerced to a `Set`) still decodes as
 //~ set members via SameValueZero insert. Any other value yields an empty set.
 impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
-impl<T: SmeltFromUnknown + Clone + IntoSmeltUnknown + 'static> SmeltFromUnknown for SmeltJsSet<T> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(set) = smelt_live_container_take::<Self>(&object) { return set; } /*@end*/let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
+impl<T: SmeltFromUnknown + Clone + IntoSmeltUnknown + 'static> SmeltFromUnknown for SmeltJsSet<T> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(set) = smelt_live_container_take::<Self>(&object) { return set; } /*@end*/let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
 //~ Un-erase a TUPLE: the exact inverse of `IntoSmeltUnknown for (A, B)`
 //~ below, which encodes a pair as a two-element `SmeltUnknown::Array`.
@@ -371,10 +371,10 @@ impl<T: SmeltFromUnknown + Clone + IntoSmeltUnknown + 'static> SmeltFromUnknown 
 //~ own JS coercion — the same tolerant fallback every container impl
 //~ above takes, rather than a panic on a shape the source already
 //~ declared.
-impl<A: SmeltFromUnknown, B: SmeltFromUnknown> SmeltFromUnknown for (A, B) { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
+impl<A: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/, B: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/> SmeltFromUnknown for (A, B) { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
 //~ The one-element tuple (`[string]`, an object-shaped alias's
 //~ `buffer: [string]` field) is the same rule at arity one.
-impl<A: SmeltFromUnknown> SmeltFromUnknown for (A,) { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }
+impl<A: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/> SmeltFromUnknown for (A,) { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }
 
 trait SmeltIntoF64 {
     fn smelt_into_f64(self) -> f64;
@@ -533,11 +533,14 @@ macro_rules! smelt_unknown_tuple {
                 SmeltUnknown::Array(vec![$($value.into_smelt_unknown()),+].into())
             }
         }
-        impl<$($name: SmeltFromUnknown),+> SmeltFromUnknown for ($($name,)+) {
+        impl<$($name: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*/),+> SmeltFromUnknown for ($($name,)+) {
             // @smelt:if list_links
             const LIST_ITEM_KIND: &'static str = "array";
             // @smelt:end
             fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+                // @smelt:if py_value
+                let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other };
+                // @smelt:end
                 let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() };
                 ($($name::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),)+)
             }

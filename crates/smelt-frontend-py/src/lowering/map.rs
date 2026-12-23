@@ -292,15 +292,15 @@ impl ModuleBuilder<'_> {
             ));
         }
         if let Some(&local) = self.scope.locals.get(name) {
-            if let Some(narrowed) = self.readable_narrowing(local, body) {
-                return Ok(self.narrowed_local_read(local, narrowed, span, body));
-            }
-            let ty = Self::local_ty(body, local);
-            return Ok(body.push_expr(HirExpr {
-                kind: ExprKind::Local(local),
-                ty,
-                span,
-            }));
+            let read = match self.readable_narrowing(local, body) {
+                Some(narrowed) => self.narrowed_local_read(local, narrowed, span, body),
+                None => body.push_expr(HirExpr {
+                    kind: ExprKind::Local(local),
+                    ty: Self::local_ty(body, local),
+                    span,
+                }),
+            };
+            return Ok(if self.operand_names.contains(&range) { self.tested_read(read, body) } else { read });
         }
 
         if let Some(&item_id) = self.items.get(name) {

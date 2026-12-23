@@ -12,7 +12,12 @@
 // A fact names a local, so it is only ever recorded for a local bound exactly
 // once in its function (a parameter never reassigned, or a single
 // assignment): no later store can make a narrowed read stale. Facts are
-// scoped to the block that proved them and never reach a nested function.
+// scoped to the block that proved them; a closure made there keeps those no
+// later store can change (`captured_narrowings`).
+//
+// A value of a type parameter or of `Any` is tested when it runs. Its local
+// keeps its own type, and only the reads that need the tested type take it
+// (`NarrowKey::Tested`).
 //
 // An `is None` test on a field read through such a local (`self.tree is None`)
 // narrows that field the same way, unless the function stores to the field
@@ -30,6 +35,12 @@ enum NarrowKey {
     Local(smelt_hir::LocalId),
     /// The field `Symbol` of the value the local holds.
     Field(smelt_hir::LocalId, Symbol),
+    /// The local itself, where its own type is a type parameter or `Any` and
+    /// the fact is the type `isinstance` found in it. A read keeps the local's
+    /// own type (`return x` is still a `T`, and `True` still prints as `True`
+    /// where `isinstance(x, int)` holds) and becomes the tested type only
+    /// where that type is needed: see `ModuleBuilder::tested_read`.
+    Tested(smelt_hir::LocalId),
 }
 
 /// What an `isinstance` test proves about one local in each branch.
@@ -72,6 +83,21 @@ impl ModuleBuilder<'_> {
     /// rebinding is never missed; a `global` or `nonlocal` name never
     /// qualifies.
     fn single_binding_names(params: &[&str], stmts: &[Stmt]) -> HashSet<String> {
+        let (mut counts, declared) = Self::name_stores(stmts);
+        for param in params {
+            let count = counts.entry(param).or_default();
+            *count = count.saturating_add(1);
+        }
+        counts
+            .into_iter()
+            .filter(|(name, count)| *count == 1 && !declared.contains(name))
+            .map(|(name, _)| name.to_owned())
+            .collect()
+    }
+
+    /// How many times `stmts` store each name, and the names they declare
+    /// `global` or `nonlocal`.
+    fn name_stores(stmts: &[Stmt]) -> (HashMap<&str, usize>, HashSet<&str>) {
         /// Counts every store of a name.
         #[derive(Default)]
         struct Stores<'a> {
@@ -150,18 +176,40 @@ impl ModuleBuilder<'_> {
             }
         }
         let mut stores = Stores::default();
-        for param in params {
-            stores.store(param);
-        }
         for stmt in stmts {
             ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
         }
-        stores
-            .counts
-            .into_iter()
-            .filter(|(name, count)| *count == 1 && !stores.declared.contains(name))
-            .map(|(name, _)| name.to_owned())
-            .collect()
+        (stores.counts, stores.declared)
+    }
+
+    /// Drops what a test proved about each local `stmts` store to: the new
+    /// value was not tested.
+    fn forget_stored(&mut self, stmts: &[Stmt]) {
+        if !self.scope.narrowed.keys().any(|key| matches!(key, NarrowKey::Tested(_))) {
+            return;
+        }
+        let (stored, _) = Self::name_stores(stmts);
+        let locals = &self.scope.locals;
+        self.scope.narrowed.retain(|key, _| match key {
+            NarrowKey::Tested(local) => !stored.keys().any(|name| locals.get(*name) == Some(local)),
+            NarrowKey::Local(_) | NarrowKey::Field(..) => true,
+        });
+    }
+
+    /// What the `if` clauses of a comprehension prove where its item is built.
+    fn comprehension_facts<'g>(&mut self, clauses: impl IntoIterator<Item = &'g ruff_python_ast::Comprehension>, body: &Body) -> Vec<(NarrowKey, TypeId)> {
+        let conditions = clauses.into_iter().flat_map(|clause| &clause.ifs);
+        conditions.flat_map(|condition| self.narrowing_facts(condition, body).then_facts).collect()
+    }
+
+    /// The names a comprehension's own targets bind, each once per item.
+    fn comprehension_targets(clauses: &[ruff_python_ast::Comprehension]) -> Vec<String> {
+        use ruff_python_ast::visitor::Visitor as _;
+        let mut bound = NamesRead::default();
+        for clause in clauses {
+            bound.visit_expr(&clause.target);
+        }
+        bound.names.iter().map(|name| (*name).to_owned()).collect()
     }
 
     /// Lower `isinstance(value, T)` (`T` a builtin type, a class, or a tuple
@@ -207,6 +255,13 @@ impl ModuleBuilder<'_> {
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.intern_type(Type::Bool);
         let members = self.flattened_members(value_ty);
+        // A type parameter's class is the one its type argument has where the
+        // function is instantiated, so the test is a method of that type.
+        let member_decides = members.iter().any(|&member| self.instance_answer(member, targets) == InstanceAnswer::Always);
+        if !member_decides && members.iter().any(|&member| matches!(self.ctx.krate.types.get(member), Some(Type::TypeParam { .. }))) {
+            let kind = ExprKind::PyValueInstance { value, targets: targets.to_vec() };
+            return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind, ty: bool_ty, span })));
+        }
         // A value of no static type knows its class only when it runs.
         if members.iter().any(|&member| self.is_python_value(member)) {
             let dynamic_ty = self.intern_type(Type::PyValue);
@@ -534,11 +589,21 @@ impl ModuleBuilder<'_> {
         let ([Expr::Name(name), target_ast], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
             return None;
         };
+        let local = *self.scope.locals.get(name.id.as_str())?;
+        let base_ty = Self::local_ty(body, local);
+        // This fact may name a local stored more than once: a store drops it
+        // (`forget_stored`).
+        if self.tests_at_run_time(base_ty) {
+            let targets = self.instance_targets(target_ast, self.span(call.range())).ok()?;
+            let [target] = targets.as_slice() else {
+                return None;
+            };
+            let tested = self.tested_type(*target)?;
+            return Some(NarrowingFacts { then_facts: vec![(NarrowKey::Tested(local), tested)], else_facts: Vec::new() });
+        }
         if !self.scope.single_binding.contains(name.id.as_str()) {
             return None;
         }
-        let local = *self.scope.locals.get(name.id.as_str())?;
-        let base_ty = Self::local_ty(body, local);
         // A value of a class whose subclass the test names is that subclass
         // where the test holds (`isinstance(shape, Box)` on a `shape: Shape`):
         // a read there is the checked downcast, so the value can flow where a
@@ -576,6 +641,111 @@ impl ModuleBuilder<'_> {
             facts.else_facts.push((NarrowKey::Local(local), ty));
         }
         Some(facts)
+    }
+
+    /// Whether only running tells what class a value of type `ty` is of: a type
+    /// parameter, `Any`, or an optional of one.
+    fn tests_at_run_time(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::TypeParam { .. } | Type::PyValue) => true,
+            Some(Type::Optional(inner, _)) => self.tests_at_run_time(*inner),
+            _ => false,
+        }
+    }
+
+    /// The type of a value `isinstance` found to be a `target`; `None` for a
+    /// container or a generic class, whose items the test says nothing about.
+    fn tested_type(&mut self, target: PyInstanceTarget) -> Option<TypeId> {
+        let ty = match target {
+            PyInstanceTarget::Int => Type::PyInt,
+            PyInstanceTarget::Float => Type::Float,
+            PyInstanceTarget::Str => Type::PyStr,
+            PyInstanceTarget::Bool => Type::Bool,
+            PyInstanceTarget::Class(class) => {
+                let generic = self.ctx.krate.items.iter().any(
+                    |item| matches!(item, Item::Class(found) if found.name == class && !found.type_params.is_empty()),
+                );
+                if generic {
+                    return None;
+                }
+                Type::Class { name: class, args: Vec::new() }
+            }
+            PyInstanceTarget::List | PyInstanceTarget::Dict | PyInstanceTarget::Set | PyInstanceTarget::Tuple => return None,
+        };
+        Some(self.intern_type(ty))
+    }
+
+    /// `value`, a read of a local, at the type an enclosing `isinstance` found
+    /// in it (`NarrowKey::Tested`); any other value as it is.
+    fn tested_read(&self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let index = usize::try_from(value.0).unwrap_or(usize::MAX);
+        let Some(&HirExpr { kind: ExprKind::Local(local), span, .. }) = body.exprs.get(index) else {
+            return value;
+        };
+        let Some(&target) = self.scope.narrowed.get(&NarrowKey::Tested(local)) else {
+            return value;
+        };
+        body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target }, ty: target, span })
+    }
+
+    /// `value` for a slot of type `slot`: a slot that takes any value takes it
+    /// as it is, and one of a type takes it at the tested type.
+    fn tested_read_for(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        if self.tests_at_run_time(slot) { value } else { self.tested_read(value, body) }
+    }
+
+    /// Notes `operand` as read at the type an operator needs, when it is a
+    /// name or a conditional that answers one.
+    fn note_operand(&mut self, operand: &Expr) {
+        match operand {
+            Expr::Name(name) => {
+                self.operand_names.insert(name.range);
+            }
+            Expr::If(conditional) => {
+                self.note_operand(&conditional.body);
+                self.note_operand(&conditional.orelse);
+            }
+            _ => {}
+        }
+    }
+
+    /// Notes the names `expr` reads at the type an operator, a member access
+    /// or a one-type builtin needs (`ModuleBuilder::operand_names`).
+    fn note_operand_names(&mut self, expr: &Expr) {
+        let operands: Vec<&Expr> = match expr {
+            Expr::BinOp(binary) => vec![&binary.left, &binary.right],
+            Expr::UnaryOp(unary) if unary.op != ruff_python_ast::UnaryOp::Not => vec![&unary.operand],
+            Expr::Compare(compare) => compare
+                .operands
+                .windows(2)
+                .zip(&compare.ops)
+                .filter(|(_, op)| !matches!(op, CmpOp::Is | CmpOp::IsNot | CmpOp::In | CmpOp::NotIn))
+                .flat_map(|(pair, _)| pair)
+                .collect(),
+            Expr::Attribute(attribute) => vec![&attribute.value],
+            Expr::Call(call) => match call.func.as_ref() {
+                Expr::Attribute(attribute) => vec![&attribute.value],
+                Expr::Name(name)
+                    if matches!(
+                        name.id.as_str(),
+                        "len" | "abs" | "round" | "int" | "float" | "chr" | "ord" | "hex" | "oct" | "bin" | "pow" | "divmod"
+                    ) && !self.program_binds_name(name.id.as_str()) =>
+                {
+                    call.arguments.args.iter().collect()
+                }
+                // The items it adds, where they are written in the call.
+                Expr::Name(name) if name.id.as_str() == "sum" && !self.program_binds_name("sum") => match call.arguments.args.first() {
+                    Some(Expr::Generator(items)) => vec![&items.elt],
+                    Some(Expr::ListComp(items)) => vec![&items.elt],
+                    _ => return,
+                },
+                _ => return,
+            },
+            _ => return,
+        };
+        for operand in operands {
+            self.note_operand(operand);
+        }
     }
 
     /// The type a local of `base_ty` is known to have when it holds one of
@@ -670,6 +840,36 @@ impl ModuleBuilder<'_> {
         let mut stores = Stores(HashSet::new());
         ruff_python_ast::visitor::Visitor::visit_body(&mut stores, stmts);
         stores.0
+    }
+
+    /// What the enclosing scope proved about the locals a closure captures,
+    /// about its own copies of them.
+    ///
+    /// A closure runs later, so only what no later store can change holds in
+    /// it. A tested read checks the value again when it runs; a union's member
+    /// is read unchecked, so its fact is kept for a parameter alone, which a
+    /// loop cannot rebind the way it rebinds its target.
+    fn captured_narrowings(&self, captures: &[ClosureCapture], body: &Body) -> HashMap<NarrowKey, TypeId> {
+        let mut facts = HashMap::new();
+        for capture in captures {
+            let (source, Some(local)) = (capture.source_local, capture.body_local) else {
+                continue;
+            };
+            let name = self.ctx.krate.symbols.get(capture.symbol).unwrap_or_default();
+            // An `Any` stored again after the closure is made may hold another
+            // class by then, and its operators need no fact.
+            if let Some(&tested) = self.scope.narrowed.get(&NarrowKey::Tested(source))
+                && (self.scope.single_binding.contains(name) || !self.holds_python_value(capture.ty))
+            {
+                facts.insert(NarrowKey::Tested(local), tested);
+            }
+            if let Some(&member) = self.scope.narrowed.get(&NarrowKey::Local(source))
+                && body.params.contains(&source)
+            {
+                facts.insert(NarrowKey::Local(local), member);
+            }
+        }
+        facts
     }
 
     /// Whether a block that ends with `stmts` never falls through to the

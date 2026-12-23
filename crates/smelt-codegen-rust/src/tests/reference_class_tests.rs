@@ -10,7 +10,19 @@ use super::*;
 fn reference_class_names(ts: &str) -> Vec<String> {
     let mut ctx = HirCtx::new();
     assert!(to_hir(ts, FileId(0), &mut ctx).is_ok(), "HIR");
-    let mut mir = smelt_mir::lower_hir(&ctx.krate).expect("MIR lowering");
+    classified_names(&ctx.krate)
+}
+
+/// The set of reference-class names classified for Python `py`.
+fn py_reference_class_names(py: &str) -> Vec<String> {
+    let mut ctx = py_frontend::HirCtx::new();
+    assert!(py_frontend::to_hir(py, FileId(0), &mut ctx).is_ok(), "HIR");
+    classified_names(&ctx.krate)
+}
+
+/// The names of the reference classes of `krate`, sorted.
+fn classified_names(krate: &smelt_hir::Crate) -> Vec<String> {
+    let mut mir = smelt_mir::lower_hir(krate).expect("MIR lowering");
     smelt_mir::opt::optimize(&mut mir);
     let mut names: Vec<String> = classify::reference_classes(&mir)
         .into_iter()
@@ -18,6 +30,44 @@ fn reference_class_names(ts: &str) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// A `B` stored in a slot of its base `A` by value is only an `A`, so an `Any`
+/// made from that slot could not answer `isinstance(v, B)`. The test makes the
+/// hierarchy one of handles; without a test it stays by value.
+#[test]
+fn a_subclass_asked_of_a_dynamic_value_is_a_reference() {
+    let program = |test: &str| {
+        format!(
+            r"
+from typing import Any
+
+class A:
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+class B(A):
+    def __init__(self, n: int, m: int) -> None:
+        super().__init__(n)
+        self.m = m
+
+def ask(v: Any) -> bool:
+    return {test}
+
+def run() -> bool:
+    a: A = B(1, 5)
+    return ask(a)
+"
+        )
+    };
+    assert_eq!(
+        py_reference_class_names(&program("isinstance(v, B)")),
+        vec!["A".to_owned(), "B".to_owned()]
+    );
+    assert_eq!(
+        py_reference_class_names(&program("isinstance(v, int)")),
+        Vec::<String>::new()
+    );
 }
 
 // ---- Classification: each rule clause ------------------------------------

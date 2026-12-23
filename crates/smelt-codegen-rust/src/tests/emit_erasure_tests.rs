@@ -1121,3 +1121,90 @@ export function weigh(raw: unknown): number {
         );
     }
 }
+
+/// `h` answers `None` for its `T`, so it is emitted erased. It asks whether the
+/// value is an `int`: a JavaScript number, which is what an `int` erases to
+/// elsewhere, would answer that it is a `float`.
+#[test]
+fn an_int_argument_of_an_erased_parameter_stays_a_python_int() {
+    let source = source_for_py(
+        r#"
+from typing import TypeVar
+
+T = TypeVar("T")
+
+def h(v: T | None) -> T | None:
+    if isinstance(v, int):
+        return None
+    return v
+
+def run() -> None:
+    h(3)
+    h("a")
+    h(None)
+"#,
+    );
+
+    assert!(
+        rust_fn(&source, "h").starts_with("fn h(v: Option<SmeltUnknown>)"),
+        "{}",
+        rust_fn(&source, "h")
+    );
+    let run = rust_fn(&source, "run");
+    assert!(
+        run.contains("smelt_py_value_into_erased(SmeltPyTyped::into_py_value("),
+        "{run}"
+    );
+}
+
+/// An instance and a list given to an erased `T` cross as the Python values
+/// they are, and the caller takes the same objects back.
+#[test]
+fn an_instance_and_a_list_cross_an_erased_parameter_as_themselves() {
+    let source = source_for_py(
+        r#"
+from typing import TypeVar
+
+T = TypeVar("T")
+
+class Shape:
+    def __init__(self, sides: int) -> None:
+        self.sides = sides
+
+def h(v: T | None) -> T | None:
+    if isinstance(v, Shape):
+        return v
+    if isinstance(v, list):
+        return v
+    return None
+
+def shape(v: Shape) -> Shape | None:
+    return h(v)
+
+def numbers(v: list[int]) -> list[int] | None:
+    return h(v)
+
+def run() -> None:
+    h(None)
+    shape(Shape(3))
+    numbers([1])
+"#,
+    );
+
+    for name in ["shape", "numbers"] {
+        let body = rust_fn(&source, name);
+        assert!(
+            body.contains("smelt_py_value_into_erased(SmeltPyTyped::into_py_value("),
+            "{body}"
+        );
+    }
+    let numbers = rust_fn(&source, "numbers");
+    assert!(
+        numbers.contains("smelt_py_tested_read::<_, SmeltList<SmeltPyInt>>(&smelt_carried)"),
+        "{numbers}"
+    );
+    assert!(
+        source.contains("match smelt_py_carried::<Self>(value)"),
+        "the class's own conversion takes the carried instance back"
+    );
+}

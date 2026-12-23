@@ -877,6 +877,9 @@ impl SmeltFromUnknown for SmeltPyInt {
         match value {
             SmeltUnknown::Number(value) => Self::from_f64(value).unwrap_or_default(),
             SmeltUnknown::Bool(value) => Self::from(value),
+            // @smelt:if py_value
+            SmeltUnknown::Python(value) => SmeltPyTyped::from_py_value(&value).unwrap_or_default(),
+            // @smelt:end
             _ => Self::default(),
         }
     }

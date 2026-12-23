@@ -18,8 +18,24 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        self.statement_shape_in_block(stmt, body, block)
-            .map_err(|error| error.at_if_unplaced(self.span(stmt.range())))
+        // A loop body runs again after its own stores, and a handler after
+        // some of the stores of the body it guards. A `:=` stores in the test.
+        let binds = |test: &Expr| ruff_python_ast::helpers::any_over_expr(test, Expr::is_named_expr);
+        let stores_before_its_end = match stmt {
+            Stmt::For(_) | Stmt::While(_) | Stmt::Try(_) => true,
+            Stmt::If(if_stmt) => binds(&if_stmt.test) || if_stmt.elif_else_clauses.iter().filter_map(|clause| clause.test.as_ref()).any(binds),
+            _ => false,
+        };
+        if stores_before_its_end {
+            self.forget_stored(std::slice::from_ref(stmt));
+        }
+        let lowered = self.statement_shape_in_block(stmt, body, block);
+        // `if_statement` does this itself, before it adds what its test proves
+        // about the statements after it.
+        if !matches!(stmt, Stmt::If(_)) {
+            self.forget_stored(std::slice::from_ref(stmt));
+        }
+        lowered.map_err(|error| error.at_if_unplaced(self.span(stmt.range())))
     }
 
     /// Lower one statement; see [`Self::statement_in_block`].
@@ -164,7 +180,8 @@ impl ModuleBuilder<'_> {
                 let flag = self.enter_loop(&while_stmt.orelse, span, body, block);
                 let lowered = (|| {
                     let cond = self.python_condition(&while_stmt.test, body)?;
-                    self.block_from_stmts(&while_stmt.body, body).map(|loop_block| (cond, loop_block))
+                    let facts = self.narrowing_facts(&while_stmt.test, body);
+                    self.with_narrowings(&facts.then_facts, |this| this.block_from_stmts(&while_stmt.body, body)).map(|loop_block| (cond, loop_block))
                 })();
                 self.loop_break_flags.pop();
                 let (cond, loop_block) = lowered?;
@@ -1018,6 +1035,9 @@ impl ModuleBuilder<'_> {
                 else_block: None,
             },
         );
+        // The rest of the block runs only where the test held.
+        let facts = self.narrowing_facts(&assert_stmt.test, body);
+        self.scope.narrowed.extend(facts.then_facts);
         Ok(())
     }
 

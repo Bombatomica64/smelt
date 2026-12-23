@@ -344,8 +344,12 @@ impl ModuleBuilder<'_> {
         for callback in callbacks.values_mut() {
             callback.defaults.fill(None);
         }
+        let narrowed = self.captured_narrowings(&captures, body);
+        let single_binding = self.closure_single_binding(closure.body, &closure.names);
         let tail = self.with_fn_scope(FnKind::Sync, |this| {
             this.scope.locals = locals;
+            this.scope.narrowed = narrowed;
+            this.scope.single_binding = single_binding;
             this.scope.local_callbacks = callbacks;
             this.expression_with_hint(closure.body, &mut closure_body, closure.expected_return)
         })?;
@@ -379,6 +383,16 @@ impl ModuleBuilder<'_> {
             span,
         });
         Ok(LoweredClosure { expr, return_ty })
+    }
+
+    /// The names a closure's expression can test: its parameters, and what the
+    /// enclosing function binds once. An expression stores only through `:=`.
+    fn closure_single_binding(&self, expr: &Expr, params: &[Option<&str>]) -> HashSet<String> {
+        if ruff_python_ast::helpers::any_over_expr(expr, Expr::is_named_expr) {
+            return HashSet::new();
+        }
+        let own = params.iter().flatten().map(|name| (*name).to_owned());
+        self.scope.single_binding.iter().cloned().chain(own).collect()
     }
 
     /// Declare the list a `*name` binds and fill it from its closure parameters.

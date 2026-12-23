@@ -353,6 +353,7 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(aug.range);
         let target = self.expression(&aug.target, body)?;
+        self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
         if let Some(update) = self.set_in_place_update(aug.op, target, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
@@ -425,6 +426,10 @@ impl ModuleBuilder<'_> {
         let else_block = self.with_narrowings(&facts.else_facts, |this| {
             this.elif_else_chain(&if_stmt.elif_else_clauses, body)
         })?;
+        self.forget_stored(&if_stmt.body);
+        for clause in &if_stmt.elif_else_clauses {
+            self.forget_stored(&clause.body);
+        }
         // A branch that always leaves proves the other side for the rest of
         // the enclosing block, which restores the narrowings when it ends.
         if if_stmt.elif_else_clauses.is_empty() && Self::always_leaves(&if_stmt.body) {
@@ -435,6 +440,7 @@ impl ModuleBuilder<'_> {
             && !Self::always_leaves(&if_stmt.body)
         {
             self.scope.narrowed.extend(facts.then_facts.iter().copied());
+            self.forget_stored(&if_stmt.body);
         }
 
         body.push_stmt_to_block(

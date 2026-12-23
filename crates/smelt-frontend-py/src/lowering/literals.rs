@@ -39,6 +39,10 @@ impl ModuleBuilder<'_> {
         if ty == slot || self.holds_free_type_param(slot) {
             return value;
         }
+        let tested = self.tested_read_for(value, slot, body);
+        if tested != value {
+            return tested;
+        }
         let span = Self::expr_span(body, value);
         let kind = if self.holds_python_value(slot) {
             ExprKind::TypeAssert { value }
@@ -114,6 +118,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.note_operand_names(expr);
         match expr {
             // --- Literals ---
             Expr::NumberLiteral(n) => {
@@ -322,10 +327,11 @@ impl ModuleBuilder<'_> {
 
             // --- Collection literals ---
             Expr::List(l) => {
+                let slot = self.display_slot(type_hint, 0);
                 let elts: Vec<_> = l
                     .elts
                     .iter()
-                    .map(|e| self.expression(e, body))
+                    .map(|e| self.display_item(e, slot, body))
                     .collect::<Result<_, _>>()?;
                 let ty = if let Some(hint) = self.display_hint(type_hint) {
                     hint
@@ -344,7 +350,8 @@ impl ModuleBuilder<'_> {
                 let elts: Vec<_> = t
                     .elts
                     .iter()
-                    .map(|e| self.expression(e, body))
+                    .enumerate()
+                    .map(|(position, e)| self.display_item(e, self.display_slot(type_hint, position), body))
                     .collect::<Result<_, _>>()?;
                 let elem_types: Vec<TypeId> =
                     elts.iter().map(|&id| Self::expr_ty(body, id)).collect();
@@ -357,10 +364,11 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::Set(s) => {
+                let slot = self.display_slot(type_hint, 0);
                 let elts: Vec<_> = s
                     .elts
                     .iter()
-                    .map(|e| self.expression(e, body))
+                    .map(|e| self.display_item(e, slot, body))
                     .collect::<Result<_, _>>()?;
                 let ty = if let Some(hint) = self.display_hint(type_hint) {
                     hint
@@ -387,8 +395,8 @@ impl ModuleBuilder<'_> {
                             "dictionary unpacking (**dict) is not supported",
                         )
                     })?;
-                    let key = self.expression(key_expr, body)?;
-                    let val = self.expression(&item.value, body)?;
+                    let key = self.display_item(key_expr, self.display_slot(type_hint, 0), body)?;
+                    let val = self.display_item(&item.value, self.display_slot(type_hint, 1), body)?;
                     entries.push((key, val));
                 }
                 let ty = if let Some(hint) = self.display_hint(type_hint) {
@@ -414,9 +422,9 @@ impl ModuleBuilder<'_> {
 
             Expr::FString(f) => self.fstring_expression(f, body),
 
-            Expr::ListComp(c) => self.list_comprehension(c, body),
-            Expr::SetComp(c) => self.set_comprehension(c, body),
-            Expr::DictComp(c) => self.dict_comprehension(c, body),
+            Expr::ListComp(c) => self.list_comprehension(c, body, type_hint),
+            Expr::SetComp(c) => self.set_comprehension(c, body, type_hint),
+            Expr::DictComp(c) => self.dict_comprehension(c, body, type_hint),
             Expr::Generator(c) => self.generator_expression(c, body),
 
             // `lambda a, b: expr` — a first-class closure value. Parameter types
@@ -497,6 +505,34 @@ impl ModuleBuilder<'_> {
     /// its items give it, and goes into the slot as itself.
     fn display_hint(&self, type_hint: Option<TypeId>) -> Option<TypeId> {
         type_hint.filter(|&hint| self.dynamic_slot(hint).is_none())
+    }
+
+    /// The type a display's context gives its item at `position`: a tuple's own
+    /// item, a dict's key (0) or value (1), or the one item type of the others.
+    fn display_slot(&self, type_hint: Option<TypeId>, position: usize) -> Option<TypeId> {
+        let children = match self.ctx.krate.types.get(type_hint?)? {
+            Type::Optional(inner, _) => return self.display_slot(Some(*inner), position),
+            Type::List(item) | Type::Set(item) => return Some(*item),
+            Type::Dict(key, value) => [*key, *value].to_vec(),
+            Type::Tuple(items) => items.clone(),
+            _ => return None,
+        };
+        children.get(position).copied()
+    }
+
+    /// An item of a display whose context wants it at `slot`: a tested value is
+    /// read as what the test found, unless the slot is of its own type. A
+    /// display inside the display hands the slot on to its own items.
+    fn display_item(&mut self, item: &Expr, slot: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let displays = matches!(
+            item,
+            Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
+        );
+        let value = if displays { self.callable_operand(item, body, slot)? } else { self.expression(item, body)? };
+        Ok(match slot {
+            Some(slot) if !self.holds_free_type_param(slot) => self.tested_read_for(value, slot, body),
+            _ => value,
+        })
     }
 
     /// The type of no static type a slot of type `slot` holds: its own, or the

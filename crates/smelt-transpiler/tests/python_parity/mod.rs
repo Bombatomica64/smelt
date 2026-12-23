@@ -8,6 +8,7 @@ mod dynamic_values;
 mod function_identity;
 mod generic_callables;
 mod generic_union_containers;
+mod instance_tests;
 mod literal_types;
 mod union_type_arguments;
 mod value_positions;

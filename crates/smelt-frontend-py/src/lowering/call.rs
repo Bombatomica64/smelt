@@ -181,7 +181,8 @@ impl ModuleBuilder<'_> {
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
-                    return Some(self.readable_narrowing(local, body).unwrap_or_else(|| Self::local_ty(body, local)));
+                    let tested = self.scope.narrowed.get(&NarrowKey::Tested(local)).copied();
+                    return Some(tested.or_else(|| self.readable_narrowing(local, body)).unwrap_or_else(|| Self::local_ty(body, local)));
                 }
                 let item = match self.module_variables.get(name.id.as_str()) {
                     Some(variable) => variable.item,
@@ -1252,6 +1253,7 @@ impl ModuleBuilder<'_> {
             .map(|param| self.instantiate(*param, &instantiation))
             .collect::<Vec<_>>();
         for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
+            *arg = self.tested_read_for(*arg, *expected, body);
             let supplied = Self::expr_ty(body, *arg);
             // An argument to a TypeScript function crosses into TypeScript's
             // view of its text (`smelt_hir::language_view`).

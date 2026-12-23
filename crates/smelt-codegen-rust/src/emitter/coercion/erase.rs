@@ -63,12 +63,13 @@ impl FunctionEmitter<'_> {
     /// `IntoSmeltUnknown`, which copies it: the inner list is typed and has a
     /// live view, so `rows[0].push(5)` through the erased handle is the caller's
     /// `rows[0]`, or it holds functions, whose erasure is an adapter and not an
-    /// impl.
+    /// impl, or it crosses as the Python list it is.
     pub(super) fn nested_list_has_its_own_erasure(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::List(item))
             if !self.list_items_render_as_unknown(ty, &self.render_scope())
                 && self.list_erases_live(*item))
             || self.holds_bare_function(ty)
+            || self.keeps_python_kind(ty)
     }
 
     /// The erasure of `smelt_value`, a nested list of type `ty` that
@@ -377,6 +378,12 @@ impl FunctionEmitter<'_> {
         // `value_text` is usually already an owned temporary (an operand render clones the local
         // it reads), so take an owned copy rather than deep-copying it a second time.
         let smelt_owned_value = value_text.cloned_value();
+        if self.keeps_python_kind(ty) {
+            return self.python_value_crossing(
+                &Self::owned_python_value(&smelt_owned_value),
+                python_value::PythonCrossing::IntoErased,
+            );
+        }
         match self.mir.types.get(ty) {
             Some(Type::Unknown | Type::IndexedAccess { .. }) => Ok(value_text.to_owned()),
             // A mapped type is stored and rendered as its base.
