@@ -1,0 +1,14 @@
+note first
+note second
+note third
+note fourth
+note counter 1
+note coerced
+RangeError
+SyntaxError
+note loop 1
+note loop 2
+note chosen
+3
+Mon a&lt;foo false false a<f00 Sun 42 true false 42 false
+first,second,third,fourth,counter 1,coerced,loop 1,loop 2,chosen

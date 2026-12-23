@@ -3172,6 +3172,7 @@ name = "smelt-mir"
 version = "0.1.1"
 dependencies = [
  "proptest",
+ "regress",
  "serde",
  "smelt-frontend-ts",
  "smelt-hir",

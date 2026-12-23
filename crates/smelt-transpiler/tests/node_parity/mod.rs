@@ -24,6 +24,7 @@ mod instance_printing;
 mod keyof_records;
 mod list_identity;
 mod loops;
+mod module_values;
 mod mutating_calls;
 mod narrowed_optionals;
 mod null_type_arguments;

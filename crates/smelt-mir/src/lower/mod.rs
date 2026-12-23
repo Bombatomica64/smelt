@@ -1006,6 +1006,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);
+    // Requires: every binding check in place, since a check reads its binding.
+    // Establishes: a module body builds no value that nothing reads, so no
+    // later pass sees a type or a closure only such a value used.
+    passes::unread_module_values::remove_unread_module_values(mir, &facts.module_bodies);
     // Requires: every body lowered. Establishes: each generic record
     // instantiation the program uses is in the table, so its declaration and
     // record helpers are emitted.
