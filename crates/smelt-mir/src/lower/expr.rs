@@ -1130,9 +1130,10 @@ impl LoweringCtx<'_> {
         let Some(name) = self.krate.symbols.get(function.name) else {
             return Err(self.error("callee has an unknown symbol", Some(expr.span)));
         };
-        if name == smelt_hir::CONSOLE_LOG_SYMBOL {
+        if name == smelt_hir::CONSOLE_LOG_SYMBOL || name == smelt_hir::CONSOLE_ERROR_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::ConsoleLog {
                 absent: AbsentSpelling::of(self.source_language(expr.span)),
+                stderr: name == smelt_hir::CONSOLE_ERROR_SYMBOL,
             }))
         } else if name == smelt_hir::CONSOLE_WRITE_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::ConsoleWrite))

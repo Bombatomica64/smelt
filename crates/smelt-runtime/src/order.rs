@@ -302,6 +302,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Blank("node_path"),
     Entry::Item("smelt_path_normalize_string"),
     Entry::Blank("node_hash"),
+    Entry::Item("smelt_encoded_text_bytes"),
     Entry::Item("SmeltHashAlgorithm"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltHash"),
     Entry::Item("SmeltEventListener"),
@@ -332,6 +333,9 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltCcTrace_for_erased_values"),
     Entry::Item("impl_SmeltCcCell_for_SmeltFunctionIdentityState"),
     Entry::Item("impl_SmeltCcTrace_for_SmeltErasedFunction"),
+    Entry::Item("smelt_stream_write"),
+    Entry::Item("smelt_process_stream"),
+    Entry::Item("smelt_console"),
 ];
 
 /// The `util.inspect` runtime, spliced in only when a `console.log` reaches it.

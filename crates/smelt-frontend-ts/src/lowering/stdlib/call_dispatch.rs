@@ -497,9 +497,12 @@ impl<'builder> ModuleBuilder<'builder> {
         if let Expression::StaticMemberExpression(member) = &call.callee
             && let Expression::Identifier(object) = &member.object
             && self.names_host(object.name.as_str(), "console")
-            && matches!(member.property.name.as_str(), "log" | "warn" | "error")
+            && matches!(member.property.name.as_str(), "log" | "info" | "debug" | "warn" | "error")
         {
             return self.console_output_call(call, member, body);
+        }
+        if let Some(expr) = self.process_stream_write_call(call, body)? {
+            return Ok(expr);
         }
         if let Some(expr) = self.callable_static_member_call(call, body)? {
             return Ok(expr);

@@ -1498,6 +1498,7 @@ impl RuntimeDemand {
                     callee:
                         Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog {
                             absent: smelt_mir::AbsentSpelling::None,
+                            ..
                         }),
                     ..
                 } = terminator

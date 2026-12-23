@@ -139,8 +139,8 @@ impl FunctionEmitter<'_> {
         dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         match callee {
-            Callee::Builtin(BuiltinFn::ConsoleLog { absent }) => {
-                self.console_log_call(*absent, args)
+            Callee::Builtin(BuiltinFn::ConsoleLog { absent, stderr }) => {
+                self.console_log_call(*absent, *stderr, args)
             }
             Callee::Builtin(BuiltinFn::ErasedListWriteBack) => {
                 let [receiver, list] = args else {
@@ -883,18 +883,20 @@ impl FunctionEmitter<'_> {
             })
     }
 
-    /// `console.log`.
+    /// `console.log`, or with `stderr` `console.error`.
     fn console_log_call(
         &self,
         absent: AbsentSpelling,
+        stderr: bool,
         args: &[Operand],
     ) -> Result<RenderedCall, EmitError> {
         let rendered_args = args
             .iter()
             .map(|arg| self.console_arg(arg, absent))
             .collect::<Result<Vec<_>, _>>()?;
+        let print_line = if stderr { "eprintln" } else { "println" };
         if rendered_args.is_empty() {
-            Ok("{ println!(); }".to_owned().into())
+            Ok(format!("{{ {print_line}!(); }}").into())
         } else {
             let format = rendered_args
                 .iter()
@@ -906,7 +908,7 @@ impl FunctionEmitter<'_> {
                 .map(|(_, value)| value)
                 .collect::<Vec<_>>()
                 .join(", ");
-            Ok(RustExpr::atom(format!("{{ println!(\"{format}\", {arg_values}); }}")).into())
+            Ok(RustExpr::atom(format!("{{ {print_line}!(\"{format}\", {arg_values}); }}")).into())
         }
     }
 
