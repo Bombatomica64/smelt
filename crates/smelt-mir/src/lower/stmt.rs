@@ -377,13 +377,13 @@ impl LoweringCtx<'_> {
             None => self.lower_assigned_value(target, value)?,
         };
         self.block_mut()?.statements.push(Statement::AssignPlace {
-            place,
+            place: place.clone(),
             value: Rvalue::Use(lowered_value),
         });
         // A projected receiver (`a.b[i] = v`) was copied into a
         // temporary to root the place; commit it back or the write is
         // lost for every value representation. See `PlaceWritebacks`.
-        self.write_back_place_receivers(writebacks)
+        self.commit_assignment(&place, writebacks)
     }
 
     /// Whether an inlined `finally` clause can be trusted not to change `operand`.
@@ -709,10 +709,10 @@ impl LoweringCtx<'_> {
         let (place, writebacks) = self.lower_place(update_target)?;
         let value = self.lower_expr(update_value)?;
         self.block_mut()?.statements.push(Statement::AssignPlace {
-            place,
+            place: place.clone(),
             value: Rvalue::Use(value),
         });
-        self.write_back_place_receivers(writebacks)?;
+        self.commit_assignment(&place, writebacks)?;
         self.terminate_if_open(Terminator::Goto(header))?;
         self.switch_to(after);
         Ok(())

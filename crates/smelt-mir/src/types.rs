@@ -1030,6 +1030,14 @@ macro_rules! define_rvalue {
         pub enum Rvalue {
             /// Use an existing operand directly.
             Use(Operand),
+            /// A shared handle that was read from the place this is assigned to,
+            /// and changed since. It is stored only if that read converted the
+            /// value: then the handle is a copy, not the object the place holds.
+            ///
+            /// Only the backend knows: a class instance seen at wider type
+            /// arguments (`Parser<unknown>` over a `Parser<number>`) converts
+            /// its fields on read, one built at them does not.
+            StoreBack(Operand),
             /// `dict[key].push(item)` through the entry, in place.
             ///
             /// Neither the old nor the new group is copied. `absent` says what a

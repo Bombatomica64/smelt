@@ -38,6 +38,47 @@ pub fn is_shared_handle(types: &TypeInterner, ty: TypeId) -> bool {
     }
 }
 
+/// Whether reading a field or an element converts it, so that the handle read is
+/// a copy of the object and not the object itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadConversion {
+    /// The read answers the stored handle.
+    Never,
+    /// It depends on the object: a class instance may be a view of one built at
+    /// other type arguments ([`crate::Rvalue::StoreBack`]).
+    ThroughView,
+    /// An erased value converts what it hands out: a plain object is erased
+    /// anew on each read, and a typed read rebuilds the container.
+    Always,
+}
+
+/// How reading a part of a value of type `base` hands that part out.
+#[must_use]
+pub fn read_conversion(types: &TypeInterner, base: TypeId) -> ReadConversion {
+    let kind = types.get(base);
+    if matches!(kind, Some(Type::Unknown)) {
+        ReadConversion::Always
+    } else if let Some(Type::Class { args, .. }) = kind
+        && args.iter().any(|arg| holds_unknown_type(types, *arg))
+    {
+        ReadConversion::ThroughView
+    } else {
+        ReadConversion::Never
+    }
+}
+
+/// Whether `ty` mentions the erased type or a type parameter, which may stand
+/// for it.
+fn holds_unknown_type(types: &TypeInterner, ty: TypeId) -> bool {
+    types.get(ty).is_some_and(|kind| {
+        matches!(kind, Type::Unknown | Type::TypeParam { .. })
+            || kind
+                .children()
+                .into_iter()
+                .any(|child| holds_unknown_type(types, child))
+    })
+}
+
 /// Whether a value of type `ty` has no part a write can change.
 fn is_scalar(types: &TypeInterner, ty: TypeId) -> bool {
     matches!(
