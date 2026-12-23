@@ -383,7 +383,7 @@ fn destinations(mir: &Mir, body: MirBody<'_>, return_ty: TypeId) -> HashMap<Loca
         return_ty,
         true,
         |operand, slot, owner| {
-            if owner == SlotOwner::Body || !spells_a_param(mir, slot) {
+            if owner != SlotOwner::Declaration || !spells_a_param(mir, slot) {
                 hand(operand, slot);
             }
         },

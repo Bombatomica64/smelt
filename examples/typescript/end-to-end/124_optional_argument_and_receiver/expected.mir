@@ -69,7 +69,7 @@ fn main (FuncId(0)) -> None
     switch move %16 ? bb4 : bb6
   bb4:
     %3 = copy %2[copy %14]!inb
-    %17 = unknown_is Null copy %3
+    %17 = copy %3 == none
     %18 = !move %17
     switch move %18 ? bb7 : bb8
   bb5:
@@ -86,7 +86,7 @@ fn main (FuncId(0)) -> None
     %19 = undefined
     goto bb9
   bb9:
-    %23 = unknown_is Null copy %3
+    %23 = copy %3 == none
     %24 = !move %23
     switch move %24 ? bb10 : bb11
   bb10:
@@ -98,7 +98,7 @@ fn main (FuncId(0)) -> None
     %25 = undefined
     goto bb12
   bb12:
-    %28 = unknown_is Null copy %3
+    %28 = copy %3 == none
     %29 = !move %28
     switch move %29 ? bb13 : bb14
   bb13:
@@ -109,7 +109,7 @@ fn main (FuncId(0)) -> None
     %30 = undefined
     goto bb15
   bb15:
-    %33 = unknown_is Null copy %3
+    %33 = copy %3 == none
     %34 = !move %33
     switch move %34 ? bb16 : bb17
   bb16:
@@ -121,7 +121,7 @@ fn main (FuncId(0)) -> None
     %35 = undefined
     goto bb18
   bb18:
-    %38 = unknown_is Null copy %3
+    %38 = copy %3 == none
     %39 = !move %38
     switch move %39 ? bb19 : bb20
   bb19:
@@ -195,7 +195,7 @@ closure ClosureId(1) -> String
     %8 = ""
     goto bb15
   bb5:
-    %9 = unknown_is Null copy %0
+    %9 = copy %0 == none
     %10 = !move %9
     switch move %10 ? bb6 : bb7
   bb6:
