@@ -44,3 +44,31 @@ const grown: { v: number }[] = [{ v: 1 }];
 grow(grown, 9);
 console.log(JSON.stringify(grown), grown[1].v);
 
+
+// A record in a list or a tuple is the same object when the container holds
+// dictionaries, and the two lists are one array.
+function rewrite<T>(items: Record<string, T>[], next: T): void {
+  items[0].v = next;
+  items.push({ v: next });
+}
+function rewritten<T>(first: T, next: T): string {
+  const own: { v: T } = { v: first };
+  const held: { v: T }[] = [own];
+  rewrite(held, next);
+  return `${own.v} ${held.length}`;
+}
+function paired<T>(first: T, next: T): T {
+  const own: { v: T } = { v: first };
+  const pair: [Record<string, T>, number] = [own, 1];
+  pair[0].v = next;
+  return own.v;
+}
+console.log(rewritten(1, 2), rewritten("a", "b"), paired(1, 2), paired("a", "b"));
+
+// The dictionary alone says what `T` is.
+function last<T>(items: { v: T }[]): T {
+  return items[items.length - 1].v;
+}
+const maybe: Record<string, number | null>[] = [{ v: null }, { v: 3 }];
+const seen = last(maybe as { v: number | null }[]);
+console.log(last(rows) + 1, seen);
