@@ -168,8 +168,8 @@ fn property_literals(mir: &Mir, ty: TypeId, field: Symbol) -> Option<&[Literal]>
 /// Whether instances of the class `name` answer `member` without storing it as
 /// a field: a method or an accessor, its own or inherited.
 fn class_answers(mir: &Mir, name: Symbol, member: Symbol) -> bool {
-    mir.class_mro(name).into_iter().any(|class| {
-        crate::classes::find_class(mir, class).is_some_and(|class| {
+    mir.class_mro(name).into_iter().any(|level| {
+        crate::classes::find_class(mir, level).is_some_and(|class| {
             class.own_methods.iter().any(|method| method.name == member)
                 || class
                     .abstract_methods
@@ -200,7 +200,7 @@ struct Fitting<'mir> {
     /// back what was answered inside it.
     held: Vec<(TypeId, TypeId)>,
     /// The members of `held`.
-    fitting: HashSet<(TypeId, TypeId)>,
+    accepted: HashSet<(TypeId, TypeId)>,
     /// The pairs that do not fit, whatever they were asked inside of.
     refused: HashSet<(TypeId, TypeId)>,
 }
@@ -211,7 +211,7 @@ impl<'mir> Fitting<'mir> {
         Self {
             mir,
             held: Vec::new(),
-            fitting: HashSet::new(),
+            accepted: HashSet::new(),
             refused: HashSet::new(),
         }
     }
@@ -231,7 +231,7 @@ impl<'mir> Fitting<'mir> {
     /// Whether every value of `source` can stand at `target`.
     fn fits(&mut self, source: TypeId, target: TypeId) -> bool {
         let pair = (source, target);
-        if source == target || self.fitting.contains(&pair) {
+        if source == target || self.accepted.contains(&pair) {
             return true;
         }
         if self.refused.contains(&pair) {
@@ -239,11 +239,11 @@ impl<'mir> Fitting<'mir> {
         }
         let before = self.held.len();
         self.held.push(pair);
-        self.fitting.insert(pair);
+        self.accepted.insert(pair);
         let answer = self.relates(source, target);
         if !answer {
             for assumed in self.held.drain(before..) {
-                self.fitting.remove(&assumed);
+                self.accepted.remove(&assumed);
             }
             self.refused.insert(pair);
         }
@@ -257,10 +257,11 @@ impl<'mir> Fitting<'mir> {
     )]
     fn relates(&mut self, source: TypeId, target: TypeId) -> bool {
         let mir = self.mir;
-        let (Some(from), Some(to)) = (mir.types.get(source), mir.types.get(target)) else {
+        let (Some(held_type), Some(wanted_type)) = (mir.types.get(source), mir.types.get(target))
+        else {
             return false;
         };
-        match (from, to) {
+        match (held_type, wanted_type) {
             // `any` is assigned to everything, and everything to `unknown`.
             (Type::Unknown | Type::Never, _) | (_, Type::Unknown) => true,
             (Type::Mapped(base), _) => self.fits(*base, target),
@@ -283,7 +284,7 @@ impl<'mir> Fitting<'mir> {
                     && held
                         .iter()
                         .zip(wanted)
-                        .all(|(from, to)| self.fits(*from, *to))
+                        .all(|(held_item, wanted_item)| self.fits(*held_item, *wanted_item))
             }
             (Type::Function(held), Type::Function(wanted)) => self.function(held, wanted),
             (
@@ -297,7 +298,7 @@ impl<'mir> Fitting<'mir> {
                     && args
                         .iter()
                         .zip(to_args)
-                        .all(|(from, to)| self.fits(*from, *to))
+                        .all(|(held_item, wanted_item)| self.fits(*held_item, *wanted_item))
             }
             (Type::Class { .. }, Type::Class { .. }) => {
                 self.record(source, target).is_some_and(|tests| {

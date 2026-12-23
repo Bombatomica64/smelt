@@ -1074,22 +1074,22 @@ impl FunctionEmitter<'_> {
         Ok(arms.join(", "))
     }
 
-    /// Whether the property `test` names, of `value` stored as `owner`, holds
-    /// one of the test's literals.
+    /// Whether the property `wanted` names, of `value` stored as `owner`, holds
+    /// one of its literals.
     fn literal_test(
         &self,
         value: &RustExpr,
         owner: TypeId,
-        test: &LiteralTest,
+        wanted: &LiteralTest,
     ) -> Result<String, EmitError> {
         let place = if self.is_reference_class_type(owner) {
-            self.reference_field_read_place(value.delimited(), owner, test.field)?
+            self.reference_field_read_place(value.delimited(), owner, wanted.field)?
         } else {
             let field = value.postfix(format!(
                 ".{}",
-                self.context.names().field_text(self.mir, test.field)
+                self.context.names().field_text(self.mir, wanted.field)
             ));
-            if crate::presence_storage::is_presence_field_of_type(self.mir, owner, test.field) {
+            if crate::presence_storage::is_presence_field_of_type(self.mir, owner, wanted.field) {
                 crate::presence_storage::read_place(&field)
                     .delimited()
                     .to_owned()
@@ -1097,11 +1097,11 @@ impl FunctionEmitter<'_> {
                 field.delimited().to_owned()
             }
         };
-        let (held, read) = match self.mir.types.get(test.ty) {
+        let (held, read) = match self.mir.types.get(wanted.ty) {
             Some(Type::Optional(inner, _)) => (*inner, "*smelt_literal".to_owned()),
-            _ => (test.ty, place.clone()),
+            _ => (wanted.ty, place.clone()),
         };
-        let options = test
+        let comparisons = wanted
             .literals
             .iter()
             .filter_map(|literal| match literal {
@@ -1120,12 +1120,12 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Vec<_>>();
         // A literal no emitted value compares to is never held.
-        let options = match options.as_slice() {
+        let options = match comparisons.as_slice() {
             [] => "false".to_owned(),
             [only] => only.clone(),
             several => format!("({})", several.join(" || ")),
         };
-        Ok(if held == test.ty {
+        Ok(if held == wanted.ty {
             options
         } else {
             format!("({place}).as_ref().is_none_or(|smelt_literal| {options})")

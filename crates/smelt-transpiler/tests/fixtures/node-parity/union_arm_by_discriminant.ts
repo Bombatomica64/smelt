@@ -79,7 +79,9 @@ interface OutPx { size: PlainPx; note: string; more?: number }
 interface OutEm { size: PlainEm; note: string; more?: number }
 const nested = (value: OutEm | OutPx): string => `${show(value.size)} ${value.note}`;
 const nestedPlain = (value: InPx | InEm): string => nested(value);
-console.log(nestedPlain({ size: px, note: "p" }), nestedPlain({ size: em, note: "e" }));
+const inPx: InPx = { size: px, note: "p" };
+const inEm: InEm = { size: em, note: "e" };
+console.log(nestedPlain(inPx), nestedPlain(inEm));
 
 // Narrowed: the arm the check rules out never arrives.
 const narrowed = (value: PlainPx | PlainEm | string): string => {
