@@ -69,9 +69,11 @@ impl<T> SmeltOwnedOptionCloned<T> for Option<T> {
 //~ plain insertion order: keys that spell a canonical array index come
 //~ first in ascending numeric order, and only then do the remaining
 //~ string keys follow in insertion order. `SmeltRecord`/`SmeltObject`
-//~ therefore keep `entries` (the own-key-ordered vector in `SmeltFieldStore`) in that canonical order at INSERT time — one
-//~ ordered structure, so `keys()`/`iter()`/`serialize` can read the order
-//~ as a fact instead of re-deriving (or, as they once did, re-sorting) it.
+//~ therefore keep `entries` in that canonical order at INSERT time
+//~ (`SmeltFieldStore::insert`), so `keys()`/`iter()`/`serialize` can read the
+//~ order as a fact instead of re-deriving (or, as they once did, re-sorting)
+//~ it. In a Python program (`js_key_order` off) every key appends: a Python
+//~ dict keeps plain insertion order.
 /// Return the canonical array index a JavaScript property key spells.
 //~
 //~ Only the canonical decimal spelling of a `u32` below `u32::MAX` is an
@@ -143,39 +145,19 @@ impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> 
 //= smelt_tuple_property_key!(A 0, B 1, C 2, D 3, E 4, F 5);
 // @smelt:end
 
-//~ In a Python program (`js_key_order` off) every key appends: a Python dict
-//~ keeps plain insertion order.
-/// Return the position a newly inserted key takes in a JavaScript own-key order.
-//~
-//~ `entries` keeps its array-index keys as a sorted leading run, so the slot
-//~ is found with two binary searches: one for the end of that run, one for
-//~ the ascending slot inside it. A non-index key appends. Appending keys in
-//~ ascending index order therefore stays linear overall, never quadratic.
-fn smelt_js_key_order_position<K: SmeltPropertyKey, V>(entries: &[SmeltFieldEntry<K, V>], key: &K) -> usize {
-// @smelt:if js_key_order
-    let Some(index) = key.smelt_array_index() else { return entries.len() };
-    let indexed = entries.partition_point(|entry| entry.key.smelt_array_index().is_some());
-    entries[..indexed].partition_point(|entry| entry.key.smelt_array_index().is_some_and(|existing| existing < index))
-// @smelt:else
-    //~ A Python program's dicts keep plain insertion order: a key that spells
-    //~ an array index is not moved to the front, as JavaScript moves it.
-//=     let _ = key;
-//=     entries.len()
-// @smelt:end
-}
-
 impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> {
-    //~ The key, value and entry at insertion position `index` among the
-    //~ record's source keys (internal `__smelt` keys skipped), read live (see
-    //~ `SmeltJsMap::smelt_key_at`).
+    //~ The positions of the record's source keys (internal `__smelt` keys
+    //~ skipped), read live (see `SmeltJsMap::smelt_end`).
     #[allow(dead_code)]
-    fn smelt_live_len(&self) -> usize { self.store.borrow().entries().iter().filter(|entry| !entry.key.smelt_is_internal_key()).count() }
+    fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
     #[allow(dead_code)]
-    fn smelt_entry_at(&self, index: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries().iter().filter(|entry| !entry.key.smelt_is_internal_key()).nth(index).map(|entry| (entry.key.clone(), entry.value.clone())) }
+    fn smelt_next_position(&self, from: usize) -> usize { let store = self.store.borrow(); let mut position = store.entries.next_position(from); while store.entries.at(position).is_some_and(|entry| entry.key.smelt_is_internal_key()) { position = store.entries.next_position(position + 1); } position }
     #[allow(dead_code)]
-    fn smelt_key_at(&self, index: usize) -> Option<K> where V: Clone { self.smelt_entry_at(index).map(|(key, _)| key) }
+    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries.at(position).map(|entry| (entry.key.clone(), entry.value.clone())) }
     #[allow(dead_code)]
-    fn smelt_value_at(&self, index: usize) -> Option<V> where V: Clone { self.smelt_entry_at(index).map(|(_, value)| value) }
+    fn smelt_key_at(&self, position: usize) -> Option<K> { self.store.borrow().entries.at(position).map(|entry| entry.key.clone()) }
+    #[allow(dead_code)]
+    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|entry| entry.value.clone()) }
 // @smelt:if reference_origins
     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) } }
 // @smelt:else
@@ -199,16 +181,16 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     fn insert(&self, key: K, value: V) -> Option<V> { /*@if live_views*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
     fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if live_views*/self.store.sync(); /*@end*//*@if live_views*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
     fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if live_views*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if live_views*/)/*@end*/ }
-    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>().into_iter() }
-    fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries().iter().map(|entry| entry.key.clone()).collect::<Vec<_>>().into_iter() }
-    fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().iter().map(|entry| entry.value.clone()).collect::<Vec<_>>().into_iter() }
+    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>().into_iter() }
+    fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries().map(|entry| entry.key.clone()).collect::<Vec<_>>().into_iter() }
+    fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries().map(|entry| entry.value.clone()).collect::<Vec<_>>().into_iter() }
     fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
     fn clear(&self) { /*@if live_views*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default(); }
 // @smelt:if js_key_order
 // @smelt:else
     //~ Remove and return the last entry (Python `dict.popitem()`); only a
     //~ Python program can ask for it.
-//=     fn pop_last(&self) -> Option<(K, V)> { let key = self.store.borrow().entries().last()?.key.clone(); let value = self.remove(&key)?; Some((key, value)) }
+//=     fn pop_last(&self) -> Option<(K, V)> { let key = self.store.borrow().entries.last()?.key.clone(); let value = self.remove(&key)?; Some((key, value)) }
 // @smelt:end
     //~ The default is a CLOSURE, not a value. A JavaScript accumulator loop
     //~ (`groupBy`, `countBy`, `uniqBy`) calls this once per element and the key
@@ -290,7 +272,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> PartialEq for S
     //~ Compared entry-by-entry and order-INSENSITIVELY, matching the `HashMap`
     //~ equality this replaces: JavaScript own-key order is observable through
     //~ enumeration, not through deep equality.
-    fn eq(&self, other: &Self) -> bool { /*@if live_views*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().iter().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
+    fn eq(&self, other: &Self) -> bool { /*@if live_views*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: Eq> Eq for SmeltRecord<K, V> {}
@@ -301,7 +283,7 @@ impl<K, V> PartialEq<::std::collections::HashMap<K, V>> for SmeltRecord<K, V> wh
     //~ `HashMap` (`RandomState`), and `eq` requires both sides to share a hasher
     //~ type. Equality does not depend on the hasher, so this compares the
     //~ contents directly.
-    fn eq(&self, other: &::std::collections::HashMap<K, V>) -> bool { let store = self.store.borrow(); store.len() == other.len() && store.entries().iter().all(|entry| other.get(&entry.key).is_some_and(|found| *found == entry.value)) }
+    fn eq(&self, other: &::std::collections::HashMap<K, V>) -> bool { let store = self.store.borrow(); store.len() == other.len() && store.entries().all(|entry| other.get(&entry.key).is_some_and(|found| *found == entry.value)) }
 }
 
 // @smelt:item-end

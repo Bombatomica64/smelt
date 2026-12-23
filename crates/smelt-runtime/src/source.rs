@@ -355,6 +355,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/regexp_match.rs"),
     },
     RuntimeModule {
+        name: "slots",
+        source: include_str!("runtime/slots.rs"),
+    },
+    RuntimeModule {
         name: "sqlite",
         source: include_str!("runtime/sqlite.rs"),
     },
