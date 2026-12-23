@@ -14,18 +14,28 @@
 //! so `arr[i]` indexes directly instead of round-tripping through `f64`. This
 //! pass does that when it can PROVE the change is unobservable:
 //!
-//! * **Behavioral requirement.** Every definition of the local is an integer
-//!   constant, a copy of another proven local, `a + b` / `a - b` of proven locals
-//!   and integer constants, or a `.length` read; and interval analysis over the
-//!   control-flow graph (with branch refinement on `<`, `<=`, `>`, `>=`, `==`,
-//!   `!=` guards against proven locals, constants and lengths) bounds every
-//!   definition to `[-2^53, 2^53]`, where `f64` addition and subtraction of
-//!   integers are exact. Nothing else produces a value: no multiplication (the
-//!   `-0` producer), no division, no unary minus, no call result, no parameter,
-//!   no closure capture. Such a value is never `NaN`, `±Infinity`, `-0` or a
-//!   fraction, so integer arithmetic agrees with `f64` arithmetic on it, and
-//!   JavaScript prints it exactly as Rust prints the integer. A shape that is
-//!   not provable keeps its `f64`; the pass never inserts a runtime check.
+//! * **Behavioral requirement.** Interval analysis over the control-flow graph
+//!   (with branch refinement on `<`, `<=`, `>`, `>=`, `==`, `!=` guards) bounds
+//!   every value of the local to `[-2^53, 2^53]`, where `f64` holds each whole
+//!   number, and every definition is one of
+//!   * an integer constant, a copy of a proven local or a `.length` read;
+//!   * `a + b`, `a - b`, `a * b` or `a % b` of proven locals and constants. A
+//!     product that may be `-0` (zero times a negative) is not proven, nor a
+//!     remainder of a negative number (`-0` again) or by zero (`NaN`);
+//!   * `Math.floor(a / b)`, `Math.trunc(a / b)` or `(a / b) | 0` of a dividend
+//!     that is not negative and a divisor of one or more;
+//!   * a bit operator, a shift or `Math.imul`, whose result is an int32 (a
+//!     uint32 for `>>>`) whatever it reads.
+//!
+//!   Such a value is never `NaN`, `±Infinity`, `-0` or a fraction, so integer
+//!   arithmetic agrees with `f64` arithmetic on it, and JavaScript prints it
+//!   exactly as Rust prints the integer. A shape that is not provable keeps its
+//!   `f64`; the pass never inserts a runtime check. The rules are in
+//!   [`arithmetic`] and proved in `AnTT`; [`operations`] picks the integer code.
+//! * **Parameters.** A parameter counts as defined by the arguments of every
+//!   call, where every call is known ([`parameters`]). The parameters of an
+//!   exported function, a method, a closure and a function called as a value
+//!   keep their type, and so does every result.
 //! * **Type-preservation requirement.** The retyped local becomes
 //!   [`Type::FixedInt`]: `usize` when every value of it and of every proven
 //!   local it is compared or combined with is non-negative (an index counter,
@@ -35,6 +45,11 @@
 //!   template literal, arithmetic with an unproven `number` — the pass inserts an
 //!   explicit, exact `ToFloat` conversion temporary, so no consumer outside the
 //!   integer-closed forms ever sees the integer type.
+//! * **Profit.** A local becomes an integer where a hand-written port would make
+//!   it one: it indexes a list, it is a counter, or its operators gain more
+//!   than its conversions cost ([`profitable`]).
+//!
+//! [`check`] then verifies the conclusions once more, without the analysis.
 //!
 //! The pass only runs on JavaScript-sourced bodies: a Python `float` prints
 //! `1.0` where an integer prints `1`, so the "prints identically" half of the
@@ -51,7 +66,7 @@ use std::collections::{HashMap, HashSet};
 use arithmetic::Range;
 use operations::{Form, Quotients};
 use parameters::{Known, ParameterWidths, Solution};
-use smelt_hir::{BinOp, IntWidth, Language, PrimitiveCastOp, Type, TypeId, TypeInterner, UnaryOp};
+use smelt_hir::{BinOp, IntWidth, Language, PrimitiveCastOp, Span, Type, TypeId, TypeInterner, UnaryOp};
 
 use crate::{
     BasicBlock, BlockId, Callee, Constant, FuncId, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir, Operand,
@@ -645,7 +660,7 @@ impl Prepared {
     }
 
     /// The analysis of `blocks` when the parameters hold `parameters` on entry.
-    const fn analysis<'body>(
+    fn analysis<'body>(
         &'body self,
         blocks: &'body [BasicBlock],
         parameters: &'body HashMap<LocalId, Value>,
@@ -774,6 +789,9 @@ impl Plan {
             .into_iter()
             .map(|(local, width)| (local, types.intern(Type::FixedInt(width))))
             .collect();
+        let Some(span) = blocks.first().map(|block| block.span) else {
+            return false;
+        };
         let mut rewriter = Rewriter {
             locals,
             widths: &self.widths,
@@ -782,6 +800,7 @@ impl Plan {
             forms: &self.forms,
             quotients,
             parameters,
+            span,
         };
         let divided = rewriter.divided_quotients(blocks);
         for (index, block) in blocks.iter_mut().enumerate() {
@@ -2045,6 +2064,8 @@ struct Rewriter<'body> {
     quotients: &'body Quotients,
     /// The parameters of the program that became integers.
     parameters: &'body ParameterWidths,
+    /// Where the block being rewritten is in the source.
+    span: Span,
 }
 
 impl Rewriter<'_> {
@@ -2105,6 +2126,7 @@ impl Rewriter<'_> {
         block: &mut BasicBlock,
         divided: &HashSet<Definition>,
     ) {
+        self.span = block.span;
         let statements = std::mem::take(&mut block.statements);
         let mut rewritten = Vec::with_capacity(statements.len());
         for (position, mut statement) in statements.into_iter().enumerate() {
@@ -2278,12 +2300,11 @@ impl Rewriter<'_> {
         prelude: &mut Vec<Statement>,
     ) -> Operand {
         let ty = self.types.intern(Type::FixedInt(width));
-        let span = self.locals.first().map(|decl| decl.span).unwrap_or_default();
         let dest = LocalId(u32::try_from(self.locals.len()).unwrap_or(u32::MAX));
         self.locals.push(LocalDecl {
             ty,
             kind: LocalKind::Temp,
-            span,
+            span: self.span,
             init: crate::LocalInit::Definite,
         });
         prelude.push(Statement::Assign { dest, value });

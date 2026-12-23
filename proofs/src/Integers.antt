@@ -1,5 +1,5 @@
 -- The rules of `integer_range/arithmetic.rs` that `Int32` does not have: `Math.floor(a / b)`, `<<`,
--- `|`, `^`, `Math.imul`, and a shift of a value whose range is known. `+`, `-`, `*`, `%`, a negation,
+-- `|`, `^`, `Math.imul`, and a shift of a value whose range is known. `+`, `-`, `*`, `%`,
 -- `&` and `>>>` are `Int32`'s, theorem by theorem.
 from Prim.Native.Nat use
     bit_or, bit_xor, ℕ, ◌%◌ as ◌%ₙ◌, ◌*◌ as ◌*ₙ◌, ◌/◌ as ◌/ₙ◌, ◌<◌ as ◌<ₙ◌, ◌^◌ as ◌^ₙ◌

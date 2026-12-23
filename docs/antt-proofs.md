@@ -78,7 +78,7 @@ There is no axiom and no hole. Notes on the edges:
 
 `Integers` proves the rest of what `integer_range.rs` uses:
 
-- `+`, `-`, `*`, `%`, a negation, `&` and `>>>` follow the rules of `Int32`, so they have no theorem here.
+- `+`, `-`, `*`, `%`, `&` and `>>>` follow the rules of `Int32`, so they have no theorem here.
 - `floor_exact` takes the double nearest `a / b` as a fraction, and asks two things of it: it is not below a
   whole number that `a / b` reaches, and it is above `a / b` by at most a part in 2^53. IEEE 754 gives both.
 - A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
