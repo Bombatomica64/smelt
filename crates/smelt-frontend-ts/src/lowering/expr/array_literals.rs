@@ -195,6 +195,10 @@ impl ModuleBuilder<'_> {
     /// Project a UNION hint to the arm an array literal can be lowered at, and
     /// an optional one to its present type: a literal is never absent.
     ///
+    /// An optional slot whose present type is erased (`unknown`, a type
+    /// parameter) says nothing of the literal, whose items keep their own
+    /// types: its hint stays as it is.
+    ///
     /// Answers any other hint unchanged, and `None` -> `None`.
     /// A union contributes an arm only when exactly ONE of its members is a
     /// list or a tuple: with two candidate arms (`string[] | number[]`) the
@@ -205,6 +209,12 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
         let hint = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, type_hint?).0;
+        if matches!(
+            self.ctx.krate.types.get(hint),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+        ) {
+            return type_hint;
+        }
         let type_hint = Some(hint);
         let Some(Type::Union(items)) = self.ctx.krate.types.get(hint) else {
             return type_hint;

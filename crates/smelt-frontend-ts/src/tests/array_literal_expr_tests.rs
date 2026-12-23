@@ -137,3 +137,30 @@ class Registry {
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())
 }
+
+/// An optional slot whose present type is erased says nothing of the literal
+/// written in it: `flat([[1, 2]])` for `flat(data?: unknown)` keeps its inner
+/// list of numbers, and only the whole value is erased.
+#[test]
+fn a_literal_in_an_erased_optional_slot_keeps_its_items_types() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_ok(
+        ts!(r"
+function flat(data?: unknown): void {}
+export function run(): void {
+  flat([[1, 2]]);
+}
+"),
+        &mut ctx,
+    )?;
+    let float = ctx.krate.types.intern(Type::Float);
+    let numbers = ctx.krate.types.intern(Type::List(float));
+    ensure!(
+        ctx.krate
+            .bodies
+            .iter()
+            .flat_map(|body| body.exprs.iter())
+            .any(|expr| matches!(expr.kind, ExprKind::ListLit(_)) && expr.ty == numbers)
+    );
+    Ok(())
+}
