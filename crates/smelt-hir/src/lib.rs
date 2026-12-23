@@ -37,8 +37,9 @@
     reason = "HIR compact formatter sections are kept together for readable output structure"
 )]
 
-mod body;
 /// HIR body structures and control-flow nodes.
+mod body;
+/// Where a Python `bool` is stored as an `int`.
 mod bool_at_int;
 /// Erasure reasons recorded where lowering chooses `Type::Unknown`.
 pub mod erasure;

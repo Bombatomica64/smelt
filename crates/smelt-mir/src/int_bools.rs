@@ -235,9 +235,10 @@ fn field_ty(mir: &Mir, record: TypeId, field: Symbol) -> Option<TypeId> {
 
 /// The type of an element of the container type `container`.
 fn element_ty(types: &TypeInterner, container: TypeId) -> Option<TypeId> {
-    match types.get(container)? {
-        Type::List(item) | Type::Dict(_, item) => Some(*item),
-        _ => None,
+    if let Type::List(item) | Type::Dict(_, item) = types.get(container)? {
+        Some(*item)
+    } else {
+        None
     }
 }
 
