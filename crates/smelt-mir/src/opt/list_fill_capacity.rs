@@ -38,7 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, IntWidth, PrimitiveCastOp, Span, Type, TypeId, TypeInterner};
+use smelt_hir::{BinOp, IntWidth, PrimitiveCastOp, Span, Type, TypeId, TypeInterner, UnaryOp};
 
 use crate::{
     BasicBlock, BlockId, Body, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand,
@@ -341,6 +341,14 @@ impl<'a> Graph<'a> {
         let Some(value) = assigned_in(header, named) else {
             return Some(End::Local(named));
         };
+        // `-1` is a negation of `1`.
+        if let Rvalue::Unary {
+            op: UnaryOp::Neg,
+            operand: negated,
+        } = value
+        {
+            return constant_number(negated).map(|number| End::Constant(-number));
+        }
         let unseen = match value {
             // The length of a list or a string is stored; no getter runs.
             Rvalue::Len { operand: measured } => {
@@ -792,6 +800,7 @@ mod tests {
             ("let i = 0; i < 7; i += 3", 3),
             ("let i = 9; i >= 0; i -= 2", 5),
             ("let i = 5; i > 5; i--", 0),
+            ("let i = 5; i > -1; i--", 6),
             ("let i = 0; i < -3; i++", 0),
         ] {
             let text = filling(head, "out.push(1);");
