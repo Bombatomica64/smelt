@@ -28,10 +28,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
+use oxc::ast::StaticPropertyName;
 use oxc::ast::ast::{
-    Program, TSIntersectionType, TSMethodSignature, TSPropertySignature, TSSignature, TSTupleType,
-    TSType, TSTypeAliasDeclaration, TSTypeLiteral, TSTypeName, TSTypeParameterInstantiation,
-    TSTypeReference, TSUnionType,
+    Program, PropertyKey, TSIntersectionType, TSMethodSignature, TSPropertySignature, TSSignature,
+    TSTupleType, TSType, TSTypeAliasDeclaration, TSTypeLiteral, TSTypeName,
+    TSTypeParameterInstantiation, TSTypeReference, TSUnionType,
 };
 use oxc::ast_visit::{Visit, walk};
 
@@ -129,6 +130,14 @@ fn is_plain_object_type(ty: &TSType<'_>) -> bool {
         )))
 }
 
+/// The name a property key adds to a path; empty when only the program run
+/// knows it.
+fn key_step(key: &PropertyKey<'_>) -> String {
+    key.static_name()
+        .and_then(StaticPropertyName::into_cow_str)
+        .map_or_else(String::new, std::borrow::Cow::into_owned)
+}
+
 /// What the right-hand side of one alias names.
 struct AliasBody {
     /// The alias's type parameters.
@@ -210,14 +219,14 @@ impl<'a> Visit<'a> for AliasBody {
     }
 
     fn visit_ts_property_signature(&mut self, property: &TSPropertySignature<'a>) {
-        let name = property.key.static_name().unwrap_or_default();
+        let name = key_step(&property.key);
         self.step(&format!(".{name}"), |body| {
             walk::walk_ts_property_signature(body, property);
         });
     }
 
     fn visit_ts_method_signature(&mut self, method: &TSMethodSignature<'a>) {
-        let name = method.key.static_name().unwrap_or_default();
+        let name = key_step(&method.key);
         self.step(&format!(".{name}()"), |body| {
             walk::walk_ts_method_signature(body, method);
         });
