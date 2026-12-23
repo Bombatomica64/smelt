@@ -948,14 +948,10 @@ impl FunctionEmitter<'_> {
             };
             // `super.method()` reaches the ancestor's copy, not the override
             // the receiver's own method and slot hold.
-            let super_copy = match self.mir.types.get(self.operand_ty(receiver)?) {
-                Some(Type::Class { name, .. })
-                    if self.context.is_super_call(self.mir, *name, function.id) =>
-                {
-                    crate::classes::super_copy_name(self.context, function)
-                }
-                _ => None,
-            };
+            let super_copy = self
+                .written_receiver_class(receiver)?
+                .filter(|class| self.context.is_super_call(self.mir, *class, function.id))
+                .and_then(|_| crate::classes::super_copy_name(self.context, function));
             let method_name = match &super_copy {
                 Some(name) => name.clone(),
                 None => self.method_rust_name(method)?,
