@@ -18,11 +18,11 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 
 /// The arms of a union a filter tells apart.
-pub(super) struct FilteredArms {
+struct FilteredArms {
     /// The arms assignable to the filter.
-    pub(super) assignable: Vec<TypeId>,
+    assignable: Vec<TypeId>,
     /// The other arms.
-    pub(super) others: Vec<TypeId>,
+    others: Vec<TypeId>,
 }
 
 /// One property of a filter.
@@ -34,21 +34,57 @@ struct FilterProperty {
 }
 
 impl ModuleBuilder<'_> {
-    /// The arms of `base` that `filter` accepts, and the others.
-    ///
-    /// `None` when `filter` is not made of object types written in place, or
-    /// when an arm of `base` is an object whose properties are not declared
-    /// one by one (a dictionary, a type parameter): it can be told only by the
-    /// checker.
-    pub(super) fn arms_filtered_by(
+    /// `Extract<base, extracted>` made of the arms of `base`; `None` when they
+    /// cannot be told apart here ([`Self::arms_filtered_by`]).
+    pub(super) fn extracted_arms(
+        &mut self,
+        base: &TSType<'_>,
+        extracted: &TSType<'_>,
+    ) -> Result<Option<TypeId>, SmeltError> {
+        let Some(literals) = object_types(extracted) else {
+            return Ok(None);
+        };
+        let records_before = self.ctx.krate.erasures.len();
+        let base = self.ts_type_to_hir(base)?;
+        let Some(arms) = self.arms_filtered_by(base, &literals)? else {
+            // The answer is another type's, which never mentions `base`.
+            self.ctx.krate.erasures.truncate(records_before);
+            return Ok(None);
+        };
+        Ok(Some(self.union_of_arms(arms.assignable)))
+    }
+
+    /// `Exclude<base, excluded>` made of the arms of `base`; `None` when they
+    /// cannot be told apart here ([`Self::arms_filtered_by`]).
+    pub(super) fn arms_without(
         &mut self,
         base: TypeId,
-        filter: &TSType<'_>,
-    ) -> Result<Option<FilteredArms>, SmeltError> {
-        let mut literals = Vec::new();
-        if !collect_object_types(filter, &mut literals) {
+        excluded: &TSType<'_>,
+    ) -> Result<Option<TypeId>, SmeltError> {
+        let Some(literals) = object_types(excluded) else {
             return Ok(None);
-        }
+        };
+        let records_before = self.ctx.krate.erasures.len();
+        let Some(arms) = self.arms_filtered_by(base, &literals)? else {
+            // The caller lowers the filter itself, and records its erasures.
+            self.ctx.krate.erasures.truncate(records_before);
+            return Ok(None);
+        };
+        Ok(Some(self.union_of_arms(arms.others)))
+    }
+
+    /// The arms of `base` that one of the object types `literals` accepts, and
+    /// the others.
+    ///
+    /// `None` when an object type declares anything but annotated properties,
+    /// or when an arm of `base` is an object whose properties are not declared
+    /// one by one (a dictionary, a type parameter): it can be told only by the
+    /// checker.
+    fn arms_filtered_by(
+        &mut self,
+        base: TypeId,
+        literals: &[&TSTypeLiteral<'_>],
+    ) -> Result<Option<FilteredArms>, SmeltError> {
         let mut filters = Vec::new();
         for literal in literals {
             let Some(properties) = self.filter_properties(literal)? else {
@@ -78,7 +114,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The union of `arms`; `never` without any.
-    pub(super) fn union_of_arms(&mut self, arms: Vec<TypeId>) -> TypeId {
+    fn union_of_arms(&mut self, arms: Vec<TypeId>) -> TypeId {
         if arms.is_empty() {
             return self.ctx.krate.types.intern(Type::Never);
         }
@@ -178,23 +214,16 @@ fn admits(literals: &[Literal], value: &Literal) -> bool {
     literals.iter().any(|literal| literal == value)
 }
 
-/// Adds the object types `filter` is a union of; whether it is one.
-fn collect_object_types<'ast, 'src>(
-    filter: &'ast TSType<'src>,
-    literals: &mut Vec<&'ast TSTypeLiteral<'src>>,
-) -> bool {
+/// The object types written in place that `filter` is a union of; `None` when
+/// it is anything else.
+fn object_types<'ast, 'src>(filter: &'ast TSType<'src>) -> Option<Vec<&'ast TSTypeLiteral<'src>>> {
     match filter {
-        TSType::TSTypeLiteral(literal) => {
-            literals.push(literal);
-            true
+        TSType::TSTypeLiteral(literal) => Some(vec![literal]),
+        TSType::TSParenthesizedType(inner) => object_types(&inner.type_annotation),
+        TSType::TSUnionType(union) => {
+            let parts: Option<Vec<_>> = union.types.iter().map(object_types).collect();
+            parts.map(|parts| parts.concat())
         }
-        TSType::TSParenthesizedType(inner) => {
-            collect_object_types(&inner.type_annotation, literals)
-        }
-        TSType::TSUnionType(union) => union
-            .types
-            .iter()
-            .all(|member| collect_object_types(member, literals)),
-        _ => false,
+        _ => None,
     }
 }

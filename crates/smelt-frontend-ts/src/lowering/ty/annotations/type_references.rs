@@ -329,17 +329,14 @@ impl ModuleBuilder<'_> {
                     .required_record_type(base, span)?
                     .unwrap_or_else(|| self.mapped_over(base)))
             }
-            ("Extract", [base, extracted]) => {
-                let base_ty = self.ts_type_to_hir(base)?;
-                match self.arms_filtered_by(base_ty, extracted)? {
-                    Some(arms) => Ok(self.union_of_arms(arms.assignable)),
-                    None => self.ts_type_to_hir(extracted),
-                }
-            }
+            ("Extract", [base, extracted]) => match self.extracted_arms(base, extracted)? {
+                Some(arms) => Ok(arms),
+                None => self.ts_type_to_hir(extracted),
+            },
             ("Exclude", [base, excluded]) => {
                 let base_ty = self.ts_type_to_hir(base)?;
-                if let Some(arms) = self.arms_filtered_by(base_ty, excluded)? {
-                    return Ok(self.union_of_arms(arms.others));
+                if let Some(others) = self.arms_without(base_ty, excluded)? {
+                    return Ok(others);
                 }
                 let excluded_ty = self.ts_type_to_hir(excluded)?;
                 Ok(self.union_without_members(base_ty, excluded_ty))
