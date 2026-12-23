@@ -113,7 +113,7 @@ interface Two { code: 2; at: string }
 type From = Half | number;
 type To = One | Two | number;",
     );
-    assert_eq!(text.matches(" if value.code == ").count(), 1, "{text}");
+    assert_eq!(text.matches(".code == ").count(), 1, "{text}");
     assert_eq!(excluded(&text), 0, "`1` and `2` are all there is: {text}");
 }
 
@@ -128,10 +128,14 @@ interface L { k: "l" }
 interface B { k: "a"; next?: B | M; v: number }
 interface M { k: "l"; extra?: string }
 interface C { k: "a"; next?: C | O; v: number }
-interface O { k: "l"; required: string }
+interface O { k: "l"; extra: number }
 type From = A | C | string;
 type To = B | string;"#,
     );
     assert_eq!(copied(&text), 1, "`A` fits `B`: {text}");
+    assert!(
+        text.contains("A has property next at another type"),
+        "{text}"
+    );
     assert_eq!(excluded(&text), 1, "`O` does not fit `L`'s place: {text}");
 }

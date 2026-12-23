@@ -1066,22 +1066,37 @@ impl FunctionEmitter<'_> {
     fn copied_because(&self, source: TypeId, target: TypeId) -> String {
         let properties = |ty: TypeId| self.structural_record_fields(ty).unwrap_or_default();
         let held = properties(source);
-        let lacking = properties(target)
-            .into_iter()
-            .filter(|wanted| held.iter().all(|field| field.name != wanted.name))
-            .filter_map(|wanted| self.symbol_source_name(wanted.name).ok().map(str::to_owned))
-            .collect::<Vec<_>>();
-        if lacking.is_empty() {
-            return self.record_copy_reason(source, target).map_or_else(
+        let mut lacking = Vec::new();
+        let mut retyped = Vec::new();
+        for wanted in properties(target) {
+            let Ok(name) = self.symbol_source_name(wanted.name) else {
+                continue;
+            };
+            match held.iter().find(|field| field.name == wanted.name) {
+                None => lacking.push(name.to_owned()),
+                Some(field)
+                    if crate::structural_views::field_access(self.mir, field.ty, wanted.ty)
+                        .is_none() =>
+                {
+                    retyped.push(name.to_owned());
+                }
+                Some(_) => {}
+            }
+        }
+        let actual = self.js_type_name(source);
+        if !lacking.is_empty() {
+            format!("{actual} has no property {}", lacking.join(", "))
+        } else if !retyped.is_empty() {
+            format!(
+                "{actual} has property {} at another type",
+                retyped.join(", ")
+            )
+        } else {
+            self.record_copy_reason(source, target).map_or_else(
                 || "its parts are stored at other types".to_owned(),
                 |reason| reason.replace('-', " "),
-            );
+            )
         }
-        format!(
-            "{} has no property {}",
-            self.js_type_name(source),
-            lacking.join(", ")
-        )
     }
 
     /// The `match` arms of arm `index` of the union `source_name`, a value of
