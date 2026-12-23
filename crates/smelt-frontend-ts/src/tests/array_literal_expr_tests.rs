@@ -147,20 +147,25 @@ fn a_literal_in_an_erased_optional_slot_keeps_its_items_types() -> Result<(), St
     lower_ok(
         ts!(r"
 function flat(data?: unknown): void {}
+function items(data?: unknown[]): void {}
 export function run(): void {
   flat([[1, 2]]);
+  items([["a"]]);
 }
 "),
         &mut ctx,
     )?;
     let float = ctx.krate.types.intern(Type::Float);
-    let numbers = ctx.krate.types.intern(Type::List(float));
-    ensure!(
-        ctx.krate
-            .bodies
-            .iter()
-            .flat_map(|body| body.exprs.iter())
-            .any(|expr| matches!(expr.kind, ExprKind::ListLit(_)) && expr.ty == numbers)
-    );
+    let text = ctx.krate.types.intern(Type::String);
+    for item in [float, text] {
+        let list = ctx.krate.types.intern(Type::List(item));
+        ensure!(
+            ctx.krate
+                .bodies
+                .iter()
+                .flat_map(|body| body.exprs.iter())
+                .any(|expr| matches!(expr.kind, ExprKind::ListLit(_)) && expr.ty == list)
+        );
+    }
     Ok(())
 }
