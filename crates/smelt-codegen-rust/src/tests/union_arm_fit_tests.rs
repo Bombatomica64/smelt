@@ -45,7 +45,14 @@ type From = PlainEm | PlainPx;
 type To = Px | Em;"#,
     );
     assert_eq!(excluded(&text), 0, "every arm fits one: {text}");
-    assert_eq!(text.matches("=> SmeltUnion").count(), 2, "{text}");
+    assert!(
+        text.contains("(Px(value.0.clone()))"),
+        "`px` is `Px`: {text}"
+    );
+    assert!(
+        text.contains("(Em(value.0.clone()))"),
+        "`em` is `Em`: {text}"
+    );
     assert!(!text.contains("SmeltUnknown"), "no erased carrier: {text}");
 }
 

@@ -28,7 +28,9 @@ console.log(farExact({ unit: "m", size: 5, exact: true }), farExact({ unit: "ft"
 // One object alone in the slot of a union.
 const px: PlainPx = { unit: "px", size: 3 };
 const em: PlainEm = { unit: "em", size: 4 };
-console.log(show(px), show(em));
+const metre: Metre = { unit: "m", size: 7, exact: true };
+const foot: Foot = { unit: "ft", size: 8, exact: true };
+console.log(far(metre), far(foot));
 
 // No discriminant: the arm with most of the fields.
 interface Base { id: number }
