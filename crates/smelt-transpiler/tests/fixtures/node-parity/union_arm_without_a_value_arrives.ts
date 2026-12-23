@@ -46,6 +46,10 @@ attempt("parsed null", '{"matched":true,"value":null}', () => {
   const s: State<never> = JSON.parse('{"matched":true,"value":null}');
   return s;
 });
+attempt("parsed into null", '{"k":"b","v":5}', () => {
+  const s: Null<never> = JSON.parse('{"k":"b","v":5}');
+  return s;
+});
 attempt("parsed, optional", five, () => {
   const s: Maybe<never> = JSON.parse(five);
   return s;

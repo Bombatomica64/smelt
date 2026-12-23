@@ -5,6 +5,7 @@ any, no property whole
 any, null whole
 parsed whole
 parsed null whole
+parsed into null whole
 parsed, optional whole
 parsed, no property whole
 parsed list whole
