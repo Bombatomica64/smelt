@@ -440,6 +440,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "json_extras" => Need::JsonExtras,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
+        "shortest_digits" => Need::ShortestDigits,
         "dep_tokio" => Need::DepTokio,
         "dep_genawaiter" => Need::DepGenawaiter,
         "dep_reqwest" => Need::DepReqwest,

@@ -385,6 +385,8 @@ declare_needs! {
     JsonExtras,
     /// Python's number formatting.
     PythonNumberFormat,
+    /// The shortest digits of a number, apart from any layout.
+    ShortestDigits,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
     /// `toExponential`, `toString(radix)`).
     NumberMethods,
@@ -476,6 +478,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
+    (Need::PythonNumberFormat, &[Need::ShortestDigits]),
+    (Need::NumberMethods, &[Need::ShortestDigits]),
     (Need::PyRepr, &[Need::PythonNumberFormat]),
     (Need::ErasedPatternCall, &[Need::Unknown, Need::DepRegress]),
     (Need::PyException, &[Need::PyRepr]),

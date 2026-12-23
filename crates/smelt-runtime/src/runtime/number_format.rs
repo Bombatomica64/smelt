@@ -230,7 +230,7 @@ fn smelt_py_str_repr<S: AsRef<str>>(value: S) -> String {
 //
 // Emitted only for a crate with Python code (a function whose absent value
 // is spelled `None`), so TypeScript programs do not carry it.
-// @smelt:item smelt_shortest_digits when python_number_format | number_methods
+// @smelt:item smelt_shortest_digits when shortest_digits
 /// The shortest decimal digits that read back as `magnitude`, a finite number
 /// above zero, and the exponent that puts it at `d.ddd × 10^exponent`.
 fn smelt_shortest_digits(magnitude: f64) -> (String, i32) {
