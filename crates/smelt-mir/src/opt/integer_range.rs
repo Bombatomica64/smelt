@@ -643,15 +643,18 @@ fn compared_lengths(
         .filter(|(local, sites)| {
             accepted.contains(local)
                 && sites.iter().all(|site| {
+                    let block = blocks.get(site.block);
                     matches!(
-                        &blocks[site.block].statements[site.statement],
-                        Statement::Assign {
-                            value: Rvalue::Len { .. },
-                            ..
-                        } | Statement::AssignPlace {
-                            value: Rvalue::Len { .. },
-                            ..
-                        }
+                        block.and_then(|found| found.statements.get(site.statement)),
+                        Some(
+                            Statement::Assign {
+                                value: Rvalue::Len { .. },
+                                ..
+                            } | Statement::AssignPlace {
+                                value: Rvalue::Len { .. },
+                                ..
+                            }
+                        )
                     )
                 })
         })
@@ -1888,17 +1891,27 @@ mod tests {
     fn intervals_answer_the_shared_cases() {
         // Tests run in the package folder.
         let path = "../../proofs/cases/intervals.json";
-        let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
-        let file: serde_json::Value =
-            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
         let ends = |value: &serde_json::Value| {
             Interval::new(
-                value[0].as_i64().map(i128::from),
-                value[1].as_i64().map(i128::from),
+                value
+                    .get(0)
+                    .and_then(serde_json::Value::as_i64)
+                    .map(i128::from),
+                value
+                    .get(1)
+                    .and_then(serde_json::Value::as_i64)
+                    .map(i128::from),
             )
         };
         let mut ran = 0_usize;
-        for case in file["cases"].as_array().into_iter().flatten() {
+        for case in file
+            .get("cases")
+            .into_iter()
+            .filter_map(serde_json::Value::as_array)
+            .flatten()
+        {
             let (left, right) = (ends(&case["left"]), ends(&case["right"]));
             let result = match case["op"].as_str() {
                 Some("add") => left.add(right),
@@ -1914,14 +1927,15 @@ mod tests {
                         .collect();
                     left.widen(right, &thresholds)
                 }
-                // `Interval` has no product yet.
-                Some("mul") => continue,
-                other => panic!("unknown operation {other:?}"),
+                other => {
+                    assert_eq!(other, Some("mul"), "only the product is not in `Interval`");
+                    continue;
+                }
             };
             assert_eq!(result, ends(&case["result"]), "{case}");
             ran += 1;
         }
-        assert!(ran > 0, "intervals.json has no case to run");
+        assert!(ran > 0, "{path} has no case to run");
     }
 
     /// Lowers `source` to optimized, validated MIR text.

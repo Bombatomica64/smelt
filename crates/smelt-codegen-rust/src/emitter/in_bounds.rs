@@ -1,9 +1,9 @@
 //! Emission of list reads proven in bounds ([`IndexBounds::ProvenInBounds`]).
 //!
 //! `smelt_mir::opt::InBoundsReads` marks a read `xs[i]` when it proves
-//! `0 <= i < xs.len()` on every run reaching it. A hand port
-//! writes `xs[i]` there; this module emits exactly that, as
-//! `xs.borrow()[i].clone()` instead of the total read
+//! `0 <= i < xs.len()` on every run reaching it. A hand port writes `xs[i]`
+//! there; this module emits exactly that, as `xs.borrow()[i]` for a number or a
+//! `bool` and `xs.borrow()[i].clone()` for the rest, instead of the total read
 //! `xs.borrow().get(i).cloned().unwrap_or_else(|| missing)`.
 //!
 //! Both answer the same value whenever the fact holds (an in-range slot is
@@ -31,12 +31,15 @@ impl FunctionEmitter<'_> {
         if bounds != IndexBounds::ProvenInBounds {
             return Ok(None);
         }
-        if !matches!(
-            self.mir.types.get(self.local_decl(base)?.ty),
-            Some(Type::List(_))
-        ) {
+        let Some(Type::List(element)) = self.mir.types.get(self.local_decl(base)?.ty) else {
             return Ok(None);
-        }
+        };
+        // `f64`, `bool` and the integers are `Copy`: the read is already a value.
+        let copied = matches!(
+            self.mir.types.get(*element),
+            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
+        );
+        let clone = if copied { "" } else { ".clone()" };
         // The fact says that a signed index is not negative, so the cast keeps its
         // value. If the fact were wrong, a negative one would wrap past any
         // length, which `[]` refuses with a panic.
@@ -51,7 +54,7 @@ impl FunctionEmitter<'_> {
         };
         let base_text = self.local_value(base)?;
         Ok(Some(
-            list_read_expr(&base_text).postfix(format!("[{index_text}].clone()")),
+            list_read_expr(&base_text).postfix(format!("[{index_text}]{clone}")),
         ))
     }
 }

@@ -248,9 +248,9 @@ impl Vars {
     fn connect(&self, block: &BasicBlock, groups: &mut Groups) {
         let mut site = |operand: &Operand| {
             if let Some(Place::Index { base, index, .. }) = operand.place()
-                && let Some(index) = self.index_local(*base, index)
+                && let Some(at) = self.index_local(*base, index)
             {
-                groups.join(*base, index);
+                groups.join(*base, at);
                 groups.read.push(*base);
             }
         };
@@ -281,9 +281,9 @@ impl Vars {
             if let Rvalue::Binary { op, lhs, rhs } = value
                 && op.is_comparison()
                 && let (Some(left), Some(right)) = (self.term(lhs), self.term(rhs))
-                && let (Some(left), Some(right)) = (left.local, right.local)
+                && let (Some(one), Some(other)) = (left.local, right.local)
             {
-                groups.join(left, right);
+                groups.join(one, other);
             }
         }
     }
@@ -314,20 +314,20 @@ impl Vars {
 
     /// The local of an integer index into a list, if both are tracked.
     fn index_local(&self, base: LocalId, index: &Operand) -> Option<LocalId> {
-        let index = index.local()?;
+        let local = index.local()?;
         (self.lists.contains(&base)
             && self.columns.contains_key(&base)
-            && self.columns.contains_key(&index)
-            && !self.lists.contains(&index))
-        .then_some(index)
+            && self.columns.contains_key(&local)
+            && !self.lists.contains(&local))
+        .then_some(local)
     }
 
     /// Whether `facts` prove `0 <= index < len(base)`.
     pub(super) fn proves(&self, facts: &Facts, base: LocalId, index: &Operand) -> bool {
-        let Some(index) = self.index_local(base, index) else {
+        let Some(local) = self.index_local(base, index) else {
             return false;
         };
-        let (Some(at), Some(len)) = (self.columns.get(&index), self.columns.get(&base)) else {
+        let (Some(at), Some(len)) = (self.columns.get(&local), self.columns.get(&base)) else {
             return false;
         };
         facts
@@ -620,20 +620,16 @@ impl Vars {
         let Some((op, lhs, rhs)) = self.guard(block, cond) else {
             return Ok(());
         };
-        let tested = if sense {
-            op
-        } else {
-            op.negated().unwrap_or(op)
-        };
-        let (Some(left), Some(right)) = (self.term(&lhs), self.term(&rhs)) else {
+        let tested = if sense { Some(op) } else { op.negated() };
+        let (Some(tested), Some(left), Some(right)) = (tested, self.term(&lhs), self.term(&rhs))
+        else {
             return Ok(());
         };
-        let zone = left
+        let column = left
             .local
             .or(right.local)
-            .and_then(|local| self.columns.get(&local))
-            .and_then(|column| facts.zones.get_mut(column.group));
-        let Some(zone) = zone else {
+            .and_then(|local| self.columns.get(&local));
+        let Some(zone) = column.and_then(|at| facts.zones.get_mut(at.group)) else {
             return Ok(());
         };
         comparison_facts(
@@ -760,9 +756,9 @@ impl Groups {
 
     /// Puts `left` and `right` in one group.
     fn join(&mut self, left: LocalId, right: LocalId) {
-        let (left, right) = (self.root(left), self.root(right));
-        if left != right {
-            self.parents.insert(left, right);
+        let (root, other) = (self.root(left), self.root(right));
+        if root != other {
+            self.parents.insert(root, other);
         }
     }
 }

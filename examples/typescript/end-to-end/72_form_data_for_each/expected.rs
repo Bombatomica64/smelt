@@ -5874,7 +5874,7 @@ fn main() {
     _smelt_tmp_31 = _smelt_tmp_29.len();
     _smelt_tmp_32 = _smelt_tmp_30 < _smelt_tmp_31;
     if !(_smelt_tmp_32) { break; }
-    __for_each_entry = _smelt_tmp_29.borrow().get(_smelt_tmp_30).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion7::M0(JsString::new())));
+    __for_each_entry = _smelt_tmp_29.borrow()[_smelt_tmp_30].clone();
     value = __for_each_entry.1.clone();
     key = __for_each_entry.0.clone();
     _smelt_tmp_35 = JsString::new() + &key;
@@ -5898,7 +5898,7 @@ fn main() {
     _smelt_tmp_50 = _smelt_tmp_48.len();
     _smelt_tmp_51 = _smelt_tmp_49 < _smelt_tmp_50;
     if !(_smelt_tmp_51) { break; }
-    value_1 = _smelt_tmp_48.borrow().get(_smelt_tmp_49).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new()));
+    value_1 = _smelt_tmp_48.borrow()[_smelt_tmp_49].clone();
     _smelt_tmp_52 = match value_1.clone().into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Object(value) if value.contains_key("__smelt_error") => { let smelt_error_name = match value.get("name") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get("__smelt_error") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => "Error".to_owned() } }; let smelt_error_message = match value.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!("{smelt_error_name}: {smelt_error_message}") } }, SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
     _smelt_tmp_53 = { let smelt_push_item = _smelt_tmp_52; values.borrow_mut().push(smelt_push_item); values.len() as f64 };
     _smelt_tmp_49 = _smelt_tmp_49 + 1;
@@ -5913,7 +5913,7 @@ fn main() {
     _smelt_tmp_58 = _smelt_tmp_56.len();
     _smelt_tmp_59 = _smelt_tmp_57 < _smelt_tmp_58;
     if !(_smelt_tmp_59) { break; }
-    __for_each_entry_1 = _smelt_tmp_56.borrow().get(_smelt_tmp_57).cloned().unwrap_or_else(|| (JsString::new(), SmeltUnion7::M0(JsString::new())));
+    __for_each_entry_1 = _smelt_tmp_56.borrow()[_smelt_tmp_57].clone();
     value_2 = __for_each_entry_1.1.clone();
     key_1 = __for_each_entry_1.0.clone();
     parent = form.clone();
@@ -5934,7 +5934,7 @@ fn main() {
     _smelt_tmp_69 = _smelt_tmp_67.len();
     _smelt_tmp_70 = _smelt_tmp_68 < _smelt_tmp_69;
     if !(_smelt_tmp_70) { break; }
-    __for_each_entry_2 = _smelt_tmp_67.get(_smelt_tmp_68).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
+    __for_each_entry_2 = _smelt_tmp_67[_smelt_tmp_68].clone();
     value_3 = __for_each_entry_2.1.clone();
     key_2 = __for_each_entry_2.0.clone();
     _smelt_tmp_73 = JsString::new() + &key_2;
@@ -5953,7 +5953,7 @@ fn main() {
     _smelt_tmp_81 = _smelt_tmp_79.len();
     _smelt_tmp_82 = _smelt_tmp_80 < _smelt_tmp_81;
     if !(_smelt_tmp_82) { break; }
-    __for_each_entry_3 = _smelt_tmp_79.get(_smelt_tmp_80).cloned().unwrap_or_else(|| (JsString::new(), 0.0));
+    __for_each_entry_3 = _smelt_tmp_79[_smelt_tmp_80].clone();
     value_4 = __for_each_entry_3.1.clone();
     key_3 = __for_each_entry_3.0.clone();
     parent_1 = map.clone();

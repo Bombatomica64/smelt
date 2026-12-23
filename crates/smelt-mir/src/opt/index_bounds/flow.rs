@@ -109,8 +109,8 @@ impl<'body> Flow<'body> {
     /// Entry state of every block a run can reach from `entry`; none when the
     /// iteration did not settle.
     pub(super) fn solve(&self, entry: BlockId) -> States {
-        let entry = slot(entry);
-        let order = reverse_post_order(self.blocks, entry);
+        let first = slot(entry);
+        let order = reverse_post_order(self.blocks, first);
         let graph = self.graph(&order);
         let mut states = States::new();
         // What each loop head still claims, not closed; see `Zone::widen`.
@@ -119,7 +119,7 @@ impl<'body> Flow<'body> {
         for _ in 0..MAX_ROUNDS {
             let mut changed = false;
             for block in &order {
-                let mut next = if *block == entry || graph.handlers.contains(block) {
+                let mut next = if *block == first || graph.handlers.contains(block) {
                     Some(self.vars.anything())
                 } else {
                     graph
@@ -219,7 +219,7 @@ pub(super) fn mark(blocks: &mut [BasicBlock], vars: &Vars, states: &States) -> b
 /// [`mark`] for one block, replaying it from its entry state.
 fn mark_block(block: &mut BasicBlock, vars: &Vars, mut facts: Facts) -> bool {
     let mut marked = false;
-    let mut mark_read = |operand: &mut Operand, facts: &Facts| {
+    let mut mark_read = |operand: &mut Operand, known: &Facts| {
         if let Operand::Copy(Place::Index {
             base,
             index,
@@ -232,7 +232,7 @@ fn mark_block(block: &mut BasicBlock, vars: &Vars, mut facts: Facts) -> bool {
             bounds,
             ..
         }) = operand
-            && vars.proves(facts, *base, index)
+            && vars.proves(known, *base, index)
         {
             *bounds = IndexBounds::ProvenInBounds;
             marked = true;

@@ -6248,7 +6248,7 @@ pub(crate) fn make_record(keys: SmeltList<JsString>) -> SmeltRecord<JsString, Js
     _smelt_tmp_5 = keys.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    key = keys.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+    key = keys.borrow()[_smelt_tmp_4].clone();
     _smelt_tmp_7 = key.clone() + &JsString::from("!");
     rec.insert(key.clone(), _smelt_tmp_7);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;

@@ -5248,7 +5248,7 @@ pub(crate) fn total(rows: SmeltUnion7) -> JsString {
     _smelt_tmp_8 = _smelt_tmp_6.len();
     _smelt_tmp_9 = _smelt_tmp_7 < _smelt_tmp_8;
     if !(_smelt_tmp_9) { break; }
-    row = _smelt_tmp_6.borrow().get(_smelt_tmp_7).cloned().unwrap_or_else(|| (0.0, 0.0));
+    row = _smelt_tmp_6.borrow()[_smelt_tmp_7].clone();
     _smelt_tmp_10 = row.0.clone();
     _smelt_tmp_11 = row.1.clone();
     _smelt_tmp_12 = _smelt_tmp_10 * _smelt_tmp_11;
@@ -5262,8 +5262,8 @@ pub(crate) fn total(rows: SmeltUnion7) -> JsString {
 
 pub(crate) fn first_of(values: SmeltList<SmeltUnion10>) -> JsString {
     let mut _smelt_tmp_3: JsString;
-    let _smelt_tmp_1: f64 = values.len() as f64;
-    let _smelt_tmp_2: bool = _smelt_tmp_1 == 0.0;
+    let _smelt_tmp_1: usize = values.len();
+    let _smelt_tmp_2: bool = _smelt_tmp_1 == 0;
     let _smelt_tmp_3: JsString = if _smelt_tmp_2 { JsString::from("empty") } else { match &values.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion10::M0(0.0)) { SmeltUnion10::M0(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)), SmeltUnion10::M1(smelt_union_arm) => smelt_union_arm.clone() } };
     return _smelt_tmp_3;
 }

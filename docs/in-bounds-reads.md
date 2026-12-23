@@ -3,7 +3,8 @@
 A TypeScript list read `xs[i]` is total: an index outside `0..len` answers `undefined`. The Rust for
 that is `xs.borrow().get(i).cloned().unwrap_or_else(|| missing)`. A hand port writes `xs[i]` where the
 loop proves the index in range. The MIR pass `InBoundsReads` makes that proof, marks the read
-`IndexBounds::ProvenInBounds` (printed `xs[i]!inb`), and codegen emits `xs.borrow()[i].clone()`.
+`IndexBounds::ProvenInBounds` (printed `xs[i]!inb`), and codegen emits `xs.borrow()[i]`, with
+`.clone()` when the element is not a number or a `bool`.
 
 | Concern | Where |
 | --- | --- |

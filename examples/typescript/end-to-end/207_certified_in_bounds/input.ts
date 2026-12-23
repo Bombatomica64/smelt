@@ -1,7 +1,7 @@
 // List reads proven in bounds (`docs/in-bounds-reads.md`).
 //
 // Every read below that a hand port would write as `xs[i]` is proven in bounds
-// (`!inb` in `expected.mir`) and emitted as `xs.borrow()[i].clone()`. The
+// (`!inb` in `expected.mir`) and emitted as `xs.borrow()[i]`. The
 // negative controls must stay total reads: a run exists where the index is out
 // of range, or the analysis cannot rule one out. Output is diffed against Node.
 

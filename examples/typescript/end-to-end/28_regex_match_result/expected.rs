@@ -1130,7 +1130,7 @@ fn main() {
     _smelt_tmp_14 = matches.len();
     _smelt_tmp_15 = _smelt_tmp_13 < _smelt_tmp_14;
     if !(_smelt_tmp_15) { break; }
-    found = matches.borrow().get(_smelt_tmp_13).cloned().unwrap_or_else(|| SmeltMatch::default());
+    found = matches.borrow()[_smelt_tmp_13].clone();
     whole = found.clone().group_owned(0.0 as usize);
     _smelt_tmp_17 = found.clone();
     letter = _smelt_tmp_17.named_group_owned("letter").clone();

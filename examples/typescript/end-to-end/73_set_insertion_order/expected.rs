@@ -5211,7 +5211,7 @@ fn main() {
     _smelt_tmp_19 = _smelt_tmp_17.len();
     _smelt_tmp_20 = _smelt_tmp_18 < _smelt_tmp_19;
     if !(_smelt_tmp_20) { break; }
-    value = _smelt_tmp_17.get(_smelt_tmp_18).cloned().unwrap_or_else(|| JsString::new());
+    value = _smelt_tmp_17[_smelt_tmp_18].clone();
     _smelt_tmp_21 = { let smelt_push_item = value; seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
     _smelt_tmp_18 = _smelt_tmp_18 + 1;
     }

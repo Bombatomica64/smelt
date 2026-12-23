@@ -60,9 +60,11 @@ impl Names {
     /// A guard's operand: a variable, an integer, or `[variable, offset]`.
     fn operand(&self, value: &Value) -> (Var, i64) {
         match value {
-            Value::Array(parts) => (self.var(&parts[0]), integer(&parts[1])),
+            Value::Array(_) => (self.var(&value[0]), integer(&value[1])),
             Value::Number(_) => (ZERO, integer(value)),
-            name => (self.var(name), 0),
+            Value::Null | Value::Bool(_) | Value::String(_) | Value::Object(_) => {
+                (self.var(value), 0)
+            }
         }
     }
 
@@ -91,12 +93,9 @@ impl Names {
             Some("!=") => BinOp::JsStrictNotEq,
             other => panic!("unknown operator: {other:?}"),
         };
-        let tested = if guard[3] == Value::Bool(true) {
-            Some(op)
-        } else {
-            op.negated()
-        };
-        let tested = tested.unwrap_or_else(|| panic!("no negation of {op:?}"));
+        let holds = guard[3] == Value::Bool(true);
+        let tested = if holds { Some(op) } else { op.negated() }
+            .unwrap_or_else(|| panic!("no negation of {op:?}"));
         comparison_facts(tested, self.operand(&guard[0]), self.operand(&guard[2]))
             .into_iter()
             .flatten()
@@ -110,7 +109,7 @@ impl Names {
             zone.assume(self.fact(known))?;
             assert_closed(&zone, path);
         }
-        for step in path.get("then").map_or(&[][..], items) {
+        for step in path.get("then").map_or_else(Default::default, items) {
             self.step(step, &mut zone)?;
             assert_closed(&zone, path);
         }
@@ -144,7 +143,7 @@ fn zones_answer_the_shared_cases() {
     let path = "../../proofs/cases/zones.json";
     let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
     let file: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
-    let cases = items(&file["cases"]);
+    let cases = file.get("cases").map_or_else(Default::default, items);
     assert!(!cases.is_empty(), "zones.json has no cases");
     for case in cases {
         let names = Names::of(case);
@@ -153,8 +152,8 @@ fn zones_answer_the_shared_cases() {
             .map_or_else(|| std::slice::from_ref(case), items);
         let end = paths
             .iter()
-            .filter_map(|path| names.path(path).ok())
-            .reduce(|left, right| left.merge(&right));
+            .filter_map(|each| names.path(each).ok())
+            .reduce(|merged, next| merged.merge(&next));
         let answer = end.as_ref().map_or("unreachable", |zone| {
             assert_closed(zone, case);
             let Fact { left, right, bound } = names.fact(&case["query"]);
@@ -195,11 +194,11 @@ fn closing_over_the_ends_of_a_fact_is_enough() {
                 reached.is_ok(),
                 "{left} - {right} <= {most}"
             );
-            let Some(full) = full else {
+            let Some(expected) = full else {
                 contradictions = contradictions.saturating_add(1);
                 break;
             };
-            assert_eq!(full, zone, "{left} - {right} <= {most}");
+            assert_eq!(expected, zone, "{left} - {right} <= {most}");
         }
     }
     assert!(contradictions > 0, "no program had a contradiction");
