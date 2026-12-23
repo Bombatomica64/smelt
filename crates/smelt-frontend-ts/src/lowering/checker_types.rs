@@ -776,9 +776,9 @@ impl ModuleBuilder<'_> {
                 literals = literals
                     .into_iter()
                     .flat_map(|literal| match kind(literal) {
-                        Some(TsTypeKind::Array { element, .. }) => vec![*element],
+                        Some(TsTypeKind::Array { element: item, .. }) => vec![*item],
                         Some(TsTypeKind::Tuple { elements, .. }) => {
-                            elements.iter().map(|element| element.ty).collect()
+                            elements.iter().map(|item| item.ty).collect()
                         }
                         _ => Vec::new(),
                     })

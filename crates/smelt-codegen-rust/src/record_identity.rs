@@ -204,10 +204,9 @@ fn follow_erased_locals(mir: &Mir, compared: &mut Compared) {
                 args,
                 ..
             }) = &block.terminator
+                && let Ok(called) = usize::try_from(function.0)
             {
-                if let Ok(called) = usize::try_from(function.0) {
-                    arguments.entry(called).or_default().push((body, args));
-                }
+                arguments.entry(called).or_default().push((body, args));
             }
         }
     }
@@ -222,12 +221,17 @@ fn follow_erased_locals(mir: &Mir, compared: &mut Compared) {
         let mut sources: Vec<(usize, &Operand)> = blocks
             .iter()
             .flat_map(|block| &block.statements)
-            .filter_map(|statement| match statement {
-                Statement::Assign {
+            .filter_map(|statement| {
+                if let Statement::Assign {
                     dest,
                     value: Rvalue::Use(operand),
-                } if *dest == local => Some((body, operand)),
-                _ => None,
+                } = statement
+                    && *dest == local
+                {
+                    Some((body, operand))
+                } else {
+                    None
+                }
             })
             .collect();
         // The functions come first in `bodies`, each at its own id.

@@ -325,13 +325,15 @@ impl ModuleBuilder<'_> {
                 .as_ref()
                 .and_then(|hints| hints.get(index).copied())
                 .or(list_element_hint)
-                .or(arm_element_hint.filter(|_| {
-                    matches!(
-                        element,
-                        ArrayExpressionElement::ObjectExpression(_)
-                            | ArrayExpressionElement::ArrayExpression(_)
-                    )
-                }));
+                .or_else(|| {
+                    arm_element_hint.filter(|_| {
+                        matches!(
+                            element,
+                            ArrayExpressionElement::ObjectExpression(_)
+                                | ArrayExpressionElement::ArrayExpression(_)
+                        )
+                    })
+                });
             // Arity guard: a tuple hint applied to an inner array literal whose
             // element count differs (a ragged expected value such as
             // `cartesianProduct`'s rows) would force a wrong tuple shape, so drop

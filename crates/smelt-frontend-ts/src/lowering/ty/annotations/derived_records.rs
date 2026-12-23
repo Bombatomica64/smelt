@@ -189,7 +189,7 @@ impl ModuleBuilder<'_> {
     /// or a tuple of them.
     fn names_fixed_by(&self, id: TsTypeId) -> Option<Vec<String>> {
         let facts = self.ts_facts?;
-        let name = |id: TsTypeId| match &facts.types.get(id)?.kind {
+        let name = |named: TsTypeId| match &facts.types.get(named)?.kind {
             TsTypeKind::StringLiteral(name) => Some(name.clone()),
             _ => None,
         };
