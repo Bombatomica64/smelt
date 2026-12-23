@@ -613,9 +613,11 @@ impl ModuleBuilder<'_> {
                     // One whose values share a type and that is handed to a
                     // dictionary (`Record<K, V>`, `T extends Record<K, V>`)
                     // is declared at that dictionary, as one handed to a
-                    // record is declared at the record; one grown with values
-                    // of another type stays the open record above.
+                    // record is declared at the record. One a callee grows
+                    // or widens with values of another type is the record
+                    // that is typed for them, above.
                     if chosen == own
+                        && merged.is_empty()
                         && !self.literal_slots_grown(&slots)
                         && targets.is_empty()
                         && self.literal_fills_dictionary(&slots)

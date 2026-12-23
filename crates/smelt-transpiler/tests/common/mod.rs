@@ -1099,13 +1099,16 @@ pub(crate) fn generated_fn<'program>(
     program: &'program str,
     name: &str,
 ) -> TestResult<&'program str> {
-    let declaration = format!("fn {name}(");
+    let declaration = format!("fn {name}");
     program
         .match_indices(&declaration)
         .filter_map(|(at, _)| program.split_at_checked(at))
-        .find(|(before, _)| {
+        .find(|(before, found)| {
             let line = before.rsplit('\n').next().unwrap_or(before);
-            !line.starts_with(' ')
+            let named = found
+                .strip_prefix(&declaration)
+                .is_some_and(|rest| rest.starts_with(['(', '<']));
+            named && !line.starts_with(' ')
         })
         .and_then(|(_, found)| found.strip_prefix(&declaration)?.split("\n}\n").next())
         .ok_or_else(|| format!("no `{name}` in the generated program").into())

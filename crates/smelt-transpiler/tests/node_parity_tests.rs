@@ -5194,7 +5194,7 @@ fn open_record_growth() -> TestResult {
             Some(rest.split([';', ' ']).next()?.to_owned())
         })
     };
-    for record in ["counts", "point", "scores", "slot", "outer", "target"] {
+    for record in ["counts", "point", "scores", "slot", "outer"] {
         let ty = declared(record).ok_or_else(|| format!("missing `{record}`"))?;
         ensure(
             ty.starts_with("SmeltRecord") && !ty.contains('<'),
@@ -5205,12 +5205,15 @@ fn open_record_growth() -> TestResult {
         declared("grown") == declared("counts"),
         "`grown` is not `counts`' record",
     )?;
-    let bag = declared("bag");
-    ensure(
-        bag.as_ref()
-            .is_some_and(|spelled| spelled.starts_with("SmeltRecord<JsString")),
-        format!("`bag` does not keep the dictionary: `{bag:?}`"),
-    )
+    for dictionary in ["bag", "target"] {
+        let ty = declared(dictionary);
+        ensure(
+            ty.as_ref()
+                .is_some_and(|spelled| spelled.starts_with("SmeltRecord<JsString")),
+            format!("`{dictionary}` does not keep the dictionary: `{ty:?}`"),
+        )?;
+    }
+    Ok(())
 }
 
 /// `Function.length` (ECMA-262 `FunctionLength`) counts the formal parameters
