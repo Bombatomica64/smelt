@@ -3,6 +3,7 @@ pub mod Bound
 pub mod Cases
 pub mod Closure
 pub mod Complete
+pub mod Cycle
 pub mod Fact
 pub mod Flow
 pub mod Forget

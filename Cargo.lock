@@ -3111,6 +3111,7 @@ dependencies = [
  "insta",
  "rustc-hash",
  "serde",
+ "serde_json",
  "smelt-frontend-py",
  "smelt-frontend-ts",
  "smelt-hir",

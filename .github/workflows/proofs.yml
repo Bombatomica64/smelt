@@ -17,6 +17,8 @@ on:
       - 'proofs/**'
       - 'crates/smelt-mir/src/opt/index_bounds/**'
       - 'crates/smelt-mir/src/opt/integer_range.rs'
+      - 'crates/smelt-codegen-rust/src/cycle_collection.rs'
+      - 'crates/smelt-codegen-rust/src/cycle_collection/**'
       - 'scripts/check_proofs.py'
       - '.github/workflows/proofs.yml'
       - '.github/compat/libraries.json'

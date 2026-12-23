@@ -42,6 +42,8 @@ BUILD_PROFILE = {
 
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+COLLECTIONS = ("plain", "traced", "malformed")
+REFERENCES = {"early": "false", "late": "true"}
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ZERO = "zero"
@@ -163,11 +165,32 @@ def render_interval(case):
     return f"{call} ≡ {interval(case['result'])}"
 
 
+def render_cycle(case):
+    """The AnTT type of one case of cycles.json."""
+    only_keys(case, ("name", "components", "edges", "type", "answer"))
+    if case["answer"] not in COLLECTIONS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    members = [(name, number) for number, names in enumerate(case["components"]) for name in names]
+    numbers = {name: index for index, (name, _) in enumerate(members)}
+    if len(numbers) != len(members):
+        raise CaseError("a type is in two components")
+    edges = [f"link {numbers[source]} {numbers[target]} {REFERENCES[when]}"
+             for source, target, when in case["edges"]]
+
+    def items(values):
+        return f"[ {', '.join(values)} ]" if values else "[]"
+
+    return (f"collection {items(edges)} {items([str(number) for _, number in members])} "
+            f"{numbers[case['type']]} ≡ {case['answer']}")
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
+from smelt.Cycle use collection, link, malformed, plain, traced
+use smelt.Cycle
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
@@ -179,15 +202,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Interval.runs
+  unfolding computes Answer.runs Cycle.runs Interval.runs
 """
 
 
-def render(zones, intervals):
+def render(zones, intervals, cycles):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
-    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval)):
+    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval),
+                               ("cycle", cycles, render_cycle)):
         if not cases:
             raise CaseError(f"no {prefix} cases")
         for case in cases:
@@ -203,6 +227,9 @@ def render(zones, intervals):
     missing = set(ANSWERS) - {case["answer"] for case in zones}
     if missing:
         raise CaseError(f"no zone case expects {sorted(missing)}")
+    missing = set(COLLECTIONS) - {case["answer"] for case in cycles}
+    if missing:
+        raise CaseError(f"no cycle case expects {sorted(missing)}")
     return "\n".join(text)
 
 
@@ -253,7 +280,7 @@ def build(commit, folder):
 
 def prepare(folder):
     """Render the cases, and put AnTT's library where proofs/antt-project.json mounts it."""
-    cases = render(load_cases("zones"), load_cases("intervals"))
+    cases = render(load_cases("zones"), load_cases("intervals"), load_cases("cycles"))
     (PROOFS / "src" / "Cases.antt").write_text(cases, encoding="utf-8")
     mounted = PROOFS / ".antt"
     shutil.rmtree(mounted, ignore_errors=True)

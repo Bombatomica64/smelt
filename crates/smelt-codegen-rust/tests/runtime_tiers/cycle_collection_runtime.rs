@@ -292,6 +292,12 @@ mod smelt_cycle_collection_probe {
 
     #[test]
     fn every_leaking_cycle_shape_is_collected() {
+        every_shape();
+        let (freed, collections) = smelt_cc_stats();
+        assert!(freed > 0 && collections > 0, "the collector never ran ({freed} freed in {collections} collections)");
+    }
+
+    fn every_shape() {
         stays_flat("parent <-> child links", &|n| total(parent_child(n)));
         stays_flat("a record's function field capturing the record", &|n| total(record_function_field(n)));
         stays_flat("a this-capturing closure pushed into this.handlers", &|n| total(this_handlers(n)));
@@ -299,11 +305,133 @@ mod smelt_cycle_collection_probe {
         stays_flat("a returned self-recursive closure", &|n| total(self_recursive(n)));
         stays_flat("erased objects referencing each other", &|n| total(erased_pair(n)));
         stays_flat("a constructor function's prototype pointing back at it", &|n| total(curried_constructor(n)));
-        let (freed, collections) = smelt_cc_stats();
-        assert!(freed > 0 && collections > 0, "the collector never ran ({freed} freed in {collections} collections)");
     }
 }
 "#;
+
+/// Cycles closed by a reference stored after the record was shared, one per way
+/// of storing it that the plan has to notice (`cycle_collection::late_writes`).
+/// Each shape has a field name of its own: a late write counts for its name in
+/// every record, so one shape would cover for another.
+const LATE_WRITES: &str = r#"
+import { test, expect } from "vitest";
+
+class Link {
+  before: Link | null; after: Link | null = null; size = 0;
+  constructor(before: Link | null) { this.before = before; if (before) before.after = this; }
+  bump(): void { this.size += 1; }
+}
+export function linkedByConstructor(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) { const a = new Link(null); const b = new Link(a); b.bump(); total += b.size + (a.after === b ? 1 : 0); }
+  return total;
+}
+
+class Shelf { last: Twin | null = null; }
+class Twin {
+  twin: Twin | null; size = 0;
+  constructor(shelf: Shelf) { shelf.last = this; this.twin = shelf.last; }
+  bump(): void { this.size += 1; }
+}
+export function sharedInConstructor(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) { const a = new Twin(new Shelf()); a.bump(); total += a.size + (a.twin === a ? 1 : 0); }
+  return total;
+}
+
+class Base { peer: Base | null = null; size = 0; bump(): void { this.size += 1; } }
+class Derived extends Base { name = "d"; }
+function join(a: Base, b: Base): void { a.peer = b; b.peer = a; }
+export function throughBase(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) { const a = new Derived(); const b = new Derived(); join(a, b); a.bump(); total += a.size + (b.peer === a ? 1 : 0); }
+  return total;
+}
+
+class Ally { ally: Ally | null = null; size = 0; bump(): void { this.size += 1; } }
+export function assigned(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) { const a = new Ally(); const b = new Ally(); Object.assign(a, { ally: b }); Object.assign(b, { ally: a }); a.bump(); total += a.size + (b.ally === a ? 1 : 0); }
+  return total;
+}
+
+class Pal { pal: Pal | null = null; size = 0; bump(): void { this.size += 1; } }
+export function destructured(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) { const a = new Pal(); const b = new Pal(); [a.pal, b.pal] = [b, a]; a.bump(); total += a.size + (b.pal === a ? 1 : 0); }
+  return total;
+}
+
+test("every shape links back", () => {
+  expect(linkedByConstructor(5)).toBe(10);
+  expect(sharedInConstructor(5)).toBe(10);
+  expect(throughBase(5)).toBe(10);
+  expect(assigned(5)).toBe(10);
+  expect(destructured(5)).toBe(10);
+});
+"#;
+
+/// The rows [`PROBE`] runs for [`LATE_WRITES`].
+const LATE_ROWS: &str = r#"
+        stays_flat("a constructor linking the record it is given", &|n| total(linked_by_constructor(n)));
+        stays_flat("a constructor that shares its instance first", &|n| total(shared_in_constructor(n)));
+        stays_flat("a field written through the base class", &|n| total(through_base(n)));
+        stays_flat("a field written by Object.assign", &|n| total(assigned(n)));
+        stays_flat("a field written by a destructuring assignment", &|n| total(destructured(n)));
+"#;
+
+/// A cycle closed under a computed key. In a program of its own: such a write
+/// counts for every field.
+const COMPUTED_WRITE: &str = r#"
+import { test, expect } from "vitest";
+
+class Sides {
+  left: Sides | null = null; right: Sides | null = null; size = 0;
+  put(side: "left" | "right", value: Sides): void { this[side] = value; this.size += 1; }
+}
+export function computedKey(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) { const a = new Sides(); const b = new Sides(); a.put("left", b); b.put("right", a); total += a.size + (b.right === a ? 1 : 0); }
+  return total;
+}
+
+test("the sides link back", () => {
+  expect(computedKey(5)).toBe(10);
+});
+"#;
+
+/// The rows [`PROBE`] runs for [`COMPUTED_WRITE`].
+const COMPUTED_ROWS: &str = r#"
+        stays_flat("a field written under a computed key", &|n| total(computed_key(n)));
+"#;
+
+/// [`PROBE`] with `rows` in place of its own shapes.
+fn probe_of(rows: &str) -> String {
+    let (head, _) = PROBE
+        .split_once("    fn every_shape() {")
+        .expect("the probe lists its shapes");
+    format!("{head}    fn every_shape() {{{rows}    }}\n}}\n")
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn generated_programs_collect_the_cycles_of_late_writes() {
+    run_fixture(
+        LATE_WRITES,
+        "cycle_late_writes_runtime",
+        &probe_of(LATE_ROWS),
+    );
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn generated_programs_collect_the_cycles_of_a_computed_write() {
+    run_fixture(
+        COMPUTED_WRITE,
+        "cycle_computed_write_runtime",
+        &probe_of(COMPUTED_ROWS),
+    );
+}
 
 #[test]
 #[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]

@@ -14,6 +14,16 @@ import check_proofs
 INTERVAL = {"name": "a", "op": "add", "left": [0, None], "right": [-1, 2], "result": [-1, None]}
 
 
+
+def cycle(**changes):
+    """A valid cycle case, with `changes`."""
+    return {"name": "a", "components": [["leaf"], ["node"]], "edges": [["node", "leaf", "late"]],
+            "type": "node", "answer": "plain", **changes}
+
+
+CYCLES = [cycle(name=f"case_{answer}", answer=answer) for answer in check_proofs.COLLECTIONS]
+
+
 def zone(**changes):
     """A valid zone case, with `changes`."""
     return {"name": "a", "facts": [["i", "len", -1]], "query": ["i", "len", -1], "answer": "proved", **changes}
@@ -28,7 +38,8 @@ class Render(unittest.TestCase):
     """The shared cases as AnTT text."""
 
     def test_the_committed_cases_render(self):
-        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"))
+        check_proofs.render(check_proofs.load_cases("zones"), check_proofs.load_cases("intervals"),
+                            check_proofs.load_cases("cycles"))
 
     def test_a_case_keeps_its_facts_steps_and_answer(self):
         case = zone(then=[{"assign": ["i", "i", 1]}, {"forget": "j"}, {"guard": [["i", 2], ">=", 5, False]}])
@@ -48,15 +59,27 @@ class Render(unittest.TestCase):
                        {"then": [{"assign": ["i", "i"]}]}, {"then": [{"guard": ["i", "<", "len", 1]}]},
                        {"then": [{"wait": "i"}]}, {"name": "A b"}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
-                check_proofs.render(zones(zone(**change)), [INTERVAL])
+                check_proofs.render(zones(zone(**change)), [INTERVAL], CYCLES)
+
+    def test_a_cycle_case_numbers_types_and_components_in_order(self):
+        self.assertEqual(check_proofs.render_cycle(cycle()),
+                         "collection [ link 1 0 true ] [ 0, 1 ] 1 ≡ plain")
+
+    def test_a_cycle_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"edges": [["node", "other", "late"]]}, {"type": "other"},
+                       {"edges": [["node", "leaf", "later"]]}, {"components": [["node"], ["node"]]}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render(zones(), [INTERVAL], [*CYCLES, cycle(**change)])
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render(zones(), [INTERVAL], CYCLES[:1])
 
     def test_a_repeated_name_or_a_missing_kind_of_answer_is_refused(self):
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(zone(), zone()), [INTERVAL])
+            check_proofs.render(zones(zone(), zone()), [INTERVAL], CYCLES)
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render([zone()], [INTERVAL])
+            check_proofs.render([zone()], [INTERVAL], CYCLES)
         with self.assertRaises(check_proofs.CaseError):
-            check_proofs.render(zones(), [])
+            check_proofs.render(zones(), [], CYCLES)
 
 
 class Verdict(unittest.TestCase):

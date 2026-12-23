@@ -21,6 +21,83 @@ console.log(run());
     assert!(!source.contains("SmeltCcTrace"), "{source}");
 }
 
+/// A record whose references only its constructor stores is built from older
+/// values alone, so it is on no cycle: a tree, a list grown at its head, a
+/// subclass whose base stores the reference, and a field cleared later.
+#[test]
+fn a_record_built_once_carries_no_collector() {
+    for program in [
+        r"
+class Tree { left: Tree | null; right: Tree | null; constructor(l: Tree | null, r: Tree | null) { this.left = l; this.right = r; } }
+function make(depth: number): Tree { return depth === 0 ? new Tree(null, null) : new Tree(make(depth - 1), make(depth - 1)); }
+function count(tree: Tree | null): number { return tree === null ? 0 : 1 + count(tree.left) + count(tree.right); }
+const tree = make(3);
+console.log(count(tree), tree === tree.left);
+",
+        r"
+class Cell { next: Cell | null = null; value = 0; constructor(value: number, next: Cell | null) { this.value = value; this.next = next; } bump(): void { this.value += 1; } }
+let head: Cell | null = null;
+for (let i = 0; i < 3; i++) head = new Cell(i, head);
+if (head) { head.bump(); head.next = null; console.log(head.value); }
+",
+        r"
+class Base { inner: Base | null; size = 0; constructor(inner: Base | null) { this.inner = inner; } }
+class Named extends Base { name: string; constructor(name: string, inner: Base | null) { super(inner); this.name = name; } }
+const named = new Named('a', new Named('b', null));
+named.size = 2;
+console.log(named.name, named.inner === null, named.size);
+",
+    ] {
+        let source = source_for(program);
+        assert!(!source.contains("SmeltCcTrace"), "{source}");
+    }
+}
+
+/// A reference stored when something may already point to the record can close a
+/// cycle, however it is written.
+#[test]
+fn a_reference_stored_later_is_traced() {
+    let class = "class Peer { peer: Peer | null; size = 0; constructor(peer: Peer | null) { this.peer = peer; } bump(): void { this.size += 1; } }\nconst a = new Peer(null); const b = new Peer(a); a.bump();\n";
+    for write in [
+        "a.peer = b;",
+        "[a.peer, b.peer] = [b, a];",
+        "Object.assign(a, { peer: b });",
+        "const key: 'peer' = 'peer' as 'peer'; const keys: 'peer'[] = [key]; for (const k of keys) a[k] = b;",
+        "const view: any = a; view.peer = b;",
+        "interface Linked { peer: Linked | null; size: number } const view: Linked = a; view.peer = b;",
+        "const store = (x: Peer, y: Peer): void => { x.peer = y; }; store(a, b);",
+    ] {
+        let source = source_for(&format!(
+            "{class}{write}\nconsole.log(a.size, b.peer === a);"
+        ));
+        assert!(
+            source.contains("impl SmeltCcTrace for PeerInner"),
+            "`{write}` is not traced:\n{source}"
+        );
+    }
+}
+
+/// A constructor that hands `this` out before it is done can store a reference
+/// that leads back.
+#[test]
+fn a_constructor_that_shares_this_is_traced() {
+    for constructor in [
+        "this.peer = this;",
+        "shelf.last = this; this.peer = shelf.last;",
+        "keep(this); this.peer = shelf.last;",
+        "const self = this; shelf.last = self; this.peer = shelf.last;",
+        "this.publish(); this.peer = shelf.last;",
+    ] {
+        let source = source_for(&format!(
+            "class Shelf {{ last: Peer | null = null; }}\nconst shelf = new Shelf();\nfunction keep(peer: Peer): void {{ shelf.last = peer; }}\nclass Peer {{ peer: Peer | null = null; size = 0; publish(): void {{ shelf.last = this; }} constructor() {{ {constructor} }} bump(): void {{ this.size += 1; }} }}\nconst a = new Peer(); a.bump(); console.log(a.peer === a, a.size);"
+        ));
+        assert!(
+            source.contains("impl SmeltCcTrace for PeerInner"),
+            "`{constructor}` is not traced:\n{source}"
+        );
+    }
+}
+
 /// Parent <-> child links make a record that reaches itself through a
 /// mutable list: it is traced, and its handle releases candidates.
 #[test]
