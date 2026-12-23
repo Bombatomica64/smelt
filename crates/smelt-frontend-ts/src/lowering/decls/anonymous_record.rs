@@ -45,7 +45,7 @@ use oxc::ast::ast::{TSSignature, TSTypeLiteral};
 use smelt_hir::{Field, Type};
 
 use crate::SmeltError;
-use crate::lowering::ModuleBuilder;
+use crate::lowering::{ModuleBuilder, TypeOrigin};
 
 use crate::recursive_aliases::RecursiveLiteral;
 
@@ -172,7 +172,7 @@ impl ModuleBuilder<'_> {
     /// The recursive alias `literal` lies on the cycle of, when it is one of
     /// this module's own type literals.
     fn recursive_literal(&self, literal: &TSTypeLiteral<'_>) -> Option<RecursiveRecord> {
-        if self.lowering_respelled {
+        if self.type_origin == TypeOrigin::Respelled {
             return None;
         }
         let RecursiveLiteral {

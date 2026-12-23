@@ -114,7 +114,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
             union_arm_literal: None,
             recursive_literals,
-            lowering_respelled: false,
+            type_origin: super::super::TypeOrigin::Module,
             checked_early_reads: HashSet::new(),
             assignment_proofs: crate::lowering::absent_reads::AssignmentProofs::default(),
             unproven_reads: HashMap::new(),

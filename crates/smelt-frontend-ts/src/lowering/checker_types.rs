@@ -55,7 +55,7 @@ use smelt_ts_model::model::{
 };
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
-use super::ModuleBuilder;
+use super::{ModuleBuilder, TypeOrigin};
 use crate::context::ModuleKey;
 
 pub(in crate::lowering) mod iterator_shape;
@@ -1832,10 +1832,10 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let saved_facts = self.ts_facts.take();
-        let nested = std::mem::replace(&mut self.lowering_respelled, true);
+        let nested = std::mem::replace(&mut self.type_origin, TypeOrigin::Respelled);
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.ts_type_to_hir(&alias.type_annotation).ok();
-        self.lowering_respelled = nested;
+        self.type_origin = nested;
         self.ts_facts = saved_facts;
         let anchor = self.span(start, end);
         for record in self.ctx.krate.erasures.iter_mut().skip(records_before) {

@@ -1284,6 +1284,15 @@ enum EmptyLiteralLowering {
     NoFieldRecord,
 }
 
+/// Where a type is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeOrigin {
+    /// In the module being lowered.
+    Module,
+    /// In text that spells a checker type: its spans are not the module's.
+    Respelled,
+}
+
 /// Builder for lowering TypeScript module to HIR.
 ///
 /// Accumulates scoping information, items, and local variables during module construction.
@@ -1359,9 +1368,8 @@ struct ModuleBuilder<'ctx> {
     /// The object types of this module on the cycle of a recursive alias, by
     /// where they start (`crate::recursive_aliases`).
     recursive_literals: HashMap<u32, crate::recursive_aliases::RecursiveLiteral>,
-    /// Whether the type being lowered is a checker type spelled as text: its
-    /// spans are not this module's.
-    lowering_respelled: bool,
+    /// Where the type being lowered is written.
+    type_origin: TypeOrigin,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands

@@ -329,10 +329,9 @@ impl ModuleBuilder<'_> {
                     .required_record_type(base, span)?
                     .unwrap_or_else(|| self.mapped_over(base)))
             }
-            ("Extract", [base, extracted]) => match self.extracted_arms(base, extracted)? {
-                Some(arms) => Ok(arms),
-                None => self.ts_type_to_hir(extracted),
-            },
+            ("Extract", [base, extracted]) => self
+                .extracted_arms(base, extracted)?
+                .map_or_else(|| self.ts_type_to_hir(extracted), Ok),
             ("Exclude", [base, excluded]) => {
                 let base_ty = self.ts_type_to_hir(base)?;
                 if let Some(others) = self.arms_without(base_ty, excluded)? {
