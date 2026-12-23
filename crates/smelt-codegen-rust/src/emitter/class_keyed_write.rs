@@ -31,7 +31,7 @@
 //! key and are never candidates.
 
 use crate::rust::RustExpr;
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{LocalId, Operand, Rvalue};
 use smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
 
@@ -53,7 +53,30 @@ impl FunctionEmitter<'_> {
         let Rvalue::Use(value_operand) = value else {
             return Ok(None);
         };
-        let Some(fields) = self.structural_record_fields(base_ty) else {
+        let Some(write) = self.keyed_field_write_match(base_ty, value_operand, |field| {
+            let place = self.assignment_place_expr(&Place::Field { base, field })?;
+            Ok(place.delimited().to_owned())
+        })?
+        else {
+            return Ok(None);
+        };
+        let key_text = self.record_key_text(index)?;
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_keyed_value = {}; let smelt_key = {key_text}; {write} }}",
+            self.operand_expr(value_operand)?.delimited(),
+        ))))
+    }
+
+    /// The `match` on `smelt_key` that stores `smelt_keyed_value`, the value of
+    /// `value_operand`, in the property of a `record_ty` the key names. `place`
+    /// spells a property for writing. `None` when no property can hold it.
+    pub(super) fn keyed_field_write_match(
+        &self,
+        record_ty: TypeId,
+        value_operand: &Operand,
+        place: impl Fn(Symbol) -> Result<String, EmitError>,
+    ) -> Result<Option<String>, EmitError> {
+        let Some(fields) = self.structural_record_fields(record_ty) else {
             return Ok(None);
         };
         let value_ty = self.operand_ty(value_operand)?;
@@ -72,10 +95,7 @@ impl FunctionEmitter<'_> {
             if !assignable {
                 continue;
             }
-            let lvalue = self.assignment_place_expr(&Place::Field {
-                base,
-                field: field.name,
-            })?;
+            let lvalue = place(field.name)?;
             let converted = self.rendered_at_type(
                 &RustExpr::path("smelt_keyed_value").cloned_value(),
                 value_ty,
@@ -84,19 +104,16 @@ impl FunctionEmitter<'_> {
             )?;
             arms.push(format!(
                 "{key:?} => {{ {lvalue} = {converted}; }}",
-                lvalue = lvalue.delimited(),
                 converted = converted.delimited()
             ));
         }
         if arms.is_empty() {
             return Ok(None);
         }
-        let key_text = self.record_key_text(index)?;
-        Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_keyed_value = {}; let smelt_key = {key_text}; match smelt_key.as_str() {{ {} _ => {{}} }} }}",
-            self.operand_expr(value_operand)?.delimited(),
-            arms.join(" "),
-        ))))
+        Ok(Some(format!(
+            "match smelt_key.as_str() {{ {} _ => {{}} }}",
+            arms.join(" ")
+        )))
     }
 
     /// Whether a value of type `value` can be one a slot of type `slot` holds

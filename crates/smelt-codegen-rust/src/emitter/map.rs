@@ -668,40 +668,50 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        for field in self.class_or_interface_fields(*name) {
-            // Only an optional property (`x?: T`, whose outer layer is the
-            // `undefined` absence) can be deleted; its `None` is "absent".
-            if self.symbol_source_name(field.name)? != key_text.as_str()
-                || !matches!(
+        let Some(field) = self.deletable_field(*name, &key_text)? else {
+            return Ok(None);
+        };
+        // The handle may be a structural view or a widened class's view:
+        // the write goes through the same place a field assignment uses.
+        let record_text = self.operand_expr(record)?.delimited().to_owned();
+        // `delete` leaves a field stored with its presence absent.
+        if crate::presence_storage::is_presence_field(self.mir, *name, field)
+            && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = record
+        {
+            let storage = self.reference_field_write_text(&record_text, *local, record_ty, field);
+            return Ok(Some(RustExpr::atom(format!(
+                "{{ {storage} = {}; true }}",
+                crate::presence_storage::ABSENT
+            ))));
+        }
+        let place = match record {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                self.reference_field_write_place_at(&record_text, *local, record_ty, field)?
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => {
+                self.reference_field_write_place(&record_text, record_ty, field)?
+            }
+        };
+        Ok(Some(RustExpr::atom(format!("{{ {place} = None; true }}"))))
+    }
+
+    /// The property `key` of the record `name` when `delete` can remove it: only
+    /// an optional property (`x?: T`, whose outer layer is the `undefined`
+    /// absence) can be deleted; its `None` is "absent".
+    pub(super) fn deletable_field(
+        &self,
+        name: Symbol,
+        key: &str,
+    ) -> Result<Option<Symbol>, EmitError> {
+        for field in self.class_or_interface_fields(name) {
+            if self.symbol_source_name(field.name)? == key
+                && matches!(
                     self.mir.types.get(field.ty),
                     Some(Type::Optional(_, smelt_hir::Absence::Undefined))
                 )
             {
-                continue;
+                return Ok(Some(field.name));
             }
-            // The handle may be a structural view or a widened class's view:
-            // the write goes through the same place a field assignment uses.
-            let record_text = self.operand_expr(record)?.delimited().to_owned();
-            // `delete` leaves a field stored with its presence absent.
-            if crate::presence_storage::is_presence_field(self.mir, *name, field.name)
-                && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
-                    record
-            {
-                let storage =
-                    self.reference_field_write_text(&record_text, *local, record_ty, field.name);
-                return Ok(Some(RustExpr::atom(format!(
-                    "{{ {storage} = {}; true }}",
-                    crate::presence_storage::ABSENT
-                ))));
-            }
-            let place = match record {
-                Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => self
-                    .reference_field_write_place_at(&record_text, *local, record_ty, field.name)?,
-                Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => {
-                    self.reference_field_write_place(&record_text, record_ty, field.name)?
-                }
-            };
-            return Ok(Some(RustExpr::atom(format!("{{ {place} = None; true }}"))));
         }
         Ok(None)
     }
@@ -723,6 +733,13 @@ impl FunctionEmitter<'_> {
             {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
                     return Err(EmitError::new("dict remove destination must be bool"));
+                }
+                if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
+                    dict
+                    && let Some(name) = self.operand_string_literal(key)
+                    && let Some(deleted) = self.concrete_union_delete_expr(*local, &name)?
+                {
+                    return Ok(deleted);
                 }
                 let rendered_key = self.operand_expr(key)?;
                 let key_text =

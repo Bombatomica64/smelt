@@ -37,3 +37,4 @@ mod stated_type_arguments;
 mod subclass_slots;
 mod union_arms;
 mod union_type_arguments;
+mod union_writes;
