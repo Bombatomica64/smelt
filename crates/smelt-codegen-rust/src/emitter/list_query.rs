@@ -354,7 +354,7 @@ impl FunctionEmitter<'_> {
         )?;
         // `map` does not call the callback on a hole and leaves a hole at the
         // same index of its result. Only a `number[]` result holds a hole
-        // (`array_hole_value`); mapping to any other element type calls the
+        // (`element_missing_value`); mapping to any other element type calls the
         // callback with the hole, which reads as `undefined` text and as NaN in
         // arithmetic (a known limit: such a result has no hole to keep).
         let keeps_holes = self.mir.types.get(*dest_item_ty) == Some(&Type::Float);
@@ -363,7 +363,7 @@ impl FunctionEmitter<'_> {
         } else {
             RustExpr::atom(format!(
                 "if smelt_is_number_hole(*smelt_item) {{ {hole} }} else {{ {value} }}",
-                hole = self.array_hole_value(*dest_item_ty)?.delimited(),
+                hole = self.element_missing_value(*dest_item_ty)?.delimited(),
                 value = value_text.delimited()
             ))
         };
