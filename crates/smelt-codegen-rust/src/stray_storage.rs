@@ -49,9 +49,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
-use smelt_mir::{
-    Callee, Constant, LocalId, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator,
-};
+use smelt_mir::stray_properties::{PropertyKey, StrayProperties, property_writes};
+use smelt_mir::{Callee, Mir, MirField, Operand, Place, Terminator};
 
 use crate::{
     generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning, visit_type_params},
@@ -59,62 +58,27 @@ use crate::{
     structural_views::{self, FieldAccess, StructuralViews},
 };
 
-/// The types an object written through a value of type `ty` can have: `ty`
-/// without its absences, or each arm of a union (a write reaches the arm held).
-fn written_types(mir: &Mir, ty: TypeId) -> Vec<TypeId> {
-    let payload = |held| smelt_hir::type_normalize::peel_optional(&mir.types, held).0;
-    let held = payload(ty);
-    match mir.types.get(held) {
-        Some(Type::Union(arms)) => arms.iter().copied().map(payload).collect(),
-        _ => vec![held],
-    }
-}
-
 /// Every property written or deleted through a record type, by record and name.
 /// A key computed at run time may name any property.
 fn written_properties(mir: &Mir) -> HashSet<(Symbol, Symbol)> {
     let mut written = HashSet::new();
-    for body in mir.bodies() {
-        let records = |base: LocalId| -> Vec<Symbol> {
-            let types = body
-                .local_decl(base)
-                .map(|decl| written_types(mir, decl.ty));
-            types
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|ty| match mir.types.get(ty) {
-                    Some(Type::Class { name, .. }) => Some(*name),
-                    _ => None,
-                })
-                .collect()
+    for (through, key) in property_writes(mir) {
+        let Some(Type::Class { name, .. }) = mir.types.get(through) else {
+            continue;
         };
-        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
-            if let Statement::AssignPlace {
-                place: Place::Field { base, field },
-                ..
-            } = statement
-            {
-                written.extend(records(*base).into_iter().map(|name| (name, *field)));
+        match key {
+            PropertyKey::Field(field) => {
+                written.insert((*name, field));
             }
-            let Some((base, key)) = written_entry(statement) else {
-                continue;
-            };
-            for name in records(base) {
-                if let Operand::Const(Constant::String(text)) = key {
-                    written.extend(
-                        crate::classify::record_property(mir, name, text)
-                            .map(|field| (name, field.name)),
-                    );
-                } else {
-                    let properties = structural_views::view_source_fields(mir, name);
-                    written.extend(
-                        properties
-                            .unwrap_or_default()
-                            .into_iter()
-                            .map(|field| (name, field.name)),
-                    );
-                }
-            }
+            PropertyKey::Named(text) => written.extend(
+                crate::classify::record_property(mir, *name, text).map(|field| (*name, field.name)),
+            ),
+            PropertyKey::Computed => written.extend(
+                structural_views::view_source_fields(mir, *name)
+                    .into_iter()
+                    .flatten()
+                    .map(|field| (*name, field.name)),
+            ),
         }
     }
     written
@@ -133,38 +97,20 @@ impl WrittenKeys {
     /// Those `mir` writes.
     fn of(mir: &Mir) -> Self {
         let mut written = Self::default();
-        for body in mir.bodies() {
-            let dictionaries = |base: LocalId| -> Vec<TypeId> {
-                let types = body
-                    .local_decl(base)
-                    .map(|decl| written_types(mir, decl.ty));
-                types
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|ty| crate::classify::is_typed_dictionary(mir, *ty))
-                    .collect()
-            };
-            for statement in body.blocks.iter().flat_map(|block| &block.statements) {
-                if let Statement::AssignPlace {
-                    place: Place::Field { base, field },
-                    ..
-                } = statement
-                {
-                    let key = mir.names.get(*field).or_else(|| mir.symbols.get(*field));
-                    if !dictionaries(*base).is_empty() {
-                        written.named.extend(key.map(str::to_owned));
-                    }
-                    continue;
+        for (through, key) in property_writes(mir) {
+            if !crate::classify::is_typed_dictionary(mir, through) {
+                continue;
+            }
+            match key {
+                PropertyKey::Field(field) => {
+                    let name = mir.names.get(field).or_else(|| mir.symbols.get(field));
+                    written.named.extend(name.map(str::to_owned));
                 }
-                let Some((base, key)) = written_entry(statement) else {
-                    continue;
-                };
-                for dictionary in dictionaries(base) {
-                    if let Operand::Const(Constant::String(name)) = key {
-                        written.named.insert(name.clone());
-                    } else {
-                        written.computed.insert(dictionary);
-                    }
+                PropertyKey::Named(name) => {
+                    written.named.insert(name.clone());
+                }
+                PropertyKey::Computed => {
+                    written.computed.insert(through);
                 }
             }
         }
@@ -207,31 +153,6 @@ fn for_each_dictionary_view(mir: &Mir, mut flow: impl FnMut(Symbol, TypeId, Type
                 }
             }
         }
-    }
-}
-
-/// The dictionary and the key whose entry `statement` writes or removes.
-fn written_entry(statement: &Statement) -> Option<(LocalId, &Operand)> {
-    if let Statement::DictEntryUpdate { base, index, .. } = statement {
-        Some((*base, index))
-    } else if let Statement::AssignPlace {
-        place: Place::Index { base, index, .. },
-        ..
-    } = statement
-    {
-        Some((*base, index.as_ref()))
-    } else if let Statement::Assign {
-        value:
-            Rvalue::DictRemoveKey {
-                dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
-                key,
-            },
-        ..
-    } = statement
-    {
-        Some((*base, key))
-    } else {
-        None
     }
 }
 
@@ -344,7 +265,24 @@ impl StrayPlan {
                     .map(|class| (class.0, field)),
             );
         }
+        plan.assert_reads_are_caught(mir);
         plan
+    }
+
+    /// A `try` catches the throw of a read of each of these: lowering, which knows
+    /// no views, gave every read it names an unwind edge.
+    fn assert_reads_are_caught(&self, mir: &Mir) {
+        if cfg!(debug_assertions) && !self.stored.is_empty() {
+            let known = StrayProperties::of(mir);
+            for (record, field) in &self.stored {
+                debug_assert!(
+                    known.stores(Symbol(*record), Symbol(*field)),
+                    "a `try` would not catch a read of {:?}.{:?}",
+                    mir.symbols.get(Symbol(*record)),
+                    mir.symbols.get(Symbol(*field))
+                );
+            }
+        }
     }
 
     /// Add those `target` leaves, being seen at the type arguments `seen_at`;
