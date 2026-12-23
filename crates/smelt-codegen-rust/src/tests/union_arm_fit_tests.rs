@@ -85,6 +85,11 @@ type From = Bare | Text | To;",
     assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
     assert_eq!(copied(&text), 1, "`Bare` would be a copy: {text}");
     assert!(text.contains("Bare has no property name"), "{text}");
+}
+
+/// A value that lacks a required field is no value of the arm at all.
+#[test]
+fn a_missing_required_field_excludes() {
     let text = conversion(
         "
 interface Bare { id: number }
