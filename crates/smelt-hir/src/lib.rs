@@ -37,8 +37,9 @@
     reason = "HIR compact formatter sections are kept together for readable output structure"
 )]
 
-/// HIR body structures and control-flow nodes.
 mod body;
+/// HIR body structures and control-flow nodes.
+mod bool_at_int;
 /// Erasure reasons recorded where lowering chooses `Type::Unknown`.
 pub mod erasure;
 /// HIR expression nodes and operators.
@@ -84,6 +85,7 @@ pub use body::{
     AsyncState, AsyncStateId, AsyncStateMachine, AsyncSuspensionPoint, Block, Body, BodyKind,
     LocalDecl, MatchArm, Pattern, Stmt,
 };
+pub use bool_at_int::bools_at_ints;
 pub use erasure::{
     ERASURE_REASONS, ErasureClass, ErasureReason, ErasureReasonInfo, ErasureRecord,
     ErasureSeverity, line_col, normalize_erasures,

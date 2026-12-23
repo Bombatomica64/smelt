@@ -395,10 +395,19 @@ impl SmeltPyTyped for bool {
 impl SmeltPyTyped for SmeltPyInt {
     fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
     fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
-    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
+    // @smelt:if int_bools
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) || matches!((self, builtin), (Self::Bool(_), SmeltPyBuiltin::Bool)) }
+    // @smelt:else
+//=     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
+    // @smelt:end
     fn py_type_name() -> &'static str { "int" }
-    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(self) }
-    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::from(*flag)), _ => None } }
+    // @smelt:if int_bools
+    fn into_py_value(self) -> SmeltPyValue { if let Self::Bool(flag) = self { SmeltPyValue::Bool(flag) } else { SmeltPyValue::Int(self) } }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::Bool(*flag)), _ => None } }
+    // @smelt:else
+//=     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(self) }
+//=     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::from(*flag)), _ => None } }
+    // @smelt:end
 }
 impl SmeltPyTyped for i64 {
     fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
