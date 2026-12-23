@@ -85,7 +85,21 @@ use smelt_mir::{
 /// this module. The result is consulted by the emitter to choose between the
 /// handle-newtype representation and the current by-value struct.
 pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
-    let mut references = HashSet::new();
+    // A record viewed as another record type, and the type it is viewed as:
+    // one object behind two static types (`crate::structural_views`).
+    let views = crate::structural_views::StructuralViews::plan(mir);
+    references_with(mir, views.participants().collect())
+}
+
+/// The records shared for a reason other than a structural view, which is what
+/// decides whether a view of a generic record can be told from a copy
+/// (`crate::structural_views`).
+pub(crate) fn references_besides_views(mir: &Mir) -> HashSet<Symbol> {
+    references_with(mir, HashSet::new())
+}
+
+/// Every record a trigger of this module lifts, and `references`.
+fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol> {
     for closure in &mir.closures {
         collect_body_field_write_triggers(
             mir,
@@ -105,9 +119,6 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
     references.extend(identity_keyed_classes(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
-    // A record viewed as another record type, and the type it is viewed as:
-    // one object behind two static types (`crate::structural_views`).
-    references.extend(crate::structural_views::StructuralViews::plan(mir).participants());
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its
@@ -838,13 +849,20 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
                 .class_named(name)
                 .is_some_and(|class| class.type_params.is_empty()))
     };
+    // An instance read as a typed dictionary (`o: { v?: number }`) is a live
+    // view of its own properties (`emitter::live_view::map_viewed_classes`),
+    // which a write through the dictionary can tell from a copy.
+    let writes_maps = writes_typed_dictionaries(mir);
+    let map_viewed = |name: Symbol, slot: smelt_hir::TypeId| {
+        writes_maps && is_typed_dictionary(mir, slot) && is_map_viewable(mir, name)
+    };
     let mut viewed = Vec::new();
     for_each_record_flow(mir, |name, slot| {
         let view_slot = matches!(
             mir.types.get(slot),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Dict(_, _))
         );
-        if view_slot && liftable(name) {
+        if view_slot && (liftable(name) || map_viewed(name, slot)) {
             viewed.push(name);
         }
     });
@@ -878,6 +896,63 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             });
         }
     }
+}
+
+/// Whether `ty` is a dictionary with text keys and typed values.
+pub(crate) fn is_typed_dictionary(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    matches!(
+        mir.types.get(ty),
+        Some(Type::Dict(key, value))
+            if mir.types.get(*key) == Some(&Type::String)
+                && mir.types.get(*value) != Some(&Type::Unknown)
+    )
+}
+
+/// Whether a value of the record type `name`, not itself a live record, can be
+/// read and written as a typed dictionary (`emitter::live_view`): an instance of
+/// a class that is not generic and has no accessor, or a generic object shape.
+/// A class value (`MirClass::statics_of`) is not one: it has its own live view,
+/// which answers the statics as its hooks do (`emitter::statics_frame`).
+pub(crate) fn is_map_viewable(mir: &Mir, name: Symbol) -> bool {
+    mir.class_named(name).map_or_else(
+        || {
+            crate::structural_views::is_viewable_shape(mir, name)
+                .is_some_and(|shape| !shape.type_params.is_empty())
+        },
+        |class| {
+            class.type_params.is_empty()
+                && class.descriptors.is_empty()
+                && class.statics_of.is_none()
+        },
+    )
+}
+
+/// Whether some body writes a property of a typed dictionary.
+fn writes_typed_dictionaries(mir: &Mir) -> bool {
+    mir.bodies().any(|body| {
+        let typed = |base: LocalId| {
+            body.local_decl(base)
+                .is_some_and(|decl| match mir.types.get(decl.ty) {
+                    Some(Type::Union(arms)) => {
+                        arms.iter().any(|arm| is_typed_dictionary(mir, *arm))
+                    }
+                    _ => is_typed_dictionary(mir, decl.ty),
+                })
+        };
+        body.blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .any(|statement| match statement {
+                Statement::AssignPlace {
+                    place: Place::Field { base, .. } | Place::Index { base, .. },
+                    ..
+                }
+                | Statement::DictEntryUpdate { base, .. } => typed(*base),
+                Statement::Assign { .. }
+                | Statement::AssignPlace { .. }
+                | Statement::StorageLive(_) => false,
+            })
+    })
 }
 
 /// Call `held(record)` for every record type a value of type `ty` holds by

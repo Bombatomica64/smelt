@@ -240,6 +240,14 @@ fn py_imports_ts_generics() -> TestResult {
     verify_case("py_imports_ts_generics")
 }
 
+/// A Python list passed to a generic function that also appends to it, one of
+/// each language: the result comes back at the caller's type, not as the untyped
+/// value a body shared by every type returns.
+#[test]
+fn py_imports_ts_mutating_generics() -> TestResult {
+    verify_case("py_imports_ts_mutating_generics")
+}
+
 /// A TypeScript `throw` is caught by a Python `try`.
 #[test]
 fn py_imports_ts_errors() -> TestResult {

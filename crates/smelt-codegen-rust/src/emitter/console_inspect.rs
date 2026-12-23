@@ -509,6 +509,7 @@ pub(crate) fn emit_console_inspect_support(
             let mut implementors = Vec::new();
             for implementor in context.structural_views().implementors(*symbol) {
                 let inspectable = records.contains_key(implementor)
+                    && crate::structural_views::record_type_params(mir, *implementor).is_empty()
                     && emitter
                         .type_id(Type::Class {
                             name: *implementor,
@@ -522,8 +523,12 @@ pub(crate) fn emit_console_inspect_support(
                 }
             }
             let accessors = crate::structural_views::accessor_names(mir, context, &record.fields);
+            let views = context.structural_views();
+            let unnamed = views.holds_unnamed_cells(mir, *symbol)
+                || (views.retargets(*symbol) && context.strays().stores_any(*symbol));
             Some(console_inspect_prelude::ViewInspect {
                 records: implementors,
+                other_cells: unnamed.then(|| record.rust_name.clone()),
                 getters: record
                     .fields
                     .iter()
@@ -580,7 +585,7 @@ pub(crate) fn emit_console_inspect_support(
             record.reference,
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
-            context.is_live_record(*symbol),
+            context.is_live_record(*symbol) || context.strays().stores_any(*symbol),
             crate::json_extras::has_field(mir, context, *symbol),
             view.as_ref(),
             generics.as_ref(),
@@ -667,7 +672,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of type `ty` has a `SmeltPyRepr` impl
     /// (`runtime/py_repr.rs`): Python's scalars, `None`, and lists, tuples,
-    /// hash-map dicts and primitive sets of such values.
+    /// dicts and sets of such values.
     pub(super) fn type_has_py_repr(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
@@ -680,19 +685,16 @@ impl FunctionEmitter<'_> {
                 | Type::PyValue
                 | Type::None(_),
             ) => true,
-            Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_repr(*inner),
+            Some(Type::Optional(inner, _) | Type::List(inner) | Type::Set(inner)) => {
+                self.type_has_py_repr(*inner)
+            }
             Some(Type::Tuple(items)) => {
                 !items.is_empty()
                     && items.len() <= 6
                     && items.iter().all(|item| self.type_has_py_repr(*item))
             }
             Some(Type::Dict(key, value)) => {
-                !self.dict_uses_js_key_map(*key)
-                    && self.type_has_py_repr(*key)
-                    && self.type_has_py_repr(*value)
-            }
-            Some(Type::Set(item)) => {
-                self.set_container_name(*item) == "SmeltPrimSet" && self.type_has_py_repr(*item)
+                self.type_has_py_repr(*key) && self.type_has_py_repr(*value)
             }
             Some(Type::Union(_)) => self.union_has_py_repr(ty),
             Some(Type::Class { .. }) if self.py_collection_has_repr(ty) => true,

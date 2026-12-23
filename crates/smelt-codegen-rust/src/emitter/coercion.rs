@@ -600,7 +600,10 @@ impl FunctionEmitter<'_> {
                 .structural_record_fields(source)
                 .is_some_and(|fields| !fields.is_empty())
         {
-            let erased = self.erase_rendered(value_text, source)?;
+            let erased = match self.map_view_of_instance(value_text, source, target)? {
+                Some(view) => view,
+                None => self.erase_rendered(value_text, source)?,
+            };
             return self.rendered_at_type(&erased, self.type_id(Type::Unknown)?, target, scope);
         }
         if source == target && matches!(self.mir.types.get(target), Some(Type::Function(_))) {
