@@ -3060,6 +3060,7 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
             }))
         }
         SmeltUnknown::Object(map) => match smelt_get_object_field(&map, method) { SmeltUnknown::Undefined => match map.get("__smelt_call") { Some(callable @ SmeltUnknown::Function(_)) => smelt_function_method(callable, method), _ => SmeltUnknown::Undefined }, value => value },
+        absent @ (SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_throw_absent_member(&absent, method),
         _ => SmeltUnknown::Undefined,
     }
 }
@@ -3069,6 +3070,7 @@ fn smelt_unbox_primitive(value: SmeltUnknown) -> SmeltUnknown { match value { Sm
 /// Read `valueOf` off an erased receiver: its own override or the prototype's unbound method.
 fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
     match receiver {
+        absent @ (SmeltUnknown::Undefined | SmeltUnknown::Null) => smelt_throw_absent_member(&absent, "valueOf"),
         SmeltUnknown::Object(map) => { if let own @ SmeltUnknown::Function(_) = smelt_get_object_field(&map, "valueOf") { return own; } }
         number @ SmeltUnknown::Number(_) => { if let Some(method) = smelt_unbound_prototype_method(SmeltPrototypeFamily::Number, &number, "valueOf") { return method; } }
         other => { let unboxed = smelt_unbox_primitive(other); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(unboxed.clone()))); }
@@ -3934,7 +3936,13 @@ fn smelt_plain_object_field(own: Option<SmeltUnknown>, field: &str, receiver: im
     match smelt_resolve_accessor(own.unwrap_or(SmeltUnknown::Undefined), receiver) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value }
 }
 
-/// Read a property off any erased value (JS `value.field`).
+/// Throw JavaScript's `TypeError` for reading `field` off an absent value.
+fn smelt_throw_absent_member(value: &SmeltUnknown, field: &str) -> ! {
+    let absent = if smelt_unknown_is_undefined(value) { "undefined" } else { "null" };
+    smelt_throw_builtin_error("TypeError", format!("Cannot read properties of {absent} (reading '{field}')"))
+}
+
+/// Read a property off any erased value (JS `value.field`); an absent value throws.
 fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     
     match value {
@@ -3953,6 +3961,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         SmeltUnknown::Number(_) => smelt_unbound_prototype_method(SmeltPrototypeFamily::Number, value, field).or_else(|| smelt_object_prototype_member(field)).unwrap_or(SmeltUnknown::Undefined),
         SmeltUnknown::Function(function) => match smelt_function_value_property(function, field) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Function"), SmeltUnknown::Undefined if matches!(field, "call" | "apply" | "bind") => smelt_function_method(value.clone(), field), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Promise(promise) => smelt_promise_member(promise, field),
+        SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_member(value, field),
         _ => SmeltUnknown::Undefined,
     }
 }
@@ -5027,7 +5036,7 @@ fn main() {
     let _smelt_tmp_4: bool = closure_arg_1.is_none();
     if _smelt_tmp_4 {
     let _smelt_tmp_6: Ex = Ex::new(504.0);
-    exception_1 = closure_arg_1.map_or_else(|| SmeltUnion4::M0(_smelt_tmp_6), |smelt_value| smelt_value);
+    exception_1 = SmeltUnion4::M0(_smelt_tmp_6);
     } else {
     exception_1 = closure_arg_1.expect("optional value was absent after narrowing");
     }

@@ -877,7 +877,7 @@ fn insert_sites(
             CheckNeed::Settle(lists) => lists,
             CheckNeed::Guard => {
                 let at = (site.block, site.position);
-                guard_statement(locals, blocks, marks, &call_dests, at, unwind)?;
+                guard_statement(locals, blocks, marks, &call_dests, at)?;
                 continue;
             }
         };

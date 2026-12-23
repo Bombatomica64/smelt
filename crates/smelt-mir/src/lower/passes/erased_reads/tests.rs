@@ -83,7 +83,7 @@ fn a_read_outside_a_try_is_left_alone() {
         "function",
         "const same = v.size === w.size; try { o.x = 1; } catch { return 2; } return same;",
     );
-    assert!(guarded(&mir).is_empty());
+    assert_eq!(guarded(&mir).len(), 0);
 }
 
 /// A write to a place and a branch cannot be calls: the read is made one before

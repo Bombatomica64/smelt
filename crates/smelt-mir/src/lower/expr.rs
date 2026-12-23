@@ -322,8 +322,7 @@ impl LoweringCtx<'_> {
                     &lowered_optional,
                     *fallback,
                     &Constant::None,
-                    expr.ty,
-                    expr.span,
+                    &expr,
                 )? {
                     result
                 } else {
@@ -344,8 +343,7 @@ impl LoweringCtx<'_> {
                     &lowered_optional,
                     *fallback,
                     &Constant::Undefined,
-                    expr.ty,
-                    expr.span,
+                    &expr,
                 )? {
                     result
                 } else {
@@ -1476,9 +1474,9 @@ impl LoweringCtx<'_> {
         optional: &Operand,
         fallback: ExprId,
         absent: &Constant,
-        ty: TypeId,
-        span: Span,
+        expr: &Expr,
     ) -> Result<Option<Operand>, LowerError> {
+        let (ty, span) = (expr.ty, expr.span);
         if self.hir_expr_is_eager_safe(fallback)? {
             return Ok(None);
         }

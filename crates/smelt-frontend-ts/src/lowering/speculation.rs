@@ -168,8 +168,7 @@ impl ModuleBuilder<'_> {
         if matches!(result, Ok(Some(_))) {
             let kept = body
                 .block_at_mut(block)
-                .map(|entry| std::mem::take(&mut entry.stmts))
-                .unwrap_or_default();
+                .map_or_default(|entry| std::mem::take(&mut entry.stmts));
             let sink = self.stmt_sink_block(body);
             if let Some(entry) = body.block_at_mut(sink) {
                 entry.stmts.extend(kept);

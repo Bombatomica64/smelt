@@ -139,7 +139,6 @@ impl GuardedBody<'_> {
                             self.marks,
                             &call_dests,
                             (block, position),
-                            Some(handler),
                         )?;
                     }
                     Some(Guard::PerRead) => self.guard_reads(block, position, handler)?,

@@ -92,7 +92,7 @@ pub(super) fn call_destinations(locals: &[LocalDecl], blocks: &[BasicBlock]) -> 
         .filter_map(Statement::value)
     {
         if let Rvalue::Closure { captures, .. } = value {
-            again.extend(captures.iter().filter_map(|capture| capture.local()));
+            again.extend(captures.iter().filter_map(Operand::local));
         }
     }
     once.retain(|local| {
@@ -105,7 +105,7 @@ pub(super) fn call_destinations(locals: &[LocalDecl], blocks: &[BasicBlock]) -> 
 }
 
 /// Makes statement `position` of `block`, an assignment to a local, a call whose
-/// throw goes to `unwind`, and keeps `marks` true of the split.
+/// throw goes to the handler of the position, and keeps `marks` true of the split.
 ///
 /// A call defines a local of its own. One that is not among `call_dests`
 /// ([`call_destinations`]) is written elsewhere too, so the call answers into a
@@ -121,8 +121,8 @@ pub(super) fn guard_statement(
     marks: &mut HandlerMarks,
     call_dests: &HashSet<LocalId>,
     (block, position): (BlockId, usize),
-    unwind: Option<ExceptionHandler>,
 ) -> Result<(), String> {
+    let unwind = marks.at(block, position);
     let next =
         BlockId(u32::try_from(blocks.len()).map_err(|error| format!("too many blocks: {error}"))?);
     let split = block_mut(blocks, block)?;

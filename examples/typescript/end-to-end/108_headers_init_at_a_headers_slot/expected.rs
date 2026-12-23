@@ -681,6 +681,9 @@ impl SmeltHostText for JsString {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct JsNull;
+
 /// Text a host API reads as UTF-8: URLs, header names and values, request
 /// bodies, digests.
 pub trait SmeltHostText {
@@ -1354,10 +1357,12 @@ fn main() {
 use super::*;
 
 pub(crate) fn make(preferred: Option<SmeltHeaders>, extra: Option<SmeltRecord<JsString, JsString>>) -> SmeltResponse {
-    let _smelt_tmp_2: Option<SmeltHeaders> = extra.map(|smelt_value| SmeltHeaders::from_pairs(smelt_value.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()));
-    let _smelt_tmp_3: Option<SmeltHeaders> = preferred.or(_smelt_tmp_2);
-    let _smelt_tmp_4: SmeltResponse = SmeltResponse::from_parts(201.0, JsString::new(), match _smelt_tmp_3 { Some(smelt_init_headers) => SmeltHeaders::from_pairs(smelt_init_headers.entries_sorted()), None => SmeltHeaders::new() }, SmeltBody::from_text(&JsString::from("ok")));
-    return _smelt_tmp_4;
+    let mut _smelt_tmp_3: Option<SmeltHeaders>;
+    let _smelt_tmp_5: SmeltResponse;
+    let _smelt_tmp_2: bool = preferred.is_none();
+    let _smelt_tmp_3: Option<SmeltHeaders> = if _smelt_tmp_2 { extra.map(|smelt_value| SmeltHeaders::from_pairs(smelt_value.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>())) } else { preferred };
+    _smelt_tmp_5 = SmeltResponse::from_parts(201.0, JsString::new(), match _smelt_tmp_3 { Some(smelt_init_headers) => SmeltHeaders::from_pairs(smelt_init_headers.entries_sorted()), None => SmeltHeaders::new() }, SmeltBody::from_text(&JsString::from("ok")));
+    return _smelt_tmp_5;
 }
 
 pub(crate) fn show(response: SmeltResponse) -> JsString {
