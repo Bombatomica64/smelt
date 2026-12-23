@@ -1605,9 +1605,9 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.span.start, call.span.end);
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let mut text = None;
-        let mut join = |body: &mut Body, part: ExprKind| {
+        let mut join = |body: &mut Body, run: ExprKind| {
             let part = body.push_expr(Expr {
-                kind: part,
+                kind: run,
                 ty: string_ty,
                 span,
             });

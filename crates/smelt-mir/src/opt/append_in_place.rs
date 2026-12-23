@@ -797,7 +797,7 @@ mod tests {
         let mut called = append(THIRD);
         called.insert(1, Statement::StorageLive(TEXT));
         assert_eq!(
-            run(called, |_| {}).map(|lines| lines[2..].to_vec()),
+            run(called, |_| {}).map(|mut lines| lines.split_off(2)),
             Some(vec![
                 "%6 = global_set #0 = move %3".to_owned(),
                 "%7 = global_text_push #0, move %1".to_owned(),

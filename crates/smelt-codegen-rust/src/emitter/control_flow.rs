@@ -480,8 +480,8 @@ impl FunctionEmitter<'_> {
                 // An append to a module variable, and the store in front of one,
                 // leave no value (`smelt_mir::opt::AppendInPlace`).
                 if let Rvalue::GlobalTextPush { global, piece } = value {
-                    let statement = self.global_text_push_statement(*global, piece)?;
-                    out.push_str(&format!("    {statement}\n"));
+                    let append = self.global_text_push_statement(*global, piece)?;
+                    out.push_str(&format!("    {append}\n"));
                     self.mark_local_declared(*dest);
                     return Ok(());
                 }
