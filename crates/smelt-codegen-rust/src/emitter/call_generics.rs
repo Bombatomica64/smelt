@@ -342,6 +342,14 @@ impl FunctionEmitter<'_> {
                 }
             }
         }
+        // A record seen in place as the parameter's record is one of that type.
+        let seen: Vec<Option<TypeId>> = declared
+            .iter()
+            .zip(&actual)
+            .map(|(target_ty, supplied)| {
+                supplied.map(|own| self.seen_type(own, *target_ty).unwrap_or(own))
+            })
+            .collect();
         let caller_generics = self.current_function_type_params();
         let evidence = |positions: &[Option<TypeId>]| {
             crate::generic_bindings::collect_bindings_from_types_in_scope(
@@ -353,12 +361,12 @@ impl FunctionEmitter<'_> {
                 &|name| self.is_union_arm_param(name),
             )
         };
-        let mut from_arguments = evidence(&actual);
+        let mut from_arguments = evidence(&seen);
         // A container is one Rust type on both sides of the call, so what it
         // holds decides where a value beside it disagrees.
         let containers: Vec<Option<TypeId>> = declared
             .iter()
-            .zip(&actual)
+            .zip(&seen)
             .map(|(target_ty, supplied)| supplied.filter(|_| self.is_shared_container(*target_ty)))
             .collect();
         from_arguments.settle_conflicts_with(&evidence(&containers));

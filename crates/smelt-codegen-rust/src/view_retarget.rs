@@ -38,7 +38,7 @@ use crate::{
     class_widening::source_side,
     emitter::EmitContext,
     generic_bindings::visit_type_params,
-    presence_storage,
+    presence_storage, stray_storage,
     structural_views::{self, AccessorNames, StructuralViews},
 };
 
@@ -185,13 +185,17 @@ fn accessor_methods(
     names: &AccessorNames,
     spelling: &Spelling,
     (read, write): (&str, &str),
-) -> Option<[String; 2]> {
+    leaves: bool,
+) -> Option<Vec<String>> {
     let kind = access(mir, field.ty)?;
     let (get, get_mut) = (&names.get, &names.get_mut);
     let (read_body, write_body) = if kind == Access::Kept {
         (
             format!("self.source.0.{get}()"),
-            format!("self.source.0.{get_mut}()"),
+            format!(
+                "self.source.0.{get_mut}({})",
+                if leaves { "smelt_cell" } else { "" }
+            ),
         )
     } else {
         let keyed = field_type.strip_prefix(presence_storage::PRESENCE_TYPE);
@@ -207,6 +211,15 @@ fn accessor_methods(
             }
         };
         let current = moved(&format!("(*self.source.0.{get}()).clone()"), param);
+        if leaves {
+            return Some(stray_methods(
+                mir,
+                field,
+                (names, field_type),
+                kind,
+                &current,
+            ));
+        }
         let stored = moved("smelt_value", &source_side(param, &spelling.idents));
         (
             format!("SmeltFieldRead::Owned({current})"),
@@ -215,9 +228,79 @@ fn accessor_methods(
             ),
         )
     };
-    Some([
+    let mut methods = Vec::from([
         format!("fn {get}(&self) -> {read}<'_, {field_type}> {{ {read_body} }}"),
-        format!("fn {get_mut}(&self) -> {write}<'_, {field_type}> {{ {write_body} }}"),
+        format!(
+            "fn {get_mut}(&self{}) -> {write}<'_, {field_type}> {{ {write_body} }}",
+            structural_views::cell_param(leaves)
+        ),
+    ]);
+    if leaves {
+        methods.push(forwarded_store(get_mut));
+    }
+    Some(methods)
+}
+
+/// The wrapper's store of an erased value, which is its source's.
+fn forwarded_store(get_mut: &str) -> String {
+    format!(
+        "{} {{ self.source.0.{}(smelt_cell, smelt_value) }}",
+        stray_storage::store_signature(get_mut),
+        stray_storage::store_method(get_mut)
+    )
+}
+
+/// [`accessor_methods`] of a converted property a write may leave holding a
+/// value its field cannot (`crate::stray_storage`), `seen` being the value of
+/// the source's own accessor: what the object keeps for it is read first, and
+/// the source's cell decides where a value written goes.
+fn stray_methods(
+    mir: &Mir,
+    field: &MirField,
+    (names, field_type): (&AccessorNames, &str),
+    kind: Access,
+    seen: &str,
+) -> Vec<String> {
+    let (get, get_mut) = (&names.get, &names.get_mut);
+    let keyed = field_type.starts_with(presence_storage::PRESENCE_TYPE);
+    let key = mir
+        .names
+        .get(field.name)
+        .or_else(|| mir.symbols.get(field.name))
+        .unwrap_or("field");
+    let current = format!(
+        "match smelt_stray_get(self.source.0.smelt_identity() as usize, {key:?}) {{ Some(smelt_stray) => {}, None => {seen} }}",
+        stray_storage::seen_text(keyed)
+    );
+    let erased = |value: &str| match kind {
+        Access::OptionalParam(absence) => format!(
+            "match {value} {{ Some(smelt_present) => IntoSmeltUnknown::into_smelt_unknown(smelt_present), None => {} }}",
+            stray_storage::absent_text(absence)
+        ),
+        Access::Kept | Access::Param => {
+            format!("IntoSmeltUnknown::into_smelt_unknown({value})")
+        }
+    };
+    let written = if keyed {
+        format!(
+            "match smelt_value {{ {} => None, {}::Present(smelt_held) => Some({}) }}",
+            presence_storage::ABSENT,
+            presence_storage::PRESENCE_TYPE,
+            erased("smelt_held")
+        )
+    } else {
+        format!("Some({})", erased("smelt_value"))
+    };
+    Vec::from([
+        format!(
+            "fn {get}(&self) -> SmeltFieldRead<'_, {field_type}> {{ SmeltFieldRead::Owned({current}) }}"
+        ),
+        format!(
+            "fn {get_mut}(&self, {}) -> SmeltFieldWrite<'_, {field_type}> {{ SmeltFieldWrite::converted({current}, move |smelt_value| {{ let smelt_written = {written}; self.source.0.{}(smelt_cell, smelt_written); }}) }}",
+            stray_storage::CELL_PARAM,
+            stray_storage::store_method(get_mut)
+        ),
+        forwarded_store(get_mut),
     ])
 }
 
@@ -298,6 +381,7 @@ pub(crate) fn items_text(
                 accessors,
                 &spelling,
                 guards(field.name),
+                context.strays().leaves(target, field.name),
             )
         });
         methods.extend(pair.into_iter().flatten());

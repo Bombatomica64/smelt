@@ -372,6 +372,9 @@ declare_needs! {
     /// A record that keeps the properties of a typed JSON decode its type
     /// does not declare (`SmeltJsonExtras`, `crate::json_extras`).
     JsonExtras,
+    /// A value a view left in a property whose field cannot hold it
+    /// (`crate::stray_storage`).
+    Strays,
     /// Python's number formatting.
     PythonNumberFormat,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
@@ -439,6 +442,7 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    (Need::Strays, &[Need::Unknown, Need::JsString]),
     // The carrier's own surface.
     (
         Need::Unknown,
@@ -816,8 +820,12 @@ impl RuntimeDemand {
         // A structural view that converts a property stores a value the
         // object's field cannot hold through the erased carrier's checked
         // extraction (`smelt_view_store`).
-        if crate::structural_views::StructuralViews::plan(mir).has_converted_fields() {
+        let views = crate::structural_views::StructuralViews::plan(mir);
+        if views.has_converted_fields() {
             demand.add(Need::Unknown);
+        }
+        if !crate::stray_storage::StrayPlan::of(mir, &views).is_empty() {
+            demand.add(Need::Strays);
         }
         // A typed list handed to an `unknown[]` slot shares its elements
         // through a link (`crate::list_links`), which reads and writes them
@@ -1170,7 +1178,9 @@ impl RuntimeDemand {
             }
             // A typed structured clone of a record that keeps undeclared JSON
             // properties copies those erased values with the erased helper.
-            if self.has(Need::JsonExtras) && self.has(Need::StructuredCloneTyped) {
+            if (self.has(Need::JsonExtras) || self.has(Need::Strays))
+                && self.has(Need::StructuredCloneTyped)
+            {
                 self.add(Need::StructuredClone);
             }
             if self.needs == before {

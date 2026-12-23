@@ -395,14 +395,12 @@ impl FunctionEmitter<'_> {
         target_field: &MirField,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let source_field_name = self.context.names().field_text(self.mir, source_field.name);
-        let cell = if self.is_reference_class_type(source) {
-            ".0.borrow()"
-        } else {
-            ""
-        };
-        let storage =
-            RustExpr::path("smelt_struct_value").postfix(format!("{cell}.{source_field_name}"));
+        let storage = self.presence_storage_place(
+            &RustExpr::path("smelt_struct_value"),
+            source,
+            source_field.name,
+            false,
+        )?;
         if crate::presence_storage::is_presence_field_of_type(self.mir, source, source_field.name) {
             let value = crate::presence_storage::read_place(&storage).cloned_value();
             let adapted = self.rendered_at_type(&value, source_field.ty, target_field.ty, scope)?;

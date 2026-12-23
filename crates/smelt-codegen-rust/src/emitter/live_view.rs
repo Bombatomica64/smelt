@@ -247,6 +247,20 @@ fn erased_value_fits(mir: &Mir, ty: TypeId) -> Option<String> {
     }
 }
 
+/// [`erased_value_fits`] with an optional's one absence: `null` is no value of
+/// `T | undefined`.
+pub(crate) fn erased_value_is(mir: &Mir, ty: TypeId) -> Option<String> {
+    let Some(Type::Optional(inner, absence)) = mir.types.get(ty) else {
+        return erased_value_fits(mir, ty);
+    };
+    erased_value_is(mir, *inner).map(|fits| {
+        format!(
+            "(matches!(value, {}) || {fits})",
+            crate::stray_storage::absent_text(*absence)
+        )
+    })
+}
+
 /// A field statement of the snapshot view, with its entry keyed by the
 /// property name's literal instead of an owned copy of it: the live impl's
 /// sinks take `(&'static str, SmeltUnknown)`, so a read allocates no key.
@@ -403,6 +417,16 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// The source spellings of the stray-capable properties of the record `name`
+    /// (`crate::stray_storage`).
+    fn stray_keys(&self, name: Symbol) -> Result<Vec<String>, EmitError> {
+        self.class_or_interface_fields(name)
+            .iter()
+            .filter(|field| self.context.strays().stores(name, field.name))
+            .map(|field| self.symbol_source_name(field.name).map(str::to_owned))
+            .collect()
+    }
+
     /// Render `impl SmeltLiveObject` for the live record `name`, whose Rust
     /// type is `rust_name`.
     ///
@@ -454,9 +478,19 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Vec<_>>()
             .join(" else ");
+        let stray = self.stray_keys(name)?;
         let all = statements
             .iter()
-            .map(|(key, statement)| static_key_entry(key, statement))
+            .map(|(key, statement)| {
+                let entry = static_key_entry(key, statement);
+                // What the object keeps for such a property is listed beside
+                // its fields (`crate::stray_storage`).
+                if stray.contains(key) {
+                    format!("if smelt_stray_get(self.smelt_live_address(), {key:?}).is_none() {{ {entry} }}")
+                } else {
+                    entry
+                }
+            })
             .collect::<Vec<_>>()
             .join(" ");
         let mut set_arms = String::new();
@@ -488,9 +522,10 @@ impl FunctionEmitter<'_> {
         // declared names and a view lists them without reading a value
         // (`smelt_live_keys` in the runtime). A statement that may push
         // nothing (an optional property) leaves the default, which asks.
-        let always_present = statements
-            .iter()
-            .all(|(_, statement)| statement.starts_with("smelt_object_entries.push(("));
+        let always_present = stray.is_empty()
+            && statements
+                .iter()
+                .all(|(_, statement)| statement.starts_with("smelt_object_entries.push(("));
         let always_present_method = if always_present {
             "    fn smelt_fields_always_present(&self) -> bool { true }\n"
         } else {

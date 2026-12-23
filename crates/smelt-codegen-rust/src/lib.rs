@@ -128,6 +128,7 @@ pub mod rust;
 pub(crate) mod startup;
 pub(crate) mod static_receiver;
 pub(crate) mod stdlib;
+pub(crate) mod stray_storage;
 pub(crate) mod structural_views;
 pub(crate) mod test_plan;
 pub(crate) mod thrown;

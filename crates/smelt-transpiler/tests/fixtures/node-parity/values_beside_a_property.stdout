@@ -1,0 +1,23 @@
+s string {"v":"s","tag":"t"} v,tag
+{ v: 's', tag: 't' }
+s true true
+5 5 number {"v":5,"tag":"t"}
+7 8
+9 {"v":9,"tag":"t"}
+false true {"tag":"t"} tag
+2 tag,v
+true false true {"v":null}
+undefined true {}
+p {"v":"p"}
+Pt { v: 'p' }
+12 {"v":6}
+q {"v":"q","w":1}
+8 16
+none {"v":"s"} s
+s {"v":2} 2
+2 {"v":null} null
+4 {"v":4}
+1 {"v":true}
+3 3
+1 {"v":"z","w":"w"}
+5 w

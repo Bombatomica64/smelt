@@ -205,7 +205,9 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         // A view target writes its own cell through its accessors
         // (`crate::structural_views`).
         let place = match view_accessors.and_then(|accessors| accessors.get(&field.name)) {
-            Some(accessor) => format!("(*result.0.{}())", accessor.get_mut),
+            Some(accessor) => {
+                accessor.write_call("result", context.strays().leaves(class, field.name))
+            }
             None => crate::class_polymorphism::guard_field_place(
                 mir,
                 context,

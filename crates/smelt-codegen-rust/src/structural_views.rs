@@ -102,9 +102,26 @@
 //! above), `T` declares an optional property `S` lacks, a class as the
 //! TARGET (a class slot is nominal), a class source whose instances do not
 //! store `T`'s properties as data fields (a method, a `get`/`set` accessor,
-//! a generic class, a subclass redeclaring the property narrower), a generic,
-//! callable or accessor-backed shape. Those keep the field-wise conversion
-//! of `record_adapter`.
+//! a generic class, a subclass redeclaring the property narrower), a callable
+//! or accessor-backed shape. Those keep the field-wise conversion of
+//! `record_adapter`.
+//!
+//! # Generic records
+//!
+//! `interface Slot<T> { v?: T }` is a target like any other. A source is ONE
+//! instance of it, decided by the source's own fields ([`view_instance`]): `Num
+//! { v?: number }` is a `Slot<number>` whatever call converts it, so its cell
+//! implements the trait once. A function whose type parameter is erased, or
+//! that states a wider argument, takes the same object at other arguments
+//! through a wrapper over that handle (`crate::view_retarget`). A call reads
+//! the same instance when it decides its type arguments
+//! (`emitter::call_generics`), so it never keeps a `T` its argument is copied
+//! for.
+//!
+//! # Values the source's property cannot hold
+//!
+//! A write through a wider view may store one; `crate::stray_storage` says
+//! where it is kept.
 //!
 //! # Class instances as sources
 //!
@@ -865,6 +882,20 @@ pub(crate) struct AccessorNames {
     pub(crate) get_mut: String,
 }
 
+impl AccessorNames {
+    /// The mutable borrow of the property through the handle `base`, which
+    /// passes the object's cell when a write may `leave` a value there that
+    /// its field cannot hold (`crate::stray_storage`).
+    pub(crate) fn write_call(&self, base: &str, leave: bool) -> String {
+        let cell = if leave {
+            format!("::std::rc::Rc::clone(&{base}.0).smelt_any()")
+        } else {
+            String::new()
+        };
+        format!("(*{base}.0.{}({cell}))", self.get_mut)
+    }
+}
+
 /// The trait methods every view trait declares besides its accessors.
 const RESERVED_METHODS: &[&str] = &[
     "smelt_any",
@@ -916,6 +947,7 @@ pub(crate) fn accessor_names(
             || !seen.insert(names.get_mut.as_str())
             || names.get.starts_with("smelt_as_")
             || names.get.starts_with("r#smelt_as_")
+            || names.get.starts_with("smelt_store_")
     });
     if clash { named("smelt_field_") } else { direct }
 }
@@ -1036,10 +1068,16 @@ pub(crate) fn view_trait_declaration(
             "fn {}(&self) -> {read}<'_, {field_type}>;",
             accessors.get
         ));
+        let leaves = context.strays().leaves(target, field.name);
         methods.push(format!(
-            "fn {}(&self) -> {write}<'_, {field_type}>;",
-            accessors.get_mut
+            "fn {}(&self{}) -> {write}<'_, {field_type}>;",
+            accessors.get_mut,
+            cell_param(leaves)
         ));
+        if leaves {
+            let store = crate::stray_storage::store_signature(&accessors.get_mut);
+            methods.push(format!("{store};"));
+        }
     }
     methods.push(
         "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>;".to_owned(),
@@ -1075,6 +1113,16 @@ pub(crate) fn view_trait_declaration(
         view_trait_name(&type_name),
         methods.join(" ")
     ))
+}
+
+/// The further parameter of a mutable accessor whose write may leave a value
+/// the field cannot hold (`crate::stray_storage`).
+pub(crate) fn cell_param(leaves: bool) -> String {
+    if leaves {
+        format!(", {}", crate::stray_storage::CELL_PARAM)
+    } else {
+        String::new()
+    }
 }
 
 /// `impl <Target>SmeltView for RefCell<<Concrete>Inner>`: the cell of the
@@ -1141,12 +1189,36 @@ pub(crate) fn view_impl_text(
                 found
             }
         });
+        let held_text = scoped_type_text(mir, context, held, &scope)?;
+        let stray = crate::stray_storage::StrayField {
+            mir,
+            name: field.name,
+            held: (held, &held_text),
+            stored: &stored,
+            source_keyed: slot.source_keyed,
+            target_keyed: slot.target_keyed,
+        };
+        let leaves = context.strays().leaves(target, field.name);
+        let strays = context.strays().stores(concrete, field.name);
         let (read_body, write_body) = match access {
             Some(FieldAccess::Lent) if read == LENT_READ => (lend_read, lend_write),
             Some(FieldAccess::Lent) => (
                 format!("SmeltFieldRead::Cell({lend_read})"),
                 format!("SmeltFieldWrite::Cell({lend_write})"),
             ),
+            Some(FieldAccess::Converted) if strays && leaves => {
+                let current = stray.current(&slot.seen(&|value| {
+                    widened_value_text(mir, context, value, held, wanted, &scope)
+                })?);
+                let fit = fitting_value_text(mir, context, "smelt_held", wanted, held)?;
+                (
+                    format!("SmeltFieldRead::Owned({current})"),
+                    format!(
+                        "SmeltFieldWrite::converted({current}, move |smelt_value| {{ {} }})",
+                        stray.written(&accessors.get_mut, "smelt_held", &fit)
+                    ),
+                )
+            }
             Some(FieldAccess::Converted) => {
                 let seen = slot
                     .seen(&|value| widened_value_text(mir, context, value, held, wanted, &scope))?;
@@ -1164,14 +1236,27 @@ pub(crate) fn view_impl_text(
                 ));
             }
         };
+        let (read_body, write_body) = if strays && access == Some(FieldAccess::Lent) {
+            (
+                format!("{} {read_body}", stray.before_lent(false)),
+                format!("{} {write_body}", stray.before_lent(true)),
+            )
+        } else {
+            (read_body, write_body)
+        };
         methods.push(format!(
             "fn {}(&self) -> {read}<'_, {field_type}> {{ {read_body} }}",
             accessors.get
         ));
         methods.push(format!(
-            "fn {}(&self) -> {write}<'_, {field_type}> {{ {write_body} }}",
-            accessors.get_mut
+            "fn {}(&self{}) -> {write}<'_, {field_type}> {{ {write_body} }}",
+            accessors.get_mut,
+            cell_param(leaves)
         ));
+        if leaves {
+            let order = own_keys_text(context, concrete, &concrete_type);
+            methods.push(stray.store_text(&accessors.get_mut, &order));
+        }
     }
     methods.push(
         "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self }"
@@ -1390,13 +1475,10 @@ fn widened_value_text(
 /// narrower type `held`.
 ///
 /// A value of `held` itself goes in as it is (the `Some` payload, the union
-/// arm, the erased value's checked extraction). Any other value is one the
-/// stored field cannot hold: TypeScript accepted the write through the
-/// wider type, the object's own type cannot represent it. As for a write
-/// through a widened class handle (`crate::class_widening`), the value is
-/// converted to the stored type (`smelt_view_store`, the erased carrier's
-/// checked extraction) and the property keeps its declared type; the
-/// original field is never erased.
+/// arm, the erased value's checked extraction). A property the program writes
+/// through the wider type asks [`fitting_value_text`] instead, which hands back
+/// what the field cannot hold (`crate::stray_storage`); any other value reaching
+/// here is converted (`smelt_view_store`), and the field is never erased.
 fn narrowed_value_text(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
@@ -1431,6 +1513,63 @@ fn narrowed_value_text(
         }
         _ => format!("smelt_view_store::<{held_text}>({value})"),
     })
+}
+
+/// `value`, an owned value of the wider type `wanted`, as a `Result`: the value
+/// of the stored type `held` it is, or the erased one it otherwise is.
+///
+/// An erased value is left to the store that tells whether it is one of
+/// `held`'s (`crate::stray_storage`).
+fn fitting_value_text(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    value: &str,
+    wanted: TypeId,
+    held: TypeId,
+) -> Result<String, crate::EmitError> {
+    Ok(match mir.types.get(wanted) {
+        _ if held == wanted => format!("Ok({value})"),
+        Some(Type::Optional(inner, _))
+            if let Some(Type::Optional(stored, _)) = mir.types.get(held) =>
+        {
+            format!(
+                "match {value} {{ None => Ok(None), Some(smelt_present) => ({}).map(Some) }}",
+                fitting_value_text(mir, context, "smelt_present", *inner, *stored)?
+            )
+        }
+        Some(Type::Optional(inner, absence)) => format!(
+            "match {value} {{ None => Err({}), Some(smelt_present) => {} }}",
+            crate::stray_storage::absent_text(*absence),
+            fitting_value_text(mir, context, "smelt_present", *inner, held)?
+        ),
+        Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
+            let arm = items.iter().position(|item| *item == held).ok_or_else(|| {
+                crate::EmitError::new("a widened property is no arm of its union")
+            })?;
+            format!(
+                "match {value} {{ {}::M{arm}(smelt_present) => Ok(smelt_present), smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
+                crate::emitter::union::union_name(wanted)
+            )
+        }
+        _ => format!("Err(IntoSmeltUnknown::into_smelt_unknown({value}))"),
+    })
+}
+
+/// The own keys, in order, of the object whose cell is `smelt_cell`, a record
+/// `concrete` named `type_name` in Rust. Only a record its erased views read live
+/// lists its keys from there (`emitter::live_view`).
+fn own_keys_text(
+    context: &crate::emitter::EmitContext,
+    concrete: Symbol,
+    type_name: &str,
+) -> String {
+    if context.is_live_record(concrete) || context.is_map_viewed_class(concrete) {
+        format!(
+            "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}(smelt_own)))"
+        )
+    } else {
+        "Vec::new()".to_owned()
+    }
 }
 
 /// Whether the generated crate stores `ty` as the erased carrier.

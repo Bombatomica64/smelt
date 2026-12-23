@@ -449,6 +449,9 @@ pub(crate) struct EmitContext {
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
+    /// The properties a view may leave holding a value their field cannot
+    /// ([`crate::stray_storage`]).
+    strays: crate::stray_storage::StrayPlan,
     /// Which static methods take their receiver class as a generic, and each
     /// class's statics trait ([`crate::static_receiver`]).
     static_receivers: crate::static_receiver::StaticReceiverPlan,
@@ -645,6 +648,8 @@ impl EmitContext {
         let owned_callback_params = compute_owned_callback_params(mir)?;
         let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
+        let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
+        crate::stray_storage::trace(mir, &structural_views, &strays);
         let mut map_viewed_classes =
             live_view::map_viewed_classes(mir, &reference_classes, &demand);
         map_viewed_classes.retain(|name| {
@@ -717,6 +722,7 @@ impl EmitContext {
             polymorphic_classes,
             widened_classes,
             structural_views,
+            strays,
             cycle_plan,
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             map_viewed_classes,
@@ -992,6 +998,11 @@ impl EmitContext {
     /// The structural views of the program ([`crate::structural_views`]).
     pub(crate) fn structural_views(&self) -> &crate::structural_views::StructuralViews {
         &self.structural_views
+    }
+
+    /// The stray-capable properties ([`crate::stray_storage`]).
+    pub(crate) const fn strays(&self) -> &crate::stray_storage::StrayPlan {
+        &self.strays
     }
 
     /// The static methods taking a receiver class ([`crate::static_receiver`]).

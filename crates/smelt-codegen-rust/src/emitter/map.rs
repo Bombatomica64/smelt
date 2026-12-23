@@ -49,6 +49,11 @@ impl FunctionEmitter<'_> {
             let live = self.live_record_presence(dict, dict_ty, &field)?;
             if let Some(symbol) = self.optional_data_field_symbol(dict_ty, &field) {
                 let receiver = self.operand_borrow_expr(dict)?;
+                // A property holding what its field cannot is there, whatever
+                // the field says (`crate::stray_storage`).
+                if let Some(test) = self.stray_presence(&receiver, dict_ty, symbol)? {
+                    return Ok(test);
+                }
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
@@ -679,7 +684,9 @@ impl FunctionEmitter<'_> {
                 && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
                     record
             {
-                let storage = if self.is_view_target_type(record_ty) {
+                let storage = if self.is_view_target_type(record_ty)
+                    || self.context.strays().stores(*name, field.name)
+                {
                     self.presence_storage_place(
                         &RustExpr::path(record_text),
                         record_ty,

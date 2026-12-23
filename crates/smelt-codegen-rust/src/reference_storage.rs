@@ -990,6 +990,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
     view_accessors: Option<&HashMap<smelt_hir::Symbol, crate::structural_views::AccessorNames>>,
     scoped_type_params: &HashSet<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
+    let strays = context.strays().stores_any(class);
     let has_own_methods = classes::find_class(mir, class)
         .is_some_and(|item| class_proto::class_has_own_methods(mir, item));
     // A polymorphic handle may hold an instance of a subclass, which erases as
@@ -1060,9 +1061,18 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     reference_origin::with_origin_expr("SmeltObject::with_id(__smelt_id, Vec::<(String, SmeltUnknown)>::new())", "self.clone()").delimited()
                 ));
                 fn_writer.line("smelt_begin_reference_view(__smelt_id, &__smelt_view);");
-                if view_accessors.is_none() {
+                // A view target reads its cell through its accessors; one a
+                // view may leave a value beside reads the fields themselves
+                // (`crate::stray_storage`).
+                if strays && view_accessors.is_some() {
+                    fn_writer.line(format!(
+                        "let __smelt_own = ::std::rc::Rc::clone(&self.0).smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");"
+                    ));
+                    fn_writer.line("let __smelt_inner = __smelt_own.borrow();");
+                } else if view_accessors.is_none() {
                     fn_writer.line("let __smelt_inner = self.0.borrow();");
                 }
+                let own_accessors = view_accessors.filter(|_| !strays);
                 fn_writer.line(
                     "let mut __smelt_entries: Vec<(String, SmeltUnknown)> = Vec::from([",
                 );
@@ -1087,7 +1097,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         field.name,
                     )
                     .unwrap_or(field.ty);
-                    let place = match view_accessors.and_then(|names| names.get(&field.name)) {
+                    let place = match own_accessors.and_then(|names| names.get(&field.name)) {
                         Some(accessors) => format!("(*self.0.{}())", accessors.get),
                         None => crate::class_polymorphism::guard_field_place(
                             mir,
@@ -1160,9 +1170,13 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         })
                     {
                         let key = mir.names.get(field.name).or_else(|| mir.symbols.get(field.name)).unwrap_or("field");
-                        let field_name = context.names().field(mir, field.name).into_string();
+                        // A view target reads its cell through its accessors.
+                        let storage = match own_accessors.and_then(|names| names.get(&field.name)) {
+                            Some(accessors) => format!("self.0.{}()", accessors.get),
+                            None => format!("__smelt_inner.{}", context.names().field(mir, field.name)),
+                        };
                         fn_writer.line(format!(
-                            "if !__smelt_inner.{field_name}.is_present() {{ __smelt_entries.retain(|(smelt_key, _)| smelt_key != {key:?}); }}"
+                            "if !{storage}.is_present() {{ __smelt_entries.retain(|(smelt_key, _)| smelt_key != {key:?}); }}"
                         ));
                         continue;
                     }
@@ -1178,6 +1192,11 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             "__smelt_entries.retain(|(smelt_key, smelt_value)| !(smelt_key == {key:?} && matches!(smelt_value, SmeltUnknown::Undefined)));"
                         ));
                     }
+                }
+                if strays {
+                    fn_writer.line(
+                        "smelt_stray_overlay(::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize, &mut __smelt_entries);",
+                    );
                 }
                 // The class the instance was constructed as, as the inline
                 // erasure (`emitter::coercion::erase`, `class_marker`) stamps
