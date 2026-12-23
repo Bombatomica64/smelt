@@ -1,0 +1,40 @@
+-- Square tables of bounds, stored as rows. Closure is run on these, so each entry is computed once.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from smelt.Bound use Bound
+from native.List use get_or
+from std.List use List, [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub Table : Type 0
+Table = List (List Bound)
+
+unfoldable pub tabulate {ℓ} : {A : Type ℓ} → ℕ → (ℕ → A) → List A
+tabulate zero f = []
+tabulate (suc n) f = f 0 ∷ tabulate n (λ i. f (suc i))
+
+-- row i, column j, no bound beyond the edge
+unfoldable pub entry : Table → ℕ → ℕ → Bound
+entry t i j = get_or (get_or t i []) j none
+
+unfoldable pub table : ℕ → (ℕ → ℕ → Bound) → Table
+table n f = tabulate n (λ i. tabulate n (f i))
+
+get-tabulate {ℓ} : {A : Type ℓ} (n : ℕ) (f : ℕ → A) (d : A) (i : ℕ)
+    → i < n → get_or (tabulate n f) i d ≡ f i
+unfolding tabulate
+get-tabulate zero f d i h = absurd omega
+get-tabulate (suc n) f d zero h = refl
+get-tabulate (suc n) f d (suc i) h = get-tabulate n (λ j. f (suc j)) d i (omega h)
+
+pub entry-table : (n : ℕ) (f : ℕ → ℕ → Bound) (i j : ℕ)
+    → i < n → j < n → entry (table n f) i j ≡ f i j
+unfolding entry table
+entry-table n f i j h k =
+    ap (λ r. get_or r j none) (get-tabulate n (λ i. tabulate n (f i)) [] i h)
+    ∙ get-tabulate n (f i) none j k
+
+-- to unfold this is to unfold the functions above
+unfoldable pub runs : Unit {0}
+unfolding tabulate entry table
+runs = tt
