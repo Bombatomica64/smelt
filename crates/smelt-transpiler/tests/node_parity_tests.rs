@@ -4333,8 +4333,9 @@ fn struct_fields_of<'a>(program: &'a str, name: &str) -> TestResult<&'a str> {
     let ty = program
         .lines()
         .find_map(|line| {
-            let line = line.trim_start();
-            declared.iter().find_map(|prefix| line.strip_prefix(prefix))
+            declared
+                .iter()
+                .find_map(|prefix| line.trim_start().strip_prefix(prefix))
         })
         .and_then(|rest| rest.split([';', ' ']).next())
         .ok_or_else(|| format!("no local `{name}` in the generated program"))?;
