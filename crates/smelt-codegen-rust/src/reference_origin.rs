@@ -202,6 +202,14 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         let absent =
             crate::emitter::record_coercion::missing_required_field_throw(mir, name, key, field.ty)
                 .map_or_else(String::new, |throw| format!(" else {{ {throw}; }}"));
+        let check = crate::emitter::record_coercion::absent_field_conversion(
+            mir,
+            name,
+            key,
+            field.ty,
+            "smelt_field",
+        )
+        .map_or_else(String::new, |check| format!("{check}; "));
         // A view target writes its own cell through its accessors
         // (`crate::structural_views`).
         let place = match view_accessors.and_then(|accessors| accessors.get(&field.name)) {
@@ -250,7 +258,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
             format!("smelt_erased_member(&smelt_object, {key:?})")
         };
         assigns.push(format!(
-            "if let Some(smelt_field) = {read} {{ {frame}{place} = SmeltFromUnknown::smelt_from_unknown(smelt_field); }}{absent}"
+            "if let Some(smelt_field) = {read} {{ {check}{frame}{place} = SmeltFromUnknown::smelt_from_unknown(smelt_field); }}{absent}"
         ));
     }
     writer.line("/// Recover this reference record from an erased value: the live instance");

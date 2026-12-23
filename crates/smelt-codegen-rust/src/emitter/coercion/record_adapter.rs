@@ -4,8 +4,9 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
-    /// `mapped`, a conversion of field `key` of `target`, with a step on the
-    /// error path while it runs, when the field's type holds a record.
+    /// `mapped`, a conversion of field `key` of `target` from `smelt_value`,
+    /// with a step on the error path while it runs, when the field's type holds
+    /// a record, and with the check of a field that holds only an absence.
     fn conversion_framed(
         &self,
         mapped: RustExpr,
@@ -14,10 +15,25 @@ impl FunctionEmitter<'_> {
         key: &str,
         field_ty: TypeId,
     ) -> RustExpr {
-        if !source_is_erased || !record_coercion::type_holds_generated_record(self.mir, field_ty) {
+        if !source_is_erased {
             return mapped;
         }
         let record = json_decode::ts_type_text(self.mir, target);
+        if let Some(check) = record_coercion::absent_field_conversion(
+            self.mir,
+            &record,
+            key,
+            field_ty,
+            "smelt_value",
+        ) {
+            return RustExpr::atom(format!(
+                "{{ {check}; {mapped} }}",
+                mapped = mapped.delimited()
+            ));
+        }
+        if !record_coercion::type_holds_generated_record(self.mir, field_ty) {
+            return mapped;
+        }
         RustExpr::atom(format!(
             "{{ let _smelt_conv_frame = smelt_conv_enter({record:?}, {key:?}); {mapped} }}",
             mapped = mapped.delimited()
@@ -729,7 +745,10 @@ impl FunctionEmitter<'_> {
                         *inner,
                     );
                     if source_is_erased
-                        && !matches!(self.mir.types.get(*inner), Some(Type::Unknown))
+                        && !matches!(
+                            self.mir.types.get(*inner),
+                            Some(Type::Unknown | Type::None(_))
+                        )
                     {
                         // A present `null`/`undefined` is the field's ABSENT
                         // arm, not a value to convert: `score: number | null`

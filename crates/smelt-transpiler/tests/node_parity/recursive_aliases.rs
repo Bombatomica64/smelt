@@ -133,3 +133,26 @@ fn an_arm_without_a_value_is_left_out() -> TestResult {
         format!("`State<never>` is not the record of its one arm:\n{generated}"),
     )
 }
+
+/// Behaviour, against Node: a value of the arm that was left out, arriving
+/// through a cast, `any` or `JSON.parse`, stays whole or throws a `TypeError`;
+/// it never loses its property without an error.
+///
+/// Type preservation: the surviving arm's `undefined` stays a unit field, and
+/// its conversion checks what arrives.
+#[test]
+fn a_value_of_a_left_out_arm_is_never_cut() -> TestResult {
+    let generated = verified_program("union_arm_without_a_value_arrives", &[])?;
+    ensure(
+        generated.contains("smelt_take_absent_record_field(&smelt_value, \"undefined\""),
+        format!("a field of type `undefined` takes any value:\n{generated}"),
+    )
+}
+
+/// Behaviour, against Node: reads of the arm that was left out compile, a union
+/// may keep no arm or one that is a union, and a generic call at `never`
+/// answers one object.
+#[test]
+fn a_union_without_an_arm_keeps_its_uses() -> TestResult {
+    verified_program("union_arms_without_a_value_forms", &[]).map(drop)
+}

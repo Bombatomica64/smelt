@@ -551,6 +551,9 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             body.block(
                                 format!("if let Some(smelt_field) = {read}"),
                                 |assign| {
+                                    if let Some(check) = absent_field_conversion(mir, &record_text, key, field.ty, "smelt_field") {
+                                        assign.line(format!("{check};"));
+                                    }
                                     let converted = if type_holds_generated_record(mir, field.ty) {
                                         format!(
                                             "{{ let _smelt_conv_frame = smelt_conv_enter({record_text:?}, {key:?}); SmeltFromUnknown::smelt_from_unknown(smelt_field) }}"
@@ -726,6 +729,37 @@ pub(crate) fn missing_required_field_throw(
         let expected = crate::emitter::json_decode::ts_type_text(mir, ty);
         format!("smelt_throw_missing_record_field({expected:?}, {record:?}, {field:?})")
     })
+}
+
+/// The conversion of `value`, what an erased object holds under `field`, to a
+/// field whose type `ty` is only an absence (`undefined`, `null`, or an optional
+/// one); `None` for every other type.
+///
+/// Such a field has no storage for a value, so one that arrives (`{ value: 5 }`
+/// at `{ value: undefined }`) throws where the object stops matching its type,
+/// as a missing required field does ([`missing_required_field_throw`]).
+/// Dropping it would lose it without a word.
+pub(crate) fn absent_field_conversion(
+    mir: &Mir,
+    record: &str,
+    field: &str,
+    ty: TypeId,
+    value: &str,
+) -> Option<String> {
+    let absence = match mir.types.get(ty) {
+        Some(Type::Optional(inner, _)) => *inner,
+        _ => ty,
+    };
+    let Some(Type::None(kind)) = mir.types.get(absence) else {
+        return None;
+    };
+    let expected = match kind {
+        smelt_hir::Absence::Undefined => "undefined",
+        smelt_hir::Absence::Null => "null",
+    };
+    Some(format!(
+        "smelt_take_absent_record_field(&{value}, {expected:?}, {record:?}, {field:?})"
+    ))
 }
 
 /// Recovers a value of type `ty` from a `SmeltUnknown` expression.
