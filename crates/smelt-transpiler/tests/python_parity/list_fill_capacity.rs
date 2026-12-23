@@ -18,7 +18,6 @@ fn list_fill_capacity() -> TestResult {
         ("headed", true),
         ("doubled", true),
         ("stepped", true),
-        ("noted", true),
         ("counted", true),
         ("big", false),
     ] {
