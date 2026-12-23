@@ -247,7 +247,7 @@ fn apply_fusion(function: &mut MirFunction, fusion: &Fusion) {
         Some(Statement::Assign {
             value: Rvalue::PresentValue { value, message },
             ..
-        }) => (value.clone(), Some(message.clone())),
+        }) => (value.clone(), Some(message.message.clone())),
         _ => return,
     };
     let Some(Statement::Assign { value, .. }) = block.statements.get_mut(push_index) else {

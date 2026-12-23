@@ -1548,7 +1548,7 @@ impl FunctionEmitter<'_> {
     /// The erased reads of [`Self::erased_field_read_expr`] that a value's
     /// own entries do not answer (`length`, the abort methods, `call` and
     /// `apply`, `valueOf`); `None` for an own-property read.
-    fn erased_member_field_read_expr(
+    pub(super) fn erased_member_field_read_expr(
         &self,
         scrutinee: &RustExpr,
         field_name: &str,
@@ -1562,7 +1562,7 @@ impl FunctionEmitter<'_> {
             // `rest(func)` — whose default split point is
             // `func.length - 1` — reshaped every call wrongly.
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee} {{ SmeltUnknown::String(smelt_value) => SmeltUnknown::Number({string_len} as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number({function_length}(&smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, \"length\") {{ SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key(\"{SMELT_CALL}\") => SmeltUnknown::Number({function_length}(&SmeltUnknown::Object(smelt_map))), smelt_value => smelt_value }}, _ => SmeltUnknown::Null }}",
+                "match {scrutinee} {{ SmeltUnknown::String(smelt_value) => SmeltUnknown::Number({string_len} as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number({function_length}(&smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, \"length\") {{ SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key(\"{SMELT_CALL}\") => SmeltUnknown::Number({function_length}(&SmeltUnknown::Object(smelt_map))), smelt_value => smelt_value }}, smelt_value => smelt_get_unknown_field(&smelt_value, \"length\") }}",
                 function_length =
                     smelt_stdlib::runtime_symbols::function_length::READ,
                 string_len = self.string_len_text("smelt_value"),
@@ -1584,7 +1584,7 @@ impl FunctionEmitter<'_> {
                 | "throwIfAborted"
         ) {
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee} {{ SmeltUnknown::Object(smelt_map) => smelt_host_method(&smelt_map, {field_name:?}).unwrap_or_else(|| smelt_get_object_field(&smelt_map, {field_name:?})), _ => SmeltUnknown::Undefined }}",
+                "match {scrutinee} {{ SmeltUnknown::Object(smelt_map) => smelt_host_method(&smelt_map, {field_name:?}).unwrap_or_else(|| smelt_get_object_field(&smelt_map, {field_name:?})), smelt_value => smelt_get_unknown_field(&smelt_value, {field_name:?}) }}",
                 scrutinee = scrutinee.delimited()
             )))));
         }

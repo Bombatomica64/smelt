@@ -669,16 +669,33 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// How many statements of the body assign `local`.
+    /// How many times the body assigns the compiler temporary `local`.
     fn temp_assignment_count(&self, local: LocalId) -> usize {
-        self.function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter(
-                |statement| matches!(statement, Statement::Assign { dest, .. } if *dest == local),
-            )
-            .count()
+        self.temp_assigned_values(local).count()
+    }
+
+    /// The rvalues the body assigns to the compiler temporary `local`: by an
+    /// `Assign`, or by an operation that answers a value of its own type under a
+    /// handler's unwind edge (`v.m` inside a `try`).
+    pub(in crate::emitter) fn temp_assigned_values(
+        &self,
+        local: LocalId,
+    ) -> impl Iterator<Item = &Rvalue> {
+        self.function.blocks.iter().flat_map(move |block| {
+            let guarded = match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Op(value, Some(_)),
+                    dest,
+                    ..
+                }) if *dest == local => Some(value.as_ref()),
+                _ => None,
+            };
+            block
+                .statements
+                .iter()
+                .filter_map(move |statement| local_analysis::temp_assigned_value(statement, local))
+                .chain(guarded)
+        })
     }
 
     /// The one rvalue a compiler temporary is assigned, if it is assigned once.
@@ -686,12 +703,7 @@ impl FunctionEmitter<'_> {
         if !matches!(self.local_decl(local).ok()?.kind, LocalKind::Temp) {
             return None;
         }
-        let mut assigned = self
-            .function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter_map(|statement| local_analysis::temp_assigned_value(statement, local));
+        let mut assigned = self.temp_assigned_values(local);
         let value = assigned.next()?;
         assigned.next().is_none().then_some(value)
     }

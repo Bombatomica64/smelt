@@ -49,7 +49,9 @@ impl ModuleBuilder<'_> {
         lower: impl FnOnce(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let arm_block = body.push_block(span);
-        let arm_expr = self.with_stmt_block(arm_block, |this| lower(this, body))?;
+        let arm_expr = self.with_immediate_updates(|this| {
+            this.with_stmt_block(arm_block, |this| lower(this, body))
+        })?;
         if body.blocks[arm_block.0 as usize].stmts.is_empty() {
             return Ok(arm_expr);
         }

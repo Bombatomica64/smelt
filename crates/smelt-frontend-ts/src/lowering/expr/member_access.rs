@@ -339,6 +339,43 @@ impl ModuleBuilder<'_> {
         element: &ChainElement<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.chain_after_optional_member(element, body, &mut |this, arena| {
+            this.chain_links(element, arena)
+        })
+    }
+
+    /// The receiver `value` of a plain `.member` or `[key]` read, where the
+    /// chain it continues, if any, did not end.
+    ///
+    /// An erased value answers any member, so TypeScript accepts the read on
+    /// one that is absent, and JavaScript throws: the read takes the value
+    /// itself, not the `Option` around it, whose `None` would answer
+    /// `undefined`.
+    fn erased_receiver(
+        &mut self,
+        object: &Expression<'_>,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let erased = self.optional_receiver_inner_type(ty);
+        if erased == ty || !matches!(self.ctx.krate.types.get(erased), Some(Type::Unknown)) {
+            return value;
+        }
+        self.note_erased_chain_receiver(object);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty: erased,
+            span: self.span(object.span().start, object.span().end),
+        })
+    }
+
+    /// Lower the links of an optional chain, the last one first.
+    fn chain_links(
+        &mut self,
+        element: &ChainElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         match element {
             ChainElement::CallExpression(call) => self.call_expression(call, body),
             ChainElement::StaticMemberExpression(member) => self.static_member(member, body),
@@ -824,6 +861,11 @@ impl ModuleBuilder<'_> {
         {
             return Ok(expr);
         }
+        let receiver = if member.optional || is_assignment_target {
+            receiver
+        } else {
+            self.erased_receiver(&member.object, receiver, body)
+        };
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = member.optional
             || matches!(
@@ -1887,6 +1929,11 @@ impl ModuleBuilder<'_> {
             None => self.expression(&member.object, body)?,
         };
         let receiver = self.narrowed_receiver(receiver, body);
+        let receiver = if member.optional {
+            receiver
+        } else {
+            self.erased_receiver(&member.object, receiver, body)
+        };
         // A computed key that resolves to a STATIC member name is an ordinary
         // member read written with brackets, so it lowers to the same `Field` a
         // dot access would. This is what makes a symbol-keyed member usable:

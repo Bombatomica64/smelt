@@ -1,0 +1,74 @@
+field ! value a
+field as value a
+field ! null value a
+field as null value a
+field angle value a
+nested as value a
+nested !as value a
+nested as! value a
+class field value 2
+class method value 3
+class method ! value 3
+closure field value hi x
+string length value 3
+string method value ABC
+string index value a
+string ! value 3
+list length value 2
+list index value 2
+list index ! value 2
+list method value 1-2
+list push value 3
+list spread value 3
+list iterate value 6
+map get value 1
+map size value 1
+two deep value 1
+inner TypeError Cannot read properties of undefined (reading 'depth') true
+write value z
+write ! value z
+destructure value z
+local value z
+local typed value z
+optional chain value z
+passed value z
+field ! TypeError Cannot read properties of undefined (reading 'name') true
+field as TypeError Cannot read properties of undefined (reading 'name') true
+field ! null TypeError Cannot read properties of null (reading 'name') true
+field as null TypeError Cannot read properties of null (reading 'name') true
+field angle TypeError Cannot read properties of undefined (reading 'name') true
+nested as TypeError
+nested !as TypeError Cannot read properties of undefined (reading 'name') true
+nested as! TypeError Cannot read properties of undefined (reading 'name') true
+class field TypeError Cannot read properties of undefined (reading 'size') true
+class method TypeError Cannot read properties of undefined (reading 'grow') true
+class method ! TypeError Cannot read properties of undefined (reading 'grow') true
+closure field TypeError Cannot read properties of undefined (reading 'greet') true
+string length TypeError Cannot read properties of null (reading 'length') true
+string method TypeError Cannot read properties of null (reading 'toUpperCase') true
+string index TypeError Cannot read properties of null (reading '0') true
+string ! TypeError Cannot read properties of null (reading 'length') true
+list length TypeError Cannot read properties of undefined (reading 'length') true
+list index TypeError Cannot read properties of undefined (reading '1') true
+list index ! TypeError Cannot read properties of undefined (reading '1') true
+list method TypeError Cannot read properties of undefined (reading 'join') true
+list push TypeError Cannot read properties of undefined (reading 'push') true
+list spread TypeError
+list iterate TypeError
+map get TypeError Cannot read properties of null (reading 'get') true
+map size TypeError Cannot read properties of null (reading 'size') true
+two deep TypeError Cannot read properties of undefined (reading 'tags') true
+inner TypeError Cannot read properties of undefined (reading 'inner') true
+write TypeError Cannot set properties of undefined (setting 'name') true
+write ! TypeError Cannot set properties of null (setting 'name') true
+destructure TypeError
+local TypeError Cannot read properties of undefined (reading 'name') true
+local typed TypeError Cannot read properties of undefined (reading 'name') true
+optional chain value undefined
+passed TypeError
+both !0 TypeError Cannot read properties of null (reading 'size') true
+both as0 TypeError Cannot read properties of null (reading 'grow') true
+both !1 TypeError Cannot read properties of undefined (reading 'size') true
+both as1 TypeError Cannot read properties of undefined (reading 'grow') true
+both !2 value 3
+both as2 value 5

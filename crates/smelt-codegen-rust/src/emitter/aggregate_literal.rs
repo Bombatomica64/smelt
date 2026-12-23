@@ -690,12 +690,7 @@ impl FunctionEmitter<'_> {
         if depth >= MAX_DEPTH || !matches!(self.local_decl(local).ok()?.kind, LocalKind::Temp) {
             return None;
         }
-        let mut assigned = self
-            .function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter_map(|statement| local_analysis::temp_assigned_value(statement, local));
+        let mut assigned = self.temp_assigned_values(local);
         let value = assigned.next()?;
         if assigned.next().is_some() {
             return None;

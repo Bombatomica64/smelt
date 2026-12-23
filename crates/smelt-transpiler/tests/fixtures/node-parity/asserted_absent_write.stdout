@@ -1,0 +1,30 @@
+chain value 1,2,3
+local chain value 1,2,3,3
+row chain value 1,2,2
+replaced in rhs value 5,9
+num 1
+absent rhs TypeError Cannot set properties of undefined (setting 'id')
+num 0
+num 2
+absent key TypeError
+num 0
+num 2
+absent null key TypeError
+num 0
+absent read key TypeError
+num 7
+num 8
+both write value 7,8,9
+num 2
+record write value a,b,c
+push absent TypeError Cannot read properties of undefined (reading 'push')
+num 4
+entry rhs TypeError Cannot set properties of undefined (setting 'id')
+entry rhs swap value 5,9
+num 3
+num 5
+nested row value 3,4/7
+sort splice value 2
+delete value b
+compound absent TypeError Cannot read properties of undefined (reading 'id')
+increment absent TypeError Cannot read properties of undefined (reading 'id')

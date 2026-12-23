@@ -716,6 +716,33 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// A Smelt `throw` crossing an unwind boundary, keeping its class.
+#[derive(Debug)]
+struct SmeltPanic { class: String, message: String }
+impl ::std::fmt::Display for SmeltPanic { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { write!(formatter, "{}: {}", self.class, self.message) } }
+static SMELT_PANIC_HOOK: ::std::sync::Once = ::std::sync::Once::new();
+thread_local! { static SMELT_PANIC_CATCH_DEPTH: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) }; }
+/// Arm a Smelt `catch` around the call about to unwind into it.
+#[allow(dead_code)]
+fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() + 1)); }
+/// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
+#[allow(dead_code)]
+fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
+/// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
+/// instead, so one test's throw fails that test and not the whole harness.
+fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
+/// Report a Smelt error through the panic channel, keeping its identity.
+fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_panic_payload(&*error)) }
+/// Recover the message text a `catch` observes from a caught panic.
+fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
+/// Recover the error class a `catch` observes from a caught panic.
+fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// Build the unwind payload for a crate with no erased values.
+fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { SmeltPanic { class: "Error".to_owned(), message: error.to_string() } }
+/// Raise an error that is only its class and message.
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(error) }
+
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
     static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
@@ -773,6 +800,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+
+/// `text` repeated `count` times. A count JavaScript rejects throws its
+/// `RangeError`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "the count is checked to be a whole number that keeps the length in range")]
+fn smelt_string_repeat(text: &JsString, count: f64) -> JsString {
+    const LONGEST: f64 = 536_870_888.0;
+    let range_error = |message: String| -> ! { smelt_panic_raise(SmeltPanic { class: "RangeError".to_owned(), message }) };
+    let times = if count.is_nan() { 0.0 } else { count.trunc() };
+    if times < 0.0 || times.is_infinite() { range_error(format!("Invalid count value: {}", smelt_number_to_string(count))) }
+    if text.is_empty() { return JsString::from(""); }
+    if text.len() as f64 * times > LONGEST { range_error("Invalid string length".to_owned()) }
+    text.repeat(times as usize)
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -836,7 +876,7 @@ fn main() {
     });
     let twice = _smelt_tmp_6.clone();
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: f64| {
-    let _smelt_tmp_1: JsString = JsString::from("x").repeat(closure_arg_0 as usize);
+    let _smelt_tmp_1: JsString = smelt_string_repeat(&JsString::from("x"), closure_arg_0);
     _smelt_tmp_1
     });
     let repeat = _smelt_tmp_7.clone();

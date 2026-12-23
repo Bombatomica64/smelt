@@ -677,6 +677,42 @@ impl ModuleBuilder<'_> {
         receiver
     }
 
+    /// The receiver `object` of a builtin list or string method, without the
+    /// absent cases its declared type still has.
+    ///
+    /// Narrowing follows locals, so a field a test or an assignment proved
+    /// present (`if (n.tags) n.tags.join()`, `c.list = [1]; c.list.join()`)
+    /// reads at its declared optional type. A method called without `?.` needs
+    /// an object: where the proof no longer holds, JavaScript's `TypeError`
+    /// is thrown.
+    pub(in crate::lowering) fn present_builtin_receiver(
+        &mut self,
+        object: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let receiver = self.expression(object, body)?;
+        let receiver = self.narrowed_receiver(receiver, body);
+        let ty = Self::expr_ty(body, receiver);
+        let present_ty = self.optional_receiver_inner_type(ty);
+        if present_ty == ty
+            || !matches!(
+                self.ctx.krate.types.get(present_ty),
+                Some(Type::List(_) | Type::Tuple(_) | Type::String)
+            )
+        {
+            return Ok(receiver);
+        }
+        let span = self.span(object.span().start, object.span().end);
+        Ok(match self.object_position(span) {
+            Some(object_use) => self.checked_present(receiver, object_use, body),
+            None => body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: receiver },
+                ty: present_ty,
+                span,
+            }),
+        })
+    }
+
     /// Whether every part of the union payload `ty` has a statically known
     /// shape, so the backend carries the union as its own enum and the
     /// projected arm is a concrete value. This is the structural half of the

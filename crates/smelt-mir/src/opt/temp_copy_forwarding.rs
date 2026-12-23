@@ -44,6 +44,9 @@
 //! * The consumer does not mutate `t` and is not a closure construction, which
 //!   snapshots `t` where forwarding would capture the cell of `s`.
 //!
+//! When `t` was a copy, a move of `s` in between (its last read before the
+//! rewrite) becomes a copy: `s` is read again at the consumer now.
+//!
 //! A terminator consumer writes only its destination, after reading its operands,
 //! so `s = f(t)` needs no guard of its own.
 
@@ -53,6 +56,7 @@ use smelt_hir::{Type, TypeInterner};
 
 use super::Pass;
 use super::shared_locals::SharedLocals;
+use super::{move_to_copy, statement_moves_to_copies};
 use crate::{
     BasicBlock, Body, LocalDecl, LocalId, Mir, Operand, Place, Read, ReadMut, Rvalue, Statement,
     Terminator,
@@ -350,6 +354,21 @@ fn terminator_reads_bare(terminator: &Terminator, temp: LocalId) -> bool {
 
 /// Rewrites the consumer to read the source and removes the temporary's definition.
 fn apply(block: &mut BasicBlock, forward: &Forward) {
+    if let Operand::Copy(Place::Local(source)) = forward.source {
+        let end = match forward.consumer {
+            Consumer::Statement(index) => index.saturating_add(1),
+            Consumer::Terminator => block.statements.len(),
+        };
+        let through_consumer = block.statements.get_mut(forward.at..end);
+        for statement in through_consumer.into_iter().flatten() {
+            statement_moves_to_copies(statement, |local| local == source);
+        }
+        if forward.consumer == Consumer::Terminator
+            && let Some(terminator) = &mut block.terminator
+        {
+            terminator.reads_mut(|operand| move_to_copy(operand, |local| local == source));
+        }
+    }
     let replace = |operand: &mut Operand| {
         if operand.local() == Some(forward.temp) {
             *operand = forward.source.clone();
@@ -603,6 +622,38 @@ mod tests {
         };
         let mut mir = mir(vec![define_temp(), unrelated, consume_temp()]);
         assert!(TempCopyForwarding.run(&mut mir));
+    }
+
+    /// `%1 = copy %0; %3 = move %0; f(%1)`: the consumer reads `%0` after its old
+    /// last read, which therefore no longer moves it.
+    #[test]
+    fn a_move_before_the_forwarded_read_becomes_a_copy() {
+        let last_read = Statement::Assign {
+            dest: OTHER,
+            value: Rvalue::Use(Operand::Move(Place::Local(SOURCE))),
+        };
+        for terminator_reads in [false, true] {
+            let mut statements = vec![define_temp(), last_read.clone()];
+            if !terminator_reads {
+                statements.push(consume_temp());
+            }
+            let mut mir = mir(statements);
+            if terminator_reads {
+                mir.functions[0].blocks[0].terminator = Some(Terminator::Return(copy(TEMP)));
+            }
+            assert!(TempCopyForwarding.run(&mut mir));
+            let kept = &mir.functions[0].blocks[0].statements[0];
+            assert!(
+                matches!(
+                    kept,
+                    Statement::Assign {
+                        value: Rvalue::Use(Operand::Copy(Place::Local(SOURCE))),
+                        ..
+                    }
+                ),
+                "{kept:?}"
+            );
+        }
     }
 
     /// `f(a, a = 2)`: the first argument is the value before the write.

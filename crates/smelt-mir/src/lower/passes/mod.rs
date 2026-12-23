@@ -11,6 +11,7 @@
 
 pub(super) mod abstract_class_unions;
 mod checked_reads;
+pub(super) mod erased_reads;
 pub(super) mod generic_records;
 pub(super) mod inherited_types;
 pub(super) mod list_checks;

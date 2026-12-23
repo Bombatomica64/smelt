@@ -271,7 +271,7 @@ impl ModuleBuilder<'_> {
         let function_value = body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::PresentValue {
                 value,
-                message: format!("{absent} is not a function"),
+                message: format!("{absent} is not a function").into(),
             },
             ty: present,
             span,

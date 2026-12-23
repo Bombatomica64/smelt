@@ -1,0 +1,9 @@
+tuple field value 8,y
+tuple nested field value 0,4
+tuple in tuple value 1,9d
+tuple optional field value 7,2
+tuple both value 7,3
+tuple asserted value 1,8
+tuple in list value 6,b
+tuple in record value 3,2
+tuple local value 3,2

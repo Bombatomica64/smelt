@@ -288,6 +288,34 @@ impl ModuleBuilder<'_> {
         body.push_stmt_to_block(self.stmt_sink_block(body), stmt)
     }
 
+    /// How many postfix updates the current initializer deferred so far.
+    pub(in crate::lowering) const fn deferred_update_count(&self) -> usize {
+        match &self.fn_ctx.update_mode {
+            UpdateMode::Deferring(stores) => stores.len(),
+            UpdateMode::Immediate => 0,
+        }
+    }
+
+    /// Drop the updates deferred after the first `count`, those of a probe
+    /// that was undone.
+    pub(in crate::lowering) fn forget_deferred_updates_after(&mut self, count: usize) {
+        if let UpdateMode::Deferring(stores) = &mut self.fn_ctx.update_mode {
+            stores.truncate(count);
+        }
+    }
+
+    /// Lower a part of an initializer that may not run (`c ? xs[i++] : 0`):
+    /// its postfix updates belong to it, not to the binding.
+    pub(in crate::lowering) fn with_immediate_updates<R>(
+        &mut self,
+        lower: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let previous = std::mem::take(&mut self.fn_ctx.update_mode);
+        let result = lower(self);
+        self.fn_ctx.update_mode = previous;
+        result
+    }
+
     /// Lower a variable initializer with postfix updates deferred.
     ///
     /// Returns the closure's result together with the stores the updates

@@ -29,10 +29,12 @@ use crate::{ClosureId, Constant, FuncId, LocalId, Mir, MirClosure, MirFunction, 
 /// The `LoweringCtx` state machine, its constructors, and shared accessors.
 mod context;
 /// Expression lowering: the core `lower_expr` dispatcher and call helpers.
+mod erased_receivers;
 mod expr;
 /// Interface field flattening and generic type-parameter substitution.
 mod generics;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
+mod late_check;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
@@ -991,6 +993,11 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // inside a `try` that may find a foreign value is preceded by a `ListCheck`,
     // and `facts` hold for the blocks it split.
     passes::list_checks::check_list_reads(mir, facts)?;
+    // Requires: the statement positions `facts` hold. Establishes: a member read
+    // of an erased value inside a `try` has the handler's unwind edge, and
+    // `facts` hold for the blocks it split. After the list checks, which take a
+    // call for something that may write any list.
+    passes::erased_reads::guard_erased_reads(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: every source
     // binding a read or a capture can reach unassigned is `MaybeUnbound`, and
     // every read of one the analysis cannot prove assigned is preceded by a

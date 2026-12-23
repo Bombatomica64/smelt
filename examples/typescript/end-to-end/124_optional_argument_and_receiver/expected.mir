@@ -221,7 +221,7 @@ closure ClosureId(1) -> String
     %19 = move %18 == "/"
     switch move %19 ? bb12 : bb13
   bb12:
-    %21 = move %1
+    %21 = present move %1 else "Cannot read properties of undefined (reading 'slice')"
     %22 = string_slice move %21, 1.0, _
     %20 = move %22
     goto bb14
