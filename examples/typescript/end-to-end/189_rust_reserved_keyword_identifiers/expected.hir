@@ -3,7 +3,7 @@ module examples/typescript/end-to-end/189_rust_reserved_keyword_identifiers/inpu
   items
     fn gen owner Module
     fn become owner Module
-    class Machine fields [Public gen: Float, Public type: String] constructor Some(ItemId(4)) methods [ItemId(5), ItemId(6)] implements []
+    class Machine fields [Public gen: Float, Public type: String] constructor Some(ItemId(5)) methods [ItemId(6), ItemId(7)] implements []
     interface Fields fields [Public gen: Float, Public dyn: String, Public priv: Bool] methods []
     fn read_fields owner Module
     fn shadowed owner Module
@@ -73,8 +73,8 @@ interned types
   t7 = Fields
   t8 = fn(Fields) -> String
   t9 = fn() -> Float
-  t10 = None
-  t11 = Bool
+  t10 = Bool
+  t11 = None
   t12 = fn(Float) -> Float
   t13 = fn(Float, Float) -> Float
   t14 = fn(Fields) -> String

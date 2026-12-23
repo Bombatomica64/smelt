@@ -230,9 +230,9 @@ interned types
   t19 = App
   t20 = R
   t21 = fn(String) -> String
-  t22 = fn(String) -> String
-  t23 = fn(String, String, String) -> None
-  t24 = fn(String, String) -> List<String>
+  t22 = fn(String, String, String) -> None
+  t23 = fn(String, String) -> List<String>
+  t24 = fn(String) -> String
   t25 = Optional<List<String>>
   t26 = List<Unknown>
   t27 = Bool

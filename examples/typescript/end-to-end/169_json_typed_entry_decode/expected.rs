@@ -6685,15 +6685,15 @@ fn smelt_decode_5(value: &SmeltUnknown, path: &mut String) -> Result<Order, Smel
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "shapes");
     let at = path.len();
-    let field_3 = match object.get("shapes") { Some(field) => { smelt_decode_21(&field, path)? }, None => return smelt_decode_fail(path, "(Circle | Square)[]", &SmeltUnknown::Undefined) };
+    let field_3 = match object.get("shapes") { Some(field) => { smelt_decode_20(&field, path)? }, None => return smelt_decode_fail(path, "(Circle | Square)[]", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "totals");
     let at = path.len();
-    let field_4 = match object.get("totals") { Some(field) => { smelt_decode_22(&field, path)? }, None => return smelt_decode_fail(path, "Record<string, number>", &SmeltUnknown::Undefined) };
+    let field_4 = match object.get("totals") { Some(field) => { smelt_decode_21(&field, path)? }, None => return smelt_decode_fail(path, "Record<string, number>", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "range");
     let at = path.len();
-    let field_5 = match object.get("range") { Some(field) => { smelt_decode_23(&field, path)? }, None => return smelt_decode_fail(path, "[number, number]", &SmeltUnknown::Undefined) };
+    let field_5 = match object.get("range") { Some(field) => { smelt_decode_22(&field, path)? }, None => return smelt_decode_fail(path, "[number, number]", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "tree");
     let at = path.len();
@@ -6722,7 +6722,7 @@ fn smelt_decode_9(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<f
 }
 
 /// Strict JSON decoder for `(Circle | Square)[]`.
-fn smelt_decode_21(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<SmeltUnion2>, SmeltDecodeIssue> {
+fn smelt_decode_20(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<SmeltUnion2>, SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "(Circle | Square)[]", value); };
     let mut decoded = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() { let mark = smelt_decode_enter_index(path, index); decoded.push(smelt_decode_2(&item, path)?); path.truncate(mark); }
@@ -6730,7 +6730,7 @@ fn smelt_decode_21(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<
 }
 
 /// Strict JSON decoder for `Record<string, number>`.
-fn smelt_decode_22(value: &SmeltUnknown, path: &mut String) -> Result<SmeltRecord<JsString, f64>, SmeltDecodeIssue> {
+fn smelt_decode_21(value: &SmeltUnknown, path: &mut String) -> Result<SmeltRecord<JsString, f64>, SmeltDecodeIssue> {
     let SmeltUnknown::Object(object) = value else { return smelt_decode_fail(path, "Record<string, number>", value); };
     let mut entries = Vec::with_capacity(object.len());
     for (key, item) in object.iter() { let mark = smelt_decode_enter_key(path, &key.to_string_lossy()); let decoded = smelt_decode_number(&item, path)?; path.truncate(mark); entries.push((key, decoded)); }
@@ -6738,7 +6738,7 @@ fn smelt_decode_22(value: &SmeltUnknown, path: &mut String) -> Result<SmeltRecor
 }
 
 /// Strict JSON decoder for `[number, number]`.
-fn smelt_decode_23(value: &SmeltUnknown, path: &mut String) -> Result<(f64, f64), SmeltDecodeIssue> {
+fn smelt_decode_22(value: &SmeltUnknown, path: &mut String) -> Result<(f64, f64), SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "[number, number]", value); };
     if items.len() != 2 { return smelt_decode_arity_fail(path, "[number, number]", items.len()); }
     let item_0 = items.get(0).unwrap_or(SmeltUnknown::Undefined);
@@ -6757,7 +6757,7 @@ fn smelt_decode_11(value: &SmeltUnknown, path: &mut String) -> Result<Tree, Smel
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "children");
     let at = path.len();
-    let field_1 = match object.get("children") { Some(field) => { smelt_decode_19(&field, path)? }, None => return smelt_decode_fail(path, "Tree[]", &SmeltUnknown::Undefined) };
+    let field_1 = match object.get("children") { Some(field) => { smelt_decode_18(&field, path)? }, None => return smelt_decode_fail(path, "Tree[]", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     Ok(Tree { label: field_0, children: field_1, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &["label", "children"]) })
 }
@@ -6772,7 +6772,7 @@ fn smelt_decode_2(value: &SmeltUnknown, path: &mut String) -> Result<SmeltUnion2
 }
 
 /// Strict JSON decoder for `Tree[]`.
-fn smelt_decode_19(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<Tree>, SmeltDecodeIssue> {
+fn smelt_decode_18(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<Tree>, SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "Tree[]", value); };
     let mut decoded = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() { let mark = smelt_decode_enter_index(path, index); decoded.push(smelt_decode_11(&item, path)?); path.truncate(mark); }

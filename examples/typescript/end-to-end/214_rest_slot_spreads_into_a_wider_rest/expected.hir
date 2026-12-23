@@ -111,11 +111,11 @@ interned types
   t11 = Unknown
   t12 = Optional<Unknown>
   t13 = List<Optional<Unknown>>
-  t14 = Int
-  t15 = Bool
-  t16 = fn(String | Float, Int, List<String | Float>) -> String
-  t17 = List<String>
-  t18 = fn(String, ...List<Float>) -> String
+  t14 = fn(String, ...List<Float>) -> String
+  t15 = Int
+  t16 = Bool
+  t17 = fn(String | Float, Int, List<String | Float>) -> String
+  t18 = List<String>
   t19 = fn(String, ...List<String | Float>) -> String
   t20 = None
   t21 = Optional<Callable>

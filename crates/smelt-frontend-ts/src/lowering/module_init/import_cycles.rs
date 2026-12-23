@@ -404,14 +404,7 @@ impl ModuleBuilder<'_> {
             Expression::ArrowFunctionExpression(arrow)
                 if kind == VariableDeclarationKind::Const =>
             {
-                let declared = self.with_function_type_parameter_scope(
-                    arrow.type_parameters.as_deref(),
-                    FunctionSignature::of_arrow(arrow),
-                    |this, type_params| this.predeclared_arrow(name, arrow, hint, type_params),
-                );
-                if let Ok(item) = declared {
-                    self.reserve(name, Item::Function(item));
-                }
+                self.reserve_arrow_at(name, arrow, hint);
             }
             Expression::FunctionExpression(function)
                 if kind == VariableDeclarationKind::Const && function.body.is_some() =>
@@ -465,6 +458,43 @@ impl ModuleBuilder<'_> {
                     }),
                 );
             }
+        }
+    }
+
+    /// Reserve the item of the arrow constant `name` that `declarator` declares,
+    /// unless a module before this one needed it already.
+    pub(super) fn reserve_arrow(
+        &mut self,
+        name: &str,
+        arrow: &ArrowFunctionExpression<'_>,
+        declarator: &VariableDeclarator<'_>,
+    ) {
+        let span = self.span(arrow.span.start, arrow.span.end);
+        if self.reserved_item(name, span).is_some() {
+            return;
+        }
+        let hint = declarator
+            .type_annotation
+            .as_ref()
+            .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok());
+        self.reserve_arrow_at(name, arrow, hint);
+    }
+
+    /// Reserve the item of the arrow constant `name`, whose annotation is `hint`.
+    fn reserve_arrow_at(
+        &mut self,
+        name: &str,
+        arrow: &ArrowFunctionExpression<'_>,
+        hint: Option<smelt_hir::TypeId>,
+    ) {
+        let declared = self.with_function_type_parameter_scope(
+            arrow.type_parameters.as_deref(),
+            FunctionSignature::of_arrow(arrow),
+            |this, type_params| this.predeclared_arrow(name, arrow, hint, type_params),
+        );
+        // The declaration's own lowering reports what is wrong with it.
+        if let Ok(item) = declared {
+            self.reserve(name, Item::Function(item));
         }
     }
 

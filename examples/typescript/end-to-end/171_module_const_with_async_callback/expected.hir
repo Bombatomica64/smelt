@@ -43,7 +43,7 @@ interned types
   t5 = Dict<String, Unknown>
   t6 = Job
   t7 = fn(Job) -> Job
-  t8 = fn(Job) -> Job
-  t9 = fn(String) -> Future<String>
+  t8 = fn(String) -> Future<String>
+  t9 = fn(Job) -> Job
   t10 = None
   t11 = Future<None>

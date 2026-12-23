@@ -155,6 +155,7 @@ impl ModuleBuilder<'_> {
             forward_arrow_consts,
             &signatures,
         );
+        self.reserve_queued_arrows(&arrow_queue);
         self.drain_forward_arrow_queue(&mut arrow_queue, &mut module, &mut errors);
         // The previous top-level statement, examined once it is lowered
         // (`note_lowered_function`): the loop body leaves through `continue`s.

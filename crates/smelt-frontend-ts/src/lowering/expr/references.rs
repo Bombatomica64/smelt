@@ -2378,8 +2378,14 @@ impl ModuleBuilder<'_> {
             let span = self.span(start, end);
             return self.const_collection_read(name, &collection, span, body);
         }
-        if let Some(Type::Function(function)) = self.ctx.krate.types.get(ty).cloned() {
-            return self.module_global_function_expression(&function, ty, start, end, body);
+        if let Some(Type::Function(_)) = self.ctx.krate.types.get(ty) {
+            return Err(SmeltError::unsupported(
+                self.span(start, end),
+                format!(
+                    "the function `{name}` is read where its declaration has no item yet, so \
+                     there is nothing to call"
+                ),
+            ));
         }
         // A CLASS INSTANCE has no meaningful default. Fabricating one here —
         // an empty erased record cast to the class — silently discarded the

@@ -207,8 +207,31 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Reserve an item for every queued arrow whose signature is written, so a
+    /// body lowered before it (another arrow of its cycle, a method of a class
+    /// it waits for) calls the item its own lowering fills.
+    ///
+    /// Only a body gives the return type of the others, and TypeScript refuses a
+    /// cycle of those (TS7022): the queue lowers each before its callers.
+    pub(super) fn reserve_queued_arrows(&mut self, queue: &ForwardArrowQueue<'_, '_>) {
+        let declarators = queue
+            .queued()
+            .flat_map(|(_, variable)| &variable.declarations)
+            .collect::<Vec<_>>();
+        for declarator in declarators {
+            if let BindingPattern::BindingIdentifier(binding) = &declarator.id
+                && let Some(Expression::ArrowFunctionExpression(arrow)) = &declarator.init
+                && queue.forward_arrow_consts.contains(binding.name.as_str())
+                && (arrow.return_type.is_some() || declarator.type_annotation.is_some())
+            {
+                self.reserve_arrow(binding.name.as_str(), arrow, declarator);
+            }
+        }
+    }
+
     /// Lower every queued arrow that is not waiting on an unlowered class, in
-    /// arrow-dependency order (an arrow cycle falls back to queue order).
+    /// arrow-dependency order. In an arrow cycle, one that calls only reserved
+    /// arrows (`reserve_queued_arrows`) comes first.
     pub(super) fn drain_forward_arrow_queue(
         &mut self,
         queue: &mut ForwardArrowQueue<'_, '_>,
@@ -225,15 +248,23 @@ impl ModuleBuilder<'_> {
                 return;
             };
             let lowered_arrows = queue.lowered_arrow_names();
-            let slot = ready
+            let declared_arrows = queue
+                .forward_arrow_consts
                 .iter()
-                .find(|(_, variable)| {
+                .filter(|name| self.items.contains_key(name.as_str()))
+                .cloned()
+                .collect();
+            let calls_only = |callees: &HashSet<String>| {
+                ready.iter().find(|(_, variable)| {
                     self.arrow_const_dependencies_are_lowered(
                         variable,
                         &queue.forward_arrow_consts,
-                        &lowered_arrows,
+                        callees,
                     )
                 })
+            };
+            let slot = calls_only(&lowered_arrows)
+                .or_else(|| calls_only(&declared_arrows))
                 .map_or(fallback, |(slot, _)| *slot);
             self.lower_queued_forward_arrow(queue, slot, module, errors);
         }
