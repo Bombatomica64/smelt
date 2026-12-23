@@ -367,9 +367,7 @@ impl LoweringCtx<'_> {
                 if let Some(result) = self.lower_short_circuit_coalesce(
                     &lowered_optional,
                     *fallback,
-                    (&Constant::None, |optional, fallback| {
-                        Rvalue::OptionalCoalesce { optional, fallback }
-                    }),
+                    &Constant::None,
                     expr.ty,
                     expr.span,
                 )? {
@@ -391,9 +389,7 @@ impl LoweringCtx<'_> {
                 if let Some(result) = self.lower_short_circuit_coalesce(
                     &lowered_optional,
                     *fallback,
-                    (&Constant::Undefined, |optional, fallback| {
-                        Rvalue::OptionalDefault { optional, fallback }
-                    }),
+                    &Constant::Undefined,
                     expr.ty,
                     expr.span,
                 )? {
@@ -1509,25 +1505,23 @@ impl LoweringCtx<'_> {
     /// ([`Self::hir_expr_is_eager_safe`] is false) this lowers
     ///
     /// ```text
-    /// if optional == null { dest = OptionalCoalesce(optional, fallback) }
-    /// else                { dest = optional }
+    /// if optional == absent { dest = fallback }
+    /// else                  { dest = optional }
     /// ```
     ///
-    /// with the fallback lowered inside the nullish arm only. The nullish arm
-    /// keeps the original rvalue, so the value it selects is rendered exactly
-    /// as before; the present arm is a plain read, which the emitter narrows
-    /// (`Optional<T>` to `T` or to the erased value, or the value as is). Only
-    /// those result shapes take the branch; any other (a widened union, an element
-    /// read whose absence is not an `Option`) keeps the eager form.
+    /// with the fallback lowered inside the first arm only. The second is a plain
+    /// read, which the emitter narrows (`Optional<T>` to `T` or to the erased
+    /// value, or the value as is). Only those result shapes take the branch; any
+    /// other (a widened union, an element read whose absence is not an `Option`)
+    /// keeps the eager form.
     ///
-    /// `absent` and `select` name the operation: `null` (either absence) and
-    /// `OptionalCoalesce` for `??`, `undefined` and `OptionalDefault` for a
-    /// parameter default.
+    /// `absent` names the operation: `null` (either absence) for `??`,
+    /// `undefined` for a parameter default.
     fn lower_short_circuit_coalesce(
         &mut self,
         optional: &Operand,
         fallback: ExprId,
-        (absent, select): (&Constant, fn(Operand, Operand) -> Rvalue),
+        absent: &Constant,
         ty: TypeId,
         span: Span,
     ) -> Result<Option<Operand>, LowerError> {
@@ -1581,7 +1575,7 @@ impl LoweringCtx<'_> {
         let lowered_fallback = self.lower_expr(fallback)?;
         self.block_mut()?.statements.push(Statement::Assign {
             dest,
-            value: select(read.clone(), lowered_fallback),
+            value: Rvalue::Use(lowered_fallback),
         });
         let nullish_tail = self
             .block()?
