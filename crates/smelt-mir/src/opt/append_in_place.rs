@@ -547,7 +547,8 @@ mod tests {
     //! where the record's field 1 is a string and there is one string global.
 
     use smelt_hir::{
-        BinOp, BodyId, FileId, Span, Symbol, SymbolInterner, Type, TypeInterner, Visibility,
+        BinOp, BodyId, FileId, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner,
+        Visibility,
     };
 
     use super::AppendInPlace;
@@ -610,7 +611,11 @@ mod tests {
             args: Vec::new(),
         });
         let span = Span::new(FileId(0), 0, 0);
-        let mut mir = Mir::new(types, SymbolInterner::default());
+        let mut mir = Mir::new(
+            types,
+            SymbolInterner::default(),
+            OriginalNameTable::default(),
+        );
         mir.interfaces.push(MirInterface {
             name: Symbol(0),
             type_params: Vec::new(),

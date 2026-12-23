@@ -70,8 +70,15 @@ impl FunctionEmitter<'_> {
         kind: smelt_hir::TextCodeKind,
         codes: &[Operand],
     ) -> Result<RustExpr, EmitError> {
-        let float = self.type_id(Type::Float)?;
         let utf16 = self.indexes_utf16();
+        if codes.is_empty() {
+            return Ok(RustExpr::chain(if utf16 {
+                "JsString::new()"
+            } else {
+                "String::new()"
+            }));
+        }
+        let float = self.type_id(Type::Float)?;
         let units = kind == smelt_hir::TextCodeKind::CodeUnit;
         let mut parts = Vec::with_capacity(codes.len());
         for code in codes {

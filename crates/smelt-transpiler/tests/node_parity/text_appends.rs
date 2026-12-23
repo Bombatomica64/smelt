@@ -14,7 +14,7 @@ fn a_text_append_writes_in_place_and_changes_no_earlier_copy() -> TestResult {
     let program = verified_program("text_appends_in_place", &[])?;
     for expected in [
         ".text.push_str(",
-        "smelt_capture_all.borrow_mut()).push_str(",
+        "smelt_capture_all.borrow_mut().push_str(",
         ".with_borrow_mut(|smelt_text| smelt_text.push_str(",
     ] {
         ensure(

@@ -51,6 +51,8 @@ impl FunctionEmitter<'_> {
             let target = self.assignment_place_target(place)?;
             let receiver = match (place, target.guarded_cell()) {
                 (Place::Local(_), Some(cell)) => cell.guard_expr(),
+                // A field access takes a method call as it stands.
+                (Place::Field { .. }, _) => RustExpr::chain(target.text().as_str()),
                 _ => target.text().clone(),
             };
             let statement = self.text_append_statement(piece, |text| {

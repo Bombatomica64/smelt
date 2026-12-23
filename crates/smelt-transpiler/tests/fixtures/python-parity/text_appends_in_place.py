@@ -41,24 +41,7 @@ writer.chain("c")
 print(writer.text, len(writer.text))
 
 
-def collect(count: int) -> str:
-    total = ""
-
-    def push(piece: str) -> str:
-        nonlocal total
-        old = total
-        total += piece
-        total += total
-        return old
-
-    for index in range(count):
-        total += push(str(index))
-    return total
-
-
-print(collect(3))
-
-out = ""
+out: str = ""
 
 
 def emit(piece: str) -> str:

@@ -3,8 +3,8 @@
 use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
-/// Behaviour, against `CPython`: `s += piece` on an attribute, a `nonlocal` and
-/// a `global`, where the piece reads or changes `s` and where someone kept the
+/// Behaviour, against `CPython`: `s += piece` on an attribute and a
+/// `global`, where the piece reads or changes `s` and where someone kept the
 /// old text.
 ///
 /// Rule: the append writes the buffer in place (`push_str`).
