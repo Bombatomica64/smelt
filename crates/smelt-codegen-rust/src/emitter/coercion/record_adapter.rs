@@ -36,27 +36,15 @@ impl FunctionEmitter<'_> {
             .is_some_and(|field_ty| matches!(self.mir.types.get(field_ty), Some(Type::Function(_))))
     }
 
-    /// Emits a field-wise adapter between structurally compatible record types.
-    pub(in crate::emitter) fn structural_record_adapter(
+    /// `value_text`, an object of type `source`, at `target` when that stays the
+    /// same object; `None` when a conversion would have to build another one.
+    /// The one place that decides it.
+    pub(in crate::emitter) fn shared_object_expr(
         &self,
         value_text: &RustExpr,
         source: TypeId,
         target: TypeId,
-        scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        // The callee's own `Box<T>` of the same record: its `T` is bound from this
-        // value, so there is nothing to convert and no spelling of `T` here.
-        if let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
-            (self.mir.types.get(source), self.mir.types.get(target))
-            && from == to
-            && !args.is_empty() && args.iter().all(|arg| {
-            matches!(
-                self.mir.types.get(*arg),
-                Some(Type::TypeParam { name, .. }) if !self.current_function_has_type_param(*name)
-            )
-        }) {
-            return Ok(Some(value_text.cloned_value()));
-        }
         // An instance seen at other type arguments of a widened class
         // (`Parser<number>` as `Parser<unknown>`) stays the same object: the
         // handle retargets it (`crate::class_widening`).
@@ -89,6 +77,33 @@ impl FunctionEmitter<'_> {
         // (`crate::structural_views`), never copies it.
         if let Some(view) = self.structural_view_expr(value_text, source, target)? {
             return Ok(Some(view));
+        }
+        Ok(None)
+    }
+
+    /// Emits a field-wise adapter between structurally compatible record types.
+    pub(in crate::emitter) fn structural_record_adapter(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        // The callee's own `Box<T>` of the same record: its `T` is bound from this
+        // value, so there is nothing to convert and no spelling of `T` here.
+        if let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+            && from == to
+            && !args.is_empty() && args.iter().all(|arg| {
+            matches!(
+                self.mir.types.get(*arg),
+                Some(Type::TypeParam { name, .. }) if !self.current_function_has_type_param(*name)
+            )
+        }) {
+            return Ok(Some(value_text.cloned_value()));
+        }
+        if let Some(shared) = self.shared_object_expr(value_text, source, target)? {
+            return Ok(Some(shared));
         }
         // A MODELED HOST class has no generated fields to pair up — its data
         // lives behind the prelude struct's accessors — but it still EXPOSES

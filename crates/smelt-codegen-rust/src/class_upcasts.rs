@@ -54,21 +54,33 @@ use crate::structural_views::Subclasses;
 /// repeats a pair.
 const SCOPED_DEPTH: u8 = 8;
 
+/// The records a program stores at a slot of another record type.
+#[derive(Default)]
+pub(crate) struct Stored {
+    /// Each `(subclass, ancestor)` where an instance of the subclass reaches a
+    /// slot of the ancestor.
+    pub(crate) upcasts: HashSet<(Symbol, Symbol)>,
+    /// Each `(record, slot)` where the slot's type is no ancestor of the
+    /// record's: a class at an interface it conforms to.
+    pub(crate) conforming: HashSet<(Symbol, Symbol)>,
+}
+
 /// The subclasses of `mir` that reach a slot of an ancestor lacking one of
 /// their fields (see the module docs).
 pub(crate) fn lossy_upcasts(mir: &Mir) -> HashSet<Symbol> {
-    upcasts(mir)
+    stored(mir)
+        .upcasts
         .into_iter()
         .filter(|(sub, ancestor)| has_a_field_beyond(mir, *sub, *ancestor))
         .map(|(sub, _)| sub)
         .collect()
 }
 
-/// Each `(subclass, ancestor)` of `mir` where an instance of the subclass
-/// reaches a slot of the ancestor.
-fn upcasts(mir: &Mir) -> HashSet<(Symbol, Symbol)> {
+/// What `mir` stores at a slot of another record type; nothing when no class
+/// has a base, which leaves no instance to mistake for its base's.
+pub(crate) fn stored(mir: &Mir) -> Stored {
     if mir.classes.iter().all(|class| class.base.is_none()) {
-        return HashSet::new();
+        return Stored::default();
     }
     let mut upcasts = Upcasts::new(mir);
     for function in &mir.functions {
@@ -188,8 +200,8 @@ struct Upcasts<'mir> {
     /// The bound of each type parameter that has one. A parameter's symbol
     /// says which declaration it belongs to.
     bounds: HashMap<Symbol, TypeId>,
-    /// Each `(subclass, ancestor)` a flow hands an instance across.
-    found: HashSet<(Symbol, Symbol)>,
+    /// The pairs of record types a flow hands an instance across.
+    found: Stored,
     /// The pairs of types already walked.
     walked: HashSet<(TypeId, TypeId)>,
 }
@@ -207,7 +219,7 @@ impl<'mir> Upcasts<'mir> {
             mir,
             subclasses: Subclasses::of(mir),
             bounds,
-            found: HashSet::new(),
+            found: Stored::default(),
             walked: HashSet::new(),
         }
     }
@@ -299,9 +311,10 @@ impl<'mir> Upcasts<'mir> {
         }
         let below = self.subclasses.descendants(class);
         self.found
+            .upcasts
             .extend(below.into_iter().map(|sub| (sub, ancestor)));
         if class != ancestor {
-            self.found.insert((class, ancestor));
+            self.found.upcasts.insert((class, ancestor));
         }
     }
 
@@ -323,10 +336,11 @@ impl<'mir> Upcasts<'mir> {
         }
         let scope = self.record_scope(name, args);
         if !self.mir.class_derives_from(name, wanted) {
+            self.found.conforming.insert((name, wanted));
             self.fieldwise_flow((name, &scope), (wanted, slot), depth);
             return;
         }
-        self.found.insert((name, wanted));
+        self.found.upcasts.insert((name, wanted));
         // The same instance at its base's type arguments.
         if let Some(class) = self.mir.class_named(name)
             && let Some(base) = class.base
