@@ -21,8 +21,8 @@ upper bounds. List locals come from `smelt list-escape-report` (a binary of `t3/
 | A: field handle cloned to use it | 3 | 0 | 8 | 0 | 19 | 0 | 45 |
 | A: field reads repeated in one function | 12 | 0 | 23 | 755 | 450 | 42 | 269 |
 | A: of those, function writes no object field | 12 | 0 | 19 | 748 | 314 | 42 | 135 |
-| B: list buffers already proven frame-owned | 164 | 601 | 738 | 225 | 233 | not run | not run |
-| B: of those, emitted as `Vec` today | 6 | 49 | 118 | 8 | 35 | not run | not run |
+| B: list buffers already proven frame-owned | 164 | 601 | 738 | 225 | 233 | timed out | not run |
+| B: of those, emitted as `Vec` today | 6 | 49 | 118 | 8 | 35 | timed out | not run |
 | B: list parameters | 41 | 296 | 197 | 6 | 20 | 4 | 78 |
 | B: of those, only read in place | 2 | 25 | 54 | 4 | 4 | 0 | 46 |
 | B: handle types (test types included) | 17 | 9 | 22 | 63 | 25 | 33 | 89 |
