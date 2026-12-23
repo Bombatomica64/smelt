@@ -2400,13 +2400,20 @@ console.log(label({}, 'a', 'x'));
     );
 
     let body = emitted_function_body(&source, "fn label(");
-    for message in [
-        "Cannot set properties of undefined (setting 'label')",
-        "Cannot read properties of undefined (reading 'label')",
+    // The write takes another handle on the slot, which the read then consumes.
+    for (receiver, message) in [
+        (
+            "slot.clone()",
+            "Cannot set properties of undefined (setting 'label')",
+        ),
+        (
+            "slot",
+            "Cannot read properties of undefined (reading 'label')",
+        ),
     ] {
         assert_eq!(
             body.matches(&format!(
-                "slot.unwrap_or_else(|| smelt_throw_absent({message:?}))"
+                "{receiver}.unwrap_or_else(|| smelt_throw_absent({message:?}))"
             ))
             .count(),
             1,

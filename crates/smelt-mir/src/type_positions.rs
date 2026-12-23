@@ -79,6 +79,7 @@ macro_rules! define_rvalue_types {
             pub fn visit_types(&self, visit: &mut dyn FnMut(TypeId)) {
                 match self {
                     Self::Use(..)
+                    | Self::StoreBack(..)
                     | Self::DictEntryPush { .. }
                     | Self::GeneratorYield { .. }
                     | Self::List(..)
@@ -108,6 +109,7 @@ macro_rules! define_rvalue_types {
             pub fn map_types(&mut self, map: &mut dyn FnMut(TypeId) -> TypeId) {
                 match self {
                     Self::Use(..)
+                    | Self::StoreBack(..)
                     | Self::DictEntryPush { .. }
                     | Self::GeneratorYield { .. }
                     | Self::List(..)

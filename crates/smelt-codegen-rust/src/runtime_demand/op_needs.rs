@@ -736,6 +736,7 @@ impl RuntimeDemand {
             | Rvalue::ListPop { .. }
             | Rvalue::ListShift { .. }
             | Rvalue::Use(..)
+            | Rvalue::StoreBack(..)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::GeneratorYield { .. }
             | Rvalue::List(..)
