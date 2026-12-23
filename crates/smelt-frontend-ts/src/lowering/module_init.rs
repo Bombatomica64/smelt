@@ -18,6 +18,7 @@ mod globals;
 mod identity_slots;
 mod import_cycles;
 mod imports;
+mod inner_objects;
 mod module_exports;
 mod mutable_globals;
 mod object_consts;
@@ -25,7 +26,9 @@ mod phases;
 mod predeclare_functions;
 mod predeclare_members;
 mod reexports;
+mod slot_types;
 pub(in crate::lowering) mod test_tier;
+mod tuple_writes;
 mod type_declarations;
 
 use super::ModuleBuilder;
