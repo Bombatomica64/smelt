@@ -408,6 +408,7 @@ impl ModuleBuilder<'_> {
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListCallback {
                 op,
+                walk: smelt_hir::ListWalk::Iterator,
                 list,
                 callback: callback.expr,
             },

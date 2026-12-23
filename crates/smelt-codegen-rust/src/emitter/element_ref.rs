@@ -75,6 +75,26 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// How an array method may borrow the list it walks while it calls
+    /// `callback` ([`smelt_mir::list_borrow::ListBorrowFacts::walk_borrow`]).
+    ///
+    /// A frame-owned `Vec` has no shared borrow, and no code but the frame's
+    /// can name it. A callback that is no local is not traced: it releases.
+    pub(super) fn walk_borrow(&self, list: &Operand, callback: &Operand) -> ElementBorrow {
+        if list
+            .local()
+            .is_some_and(|local| self.local_is_vec_list(local))
+        {
+            return ElementBorrow::Hold;
+        }
+        let (Some(body), Some(called)) = (self.list_body, callback.local()) else {
+            return ElementBorrow::Release;
+        };
+        self.context
+            .list_borrow_facts(self.mir)
+            .walk_borrow(body, called)
+    }
+
     /// Whether every element read of the list local `base` must end its
     /// borrow before its statement goes on ([`ElementBorrow::Release`]).
     /// A list local emitted as a plain `Vec<T>` (`vec_list_locals`) has no

@@ -2,7 +2,23 @@
 
 use super::*;
 use crate::rust::RustExpr;
-use smelt_hir::FunctionType;
+use smelt_hir::{FunctionType, ListWalk};
+use smelt_mir::list_borrow::ElementBorrow;
+
+/// An array method's call of a callback over a list, as the source writes it.
+#[derive(Clone, Copy)]
+struct CallbackWalk<'mir> {
+    /// The list walked.
+    list: &'mir Operand,
+    /// The list's type.
+    list_ty: TypeId,
+    /// The type of its elements.
+    element_ty: TypeId,
+    /// The callback.
+    callback: &'mir Operand,
+    /// Which elements are visited when the callback changes the list.
+    walk: ListWalk,
+}
 
 /// Shared Rust fragments for closure-backed list callback iteration.
 struct ListCallbackIterationParts {
@@ -14,6 +30,47 @@ struct ListCallbackIterationParts {
     call_args: Vec<String>,
     /// Whether `iter_text` borrows a snapshot `prefix` binds in the block.
     borrows_snapshot: bool,
+    /// How long the walk may keep the list borrowed.
+    borrow: ElementBorrow,
+    /// Which elements the walk reaches when the callback changes the list.
+    walk: ListWalk,
+}
+
+impl ListCallbackIterationParts {
+    /// The iterator over the `(index, item)` pairs the callback is called with.
+    ///
+    /// Held, the pairs are `(usize, &T)` under one borrow of the list.
+    /// Released, each `(usize, T)` is read when its turn comes and no borrow is
+    /// held while the callback runs (`SmeltList::visit_entries`).
+    fn entries(&self) -> String {
+        match (self.borrow, self.walk) {
+            (ElementBorrow::Hold, _) => format!("{}.iter().enumerate()", self.iter_text),
+            (ElementBorrow::Release, ListWalk::Method) => {
+                format!("{}.visit_entries()", self.iter_text)
+            }
+            (ElementBorrow::Release, ListWalk::Iterator) => {
+                format!("{}.iterate_entries()", self.iter_text)
+            }
+        }
+    }
+
+    /// `text`, an expression over the reference `smelt_item`, in a closure over
+    /// [`Self::entries`].
+    fn over_item(&self, text: &str) -> String {
+        match self.borrow {
+            ElementBorrow::Hold => text.to_owned(),
+            ElementBorrow::Release => format!("{{ let smelt_item = &smelt_item; {text} }}"),
+        }
+    }
+}
+
+/// What a `find` method answers about the entry it found.
+#[derive(Clone, Copy)]
+enum FoundEntry {
+    /// `find`, `findLast`: the element.
+    Item,
+    /// `findIndex`, `findLastIndex`: its index.
+    Index,
 }
 
 /// A block of `prefix` then `tail`.
@@ -25,6 +82,16 @@ fn iteration_block(prefix: &str, tail: &str, borrows_snapshot: bool) -> String {
         format!("{{ {prefix}let smelt_value = {tail}; smelt_value }}")
     } else {
         format!("{{ {prefix}{tail} }}")
+    }
+}
+
+/// The receiver a walk over the handle bound to `smelt_array` reads: the
+/// buffer under one borrow, or the handle itself.
+fn walked_array(borrow: ElementBorrow) -> String {
+    let array = RustExpr::path("smelt_array");
+    match borrow {
+        ElementBorrow::Hold => list_read_expr(&array).into_string(),
+        ElementBorrow::Release => array.into_string(),
     }
 }
 
@@ -150,6 +217,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_callback_expr(
         &self,
         op: smelt_hir::ListCallbackOp,
+        walk: ListWalk,
         list: &Operand,
         callback: &Operand,
         dest_ty: TypeId,
@@ -158,8 +226,14 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(list_element_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("list callback receiver must be a list"));
         };
-        let element_ty = *list_element_ty;
-        self.list_callback_closure(op, list, list_ty, element_ty, callback, dest_ty)
+        let source = CallbackWalk {
+            list,
+            list_ty,
+            element_ty: *list_element_ty,
+            callback,
+            walk,
+        };
+        self.list_callback_closure(op, source, dest_ty)
     }
 
     /// Emits a list callback operation through a normal MIR closure body.
@@ -170,32 +244,34 @@ impl FunctionEmitter<'_> {
     fn list_callback_closure(
         &self,
         op: smelt_hir::ListCallbackOp,
-        list: &Operand,
-        list_ty: TypeId,
-        element_ty: TypeId,
-        callback: &Operand,
+        source: CallbackWalk<'_>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         match op {
             smelt_hir::ListCallbackOp::Map => {
-                return self.list_map_closure(list, list_ty, element_ty, callback, dest_ty);
+                return self.list_map_closure(source, dest_ty);
             }
             smelt_hir::ListCallbackOp::ForEach => {
-                return self.list_for_each_closure(list, list_ty, element_ty, callback, dest_ty);
+                return self.list_for_each_closure(source, dest_ty);
             }
             smelt_hir::ListCallbackOp::FlatMap => {
-                return self.list_flat_map_closure(list, list_ty, element_ty, callback, dest_ty);
+                return self.list_flat_map_closure(source, dest_ty);
             }
             _ => {}
         }
+        let CallbackWalk {
+            list_ty,
+            element_ty,
+            callback,
+            ..
+        } = source;
         let Some(Type::Function(function_ty)) = self.mir.types.get(self.operand_ty(callback)?)
         else {
             return Err(EmitError::new("list callback receiver must be a list"));
         };
         let closure_expr = self.called_callback_expr(callback)?;
-        let list_iteration =
-            self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
-        let call_args = list_iteration.call_args;
+        let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
+        let call_args = &list_iteration.call_args;
         // JavaScript array predicates (`filter`/`find`/`findIndex`/`some`/`every`)
         // coerce the callback result with the usual truthiness rules rather than
         // requiring a `boolean`. When the declared return type is not already
@@ -227,8 +303,9 @@ impl FunctionEmitter<'_> {
             prefix = list_iteration.prefix,
             closure_expr = closure_expr.delimited()
         );
-        let iter_text = list_iteration.iter_text;
+        let entries = list_iteration.entries();
         let borrows_snapshot = list_iteration.borrows_snapshot;
+        let skip = self.hole_skip(element_ty, list_iteration.borrow);
         match op {
             smelt_hir::ListCallbackOp::Filter => {
                 if dest_ty != list_ty {
@@ -239,16 +316,23 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::from(iteration_block(
                     &prefix,
                     &format!(
-                        "{iter_text}.iter().enumerate(){skip}.filter_map(|(smelt_index, smelt_item)| if {call_text} {{ Some(smelt_item.clone()) }} else {{ None }}).collect::<Vec<_>>()",
-                        skip = self.hole_skip(element_ty),
-                        call_text = call_text.delimited()
+                        "{entries}{skip}.filter_map(|(smelt_index, smelt_item)| {kept}).collect::<Vec<_>>()",
+                        kept = list_iteration.over_item(&format!(
+                            "if {call_text} {{ Some(smelt_item.clone()) }} else {{ None }}",
+                            call_text = call_text.delimited()
+                        ))
                     ),
                     borrows_snapshot,
                 )))
             }
             smelt_hir::ListCallbackOp::Find | smelt_hir::ListCallbackOp::FindLast => {
-                if self.mir.types.get(dest_ty)
-                    != Some(&Type::Optional(element_ty, smelt_hir::Absence::Undefined))
+                // Over elements that may be `undefined` themselves the answer
+                // has the element's own type, and "found one that is
+                // `undefined`" reads like "found none".
+                let nested = dest_ty == element_ty && self.is_undefined_optional(element_ty);
+                if !nested
+                    && self.mir.types.get(dest_ty)
+                        != Some(&Type::Optional(element_ty, smelt_hir::Absence::Undefined))
                 {
                     return Err(EmitError::new(
                         "array find destination must be optional element type",
@@ -262,8 +346,15 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::from(iteration_block(
                     &prefix,
                     &format!(
-                        "{iter_text}.iter().enumerate(){direction}.find_map(|(smelt_index, smelt_item)| if {call_text} {{ Some(smelt_item.clone()) }} else {{ None }})",
-                        call_text = call_text.delimited()
+                        "{found}{flatten}",
+                        found = self.list_find_map(
+                            &list_iteration,
+                            element_ty,
+                            direction,
+                            &call_text,
+                            FoundEntry::Item,
+                        )?,
+                        flatten = if nested { ".flatten()" } else { "" }
                     ),
                     borrows_snapshot,
                 )))
@@ -282,8 +373,14 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::from(iteration_block(
                     &prefix,
                     &format!(
-                        "{iter_text}.iter().enumerate(){direction}.find_map(|(smelt_index, smelt_item)| if {call_text} {{ Some(smelt_index as f64) }} else {{ None }}).unwrap_or(-1.0)",
-                        call_text = call_text.delimited()
+                        "{found}.unwrap_or(-1.0)",
+                        found = self.list_find_map(
+                            &list_iteration,
+                            element_ty,
+                            direction,
+                            &call_text,
+                            FoundEntry::Index,
+                        )?
                     ),
                     borrows_snapshot,
                 )))
@@ -302,9 +399,8 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::from(iteration_block(
                     &prefix,
                     &format!(
-                        "{iter_text}.iter().enumerate(){skip}.{method}(|(smelt_index, smelt_item)| {call_text})",
-                        skip = self.hole_skip(element_ty),
-                        call_text = call_text.delimited()
+                        "{entries}{skip}.{method}(|(smelt_index, smelt_item)| {answer})",
+                        answer = list_iteration.over_item(call_text.delimited())
                     ),
                     borrows_snapshot,
                 )))
@@ -320,12 +416,14 @@ impl FunctionEmitter<'_> {
     /// Emits `Array.map` for full MIR closures that cannot use callback trees.
     fn list_map_closure(
         &self,
-        list: &Operand,
-        list_ty: TypeId,
-        element_ty: TypeId,
-        callback: &Operand,
+        source: CallbackWalk<'_>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let CallbackWalk {
+            element_ty,
+            callback,
+            ..
+        } = source;
         let Some(Type::List(dest_item_ty)) = self.mir.types.get(dest_ty) else {
             return Err(EmitError::new("array map destination must be a list"));
         };
@@ -334,9 +432,8 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("list callback must be a function"));
         };
         let closure_expr = self.called_callback_expr(callback)?;
-        let list_iteration =
-            self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
-        let call_args = list_iteration.call_args;
+        let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
+        let call_args = &list_iteration.call_args;
         let callback_call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
         let call_text = if function_ty.may_throw {
             RustExpr::atom(format!(
@@ -358,26 +455,38 @@ impl FunctionEmitter<'_> {
         // callback with the hole, which reads as `undefined` text and as NaN in
         // arithmetic (a known limit: such a result has no hole to keep).
         let keeps_holes = self.mir.types.get(*dest_item_ty) == Some(&Type::Float);
-        let mapped_text = if self.hole_skip(element_ty).is_empty() || !keeps_holes {
-            value_text
-        } else {
-            RustExpr::atom(format!(
-                "if smelt_is_number_hole(*smelt_item) {{ {hole} }} else {{ {value} }}",
-                hole = self.element_missing_value(*dest_item_ty)?.delimited(),
-                value = value_text.delimited()
-            ))
-        };
+        let mapped_text =
+            if self.hole_skip(element_ty, list_iteration.borrow).is_empty() || !keeps_holes {
+                value_text
+            } else {
+                RustExpr::atom(format!(
+                    "if smelt_is_number_hole(*smelt_item) {{ {hole} }} else {{ {value} }}",
+                    hole = self.element_missing_value(*dest_item_ty)?.delimited(),
+                    value = value_text.delimited()
+                ))
+            };
         Ok(RustExpr::from(iteration_block(
             &format!(
                 "let smelt_callback = {closure_expr}; {}",
                 list_iteration.prefix,
                 closure_expr = closure_expr.delimited()
             ),
-            &format!(
-                "{}.iter().enumerate().map(|(smelt_index, smelt_item)| {{ {mapped_text} }}).collect::<Vec<_>>()",
-                list_iteration.iter_text,
-                mapped_text = mapped_text.delimited()
-            ),
+            &match (list_iteration.borrow, source.walk) {
+                // An element removed before its turn is not mapped, and the
+                // result keeps its place: it has the length the list started
+                // with.
+                (ElementBorrow::Release, ListWalk::Method) => format!(
+                    "{list}.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot {{ Some(smelt_item) => {mapped}, None => {missing} }}).collect::<Vec<_>>()",
+                    list = list_iteration.iter_text,
+                    mapped = list_iteration.over_item(mapped_text.delimited()),
+                    missing = self.element_missing_value(*dest_item_ty)?.delimited()
+                ),
+                (ElementBorrow::Hold, _) | (ElementBorrow::Release, ListWalk::Iterator) => format!(
+                    "{}.map(|(smelt_index, smelt_item)| {{ {} }}).collect::<Vec<_>>()",
+                    list_iteration.entries(),
+                    list_iteration.over_item(mapped_text.delimited())
+                ),
+            },
             list_iteration.borrows_snapshot,
         )))
     }
@@ -385,12 +494,14 @@ impl FunctionEmitter<'_> {
     /// Emits `Array.forEach` for function callbacks without inline callback trees.
     fn list_for_each_closure(
         &self,
-        list: &Operand,
-        list_ty: TypeId,
-        element_ty: TypeId,
-        callback: &Operand,
+        source: CallbackWalk<'_>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let CallbackWalk {
+            element_ty,
+            callback,
+            ..
+        } = source;
         if dest_ty != self.none_ty {
             return Err(EmitError::new("array forEach destination must be none"));
         }
@@ -399,9 +510,8 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("list callback must be a function"));
         };
         let closure_expr = self.called_callback_expr(callback)?;
-        let list_iteration =
-            self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
-        let call_args = list_iteration.call_args;
+        let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
+        let call_args = &list_iteration.call_args;
         let callback_call = self.callback_invocation_expr(function_ty, &call_args.join(", "));
         // A callback's throw must leave the loop; dropping the `Result` would
         // carry on as if nothing had been thrown.
@@ -414,24 +524,22 @@ impl FunctionEmitter<'_> {
             callback_call
         };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_callback = {closure_expr}; {}{}.iter().enumerate(){}.for_each(|(smelt_index, smelt_item)| {{ let _ = {call_text}; }}); () }}",
+            "{{ let smelt_callback = {closure_expr}; {}{}{}.for_each(|(smelt_index, smelt_item)| {{ {} }}); () }}",
             list_iteration.prefix,
-            list_iteration.iter_text,
-            self.hole_skip(element_ty),
-            closure_expr = closure_expr.delimited(),
-            call_text = call_text.delimited()
+            list_iteration.entries(),
+            self.hole_skip(element_ty, list_iteration.borrow),
+            list_iteration.over_item(&format!("let _ = {};", call_text.delimited())),
+            closure_expr = closure_expr.delimited()
         )))
     }
 
     /// Emits `Array.flatMap` for function callbacks without inline callback trees.
     fn list_flat_map_closure(
         &self,
-        list: &Operand,
-        list_ty: TypeId,
-        element_ty: TypeId,
-        callback: &Operand,
+        source: CallbackWalk<'_>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let CallbackWalk { callback, .. } = source;
         let Some(Type::List(dest_item_ty)) = self.mir.types.get(dest_ty) else {
             return Err(EmitError::new("array flatMap destination must be a list"));
         };
@@ -440,9 +548,8 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("list callback must be a function"));
         };
         let closure_expr = self.called_callback_expr(callback)?;
-        let list_iteration =
-            self.list_callback_iteration_parts(list, list_ty, element_ty, callback, function_ty)?;
-        let call_args = list_iteration.call_args;
+        let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
+        let call_args = &list_iteration.call_args;
         let mut call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
         // A callback returning a generated union (`T | readonly T[]` as
         // `SmeltUnionN<..>`) is flattened through its erased form, as an
@@ -495,9 +602,12 @@ impl FunctionEmitter<'_> {
                 closure_expr = closure_expr.delimited()
             ),
             &format!(
-                "{}.iter().enumerate().flat_map(|(smelt_index, smelt_item)| {{ let smelt_result = {call_text}; {flattened_text} }}).collect::<Vec<_>>()",
-                list_iteration.iter_text,
-                call_text = call_text.delimited()
+                "{}.flat_map(|(smelt_index, smelt_item)| {{ {} }}).collect::<Vec<_>>()",
+                list_iteration.entries(),
+                list_iteration.over_item(&format!(
+                    "let smelt_result = {}; {flattened_text}",
+                    call_text.delimited()
+                ))
             ),
             list_iteration.borrows_snapshot,
         )))
@@ -511,12 +621,61 @@ impl FunctionEmitter<'_> {
     /// a TypeScript `number[]` stores holes (`smelt_number_hole`), so every other
     /// list iterates unchanged. Placed after `enumerate()`, so the callback still
     /// sees each element's own index.
-    fn hole_skip(&self, element_ty: TypeId) -> &'static str {
-        if self.indexes_utf16() && self.mir.types.get(element_ty) == Some(&Type::Float) {
-            ".filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))"
-        } else {
-            ""
+    fn hole_skip(&self, element_ty: TypeId, borrow: ElementBorrow) -> &'static str {
+        if !self.indexes_utf16() || self.mir.types.get(element_ty) != Some(&Type::Float) {
+            return "";
         }
+        match borrow {
+            ElementBorrow::Hold => ".filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))",
+            ElementBorrow::Release => ".filter(|smelt_entry| !smelt_is_number_hole(smelt_entry.1))",
+        }
+    }
+
+    /// Whether `ty` is `T | undefined` with `undefined` as its absent value.
+    fn is_undefined_optional(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+        )
+    }
+
+    /// The `Option` of the first entry `call_text` accepts, for the `find`
+    /// family.
+    ///
+    /// These methods visit every index below the starting length, so an
+    /// element removed before its turn is handed to the callback as
+    /// `undefined`, and finding it answers `undefined`.
+    fn list_find_map(
+        &self,
+        iteration: &ListCallbackIterationParts,
+        element_ty: TypeId,
+        direction: &str,
+        call_text: &RustExpr,
+        found: FoundEntry,
+    ) -> Result<String, EmitError> {
+        let call = call_text.delimited();
+        Ok(match (iteration.borrow, found) {
+            (ElementBorrow::Hold, _) => format!(
+                "{entries}{direction}.find_map(|(smelt_index, smelt_item)| if {call} {{ Some({answer}) }} else {{ None }})",
+                entries = iteration.entries(),
+                answer = match found {
+                    FoundEntry::Item => "smelt_item.clone()",
+                    FoundEntry::Index => "smelt_index as f64",
+                }
+            ),
+            (ElementBorrow::Release, _) => {
+                let missing = self.element_missing_value(element_ty)?;
+                let (item, answer, flatten) = match found {
+                    FoundEntry::Item => ("smelt_slot.clone()", "smelt_slot", ".flatten()"),
+                    FoundEntry::Index => ("smelt_slot", "smelt_index as f64", ""),
+                };
+                format!(
+                    "{list}.visit_slots(){direction}.find_map(|(smelt_index, smelt_slot)| {{ let smelt_item = &{item}.unwrap_or_else(|| {missing}); if {call} {{ Some({answer}) }} else {{ None }} }}){flatten}",
+                    list = iteration.iter_text,
+                    missing = missing.delimited()
+                )
+            }
+        })
     }
 
     /// Renders an invocation of the `smelt_callback` binding used by the array
@@ -564,26 +723,27 @@ impl FunctionEmitter<'_> {
     /// cloned `smelt_array` snapshot so the callback can observe the whole source.
     fn list_callback_iteration_parts(
         &self,
-        list: &Operand,
-        list_ty: TypeId,
-        element_ty: TypeId,
-        _callback: &Operand,
+        source: CallbackWalk<'_>,
         function_ty: &FunctionType,
     ) -> Result<ListCallbackIterationParts, EmitError> {
+        let CallbackWalk {
+            list,
+            list_ty,
+            element_ty,
+            callback,
+            walk,
+        } = source;
+        let borrow = self.walk_borrow(list, callback);
         let owned_list_text = self.operand_expr(list)?;
         // `operand_borrow_expr` is this borrow, plus the shared-capture guard the
         // hand-rolled version lacked (see its doc comment). That guard matters here:
         // this emitter invokes a callback, so a `Ref` guard spanning the call would
         // panic "already borrowed".
         //
-        // KNOWN LIMITATION of the list's shared backing buffer: the `Ref` this
-        // takes on the list's own cell DOES span the callback, because iterating
-        // without it would mean copying the whole array once per call — the cost
-        // this iteration shape exists to avoid. A callback that only reads the
-        // array it is iterating (every case in the remeda/es-toolkit corpora) is
-        // fine, because concurrent shared borrows are allowed. A callback that
-        // WRITES the array it is iterating — legal in JavaScript — panics "already
-        // borrowed".
+        // The `Ref` this takes on the list's own cell spans the callback, so it
+        // is only taken where the callback cannot write the list (`walk_borrow`).
+        // Otherwise the walk goes through a handle on the list and holds no
+        // borrow while the callback runs.
         let borrowed_list_text = self.operand_borrow_expr(list)?;
         // A variadic erased callback (`(...args: any[]) => any`, a
         // `SmeltErasedFunction`) has ONE Rust parameter, its rest list, and
@@ -599,11 +759,13 @@ impl FunctionEmitter<'_> {
                 self.erase_rendered(&RustExpr::path("smelt_array").cloned_value(), list_ty)?;
             return Ok(ListCallbackIterationParts {
                 prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.delimited()),
-                iter_text: list_read_expr(&RustExpr::path("smelt_array")).into_string(),
+                iter_text: walked_array(borrow),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
                     "SmeltList::from(vec![{item}, SmeltUnknown::Number(smelt_index as f64), {array}])", item = item.delimited(), array = array.delimited()
                 ))],
                 borrows_snapshot: true,
+                borrow,
+                walk,
             });
         }
         // A zero-parameter callback (`values.map(stubTrue)`) ignores every
@@ -665,7 +827,7 @@ impl FunctionEmitter<'_> {
             );
         }
         let needs_array_snapshot = function_ty.params.get(2).is_some();
-        let (prefix, iter_text) = if needs_array_snapshot {
+        if needs_array_snapshot {
             let array_param_ty = function_ty.params.get(2).copied().ok_or_else(|| {
                 EmitError::new("array callback snapshot requires an array parameter")
             })?;
@@ -701,21 +863,29 @@ impl FunctionEmitter<'_> {
                     .into_string(),
                 );
             }
+        }
+        let binds_array = needs_array_snapshot || borrow == ElementBorrow::Release;
+        let (prefix, iter_text) = if binds_array {
             (
                 format!(
                     "let smelt_array = {owned_list_text}; ",
                     owned_list_text = owned_list_text.delimited()
                 ),
-                list_read_expr(&RustExpr::path("smelt_array")),
+                walked_array(borrow),
             )
         } else {
-            (String::new(), list_read_expr(&borrowed_list_text))
+            (
+                String::new(),
+                list_read_expr(&borrowed_list_text).into_string(),
+            )
         };
         Ok(ListCallbackIterationParts {
             prefix,
-            iter_text: iter_text.into_string(),
+            iter_text,
             call_args,
-            borrows_snapshot: needs_array_snapshot,
+            borrows_snapshot: binds_array,
+            borrow,
+            walk,
         })
     }
 
@@ -1056,9 +1226,34 @@ impl FunctionEmitter<'_> {
         )?;
         let callback_closure = callback_closure.delimited();
         let callback_text = callback_result_text.delimited();
-        // Same read borrow, and the same known limitation, as the shared
-        // callback iteration path above: a reducer that writes the array it is
-        // reducing panics rather than failing to compile.
+        if self.walk_borrow(list, callback) == ElementBorrow::Release {
+            // The reducer may write the array: each element is read when its
+            // turn comes, and no borrow is held while the reducer runs.
+            let array = self.operand_expr(list)?;
+            let array_argument = if array_by_ref {
+                "&smelt_array"
+            } else {
+                "smelt_array.clone()"
+            };
+            let (first, seed) = match initial {
+                Some(initial_operand) => (String::new(), self.operand_expr(initial_operand)?),
+                None if dest_ty == element_ty => (
+                    "let (_, smelt_first) = smelt_entries.next().expect(\"Reduce of empty array with no initial value\"); ".to_owned(),
+                    RustExpr::path("smelt_first"),
+                ),
+                None => {
+                    return Err(EmitError::new(
+                        "array reduce without an initial value must produce the element type",
+                    ));
+                }
+            };
+            let direction = if from_right { ".rev()" } else { "" };
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_callback = {callback_closure}; let smelt_array = {array}; let mut smelt_entries = smelt_array.visit_entries(){direction}; {first}let smelt_value = smelt_entries.fold({seed}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_index = smelt_index as f64; let smelt_array = {array_argument}; {callback_text} }}); smelt_value }}",
+                array = array.delimited(),
+                seed = seed.delimited()
+            )));
+        }
         let list_read = list_read_expr(&borrowed_list_text);
         let direction = if from_right { ".rev()" } else { "" };
         if let Some(initial_operand) = initial {
@@ -1069,8 +1264,17 @@ impl FunctionEmitter<'_> {
                 initial_text = initial_text.delimited()
             )))
         } else if dest_ty == element_ty {
+            // A binding held in shared closure storage is read by copying the
+            // handle out, and the borrow bound below needs that copy to live.
+            let (handle, list_read) = match list.local() {
+                Some(local) if self.local_uses_shared_capture_storage(local) => (
+                    format!("let smelt_list = {}; ", borrowed_list_text.delimited()),
+                    list_read_expr(&RustExpr::path("smelt_list")),
+                ),
+                _ => (String::new(), list_read),
+            };
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; {handle}let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = list_read.delimited()
             )))
         } else {
