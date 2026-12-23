@@ -18,9 +18,10 @@
 //!   the arm then carries [`LiteralTest`]s.
 //! - An arm that does not fit is one the program narrowed away.
 //!
-//! The emitter (`emitter::union`) converts by this answer and
-//! `crate::structural_views` plans the shared objects by it, so an object that
-//! enters a union stays the same object wherever a lone record would.
+//! `crate::structural_views` plans the shared objects by this answer, and the
+//! emitter (`emitter::union`) converts by it where the value stays the object it
+//! is. Where it could only enter as a copy, the emitted arm throws: a copy would
+//! lose the writes made through it.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "crate-internal module: `pub(crate)` states the visibility the items really have"
