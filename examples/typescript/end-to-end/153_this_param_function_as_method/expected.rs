@@ -6349,8 +6349,8 @@ impl App {
     let mut _smelt_tmp_9: bool;
     let mut _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString) -> Result<f64, Box<dyn std::error::Error>>>;
     let mut this: Self = App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner { get: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, post: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, _routes: None::<SmeltList<JsString>> })));
-    let _smelt_tmp_3: Option<SmeltList<JsString>> = Some(Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items })));
-    this.0.borrow_mut()._routes = _smelt_tmp_3;
+    let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    this.0.borrow_mut()._routes = Some(_smelt_tmp_3);
     let _smelt_tmp_4: SmeltList<JsString> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMELT_IDENTITY__VERBS_0.with(|smelt_value| smelt_value.borrow().clone()));
     let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     let verbs: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_rest = _smelt_tmp_5.into_owned_vec(); let mut smelt_concat = _smelt_tmp_4.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
