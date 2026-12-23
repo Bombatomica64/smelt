@@ -1174,26 +1174,6 @@ fn match_types_in(
         ) if left_name == right_name && left.len() == right.len() => {
             match_type_slices(mir, left, right, scope, bindings);
         }
-        // A record and a string-keyed dictionary are two types of one object:
-        // each property's type corresponds to the dictionary's value type.
-        (Type::Class { .. }, Type::Dict(key, value))
-            if mir.types.get(*key) == Some(&Type::String)
-                && let properties = record_property_types(mir, declared)
-                && !properties.is_empty() =>
-        {
-            for property in properties {
-                match_types_in(mir, property, *value, scope, bindings);
-            }
-        }
-        (Type::Dict(key, value), Type::Class { .. })
-            if mir.types.get(*key) == Some(&Type::String)
-                && let properties = record_property_types(mir, actual)
-                && !properties.is_empty() =>
-        {
-            for property in properties {
-                match_types_in(mir, *value, property, scope, bindings);
-            }
-        }
         (Type::Function(left), Type::Function(right)) => {
             match_function_types(mir, left, right, scope, bindings);
         }
@@ -1240,28 +1220,6 @@ fn match_types_in(
             TypeParamBinding::Unsupported(BindingUnsupportedReason::ShapeMismatch),
         ),
     }
-}
-
-/// The type each property of the object shape `record` stores when present, at
-/// the record's own type arguments. A class, whose values also have a
-/// prototype, and a property the interner cannot name answer nothing.
-fn record_property_types(mir: &Mir, record: TypeId) -> Vec<TypeId> {
-    let Some(Type::Class { name, args }) = mir.types.get(record) else {
-        return Vec::new();
-    };
-    if crate::classes::find_class(mir, *name).is_some() {
-        return Vec::new();
-    }
-    let params = crate::structural_views::record_type_params(mir, *name);
-    let mut own = CalleeTypeParamBindings::unbound(params.iter().copied());
-    for (param, arg) in params.iter().zip(args) {
-        own.state(*param, *arg);
-    }
-    crate::classify::record_fields(mir, *name)
-        .into_iter()
-        .filter_map(|field| substituted_type_id_interning(mir, field.ty, &own))
-        .map(|ty| crate::classify::strip_optionals(mir, ty))
-        .collect()
 }
 
 /// Match corresponding elements of equal-shape type constructors.
