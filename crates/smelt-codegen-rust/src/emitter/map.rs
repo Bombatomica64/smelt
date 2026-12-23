@@ -734,12 +734,12 @@ impl FunctionEmitter<'_> {
                     // `deleteProperty` trap decides.
                     if self.context.demand().has(Need::Construct) {
                         return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                            "{{ let smelt_delete_key = {key_text}; match smelt_proxy_delete(&{receiver}, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match &mut {receiver} {{ SmeltUnknown::Object(smelt_map) => smelt_map.remove(&smelt_delete_key).is_some(), _ => true }} }} }}",
+                            "{{ let smelt_delete_key = {key_text}; match smelt_proxy_delete(&{receiver}, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match &mut {receiver} {{ SmeltUnknown::Object(smelt_map) => smelt_map.remove(&smelt_delete_key).is_some(), SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }} }} }}",
                             receiver = self.local_mut_value(*local)?.tight(), key_text = key_text.tight()
                         ))));
                     }
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "match &mut {} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.remove(&{key_text}); true }}, _ => true }}",
+                        "match &mut {} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_map.remove(&{key_text}); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), _ => true }}",
                         self.local_mut_value(*local)?.tight(), key_text = key_text.tight()
                     ))));
                 }
@@ -1155,11 +1155,11 @@ impl FunctionEmitter<'_> {
         // object's entries as they are.
         if self.context.demand().has(Need::ClassValue) {
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => {{ let smelt_copy = smelt_object_copy_record(smelt_map); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text}))) }}, _ => SmeltRecord::new() }}", value_text = value_text.delimited()
+                "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => {{ let smelt_copy = smelt_object_copy_record(smelt_map); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text}))) }}, SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
             ))));
         }
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text}))), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
+            "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text}))), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
         ))))
     }
 
@@ -1357,7 +1357,7 @@ impl FunctionEmitter<'_> {
                 // the order `Object.keys(['a'])` -> `["0"]` and
                 // `Object.keys(withNamedProp)` -> `["0", "x"]` report.
                 smelt_hir::DictProjectionOp::Keys => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {index_keys}(&SmeltUnknown::Object(smelt_map.clone())).unwrap_or_else(|| smelt_map.keys().into_iter().filter(|smelt_key| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\").collect()), SmeltUnknown::Array(smelt_values) => smelt_values.own_keys(), _ => Vec::new() }}",
+                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {index_keys}(&SmeltUnknown::Object(smelt_map.clone())).unwrap_or_else(|| smelt_map.keys().into_iter().filter(|smelt_key| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\" && smelt_key != \"{SMELT_CALL}\").collect()), SmeltUnknown::Array(smelt_values) => smelt_values.own_keys(), _ => Vec::new() }}",
                     index_keys = smelt_stdlib::runtime_symbols::byte_buffer::INDEX_KEYS, dict_text = dict_text.delimited(),
                 )))),
                 smelt_hir::DictProjectionOp::ForInKeys => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
@@ -1387,11 +1387,11 @@ impl FunctionEmitter<'_> {
                 // decoded elements, paired with their index keys — the same own-key
                 // set `Object.keys` reports above.
                 smelt_hir::DictProjectionOp::Values => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {elements}(&SmeltUnknown::Object(smelt_map.clone())).unwrap_or_else(|| smelt_map.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\").map(|(_, smelt_value)| smelt_value).collect()), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(_, smelt_value)| smelt_value).collect(), _ => Vec::new() }}",
+                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {elements}(&SmeltUnknown::Object(smelt_map.clone())).unwrap_or_else(|| smelt_map.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\" && smelt_key != \"{SMELT_CALL}\").map(|(_, smelt_value)| smelt_value).collect()), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(_, smelt_value)| smelt_value).collect(), _ => Vec::new() }}",
                     elements = smelt_stdlib::runtime_symbols::byte_buffer::OWN_ELEMENTS, dict_text = dict_text.delimited(),
                 )))),
                 smelt_hir::DictProjectionOp::Entries => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {elements}(&SmeltUnknown::Object(smelt_map.clone())).map_or_else(|| smelt_map.clone().into_iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\").collect::<Vec<_>>(), |smelt_values| smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_value)).collect::<Vec<_>>()), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries(), _ => Vec::new() }}",
+                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {elements}(&SmeltUnknown::Object(smelt_map.clone())).map_or_else(|| smelt_map.clone().into_iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\" && smelt_key != \"{SMELT_CALL}\").collect::<Vec<_>>(), |smelt_values| smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_value)).collect::<Vec<_>>()), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries(), _ => Vec::new() }}",
                     elements = smelt_stdlib::runtime_symbols::byte_buffer::OWN_ELEMENTS, dict_text = dict_text.delimited(),
                 )))),
             };
@@ -1684,7 +1684,7 @@ impl FunctionEmitter<'_> {
                                     "smelt_value".to_owned()
                                 };
                             return Ok(RustExpr::chain(format!(
-                                "{helper}(&{dict_text}).unwrap_or_else(|| {dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\").map(|(_, smelt_value)| {value}).collect::<Vec<_>>())",
+                                "{helper}(&{dict_text}).unwrap_or_else(|| {dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\" && smelt_key != \"{SMELT_CALL}\").map(|(_, smelt_value)| {value}).collect::<Vec<_>>())",
                                 helper =
                                     smelt_stdlib::runtime_symbols::byte_buffer::RECORD_ELEMENTS,
                                 dict_text = dict_text.tight(),
@@ -1693,7 +1693,7 @@ impl FunctionEmitter<'_> {
                         Ok(RustExpr::atom_on(
                             &dict_text,
                             format!(
-                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\").map(|(_, smelt_value)| smelt_value).collect::<Vec<_>>()",
+                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\" && smelt_key != \"{SMELT_CALL}\").map(|(_, smelt_value)| smelt_value).collect::<Vec<_>>()",
                                 dict_text = dict_text.tight()
                             ),
                         ))
@@ -1701,7 +1701,7 @@ impl FunctionEmitter<'_> {
                         Ok(RustExpr::atom_on(
                             &dict_text,
                             format!(
-                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && *smelt_key != \"{SMELT_CLASS}\").map(|(_, smelt_value)| smelt_value.clone()).collect::<Vec<_>>()",
+                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && *smelt_key != \"{SMELT_CLASS}\" && *smelt_key != \"{SMELT_CALL}\").map(|(_, smelt_value)| smelt_value.clone()).collect::<Vec<_>>()",
                                 dict_text = dict_text.tight()
                             ),
                         ))
@@ -1774,7 +1774,7 @@ impl FunctionEmitter<'_> {
                                 String::new()
                             };
                             return Ok(RustExpr::chain(format!(
-                                "{helper}(&{dict_text}).map_or_else(|| {dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\"){resolve}.collect::<Vec<_>>(), |smelt_values| smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_value)).collect::<Vec<_>>())",
+                                "{helper}(&{dict_text}).map_or_else(|| {dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\" && smelt_key != \"{SMELT_CALL}\"){resolve}.collect::<Vec<_>>(), |smelt_values| smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_value)).collect::<Vec<_>>())",
                                 helper =
                                     smelt_stdlib::runtime_symbols::byte_buffer::RECORD_ELEMENTS,
                                 dict_text = dict_text.tight(),
@@ -1783,7 +1783,7 @@ impl FunctionEmitter<'_> {
                         Ok(RustExpr::atom_on(
                             &dict_text,
                             format!(
-                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\").collect::<Vec<_>>()",
+                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && smelt_key != \"{SMELT_CLASS}\" && smelt_key != \"{SMELT_CALL}\").collect::<Vec<_>>()",
                                 dict_text = dict_text.tight()
                             ),
                         ))
@@ -1791,7 +1791,7 @@ impl FunctionEmitter<'_> {
                         Ok(RustExpr::atom_on(
                             &dict_text,
                             format!(
-                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && *smelt_key != \"{SMELT_CLASS}\").map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone())).collect::<Vec<_>>()",
+                                "{dict_text}.iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"{SMELT_SYMBOL}\") && !smelt_key.starts_with(\"{SMELT_PROTO}:\") && !smelt_key.starts_with(\"{SMELT_METHOD}:\") && *smelt_key != \"{SMELT_CLASS}\" && *smelt_key != \"{SMELT_CALL}\").map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone())).collect::<Vec<_>>()",
                                 dict_text = dict_text.tight()
                             ),
                         ))

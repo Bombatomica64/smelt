@@ -1,0 +1,8 @@
+Dog { age: 3 }
+[ Animal { age: 0 }, Dog { age: 2 }, Puppy { age: 1 } ]
+{ held: Dog { age: 3 }, pen: Pen { inside: Puppy { age: 1 } } }
+Map(1) { 'rex' => Dog { age: 5 } } Dog { age: 2 }
+Dog { age: 3 }
+[ Animal { age: 0 }, Dog { age: 2 }, Puppy { age: 1 } ]
+Dog { age: 3 }
+[object Object] [{"age":0},{"age":2},{"age":1}] [ 'age' ]

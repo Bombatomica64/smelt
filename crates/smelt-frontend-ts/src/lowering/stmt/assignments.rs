@@ -748,65 +748,56 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Try to lower a statement-level `list.length = value` assignment.
+    /// The statement that stores `value` in `target`.
     ///
-    /// Assigning to a JavaScript array's `length` resizes it: when the new length
-    /// is smaller than the current one the array is truncated to that many
-    /// elements; when it is larger the array grows with empty (`undefined`) slots.
-    /// The truncation case is modeled here as an in-place splice that removes
-    /// every element from the new length onward (`arr.splice(new_len)`), reusing
-    /// the existing list-splice machinery rather than inventing a new op.
-    ///
-    /// Growing a list past its current length is intentionally *not* modeled: a
-    /// Smelt list is a homogeneous `Vec<T>`, so padding it with `undefined` holes
-    /// has no representation for a non-optional element type. That case (rare in
-    /// practice — `length` writes overwhelmingly shrink) lowers to a no-op growth,
-    /// which is an explicit deferral of JavaScript's hole-padding semantics.
-    ///
-    /// Returns `Ok(true)` when the target matched a list `.length` write and a
-    /// statement was emitted, `Ok(false)` when normal assignment lowering should
-    /// proceed.
-    pub(in crate::lowering) fn try_lower_list_length_assignment_statement(
+    /// Every spelling of a store (`=`, `op=`, `++`, in a statement or in an
+    /// expression) goes through here, because one target is an operation and not
+    /// a place: `list.length`. Setting it resizes the list
+    /// ([`ExprKind::ListResize`]).
+    pub(in crate::lowering) fn store_statement(
         &mut self,
-        assign: &oxc::ast::ast::AssignmentExpression<'_>,
+        target: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
         body: &mut Body,
-        block: smelt_hir::BlockId,
-    ) -> Result<bool, SmeltError> {
-        // Only a plain `=` resize is modeled; a compound `arr.length += n` would
-        // first read the current length and is left to normal lowering.
-        if assign.operator != AssignmentOperator::Assign {
-            return Ok(false);
-        }
-        let AssignmentTarget::StaticMemberExpression(member) = &assign.left else {
-            return Ok(false);
+    ) -> Stmt {
+        let Some(&ExprKind::Len { operand: list }) = body.expr_at(target).map(|expr| &expr.kind)
+        else {
+            return Stmt::Assign { target, value };
         };
-        if member.property.name != "length" {
-            return Ok(false);
-        }
-        let list = self.expression(&member.object, body)?;
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
-            return Ok(false);
+            return Stmt::Assign { target, value };
         }
-        let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let start = self.expression_with_hint(&assign.right, body, Some(float_ty))?;
-        let span = self.span(assign.span.start, assign.span.end);
-        // `splice(new_len)` with no delete count removes everything from the new
-        // length to the end, truncating the list in place. The splice yields the
-        // removed elements (typed as the list); discarded as an expression stmt.
-        let splice = body.push_expr(Expr {
-            kind: ExprKind::ListSplice {
+        let literal = match body.expr_at(value).map(|expr| &expr.kind) {
+            Some(ExprKind::Literal(Literal::Float(length))) => Some(*length),
+            _ => None,
+        };
+        // A length of zero only removes, and is the splice a program that
+        // empties its list writes.
+        let (kind, ty) = if literal == Some(0.0_f64) {
+            let splice = ExprKind::ListSplice {
                 list,
-                start,
+                start: value,
                 delete_count: None,
                 items: Vec::new(),
                 mutate: true,
-            },
-            ty: list_ty,
-            span,
-        });
-        body.push_stmt_to_block(block, Stmt::Expr(splice));
-        Ok(true)
+            };
+            (splice, list_ty)
+        } else {
+            let resize = ExprKind::ListResize {
+                list,
+                length: value,
+                length_checked: !literal.is_some_and(|length| {
+                    length.fract() == 0.0_f64 && (0.0_f64..=f64::from(u32::MAX)).contains(&length)
+                }),
+            };
+            (resize, self.ctx.krate.types.intern(Type::UNDEFINED))
+        };
+        Stmt::Expr(body.push_expr(Expr {
+            kind,
+            ty,
+            span: Self::body_expr_span(body, target),
+        }))
     }
 
     /// Lower a plain array destructuring assignment statement.
@@ -1133,7 +1124,8 @@ impl ModuleBuilder<'_> {
         // the pre-increment value. This is the only case that may safely return the
         // bare `target` read.
         if !update.prefix {
-            match self.defer_postfix_update(Stmt::Assign { target, value }) {
+            let store = self.store_statement(target, value, body);
+            match self.defer_postfix_update(store) {
                 Ok(()) => return Ok(self.current_number_value(target, body)),
                 // Updates are immediate here: the same store is emitted below,
                 // after the old value is snapshotted.
@@ -1185,10 +1177,7 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             value: Some(snapshot),
         };
-        let assign_stmt = Stmt::Assign {
-            target,
-            value: store_value,
-        };
+        let assign_stmt = self.store_statement(target, store_value, body);
         let result = body.push_expr(Expr {
             kind: ExprKind::Local(temp_local),
             ty: result_ty,
@@ -1436,13 +1425,8 @@ impl ModuleBuilder<'_> {
             ty: right_ty,
             span,
         });
-        body.push_stmt_to_block(
-            then_block,
-            Stmt::Assign {
-                target,
-                value: stored,
-            },
-        );
+        let store = self.store_statement(target, stored, body);
+        body.push_stmt_to_block(then_block, store);
         let else_block = result_local.map(|result_local| {
             let stored_result = body.push_expr(Expr {
                 kind: ExprKind::Local(result_local),
@@ -1548,7 +1532,7 @@ impl ModuleBuilder<'_> {
         // neither re-evaluates the right-hand side nor needs a temporary of its
         // own here.
         let span = self.span(assign.span.start, assign.span.end);
-        let assign_stmt = Stmt::Assign { target, value };
+        let assign_stmt = self.store_statement(target, value, body);
         Ok(self.evaluated_in_place(body, span, [assign_stmt], value))
     }
 
