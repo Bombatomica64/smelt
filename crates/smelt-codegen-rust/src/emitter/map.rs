@@ -49,18 +49,15 @@ impl FunctionEmitter<'_> {
             let live = self.live_record_presence(dict, dict_ty, &field)?;
             if let Some(symbol) = self.optional_data_field_symbol(dict_ty, &field) {
                 let receiver = self.operand_borrow_expr(dict)?;
+                // A property holding what its field cannot is there, whatever
+                // the field says (`crate::stray_storage`).
+                if let Some(test) = self.stray_presence(&receiver, dict_ty, symbol)? {
+                    return Ok(test);
+                }
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
-                    let cell = if self.is_reference_class_type(dict_ty) {
-                        ".0.borrow()"
-                    } else {
-                        ""
-                    };
-                    let storage = receiver.postfix(format!(
-                        "{cell}.{}",
-                        self.context.names().field_text(self.mir, symbol)
-                    ));
+                    let storage = self.presence_storage_place(&receiver, dict_ty, symbol, false)?;
                     return Ok(Self::and_live(
                         crate::presence_storage::is_present_expr(&storage),
                         live,
@@ -671,28 +668,62 @@ impl FunctionEmitter<'_> {
         let Some(field) = self.deletable_field(*name, &key_text)? else {
             return Ok(None);
         };
-        // The handle may be a structural view or a widened class's view:
-        // the write goes through the same place a field assignment uses.
         let record_text = self.operand_expr(record)?.delimited().to_owned();
-        // `delete` leaves a field stored with its presence absent.
-        if crate::presence_storage::is_presence_field(self.mir, *name, field)
-            && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = record
-        {
-            let storage = self.reference_field_write_text(&record_text, *local, record_ty, field);
-            return Ok(Some(RustExpr::atom(format!(
-                "{{ {storage} = {}; true }}",
-                crate::presence_storage::ABSENT
-            ))));
-        }
-        let place = match record {
-            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                self.reference_field_write_place_at(&record_text, *local, record_ty, field)?
-            }
-            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => {
-                self.reference_field_write_place(&record_text, record_ty, field)?
-            }
+        let local = match record {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => Some(*local),
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
         };
-        Ok(Some(RustExpr::atom(format!("{{ {place} = None; true }}"))))
+        let removed = self.record_property_removal(&record_text, local, record_ty, field)?;
+        Ok(Some(RustExpr::atom(format!("{{ {removed}; true }}"))))
+    }
+
+    /// The statement that removes the optional property `field` from the record
+    /// handle `record_text`, of type `record_ty`, read from `local` when it is
+    /// one.
+    ///
+    /// The handle may be a structural view or a widened class's view: the write
+    /// goes through the same place a field assignment uses.
+    pub(super) fn record_property_removal(
+        &self,
+        record_text: &str,
+        local: Option<LocalId>,
+        record_ty: TypeId,
+        field: Symbol,
+    ) -> Result<String, EmitError> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(record_ty) else {
+            return Err(EmitError::new("a property is removed from a record"));
+        };
+        // A view of a record whose field cannot be empty deletes it from the
+        // object (`crate::stray_storage`).
+        if self.context.strays().leaves(*name, field) {
+            let accessors = self.view_accessors(*name, field)?;
+            return Ok(format!(
+                "let smelt_deleted = &{record_text}; smelt_deleted.0.{}(::std::rc::Rc::clone(&smelt_deleted.0).smelt_any(), None)",
+                crate::stray_storage::store_method(&accessors.get_mut)
+            ));
+        }
+        // `delete` leaves a field stored with its presence absent.
+        if crate::presence_storage::is_presence_field(self.mir, *name, field) {
+            let storage = match local {
+                Some(held)
+                    if !self.is_view_target_type(record_ty)
+                        && !self.context.strays().stores(*name, field) =>
+                {
+                    self.reference_field_write_text(record_text, held, record_ty, field)
+                }
+                Some(_) | None => self
+                    .presence_storage_place(&RustExpr::path(record_text), record_ty, field, true)?
+                    .into_string(),
+            };
+            return Ok(format!("{storage} = {}", crate::presence_storage::ABSENT));
+        }
+        let place = match local {
+            Some(held) => {
+                self.reference_field_write_place_at(record_text, held, record_ty, field)?
+            }
+            None => self.reference_field_write_place(record_text, record_ty, field)?,
+        };
+        Ok(format!("{place} = None"))
     }
 
     /// The property `key` of the record `name` when `delete` can remove it: only

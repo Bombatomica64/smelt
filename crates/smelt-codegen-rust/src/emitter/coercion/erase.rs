@@ -957,7 +957,16 @@ impl FunctionEmitter<'_> {
                     // the record carries: an absent one is omitted, a present
                     // `undefined` erases to `undefined`.
                     if !accessor && crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
-                        let storage = field_place(field.name, &field_name)?;
+                        let storage = if self.is_view_target_type(target) {
+                            self.presence_storage_place(
+                                &RustExpr::path("smelt_object_value"),
+                                target,
+                                field.name,
+                                false,
+                            )?
+                        } else {
+                            field_place(field.name, &field_name)?
+                        };
                         let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
                         let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), stored)?;
                         return Ok(format!(
@@ -1082,11 +1091,19 @@ impl FunctionEmitter<'_> {
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
         let entries_result = self.record_view_field_statements(target, *name);
         drop(conversion_entry);
-        let entries = entries_result?
+        let mut statements: Vec<String> = entries_result?
             .into_iter()
             .map(|(_, statement)| statement)
-            .collect::<Vec<_>>()
-            .join(" ");
+            .collect();
+        // What the object keeps in place of a field's value, as the record's
+        // `IntoSmeltUnknown` lists it (`crate::stray_storage`).
+        if self.context.strays().stores_any(*name) && self.is_reference_class_type(target) {
+            statements.push(
+                "smelt_stray_overlay(::std::rc::Rc::as_ptr(&smelt_struct_value.0).cast::<()>() as usize, &mut smelt_object_entries);"
+                    .to_owned(),
+            );
+        }
+        let entries = statements.join(" ");
 
         // Inject a hidden provenance marker so an erased class instance is
         // distinguishable from a plain object of the same shape. The marker is
