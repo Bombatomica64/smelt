@@ -35,7 +35,7 @@ fn a_text_append_writes_in_place_and_changes_no_earlier_copy() -> TestResult {
 fn text_from_codes_needs_no_list() -> TestResult {
     let program = verified_program("text_from_codes", &[])?;
     for expected in [
-        "JsString::from_units(&[(n % 65536.0) as i64 as u16])",
+        "JsString::from_units(&[(closure_arg_0 % 65536.0) as i64 as u16])",
         "+ JsStr::from_units(&",
         ".text.push_str(JsStr::from_units(&",
         "borrow_mut().push_str(JsStr::from_units(&",
