@@ -1110,7 +1110,10 @@ pub(crate) fn generated_fn<'program>(
                 .is_some_and(|rest| rest.starts_with(['(', '<']));
             named && !line.starts_with(' ')
         })
-        .and_then(|(_, found)| found.strip_prefix(&declaration)?.split("\n}\n").next())
+        .and_then(|(_, found)| {
+            let rest = found.strip_prefix(&declaration)?;
+            rest.strip_prefix('(').unwrap_or(rest).split("\n}\n").next()
+        })
         .ok_or_else(|| format!("no `{name}` in the generated program").into())
 }
 

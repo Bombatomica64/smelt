@@ -213,6 +213,10 @@ fn spread_record_dictionary() -> TestResult {
     ensure(
         join.contains("-> SmeltList<SmeltRecord<JsString, T>>") && !join.contains("SmeltUnknown>"),
         format!("the joined list holds dictionaries of `T`:\n{join}"),
+    )?;
+    ensure(
+        !program.contains("cloned().map(|smelt_value| IntoSmeltUnknown::into_smelt_unknown"),
+        "a record joins the dictionaries as one, not erased first",
     )
 }
 
@@ -228,6 +232,10 @@ fn keys_left_to_run_time() -> TestResult {
     ensure(
         program.contains("a: SmeltPresence<f64>,") && program.contains("name: Option<JsString>,"),
         "a property the call may leave out is optional",
+    )?;
+    ensure(
+        program.contains("let all: SmeltRecord"),
+        "a result whose keys a tuple names has the source's own type",
     )
 }
 
@@ -264,5 +272,18 @@ fn list_literals_at_union_arms() -> TestResult {
     ensure(
         !main.contains("SmeltUnknown::Array(") && !main.contains("SmeltRecord<JsString"),
         format!("no literal is built erased or as a dictionary:\n{main}"),
+    )
+}
+
+/// Behaviour, against Node: a record read twice out of a list is one object
+/// behind `unknown`, compared by `===` or `==`, in the body or in a callee.
+///
+/// Type preservation, on the same source: the record stays a typed handle.
+#[test]
+fn erased_record_identity() -> TestResult {
+    let program = verified_program("erased_record_identity", &[])?;
+    ensure(
+        program.contains("struct Row(::std::rc::Rc<"),
+        "a record compared behind `unknown` is a shared handle",
     )
 }
