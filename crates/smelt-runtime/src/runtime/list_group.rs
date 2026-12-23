@@ -1,0 +1,446 @@
+// One JavaScript array seen at several element types.
+//
+// `Dog[]` handed to an `Animal[]` parameter, `number[]` to `unknown[]`, is the
+// SAME array there: a write through either is read through the other, `===`
+// holds, however long both live. A Rust `Vec` has one element type, so each
+// element type the array is seen at has a buffer of its own, a VIEW, and the
+// views of one array form a GROUP that keeps them in step.
+
+// @smelt:item smelt_list_sync when list_links
+//~ How a group stays in step.
+//~
+//~ The group counts the writes (`now`), and each view records the count its
+//~ buffer holds (`at`). A view used while behind is brought up first, by an
+//~ EDGE: the conversion, made where the program converted the list, from a view
+//~ that is up to date. Reads after reads cost nothing, and only the first use
+//~ after a write elsewhere converts the elements. An index store or a push
+//~ spelled `set_index`/`push_item` copies just that element to every view that
+//~ was in step (`smelt_list_mirror`), so a loop alternating between two views
+//~ stays linear.
+//~
+//~ A view has at most one buffer per element type: a second conversion hands
+//~ out the same one.
+//~
+//~ Ownership: the table holds `Weak`s. It holds a buffer STRONGLY in two cases:
+//~ the view wrote last and another one is still behind, so dropping its last
+//~ list (a callee returning after `xs.reverse()`) loses nothing; or it stands
+//~ between two others, whose only path it is. A view no list uses and neither
+//~ case holds leaves the group, and a group of one is no group: the list left
+//~ is a plain list again, and its accesses skip the table (its buffer has no
+//~ weak handle). The check for held views nobody uses runs once per as many
+//~ list operations as there are held ones, and a new link sweeps the table once
+//~ it has doubled, so all of it is O(1) amortized.
+//~
+//~ A value a narrower view cannot hold (an `Animal` pushed into a `Dog[]`
+//~ through `Animal[]`, which TypeScript accepts) stays in the wider ones. The
+//~ narrow view still knows the array's length, and an element that is not
+//~ that value; a use that meets the value throws a `TypeError`.
+//~
+//~ The table keys are buffer addresses, which the `Weak`s keep from being
+//~ reused.
+
+//~ How bringing one view up to date from another went.
+enum SmeltListStep {
+    //~ In step.
+    Done,
+    //~ A borrow is outstanding: stay behind, and try again on the next use.
+    Busy,
+    //~ A buffer is gone.
+    Gone,
+    //~ The source holds a value this element type cannot hold: the error a use of it throws.
+    Foreign(SmeltPanic),
+}
+
+/// One element type's buffer of an array.
+struct SmeltListView {
+    //~ The buffer's address.
+    address: usize,
+    //~ The buffer's element type.
+    element: ::std::any::TypeId,
+    //~ The buffer.
+    buffer: ::std::rc::Weak<dyn ::std::any::Any>,
+    //~ A strong handle on the buffer while the group needs it (see the item comment).
+    held: ::std::cell::RefCell<Option<::std::rc::Rc<dyn ::std::any::Any>>>,
+    //~ The write the buffer's contents are of.
+    at: ::std::cell::Cell<u64>,
+    //~ The buffer's length.
+    count: ::std::rc::Rc<dyn Fn() -> Option<usize>>,
+}
+impl SmeltListView {
+    fn new<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) -> Self {
+        let weak = ::std::rc::Rc::downgrade(values);
+        let buffer: ::std::rc::Weak<dyn ::std::any::Any> = weak.clone();
+        Self { address: smelt_list_address(values), element: ::std::any::TypeId::of::<T>(), buffer, held: ::std::cell::RefCell::new(None), at: ::std::cell::Cell::new(at), count: ::std::rc::Rc::new(move || weak.upgrade().and_then(|values| values.try_borrow().ok().map(|values| values.len()))) }
+    }
+    //~ Whether no list has this buffer any more.
+    fn is_unused(&self) -> bool { self.buffer.strong_count() == usize::from(self.held.borrow().is_some()) }
+}
+
+/// The conversion of one view of an array to another.
+struct SmeltListEdge {
+    //~ The buffers' addresses.
+    from: usize,
+    to: usize,
+    //~ Rebuild the whole target.
+    all: ::std::rc::Rc<dyn Fn() -> SmeltListStep>,
+    //~ Copy one element (`usize::MAX`: none) and any change of length.
+    one: ::std::rc::Rc<dyn Fn(usize) -> SmeltListStep>,
+    //~ One element converted, as a `Box<T>`; `None` past the end.
+    element: ::std::rc::Rc<dyn Fn(usize) -> Option<Result<Box<dyn ::std::any::Any>, SmeltPanic>>>,
+}
+
+/// The views of one array.
+struct SmeltListGroup {
+    //~ The writes so far.
+    now: ::std::cell::Cell<u64>,
+    //~ The view that wrote last.
+    writer: ::std::cell::Cell<usize>,
+    //~ Whether a view behind refused the last write (a value it cannot hold):
+    //~ trying again would convert the whole buffer to the same answer.
+    refused: ::std::cell::Cell<bool>,
+    views: ::std::cell::RefCell<Vec<::std::rc::Rc<SmeltListView>>>,
+    edges: ::std::cell::RefCell<Vec<::std::rc::Rc<SmeltListEdge>>>,
+}
+
+type SmeltListEntry = (::std::rc::Rc<SmeltListGroup>, ::std::rc::Rc<SmeltListView>);
+
+thread_local! {
+    //~ Every view of a group, by its buffer's address.
+    static SMELT_LIST_LINKS: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltListEntry>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    //~ The table size at which making a link sweeps the views nobody uses.
+    static SMELT_LIST_SWEEP_AT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(16) };
+    //~ The addresses of the held views, and their number: with none, no write can be orphaned.
+    static SMELT_LIST_HELD: ::std::cell::RefCell<::std::collections::HashSet<usize>> = ::std::cell::RefCell::new(::std::collections::HashSet::new());
+    static SMELT_LIST_HELD_COUNT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
+    //~ List operations since the held views were last checked.
+    static SMELT_LIST_HELD_AGE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
+}
+
+fn smelt_list_address<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> usize { ::std::rc::Rc::as_ptr(values).cast::<()>() as usize }
+
+/// The group and view of the buffer at `address`, when it has one.
+fn smelt_list_entry(address: usize) -> Option<SmeltListEntry> { SMELT_LIST_LINKS.with(|links| links.borrow().get(&address).map(|(group, view)| (::std::rc::Rc::clone(group), ::std::rc::Rc::clone(view)))) }
+
+impl SmeltListGroup {
+    fn view(&self, address: usize) -> Option<::std::rc::Rc<SmeltListView>> { self.views.borrow().iter().find(|view| view.address == address).cloned() }
+    //~ The edges into (`to`) or out of the view at `address`.
+    fn edges_at(&self, address: usize, to: bool) -> Vec<::std::rc::Rc<SmeltListEdge>> { self.edges.borrow().iter().filter(|edge| (if to { edge.to } else { edge.from }) == address).cloned().collect() }
+
+    //~ Bring `view` up to date. A view whose neighbours are behind as well
+    //~ brings one of them up first; one that cannot hold a value is passed by
+    //~ when another path leads here. `Ok` with the view still behind: a borrow
+    //~ was outstanding.
+    fn bring_up(&self, view: &SmeltListView, visited: &mut Vec<usize>) -> Result<(), SmeltPanic> {
+        let now = self.now.get();
+        if view.at.get() == now { return Ok(()); }
+        visited.push(view.address);
+        let mut refusal = None;
+        let edges = self.edges_at(view.address, true);
+        for through in [false, true] {
+            for edge in &edges {
+                let Some(source) = self.view(edge.from) else { continue };
+                if through && source.at.get() != now {
+                    if visited.contains(&source.address) { continue; }
+                    if let Err(error) = self.bring_up(&source, visited) { refusal = Some(error); }
+                } else if through { continue; }
+                if source.at.get() != now { continue; }
+                match (edge.all)() {
+                    SmeltListStep::Done => { view.at.set(now); return Ok(()); }
+                    SmeltListStep::Foreign(error) => refusal = Some(error),
+                    SmeltListStep::Busy | SmeltListStep::Gone => {}
+                }
+            }
+        }
+        refusal.map_or(Ok(()), Err)
+    }
+
+    //~ Record a write through `view`.
+    fn wrote(&self, view: &SmeltListView) { self.now.set(self.now.get() + 1); view.at.set(self.now.get()); self.writer.set(view.address); self.refused.set(false); }
+
+    //~ How many other views `address` converts to.
+    fn neighbours(&self, address: usize) -> usize { self.edges.borrow().iter().filter(|edge| edge.from == address).count() }
+
+    //~ Hold the buffers the group needs and let go of the others.
+    fn settle_holds(&self) {
+        let now = self.now.get();
+        let views = self.views.borrow().clone();
+        let behind = views.iter().any(|view| view.at.get() != now);
+        for view in &views {
+            let hold = (behind && self.writer.get() == view.address) || self.neighbours(view.address) > 1;
+            if hold == view.held.borrow().is_some() { continue; }
+            let buffer = if hold { view.buffer.upgrade() } else { None };
+            smelt_list_held_changed(view.address, buffer.is_some());
+            drop(view.held.replace(buffer));
+        }
+    }
+
+    //~ Drop the views no list uses and no other view needs.
+    fn prune(&self) {
+        loop {
+            let now = self.now.get();
+            let views = self.views.borrow().clone();
+            let all_unused = views.iter().all(|view| view.is_unused());
+            let gone = views.iter().filter(|view| view.is_unused() && (all_unused || (self.neighbours(view.address) < 2 && (view.at.get() != now || views.iter().any(|other| other.address != view.address && other.at.get() == now))))).map(|view| view.address).take(if all_unused { usize::MAX } else { 1 }).collect::<Vec<_>>();
+            if gone.is_empty() { break; }
+            for address in gone { self.leave(address); }
+        }
+        let last = match self.views.borrow().as_slice() { [last] => Some(last.address), _ => None };
+        if let Some(last) = last { self.leave(last); } else { self.settle_holds(); }
+    }
+
+    //~ Take the view at `address` out of the group.
+    fn leave(&self, address: usize) {
+        let dropped = (SMELT_LIST_LINKS.with(|links| links.borrow_mut().remove(&address)), self.view(address));
+        self.views.borrow_mut().retain(|view| view.address != address);
+        let edges = { let mut edges = self.edges.borrow_mut(); let (gone, kept): (Vec<_>, Vec<_>) = edges.drain(..).partition(|edge| edge.from == address || edge.to == address); *edges = kept; gone };
+        smelt_list_held_changed(address, false);
+        drop((dropped, edges));
+    }
+}
+
+/// Record that the view at `address` is held (`held`) or no longer is.
+fn smelt_list_held_changed(address: usize, held: bool) {
+    let count = SMELT_LIST_HELD.with(|views| { let mut views = views.borrow_mut(); if held { views.insert(address); } else { views.remove(&address); } views.len() });
+    SMELT_LIST_HELD_COUNT.with(|total| total.set(count));
+}
+
+/// Bring the buffer `values` up to date with the array it is a view of, and
+/// record a write through it (`write`).
+#[inline]
+fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, write: bool) {
+    if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
+    if ::std::rc::Rc::weak_count(values) == 0 { return; }
+    if let Err(error) = smelt_list_settle(smelt_list_address(values), write) { smelt_list_throw(error); }
+}
+
+/// Bring the buffer at `address` up to date, or answer the error of a value
+/// written through another view that its element cannot hold.
+fn smelt_list_settle(address: usize, write: bool) -> Result<(), SmeltPanic> {
+    let Some((group, view)) = smelt_list_entry(address) else { return Ok(()) };
+    let behind = view.at.get() != group.now.get();
+    if behind { group.bring_up(&view, &mut Vec::new())?; }
+    if write { group.wrote(&view); }
+    if behind || write { group.settle_holds(); }
+    if group.views.borrow().iter().any(|view| view.is_unused()) { group.prune(); }
+    Ok(())
+}
+
+/// Copy element `index` of the buffer `values` (and any change of length) to
+/// the views that were in step with it, after an index store or a push.
+fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) {
+    if ::std::rc::Rc::weak_count(values) == 0 { return; }
+    let Some((group, view)) = smelt_list_entry(smelt_list_address(values)) else { return };
+    let before = group.now.get();
+    let in_step = view.at.get() == before;
+    group.wrote(&view);
+    let mut work = if in_step { vec![view.address] } else { Vec::new() };
+    while let Some(from) = work.pop() {
+        for edge in group.edges_at(from, false) {
+            let Some(target) = group.view(edge.to).filter(|target| target.at.get() == before) else { continue };
+            // A value the target cannot take leaves it behind: its next use of the list decides.
+            if matches!((edge.one)(index), SmeltListStep::Done) { target.at.set(group.now.get()); work.push(target.address); }
+        }
+    }
+    group.settle_holds();
+}
+
+/// The length of the array `values` is a view of, while it holds a value this
+/// view cannot; `None` when the buffer's own length is the answer.
+fn smelt_list_count<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
+    if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
+    if ::std::rc::Rc::weak_count(values) == 0 { return None; }
+    let address = smelt_list_address(values);
+    smelt_list_settle(address, false).err()?;
+    let (group, _) = smelt_list_entry(address)?;
+    let writer = group.view(group.writer.get())?;
+    (writer.count)()
+}
+
+/// Element `index` of the array `values` is a view of. A value elsewhere in it
+/// that this view cannot hold does not matter; one at `index` throws.
+fn smelt_list_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Option<T> {
+    if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
+    if ::std::rc::Rc::weak_count(values) != 0 {
+        let address = smelt_list_address(values);
+        if let Err(error) = smelt_list_settle(address, false) {
+            let Some((group, _)) = smelt_list_entry(address) else { smelt_list_throw(error) };
+            let Some(edge) = group.edges_at(address, true).into_iter().find(|edge| group.view(edge.from).is_some_and(|source| source.at.get() == group.now.get())) else { smelt_list_throw(error) };
+            return match (edge.element)(index)? { Ok(value) => value.downcast::<T>().ok().map(|value| *value), Err(error) => smelt_list_throw(error) };
+        }
+    }
+    values.borrow().get(index).cloned()
+}
+
+/// Bring the views in use up to date with every held one no list uses, and let
+/// its buffer go. Checks the held views once per as many calls as there are.
+#[cold]
+fn smelt_list_release_orphans() {
+    let age = SMELT_LIST_HELD_AGE.with(::std::cell::Cell::get) + 1;
+    if age < SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) { SMELT_LIST_HELD_AGE.with(|at| at.set(age)); return; }
+    SMELT_LIST_HELD_AGE.with(|at| at.set(0));
+    let held = SMELT_LIST_HELD.with(|held| held.borrow().iter().copied().collect::<Vec<_>>());
+    for address in held {
+        let Some((group, view)) = smelt_list_entry(address) else { continue };
+        if !view.is_unused() { continue; }
+        let views = group.views.borrow().clone();
+        if !group.refused.get() {
+            for other in views.iter().filter(|other| !other.is_unused()) {
+                // It throws when a list next uses it.
+                if group.bring_up(other, &mut Vec::new()).is_err() { group.refused.set(true); }
+            }
+        } else if views.iter().any(|other| !other.is_unused()) { continue; }
+        group.settle_holds();
+        group.prune();
+    }
+}
+
+/// Drop every view nobody uses, once the table has doubled since the last sweep.
+fn smelt_list_sweep_links() {
+    if SMELT_LIST_LINKS.with(|links| links.borrow().len()) < SMELT_LIST_SWEEP_AT.with(::std::cell::Cell::get) { return; }
+    let unused = SMELT_LIST_LINKS.with(|links| links.borrow().values().filter(|(_, view)| view.is_unused()).map(|(group, _)| ::std::rc::Rc::clone(group)).collect::<Vec<_>>());
+    for group in unused { group.prune(); }
+    SMELT_LIST_SWEEP_AT.with(|at| at.set((2 * SMELT_LIST_LINKS.with(|links| links.borrow().len())).max(16)));
+}
+
+/// The `TypeError` of a typed list that holds a value of another kind.
+fn smelt_list_foreign(expected: &str, actual: &str) -> SmeltPanic { SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt list cast: expected {expected}, got {actual}") } }
+
+/// Throw the `TypeError` of a typed list that holds a value of another kind.
+#[cold]
+#[inline(never)]
+fn smelt_list_throw(error: SmeltPanic) -> ! { smelt_panic_raise(error) }
+
+/// Run `step`, which converts elements to a narrower type. A value
+/// whose own conversion throws (`undefined` at a record) is one the element
+/// cannot hold like any other, so the throw is answered: the code that runs a
+/// step may be another view writing, or a use of an unrelated list.
+fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep {
+    smelt_panic_catch_enter();
+    let stepped = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(step));
+    smelt_panic_catch_leave();
+    stepped.unwrap_or_else(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => SmeltListStep::Foreign(*error), Err(other) => ::std::panic::resume_unwind(other) } })
+}
+
+/// Bring `target` to `source`'s length and copy `source[index]` across, each
+/// element converted by `convert`.
+fn smelt_list_mirror_into<S: Clone, D>(source: &[S], target: &mut Vec<D>, index: usize, convert: &dyn Fn(S) -> Result<D, SmeltPanic>) -> SmeltListStep {
+    if source.len() < target.len() { target.truncate(source.len()); }
+    let start = target.len();
+    for value in source.iter().skip(start) { match convert(value.clone()) { Ok(converted) => target.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+    if index < start && let (Some(value), Some(slot)) = (source.get(index), target.get_mut(index)) { match convert(value.clone()) { Ok(converted) => *slot = converted, Err(error) => return SmeltListStep::Foreign(error) } }
+    SmeltListStep::Done
+}
+
+/// The conversion of the view `from` to the view `to`, each element by
+/// `convert`. `throws`: a conversion may raise instead of answering an error.
+fn smelt_list_edge<S: Clone + 'static, T: 'static>(from: &::std::rc::Rc<::std::cell::RefCell<Vec<S>>>, to: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, throws: bool, convert: impl Fn(S) -> Result<T, SmeltPanic> + 'static) -> ::std::rc::Rc<SmeltListEdge> {
+    let (source, target) = (::std::rc::Rc::downgrade(from), ::std::rc::Rc::downgrade(to));
+    let convert = ::std::rc::Rc::new(convert);
+    let run = move |step: &dyn Fn() -> SmeltListStep| if throws { smelt_list_typed_step(step) } else { step() };
+    let all = { let (source, target, convert) = (source.clone(), target.clone(), ::std::rc::Rc::clone(&convert)); move || {
+        let (Some(source), Some(target)) = (source.upgrade(), target.upgrade()) else { return SmeltListStep::Gone };
+        let Ok(source) = source.try_borrow() else { return SmeltListStep::Busy };
+        run(&|| {
+            let mut values = Vec::with_capacity(source.len());
+            for value in source.iter() { match convert(value.clone()) { Ok(converted) => values.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+            target.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| { *target = values; SmeltListStep::Done })
+        })
+    } };
+    let one = { let (source, convert) = (source.clone(), ::std::rc::Rc::clone(&convert)); move |index| {
+        let (Some(source), Some(target)) = (source.upgrade(), target.upgrade()) else { return SmeltListStep::Gone };
+        let Ok(source) = source.try_borrow() else { return SmeltListStep::Busy };
+        run(&|| target.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| smelt_list_mirror_into(&source, &mut target, index, &*convert)))
+    } };
+    let element = move |index: usize| {
+        let value = source.upgrade()?.try_borrow().ok()?.get(index).cloned()?;
+        let mut answer = None;
+        let step = smelt_list_typed_step(|| match convert(value) { Ok(converted) => { answer = Some(converted); SmeltListStep::Done } Err(error) => SmeltListStep::Foreign(error) });
+        match (step, answer) { (SmeltListStep::Foreign(error), _) => Some(Err(error)), (_, Some(converted)) => Some(Ok(Box::new(converted) as Box<dyn ::std::any::Any>)), _ => None }
+    };
+    ::std::rc::Rc::new(SmeltListEdge { from: smelt_list_address(from), to: smelt_list_address(to), all: ::std::rc::Rc::new(all), one: ::std::rc::Rc::new(one), element: ::std::rc::Rc::new(element) })
+}
+
+/// The buffer of the array at `address` whose elements are `T`s.
+fn smelt_list_view_of<T: 'static>(address: usize) -> Option<::std::rc::Rc<::std::cell::RefCell<Vec<T>>>> {
+    let (group, _) = smelt_list_entry(address)?;
+    let view = group.views.borrow().iter().find(|view| view.element == ::std::any::TypeId::of::<T>()).and_then(|view| view.buffer.upgrade())?;
+    view.downcast().ok()
+}
+
+/// The array `list` at the element type `T`: the same array, each element
+/// converted by `to` there and by `back` here. `back` answers the error of a
+/// value `S` cannot hold.
+fn smelt_list_link<S: Clone + 'static, T: Clone + 'static>(list: SmeltList<S>, to: impl Fn(S) -> T + 'static, back: impl Fn(T) -> Result<S, SmeltPanic> + 'static) -> SmeltList<T> {
+    let id = list.id();
+    let own = list.storage();
+    let address = smelt_list_address(&own);
+    if let Some(existing) = smelt_list_view_of::<T>(address) { return SmeltList::with_storage(id, existing); }
+    let values = ::std::rc::Rc::new(::std::cell::RefCell::new(own.borrow().iter().cloned().map(&to).collect::<Vec<T>>()));
+    let (group, at) = smelt_list_entry(address).map_or_else(|| {
+        let group = ::std::rc::Rc::new(SmeltListGroup { now: ::std::cell::Cell::new(0), writer: ::std::cell::Cell::new(address), refused: ::std::cell::Cell::new(false), views: ::std::cell::RefCell::new(Vec::new()), edges: ::std::cell::RefCell::new(Vec::new()) });
+        smelt_list_sweep_links();
+        smelt_list_join(&group, SmeltListView::new(&own, 0));
+        (group, 0)
+    }, |(group, view)| (group, view.at.get()));
+    smelt_list_join(&group, SmeltListView::new(&values, at));
+    group.edges.borrow_mut().extend([smelt_list_edge(&own, &values, false, move |value| Ok(to(value))), smelt_list_edge(&values, &own, true, back)]);
+    group.settle_holds();
+    SmeltList::with_storage(id, values)
+}
+
+/// Add `view` to `group`.
+fn smelt_list_join(group: &::std::rc::Rc<SmeltListGroup>, view: SmeltListView) {
+    let view = ::std::rc::Rc::new(view);
+    group.views.borrow_mut().push(::std::rc::Rc::clone(&view));
+    SMELT_LIST_LINKS.with(|links| links.borrow_mut().insert(view.address, (::std::rc::Rc::clone(group), view)));
+}
+// @smelt:item-end
+
+// @smelt:item smelt_narrow_linked_list when unknown & list_links
+impl SmeltUnknown {
+    /// The JavaScript kind of this value, as a `TypeError` names it.
+    const fn list_item_kind(&self) -> &'static str { match self { Self::Undefined => "undefined", Self::Null => "null", Self::Bool(_) => "boolean", Self::Number(_) => "number", /*@if bigint*/Self::BigInt(_) => "bigint", /*@end*/Self::String(_) => "string", Self::Symbol(_) => "symbol", Self::Function(_) => "function", Self::Array(_) => "array", _ => "object" } }
+}
+
+impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
+    //~ This list at an erased-element slot (`fill(nums as unknown[])`, the
+    //~ `T[]` parameter of a generic function whose `T` stays erased): a view
+    //~ of the same array (`smelt_list_sync`). `expected` is the element's
+    //~ JavaScript kind; `erase` erases one element. An erased element the typed
+    //~ one cannot hold is one that does not survive the round trip.
+    //~ `undefined`, which is also what a slot left empty past the end holds, is
+    //~ the hole of a `number[]` (`smelt_list_hole`), and elsewhere a value like
+    //~ any other: an element type that excludes it throws.
+    fn into_linked_unknown_list(self, expected: &'static str, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<SmeltUnknown> {
+        let erase = ::std::rc::Rc::new(erase);
+        let back = ::std::rc::Rc::clone(&erase);
+        //~ Only a `number` has a value for a hole.
+        let holds_holes = ::std::any::TypeId::of::<T>() == ::std::any::TypeId::of::<f64>();
+        smelt_list_link(self, move |value| smelt_list_slot_unknown(value, &*erase), move |value: SmeltUnknown| {
+            if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); }
+            let held = T::smelt_from_unknown(value.clone());
+            if smelt_live_same_content(&back(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) }
+        })
+    }
+}
+
+impl SmeltList<SmeltUnknown> {
+    //~ This list as an element of an erased list: the same array, never a copy.
+    fn into_shared_unknown(self) -> SmeltUnknown { SmeltUnknown::Array(self.into()) }
+}
+
+/// The erased list `list` at a typed element: the view of the same array with
+/// that element, when it has one, else a list of its elements converted by
+/// `convert` with its identity, as an unlinked conversion always was.
+fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>, convert: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
+    let list: SmeltList<SmeltUnknown> = list.into();
+    if let Some(typed) = smelt_list_view_of::<T>(smelt_list_address(&list.values)) { return SmeltList::with_storage(list.id(), typed); }
+    SmeltList::with_id(list.id(), list.into_iter().map(convert).collect())
+}
+// @smelt:item-end
+
+// @smelt:item smelt_list_check when unknown & list_links & list_check
+/// The `TypeError` the next use of `list` would throw, answered instead, so the
+/// `try` that use stands in catches it.
+fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|error| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); smelt_throw(smelt_panic_error_value(&error)) }) }
+// @smelt:item-end

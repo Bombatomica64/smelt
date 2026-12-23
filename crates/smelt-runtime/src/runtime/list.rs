@@ -92,9 +92,9 @@ impl<T> SmeltList<T> {
     //~ copying read `borrow().get(index).cloned()` keeps it borrowed.
     fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     //~ Element count, taking its own short-lived borrow.
-    fn len(&self) -> usize { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().len() }
+    fn len(&self) -> usize { /*@if list_links*/if let Some(count) = smelt_list_count(&self.values) { return count; } /*@end*/self.values.borrow().len() }
     //~ Whether the array holds no elements.
-    fn is_empty(&self) -> bool { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().is_empty() }
+    fn is_empty(&self) -> bool { /*@if list_links*/if let Some(count) = smelt_list_count(&self.values) { return count == 0; } /*@end*/self.values.borrow().is_empty() }
     //~ Replace every element in place, so aliases observe the new contents.
     fn replace_all(&self, values: Vec<T>) { /*@if list_links*/smelt_list_sync(&self.values, true);/*@end*/*self.values.borrow_mut() = values; }
 }
@@ -127,8 +127,8 @@ impl<T: Clone> SmeltList<T> {
     //~ the end, or extend with holes built by `fill`, which runs only in that case.
     fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if list_links*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
     // @smelt:if list_links
-    //~ Append one element (JS `arr.push(v)`), keeping a linked `unknown[]`
-    //~ view in step by that one element (`smelt_list_sync`).
+    //~ Append one element (JS `arr.push(v)`), keeping the views at
+    //~ other element types in step by that one element (`smelt_list_sync`).
     fn push_item(&self, value: T) { smelt_list_sync(&self.values, false); self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
     // @smelt:end
     //~ Iterate a snapshot of the elements, so the buffer is not borrowed across the loop body.

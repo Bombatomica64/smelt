@@ -235,6 +235,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/live_container.rs"),
     },
     RuntimeModule {
+        name: "list_group",
+        source: include_str!("runtime/list_group.rs"),
+    },
+    RuntimeModule {
         name: "js_set",
         source: include_str!("runtime/js_set.rs"),
     },
