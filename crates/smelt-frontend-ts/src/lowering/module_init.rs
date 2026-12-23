@@ -26,6 +26,7 @@ mod predeclare_functions;
 mod predeclare_members;
 mod reexports;
 pub(in crate::lowering) mod test_tier;
+mod tuple_writes;
 mod type_declarations;
 
 use super::ModuleBuilder;

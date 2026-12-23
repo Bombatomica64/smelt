@@ -96,13 +96,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// The names `statements` write anywhere, at any depth (nested functions
-    /// included), as `(written, written through a nested projection)`: an
-    /// assignment or update target, a direct write through the binding
-    /// (`name[k] = v`, `name.push(v)`), or a nested one (`name.a.b = v`).
-    /// Shadowing is ignored, so the sets over-approximate.
+    /// included): an assignment or update target, or a write through the
+    /// binding at any depth (`name[k] = v`, `name.push(v)`, `name.a.b = v`).
+    /// Shadowing is ignored, so the set over-approximates.
     pub(in crate::lowering) fn statements_written_names(
         statements: &[Statement<'_>],
-    ) -> (HashSet<String>, HashSet<String>) {
+    ) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut collector = MutatedNameCollector {
             names: HashSet::new(),
@@ -114,8 +113,8 @@ impl ModuleBuilder<'_> {
         }
         let mut written = collector.names;
         written.extend(collector.mutated_through);
-        written.extend(collector.mutated_through_nested.iter().cloned());
-        (written, collector.mutated_through_nested)
+        written.extend(collector.mutated_through_nested);
+        written
     }
 
     /// The free names `expression` reads.
@@ -741,8 +740,8 @@ impl<'a> oxc::ast_visit::Visit<'a> for ReadNameCollector {
 /// The names a module's statements assign to, and how deeply.
 ///
 /// One pass collects all three sets so a module-level binding's treatment --
-/// a reassigned cell, a write THROUGH a cell, or a nested write the lowering
-/// still refuses -- is decided from the whole module rather than per statement.
+/// a reassigned cell, a write THROUGH a cell, or a write inside a container the
+/// cell holds -- is decided from the whole module rather than per statement.
 struct MutatedNameCollector {
     /// Names observed as an assignment or update target.
     names: HashSet<String>,
@@ -758,10 +757,8 @@ struct MutatedNameCollector {
     /// Names reached as the base of a NESTED assignment target — `name[a][b] =
     /// …`, `name.a.b = …`.
     ///
-    /// Still blocks. The inner projection has to produce a value, and whether
-    /// that value shares storage with the cell is the handle-versus-value
-    /// question `Place::Global` exists to avoid asking; guessing it is how a
-    /// write gets silently lost. See `hono-h6-place-global.md` (in git history).
+    /// Kept apart for the one container on the way that is no shared handle, a
+    /// tuple (`ModuleBuilder::refuse_tuple_write_inside_binding`).
     mutated_through_nested: HashSet<String>,
 }
 
@@ -831,6 +828,23 @@ impl<'a> oxc::ast_visit::Visit<'a> for MutatedNameCollector {
             self.record_write_through_base(&member.object, true);
         }
         oxc::ast_visit::walk::walk_call_expression(self, call);
+    }
+
+    /// `delete conf.width` takes a property off the one object, as an
+    /// assignment puts one on it.
+    fn visit_unary_expression(&mut self, unary: &oxc::ast::ast::UnaryExpression<'a>) {
+        if unary.operator == oxc::syntax::operator::UnaryOperator::Delete {
+            match unary.argument.get_inner_expression() {
+                Expression::StaticMemberExpression(member) => {
+                    self.record_write_through_base(&member.object, true);
+                }
+                Expression::ComputedMemberExpression(member) => {
+                    self.record_write_through_base(&member.object, true);
+                }
+                _ => {}
+            }
+        }
+        oxc::ast_visit::walk::walk_unary_expression(self, unary);
     }
 
     fn visit_simple_assignment_target(

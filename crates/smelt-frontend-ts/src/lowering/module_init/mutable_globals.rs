@@ -21,10 +21,11 @@ impl ModuleBuilder<'_> {
     /// [`MutatedNameCollector`] scan). Lifted bindings register a HIR item so
     /// reads lower to `GlobalGet` and writes to `GlobalSet`; the item is added
     /// to the module's item list so exported globals are visible cross-module.
-    /// The current rules are enforced here with named blocker errors: a non-literal initializer is recorded as
-    /// `Pending` when the binding carries a type annotation and is a blocker
-    /// without one; a nested write (`x[a][b] = v`) is a blocker only for a
-    /// non-`Copy` global; and writes through a binding lift it.
+    /// A non-literal initializer is recorded as `Pending`. A write through the
+    /// binding, at any depth (`x[k] = v`, `x.a.b = v`, `x.list.push(v)`), lifts
+    /// it as well: MIR reads each projection out of the cell and stores the
+    /// written value back, so a shared handle sees the write where it is and a
+    /// value container (a tuple) keeps it (`smelt-mir`, `place_base_local`).
     pub(in crate::lowering) fn collect_mutable_globals(
         &mut self,
         program: &Program<'_>,
@@ -41,7 +42,7 @@ impl ModuleBuilder<'_> {
         // leave the write on a module-local copy.
         let mut mutated: HashSet<String> = reassigned
             .into_iter()
-            .chain(mutated_through.iter().cloned())
+            .chain(mutated_through)
             .chain(mutated_through_nested.iter().cloned())
             .collect();
         // A write in the MODULE BODY is module state too once any item body
@@ -662,36 +663,6 @@ impl ModuleBuilder<'_> {
             } else {
                 init_kind
             };
-            // A ONE-DEEP write through the binding (`cache[key] = value`,
-            // `cache.field = value`) is lowered: `Place::Global` names the
-            // cell as the assignment root, so the mutation happens inside the
-            // cell and no copy is made. See
-            // `hono-h6-place-global.md` (in git history).
-            //
-            // A NESTED write (`cache[a][b] = value`) still blocks. Its inner
-            // projection has to produce a value, and whether that value shares
-            // storage with the cell is the handle-versus-value question
-            // `Place::Global` exists to avoid asking — a `SmeltRecord` clone
-            // shares the store while a `HashMap` clone deep-copies, so
-            // guessing loses the write for one of them with no diagnostic.
-            // A `Copy` primitive can be written through at neither depth, so
-            // the restriction is exactly: a non-`Copy` global written through a
-            // nested projection.
-            let is_copy_primitive = matches!(
-                self.ctx.krate.types.get(ty),
-                Some(Type::Float | Type::Int | Type::Bool)
-            );
-            if !is_copy_primitive && mutated_through_nested.contains(name) {
-                errors.push(SmeltError::unsupported(
-                    span,
-                    format!(
-                        "module-level mutable binding `{name}` is written through a nested \
-                         projection (`{name}[a][b] = …` or `{name}.a.b = …`); only a \
-                         one-deep write through a non-primitive mutable global is lowered"
-                    ),
-                ));
-                continue;
-            }
             let symbol = self.intern_source_name(name);
             let item = self.declare_item(
                 name,
@@ -708,6 +679,9 @@ impl ModuleBuilder<'_> {
             self.mutable_global_items.insert(name.to_owned(), item);
             if !is_const {
                 self.ctx.reassignable_globals.insert(item);
+            }
+            if mutated_through_nested.contains(name) {
+                self.ctx.nested_written_globals.insert(item);
             }
         }
     }

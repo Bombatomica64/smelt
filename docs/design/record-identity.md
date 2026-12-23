@@ -69,6 +69,12 @@ The rule is the one `classify::reference_classes` already applies, extended to e
 Erased values (`SmeltUnknown::Object`, `SmeltUnknown::Array`) are already handles; an erasure of a reference
 record is a live view keyed by the cell address (`smelt_reference_object_identity`), so `erase(a) === erase(a)`.
 
+### Writes inside a module constant
+
+A nested write (`tree.rows[0].n = 1`) reads each container out of the slot and writes through it. A tuple is not a
+shared handle, so a write to an element of a tuple inside the literal of a module binding (`conf.pair[0] = 1`,
+`conf.pair.reverse()`) is refused (`module_init::tuple_writes`): another name for the tuple would not see it.
+
 ## 3. Conversions share storage
 
 | from \ to | record type `T` | `unknown` / erased |
