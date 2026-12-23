@@ -46,6 +46,23 @@ for (const size of [1, 3, 12, 13, 40, 200]) {
   }
   flush("re-added");
 }
+// Added while deleted entries have left holes behind.
+for (const size of [13, 30]) {
+  const map = filled(size);
+  const set = new Set(map.keys());
+  for (const [key, value] of map) {
+    log.push(key);
+    map.delete(`k${value + 1}`);
+    if (value % 6 === 0 && value < 200) map.set(`m${value}`, value + 101);
+  }
+  flush(`added among holes ${size}`);
+  for (const key of set) {
+    log.push(key);
+    set.delete("k4");
+    if (key.length < 4) set.add(`${key}+`);
+  }
+  flush(`added among holes of a set ${size}`);
+}
 // A replaced value is not a new entry.
 {
   const map = filled(3);

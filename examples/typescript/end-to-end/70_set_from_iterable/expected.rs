@@ -791,10 +791,160 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
+/// How many values a removal still closes up by shifting.
+const SMELT_SLOT_SHIFT_LIMIT: usize = 12;
+
+/// Values in insertion order, each at a position that never changes.
+#[derive(Clone)]
+pub struct SmeltSlots<T> {
+    values: Vec<T>,
+    moved: Option<Box<SmeltMovedSlots<T>>>,
+}
+
+/// What a `SmeltSlots` some value was removed from also keeps.
+#[derive(Clone)]
+struct SmeltMovedSlots<T> {
+    holed: Vec<Option<T>>,
+    live: usize,
+    leading: usize,
+    runs: Vec<SmeltSlotRun>,
+    end: usize,
+}
+
+/// Consecutive slots holding consecutive positions, up to the next run.
+#[derive(Clone, Copy)]
+struct SmeltSlotRun { slot: usize, position: usize }
+
+/// How a removal renumbered the remaining slots.
+enum SmeltSlotMoves {
+    None,
+    Shifted(usize),
+    Closed(Vec<usize>),
+}
+
+impl SmeltSlotMoves {
+    const fn is_none(&self) -> bool { matches!(self, Self::None) }
+    fn of(&self, slot: usize) -> usize { match self { Self::None => slot, Self::Shifted(removed) => slot - usize::from(slot > *removed), Self::Closed(slots) => slots[slot] } }
+}
+
+impl<T> SmeltMovedSlots<T> {
+    fn runs_of(positions: impl Iterator<Item = usize>) -> Vec<SmeltSlotRun> {
+        let mut runs: Vec<SmeltSlotRun> = Vec::new();
+        for (slot, position) in positions.enumerate() {
+            if runs.last().is_none_or(|run| run.position + (slot - run.slot) != position) { runs.push(SmeltSlotRun { slot, position }); }
+        }
+        runs
+    }
+    fn position(&self, slot: usize) -> usize { let run = self.runs[self.runs.partition_point(|run| run.slot <= slot) - 1]; run.position + (slot - run.slot) }
+    fn slot(&self, position: usize, count: usize) -> usize {
+        let next = self.runs.partition_point(|run| run.position <= position);
+        let end = self.runs.get(next).map_or(count, |run| run.slot);
+        if next == 0 { return end; }
+        let run = self.runs[next - 1];
+        end.min(run.slot + (position - run.position))
+    }
+    fn truncate(&mut self, count: usize) { while self.runs.last().is_some_and(|run| run.slot >= count) { self.runs.pop(); } }
+}
+
+impl<T> SmeltSlots<T> {
+    const fn new() -> Self { Self { values: Vec::new(), moved: None } }
+    fn with_capacity(capacity: usize) -> Self { Self { values: Vec::with_capacity(capacity), moved: None } }
+    #[inline]
+    fn holed(&self) -> Option<&SmeltMovedSlots<T>> { self.moved.as_deref().filter(|moved| !moved.holed.is_empty()) }
+    #[inline]
+    fn len(&self) -> usize { self.holed().map_or(self.values.len(), |moved| moved.live) }
+    #[inline]
+    fn is_empty(&self) -> bool { self.len() == 0 }
+    #[inline]
+    fn slot_count(&self) -> usize { self.holed().map_or(self.values.len(), |moved| moved.holed.len()) }
+    #[inline]
+    fn get(&self, slot: usize) -> Option<&T> { match self.holed() { None => self.values.get(slot), Some(moved) => moved.holed.get(slot)?.as_ref() } }
+    #[inline]
+    fn get_mut(&mut self, slot: usize) -> Option<&mut T> { match &mut self.moved { Some(moved) if !moved.holed.is_empty() => moved.holed.get_mut(slot)?.as_mut(), _ => self.values.get_mut(slot) } }
+    fn last_value(&self) -> Option<&T> { self.get(self.slot_count().checked_sub(1)?) }
+    #[inline]
+    fn iter(&self) -> impl Iterator<Item = &T> { self.values.iter().chain(self.moved.iter().flat_map(|moved| moved.holed.iter().flatten())) }
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> { self.values.iter_mut().chain(self.moved.iter_mut().flat_map(|moved| moved.holed.iter_mut().flatten())) }
+    #[inline]
+    fn find_slot(&self, mut matches: impl FnMut(&T) -> bool) -> Option<usize> { match self.holed() { None => self.values.iter().position(matches), Some(moved) => moved.holed.iter().position(|value| value.as_ref().is_some_and(&mut matches)) } }
+    fn to_vec(&self) -> Vec<T> where T: Clone { if self.holed().is_none() { self.values.clone() } else { self.iter().cloned().collect() } }
+    fn into_vec(self) -> Vec<T> { match self.moved { Some(moved) if !moved.holed.is_empty() => moved.holed.into_iter().flatten().collect(), _ => self.values } }
+
+    #[inline]
+    fn push(&mut self, value: T) {
+        let slot = self.slot_count();
+        let Some(moved) = &mut self.moved else { self.values.push(value); return };
+        if moved.runs.last().is_none_or(|run| run.position + (slot - run.slot) != moved.end) { moved.runs.push(SmeltSlotRun { slot, position: moved.end }); }
+        moved.end += 1;
+        if moved.holed.is_empty() { self.values.push(value); } else { moved.holed.push(Some(value)); moved.live += 1; }
+    }
+    fn take(&mut self, slot: usize) -> (T, SmeltSlotMoves) {
+        let count = self.values.len();
+        let moved = self.moved.get_or_insert_with(|| Box::new(SmeltMovedSlots { holed: Vec::new(), live: 0, leading: 0, runs: vec![SmeltSlotRun { slot: 0, position: 0 }], end: count }));
+        if moved.holed.is_empty() {
+            if slot + 1 == count || count <= SMELT_SLOT_SHIFT_LIMIT {
+                if slot + 1 == count { moved.truncate(slot); } else { moved.runs = SmeltMovedSlots::<T>::runs_of((0..count).filter(|kept| *kept != slot).map(|kept| moved.position(kept))); }
+                return (self.values.remove(slot), if slot + 1 == count { SmeltSlotMoves::None } else { SmeltSlotMoves::Shifted(slot) });
+            }
+            moved.holed = ::std::mem::take(&mut self.values).into_iter().map(Some).collect();
+            moved.live = count;
+            moved.leading = 0;
+        }
+        let value = moved.holed[slot].take().expect("the slot of an entry holds it");
+        moved.live -= 1;
+        while moved.holed.last().is_some_and(Option::is_none) { moved.holed.pop(); }
+        moved.truncate(moved.holed.len());
+        while moved.holed.get(moved.leading).is_some_and(Option::is_none) { moved.leading += 1; }
+        let crowded = moved.holed.len() > moved.live * 2;
+        (value, if crowded { self.close_holes() } else { SmeltSlotMoves::None })
+    }
+    fn close_holes(&mut self) -> SmeltSlotMoves {
+        let Some(moved) = self.moved.as_deref_mut().filter(|moved| !moved.holed.is_empty()) else { return SmeltSlotMoves::None };
+        let mut next = 0;
+        let slots = moved.holed.iter().map(|value| { let slot = next; next += usize::from(value.is_some()); slot }).collect::<Vec<_>>();
+        moved.runs = SmeltMovedSlots::<T>::runs_of(moved.holed.iter().enumerate().filter(|(_, value)| value.is_some()).map(|(slot, _)| moved.position(slot)));
+        self.values = ::std::mem::take(&mut moved.holed).into_iter().flatten().collect();
+        SmeltSlotMoves::Closed(slots)
+    }
+    #[allow(dead_code)]
+    fn with_inserted(self, value: T, before: impl FnMut(&T) -> bool) -> Self {
+        let end = self.end();
+        let mut values = self.into_vec();
+        values.insert(values.partition_point(before), value);
+        let moved = (end >= values.len()).then(|| Box::new(SmeltMovedSlots { holed: Vec::new(), live: 0, leading: 0, runs: vec![SmeltSlotRun { slot: 0, position: end + 1 - values.len() }], end: end + 1 }));
+        Self { values, moved }
+    }
+    fn clear(&mut self) {
+        let end = self.end();
+        self.values.clear();
+        if end != 0 { self.moved = Some(Box::new(SmeltMovedSlots { holed: Vec::new(), live: 0, leading: 0, runs: Vec::new(), end })); }
+    }
+
+    #[inline]
+    fn end(&self) -> usize { self.moved.as_ref().map_or(self.values.len(), |moved| moved.end) }
+    #[inline]
+    fn next_position(&self, from: usize) -> usize {
+        let Some(moved) = &self.moved else { return from.min(self.values.len()) };
+        let count = self.slot_count();
+        let mut slot = moved.slot(from, count);
+        if !moved.holed.is_empty() {
+            slot = slot.max(moved.leading);
+            while moved.holed.get(slot).is_some_and(Option::is_none) { slot += 1; }
+        }
+        if slot < count { moved.position(slot) } else { moved.end }
+    }
+    #[inline]
+    fn at(&self, position: usize) -> Option<&T> { self.get(self.moved.as_ref().map_or(position, |moved| moved.slot(position, self.slot_count()))) }
+}
+
+impl<T> Default for SmeltSlots<T> { fn default() -> Self { Self::new() } }
+impl<T> From<Vec<T>> for SmeltSlots<T> { fn from(values: Vec<T>) -> Self { Self { values, moved: None } } }
+impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltSlots<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_list().entries(self.iter()).finish() } }
+
 #[derive(Debug, Clone)]
 pub struct SmeltPrimSetStore<T> {
-    entries: Vec<T>,
-    index: ::std::collections::HashSet<T>,
+    entries: SmeltSlots<T>,
+    index: ::std::collections::HashMap<T, usize>,
 }
 
 pub struct SmeltPrimSet<T> {
@@ -804,23 +954,25 @@ pub struct SmeltPrimSet<T> {
 
 impl<T> SmeltPrimSet<T> {
     #[allow(dead_code)]
-    fn smelt_live_len(&self) -> usize { self.store.borrow().entries.len() }
+    fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
     #[allow(dead_code)]
-    fn smelt_member_at(&self, index: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(index).cloned() }
+    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
-    fn smelt_entry_at(&self, index: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(index).map(|member| (member.clone(), member)) }
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
+    #[allow(dead_code)]
+    fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
-    fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: Vec::new(), index: ::std::collections::HashSet::new() })) } }
+    fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new() })) } }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
 }
 
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
-    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.clone().into_iter() }
-    fn contains(&self, value: &T) -> bool { self.store.borrow().index.contains(value) }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn insert(&mut self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains(&value) { return false; } store.index.insert(value.clone()); store.entries.push(value); true }
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn remove(&mut self, value: &T) -> bool { let mut store = self.store.borrow_mut(); if !store.index.remove(value) { return false; } store.entries.retain(|entry| entry != value); true }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
+    fn contains(&self, value: &T) -> bool { self.store.borrow().index.contains_key(value) }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn insert(&mut self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn remove(&mut self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
     #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
@@ -837,8 +989,8 @@ impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPrimSet<T> { fn fmt(&self,
 impl<T> Default for SmeltPrimSet<T> { fn default() -> Self { Self::new() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash, const N: usize> From<[T; N]> for SmeltPrimSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> ::std::iter::FromIterator<T> for SmeltPrimSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
-impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_iter(), Err(store) => store.borrow().entries.clone().into_iter() } } }
-impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.clone().into_iter() } }
+impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_vec().into_iter(), Err(store) => store.borrow().entries.to_vec().into_iter() } } }
+impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.to_vec().into_iter() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> PartialEq for SmeltPrimSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
 #[inline]

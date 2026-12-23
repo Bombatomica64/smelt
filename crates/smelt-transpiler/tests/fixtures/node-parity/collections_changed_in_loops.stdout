@@ -7,6 +7,10 @@ delete visited 200 200 0
 ahead and behind k0 k2 k3 k5 k6 k8 k9 k11 k12 k14 k15 k17 k18 k20 k21 k23 k24 k26 k27 k29
 k0 k2 k3 k5 k6 k8 k9 k11 k14 k15 k17 k18 k20 k21 k23 k24 k26 k29
 re-added k0=0 k1=1 k2=2 k3=3 k0=10 k1=11 k2=12 k3=13 k0=20 k1=21
+added among holes 13 k0 k2 k4 k6 k8 k10 k12 m0 m6 m12
+added among holes of a set 13 k0 k1 k2 k3 k5 k6 k7 k8 k9 k10 k11 k12 k0+ k1+ k2+ k3+ k5+ k6+ k7+ k8+ k9+ k10+ k11+ k12+ k0++ k1++ k2++ k3++ k5++ k6++ k7++ k8++ k9++
+added among holes 30 k0 k2 k4 k6 k8 k10 k12 k14 k16 k18 k20 k22 k24 k26 k28 m0 m6 m12 m18 m24
+added among holes of a set 30 k0 k1 k2 k3 k5 k6 k7 k8 k9 k10 k11 k12 k13 k14 k15 k16 k17 k18 k19 k20 k21 k22 k23 k24 k25 k26 k27 k28 k29 k0+ k1+ k2+ k3+ k5+ k6+ k7+ k8+ k9+ k10+ k11+ k12+ k13+ k14+ k15+ k16+ k17+ k18+ k19+ k20+ k21+ k22+ k23+ k24+ k25+ k26+ k27+ k28+ k29+ k0++ k1++ k2++ k3++ k5++ k6++ k7++ k8++ k9++
 replaced k0=0 k1=1 k2=100
 cleared 2 k0 k1 after
 cleared and added 2 after n1 n2 n3 n4

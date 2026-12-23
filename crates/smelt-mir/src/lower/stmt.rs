@@ -1141,8 +1141,8 @@ impl LoweringCtx<'_> {
                 })),
             });
         }
-        if let Some(item_ty) = target.splits {
-            self.bind_tuple_pattern(pat, target.local, item_ty)?;
+        if let Some(tuple_ty) = target.splits {
+            self.bind_tuple_pattern(pat, target.local, tuple_ty)?;
         }
         self.lower_loop_body(
             body_hir,
