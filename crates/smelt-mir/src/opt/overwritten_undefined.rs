@@ -39,7 +39,7 @@ use super::Pass;
 use super::move_on_last_use::LivePoints;
 use crate::{
     BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalInit, Mir, Operand, Place, Rvalue,
-    Statement,
+    Statement, Terminator,
 };
 
 /// Removes `x = undefined` where `x` is assigned again before any read.
@@ -66,6 +66,9 @@ impl Pass for OverwrittenUndefined {
     }
 }
 
+/// Where a statement stands: its block's position and its index in the block.
+type Site = (usize, usize);
+
 /// Removes the unread `undefined` stores of one body. `captured` are the
 /// locals a closure body shares with the body that built it.
 fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<LocalId>) -> bool {
@@ -75,7 +78,7 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
                 .get(local.index())
                 .is_some_and(|decl| decl.init != LocalInit::MaybeUnbound)
     };
-    let stores: Vec<(usize, usize, LocalId)> = blocks
+    let stores: Vec<(Site, LocalId)> = blocks
         .iter()
         .enumerate()
         .flat_map(|(position, block)| {
@@ -84,10 +87,10 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
                 .iter()
                 .enumerate()
                 .filter_map(move |(index, statement)| {
-                    Some((position, index, undefined_store(statement)?))
+                    Some(((position, index), undefined_store(statement)?))
                 })
         })
-        .filter(|(_, _, local)| removable(*local))
+        .filter(|(_, local)| removable(*local))
         .collect();
     if stores.is_empty() {
         return false;
@@ -95,13 +98,12 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
     let live = LivePoints::of(blocks);
     // Read off the unmodified body. Removing a store of a dead local makes no
     // other local live, so the verdicts stay true as the stores go.
-    let (dead, undeclared): (HashSet<(usize, usize)>, HashSet<LocalId>) = stores
+    let (dead, undeclared): (HashSet<Site>, HashSet<LocalId>) = stores
         .into_iter()
-        .filter(|&(position, index, local)| {
+        .filter(|&((position, index), local)| {
             !live.is_live_after(position, index, local)
                 && !capture_reaches(blocks, local, position, index)
         })
-        .map(|(position, index, local)| ((position, index), local))
         .unzip();
     for (position, block) in blocks.iter_mut().enumerate() {
         let mut index = 0_usize;
@@ -128,7 +130,7 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
 }
 
 /// The local `statement` sets to the constant `undefined`.
-fn undefined_store(statement: &Statement) -> Option<LocalId> {
+const fn undefined_store(statement: &Statement) -> Option<LocalId> {
     match statement {
         Statement::Assign {
             dest,
@@ -179,7 +181,7 @@ fn leads_to(blocks: &[BasicBlock], from: BlockId, to: BlockId) -> bool {
         let jumps = block
             .terminator
             .iter()
-            .flat_map(|terminator| terminator.edges())
+            .flat_map(Terminator::edges)
             .map(|edge| edge.target);
         for next in yielded.chain(jumps) {
             if next == to {
