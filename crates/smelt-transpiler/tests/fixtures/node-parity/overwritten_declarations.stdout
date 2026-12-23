@@ -11,3 +11,8 @@ first,undefined,second
 100 60 64
 undefined,resumed
 8 9
+both outer none
+outer
+outer
+11 12 3
++-+

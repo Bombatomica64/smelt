@@ -158,3 +158,51 @@ for (const _ of stopped(log)) {
 }
 console.log(log.join());
 console.log(await awaited(true), await awaited(false));
+
+function nestedBranches(outer: boolean, inner: boolean): string {
+  let kind: string;
+  if (outer) {
+    if (inner) {
+      kind = "both";
+    } else {
+      kind = "outer";
+    }
+  } else {
+    kind = "none";
+  }
+  return kind;
+}
+
+function nestedThenMore(outer: boolean, inner: boolean): number {
+  let total: number;
+  if (outer) {
+    console.log("outer");
+    if (inner) {
+      total = 1;
+    } else {
+      total = 2;
+    }
+    total += 10;
+  } else {
+    total = 3;
+  }
+  return total;
+}
+
+function assignedInLoop(items: number[]): string {
+  let sign: string;
+  let out = "";
+  for (const item of items) {
+    if (item > 0) {
+      sign = "+";
+    } else {
+      sign = "-";
+    }
+    out += sign;
+  }
+  return out;
+}
+
+console.log(nestedBranches(true, true), nestedBranches(true, false), nestedBranches(false, true));
+console.log(nestedThenMore(true, true), nestedThenMore(true, false), nestedThenMore(false, true));
+console.log(assignedInLoop([1, -1, 2]));
