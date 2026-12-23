@@ -434,7 +434,7 @@ impl FunctionEmitter<'_> {
         // are the same (`undefined === undefined`), and present-vs-absent never
         // is. Applies to every identity-bearing container, not just the
         // string-keyed record this arm originally covered.
-        if strict_nullish
+        if strict
             && let (Some(left_inner), Some(right_inner)) = (lhs_inner, rhs_inner)
             && let (Some(left_identity), Some(right_identity)) = (
                 self.reference_identity_expr(&RustExpr::path("left"), left_inner),
@@ -457,7 +457,7 @@ impl FunctionEmitter<'_> {
         // Exactly one side is optional and both hold reference values: an absent
         // optional is `undefined`, which is never the same reference as a
         // present object, so only the present case compares identities.
-        if strict_nullish
+        if strict
             && let Some(pair) = match (lhs_inner, rhs_inner) {
                 (Some(inner), None) => Some((lhs, inner, rhs)),
                 (None, Some(inner)) => Some((rhs, inner, lhs)),

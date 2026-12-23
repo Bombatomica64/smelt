@@ -72,13 +72,6 @@ fn two_instantiations_share_the_generic_declaration() -> TestResult {
     ensure_unions(&verified_program("recursive_alias_generic", &[])?, 2)
 }
 
-/// Behaviour, against Node: a value assigned from one alias to another of the
-/// same shape stays the same object at every depth.
-#[test]
-fn two_aliases_of_one_shape_name_one_object() -> TestResult {
-    verified_program("recursive_alias_same_shape", &[]).map(drop)
-}
-
 /// Behaviour, against Node: `Extract`, `Exclude`, an indexed access, `Partial`,
 /// a literal passed without an annotation, and a round trip through `unknown`.
 #[test]

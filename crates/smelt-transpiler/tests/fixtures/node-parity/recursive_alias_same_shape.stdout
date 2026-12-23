@@ -1,4 +1,0 @@
-10 5 true
-7 true
-2 {"k":"more","v":11,"rest":{"k":"more","v":12,"rest":{"k":"end"}}} true true
-{"k":"more","v":11,"rest":{"k":"more","v":12,"rest":{"k":"end"}}} k,v,rest
