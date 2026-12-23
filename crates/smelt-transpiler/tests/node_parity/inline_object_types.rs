@@ -183,3 +183,86 @@ fn records_in_lists() -> TestResult {
 fn dictionaries_in_lists() -> TestResult {
     verified_program("dictionaries_in_lists", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a list of records at a slot of dictionaries is the
+/// caller's list. Every change of the list made through either name (`push`,
+/// `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `length = n`,
+/// `items[i] = v`) shows through the other, during the call and after it, for
+/// a list that is kept, nested, or seen as `unknown[]` too.
+///
+/// Type preservation, on the same source: the caller reads structs and the
+/// callee dictionaries of numbers.
+#[test]
+fn record_dictionary_lists() -> TestResult {
+    let program = verified_program("record_dictionary_lists", &[])?;
+    ensure(
+        program.contains("SmeltList<SmeltRecord<JsString, f64>>")
+            && program.contains(".into_linked_list("),
+        "a list of records is linked to the list of dictionaries it is passed as",
+    )
+}
+
+/// Behaviour, against Node: records of a type parameter's values and
+/// dictionaries of them spread or concatenated into one list keep their keys.
+///
+/// Type preservation, on the same source: the list holds dictionaries of `T`.
+#[test]
+fn spread_record_dictionary() -> TestResult {
+    let program = verified_program("spread_record_dictionary", &[])?;
+    let join = generated_fn(&program, "join")?;
+    ensure(
+        join.contains("-> SmeltList<SmeltRecord<JsString, T>>") && !join.contains("SmeltUnknown>"),
+        format!("the joined list holds dictionaries of `T`:\n{join}"),
+    )
+}
+
+/// Behaviour, against Node: `pick(value, keys)` and `omit(value, keys)` with
+/// keys only the run knows answer an object with the keys it found, whatever
+/// `Pick<T, K>` and `Omit<T, K>` name.
+///
+/// Type preservation, on the same source: the result is a struct whose
+/// properties may be absent; one whose keys the source fixes has them all.
+#[test]
+fn keys_left_to_run_time() -> TestResult {
+    let program = verified_program("keys_left_to_run_time", &[])?;
+    ensure(
+        program.contains("a: SmeltPresence<f64>,") && program.contains("name: Option<JsString>,"),
+        "a property the call may leave out is optional",
+    )
+}
+
+/// Behaviour, against Node: a literal given to a type parameter is one object
+/// for the callee, its callbacks and the caller.
+///
+/// Type preservation, on the same source: a literal with the properties of the
+/// parameter's bound is that interface.
+#[test]
+fn generic_literal_types() -> TestResult {
+    let program = verified_program("generic_literal_types", &[])?;
+    ensure(
+        program.contains(": HasLen = longest(") && program.contains(": HasLen = longest_of("),
+        "a literal that is its bound is built as the bound",
+    )
+}
+
+/// Behaviour, against Node: the class instances listed in the literal a
+/// generic class is built from are in the list the class keeps.
+#[test]
+fn literal_lists_of_instances() -> TestResult {
+    verified_program("literal_lists_of_instances", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a list literal expected as one of several lists
+/// (`A[] | B[]`) is a list of the arm its elements are, alone, nested, and as
+/// the property that says which arm of a union the object around it is.
+///
+/// Type preservation, on the same source: the object is built as that arm.
+#[test]
+fn list_literals_at_union_arms() -> TestResult {
+    let program = verified_program("list_literals_at_union_arms", &[])?;
+    let main = generated_fn(&program, "main")?;
+    ensure(
+        !main.contains("SmeltUnknown::Array(") && !main.contains("SmeltRecord<JsString"),
+        format!("no literal is built erased or as a dictionary:\n{main}"),
+    )
+}

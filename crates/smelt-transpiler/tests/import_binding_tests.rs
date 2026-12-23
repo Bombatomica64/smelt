@@ -897,9 +897,10 @@ fn exported_copies_of_imported_bindings() -> TestResult {
         )?;
     }
     // A copy of every kind of value, by `const`, `let` and `var`, annotated
-    // (`_T`) or not, is one slot of the declaration's static type.
+    // (`_T`) or not, is one slot of the declaration's static type (`OBJ`'s is
+    // the struct of `{ v: number }`).
     for (kind, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecord6a113f18551fd6bb>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         ("INST", "::std::cell::RefCell<Box_>"),
         ("FN", "::std::cell::RefCell<::std::rc::Rc<dyn Fn() -> f64>>"),
@@ -1074,8 +1075,11 @@ fn exported_awaited_binding_is_stored_by_the_module_body() -> TestResult {
     ensure(
         slots("STORE")
             .iter()
-            .any(|line| line.contains("SmeltRecord<JsString, SmeltList<f64>>")),
-        "the awaited export is one typed slot",
+            .any(|line| line.contains("SmeltRecord7590633ea3aa0d5b"))
+            && text.contains(
+                "struct SmeltRecord7590633ea3aa0d5bInner {\n    items: SmeltList<f64>,\n}",
+            ),
+        "the awaited export is one slot of the struct of `{ items: number[] }`",
     )?;
     ensure(
         slots("TOTAL").len() == 1,
@@ -1101,7 +1105,8 @@ fn membership_in_a_written_export_reads_the_live_object() -> TestResult {
 /// `new`, an immediately called arrow and a conditional, read by a function of
 /// the declaring module, one importer and two importers. The call count stays
 /// at one per binding and the importers see the same object. A value the
-/// source types `any` or `unknown` is a `SmeltUnknown` slot, one per binding.
+/// source types `any` or `unknown` is a `SmeltUnknown` slot, one per binding,
+/// and the `{ n: number }` the method declares is a slot of its struct.
 #[test]
 fn exported_any_values_are_made_once() -> TestResult {
     verify("exported-once-any", &["build"], |_| Ok(()))?;
@@ -1109,7 +1114,7 @@ fn exported_any_values_are_made_once() -> TestResult {
     for (slot, ty) in [
         ("AS_ANY", "RefCell<SmeltUnknown>"),
         ("AS_UNKNOWN", "RefCell<SmeltUnknown>"),
-        ("VIA_METHOD", "RefCell<SmeltRecord<JsString, f64>>"),
+        ("VIA_METHOD", "RefCell<SmeltRecordac140f540d8c3b67>"),
         ("CONSTRUCTED", "RefCell<Made>"),
         (
             "SMELT_IDENTITY__LITERAL",
@@ -1306,7 +1311,7 @@ fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
 /// declaration ran. Rule (ECMA-262): a function body resolves a module binding
 /// when it runs, wherever it stands and whether or not the binding is exported.
 /// The exported object and array literals read there are each ONE typed slot
-/// (`SmeltRecord<JsString, f64>`, `SmeltList<f64>`), never an empty default
+/// (the struct of its declared object type, `SmeltList<f64>`), never an empty default
 /// fabricated at the reader.
 #[test]
 fn exported_binding_read_from_a_body_above_it() -> TestResult {
@@ -1322,11 +1327,11 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
     })?;
     let text = generated_text("exported-read-above")?;
     for (slot, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecord090aa22423af227b>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "NS_ONLY",
-            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+            "::std::cell::RefCell<SmeltRecord0c0ddfb5f55bb71d>",
         ),
     ] {
         let slots = text

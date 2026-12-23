@@ -232,6 +232,26 @@ impl ModuleBuilder<'_> {
         Some(arm)
     }
 
+    /// The element types of the list arms of a union hint, when it has several
+    /// (`A[] | B[]`), and otherwise nothing.
+    fn list_arm_elements(&self, hint: Option<smelt_hir::TypeId>) -> Vec<smelt_hir::TypeId> {
+        let Some(Type::Union(arms)) = hint.and_then(|hint| self.ctx.krate.types.get(hint)) else {
+            return Vec::new();
+        };
+        let elements = arms
+            .iter()
+            .filter_map(|arm| match self.ctx.krate.types.get(*arm) {
+                Some(Type::List(element)) => Some(*element),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if elements.len() > 1 {
+            elements
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Lower an array expression.
     pub(in crate::lowering) fn array_expression(
         &mut self,
@@ -286,6 +306,14 @@ impl ModuleBuilder<'_> {
             Some(Type::List(item)) => Some(*item),
             _ => None,
         });
+        // Several list arms (`A[] | B[]`): TypeScript types each element
+        // against the union of their elements, and the literal is a value of
+        // the arm that holds what the elements turned out to be, chosen once
+        // they are lowered (below). Only a literal element reads that hint: any
+        // other element has its own type.
+        let arm_elements = self.list_arm_elements(type_hint);
+        let arm_element_hint =
+            (!arm_elements.is_empty()).then(|| self.union_of_member_types(&arm_elements));
         for (index, element) in array.elements.iter().enumerate() {
             if matches!(element, ArrayExpressionElement::SpreadElement(_)) {
                 return Err(SmeltError::unsupported(
@@ -296,7 +324,14 @@ impl ModuleBuilder<'_> {
             let element_hint = tuple_hints
                 .as_ref()
                 .and_then(|hints| hints.get(index).copied())
-                .or(list_element_hint);
+                .or(list_element_hint)
+                .or(arm_element_hint.filter(|_| {
+                    matches!(
+                        element,
+                        ArrayExpressionElement::ObjectExpression(_)
+                            | ArrayExpressionElement::ArrayExpression(_)
+                    )
+                }));
             // Arity guard: a tuple hint applied to an inner array literal whose
             // element count differs (a ragged expected value such as
             // `cartesianProduct`'s rows) would force a wrong tuple shape, so drop
@@ -322,6 +357,16 @@ impl ModuleBuilder<'_> {
             };
             items.push(item);
         }
+        let type_hint = arm_elements
+            .iter()
+            .find(|element| {
+                !items.is_empty()
+                    && items
+                        .iter()
+                        .all(|item| Self::expr_ty(body, *item) == **element)
+            })
+            .map(|element| self.ctx.krate.types.intern(Type::List(*element)))
+            .or(type_hint);
         // Adopt the whole-literal hint unless it can never hold an array value.
         // A `Function` hint (e.g. a data-last overload's `Fn(...) -> ...` type
         // flowing in as a contextual hint from a deep-equality matcher) must not

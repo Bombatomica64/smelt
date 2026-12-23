@@ -168,9 +168,14 @@ fn backend_records_erased_generics() -> TestResult {
     // the signature does not name at all (`hold`) still has no inference
     // source, and a call whose destination leaves the return-only parameter
     // open (`const opened = open()`) erases it with that reason.
+    //
+    // Old fixture: `sizeOf<T extends { size: number }>`. An object type written
+    // in place is a struct now, so its bound lifts to a trait like a named
+    // one. A bound that is a union still has no trait. The requirement is
+    // unchanged.
     fs::write(
         project.path().join("main.ts"),
-        "function firstOf<T>(...xs: T[]): T {\n  return xs[0];\n}\nconsole.log(firstOf(1, 2));\nfunction sizeOf<T extends { size: number }>(x: T): number {\n  return x.size;\n}\nconsole.log(sizeOf({ size: 3 }));\nfunction make<R>(): R[] {\n  return [];\n}\nconsole.log(make<number>().length);\nfunction hold<R>(): number {\n  const xs: R[] = [];\n  return xs.length;\n}\nconsole.log(hold<string>());\nfunction open<R>(): R[] {\n  return [];\n}\nconst opened = open();\nconsole.log(opened.length);\n",
+        "function firstOf<T>(...xs: T[]): T {\n  return xs[0];\n}\nconsole.log(firstOf(1, 2));\nfunction sizeOf<T extends { size: number } | string>(x: T): number {\n  return typeof x === \"string\" ? x.length : x.size;\n}\nconsole.log(sizeOf({ size: 3 }));\nfunction make<R>(): R[] {\n  return [];\n}\nconsole.log(make<number>().length);\nfunction hold<R>(): number {\n  const xs: R[] = [];\n  return xs.length;\n}\nconsole.log(hold<string>());\nfunction open<R>(): R[] {\n  return [];\n}\nconst opened = open();\nconsole.log(opened.length);\n",
     )?;
     let (ok, _, stderr) = run(project.path(), &["build"])?;
     ensure(ok, stderr)?;
@@ -330,13 +335,16 @@ fn forget_key(project: &TempProject, path: &str, key: &str) -> TestResult {
 const TEST_FILE: &str = "src/extra/checks.ts";
 
 /// Two library files and [`TEST_FILE`], which `test-globs` selects, built.
+///
+/// `size` is bounded by a union, which no trait stands for, so its `T` is
+/// erased for a reason other than the source's own `any`.
 fn library_and_test_project() -> TestResult<TempProject> {
     let project = TempProject::new()?;
     let src = project.path().join("src");
     fs::create_dir_all(src.join("extra"))?;
     fs::write(
         src.join("index.ts"),
-        "export { other } from \"./extra/other\";\nexport function keep(x: any): any {\n  return x;\n}\nexport function size<T extends { size: number }>(x: T): number {\n  return x.size;\n}\n",
+        "export { other } from \"./extra/other\";\nexport function keep(x: any): any {\n  return x;\n}\nexport function size<T extends { size: number } | string>(x: T): number {\n  return typeof x === \"string\" ? x.length : x.size;\n}\n",
     )?;
     fs::write(
         src.join("extra/other.ts"),

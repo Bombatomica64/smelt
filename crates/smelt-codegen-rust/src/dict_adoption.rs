@@ -88,6 +88,10 @@ pub(crate) struct RecordFlows {
     /// held (`double(rows)` at `items: Record<string, number>[]`): the slot
     /// gets a live view of the record, so a write through it is the caller's.
     pub(crate) read_as_dictionaries: HashSet<Symbol>,
+    /// Whether a list of one is handed to a slot that is a list of the other,
+    /// at any depth: the two lists are one array
+    /// (`crate::list_links::shares_elements`).
+    pub(crate) links_lists: bool,
 }
 
 /// The dictionary-to-record flows of every body (see
@@ -440,6 +444,15 @@ fn pair_types(
         }
         (Some(Type::Class { name, .. }), Some(Type::Dict(_, _))) => {
             pairs.read_as_dictionaries.insert(*name);
+        }
+        // One array: what either side adds to it reaches the other side, so
+        // its elements cross both ways, and outlive the conversion.
+        (Some(Type::List(from)), Some(Type::List(to)))
+            if crate::list_links::shares_elements(mir, *from, *to) =>
+        {
+            pairs.links_lists = true;
+            pair_types(mir, *from, *to, true, deeper, pairs);
+            pair_types(mir, *to, *from, true, deeper, pairs);
         }
         (Some(Type::Dict(_, from)), Some(Type::Dict(_, to)))
         | (Some(Type::List(from)), Some(Type::List(to))) => {

@@ -1594,8 +1594,37 @@ impl ModuleBuilder<'_> {
         if self.function_value_adapts_generator_to(actual, expected) {
             return true;
         }
-        self.contextual_record_literal_fields(actual).is_some()
-            && self.contextual_record_literal_fields(expected).is_some()
+        self.is_record_beside_dictionary(actual, expected)
+            || self.contextual_record_literal_fields(actual).is_some()
+                && self.contextual_record_literal_fields(expected).is_some()
+    }
+
+    /// Whether a value of one of the two types is the same object at the
+    /// other: a record and a dictionary that holds each of its fields
+    /// (`{ a: number }` and `Record<string, number>`), or lists of them, which
+    /// the backend views as one list (`list_links::shares_elements`).
+    fn is_record_beside_dictionary(
+        &self,
+        actual: smelt_hir::TypeId,
+        expected: smelt_hir::TypeId,
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let (record, key, value) = match (types.get(actual), types.get(expected)) {
+            (Some(Type::List(actual)), Some(Type::List(expected))) => {
+                return self.is_record_beside_dictionary(*actual, *expected);
+            }
+            (Some(Type::Class { .. }), Some(Type::Dict(key, value))) => (actual, key, value),
+            (Some(Type::Dict(key, value)), Some(Type::Class { .. })) => (expected, key, value),
+            _ => return false,
+        };
+        matches!(types.get(*key), Some(Type::String))
+            && self
+                .contextual_record_literal_fields(record)
+                .is_some_and(|fields| {
+                    fields.iter().all(|field| {
+                        field.ty == *value || matches!(types.get(*value), Some(Type::Unknown))
+                    })
+                })
     }
 
     /// Collect fields that direct record-literal emission must initialize.

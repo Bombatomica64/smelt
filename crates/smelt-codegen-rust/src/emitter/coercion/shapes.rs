@@ -254,6 +254,29 @@ impl FunctionEmitter<'_> {
             || self.is_erased_class_type(source)
             || self.is_erased_class_type(target)
             || self.generator_adapter_available(source, target)
+            || self.container_items_render_as(source, target)
+    }
+
+    /// Whether `source` and `target` are containers of one kind whose items a
+    /// dictionary value can hold at the other's type: a list of `RegExpRouter`s
+    /// fills a field that is a list of `Router`s, item by item.
+    fn container_items_render_as(&self, source: TypeId, target: TypeId) -> bool {
+        match (self.mir.types.get(source), self.mir.types.get(target)) {
+            (Some(Type::List(from)), Some(Type::List(to)))
+            | (Some(Type::Set(from)), Some(Type::Set(to))) => {
+                self.can_render_dict_value_as(*from, *to)
+            }
+            (Some(Type::Dict(from_key, from)), Some(Type::Dict(to_key, to))) => {
+                from_key == to_key && self.can_render_dict_value_as(*from, *to)
+            }
+            (Some(Type::Tuple(from)), Some(Type::Tuple(to))) => {
+                from.len() == to.len()
+                    && from.iter().zip(to).all(|(from_item, to_item)| {
+                        self.can_render_dict_value_as(*from_item, *to_item)
+                    })
+            }
+            _ => false,
+        }
     }
 
     /// Whether a synchronous generator of `source` converts to one of

@@ -1114,6 +1114,23 @@ pub(crate) enum SlotOwner {
     Declaration,
 }
 
+/// The parameter types a function value held in a local declares, empty when
+/// its type is not a function's.
+fn function_value_params(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    callee: &Operand,
+) -> Vec<smelt_hir::TypeId> {
+    let declared = callee
+        .local()
+        .and_then(|local| declared_local_type(locals, local))
+        .and_then(|ty| mir.types.get(strip_optionals(mir, ty)));
+    match declared {
+        Some(Type::Function(function)) => function.params.clone(),
+        _ => Vec::new(),
+    }
+}
+
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
 /// with the slot's declared type.
 ///
@@ -1194,6 +1211,32 @@ pub(crate) fn for_each_operand_flow(
                         hand(value, slot.ty, SlotOwner::Declaration);
                     }
                 }
+                // A call of a function value is a statement, not a
+                // terminator: its arguments land in the parameters the
+                // value's type declares, like an indirect call's.
+                Statement::Assign {
+                    value: Rvalue::ClosureCall { callee, args },
+                    ..
+                } => {
+                    let params = function_value_params(mir, locals, callee);
+                    for (operand, slot) in args.iter().zip(params) {
+                        hand(operand, slot, SlotOwner::Declaration);
+                    }
+                }
+                // The written elements of its one rest parameter's list.
+                Statement::Assign {
+                    value: Rvalue::ClosureCallRest { callee, items },
+                    ..
+                } => {
+                    let rest = function_value_params(mir, locals, callee);
+                    if let Some(Type::List(element)) =
+                        rest.last().and_then(|ty| mir.types.get(strip(*ty)))
+                    {
+                        for operand in items {
+                            hand(operand, *element, SlotOwner::Declaration);
+                        }
+                    }
+                }
                 Statement::AssignPlace {
                     place: Place::Field { base, field },
                     value: Rvalue::Use(operand),
@@ -1234,15 +1277,7 @@ pub(crate) fn for_each_operand_flow(
                         (args.get(1..).unwrap_or_default(), static_params(function))
                     }
                     smelt_mir::Callee::Indirect(operand) => {
-                        let params = operand
-                            .local()
-                            .and_then(|local| local_ty(locals, local))
-                            .and_then(|ty| mir.types.get(strip(ty)));
-                        if let Some(Type::Function(function)) = params {
-                            (args, function.params.clone())
-                        } else {
-                            (args, Vec::new())
-                        }
+                        (args, function_value_params(mir, locals, operand))
                     }
                     // A builtin's or an op's operands are not parameters
                     // of a body: what they keep is read beside the

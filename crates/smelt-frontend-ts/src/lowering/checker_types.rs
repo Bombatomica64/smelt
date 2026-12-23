@@ -51,7 +51,8 @@ use oxc::parser::Parser;
 use oxc::span::SourceType;
 use smelt_hir::{ErasureReason, Item, Type, TypeId};
 use smelt_ts_model::model::{
-    TsDeferredKind, TsObjectType, TsProperty, TsSymbolRef, TsTupleElement, TsTupleElementKind,
+    TsDeferredKind, TsObjectType, TsProperty, TsSignature, TsSymbolRef, TsTupleElement,
+    TsTupleElementKind, TsType,
 };
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
@@ -612,8 +613,10 @@ impl ModuleBuilder<'_> {
                     // One whose values share a type and that is handed to a
                     // dictionary (`Record<K, V>`, `T extends Record<K, V>`)
                     // is declared at that dictionary, as one handed to a
-                    // record is declared at the record.
+                    // record is declared at the record; one grown with values
+                    // of another type stays the open record above.
                     if chosen == own
+                        && !self.literal_slots_grown(&slots)
                         && targets.is_empty()
                         && self.literal_fills_dictionary(&slots)
                         && let Some(dictionary) = self.uniform_dictionary(own)
@@ -682,7 +685,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn inline_literal_record(&mut self, start: u32) -> Option<TypeId> {
         let inline = self.literal_record_uses.inline_argument(start)?.clone();
         let argument = inline.argument;
-        if !self.checker_types_held(&inline.values) {
+        if !self.checker_types_held(&inline.values) || self.has_unchecked_params(&argument) {
             return None;
         }
         let facts = self.ts_facts?;
@@ -696,6 +699,12 @@ impl ModuleBuilder<'_> {
             })
             .collect::<Vec<_>>();
         if parameters.is_empty() {
+            return None;
+        }
+        if let Some(bound) = self.literal_bound(&argument, &signatures) {
+            return Some(bound);
+        }
+        if self.literal_value_stands_alone(&argument, &signatures) {
             return None;
         }
         // Another argument may have fixed `T` at a dictionary, which this
@@ -729,6 +738,123 @@ impl ModuleBuilder<'_> {
             return None;
         }
         Some(record)
+    }
+
+    /// Whether the literal at `argument` holds a function whose parameters the
+    /// source leaves unchecked (`super::unchecked_params`): the literal is
+    /// reached only through `any`, and the checker's type for it promises
+    /// parameter types no caller is held to.
+    fn has_unchecked_params(&self, argument: &ArgumentUse) -> bool {
+        let span = argument.value_start..argument.value_end;
+        self.unchecked_params
+            .iter()
+            .any(|start| span.contains(start))
+    }
+
+    /// The declared object type the type parameter at `argument` extends, when
+    /// the literal there spells exactly its properties: it is then a value of
+    /// that type (`longest<L extends HasLen>({ len: 1 }, { len: 2 })`), which
+    /// already names a struct, and needs none of its own. An array of such
+    /// literals at an array of the parameter is a list of that type.
+    fn literal_bound(
+        &mut self,
+        argument: &ArgumentUse,
+        signatures: &[&TsSignature],
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        let kind = |id: TsTypeId| facts.types.get(id).map(|ty| &ty.kind);
+        let value = facts.type_id_at(&self.path, argument.value_start, argument.value_end)?;
+        signatures.iter().find_map(|signature| {
+            let mut lists = 0_usize;
+            let mut slot = signature_parameter(facts, signature, argument.index);
+            let mut literals = vec![value];
+            while let Some(TsTypeKind::Array { element, .. }) = slot.and_then(kind) {
+                slot = Some(*element);
+                lists = lists.saturating_add(1);
+                literals = literals
+                    .into_iter()
+                    .flat_map(|literal| match kind(literal) {
+                        Some(TsTypeKind::Array { element, .. }) => vec![*element],
+                        Some(TsTypeKind::Tuple { elements, .. }) => {
+                            elements.iter().map(|element| element.ty).collect()
+                        }
+                        _ => Vec::new(),
+                    })
+                    .collect();
+            }
+            let Some(TsTypeKind::TypeParameter {
+                constraint: Some(bound),
+                ..
+            }) = slot.and_then(kind)
+            else {
+                return None;
+            };
+            let bound = self.checker_type_spelled(*bound)?;
+            if !matches!(self.ctx.krate.types.get(bound), Some(Type::Class { .. })) {
+                return None;
+            }
+            let fields = self.contextual_record_literal_fields(bound)?;
+            let spells_it = !literals.is_empty()
+                && literals.into_iter().all(|literal| {
+                    let Some(TsTypeKind::Object(literal)) = kind(literal) else {
+                        return false;
+                    };
+                    fields.len() == literal.properties.len()
+                        && fields.iter().all(|field| {
+                            let name = self.ctx.krate.symbols.get(field.name);
+                            literal
+                                .properties
+                                .iter()
+                                .any(|property| Some(property.name.as_str()) == name)
+                        })
+                });
+            spells_it.then(|| {
+                (0..lists).fold(bound, |item, _| {
+                    self.ctx.krate.types.intern(Type::List(item))
+                })
+            })
+        })
+    }
+
+    /// Whether the literal at `argument` is an object of one value type handed
+    /// itself to a type parameter `T` that no function type of the signature
+    /// names.
+    ///
+    /// Only code spelled beside the literal reads it by its properties: a
+    /// callback the signature types with `T`. Where there is none, the callee
+    /// treats the literal as an object of any keys (`pick`, `clone`, `blank`),
+    /// and may answer one that lacks some, which a dictionary holds and a
+    /// struct of required fields does not.
+    fn literal_value_stands_alone(
+        &mut self,
+        argument: &ArgumentUse,
+        signatures: &[&TsSignature],
+    ) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let one_value_type = self
+            .checker_record_type(argument.value_start, argument.value_end)
+            .is_some_and(|record| {
+                self.contextual_record_literal_fields(record)
+                    .is_some_and(|fields| fields.is_empty())
+                    || self.uniform_dictionary(record).is_some()
+            });
+        one_value_type
+            && signatures.iter().all(|signature| {
+                let Some(TsTypeKind::TypeParameter { name, .. }) =
+                    signature_parameter(facts, signature, argument.index)
+                        .and_then(|slot| facts.types.get(slot))
+                        .map(|ty| &ty.kind)
+                else {
+                    return false;
+                };
+                let mut walked = HashSet::new();
+                !signature
+                    .parameters
+                    .iter()
+                    .any(|parameter| function_type_names(facts, parameter.ty, name, &mut walked))
+            })
     }
 
     /// Whether some declared slot in `slots` is a dictionary parameter
@@ -1165,6 +1291,58 @@ impl ModuleBuilder<'_> {
             }
         }
         Some(move |name: &str| names.opaque || names.found.contains(name))
+    }
+
+    /// The property names `call`'s own arguments left to run time, of those the
+    /// checker inferred a type parameter of the callee's result as.
+    ///
+    /// `pick<T, K extends keyof T>(obj: T, keys: K[]): Pick<T, K>` handed
+    /// `keys: ("a" | "b")[]` is typed `Pick<T, "a" | "b">`, but the array says
+    /// which of the two the object holds, and `["c"] as any` says neither.
+    /// Only a list the source fixes (`named`: an array literal of names, a
+    /// tuple of them, one literal name) settles `K`.
+    pub(in crate::lowering) fn keys_left_to_run_time(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        named: &[Vec<String>],
+    ) -> Vec<String> {
+        use oxc::span::GetSpan as _;
+        let open = || {
+            let facts = self.ts_facts?;
+            let callee = call.callee.span();
+            let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
+            let instance = facts.instantiation(&self.path, call.span.start, call.span.end)?;
+            let left = instance
+                .arguments
+                .iter()
+                .filter_map(|(name, ty)| {
+                    let mut keys = Vec::new();
+                    self.collect_literal_keys(*ty, &mut keys)
+                        .then_some((name, keys))
+                })
+                .filter(|(_, keys)| {
+                    !keys.is_empty()
+                        && !named.iter().any(|list| {
+                            list.iter().all(|key| keys.contains(key))
+                                && keys.iter().all(|key| list.contains(key))
+                        })
+                })
+                .collect::<Vec<_>>();
+            if left.is_empty() {
+                return None;
+            }
+            let mut returned = TypeParameterNames::default();
+            for signature in callee_signatures(facts, callee, false, 0)? {
+                collect_type_parameter_names(facts, signature.return_type, &mut returned, 0);
+            }
+            let keys = left
+                .into_iter()
+                .filter(|(name, _)| returned.opaque || returned.found.contains(*name))
+                .flat_map(|(_, keys)| keys)
+                .collect();
+            Some(keys)
+        };
+        open().unwrap_or_default()
     }
 
     /// Whether a callee adds keys of another value type to the literal at
@@ -1954,6 +2132,7 @@ impl Respeller<'_, '_> {
         }
         keyword(&ty.kind)
             .map(str::to_owned)
+            .or_else(|| self.declared_object(ty, next))
             .or_else(|| self.structure(&ty.kind, next))
             .or_else(|| {
                 let alias = ty.alias.as_ref()?;
@@ -1962,6 +2141,23 @@ impl Respeller<'_, '_> {
                 }
                 self.named(&alias.symbol.name, &alias.type_arguments, next)
             })
+    }
+
+    /// The name of the object type `ty` was declared under (`type Point = {
+    /// x: number }`), which is the struct that alias lowers to. Spelled by its
+    /// properties it would be a second struct of the same shape.
+    fn declared_object(&self, ty: &TsType, depth: usize) -> Option<String> {
+        let alias = ty.alias.as_ref()?;
+        let name = alias.symbol.name.as_str();
+        (self.records
+            && matches!(ty.kind, TsTypeKind::Object(_))
+            && self.builder.type_name_visible(&alias.symbol)
+            && !self.declares(&alias.symbol)
+            && self
+                .builder
+                .interfaces
+                .contains(&self.builder.types.qualify(name)))
+        .then(|| self.named(name, &alias.type_arguments, depth))?
     }
 
     /// Whether `symbol`'s declaration encloses the annotation being re-spelled.
@@ -2451,7 +2647,7 @@ fn callee_signatures(
     callee: TsTypeId,
     construct: bool,
     depth: usize,
-) -> Option<Vec<&smelt_ts_model::model::TsSignature>> {
+) -> Option<Vec<&TsSignature>> {
     if depth > 4 {
         return None;
     }
@@ -2480,6 +2676,53 @@ struct TypeParameterNames {
     /// Whether some part is a type the facts do not spell out, which may name
     /// any of them.
     opaque: bool,
+    /// The types walked already: a library's types share most of their parts.
+    walked: HashSet<TsTypeId>,
+}
+
+/// Whether the slot the checker types `id` holds a function whose signature
+/// names the type parameter `name`, or one the facts do not spell out.
+/// `walked` are the types looked into already.
+fn function_type_names(
+    facts: &TsTypeFacts,
+    id: TsTypeId,
+    name: &str,
+    walked: &mut HashSet<TsTypeId>,
+) -> bool {
+    if !walked.insert(id) {
+        return false;
+    }
+    let names = |signature: &TsSignature| {
+        let mut found = TypeParameterNames::default();
+        for parameter in &signature.parameters {
+            collect_type_parameter_names(facts, parameter.ty, &mut found, 0);
+        }
+        collect_type_parameter_names(facts, signature.return_type, &mut found, 0);
+        found.opaque || found.found.contains(name)
+    };
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Object(object)) => {
+            object
+                .call_signatures
+                .iter()
+                .chain(&object.construct_signatures)
+                .any(names)
+                || object
+                    .properties
+                    .iter()
+                    .any(|property| function_type_names(facts, property.ty, name, walked))
+        }
+        Some(TsTypeKind::Named {
+            call_signatures, ..
+        }) => call_signatures.iter().any(names),
+        Some(TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members)) => members
+            .iter()
+            .any(|member| function_type_names(facts, *member, name, walked)),
+        Some(TsTypeKind::Array { element, .. }) => {
+            function_type_names(facts, *element, name, walked)
+        }
+        _ => false,
+    }
 }
 
 /// Collect into `names` the type parameters `id` names, structurally.
@@ -2496,6 +2739,9 @@ fn collect_type_parameter_names(
         names.opaque = true;
         return;
     };
+    if !names.walked.insert(id) {
+        return;
+    }
     // An alias names its arguments whether or not the expansion still does:
     // `Record<K, V>` over a free `K` expands to an object with no member.
     let alias_arguments = ty
@@ -2505,8 +2751,7 @@ fn collect_type_parameter_names(
     for argument in alias_arguments {
         collect_type_parameter_names(facts, *argument, names, depth + 1);
     }
-    let signature = |signature: &smelt_ts_model::model::TsSignature,
-                     into: &mut TypeParameterNames| {
+    let signature = |signature: &TsSignature, into: &mut TypeParameterNames| {
         for parameter in &signature.parameters {
             collect_type_parameter_names(facts, parameter.ty, into, depth + 1);
         }
@@ -2581,7 +2826,7 @@ fn collect_type_parameter_names(
 /// signature declares no parameter for it.
 fn signature_parameter(
     facts: &TsTypeFacts,
-    signature: &smelt_ts_model::model::TsSignature,
+    signature: &TsSignature,
     index: usize,
 ) -> Option<TsTypeId> {
     let last = signature.parameters.len().checked_sub(1)?;
@@ -3082,7 +3327,7 @@ fn is_empty_object(object: &TsObjectType) -> bool {
 /// D`). Such a callee adds keys to the object it is handed.
 fn signature_extends_parameter(
     facts: &TsTypeFacts,
-    signature: &smelt_ts_model::model::TsSignature,
+    signature: &TsSignature,
     parameter: TsTypeId,
 ) -> bool {
     matches!(
