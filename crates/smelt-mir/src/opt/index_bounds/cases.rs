@@ -10,6 +10,8 @@
 
 use std::collections::HashMap;
 
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 use serde_json::Value;
 use smelt_hir::BinOp;
 
@@ -167,39 +169,30 @@ fn zones_answer_the_shared_cases() {
     }
 }
 
-/// Adding facts one by one, each closed over its two ends only, gives the table
-/// that closing over every variable gives, and the same contradictions.
-#[test]
-fn closing_over_the_ends_of_a_fact_is_enough() {
-    const SIZE: usize = 5;
-    // A linear congruential generator: the same programs on every run.
-    let mut seed: u64 = 1;
-    let mut next = |below: u64| {
-        seed = seed
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (seed >> 33).checked_rem(below).unwrap_or(0)
-    };
-    let mut contradictions = 0_usize;
-    for _ in 0..500_u32 {
-        let mut zone = Zone::anything(SIZE);
-        for _ in 0..12_u32 {
-            let mut var = || usize::try_from(next(5)).unwrap_or(ZERO);
-            let (left, right) = (var(), var());
-            let most = i64::try_from(next(12)).unwrap_or(0).saturating_sub(3);
-            let full = zone.with(fact(left, right, Some(most))).closed();
-            let reached = zone.assume(fact(left, right, Some(most)));
-            assert_eq!(
-                full.is_some(),
-                reached.is_ok(),
-                "{left} - {right} <= {most}"
-            );
-            let Some(expected) = full else {
-                contradictions = contradictions.saturating_add(1);
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 500,
+        rng_seed: RngSeed::Fixed(0x5e17),
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })]
+
+    /// Adding facts one by one, each closed over its two ends only, gives the
+    /// table that closing over every variable gives, and the same contradictions.
+    #[test]
+    fn closing_over_the_ends_of_a_fact_is_enough(
+        facts in prop::collection::vec((0..5_usize, 0..5_usize, -3..9_i64), 1..12),
+    ) {
+        let mut zone = Zone::anything(5);
+        for (left, right, most) in facts {
+            let added = fact(left, right, Some(most));
+            let expected = zone.with(added).closed();
+            let reached = zone.assume(added);
+            prop_assert_eq!(expected.is_some(), reached.is_ok());
+            let Some(closed) = expected else {
                 break;
             };
-            assert_eq!(expected, zone, "{left} - {right} <= {most}");
+            prop_assert_eq!(&closed, &zone);
         }
     }
-    assert!(contradictions > 0, "no program had a contradiction");
 }

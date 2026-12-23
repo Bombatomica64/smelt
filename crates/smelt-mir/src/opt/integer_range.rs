@@ -1224,37 +1224,7 @@ impl Analysis<'_> {
         if nan_explains && (left_value.maybe_nan || right_value.maybe_nan) {
             return Some(state);
         }
-        let (left, right) = (left_value.range, right_value.range);
-        let one = Some(1);
-        let minus = |bound: Option<i128>| bound.zip(one).map(|(a, b)| a - b);
-        let plus = |bound: Option<i128>| bound.zip(one).map(|(a, b)| a + b);
-        let (left, right) = match op {
-            BinOp::Lt => (left.at_most(minus(right.hi)), right.at_least(plus(left.lo))),
-            BinOp::Lte => (left.at_most(right.hi), right.at_least(left.lo)),
-            BinOp::Gt => (left.at_least(plus(right.lo)), right.at_most(minus(left.hi))),
-            BinOp::Gte => (left.at_least(right.lo), right.at_most(left.hi)),
-            BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => {
-                let both = left.at_least(right.lo).at_most(right.hi);
-                (both, both)
-            }
-            BinOp::NotEq | BinOp::StrictNotEq | BinOp::JsStrictNotEq | BinOp::JsLooseNotEq => {
-                (exclude_point(left, right), exclude_point(right, left))
-            }
-            BinOp::Add
-            | BinOp::Sub
-            | BinOp::Mul
-            | BinOp::Div
-            | BinOp::Rem
-            | BinOp::And
-            | BinOp::Or
-            | BinOp::Shl
-            | BinOp::Shr
-            | BinOp::UShr
-            | BinOp::BitAnd
-            | BinOp::BitOr
-            | BinOp::BitXor
-            | BinOp::IMul => (left, right),
-        };
+        let (left, right) = compared(op, left_value.range, right_value.range);
         if left.is_empty() || right.is_empty() {
             return None;
         }
@@ -1374,6 +1344,41 @@ struct Guard {
     rhs: Operand,
     /// `(compared, base, offset)`: a compared local that equals `base + offset`.
     offsets: Vec<Offset>,
+}
+
+/// `left` and `right` restricted to the pairs of values `left op right` holds
+/// for; an operator that compares nothing leaves both as they are.
+fn compared(op: BinOp, left: Interval, right: Interval) -> (Interval, Interval) {
+    let one = Some(1);
+    let minus = |bound: Option<i128>| bound.zip(one).map(|(a, b)| a - b);
+    let plus = |bound: Option<i128>| bound.zip(one).map(|(a, b)| a + b);
+    match op {
+        BinOp::Lt => (left.at_most(minus(right.hi)), right.at_least(plus(left.lo))),
+        BinOp::Lte => (left.at_most(right.hi), right.at_least(left.lo)),
+        BinOp::Gt => (left.at_least(plus(right.lo)), right.at_most(minus(left.hi))),
+        BinOp::Gte => (left.at_least(right.lo), right.at_most(left.hi)),
+        BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => {
+            let both = left.at_least(right.lo).at_most(right.hi);
+            (both, both)
+        }
+        BinOp::NotEq | BinOp::StrictNotEq | BinOp::JsStrictNotEq | BinOp::JsLooseNotEq => {
+            (exclude_point(left, right), exclude_point(right, left))
+        }
+        BinOp::Add
+        | BinOp::Sub
+        | BinOp::Mul
+        | BinOp::Div
+        | BinOp::Rem
+        | BinOp::And
+        | BinOp::Or
+        | BinOp::Shl
+        | BinOp::Shr
+        | BinOp::UShr
+        | BinOp::BitAnd
+        | BinOp::BitOr
+        | BinOp::BitXor
+        | BinOp::IMul => (left, right),
+    }
 }
 
 /// Shrinks `value` by one at a bound equal to the single value `other` holds.
@@ -1871,6 +1876,13 @@ fn negative_constant_magnitude(operand: &Operand) -> Option<i64> {
     };
     (value < 0).then(|| i64::try_from(-value).ok()).flatten()
 }
+
+#[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the specification adds integers below 2^101 in `i128`"
+)]
+mod interval_properties;
 
 #[cfg(test)]
 mod tests {
