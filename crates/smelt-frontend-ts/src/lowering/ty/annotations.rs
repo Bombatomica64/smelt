@@ -11,6 +11,7 @@ mod callables;
 mod derived_records;
 mod fetch_init;
 mod field_types;
+mod filtered_arms;
 mod host_types;
 mod method_resolution;
 mod object_types;
