@@ -45,7 +45,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
-| `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`: the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `refine_sound`: where a test came out as `b`, each `int32` local lies in the range the test leaves it |
+| `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -87,14 +87,18 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
-  length, `indexOf` and `Math.clz32`; the folding of constants, which `constant` does in `f64`; and that
-  IEEE 754 rounding leaves whole numbers up to 2^53 alone;
+  length, `indexOf` and `Math.clz32`; that a list literal without a spread has as many items as it
+  lists; the folding of constants, which `constant` does in `f64`; that IEEE 754 rounding leaves whole
+  numbers up to 2^53 alone, and takes 2^53 + 1 back to 2^53 (`Sticks`);
+- for `Int32`: that `int32_counter_steps` sees every write of a counter: it is declared once, no closure
+  captures it, and each write in its body is `i + 1` or `i - 1`;
 - for `Int32`: where an `int32` record may be used as one whose member is a `number`. Trusted are the
-  table of what each container operation stores (`int32/containers.rs`), that a copy may turn an `int32`
-  into a `number` and not the reverse (`int32/records.rs`), and that a name of the wider type is only read
-  (`int32/wider.rs`): not written, passed on, stored, returned or captured, in a body that changes no
-  `int32` record. The generated code gives such a name a copy. A change made by *another* function while
-  the name is in use is not looked for, and the copy keeps the old value;
+  table of what each container operation stores (`int32/containers.rs`), and that an `int32`
+  record may be seen as one of `number` and not the reverse (`int32/records.rs`). The generated code makes
+  the wider name a view of the same object. Trusted there is that a value the `int32` cannot hold is kept
+  beside the object, and that a read at the `int32` type then throws and does not cut it. The *list*,
+  map or set around such records is still a copy: a `push` through the wider name does not reach the
+  other one. No number is cut by that, and nothing refuses it;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -146,15 +150,20 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
 
 ### `int32.json`
 
-The Rust test is `the_prover_answers_the_shared_cases` in `int32/shared_cases.rs`. There are two kinds of case.
+The Rust test is `the_prover_answers_the_shared_cases` in `int32/shared_cases.rs`. There are three kinds of case.
 
-`{"name", "op", "left", "right", "result"}`, with `op` one of `add`, `sub`, `mul`, `rem`, `join`, `and`;
+`{"name", "op", "left", "right", "result"}`, with `op` one of `add`, `sub`, `mul`, `rem`, `join`, `and`,
+`larger`, `smaller`;
 `neg` has no `right`, and `shr` and `ushr` have a `shift` in its place. A range is `[lo, hi]` with both
 ends. `null` is a `number` of which nothing is known, a shift that is no constant, or a result that is
 not proven.
 
+`{"name", "op": "counter", "left", "up", "down", "result"}`: the range of a variable that starts in `left`,
+where some write adds one (`up`) and some write takes one (`down`).
+
 `{"name", "test", "taken", "local", "range"}`: the range that `local`, an `int32`, has where `test` came
-out as `taken`. All of `int32` means that the test says nothing of it. A test is one of
+out as `taken`. All of `int32` means that the test says nothing of it. `"before"` (optional) gives locals a range of
+their own ahead of the test, `{"i": [0, 9007199254740992]}` for a counter. A test is one of
 
 - `[op, a, b]`, with `op` one of `<`, `<=`, `>`, `>=`, `==`, `!=`. An operand is the name of an `int32`
   local, an integer, or the range (or `null`) of any other expression;

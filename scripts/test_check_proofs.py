@@ -15,6 +15,7 @@ INTERVAL = {"name": "a", "op": "add", "left": [0, None], "right": [-1, 2], "resu
 INT32 = {"name": "a", "op": "add", "left": [0, 1], "right": None, "result": None}
 NARROWING = {"name": "a", "test": ["&&", ["<", "i", 5], ["!", [">", None, "n"]]], "taken": True, "local": "n",
              "range": [-1, 2]}
+COUNTER = {"name": "a", "op": "counter", "left": [0, 1], "up": True, "down": False, "result": [0, 5]}
 
 
 def zone(**changes):
@@ -51,16 +52,25 @@ class Render(unittest.TestCase):
                          "Int32.add (some (Int32.range (of_nat 0) (of_nat 1))) none ≡ none")
         self.assertEqual(
             check_proofs.render_int32(NARROWING),
-            "Int32.refine (Int32.conjunction "
+            "Int32.refine (λ n. Int32.int32) (Int32.conjunction "
             "(Int32.compare lt (Int32.local 0) (Int32.value 1 (some (Int32.range (of_nat 5) (of_nat 5))))) "
-            "(Int32.negation (Int32.compare gt (Int32.value 2 none) (Int32.local 1)))) true (λ _. Int32.int32) 1 "
+            "(Int32.negation (Int32.compare gt (Int32.value 2 none) (Int32.local 1)))) true (λ n. Int32.int32) 1 "
             "≡ Int32.range (neg_of_nat 1) (of_nat 2)")
+        before = "(λ n. cond (Bool.eqb n 0) (Int32.range (of_nat 0) (of_nat 9)) (Int32.int32))"
+        self.assertEqual(
+            check_proofs.render_int32({"name": "a", "before": {"i": [0, 9]}, "test": "opaque", "taken": False,
+                                       "local": "i", "range": [0, 9]}),
+            f"Int32.refine {before} Int32.opaque false {before} 0 ≡ Int32.range (of_nat 0) (of_nat 9)")
+        self.assertEqual(check_proofs.render_int32(COUNTER),
+                         "Int32.counter (Int32.range (of_nat 0) (of_nat 1)) true false "
+                         "≡ Int32.range (of_nat 0) (of_nat 5)")
 
     def test_an_int32_case_outside_the_format_is_refused(self):
         for case in (INT32 | {"op": "xor"}, INT32 | {"shift": 1}, INT32 | {"left": [0, None]},
                      {"name": "a", "op": "shr", "left": None, "shift": 1, "result": None},
                      NARROWING | {"taken": 1}, NARROWING | {"test": ["!", True, True]},
-                     NARROWING | {"test": ["<", "i"]}, NARROWING | {"test": ["~", True]}):
+                     NARROWING | {"test": ["<", "i"]}, NARROWING | {"test": ["~", True]},
+                     NARROWING | {"before": {"i": None}}, COUNTER | {"up": 1}, COUNTER | {"left": None}):
             with self.subTest(case), self.assertRaises(check_proofs.CaseError):
                 check_proofs.render(zones(), [INTERVAL], [case])
 

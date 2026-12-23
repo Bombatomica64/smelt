@@ -551,13 +551,12 @@ fn an_operation_that_stores_no_int32_is_accepted() -> Result<(), String> {
     .map(drop)
 }
 
-/// An int32 record under a name that says `number`, and a `number` record in a
-/// container of int32 ones: each lets a value that is no int32 reach the slot,
-/// or reads a copy of a record that has changed.
+/// An int32 record under a type that says `number` is the same object: the
+/// generated code keeps a value the field cannot hold and a read at the int32
+/// type throws, so nothing is cut and every use of the wider name is allowed.
 #[test]
-fn a_wider_name_that_is_not_only_read_is_refused() -> Result<(), String> {
-    let cases = [
-        // The name is written, or something reached from it.
+fn an_int32_record_seen_as_number_is_accepted() -> Result<(), String> {
+    all_accepted(&[
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column = 1.5; }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column += 0.5; }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { const q = p; q.column = 1.5; }\nf(c);",
@@ -565,8 +564,6 @@ fn a_wider_name_that_is_not_only_read_is_refused() -> Result<(), String> {
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, up: boolean): void { const q = up ? p : { column: 2.5 }; q.column = 1.5; }\nf(c, true);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { for (const p of ps) { p.column = 1.5; } }\nf(cs);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps[0].column = 1.5; }\nf(cs);",
-        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps[0] = { column: 1.5 }; }\nf(cs);",
-        "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps.push({ column: 1.5 }); }\nf(cs);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f([p]: Loose[]): void { p.column = 1.5; }\nf(cs);",
         "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nfunction f(l: LooseDoc): void { const at = l.at; at.column = 1.5; }\nf(d);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { Object.assign(p, { column: 1.5 }); }\nf(c);",
@@ -574,18 +571,25 @@ fn a_wider_name_that_is_not_only_read_is_refused() -> Result<(), String> {
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nclass V { static put(p: Loose): void { p.column = 1.5; } }\nV.put(c);",
         "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nl.column = 1.5;",
         "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nfunction f(): void { l.column = 1.5; }\nf();",
-        // It is passed on, returned, captured or stored.
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction g(p: Loose): void { p.column = 1.5; }\nfunction f(p: Loose): void { g(p); }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): Loose { return p; }\nf(c).column = 1.5;",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): () => void { return () => { p.column = 1.5; }; }\nf(c)();",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, held: Loose[]): void { held.push(p); }\nconst held: Loose[] = [];\nf(c, held);\nheld[0].column = 1.5;",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): { at: Loose } { const o = { at: p }; return o; }\nf(c).at.column = 1.5;",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(ps: Loose[]): void { ps.forEach((p) => { p.column = 1.5; }); }\nf(cs);",
-        // The record changes while its copy is read.
         "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nc.column = 2;\nconsole.log(l.column);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose, q: Cursor): number { q.column = 2; return p.column; }\nf(c, c);",
-        "const cs: Cursor[] = [];\nconst ls: Loose[] = cs;\ncs.push({ column: 1 });\nconsole.log(ls.length);",
-        // A list, map or set takes a value of the other type.
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst wide = (x: Loose): void => { x.column = 1.5; };\ncs.forEach(wide);",
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { at: { column: 0.5 } };\nObject.assign(w, d);\nw.at.column = 1.5;",
+        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { ...d };\nw.at.column = 1.5;",
+    ])
+}
+
+/// The other direction has no such view: a `number` record used as an int32 one
+/// would have its value cut.
+#[test]
+fn a_number_record_used_as_an_int32_one_is_refused() -> Result<(), String> {
+    all_refused(&[
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(l);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(...ls);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.unshift(l);",
@@ -596,7 +600,6 @@ fn a_wider_name_that_is_not_only_read_is_refused() -> Result<(), String> {
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<string, Cursor>();\nm.set(\"a\", l);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<Cursor, string>();\nm.set(l, \"a\");",
         "const ls: Loose[] = [{ column: 1.5 }];\nls.forEach((x: Cursor) => { const n: int32 = x.column; console.log(n); });",
-        // The result, or the callback, takes one.
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.slice();",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls.filter((x) => x.column > 1);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = [...ls];",
@@ -606,24 +609,138 @@ fn a_wider_name_that_is_not_only_read_is_refused() -> Result<(), String> {
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst m = new Map<string, Loose>();\nm.set(\"a\", l);\nconst r: Cursor[] = [...m.values()];",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst see = (x: Cursor): void => { console.log(x.column); };\nls.forEach(see);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst take = (x: Cursor): number => x.column;\nls.map(take);",
-        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst wide = (x: Loose): void => { x.column = 1.5; };\ncs.forEach(wide);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst by = (a: Cursor, b: Cursor): number => a.column - b.column;\nls.sort(by);",
-        // A copy shares what its fields refer to.
-        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { at: { column: 0.5 } };\nObject.assign(w, d);\nw.at.column = 1.5;",
-        "interface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst d: Doc = { at: { column: 1 } };\nconst w: LooseDoc = { ...d };\nw.at.column = 1.5;",
         "const l: Loose = { column: 1.5 };\nconst c: Cursor = { column: 1 };\nObject.assign(c, l);",
         "const l: Loose = { column: 1.5 };\nconst c: Cursor = { ...l };",
-    ];
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst d: Record<string, Loose> = { a: l };\nconst r: Cursor[] = Object.values(d);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = Array.from(ls);",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst n: Loose[][] = [ls];\nconst r: Cursor[] = n.flat();",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst c: Cursor = l;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor[] = ls;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nconst r: Cursor = ls.find((x) => x.column > 1) ?? { column: 1 };",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\nclass B { at: Cursor = { column: 0 }; set to(v: Cursor) { this.at = v; } }\nnew B().to = l;",
+        "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ninterface Doc { at: Cursor; }\ninterface LooseDoc { at: Loose; }\nconst w: LooseDoc = { at: l };\nconst d: Doc = w;",
+    ])
+}
+
+/// What each argument of [`every_method_argument_is_proven_or_refused`] is
+/// passed to: an own, inherited, interface, overridden, abstract and optional
+/// call, a `super` call, and a plain function.
+const TAKERS: &str = "class C { x: int32 = 0; take(n: int32): void { this.x = n; } put(c: Cursor): void { this.x = c.column; } }\nclass D extends C { take(n: int32): void { super.take(n); } }\nclass E extends C { y: number = 0; }\ninterface V { take(n: int32): void; }\nabstract class A { abstract take(n: int32): void; }\nclass B extends A { x: int32 = 0; take(n: int32): void { this.x = n; } }\nfunction plain(n: int32): int32 { return n; }\nfunction three(): number { return 3; }\nconst c = new C();\nconst d: C = new D();\nconst e = new E();\nconst v: V = c;\nconst a: A = new B();\nconst m: C | undefined = c;\nconst mv: V | undefined = c;\n";
+
+/// The calls that take an int32, with `#` for the argument.
+const TAKES: [&str; 8] = [
+    "c.take(#);",
+    "d.take(#);",
+    "e.take(#);",
+    "v.take(#);",
+    "a.take(#);",
+    "m?.take(#);",
+    "mv?.take(#);",
+    "plain(#);",
+];
+
+/// Each statement has `$` where a call from [`TAKES`] goes; the argument is the
+/// one the prover has to decide.
+fn with_every_call(statements: &[(&str, &str)]) -> Vec<String> {
+    statements
+        .iter()
+        .flat_map(|(statement, argument)| {
+            TAKES.iter().map(move |call| {
+                format!(
+                    "{TAKERS}{}",
+                    statement.replace('$', &call.replace('#', argument))
+                )
+            })
+        })
+        .collect()
+}
+
+/// The argument of a method is checked against its own parameter, not against
+/// the `this` before it, however the method is reached.
+#[test]
+fn a_provable_argument_is_accepted_by_every_kind_of_call() -> Result<(), String> {
+    let programs = with_every_call(&[
+        ("const five = 5;\n$", "five"),
+        (
+            "function f(i: number): void { if (i < 10) { $ } }\nf(1);",
+            "(i | 0)",
+        ),
+        (
+            "function f(i: int32): void { if (i < 10) { $ } }\nf(1);",
+            "i + 1",
+        ),
+        ("for (let i = 0; i < 3; i++) { $ }", "i"),
+        ("for (let i = 3; i > 0; i--) { $ }", "i"),
+        ("$", "Math.max(1, 2)"),
+        ("$", "Math.min(\"abc\".length, 7)"),
+        ("$", "[1, 2].length"),
+    ]);
+    all_accepted(&programs.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// A record argument is accepted when each int32 property of it is proven.
+#[test]
+fn a_provable_record_argument_is_accepted() -> Result<(), String> {
+    let programs = [
+        "class Sub { column: int32 = 1; }\nclass Subber extends Sub { more: number = 0.5; }\nc.put(new Subber());",
+        "interface More { column: int32; label: string; }\nconst more: More = { column: 1, label: \"a\" };\nc.put(more);",
+        "function f(up: boolean): void { c.put(up ? { column: 1 } : { column: 2 }); }\nf(true);",
+        "function f(p: Cursor | undefined): void { c.put(p ?? { column: 2 }); }\nf(undefined);",
+    ]
+    .map(|statement| format!("{TAKERS}{statement}"));
+    all_accepted(&programs.each_ref().map(String::as_str))
+}
+
+/// A fraction, or a `number` nothing is known about, is refused by every kind
+/// of call: main cut `1.5` to `1` in all but the first and last.
+#[test]
+fn an_unproven_argument_is_refused_by_every_kind_of_call() -> Result<(), String> {
+    let programs = with_every_call(&[
+        ("$", "1.5"),
+        ("$", "three()"),
+        ("for (let i = 0.5; i < 3; i++) { $ }", "i"),
+        ("for (let i = 0; i < 3; i += 0.5) { $ }", "i"),
+        (
+            "for (let i = 0; i < 3; i++) { if (i > 1) { i = three(); } $ }",
+            "i",
+        ),
+        ("$", "Math.max(1, three())"),
+        ("$", "Math.max()"),
+    ]);
+    all_refused(&programs.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The diagnostic codes of `source` after the `Cursor` and `Loose` interfaces.
+fn cursor_codes(source: &str) -> Result<Vec<&'static str>, String> {
+    let program = format!(
+        "import type {{ int32 }} from \"bun\";\ninterface Cursor {{ column: int32; }}\ninterface Loose {{ column: number; }}\n{source}\n"
+    );
+    let mut ctx = HirCtx::new();
+    Ok(match lower_checked(&[("main.ts", &program)], &mut ctx)? {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.iter().map(|error| error.code).collect(),
+    })
+}
+
+/// Every program lowers; the failure lists each that does not.
+fn all_accepted(sources: &[&str]) -> Result<(), String> {
     let mut wrong = Vec::new();
-    for source in cases {
-        let program = format!(
-            "import type {{ int32 }} from \"bun\";\ninterface Cursor {{ column: int32; }}\ninterface Loose {{ column: number; }}\n{source}\n"
-        );
-        let mut ctx = HirCtx::new();
-        let codes: Vec<&str> = match lower_checked(&[("main.ts", &program)], &mut ctx)? {
-            Ok(_) => Vec::new(),
-            Err(errors) => errors.iter().map(|error| error.code).collect(),
-        };
+    for source in sources {
+        let codes = cursor_codes(source)?;
+        if !codes.is_empty() {
+            wrong.push(format!("{source}\n  got {codes:?}"));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// Every program has one diagnostic, about an int32.
+fn all_refused(sources: &[&str]) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for source in sources {
+        let codes = cursor_codes(source)?;
         if !matches!(codes[..], [code] if code.starts_with("smelt::int32-")) {
             wrong.push(format!("{source}\n  got {codes:?}"));
         }
