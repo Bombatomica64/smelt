@@ -557,8 +557,9 @@ impl ModuleBuilder<'_> {
     /// `str()`, `repr()` and an f-string interpolation.
     fn has_python_text(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::PyInt | Type::Float | Type::Bool | Type::PyStr | Type::PyValue | Type::None(_)) => true,
-            Some(Type::Optional(item, _) | Type::List(item)) => self.has_python_text(*item),
+            // The type argument writes the text of a type parameter's value.
+            Some(Type::PyInt | Type::Float | Type::Bool | Type::PyStr | Type::PyValue | Type::None(_) | Type::TypeParam { .. }) => true,
+            Some(Type::Optional(item, _) | Type::List(item) | Type::Set(item)) => self.has_python_text(*item),
             // A union of such members writes its live member's text (the
             // emitter's `union_has_py_repr` holds the same condition).
             Some(Type::Union(union_members)) => {
@@ -572,14 +573,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Tuple(items)) => {
                 (1..=6).contains(&items.len()) && items.iter().all(|item| self.has_python_text(*item))
             }
-            Some(Type::Set(item)) => matches!(
-                self.ctx.krate.types.get(*item),
-                Some(Type::PyInt | Type::Bool | Type::PyStr | Type::PyValue)
-            ),
-            Some(Type::Dict(key, value)) => {
-                matches!(self.ctx.krate.types.get(*key), Some(Type::PyInt | Type::Bool | Type::PyStr | Type::PyValue))
-                    && self.has_python_text(*value)
-            }
+            Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
             // A class instance shows its `__repr__` inside a container; a
             // class with only `__str__` has `CPython`'s address-bearing repr,
             // which no port can reproduce.
@@ -598,6 +592,22 @@ impl ModuleBuilder<'_> {
             ),
             _ => false,
         }
+    }
+
+    /// Whether `print` asks for the text of a `ty` as `str(x)` does, instead of
+    /// leaving it to the console: a class instance, a container of
+    /// `collections`, and a value that is, or holds, one of a type parameter.
+    fn prints_through_text(&self, ty: TypeId) -> bool {
+        self.class_text_method(ty, false).is_some()
+            || self.py_collection_item_type(ty).is_some()
+            || self.holds_type_param(ty) && self.has_python_text(ty)
+    }
+
+    /// Whether a value of type `ty` is, or holds, one of a type parameter.
+    fn holds_type_param(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|kind| {
+            matches!(kind, Type::TypeParam { .. }) || kind.children().any(|child| self.holds_type_param(child))
+        })
     }
 
     /// The method that answers `repr(x)` (`repr`) or `str(x)` for a class

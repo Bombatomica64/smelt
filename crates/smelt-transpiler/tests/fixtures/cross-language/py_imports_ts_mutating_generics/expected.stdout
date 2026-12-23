@@ -1,0 +1,7 @@
+True
+5 True
+6 3
+True b {'later': 'c'} ['a', 'b', 'c']
+True
+B
+('c', True) ['a', 'b', 'c']
