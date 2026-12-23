@@ -29,6 +29,7 @@ use smelt_hir::{
 
 use super::super::support::is_implemented_overload_signature;
 use super::super::{ModuleBuilder, RestParam};
+use super::forward_arrows::ConstFunction;
 use super::phases::ModuleFacts;
 use crate::SmeltError;
 use crate::lowering::peel::{Wrappers, peel};
@@ -409,14 +410,7 @@ impl ModuleBuilder<'_> {
             Expression::FunctionExpression(function)
                 if kind == VariableDeclarationKind::Const && function.body.is_some() =>
             {
-                let declared = self.with_function_type_parameter_scope(
-                    function.type_parameters.as_deref(),
-                    FunctionSignature::of_function(function),
-                    |this, type_params| this.predeclared_function(function, name, type_params),
-                );
-                if let Ok(item) = declared {
-                    self.reserve(name, Item::Function(item));
-                }
+                self.reserve_function_at(name, function);
             }
             // A class expression names a class, not a value of one.
             Expression::ClassExpression(_) => {}
@@ -461,23 +455,41 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Reserve the item of the arrow constant `name` that `declarator` declares,
-    /// unless a module before this one needed it already.
-    pub(super) fn reserve_arrow(
+    /// Reserve the item of the constant `name`, which `declarator` declares as
+    /// `function`, unless a module before this one needed it already.
+    pub(super) fn reserve_const_function(
         &mut self,
         name: &str,
-        arrow: &ArrowFunctionExpression<'_>,
+        function: ConstFunction<'_, '_>,
         declarator: &VariableDeclarator<'_>,
     ) {
-        let span = self.span(arrow.span.start, arrow.span.end);
+        let source = function.span();
+        let span = self.span(source.start, source.end);
         if self.reserved_item(name, span).is_some() {
             return;
         }
-        let hint = declarator
-            .type_annotation
-            .as_ref()
-            .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok());
-        self.reserve_arrow_at(name, arrow, hint);
+        match function {
+            ConstFunction::Arrow(arrow) => {
+                let hint = declarator
+                    .type_annotation
+                    .as_ref()
+                    .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok());
+                self.reserve_arrow_at(name, arrow, hint);
+            }
+            ConstFunction::Expression(expression) => self.reserve_function_at(name, expression),
+        }
+    }
+
+    /// Reserve the item of the constant `name` holding a function expression.
+    fn reserve_function_at(&mut self, name: &str, function: &FunctionNode<'_>) {
+        let declared = self.with_function_type_parameter_scope(
+            function.type_parameters.as_deref(),
+            FunctionSignature::of_function(function),
+            |this, type_params| this.predeclared_function(function, name, type_params),
+        );
+        if let Ok(item) = declared {
+            self.reserve(name, Item::Function(item));
+        }
     }
 
     /// Reserve the item of the arrow constant `name`, whose annotation is `hint`.

@@ -190,7 +190,6 @@ impl ModuleBuilder<'_> {
         if read_outside_the_body.is_empty() {
             return;
         }
-        let called = Self::collect_called_identifiers(program);
         let (mut identity_observed, inner_reads) = Self::collect_identity_observed_names(program);
         // Another module reads a binding this module exports from a plain
         // declaration (`const x = v; export { x }`, and what
@@ -245,7 +244,7 @@ impl ModuleBuilder<'_> {
                     self.register_class_value_global_decl(
                         variable,
                         &read_outside_the_body,
-                        (&called, &later_items, test_only_reads),
+                        (&later_items, test_only_reads),
                         (
                             &identity_observed,
                             &inner_observed,
@@ -262,7 +261,7 @@ impl ModuleBuilder<'_> {
                         self.register_class_value_global_decl(
                             variable,
                             &read_outside_the_body,
-                            (&called, &later_items, test_only_reads),
+                            (&later_items, test_only_reads),
                             (
                                 &identity_observed,
                                 &inner_observed,
@@ -301,8 +300,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         decl: &oxc::ast::ast::VariableDeclaration<'_>,
         read_in_items: &HashSet<String>,
-        (called, later_items, test_only_reads): (
-            &HashSet<String>,
+        (later_items, test_only_reads): (
             &HashSet<String>,
             &HashSet<String>,
         ),
@@ -478,17 +476,9 @@ impl ModuleBuilder<'_> {
             // (`any`/union) binding's type is the dynamic boundary the source
             // declared, and the slot adds no erasure of its own.
             //
-            // Two shapes keep their existing paths. A `class` expression names a
-            // class, not an instance. And an ERASED binding the program CALLS
-            // (`const validate = wrap(fn)`, then `validate(x)`) keeps the erased
-            // call path, which a module slot does not serve yet.
-            let is_erased = matches!(
-                self.ctx.krate.types.get(ty),
-                Some(Type::Unknown | Type::Union(_))
-            );
-            if matches!(init.without_parentheses(), Expression::ClassExpression(_))
-                || (is_erased && called.contains(name) && !reserved)
-            {
+            // One shape keeps its existing path: a `class` expression names a
+            // class, not an instance.
+            if matches!(init.without_parentheses(), Expression::ClassExpression(_)) {
                 continue;
             }
             // A binding only a test module's tests and hooks read (it was a

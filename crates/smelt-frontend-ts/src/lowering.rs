@@ -269,12 +269,6 @@ pub(crate) enum ConstCollectionValue {
     Expr(ExprKind),
     /// A JavaScript `null` represented as erased unknown.
     UnknownNull,
-    /// A JavaScript array represented as erased unknown.
-    UnknownArray,
-    /// A JavaScript object-like value represented as erased unknown.
-    UnknownObject,
-    /// A JavaScript function represented as erased unknown.
-    UnknownFunction,
 }
 
 /// Literal collection value visible to nested function bodies in the same module.
