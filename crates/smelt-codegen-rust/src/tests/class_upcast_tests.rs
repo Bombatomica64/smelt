@@ -52,6 +52,8 @@ fn a_subclass_is_found_in_every_kind_of_ancestor_slot() {
         "function f(items: Set<A>): void { items.add(made()); }",
         "function f(): [A, number] { return [made(), 1]; }",
         "function f(): { part: A } { return { part: made() }; }",
+        "interface Part { part: A }\nfunction f(): Part { return { part: made() }; }",
+        "function f(held: { part: B }): Record<string, A> { return held; }",
         "function f(a: A | undefined): A { return a ?? made(); }",
         "function f(): A | string { return made(); }",
         "function f(): () => A { return made; }",

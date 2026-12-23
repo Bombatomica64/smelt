@@ -58,3 +58,18 @@ visit(seen, (part) => {
   part.cell.n = part.id;
 });
 console.log(seen.n);
+
+// A subclass instance in a literal keeps its own fields at a slot of the base.
+class Base {
+  constructor(readonly n: number) {}
+}
+class Derived extends Base {
+  constructor(n: number, readonly m: number) {
+    super(n);
+  }
+}
+function wrap(part: Derived): { part: Base } {
+  return { part };
+}
+const wrapped = wrap(new Derived(1, 2)).part;
+console.log(wrapped instanceof Derived ? wrapped.m : "lost", wrapped.n);
