@@ -82,7 +82,7 @@ const STATEMENTS: &str = concat!(
     "6 2 3\n",
     "4 none 3 3\n",
     "finally\n",
-    "3 p\n",
+    "3 plain\n",
     "inner\n",
     "3\n",
     "3\n",

@@ -35,7 +35,7 @@ fn read_can_throw(source: &str) -> bool {
             Some(function.locals.get(first.index())?.ty)
         })
         .unwrap_or_else(|| fail("no `read`".to_owned()));
-    StrayProperties::of(&mir).read_can_throw(receiver, PropertyKey::Named("v"))
+    StrayProperties::of(&mir).read_can_throw(receiver, PropertyKey::Named(&"v".to_owned()))
 }
 
 /// A write through a wider record leaves the property so for every type the

@@ -143,6 +143,10 @@ impl Mir {
 /// Mirrors the emitter's read-only `substitute_type_params_in_type`, except
 /// that this side may intern: a substituted layer that does not exist yet is
 /// added rather than silently answering the unsubstituted type.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared by lowering and the stray property analysis, and by no other crate"
+)]
 pub(crate) fn substitute_and_intern(
     types: &mut TypeInterner,
     ty: TypeId,

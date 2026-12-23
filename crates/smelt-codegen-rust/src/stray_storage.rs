@@ -107,7 +107,7 @@ impl WrittenKeys {
                     written.named.extend(name.map(str::to_owned));
                 }
                 PropertyKey::Named(name) => {
-                    written.named.insert(name.to_owned());
+                    written.named.insert(name.clone());
                 }
                 PropertyKey::Computed => {
                     written.computed.insert(through);

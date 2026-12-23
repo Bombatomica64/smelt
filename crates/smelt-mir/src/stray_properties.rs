@@ -95,7 +95,7 @@ pub enum PropertyKey<'mir> {
     /// A field, by its symbol.
     Field(Symbol),
     /// A key written in the source.
-    Named(&'mir str),
+    Named(&'mir String),
     /// A key computed at run time, which may name any property.
     Computed,
 }
@@ -105,7 +105,7 @@ impl<'mir> PropertyKey<'mir> {
     #[must_use]
     pub const fn of_index(key: &'mir Operand) -> Self {
         if let Operand::Const(Constant::String(text)) = key {
-            Self::Named(text.as_str())
+            Self::Named(text)
         } else {
             Self::Computed
         }
@@ -169,7 +169,9 @@ const fn written_property(statement: &Statement) -> Option<(LocalId, PropertyKey
                 },
             ..
         } => Some((*base, PropertyKey::of_index(key))),
-        _ => None,
+        Statement::Assign { .. } | Statement::AssignPlace { .. } | Statement::StorageLive(_) => {
+            None
+        }
     }
 }
 
@@ -189,7 +191,7 @@ impl Property {
     fn is(&self, key: PropertyKey<'_>) -> bool {
         match key {
             PropertyKey::Field(symbol) => symbol == self.symbol,
-            PropertyKey::Named(name) => name == self.name,
+            PropertyKey::Named(name) => *name == self.name,
             PropertyKey::Computed => true,
         }
     }
@@ -302,6 +304,13 @@ fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
             && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
 }
 
+/// By record (its name or its type) and property, the wider types the property is
+/// written at.
+type WiderTypes<R> = HashMap<(R, Symbol), HashSet<TypeId>>;
+
+/// A record another extends, with the type arguments it is extended at.
+type Parent<'mir> = (Symbol, &'mir [TypeId]);
+
 /// The stray-capable properties of a program (see the module docs).
 #[derive(Debug)]
 pub struct StrayProperties {
@@ -312,7 +321,7 @@ pub struct StrayProperties {
     /// What each record type and typed dictionary is seen as.
     seen: HashMap<TypeId, Seen>,
     /// By record and property, the wider types it is written at.
-    stored: HashMap<(Symbol, Symbol), HashSet<TypeId>>,
+    stored: WiderTypes<Symbol>,
 }
 
 impl StrayProperties {
@@ -334,7 +343,7 @@ impl StrayProperties {
                 found.seen.insert(TypeId(id), seen);
             }
         }
-        let mut written: HashMap<(TypeId, Symbol), HashSet<TypeId>> = HashMap::new();
+        let mut written = WiderTypes::<TypeId>::new();
         for (through, key) in property_writes(mir) {
             for view in found.views_of(through, &stated, &records) {
                 found.see_write(&view, key, &records, &mut written);
@@ -387,7 +396,7 @@ impl StrayProperties {
         view: &Seen,
         key: PropertyKey<'_>,
         records: &HashMap<Symbol, Record>,
-        written: &mut HashMap<(TypeId, Symbol), HashSet<TypeId>>,
+        written: &mut WiderTypes<TypeId>,
     ) {
         for (source, seen) in &self.seen {
             let Seen::Record(name, stored) = seen else {
@@ -420,11 +429,7 @@ impl StrayProperties {
 
     /// Stores `written` by record. The classes of one hierarchy are types of one
     /// object, so what holds of one holds of all.
-    fn store(
-        &mut self,
-        written: &HashMap<(TypeId, Symbol), HashSet<TypeId>>,
-        records: &HashMap<Symbol, Record>,
-    ) {
+    fn store(&mut self, written: &WiderTypes<TypeId>, records: &HashMap<Symbol, Record>) {
         for ((source, property), wide) in written {
             let Some(Seen::Record(name, _)) = self.seen.get(source) else {
                 continue;
@@ -552,7 +557,7 @@ fn add_declared(
             });
         }
     }
-    let parents: Vec<(Symbol, &[TypeId])> = class.map_or_else(
+    let parents: Vec<Parent<'_>> = class.map_or_else(
         || {
             interface
                 .into_iter()
@@ -598,28 +603,25 @@ fn seen_as(
     records: &HashMap<Symbol, Record>,
     ty: TypeId,
 ) -> Option<Seen> {
-    match types.get(ty)?.clone() {
-        Type::Class { name, args } => {
-            let record = records.get(&name)?;
-            let at: HashMap<Symbol, TypeId> = record.params.iter().copied().zip(args).collect();
-            let properties = record
-                .properties
-                .iter()
-                .map(|own| Property {
-                    ty: substitute_and_intern(types, own.ty, &at),
-                    ..own.clone()
-                })
-                .collect();
-            Some(Seen::Record(name, properties))
-        }
-        Type::Dict(key, value)
-            if types.get(key) == Some(&Type::String)
-                && types.get(value) != Some(&Type::Unknown) =>
-        {
-            Some(Seen::Dictionary(value))
-        }
-        _ => None,
+    let held = types.get(ty)?.clone();
+    if let Type::Class { name, args } = held {
+        let record = records.get(&name)?;
+        let at: HashMap<Symbol, TypeId> = record.params.iter().copied().zip(args).collect();
+        let properties = record
+            .properties
+            .iter()
+            .map(|own| Property {
+                ty: substitute_and_intern(types, own.ty, &at),
+                ..own.clone()
+            })
+            .collect();
+        return Some(Seen::Record(name, properties));
     }
+    let Type::Dict(key, value) = held else {
+        return None;
+    };
+    (types.get(key) == Some(&Type::String) && types.get(value) != Some(&Type::Unknown))
+        .then_some(Seen::Dictionary(value))
 }
 
 /// For each parameter of a generic function, its declared type and what each
