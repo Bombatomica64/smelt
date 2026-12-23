@@ -114,6 +114,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltRecord_K_V"),
     Entry::Blank("unknown"),
     Entry::Item("smelt_object_has_host_marker"),
+    Entry::Item("smelt_host_buffer_to_integer"),
     Entry::Item("smelt_host_buffer_marker"),
     Entry::Item("smelt_arguments_object"),
     Entry::Item("smelt_regexp_literal"),
