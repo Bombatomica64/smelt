@@ -247,7 +247,12 @@ fn the_prover_answers_the_shared_cases() -> Result<(), String> {
             wrong.push(format!("{name}: {found:?}, not {stated:?}"));
         }
     }
-    assert!(!cases.is_empty(), "the file has no case");
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    Ok(())
+    if cases.is_empty() {
+        return Err("the file has no case".to_owned());
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("\n"))
+    }
 }
