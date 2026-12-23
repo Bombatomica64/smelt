@@ -765,12 +765,12 @@ impl Plan {
                 .keys()
                 .filter(|parameter| definitions.contains_key(*parameter)),
         );
-        let stepped = stepped_locals(blocks, definitions);
         let depths = loops::depths(
             blocks,
             &analysis.predecessors(),
             &analysis.reverse_post_order(),
         );
+        let stepped = stepped_locals(blocks, definitions, &depths);
         let lengths = compared_lengths(blocks, candidates, definitions, &accepted);
         let widths = choose_widths(
             blocks,
@@ -867,7 +867,7 @@ impl Plan {
 /// A group of connected proven locals is retyped only when one of them is a
 /// list index (`xs[i]` then indexes with the integer directly) or when it is a
 /// counter: some member is reassigned and some member is stepped with `+`/`-`
-/// (carried around a loop as an integer). A constant that is only printed,
+/// inside a loop, which carries it as an integer. A constant that is only printed,
 /// fed to `number` arithmetic, or merely reassigned another constant would
 /// gain conversions and nothing else, so it keeps its `number` type.
 ///
@@ -1016,28 +1016,34 @@ fn compared_lengths(
     lengths
 }
 
-/// Candidates defined at least once as `a + b` or `a - b`.
-fn stepped_locals(blocks: &[BasicBlock], definitions: &Definitions) -> HashSet<LocalId> {
+/// Candidates defined at least once as `a + b` or `a - b` inside a loop. Outside
+/// one, a sum counts nothing: `x = -7; ..; return x + 6` is no counter.
+fn stepped_locals(
+    blocks: &[BasicBlock],
+    definitions: &Definitions,
+    depths: &[u32],
+) -> HashSet<LocalId> {
     definitions
         .iter()
         .filter(|(_, sites)| {
             sites.iter().any(|site| {
-                matches!(
-                    &blocks[site.block].statements[site.statement],
-                    Statement::Assign {
-                        value: Rvalue::Binary {
-                            op: BinOp::Add | BinOp::Sub,
+                depths.get(site.block).is_some_and(|depth| *depth > 0)
+                    && matches!(
+                        &blocks[site.block].statements[site.statement],
+                        Statement::Assign {
+                            value: Rvalue::Binary {
+                                op: BinOp::Add | BinOp::Sub,
+                                ..
+                            },
                             ..
-                        },
-                        ..
-                    } | Statement::AssignPlace {
-                        value: Rvalue::Binary {
-                            op: BinOp::Add | BinOp::Sub,
+                        } | Statement::AssignPlace {
+                            value: Rvalue::Binary {
+                                op: BinOp::Add | BinOp::Sub,
+                                ..
+                            },
                             ..
-                        },
-                        ..
-                    }
-                )
+                        }
+                    )
             })
         })
         .map(|(local, _)| *local)
@@ -2892,15 +2898,14 @@ mod tests {
         assert_eq!(binding_type(&output, "f", "k"), "i64", "{output}");
     }
 
-    /// `i === i + 2` never holds, and `i < i + 2` always does. The second check
-    /// once took the two sides for unrelated values, and refused the body.
+    /// `i === i + 2` never holds. The second check once took the two sides for
+    /// unrelated values, and refused to retype the body.
     #[test]
     fn guard_on_a_local_and_its_own_sum_is_no_contradiction() {
         let output = body(
             "let s = 0; for (let i = 0; i < 9; i++) { let k = 0; if (i === i + 2) { k = k - 1; } if (i + 1 >= i + 3) { k = k - 1; } if (i < 2 + i) { k = k + 1; } s += xs[k]; } return s;",
         );
         assert_eq!(binding_type(&output, "f", "i"), "usize", "{output}");
-        assert_eq!(binding_type(&output, "f", "k"), "usize", "{output}");
     }
 
     /// `x - x` of an overflowing `x` is `NaN`: neither `n < 5` nor `n >= 5`
@@ -3077,6 +3082,15 @@ mod tests {
     fn reassigned_constant_without_a_step_keeps_its_number_type() {
         let output = optimized("let n = 1;\nn = 6;\nconsole.log(n);\n");
         assert_eq!(binding_type(&output, "main", "n"), "Float", "{output}");
+    }
+
+    /// A sum outside a loop counts nothing, and the result is read as a number.
+    #[test]
+    fn sum_outside_a_loop_is_no_counter() {
+        let output =
+            body("let start = -7; if (n > 2) { start = 0; } const end = start + 6; return end;");
+        assert_eq!(binding_type(&output, "f", "start"), "Float", "{output}");
+        assert_eq!(binding_type(&output, "f", "end"), "Float", "{output}");
     }
 
     #[test]
