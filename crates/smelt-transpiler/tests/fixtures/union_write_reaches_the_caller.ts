@@ -26,7 +26,7 @@ interface AField { kind: "a"; size: number }
 interface BField { kind: "b"; size: number }
 type UField = AField | BField;
 interface Holder { shape: UField }
-const writeField = (h: Holder): void => { h.shape.size = 14; };
+function writeField(h: Holder): void { h.shape.size = 14; }
 interface AItem { kind: "a"; size: number }
 interface BItem { kind: "b"; size: number }
 type UItem = AItem | BItem;
