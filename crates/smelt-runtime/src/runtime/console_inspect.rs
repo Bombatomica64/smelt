@@ -343,6 +343,13 @@ impl SmeltInspect for f64 {
     fn smelt_inspect_is_hole(&self) -> bool { smelt_is_number_hole(*self) }
 }
 
+// @smelt:if int32_values
+impl SmeltInspect for i32 {
+    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(f64::from(*self)) }
+    fn smelt_inspect_is_number(&self) -> bool { true }
+}
+
+// @smelt:end
 impl SmeltInspect for i64 {
     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(*self as f64) }
     fn smelt_inspect_is_number(&self) -> bool { true }

@@ -214,7 +214,23 @@ impl<'mir> FunctionEmitter<'mir> {
         value: &Rvalue,
     ) -> Result<Option<String>, EmitError> {
         let base_ty = self.descriptor_receiver_ty(base, field)?;
-        let Some((owner, descriptor)) = self.descriptor_for_field(base_ty, field) else {
+        if self.descriptor_for_field(base_ty, field).is_none() {
+            return Ok(None);
+        }
+        self.descriptor_write(&self.local_mut_value(base)?, base_ty, field, value)
+    }
+
+    /// The statement that writes `value` through the setter the class type
+    /// `receiver_ty` declares for `field`, on the instance `base_text`. `None`
+    /// when `field` is no accessor of it.
+    pub(super) fn descriptor_write(
+        &self,
+        base_text: &RustExpr,
+        receiver_ty: TypeId,
+        field: Symbol,
+        value: &Rvalue,
+    ) -> Result<Option<String>, EmitError> {
+        let Some((owner, descriptor)) = self.descriptor_for_field(receiver_ty, field) else {
             return Ok(None);
         };
         let Some(setter_id) = descriptor.setter else {
@@ -251,7 +267,6 @@ impl<'mir> FunctionEmitter<'mir> {
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         let method_name = self.method_rust_name(method_symbol)?;
-        let base_text = self.local_mut_value(base)?;
         // A setter that can throw answers `Result`: its error propagates as a
         // getter's does (a `try` around the store sees it through the call
         // MIR lowers it to), never dropped with the unused `Result`.
