@@ -268,7 +268,7 @@ export function make(): number {
     assert_eq!(
         rust_items(&source, &["fn make"]),
         r"fn make() -> f64 {
-let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let _smelt_tmp_1: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let values: SmeltTypedArray = SmeltTypedArray::with_elements(SmeltTypedArrayKind::BigUint64, &_smelt_tmp_1.to_vec());
 let _smelt_tmp_3: f64 = values.length();
 return _smelt_tmp_3;

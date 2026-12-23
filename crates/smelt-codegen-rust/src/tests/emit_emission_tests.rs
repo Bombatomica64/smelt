@@ -777,11 +777,11 @@ function choose(flag: boolean): unknown[] {
     assert_eq!(
         rust_items(&source, &["fn choose"]),
         r#"fn choose(flag: bool) -> SmeltList<SmeltUnknown> {
-let mut values: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(SmeltList::new(Vec::<SmeltUnknown>::new()));
+let mut values: SmeltList<SmeltUnknown> = SmeltList::new(Vec::<SmeltUnknown>::new());
 if flag {
-values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items }));
+values = SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items });
 } else {
-values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }));
+values = SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items });
 }
 return values;
 }"#

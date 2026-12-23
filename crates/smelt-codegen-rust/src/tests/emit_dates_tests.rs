@@ -491,7 +491,7 @@ let _smelt_tmp_3: bool = _smelt_tmp_2 == 1.0;
 if _smelt_tmp_3 {
 _smelt_tmp_4 = Into::<SmeltList<_>>::into(closure_arg_1.clone());
 } else {
-_smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+_smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
 }
 _smelt_tmp_4
 });
