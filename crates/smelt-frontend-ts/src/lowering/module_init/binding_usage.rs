@@ -3,6 +3,8 @@
 //! which bindings become module slots.
 
 use super::super::ModuleBuilder;
+use super::inner_objects::{InnerRead, ReadStep};
+use crate::lowering::js_text::js_str_text;
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
 use std::collections::{HashMap, HashSet};
 
@@ -96,13 +98,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// The names `statements` write anywhere, at any depth (nested functions
-    /// included), as `(written, written through a nested projection)`: an
-    /// assignment or update target, a direct write through the binding
-    /// (`name[k] = v`, `name.push(v)`), or a nested one (`name.a.b = v`).
-    /// Shadowing is ignored, so the sets over-approximate.
+    /// included): an assignment or update target, or a write through the
+    /// binding at any depth (`name[k] = v`, `name.push(v)`, `name.a.b = v`).
+    /// Shadowing is ignored, so the set over-approximates.
     pub(in crate::lowering) fn statements_written_names(
         statements: &[Statement<'_>],
-    ) -> (HashSet<String>, HashSet<String>) {
+    ) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut collector = MutatedNameCollector {
             names: HashSet::new(),
@@ -114,8 +115,8 @@ impl ModuleBuilder<'_> {
         }
         let mut written = collector.names;
         written.extend(collector.mutated_through);
-        written.extend(collector.mutated_through_nested.iter().cloned());
-        (written, collector.mutated_through_nested)
+        written.extend(collector.mutated_through_nested);
+        written
     }
 
     /// The free names `expression` reads.
@@ -363,20 +364,24 @@ impl ModuleBuilder<'_> {
     /// different object than the next read. Those bindings need the one
     /// storage a module slot gives them.
     ///
-    /// Reads that only look INTO the object do not hand it out and are not
-    /// collected: a member access or method call on it (`items.length`,
-    /// `items[0]`, `items.map(f)`), the iterable of a `for...of`, a spread
-    /// (`[...items]` copies), and `typeof items`. A write through it lifts the
+    /// Reads that only look INTO the object do not hand it out: a member access
+    /// or method call on it (`items.length`, `items[0]`, `items.map(f)`), the
+    /// iterable of a `for...of`, a spread (`[...items]` copies), and `typeof
+    /// items`. They are returned apart, as paths ([`InnerRead`]), because the
+    /// value they reach can be an object of its own. A write through it lifts the
     /// binding on its own (see [`Self::collect_mutated_names`]). The scan
     /// ignores shadowing, so it over-approximates; a spurious entry costs a
     /// slot, which still holds the binding's one value.
-    pub(super) fn collect_identity_observed_names(program: &Program<'_>) -> HashSet<String> {
+    pub(super) fn collect_identity_observed_names(
+        program: &Program<'_>,
+    ) -> (HashSet<String>, Vec<InnerRead>) {
         use oxc::ast_visit::Visit;
         let mut collector = IdentityReadCollector {
             names: HashSet::new(),
+            inner: Vec::new(),
         };
         collector.visit_program(program);
-        collector.names
+        (collector.names, collector.inner)
     }
 
     /// The module bindings a separately lowered body reads though it stands
@@ -585,6 +590,38 @@ impl ModuleBuilder<'_> {
 struct IdentityReadCollector {
     /// Names read as bare values.
     names: HashSet<String>,
+    /// The reads that look into a name.
+    inner: Vec<InnerRead>,
+}
+
+impl IdentityReadCollector {
+    /// Record a read of a part of the value `expression` names, continued by
+    /// `step` when there is one, and walk what the chain computes. `false`
+    /// when `expression` names no part of a binding, for the caller to walk.
+    fn read_into(&mut self, expression: &Expression<'_>, step: Option<ReadStep>) -> bool {
+        let Some(read) = InnerRead::of(expression) else {
+            return false;
+        };
+        self.inner.push(match step {
+            Some(last) => read.then(last),
+            None => read,
+        });
+        self.visit_computed_keys(expression);
+        true
+    }
+
+    /// Walk the keys a chain of member accesses computes.
+    fn visit_computed_keys(&mut self, chain: &Expression<'_>) {
+        use oxc::ast_visit::Visit;
+        match chain {
+            Expression::StaticMemberExpression(member) => self.visit_computed_keys(&member.object),
+            Expression::ComputedMemberExpression(member) => {
+                self.visit_computed_keys(&member.object);
+                self.visit_expression(&member.expression);
+            }
+            _ => {}
+        }
+    }
 }
 
 impl<'a> oxc::ast_visit::Visit<'a> for IdentityReadCollector {
@@ -598,7 +635,8 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentityReadCollector {
         &mut self,
         member: &oxc::ast::ast::StaticMemberExpression<'a>,
     ) {
-        if !matches!(member.object, Expression::Identifier(_)) {
+        let step = ReadStep::Member(member.property.name.to_string());
+        if !self.read_into(&member.object, Some(step)) {
             oxc::ast_visit::walk::walk_static_member_expression(self, member);
         }
     }
@@ -608,17 +646,21 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentityReadCollector {
         &mut self,
         member: &oxc::ast::ast::ComputedMemberExpression<'a>,
     ) {
-        if matches!(member.object, Expression::Identifier(_)) {
+        let step = match &member.expression {
+            Expression::StringLiteral(key) => ReadStep::Member(js_str_text(key.value).into_owned()),
+            _ => ReadStep::AnyMember,
+        };
+        if self.read_into(&member.object, Some(step)) {
             self.visit_expression(&member.expression);
         } else {
             oxc::ast_visit::walk::walk_computed_member_expression(self, member);
         }
     }
 
-    /// `for (.. of items)` iterates `items` without handing it out.
+    /// `for (.. of items)` reads the elements of `items`.
     fn visit_for_of_statement(&mut self, statement: &oxc::ast::ast::ForOfStatement<'a>) {
         self.visit_for_statement_left(&statement.left);
-        if !matches!(statement.right, Expression::Identifier(_)) {
+        if !self.read_into(&statement.right, Some(ReadStep::AnyMember)) {
             self.visit_expression(&statement.right);
         }
         self.visit_statement(&statement.body);
@@ -628,8 +670,11 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentityReadCollector {
     /// pattern (its defaults, its computed keys) is walked as usual.
     fn visit_variable_declarator(&mut self, declarator: &oxc::ast::ast::VariableDeclarator<'a>) {
         if !matches!(declarator.id, BindingPattern::BindingIdentifier(_))
-            && matches!(declarator.init, Some(Expression::Identifier(_)))
+            && let Some(init) = &declarator.init
+            && let Some(read) = InnerRead::of(init)
         {
+            read.bound_by(&declarator.id, &mut self.inner);
+            self.visit_computed_keys(init);
             self.visit_binding_pattern(&declarator.id);
         } else {
             oxc::ast_visit::walk::walk_variable_declarator(self, declarator);
@@ -638,16 +683,18 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentityReadCollector {
 
     /// `...items` copies the elements out.
     fn visit_spread_element(&mut self, spread: &oxc::ast::ast::SpreadElement<'a>) {
-        if !matches!(spread.argument, Expression::Identifier(_)) {
+        if !self.read_into(&spread.argument, Some(ReadStep::AnyMember)) {
             oxc::ast_visit::walk::walk_spread_element(self, spread);
         }
     }
 
     /// `typeof items` reads only its kind.
     fn visit_unary_expression(&mut self, unary: &oxc::ast::ast::UnaryExpression<'a>) {
-        if !(unary.operator == oxc::syntax::operator::UnaryOperator::Typeof
-            && matches!(unary.argument, Expression::Identifier(_)))
+        if unary.operator == oxc::syntax::operator::UnaryOperator::Typeof
+            && InnerRead::of(&unary.argument).is_some()
         {
+            self.visit_computed_keys(&unary.argument);
+        } else {
             oxc::ast_visit::walk::walk_unary_expression(self, unary);
         }
     }
@@ -741,8 +788,8 @@ impl<'a> oxc::ast_visit::Visit<'a> for ReadNameCollector {
 /// The names a module's statements assign to, and how deeply.
 ///
 /// One pass collects all three sets so a module-level binding's treatment --
-/// a reassigned cell, a write THROUGH a cell, or a nested write the lowering
-/// still refuses -- is decided from the whole module rather than per statement.
+/// a reassigned cell, a write THROUGH a cell, or a write inside a container the
+/// cell holds -- is decided from the whole module rather than per statement.
 struct MutatedNameCollector {
     /// Names observed as an assignment or update target.
     names: HashSet<String>,
@@ -758,10 +805,8 @@ struct MutatedNameCollector {
     /// Names reached as the base of a NESTED assignment target — `name[a][b] =
     /// …`, `name.a.b = …`.
     ///
-    /// Still blocks. The inner projection has to produce a value, and whether
-    /// that value shares storage with the cell is the handle-versus-value
-    /// question `Place::Global` exists to avoid asking; guessing it is how a
-    /// write gets silently lost. See `hono-h6-place-global.md` (in git history).
+    /// Kept apart for the one container on the way that is no shared handle, a
+    /// tuple (`ModuleBuilder::refuse_tuple_write_inside_binding`).
     mutated_through_nested: HashSet<String>,
 }
 
@@ -831,6 +876,23 @@ impl<'a> oxc::ast_visit::Visit<'a> for MutatedNameCollector {
             self.record_write_through_base(&member.object, true);
         }
         oxc::ast_visit::walk::walk_call_expression(self, call);
+    }
+
+    /// `delete conf.width` takes a property off the one object, as an
+    /// assignment puts one on it.
+    fn visit_unary_expression(&mut self, unary: &oxc::ast::ast::UnaryExpression<'a>) {
+        if unary.operator == oxc::syntax::operator::UnaryOperator::Delete {
+            match unary.argument.get_inner_expression() {
+                Expression::StaticMemberExpression(member) => {
+                    self.record_write_through_base(&member.object, true);
+                }
+                Expression::ComputedMemberExpression(member) => {
+                    self.record_write_through_base(&member.object, true);
+                }
+                _ => {}
+            }
+        }
+        oxc::ast_visit::walk::walk_unary_expression(self, unary);
     }
 
     fn visit_simple_assignment_target(

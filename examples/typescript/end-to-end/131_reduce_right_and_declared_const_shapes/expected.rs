@@ -5463,10 +5463,15 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 // @smelt:prelude-end — generated program below
 
 thread_local! {
-    static SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0: ::std::cell::RefCell<SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)>> = ::std::cell::RefCell::new(smelt_global_init__paths__10());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1: ::std::cell::RefCell<SmeltList<f64>> = ::std::cell::RefCell::new(smelt_global_init__replacement__12());
+    static SMELT_GLOBAL_PATHS_0: ::std::cell::RefCell<SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)>> = ::std::cell::RefCell::new(smelt_global_init__paths__4());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1: ::std::cell::RefCell<SmeltList<f64>> = ::std::cell::RefCell::new(smelt_global_init__replacement__11());
 }
-fn smelt_global_init__paths__10() -> SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> {
+fn smelt_global_init__replacement__11() -> SmeltList<f64> {
+    let _smelt_tmp_0: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
+    return _smelt_tmp_0;
+}
+
+fn smelt_global_init__paths__4() -> SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> {
     let _smelt_tmp_0: (JsString, f64) = (JsString::from("id"), 0.0);
     let _smelt_tmp_1: (JsString, f64) = (JsString::from("post"), 1.0);
     let _smelt_tmp_2: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_0.clone(), _smelt_tmp_1.clone()]; smelt_list_items }));
@@ -5478,56 +5483,44 @@ fn smelt_global_init__paths__10() -> SmeltRecord<JsString, (f64, SmeltList<(JsSt
     return _smelt_tmp_7;
 }
 
-fn smelt_global_init__replacement__12() -> SmeltList<f64> {
-    let _smelt_tmp_0: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
-    return _smelt_tmp_0;
-}
-
 fn main() {
-    let _smelt_tmp_12: JsString;
-    let _smelt_tmp_15: JsString;
-    let _smelt_tmp_17: SmeltList<JsString>;
-    let _smelt_tmp_20: SmeltList<JsString>;
-    let _smelt_tmp_23: SmeltList<f64>;
-    let _smelt_tmp_28: ::std::rc::Rc<dyn Fn(f64, i64, &SmeltList<f64>) -> f64>;
-    let _smelt_tmp_29: SmeltList<f64>;
-    let _smelt_tmp_30: JsString;
-    let _smelt_tmp_2: (JsString, f64) = (JsString::from("id"), 0.0);
-    let _smelt_tmp_3: (JsString, f64) = (JsString::from("post"), 1.0);
-    let _smelt_tmp_4: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()]; smelt_list_items }));
-    let _smelt_tmp_5: (f64, SmeltList<(JsString, f64)>) = (0.0, _smelt_tmp_4);
-    let _smelt_tmp_6: (JsString, f64) = (JsString::from("tag"), 2.0);
-    let _smelt_tmp_7: SmeltList<(JsString, f64)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_6.clone()]; smelt_list_items }));
-    let _smelt_tmp_8: (f64, SmeltList<(JsString, f64)>) = (1.0, _smelt_tmp_7);
-    let paths: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SmeltRecord::from([(JsString::from("/users/:id/posts/:post"), _smelt_tmp_5), (JsString::from("/tags/:tag"), _smelt_tmp_8)]);
+    let _smelt_tmp_4: JsString;
+    let _smelt_tmp_7: JsString;
+    let _smelt_tmp_9: SmeltList<JsString>;
+    let _smelt_tmp_12: SmeltList<JsString>;
+    let _smelt_tmp_15: SmeltList<f64>;
+    let _smelt_tmp_20: ::std::rc::Rc<dyn Fn(f64, i64, &SmeltList<f64>) -> f64>;
+    let _smelt_tmp_21: SmeltList<f64>;
+    let _smelt_tmp_22: JsString;
+    SMELT_GLOBAL_PATHS_0.with(|_| ());
     let replacement: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items }));
-    let _smelt_tmp_11: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/users/:id/posts/:post"));
-    _smelt_tmp_12 = JsString::from(smelt_json_stringify(&_smelt_tmp_11.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_12); };
-    let _smelt_tmp_14: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/tags/:tag"));
-    _smelt_tmp_15 = JsString::from(smelt_json_stringify(&_smelt_tmp_14.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_15); };
-    _smelt_tmp_17 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_18: JsString = visit_order(_smelt_tmp_17);
-    let _ = { println!("{}", _smelt_tmp_18); };
-    _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_21: JsString = forward_order(_smelt_tmp_20);
-    let _ = { println!("{}", _smelt_tmp_21); };
-    _smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 10.0]; smelt_list_items }));
-    let _smelt_tmp_24: f64 = last_minus_rest(_smelt_tmp_23);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_24)); };
-    let _smelt_tmp_26: f64 = handler_index(JsString::from("/tags/:tag"));
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_26)); };
-    _smelt_tmp_28 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: i64, _arg0: &SmeltList<f64>| {
+    let _smelt_tmp_3: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/users/:id/posts/:post"));
+    _smelt_tmp_4 = JsString::from(smelt_json_stringify(&_smelt_tmp_3.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    let _ = { println!("{}", _smelt_tmp_4); };
+    let _smelt_tmp_6: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/tags/:tag"));
+    _smelt_tmp_7 = JsString::from(smelt_json_stringify(&_smelt_tmp_6.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    let _ = { println!("{}", _smelt_tmp_7); };
+    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
+    let _smelt_tmp_10: JsString = visit_order(_smelt_tmp_9);
+    let _ = { println!("{}", _smelt_tmp_10); };
+    _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
+    let _smelt_tmp_13: JsString = forward_order(_smelt_tmp_12);
+    let _ = { println!("{}", _smelt_tmp_13); };
+    _smelt_tmp_15 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 10.0]; smelt_list_items }));
+    let _smelt_tmp_16: f64 = last_minus_rest(_smelt_tmp_15);
+    let _ = { println!("{}", smelt_console_number(_smelt_tmp_16)); };
+    let _smelt_tmp_18: f64 = handler_index(JsString::from("/tags/:tag"));
+    let _ = { println!("{}", smelt_console_number(_smelt_tmp_18)); };
+    _smelt_tmp_20 = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: i64, _arg0: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = closure_arg_0 + closure_arg_1 as f64;
     _smelt_tmp_2
     });
-    _smelt_tmp_29 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: i64, _arg0: &SmeltList<f64>| {
+    _smelt_tmp_21 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: i64, _arg0: &SmeltList<f64>| {
     let _smelt_tmp_2: f64 = closure_arg_0 + closure_arg_1 as f64;
     _smelt_tmp_2
     }); let smelt_array = replacement; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_30 = JsString::join(_smelt_tmp_29.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_30); };
+    _smelt_tmp_22 = JsString::join(_smelt_tmp_21.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
+    let _ = { println!("{}", _smelt_tmp_22); };
     return;
 }
 
@@ -5539,7 +5532,7 @@ fn main() {
 use super::*;
 
 pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
-    let _smelt_tmp_3: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
+    let _smelt_tmp_3: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
     let path_data: Option<(f64, SmeltList<(JsString, f64)>)> = _smelt_tmp_3.get(&path);
     let seed: SmeltRecord<JsString, f64> = SmeltRecord::from([]);
     let _smelt_tmp_6: (f64, SmeltList<(JsString, f64)>) = path_data.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '1')"));
@@ -5588,7 +5581,7 @@ pub(crate) fn last_minus_rest(values: SmeltList<f64>) -> f64 {
 }
 
 pub(crate) fn handler_index(path: JsString) -> f64 {
-    let _smelt_tmp_1: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_SMELT_IDENTITY__PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
+    let _smelt_tmp_1: SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> = SMELT_GLOBAL_PATHS_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: (f64, SmeltList<(JsString, f64)>) = _smelt_tmp_1.get(&path).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
     let _smelt_tmp_3: f64 = _smelt_tmp_2.0.clone();
     return _smelt_tmp_3;
