@@ -387,7 +387,7 @@ impl FunctionEmitter<'_> {
         // around it: `?.` tests the value, and a read off an absent one throws.
         let (base, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.mir.types, receiver_ty);
-        if matches!(self.mir.types.get(base), Some(Type::Unknown)) {
+        if self.renders_erased(base)? {
             let value = receiver_text.cloned_value();
             let held = match (undefined, null) {
                 (true, true) => value.postfix(".flatten()"),
@@ -407,7 +407,6 @@ impl FunctionEmitter<'_> {
         if let Some(&Type::Optional(inner, _)) = self.mir.types.get(receiver_ty)
             && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
         {
-            let base = smelt_hir::type_normalize::peel_optional(&self.mir.types, receiver_ty).0;
             return Ok((
                 receiver_text.cloned_value().postfix(".flatten()"),
                 base,

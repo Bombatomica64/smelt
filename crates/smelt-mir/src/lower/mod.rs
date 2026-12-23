@@ -29,6 +29,7 @@ use crate::{ClosureId, Constant, FuncId, LocalId, Mir, MirClosure, MirFunction, 
 /// The `LoweringCtx` state machine, its constructors, and shared accessors.
 mod context;
 /// Expression lowering: the core `lower_expr` dispatcher and call helpers.
+mod erased_receivers;
 mod expr;
 /// Interface field flattening and generic type-parameter substitution.
 mod generics;

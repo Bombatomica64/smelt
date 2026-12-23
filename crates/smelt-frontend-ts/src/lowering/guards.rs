@@ -544,7 +544,7 @@ impl ModuleBuilder<'_> {
                 let check = body.push_expr(Expr {
                     kind: ExprKind::UnknownIs {
                         value,
-                        kind: UnknownKind::Null,
+                        kind: UnknownKind::Undefined,
                     },
                     ty: bool_ty,
                     span: self.span(binary.span.start, binary.span.end),
@@ -664,31 +664,6 @@ impl ModuleBuilder<'_> {
                     body,
                 )));
             }
-        }
-        if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(value_ty).cloned()
-            && self.static_typeof_match(inner, &expected) == Some(true)
-        {
-            let absent = body.push_expr(Expr {
-                kind: ExprKind::UnknownIs {
-                    value,
-                    kind: UnknownKind::Null,
-                },
-                ty: bool_ty,
-                span: self.span(binary.span.start, binary.span.end),
-            });
-            let present = self.unary_bool_expr(UnaryOp::Not, absent, binary.span, body);
-            if matches!(
-                binary.operator,
-                BinaryOperator::StrictInequality | BinaryOperator::Inequality
-            ) {
-                return Ok(Some(self.unary_bool_expr(
-                    UnaryOp::Not,
-                    present,
-                    binary.span,
-                    body,
-                )));
-            }
-            return Ok(Some(present));
         }
         if let Some(matches_kind) = self.static_typeof_match(value_ty, &expected) {
             let result = if matches!(

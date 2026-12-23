@@ -50,7 +50,7 @@ use smelt_hir::{
     BinOp, Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, Stmt, Type, TypeInterner,
 };
 
-use super::passes::erased_reads::member_read_can_throw;
+use super::erased_receivers::ErasedReceivers;
 
 /// The volatile locals of every HIR body; see the module docs.
 #[derive(Debug, Default)]
@@ -61,6 +61,8 @@ pub(super) struct VolatileLocals {
     early_reads: HashMap<BodyId, HashSet<ExprId>>,
     /// The `&&` and `||` whose right side must not run needlessly, by body.
     branches: HashMap<BodyId, HashSet<ExprId>>,
+    /// The types whose members are read off an erased value.
+    erased: ErasedReceivers,
 }
 
 impl VolatileLocals {
@@ -90,21 +92,28 @@ impl VolatileLocals {
         }
         spread_into_captures(&krate.bodies, &mut by_body);
         let assigned_fields = assigned_fields(krate);
+        let erased = ErasedReceivers::of_hir(krate);
         let early_reads = krate
             .bodies
             .iter()
-            .map(|body| (body.id, early_reads(body, krate, &assigned_fields)))
+            .map(|body| (body.id, early_reads(body, krate, &assigned_fields, &erased)))
             .collect();
         let branches = krate
             .bodies
             .iter()
-            .map(|body| (body.id, branches(body, &krate.types)))
+            .map(|body| (body.id, branches(body, &krate.types, &erased)))
             .collect();
         Self {
             by_body,
             early_reads,
             branches,
+            erased,
         }
+    }
+
+    /// The types whose members are read off an erased value.
+    pub(super) const fn erased_receivers(&self) -> &ErasedReceivers {
+        &self.erased
     }
 
     /// Whether `local` of `body` is volatile.
@@ -130,23 +139,26 @@ impl VolatileLocals {
 }
 
 /// The `&&` and `||` of `body` whose right side can run code or throw.
-fn branches(body: &Body, types: &TypeInterner) -> HashSet<ExprId> {
+fn branches(body: &Body, types: &TypeInterner, erased: &ErasedReceivers) -> HashSet<ExprId> {
     let mut runs_code = HashMap::new();
     let mut throws = HashMap::new();
     (0..)
         .map(ExprId)
         .zip(&body.exprs)
-        .filter_map(|(id, expr)| match expr.kind {
-            ExprKind::BinOp {
+        .filter_map(|(id, expr)| {
+            let ExprKind::BinOp {
                 op: BinOp::And | BinOp::Or,
                 rhs,
                 ..
-            } => Some((id, rhs)),
-            _ => None,
+            } = expr.kind
+            else {
+                return None;
+            };
+            Some((id, rhs))
         })
         .filter(|(_, rhs)| {
             can_run_code(body, types, *rhs, &mut runs_code)
-                || can_throw(body, types, *rhs, &mut throws)
+                || can_throw(body, types, erased, *rhs, &mut throws)
         })
         .map(|(id, _)| id)
         .collect()
@@ -158,6 +170,7 @@ fn branches(body: &Body, types: &TypeInterner) -> HashSet<ExprId> {
 fn can_throw(
     body: &Body,
     types: &TypeInterner,
+    erased: &ErasedReceivers,
     id: ExprId,
     memo: &mut HashMap<ExprId, bool>,
 ) -> bool {
@@ -166,10 +179,10 @@ fn can_throw(
     }
     let answer = expr_kind(body, id).is_some_and(|kind| {
         kind.is_fallible()
-            || is_checked_read(body, types, kind)
+            || is_checked_read(body, types, erased, kind)
             || children(kind)
                 .into_iter()
-                .any(|child| can_throw(body, types, child, memo))
+                .any(|child| can_throw(body, types, erased, child, memo))
     });
     memo.insert(id, answer);
     answer
@@ -178,18 +191,26 @@ fn can_throw(
 /// Whether `kind` reads a value through a check that fails for some: a member of
 /// an erased value, a value that has to be present, or one taken as a narrower
 /// type than it is held at.
-fn is_checked_read(body: &Body, types: &TypeInterner, kind: &ExprKind) -> bool {
-    match kind {
-        ExprKind::PresentValue { .. } | ExprKind::UnknownCast { .. } => true,
-        ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } => {
-            expr_type(body, *receiver).is_some_and(|ty| member_read_can_throw(types, ty))
-        }
-        ExprKind::TypeAssert { value } => matches!(
+fn is_checked_read(
+    body: &Body,
+    types: &TypeInterner,
+    erased: &ErasedReceivers,
+    kind: &ExprKind,
+) -> bool {
+    if let ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } = kind {
+        return expr_type(body, *receiver)
+            .is_some_and(|ty| erased.member_read_can_throw(types, ty));
+    }
+    if let ExprKind::TypeAssert { value } = kind {
+        return matches!(
             expr_type(body, *value).and_then(|ty| types.get(ty)),
             Some(Type::Optional(..) | Type::Unknown | Type::Union(_))
-        ),
-        _ => false,
+        );
     }
+    matches!(
+        kind,
+        ExprKind::PresentValue { .. } | ExprKind::UnknownCast { .. }
+    )
 }
 
 /// The type of the expression at `id` of `body`.
@@ -426,6 +447,7 @@ fn early_reads(
     body: &Body,
     krate: &smelt_hir::Crate,
     assigned_fields: &FieldWrites,
+    erased: &ErasedReceivers,
 ) -> HashSet<ExprId> {
     let types = &krate.types;
     // One memo per question, each keyed by expression within this body and
@@ -461,7 +483,7 @@ fn early_reads(
                         .and_then(|index| body.exprs.get(index))
                         .map(|receiver_expr| receiver_expr.ty);
                     // One that can throw throws before the later sibling runs.
-                    receiver_ty.is_some_and(|ty| member_read_can_throw(types, ty))
+                    receiver_ty.is_some_and(|ty| erased.member_read_can_throw(types, ty))
                         || krate.symbols.get(*field).is_some_and(|name| {
                             receiver_ty.is_some_and(|ty| assigned_fields.may_write(types, ty, name))
                         })

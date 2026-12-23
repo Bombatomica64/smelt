@@ -18,13 +18,14 @@
 //!
 //! A call with an unwind edge needs nothing: its arguments are read under it.
 
-use smelt_hir::{Span, Type, TypeId, TypeInterner};
+use smelt_hir::{Span, Type, TypeInterner};
 
 use crate::{
     BasicBlock, BlockId, BodyOwner, Callee, ExceptionHandler, LocalDecl, LocalId, Mir, Operand,
     Place, Read, ReadMut, Rvalue, Statement, Terminator,
 };
 
+use super::super::erased_receivers::ErasedReceivers;
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
 use super::checked_reads::{Check, call_destinations, guard_statement, insert_checks, push_temp};
@@ -40,6 +41,7 @@ pub(in crate::lower) fn guard_erased_reads(
     mir: &mut Mir,
     facts: &mut LoweringFacts,
 ) -> Result<(), LowerError> {
+    let erased = ErasedReceivers::of_mir(mir);
     let Mir {
         functions,
         closures,
@@ -71,6 +73,7 @@ pub(in crate::lower) fn guard_erased_reads(
             continue;
         };
         let mut body = GuardedBody {
+            erased: &erased,
             types,
             locals,
             blocks,
@@ -84,15 +87,6 @@ pub(in crate::lower) fn guard_erased_reads(
     Ok(())
 }
 
-/// Whether a member read of a value of type `receiver` throws when the value is
-/// absent: only an erased value can be absent and still have the member read.
-pub(in crate::lower) fn member_read_can_throw(types: &TypeInterner, receiver: TypeId) -> bool {
-    matches!(
-        types.get(receiver),
-        Some(Type::Unknown | Type::TypeParam { .. })
-    )
-}
-
 /// How a statement with a throwing read gets the unwind edge.
 enum Guard {
     /// The statement becomes the call.
@@ -103,6 +97,8 @@ enum Guard {
 
 /// One body whose reads are being guarded.
 struct GuardedBody<'a> {
+    /// The types held erased.
+    erased: &'a ErasedReceivers,
     /// The program's types.
     types: &'a mut TypeInterner,
     /// The body's locals.
@@ -187,7 +183,7 @@ impl GuardedBody<'_> {
     fn is_erased(&self, local: LocalId) -> bool {
         self.locals
             .get(local.index())
-            .is_some_and(|decl| member_read_can_throw(self.types, decl.ty))
+            .is_some_and(|decl| self.erased.member_read_can_throw(self.types, decl.ty))
     }
 
     /// Takes each throwing read of `position` into a temporary of its own, read

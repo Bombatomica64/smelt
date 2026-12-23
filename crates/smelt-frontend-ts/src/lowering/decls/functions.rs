@@ -616,7 +616,8 @@ impl ModuleBuilder<'_> {
     ///
     /// Both have to match: `""` is the zero value of `string`, but the one of
     /// `string | null` is `null`, the one of a union is its first member's,
-    /// and the one of an erased or generic type is `undefined`.
+    /// and the one of an erased or generic type is `undefined`, an object type
+    /// without a declaration of its own included.
     ///
     /// `= 0` is never one: JavaScript applies a default exactly when the
     /// argument is `undefined`, and the `number` carrier spells `undefined` as
@@ -627,9 +628,9 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn initializer_is_type_zero_default(
         &self,
         initializer: &Expression<'_>,
-        ty: smelt_hir::TypeId,
+        ty_id: smelt_hir::TypeId,
     ) -> bool {
-        let Some(ty) = self.ctx.krate.types.get(ty) else {
+        let Some(ty) = self.ctx.krate.types.get(ty_id) else {
             return false;
         };
         match initializer {
@@ -645,7 +646,12 @@ impl ModuleBuilder<'_> {
                 array.elements.is_empty() && matches!(ty, Type::List(_))
             }
             Expression::ObjectExpression(object) => {
-                object.properties.is_empty() && matches!(ty, Type::Dict(..) | Type::Class { .. })
+                object.properties.is_empty()
+                    && match ty {
+                        Type::Dict(..) => true,
+                        Type::Class { .. } => !self.class_type_erases_to_unknown(ty_id),
+                        _ => false,
+                    }
             }
             Expression::NewExpression(new_expr) => {
                 let Expression::Identifier(callee) = &new_expr.callee else {

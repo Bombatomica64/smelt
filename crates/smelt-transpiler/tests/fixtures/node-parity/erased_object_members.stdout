@@ -1,0 +1,4 @@
+x caught Cannot read properties of null (reading 'domain')
+1 caught Cannot read properties of null (reading 'a')
+true caught Cannot read properties of null (reading 'secure')
+false,true,true,false,false,false,true true,false,false,true,false,true,false false,true,true,false,true,false,false

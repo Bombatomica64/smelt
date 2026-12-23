@@ -18,22 +18,12 @@ use crate::{
 
 use super::context::LoweringCtx;
 use super::late_check::IndexedReceiver;
-use super::passes::erased_reads::member_read_can_throw;
 use super::transcribe::transcribed_op_pattern;
 use super::{
     LowerError, LoweredMutationReceiver, MutationWriteback, lower_literal, lower_literal_as,
 };
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
-
-/// What one side of a branch answers.
-#[derive(Clone, Copy)]
-enum Arm {
-    /// The value of an expression, evaluated only there.
-    Expr(ExprId),
-    /// The boolean the condition has decided.
-    Decided(bool),
-}
 
 /// A lookup in a record: the record read and the key.
 type RecordLookup = (ExprId, ExprId);
@@ -108,9 +98,9 @@ impl LoweringCtx<'_> {
                 if self.volatile_locals.is_branch(self.body.id, expr_id) =>
             {
                 let arms = if *op == BinOp::And {
-                    [Arm::Expr(*rhs), Arm::Decided(false)]
+                    [Some(*rhs), None]
                 } else {
-                    [Arm::Decided(true), Arm::Expr(*rhs)]
+                    [None, Some(*rhs)]
                 };
                 self.lower_branch(*lhs, arms, &expr)?
             }
@@ -142,7 +132,7 @@ impl LoweringCtx<'_> {
                 cond,
                 then_expr,
                 else_expr,
-            } => self.lower_branch(*cond, [Arm::Expr(*then_expr), Arm::Expr(*else_expr)], &expr)?,
+            } => self.lower_branch(*cond, [Some(*then_expr), Some(*else_expr)], &expr)?,
             ExprKind::ListLit(items) => {
                 let lowered_items = items
                     .iter()
@@ -1506,9 +1496,9 @@ impl LoweringCtx<'_> {
             span,
             Rvalue::Binary {
                 op: if matches!(absent, Constant::Undefined) {
-                    smelt_hir::BinOp::JsStrictEq
+                    BinOp::JsStrictEq
                 } else {
-                    smelt_hir::BinOp::Eq
+                    BinOp::Eq
                 },
                 lhs: read.clone(),
                 rhs: Operand::Const(absent.clone()),
@@ -1556,11 +1546,12 @@ impl LoweringCtx<'_> {
     }
 
     /// The value of `expr`, which is that of the first of `arms` where `cond`
-    /// holds and of the second where it does not.
+    /// holds and of the second where it does not. An arm without an expression
+    /// answers `cond` itself.
     fn lower_branch(
         &mut self,
         cond: ExprId,
-        arms: [Arm; 2],
+        arms: [Option<ExprId>; 2],
         expr: &Expr,
     ) -> Result<Operand, LowerError> {
         let cond_operand = self.lower_expr(cond)?;
@@ -1574,11 +1565,14 @@ impl LoweringCtx<'_> {
         })?;
         // Where each arm falls through, if it does not diverge.
         let mut tails = Vec::with_capacity(arms.len());
-        for (block, arm) in [then_block, else_block].into_iter().zip(arms) {
+        for ((block, holds), arm) in [(then_block, true), (else_block, false)]
+            .into_iter()
+            .zip(arms)
+        {
             self.switch_to(block);
             let value = match arm {
-                Arm::Expr(value) => self.lower_expr(value)?,
-                Arm::Decided(answer) => Operand::Const(Constant::Bool(answer)),
+                Some(value) => self.lower_expr(value)?,
+                None => Operand::Const(Constant::Bool(holds)),
             };
             self.block_mut()?.statements.push(Statement::Assign {
                 dest,
@@ -1625,7 +1619,10 @@ impl LoweringCtx<'_> {
         // A member of an erased value: the read throws when the value is
         // absent (`x && !!x[k]`).
         if let ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } = kind
-            && member_read_can_throw(&self.krate.types, self.hir_expr(receiver)?.ty)
+            && self
+                .volatile_locals
+                .erased_receivers()
+                .member_read_can_throw(&self.krate.types, self.hir_expr(receiver)?.ty)
         {
             return Ok(false);
         }

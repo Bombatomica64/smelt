@@ -5,7 +5,9 @@
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::{FileId, Type};
 
-use crate::{Callee, LocalKind, Mir, MirFunction, Rvalue, Terminator, lower_hir, validate};
+use crate::{
+    Callee, LocalKind, Mir, MirFunction, Rvalue, Statement, Terminator, lower_hir, validate,
+};
 
 /// Fails the test with `message`.
 fn fail(message: String) -> ! {
@@ -15,9 +17,15 @@ fn fail(message: String) -> ! {
 /// The program that declares `f(v: any, w: any)` with `body`, as `kind` of
 /// function.
 fn lowered(kind: &str, body: &str) -> Mir {
-    let source = format!("{kind} f(v: any, w: any, o: {{ x: unknown }}) {{\n{body}\n}}\n");
+    lower_source(&format!(
+        "{kind} f(v: any, w: any, o: {{ x: unknown }}) {{\n{body}\n}}\n"
+    ))
+}
+
+/// The MIR of `source`.
+fn lower_source(source: &str) -> Mir {
     let mut ctx = HirCtx::new();
-    let hir = to_hir(&source, FileId(0), &mut ctx);
+    let hir = to_hir(source, FileId(0), &mut ctx);
     assert!(hir.is_ok(), "HIR: {hir:?}");
     let mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
     assert_eq!(validate(&mir), Vec::new());
@@ -121,22 +129,41 @@ fn an_index_read_off_an_erased_value_is_guarded() {
 /// guarded operation answers into a temporary of its type.
 #[test]
 fn a_variable_written_twice_is_not_the_calls_own() {
-    let mir = lowered(
-        "function",
+    for body in [
         "let same = false; try { same = v.size === w.size; } catch { return 2; } return same;",
-    );
-    let destinations: Vec<_> = function(&mir)
-        .blocks
-        .iter()
-        .filter_map(|block| match &block.terminator {
-            Some(Terminator::Call {
-                dest,
-                unwind: Some(_),
-                ..
-            }) => function(&mir).locals.get(dest.index()),
-            _ => None,
-        })
-        .collect();
-    assert!(matches!(destinations[..], [dest] if matches!(dest.kind, LocalKind::Temp)));
-    assert_eq!(erased_temps(&mir), 0);
+        "let x: any; try { x = w ? v.x : \"off\"; } catch { return 2; } return x;",
+    ] {
+        let mir = lowered("function", body);
+        let blocks = &function(&mir).blocks;
+        let guarded_into: Vec<_> = blocks
+            .iter()
+            .filter_map(|block| match &block.terminator {
+                Some(Terminator::Call {
+                    dest,
+                    unwind: Some(_),
+                    ..
+                }) => Some(*dest),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(guarded_into.len(), 1, "{body}");
+        let written_twice = blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter_map(Statement::defs)
+            .any(|dest| guarded_into.contains(&dest));
+        assert!(!written_twice, "{body}");
+    }
+}
+
+/// An object type without a declaration is held erased, and a member of it is
+/// guarded; one of a declared type is read as it is.
+#[test]
+fn only_an_undeclared_object_type_is_guarded() {
+    let types = "type U = { a?: string } & ({ b: 1 } | { b?: 2 });\ninterface D { a?: string }\n";
+    for (ty, expected) in [("U", 1), ("D", 0)] {
+        let body = "try { return v.a; } catch { return 2; }";
+        let mir = lower_source(&format!("{types}function f(v: {ty}) {{\n{body}\n}}\n"));
+        assert_eq!(guarded(&mir).len(), expected, "{ty}");
+    }
 }

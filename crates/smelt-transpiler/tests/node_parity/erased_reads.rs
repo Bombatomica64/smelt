@@ -63,3 +63,25 @@ fn short_circuit_operands() -> TestResult {
         format!("a boolean operand is erased:\n{both}"),
     )
 }
+
+/// Behaviour, against Node: a read off an absent object whose type is held
+/// erased reaches its `catch`, and `typeof` of a missing member is
+/// `"undefined"`.
+#[test]
+fn erased_object_members() -> TestResult {
+    verified_program("erased_object_members", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `?.[key]` of an absent generic element and of an
+/// absent erased value is `undefined`.
+#[test]
+fn optional_computed_reads() -> TestResult {
+    verified_program("optional_computed_reads", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a chain whose `?.` starts at a typed value and goes
+/// on through erased members, ending in a read, a call or a builtin method.
+#[test]
+fn erased_chain_links() -> TestResult {
+    verified_program("erased_chain_links", &[]).map(drop)
+}

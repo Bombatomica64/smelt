@@ -237,7 +237,7 @@ impl ModuleBuilder<'_> {
             let lowered = this.with_stmt_block(
                 block,
                 |this| -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-                    let receiver = this.expression(object, body)?;
+                    let receiver = this.chain_link_value(object, body)?;
                     let receiver_ty = Self::expr_ty(body, receiver);
                     if !matches!(this.ctx.krate.types.get(receiver_ty), Some(Type::Unknown)) {
                         return Ok(None);
@@ -729,10 +729,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let tested = link_below(link)
             .and_then(|below| continued_member_object(below, link_is_optional(link)));
+        let mut read = |this: &mut Self, arena: &mut Body| this.expression(link, arena);
         let mut rest = |this: &mut Self, arena: &mut Body| {
-            this.after_optional_member(tested, false, link.span(), arena, &mut |this, arena| {
-                this.expression(link, arena)
-            })
+            this.after_optional_member(tested, false, link.span(), arena, &mut read)
         };
         let earlier = self.after_optional_call(link_below(link), link.span(), body, &mut rest)?;
         earlier.map_or_else(|| rest(self, body), Ok)

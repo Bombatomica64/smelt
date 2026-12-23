@@ -12,6 +12,7 @@ use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::{BindingPattern, Expression, FormalParameter};
 use smelt_hir::{
     Body, Expr, ExprKind, LocalDecl, LocalId, Pattern, Span, Stmt, Symbol, Type, TypeId,
+    UnknownKind,
 };
 
 /// A parameter whose value the body still has to default or destructure.
@@ -80,19 +81,27 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type `param` of type `ty` arrives at, with the default its body
-    /// applies: the type admits `undefined` when there is one.
+    /// applies: the type admits `undefined` when there is one. An erased one
+    /// ([`Self::holds_undefined`]) already does.
     pub(in crate::lowering) fn defaulted_parameter_abi<'src>(
         &mut self,
         param: &'src FormalParameter<'src>,
         ty: TypeId,
     ) -> (TypeId, Option<&'src Expression<'src>>) {
         let default = self.parameter_default(param, ty);
-        let abi = if default.is_some() {
+        let abi = if default.is_some() && !self.holds_undefined(ty) {
             smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
         } else {
             ty
         };
         (abi, default)
+    }
+
+    /// Whether a value of type `ty` is held erased, `undefined` included, so
+    /// that an optional slot of that type needs no `Option` around it.
+    pub(in crate::lowering) fn holds_undefined(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown))
+            || self.class_type_erases_to_unknown(ty)
     }
 
     /// The name and span of the local that receives `param`, the function's
@@ -162,9 +171,8 @@ impl ModuleBuilder<'_> {
         default: &Expression<'_>,
         body: &mut Body,
     ) -> Result<(LocalId, TypeId), SmeltError> {
-        let inner_ty = match self.ctx.krate.types.get(param.ty) {
-            Some(Type::Optional(inner, _)) => *inner,
-            _ => param.ty,
+        let Some(&Type::Optional(inner_ty, _)) = self.ctx.krate.types.get(param.ty) else {
+            return self.replace_undefined_parameter(param, default, body);
         };
         let fallback = self.expression_with_hint(default, body, Some(inner_ty))?;
         let optional = body.push_expr(Expr {
@@ -176,8 +184,7 @@ impl ModuleBuilder<'_> {
         // would replace the `null` too, and only `undefined` selects a default.
         let (base, _, admits_null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, param.ty);
-        let keeps_null =
-            admits_null || matches!(self.ctx.krate.types.get(base), Some(Type::Unknown));
+        let keeps_null = admits_null || self.holds_undefined(base);
         let kind = if keeps_null {
             ExprKind::OptionalDefault { optional, fallback }
         } else {
@@ -208,5 +215,56 @@ impl ModuleBuilder<'_> {
             },
         );
         Ok((applied, inner_ty))
+    }
+
+    /// Assign the default to an erased parameter that holds `undefined`.
+    ///
+    /// The value and its absence are one erased value, so the parameter itself
+    /// receives the default: there is no other type to bind it at.
+    fn replace_undefined_parameter(
+        &mut self,
+        param: &BoundParam<'_>,
+        default: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<(LocalId, TypeId), SmeltError> {
+        let place = Expr {
+            kind: ExprKind::Local(param.local),
+            ty: param.ty,
+            span: param.span,
+        };
+        let received = body.push_expr(place.clone());
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let absent = body.push_expr(Expr {
+            kind: ExprKind::UnknownIs {
+                value: received,
+                kind: UnknownKind::Undefined,
+            },
+            ty: bool_ty,
+            span: param.span,
+        });
+        let then_block = body.push_block(param.span);
+        let value = self.with_stmt_block(then_block, |this| {
+            this.expression_with_hint(default, body, Some(param.ty))
+        })?;
+        // An object literal is built as the erased value it is stored as.
+        if let Some(literal) = usize::try_from(value.0)
+            .ok()
+            .and_then(|index| body.exprs.get_mut(index))
+            && matches!(literal.kind, ExprKind::DictLit(_))
+        {
+            literal.ty = param.ty;
+        }
+        let target = body.push_expr(place);
+        body.push_stmt_to_block(then_block, Stmt::Assign { target, value });
+        let root = body.root;
+        body.push_stmt_to_block(
+            root,
+            Stmt::If {
+                cond: absent,
+                then_block,
+                else_block: None,
+            },
+        );
+        Ok((param.local, param.ty))
     }
 }
