@@ -110,8 +110,8 @@ impl FunctionEmitter<'_> {
                     "    let {mutability}{name}: {} = if {} {{ {then_text} }} else {{ {else_text} }};\n",
                     self.local_declaration_type(*then_dest, local.ty)?,
                     self.truthy_operand_expr(cond)?.delimited(),
-                    then_text = then_text.delimited(),
-                    else_text = else_text.delimited()
+                    then_text = then_text.as_block_value(),
+                    else_text = else_text.as_block_value()
                 ));
                 self.mark_local_declared(*then_dest);
                 return self.emit_block(self.block(*then_target)?, out);

@@ -355,8 +355,8 @@ pub(crate) struct EmitContext {
     /// The closure each function-typed slot provably holds, computed on first
     /// ask ([`slot_function_names`]).
     slot_functions: std::cell::OnceCell<slot_function_names::SlotFunctions>,
-    /// See [`crate::generic_lifting::ErasedArgumentMemo`].
-    erased_arguments: crate::generic_lifting::ErasedArgumentMemo,
+    /// See [`crate::generic_lifting::LiftingFacts`].
+    lifting_facts: crate::generic_lifting::LiftingFacts,
     /// What this program demands of the runtime, computed once.
     demand: RuntimeDemand,
     /// See [`Self::linked_functions`].
@@ -686,7 +686,7 @@ impl EmitContext {
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
-            erased_arguments: ::std::cell::RefCell::default(),
+            lifting_facts: crate::generic_lifting::LiftingFacts::default(),
             generic_functions: RefCell::new(HashSet::new()),
             generic_demotions: RefCell::default(),
             map_key_bounds: map_key_bounds::plan(mir),
@@ -1158,7 +1158,11 @@ impl EmitContext {
                             // container of `T` may be rebuilt at an erased seam.
                             (!emitter.erased_seams_keep_identity()?)
                                 .then_some("an element of a container of `T` is erased (a rebuild)")
-                        } else if !crate::generic_lifting::type_params_stay_opaque(mir, function) {
+                        } else if !crate::generic_lifting::type_params_stay_opaque(
+                            mir,
+                            function,
+                            &self.lifting_facts,
+                        ) {
                             Some("a type parameter is inspected or constrained (MIR)")
                         } else if !emitter.signature_spells_own_type_params()? {
                             Some("the signature does not spell every type parameter")

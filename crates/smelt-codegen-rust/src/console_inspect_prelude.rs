@@ -179,10 +179,75 @@ pub(crate) struct ViewInspect {
     pub getters: Vec<String>,
 }
 
+/// Which object an inspected struct holds.
+pub(crate) struct InspectedInstance {
+    /// A Rust expression of the class name Node prints before the braces: a
+    /// literal, or the name the instance itself carries. The empty string is an
+    /// object shape's (Node shows a plain object).
+    pub constructor: String,
+    /// The subclasses whose cell a base class's handle can hold, each drawn as
+    /// itself.
+    pub subclasses: Vec<InspectedSubclass>,
+}
+
+/// One subclass a base class's handle can hold ([`InspectedInstance`]).
+pub(crate) struct InspectedSubclass {
+    /// The subclass's Rust type name.
+    pub rust_name: String,
+    /// The parameters of the base each of its own is, by position.
+    pub params: Vec<usize>,
+}
+
+impl InspectedInstance {
+    /// An instance of the class named `constructor`, and of no other.
+    pub(crate) fn of(constructor: &str) -> Self {
+        Self {
+            constructor: format!("{constructor:?}"),
+            subclasses: Vec::new(),
+        }
+    }
+
+    /// The statements that draw `self` as the subclass's instance it holds.
+    fn as_subclass_text(&self, generics: Option<&InspectGenerics>) -> String {
+        if self.subclasses.is_empty() {
+            return String::new();
+        }
+        let mut text =
+            "        let smelt_instance_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n"
+                .to_owned();
+        for InspectedSubclass { rust_name, params } in &self.subclasses {
+            let names = params
+                .iter()
+                .filter_map(|index| generics?.params.get(*index).map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let (args, draw) = if params.is_empty() {
+                (
+                    names,
+                    format!("{INSPECT_TRAIT}::smelt_inspect(&smelt_instance, ctx, depth)"),
+                )
+            } else {
+                let inspectors = params
+                    .iter()
+                    .map(|index| param_inspector_name(*index))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (
+                    format!("<{names}>"),
+                    format!("smelt_instance.{INSPECT_WITH_METHOD}(ctx, depth, {inspectors})"),
+                )
+            };
+            text.push_str(&format!(
+                "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_instance_any).downcast::<::std::cell::RefCell<{rust_name}Inner{args}>>() {{ let smelt_instance = {rust_name}(smelt_cell); return {draw}; }}\n"
+            ));
+        }
+        text
+    }
+}
+
 /// Render `impl SmeltInspect` for one generated record struct.
 ///
-/// `constructor` is the source class name Node prints before the braces, or
-/// empty for an object shape (Node shows a plain object). `reference` selects
+/// `instance` says whose class name and fields are drawn. `reference` selects
 /// the shared-cell storage (`struct Name(Rc<RefCell<NameInner>>)`), whose
 /// fields are read through one borrow of the cell. `live` marks a live record
 /// (`emitter::live_view`): once one of its views has added or deleted a
@@ -198,7 +263,7 @@ pub(crate) struct ViewInspect {
 #[must_use]
 pub(crate) fn struct_impl_text(
     rust_name: &str,
-    constructor: &str,
+    instance: &InspectedInstance,
     fields: &[InspectField],
     reference: bool,
     live: bool,
@@ -207,7 +272,8 @@ pub(crate) fn struct_impl_text(
     generics: Option<&InspectGenerics>,
 ) -> String {
     let receiver = if reference { "__smelt_inner" } else { "self" };
-    let mut text = "\n".to_owned();
+    let constructor = &instance.constructor;
+    let mut text = format!("\n{}", instance.as_subclass_text(generics));
     if live {
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }
@@ -241,7 +307,7 @@ pub(crate) fn struct_impl_text(
             }
         }
         text.push_str(&format!(
-            "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    "
+            "        smelt_inspect_object(ctx, depth, {constructor}, &entries)\n    "
         ));
         return inspect_impl_text(rust_name, generics, &text, "");
     }
@@ -316,7 +382,7 @@ pub(crate) fn struct_impl_text(
         ));
     }
     text.push_str(&format!(
-        "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    "
+        "        smelt_inspect_object(ctx, depth, {constructor}, &entries)\n    "
     ));
     inspect_impl_text(rust_name, generics, &text, "")
 }
@@ -409,7 +475,7 @@ mod tests {
     fn struct_impl_distinguishes_absent_shape_properties() {
         let text = struct_impl_text(
             "Point",
-            "",
+            &InspectedInstance::of(""),
             &[
                 InspectField {
                     key: "x".to_owned(),
@@ -446,7 +512,7 @@ mod tests {
         );
         let reference = struct_impl_text(
             "Node",
-            "Node",
+            &InspectedInstance::of("Node"),
             &[InspectField {
                 key: "next".to_owned(),
                 rust_name: "next".to_owned(),
@@ -481,7 +547,7 @@ mod tests {
     fn generic_struct_impl_takes_an_inspector_per_parameter() {
         let text = struct_impl_text(
             "Cell",
-            "Cell",
+            &InspectedInstance::of("Cell"),
             &[InspectField {
                 key: "held".to_owned(),
                 rust_name: "held".to_owned(),

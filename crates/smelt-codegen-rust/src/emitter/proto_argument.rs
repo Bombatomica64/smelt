@@ -4,8 +4,8 @@
 //! A method read off an erased instance is called through the erased call
 //! ABI, which hands the adapter a `Vec<SmeltUnknown>`. A data parameter is
 //! rebuilt through `SmeltFromUnknown`; a CALLBACK parameter (`otherwise(handler:
-//! (value: unknown) => unknown)`) and a REST parameter (`with(...args)`) have no
-//! such impl. The method's own emitter knows how each such parameter is spelled
+//! (value: unknown) => unknown)`), a REST parameter (`with(...args)`) and one the
+//! body changes in place (`&mut`) have no such impl. The method's own emitter knows how each such parameter is spelled
 //! in its signature (`parameter_decl_type`: a borrowed `&dyn Fn`, a generic
 //! `&F0`, an owned `Rc<dyn Fn>`, `&mut`), so it renders the argument at exactly
 //! that type.
@@ -17,6 +17,15 @@ use crate::rust::RustExpr;
 use smelt_mir::LocalId;
 
 impl FunctionEmitter<'_> {
+    /// Whether the method's signature takes `param` as `&mut`: its body
+    /// changes the argument in place (`add(into: A[]) { into.push(this) }`).
+    pub(crate) fn takes_mutable_reference(&self, param: LocalId) -> Result<bool, EmitError> {
+        Ok(matches!(
+            self.parameter_passing(param)?,
+            ParameterPassing::MutableReference
+        ))
+    }
+
     /// The argument for the method parameter `param`, extracted from the erased
     /// value `erased` (an expression of type `SmeltUnknown`) and borrowed the
     /// way the method's signature takes it.

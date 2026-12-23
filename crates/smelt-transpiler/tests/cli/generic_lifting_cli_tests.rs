@@ -446,7 +446,7 @@ console.log(isGiven<string>(), isGiven(0), isGiven(''), isGiven(box));
 
 /// The program of [`any_parameter_passed_along_is_an_implicit_generic`].
 const ANY_PARAMETERS_SOURCE: &str = r#"function sink(x: any, label: string): string {
-  return label + String(x);
+  return x.length === 0 ? label : label + String(x);
 }
 function forward(x: any, label: string): string {
   return sink(x, label);
@@ -491,7 +491,7 @@ main();
 ///   `T`, asks only `w == null`) and `variadic` (a rest list beside it) take
 ///   `x` as a Rust generic, and their callers pass `5`, `"s"` and `[1, 2]`
 ///   at their own types, not through the erased carrier;
-/// - `sink` (`String(x)` reads the value) and `rebind` (reassigns `x`) keep
+/// - `sink` (`x.length` reads into the value) and `rebind` (reassigns `x`) keep
 ///   `SmeltUnknown`;
 /// - `isNothing` keeps `SmeltUnknown`: a caller passes `undefined`, and a
 ///   generic `()` would lose `undefined` against `null`.
@@ -974,8 +974,8 @@ fn key_bound_alone_demands_its_trait() -> TestResult {
 }
 
 /// Rule (`generic_lifting::body_only_moves`): an optional-chain member read
-/// off a value typed as a bare type parameter (`key?.toString()` with
-/// `key?: K`, `args[0]?.toString()` with `args: [key?: K]`) inspects that
+/// off a value typed as a bare type parameter (`key?.valueOf()` with
+/// `key?: K`, `args[0]?.valueOf()` with `args: [key?: K]`) inspects that
 /// `K`, as a projected place (`obj.name`) does; the optional chain lowers to
 /// its own `OptionalField` rvalue, which the rule did not look at.
 ///
@@ -988,11 +988,11 @@ fn key_bound_alone_demands_its_trait() -> TestResult {
 #[test]
 fn optional_chain_member_read_inspects_the_type_parameter() -> TestResult {
     let source = r#"function describe<K extends object>(...args: [key?: K]): string {
-  if (args.length === 1) return "got " + args[0]?.toString();
+  if (args.length === 1) return "got " + args[0]?.valueOf();
   return "none";
 }
 function describe2<K>(key?: K): string {
-  return "got " + key?.toString();
+  return "got " + key?.valueOf();
 }
 console.log(describe([1, 2]), describe(), describe2(5), describe2("s"));
 "#;

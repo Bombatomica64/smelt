@@ -46,6 +46,8 @@
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
 //!   parameter, about (see [`collect_dynamic_class_triggers`]), or
+//! - its instances reach a slot of an ancestor that lacks one of its fields
+//!   (see `crate::class_upcasts`), or
 //! - it contains itself by value, directly or through other shapes (see
 //!   [`collect_by_value_cycle_triggers`]), or
 //! - it is an object shape a typed dictionary is converted to, which then
@@ -117,6 +119,9 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
     );
     collect_thrown_class_triggers(mir, &mut references);
     collect_dynamic_class_triggers(mir, &mut references);
+    // A subclass instance in a slot of an ancestor whose struct cannot hold
+    // it (`crate::class_upcasts`).
+    references.extend(crate::class_upcasts::lossy_upcasts(mir));
     // A Python exception instance travels inside the raised
     // `SmeltPyException` and is recovered by a downcast of its shared cell
     // (`docs/design/python-exceptions.md`), so the caught name and the raised
@@ -1030,6 +1035,16 @@ pub(crate) fn for_each_value_flow_into_parts(
     scan_value_flows(mir, true, flow);
 }
 
+/// The fields of the record type named `record` (a class, heritage included,
+/// or an object shape); a name the program does not declare has none.
+pub(crate) fn record_fields(mir: &Mir, record: Symbol) -> Vec<smelt_mir::MirField> {
+    if let Some(class) = crate::classes::find_class(mir, record) {
+        return crate::classes::effective_class_fields(mir, class);
+    }
+    mir.interface_named(record)
+        .map_or_default(|interface| crate::classes::effective_interface_fields(mir, interface))
+}
+
 /// The declared type of the field `field` of the record type named `record`
 /// (a class, heritage included, or an object shape).
 pub(crate) fn record_field_type(
@@ -1037,24 +1052,14 @@ pub(crate) fn record_field_type(
     record: Symbol,
     field: Symbol,
 ) -> Option<smelt_hir::TypeId> {
-    let fields = match crate::classes::find_class(mir, record) {
-        Some(class) => crate::classes::effective_class_fields(mir, class),
-        None => crate::classes::effective_interface_fields(
-            mir,
-            mir.interfaces
-                .iter()
-                .find(|interface| interface.name == record)?,
-        ),
-    };
-    fields
+    record_fields(mir, record)
         .into_iter()
         .find(|candidate| candidate.name == field)
         .map(|candidate| candidate.ty)
 }
 
-/// The declared type of the property spelled `key` in source of the record
-/// type named `record`.
-fn record_property_type(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_hir::TypeId> {
+/// The property spelled `key` in source of the record type named `record`.
+pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_mir::MirField> {
     let fields = match crate::classes::find_class(mir, record) {
         Some(class) => crate::classes::effective_class_fields(mir, class),
         None => crate::classes::effective_interface_fields(
@@ -1064,15 +1069,12 @@ fn record_property_type(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_hi
                 .find(|interface| interface.name == record)?,
         ),
     };
-    fields
-        .into_iter()
-        .find(|candidate| {
-            mir.names
-                .get(candidate.name)
-                .or_else(|| mir.symbols.get(candidate.name))
-                == Some(key)
-        })
-        .map(|candidate| candidate.ty)
+    fields.into_iter().find(|candidate| {
+        mir.names
+            .get(candidate.name)
+            .or_else(|| mir.symbols.get(candidate.name))
+            == Some(key)
+    })
 }
 
 /// `ty` without its optional layers.
@@ -1084,7 +1086,7 @@ pub(crate) fn strip_optionals(mir: &Mir, mut ty: smelt_hir::TypeId) -> smelt_hir
 }
 
 /// The declared type of `local` in `locals`.
-fn declared_local_type(
+pub(crate) fn declared_local_type(
     locals: &[smelt_mir::LocalDecl],
     local: LocalId,
 ) -> Option<smelt_hir::TypeId> {
@@ -1097,7 +1099,9 @@ fn declared_local_type(
 /// Whose type parameters a slot's type spells.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SlotOwner {
-    /// The body's: a local of it, or its return.
+    /// The body's, assigned the operand as it is: this local.
+    Local(LocalId),
+    /// The body's: an element of one of its containers, or its return.
     Body,
     /// The declaration's that holds the slot: a callee's parameter, a record's
     /// field. The use may have them at other types.
@@ -1126,7 +1130,7 @@ pub(crate) fn for_each_operand_flow(
             } = statement
                 && let Some(slot) = local_ty(locals, *dest)
             {
-                hand(operand, slot, SlotOwner::Body);
+                hand(operand, slot, SlotOwner::Local(*dest));
             }
             if !parts {
                 continue;
@@ -1155,8 +1159,8 @@ pub(crate) fn for_each_operand_flow(
                             let Operand::Const(smelt_mir::Constant::String(property)) = key else {
                                 continue;
                             };
-                            if let Some(slot) = record_property_type(mir, *name, property) {
-                                hand(operand, slot, SlotOwner::Declaration);
+                            if let Some(slot) = record_property(mir, *name, property) {
+                                hand(operand, slot.ty, SlotOwner::Declaration);
                             }
                         }
                     }

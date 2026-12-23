@@ -24,7 +24,7 @@
 )]
 
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::{HashMap, HashSet},
 };
 
@@ -36,13 +36,26 @@ use smelt_mir::{
 
 use crate::{
     EmitError, bound_traits::BoundTraitPlan, classes::type_param_in_dict_key, generic_bindings,
-    generic_elision::TypeParamElision, id_index,
+    generic_elision::TypeParamElision, id_index, missing_elements::MissingElements,
 };
 
-/// Per function, whether a call site passes an erased argument at a bare
-/// type-parameter position. Every call site asks about its callee, and the answer
-/// scans the callee's callers, so it is computed once per function.
-pub(crate) type ErasedArgumentMemo = RefCell<HashMap<FuncId, bool>>;
+/// What the lifting asks of the whole program, each computed on first ask.
+#[derive(Debug, Default)]
+pub(crate) struct LiftingFacts {
+    /// Per function, whether a call site passes an erased argument at a bare
+    /// type-parameter position. Every call site asks about its callee, and the
+    /// answer scans the callee's callers, so it is computed once per function.
+    erased_arguments: RefCell<HashMap<FuncId, bool>>,
+    /// The functions that may hand back a missing value.
+    missing: OnceCell<MissingElements>,
+}
+
+impl LiftingFacts {
+    /// The program's functions that may hand back a missing value.
+    fn missing(&self, mir: &Mir) -> &MissingElements {
+        self.missing.get_or_init(|| MissingElements::of(mir))
+    }
+}
 
 /// Return whether a free function's signature should emit real Rust generics.
 ///
@@ -88,17 +101,9 @@ pub(crate) fn function_emits_rust_generics(
     owned_callback_params: &HashSet<(FuncId, LocalId)>,
     bounds: &BoundTraitPlan,
     elision: &TypeParamElision,
-    erased_arguments: &ErasedArgumentMemo,
+    facts: &LiftingFacts,
 ) -> bool {
-    !liftable_type_params(
-        mir,
-        function,
-        owned_callback_params,
-        bounds,
-        elision,
-        erased_arguments,
-    )
-    .is_empty()
+    !liftable_type_params(mir, function, owned_callback_params, bounds, elision, facts).is_empty()
 }
 
 /// Whether every value whose type mentions `name` is only ever *moved* in this
@@ -121,9 +126,21 @@ pub(crate) fn function_emits_rust_generics(
 /// as an inspection. Unlisted variants therefore fall through to "inspects",
 /// which is the safe direction: a new `Rvalue` cannot silently start erasing a
 /// lifted type parameter.
-pub(crate) fn type_param_only_moved(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+pub(crate) fn type_param_only_moved(
+    mir: &Mir,
+    function: &MirFunction,
+    name: Symbol,
+    facts: &LiftingFacts,
+) -> bool {
     let mut seen: HashSet<u32> = HashSet::new();
-    body_only_moves(mir, &function.locals, &function.blocks, name, &mut seen)
+    body_only_moves(
+        mir,
+        &function.locals,
+        &function.blocks,
+        name,
+        &mut seen,
+        &|| facts.missing(mir).held_by(function),
+    )
 }
 
 /// Walk one MIR body — a function's or a closure's — for inspections of `name`.
@@ -137,12 +154,15 @@ pub(crate) fn type_param_only_moved(mir: &Mir, function: &MirFunction, name: Sym
 /// or reads into a `T` still keeps the function erased.)
 ///
 /// `seen` guards against a closure cycle; the ids are `ClosureId`'s inner value.
+/// `missing` answers whether the function may hold a missing value of a `T`
+/// ([`crate::missing_elements`]).
 fn body_only_moves(
     mir: &Mir,
     locals: &[LocalDecl],
     blocks: &[BasicBlock],
     name: Symbol,
     seen: &mut HashSet<u32>,
+    missing: &dyn Fn() -> bool,
 ) -> bool {
     let local_mentions = |local: LocalId| -> bool {
         let Ok(index) = id_index(local.0, "local index does not fit usize") else {
@@ -296,7 +316,7 @@ fn body_only_moves(
             }
         }
     }
-    let absent_only = crate::generic_inspection::absent_only_locals(locals, blocks);
+    let inspected = crate::generic_inspection::InspectedBody::of(locals, blocks, missing);
     for block in blocks {
         for statement in &block.statements {
             let value = match statement {
@@ -341,7 +361,7 @@ fn body_only_moves(
             if let Rvalue::Closure { id, .. } = value
                 && seen.insert(id.0)
                 && let Some(closure) = mir.closures.iter().find(|candidate| candidate.id == *id)
-                && !body_only_moves(mir, &closure.locals, &closure.blocks, name, seen)
+                && !body_only_moves(mir, &closure.locals, &closure.blocks, name, seen, missing)
             {
                 return false;
             }
@@ -384,13 +404,8 @@ fn body_only_moves(
             // A question answered from an erased copy of one bare `T` value
             // (`x == null`, `typeof x`, `!x`): the copy is only read, so `T`
             // itself stays opaque (`crate::generic_inspection`).
-            if crate::generic_inspection::is_scalar_inspection(
-                mir,
-                locals,
-                value,
-                name,
-                &absent_only,
-            ) {
+            if crate::generic_inspection::is_scalar_inspection(mir, locals, value, name, &inspected)
+            {
                 continue;
             }
             // An operation ON a bare `T` value reads into the `T`: `u.length`
@@ -835,7 +850,7 @@ pub(crate) fn liftable_type_params(
     owned_callback_params: &HashSet<(FuncId, LocalId)>,
     bounds: &BoundTraitPlan,
     elision: &TypeParamElision,
-    erased_arguments: &ErasedArgumentMemo,
+    facts: &LiftingFacts,
 ) -> HashSet<Symbol> {
     if function.type_params.is_empty() {
         return HashSet::new();
@@ -852,7 +867,7 @@ pub(crate) fn liftable_type_params(
         })
         .collect();
 
-    if called_with_erased_type_param_argument_memoized(mir, function, erased_arguments)
+    if called_with_erased_type_param_argument_memoized(mir, function, facts)
         || !callback_only_params_are_pinned_at_every_call_site(
             mir,
             function,
@@ -934,7 +949,7 @@ pub(crate) fn liftable_type_params(
     }
     base.into_iter()
         .filter(|name| {
-            type_param_only_moved(mir, function, *name)
+            type_param_only_moved(mir, function, *name, facts)
                 && !type_param_used_as_map_key(mir, function, *name)
         })
         .collect()
@@ -1032,7 +1047,7 @@ pub(crate) fn type_param_refusal(
     owned_callback_params: &HashSet<(FuncId, LocalId)>,
     bounds: &BoundTraitPlan,
     elision: &TypeParamElision,
-    erased_arguments: &ErasedArgumentMemo,
+    facts: &LiftingFacts,
     name: Symbol,
 ) -> Option<&'static str> {
     if !may_declare_own_generics(mir, function) {
@@ -1042,7 +1057,7 @@ pub(crate) fn type_param_refusal(
         .type_params
         .iter()
         .find(|param| param.name == name)?;
-    if called_with_erased_type_param_argument_memoized(mir, function, erased_arguments) {
+    if called_with_erased_type_param_argument_memoized(mir, function, facts) {
         return Some("a call site passes an erased argument at a type-parameter position");
     }
     if !callback_only_params_are_pinned_at_every_call_site(
@@ -1092,14 +1107,7 @@ pub(crate) fn type_param_refusal(
     }
     // Every per-parameter check passed; a parameter still outside the lifted
     // set fell to the partial-lift opacity filter.
-    let lifted = liftable_type_params(
-        mir,
-        function,
-        owned_callback_params,
-        bounds,
-        elision,
-        erased_arguments,
-    );
+    let lifted = liftable_type_params(mir, function, owned_callback_params, bounds, elision, facts);
     if !lifted.contains(&name) {
         if type_param_used_as_map_key(mir, function, name) {
             return Some("partial lift: it keys a map");
@@ -1129,11 +1137,15 @@ pub(crate) fn type_param_refusal(
 /// through its `SmeltToPropKey` bound. The record such a key indexes
 /// (`SmeltPropKeyRecord`) lives in the carrier's runtime tier, so the trial
 /// sees a carrier touch in every such body.
-pub(crate) fn type_params_stay_opaque(mir: &Mir, function: &MirFunction) -> bool {
+pub(crate) fn type_params_stay_opaque(
+    mir: &Mir,
+    function: &MirFunction,
+    facts: &LiftingFacts,
+) -> bool {
     !function.type_params.is_empty()
         && function.type_params.iter().all(|type_param| {
             crate::bound_traits::constraint_names_no_member(mir, type_param.constraint)
-                && type_param_only_moved(mir, function, type_param.name)
+                && type_param_only_moved(mir, function, type_param.name, facts)
                 && !type_param_used_as_map_key(mir, function, type_param.name)
         })
 }
@@ -1849,12 +1861,15 @@ pub(crate) fn bound_forwarding_callers(mir: &Mir, function: &MirFunction) -> Vec
 fn called_with_erased_type_param_argument_memoized(
     mir: &Mir,
     function: &MirFunction,
-    memo: &ErasedArgumentMemo,
+    facts: &LiftingFacts,
 ) -> bool {
-    let known = memo.borrow().get(&function.id).copied();
+    let known = facts.erased_arguments.borrow().get(&function.id).copied();
     known.unwrap_or_else(|| {
         let answer = called_with_erased_type_param_argument(mir, function);
-        memo.borrow_mut().insert(function.id, answer);
+        facts
+            .erased_arguments
+            .borrow_mut()
+            .insert(function.id, answer);
         answer
     })
 }
@@ -2649,10 +2664,10 @@ pub(crate) fn callback_generic_params(
     owned: &HashSet<(FuncId, LocalId)>,
     bounds: &BoundTraitPlan,
     elision: &TypeParamElision,
-    erased_arguments: &ErasedArgumentMemo,
+    facts: &LiftingFacts,
     plan: &crate::names::RustNames,
 ) -> Result<Vec<(LocalId, String)>, EmitError> {
-    if !function_emits_rust_generics(mir, function, owned, bounds, elision, erased_arguments) {
+    if !function_emits_rust_generics(mir, function, owned, bounds, elision, facts) {
         return Ok(Vec::new());
     }
     let mut taken: HashSet<String> = HashSet::new();
@@ -2703,18 +2718,12 @@ pub(crate) fn function_impl_generics_list(
     owned_callback_params: &HashSet<(FuncId, LocalId)>,
     bounds: &BoundTraitPlan,
     elision: &TypeParamElision,
-    erased_arguments: &ErasedArgumentMemo,
+    facts: &LiftingFacts,
     type_param_bounds: &str,
     key_bounds: &HashSet<(FuncId, Symbol)>,
 ) -> Result<Vec<String>, EmitError> {
-    let liftable = liftable_type_params(
-        mir,
-        function,
-        owned_callback_params,
-        bounds,
-        elision,
-        erased_arguments,
-    );
+    let liftable =
+        liftable_type_params(mir, function, owned_callback_params, bounds, elision, facts);
     if liftable.is_empty() {
         return Ok(Vec::new());
     }

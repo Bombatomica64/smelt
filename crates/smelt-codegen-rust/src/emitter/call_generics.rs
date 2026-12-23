@@ -1186,10 +1186,6 @@ impl FunctionEmitter<'_> {
         if !matches!(function.origin, HirOrigin::ClassMethod { .. }) {
             return Ok(None);
         }
-        let class_params = self.callee_class_type_params(function);
-        if class_params.is_empty() || !self.type_mentions_any(function.return_ty, &class_params) {
-            return Ok(None);
-        }
         // The receiver is `args[0]` for every emitted method call; see the
         // `ClassMethod` arm of `rendered_call`, which splits it off first.
         let Some(receiver) = args.first() else {
@@ -1200,6 +1196,10 @@ impl FunctionEmitter<'_> {
             && !matches!(function.origin, HirOrigin::ClassMethod { class, .. } if class == *name)
         {
             return Ok(Some(self.operand_ty(receiver)?));
+        }
+        let class_params = self.callee_class_type_params(function);
+        if class_params.is_empty() || !self.type_mentions_any(function.return_ty, &class_params) {
+            return Ok(None);
         }
         let ordered = self.callee_class_type_param_names(function);
         let Some(receiver_ty) =

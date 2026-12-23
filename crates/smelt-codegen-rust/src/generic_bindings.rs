@@ -585,7 +585,7 @@ pub(crate) const fn converts_element_by_element(kind: &Type) -> bool {
 /// object, so nothing written to one is missing from the other.
 ///
 /// A value enters a union that has its type as an arm, and an optional of a
-/// type it enters. A list, a map or a record of another element type is not
+/// type it enters, and an instance a slot of a class above its own. A list, a map or a record of another element type is not
 /// wrapped but rebuilt, so it does not.
 pub(crate) fn injects(
     mir: &Mir,
@@ -615,6 +615,9 @@ pub(crate) fn injects(
         // One JavaScript `number`, in two Rust types. A Python `int` and
         // `float` are two types, and print differently.
         (Type::Int | Type::FixedInt(_), Type::Float) => language == smelt_hir::Language::TypeScript,
+        (Type::Class { name, .. }, Type::Class { name: ancestor, .. }) => {
+            name != ancestor && crate::classes::is_self_or_ancestor(mir, *ancestor, *name)
+        }
         _ => false,
     }
 }
@@ -1367,7 +1370,11 @@ fn throw_channel_adapts(declared: &FunctionType, actual: &FunctionType) -> bool 
 
 /// Calls `visit` on each type parameter occurring anywhere inside `ty`, stopping
 /// at the first one it answers `true` for.
-fn visit_type_params(mir: &Mir, ty: TypeId, visit: &mut dyn FnMut(Symbol) -> bool) -> bool {
+pub(crate) fn visit_type_params(
+    mir: &Mir,
+    ty: TypeId,
+    visit: &mut dyn FnMut(Symbol) -> bool,
+) -> bool {
     match mir.types.get(ty) {
         Some(Type::TypeParam { name }) => visit(*name),
         Some(other) => other
