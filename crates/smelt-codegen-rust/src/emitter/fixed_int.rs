@@ -135,11 +135,12 @@ impl FunctionEmitter<'_> {
                 smelt_hir::bin_op_text(op),
                 argument.delimited()
             )),
-            Some("wrapping_mul") => receiver.postfix(&format!(".wrapping_mul({argument})")),
-            Some(shift) => receiver.postfix(&format!(
-                ".{shift}({} as u32)",
-                argument.as_cast_operand()
-            )),
+            Some("wrapping_mul") => {
+                receiver.postfix(format!(".wrapping_mul({})", argument.delimited()))
+            }
+            Some(shift) => {
+                receiver.postfix(format!(".{shift}({} as u32)", argument.as_cast_operand()))
+            }
         }))
     }
 
@@ -178,13 +179,11 @@ impl FunctionEmitter<'_> {
                 smelt_hir::PrimitiveCastOp::ToInt32,
                 Type::FixedInt(width),
                 Type::Float | Type::FixedInt(_),
-            ) => {
-                Some(RustExpr::cast(format!(
-                    "{operand_expr} as {}",
-                    width.rust_name(),
-                    operand_expr = operand_expr.as_cast_operand()
-                )))
-            }
+            ) => Some(RustExpr::cast(format!(
+                "{operand_expr} as {}",
+                width.rust_name(),
+                operand_expr = operand_expr.as_cast_operand()
+            ))),
             (
                 smelt_hir::PrimitiveCastOp::ToInt32,
                 Type::Optional(to, _),

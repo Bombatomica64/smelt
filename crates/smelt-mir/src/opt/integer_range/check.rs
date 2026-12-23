@@ -21,9 +21,7 @@ use std::collections::HashMap;
 use smelt_hir::{BinOp, IntWidth};
 
 use super::operations::{self, Form};
-use super::{
-    Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Interval, State, Value,
-};
+use super::{Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Interval, State, Value};
 use crate::{LocalId, Operand, Rvalue, Statement};
 
 /// The conclusions about one body.
@@ -322,13 +320,7 @@ fn in_width(width: IntWidth, value: i128) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "the emitter renders no other operator between integers"
 )]
-fn emitted(
-    form: Form,
-    source: Option<BinOp>,
-    width: IntWidth,
-    a: i128,
-    b: i128,
-) -> Option<i128> {
+fn emitted(form: Form, source: Option<BinOp>, width: IntWidth, a: i128, b: i128) -> Option<i128> {
     let shifted = |value: i128, count: Option<i64>, left: bool| {
         let count = count.map_or(b, i128::from);
         let count = u32::try_from(count).ok().filter(|count| *count < 64)?;

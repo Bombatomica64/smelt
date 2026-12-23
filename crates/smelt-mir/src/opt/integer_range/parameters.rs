@@ -11,7 +11,7 @@
 //! are a fixpoint over the program as they are over one body
 //! (`Flow.invariant` in `proofs/src/Flow.antt`).
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use smelt_hir::{IntWidth, Language, TypeId};
 
@@ -154,8 +154,10 @@ pub(super) fn solve(bodies: &[Body<'_>], known: &Known) -> Vec<Solution> {
                     continue;
                 };
                 let given = parameters.iter().map(|(position, _)| {
-                    args.get(*position)
-                        .map_or_else(|| Some(Value::any()), |arg| analysis.operand_value(arg, &state))
+                    args.get(*position).map_or_else(
+                        || Some(Value::any()),
+                        |arg| analysis.operand_value(arg, &state),
+                    )
                 });
                 let Some(entry) = entries.get_mut(&callee) else {
                     continue;
@@ -220,6 +222,35 @@ fn solve_body(body: &Body<'_>, known: &Known, entries: &Entries) -> Solution {
     Solution { states, entry }
 }
 
+/// The known parameters that are given only integers: function and position.
+pub(super) fn integers(
+    bodies: &[Body<'_>],
+    known: &Known,
+    solutions: &[Solution],
+) -> HashSet<(FuncId, usize)> {
+    let mut integers = HashSet::new();
+    for (body, solution) in bodies.iter().zip(solutions) {
+        let Some((function, parameters)) = body
+            .function
+            .and_then(|function| Some((function, known.get(&function)?)))
+        else {
+            continue;
+        };
+        integers.extend(
+            parameters
+                .iter()
+                .filter(|(_, local)| {
+                    solution
+                        .entry
+                        .get(local)
+                        .is_some_and(|value| value.whole_range().is_some())
+                })
+                .map(|(position, _)| (function, *position)),
+        );
+    }
+    integers
+}
+
 /// The first claim about a parameter that some call breaks.
 pub(super) fn broken_call(
     bodies: &[Body<'_>],
@@ -238,9 +269,10 @@ pub(super) fn broken_call(
             let state = analysis.exit_state(block, solution.states.get(block)?)?;
             let holds = parameters.iter().all(|(position, local)| {
                 let claimed = entry_of.get(&callee).and_then(|entry| entry.get(local));
-                let given = args
-                    .get(*position)
-                    .map_or_else(|| Some(Value::any()), |arg| analysis.operand_value(arg, &state));
+                let given = args.get(*position).map_or_else(
+                    || Some(Value::any()),
+                    |arg| analysis.operand_value(arg, &state),
+                );
                 match (claimed, given) {
                     (_, None) => true,
                     (Some(claimed), Some(given)) => claimed.contains(given),

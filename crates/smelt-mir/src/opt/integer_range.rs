@@ -66,11 +66,13 @@ use std::collections::{HashMap, HashSet};
 use arithmetic::Range;
 use operations::{Form, Quotients};
 use parameters::{Known, ParameterWidths, Solution};
-use smelt_hir::{BinOp, IntWidth, Language, PrimitiveCastOp, Span, Type, TypeId, TypeInterner, UnaryOp};
+use smelt_hir::{
+    BinOp, IntWidth, Language, PrimitiveCastOp, Span, Type, TypeId, TypeInterner, UnaryOp,
+};
 
 use crate::{
-    BasicBlock, BlockId, Callee, Constant, FuncId, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir, Operand,
-    Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, Callee, Constant, FuncId, GlobalProjection, LocalDecl, LocalId, LocalKind,
+    Mir, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// Largest magnitude at which every integer is exactly an `f64`.
@@ -118,14 +120,30 @@ impl IntegerRange {
         let is_analyzed = |is_generator: bool, language: Language| {
             !is_generator && language == Language::TypeScript
         };
+        for body in functions.iter_mut() {
+            if is_analyzed(body.is_generator, body.language) {
+                fold_negated_constants(&mut body.blocks);
+            }
+        }
+        for body in closures.iter_mut() {
+            if is_analyzed(body.is_generator, body.language) {
+                fold_negated_constants(&mut body.blocks);
+            }
+        }
         let (analyzed, opaque): (Vec<_>, Vec<_>) = functions
             .iter()
-            .map(|body| (is_analyzed(body.is_generator, body.language), &body.blocks[..]))
-            .chain(
-                closures
-                    .iter()
-                    .map(|body| (is_analyzed(body.is_generator, body.language), &body.blocks[..])),
-            )
+            .map(|body| {
+                (
+                    is_analyzed(body.is_generator, body.language),
+                    &body.blocks[..],
+                )
+            })
+            .chain(closures.iter().map(|body| {
+                (
+                    is_analyzed(body.is_generator, body.language),
+                    &body.blocks[..],
+                )
+            }))
             .partition(|(is_analyzed, _)| *is_analyzed);
         let known = parameters::known(
             functions,
@@ -173,6 +191,22 @@ impl IntegerRange {
     }
 }
 
+/// Writes the negation of a constant as the constant it is: `-4` arrives as an
+/// operator on `4`. `-0` is no integer, and stays.
+fn fold_negated_constants(blocks: &mut [BasicBlock]) {
+    for statement in blocks.iter_mut().flat_map(|block| &mut block.statements) {
+        if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement
+            && let Rvalue::Unary {
+                op: UnaryOp::Neg,
+                operand: Operand::Const(Constant::Float(magnitude)),
+            } = value
+            && *magnitude != 0.0
+        {
+            *value = Rvalue::Use(Operand::Const(Constant::Float(-*magnitude)));
+        }
+    }
+}
+
 /// A function's or a closure's body, to retype.
 struct BodyMut<'body> {
     /// The function, if the body is not a closure's.
@@ -214,12 +248,20 @@ fn retype_program(
     if broken.is_some() {
         return false;
     }
+    let integers = parameters::integers(&views, known, &solutions);
     let plans: Vec<Plan> = bodies
         .iter()
         .zip(&prepared)
         .zip(&solutions)
         .map(|((body, prepared), solution)| {
-            Plan::new(body.locals, body.blocks, types, prepared, solution)
+            Plan::new(
+                body.locals,
+                body.blocks,
+                types,
+                prepared,
+                solution,
+                &integers,
+            )
         })
         .collect();
     drop(views);
@@ -693,6 +735,7 @@ impl Plan {
         types: &TypeInterner,
         prepared: &Prepared,
         solution: &Solution,
+        integers: &HashSet<(FuncId, usize)>,
     ) -> Self {
         let nothing = Self {
             widths: HashMap::new(),
@@ -738,6 +781,7 @@ impl Plan {
                 quotients,
                 depths: &depths,
                 parameters: &solution.entry,
+                integers,
             },
             [&indexed, &reassigned, &stepped, &lengths],
         );
@@ -802,7 +846,9 @@ impl Plan {
             parameters,
             span,
         };
-        let divided = rewriter.divided_quotients(blocks);
+        let divided = divided_quotients(blocks, &self.forms, quotients, |local| {
+            self.widths.contains_key(&local)
+        });
         for (index, block) in blocks.iter_mut().enumerate() {
             rewriter.rewrite_block(index, block, &divided);
         }
@@ -1528,7 +1574,10 @@ impl Analysis<'_> {
             return None;
         }
         // The bounds of `compared` are for whole numbers: `x < 5` leaves 4.5.
-        let sides = [(lhs, left, left_value.whole), (rhs, right, right_value.whole)];
+        let sides = [
+            (lhs, left, left_value.whole),
+            (rhs, right, right_value.whole),
+        ];
         for (operand, refined, _) in sides.into_iter().filter(|(.., whole)| *whole) {
             if let Some(&position) = operand
                 .local()
@@ -1651,6 +1700,8 @@ struct Definers<'body> {
     depths: &'body [u32],
     /// The parameters among the candidates.
     parameters: &'body HashMap<LocalId, Value>,
+    /// The parameters of the program that are integers in every call.
+    integers: &'body HashSet<(FuncId, usize)>,
 }
 
 impl Definers<'_> {
@@ -1962,6 +2013,9 @@ fn profitable(
     definers: &Definers<'_>,
 ) -> HashSet<LocalId> {
     let roots: HashMap<LocalId, LocalId> = members.iter().copied().collect();
+    let divided = divided_quotients(blocks, definers.forms, definers.quotients, |local| {
+        roots.contains_key(&local)
+    });
     let mut scores: HashMap<LocalId, i64> = HashMap::new();
     let mut score = |local: LocalId, block: usize, points: i64| {
         if let Some(root) = roots.get(&local) {
@@ -1976,6 +2030,9 @@ fn profitable(
                 block: block_index,
                 statement: statement_index,
             };
+            if divided.contains(&site) {
+                continue;
+            }
             let mut reads_number = true;
             if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
                 statement
@@ -1983,17 +2040,19 @@ fn profitable(
                 if let Some(dest) = statement.defs()
                     && roots.contains_key(&dest)
                 {
-                    let form = definers.forms.get(&site).copied().unwrap_or(Form::Plain);
-                    score(dest, block_index, form.gain());
+                    let (form, operands) = definers.operands(site, value);
+                    if operands.iter().any(|operand| operand.local().is_some()) {
+                        score(dest, block_index, form.gain());
+                    }
                     reads_number = form == Form::Number;
                 } else if let Rvalue::Binary { op, lhs, rhs } = value
                     && is_comparison(*op)
                 {
                     let is_integer = |operand: &Operand| match operand {
                         Operand::Const(constant) => integral_constant(constant).is_some(),
-                        Operand::Copy(_) | Operand::Move(_) => {
-                            operand.local().is_some_and(|local| roots.contains_key(&local))
-                        }
+                        Operand::Copy(_) | Operand::Move(_) => operand
+                            .local()
+                            .is_some_and(|local| roots.contains_key(&local)),
                     };
                     reads_number = !is_integer(lhs) || !is_integer(rhs);
                 }
@@ -2002,13 +2061,24 @@ fn profitable(
                 statement.read_locals(|local| score(local, block_index, -1));
             }
         }
-        if let Some(terminator) = &block.terminator {
+        if let Some(Terminator::Call {
+            callee: Callee::Static(callee, _),
+            args,
+            ..
+        }) = &block.terminator
+        {
+            for (position, arg) in args.iter().enumerate() {
+                if !definers.integers.contains(&(*callee, position)) {
+                    arg.read_locals(&mut |local| score(local, block_index, -1));
+                }
+            }
+        } else if let Some(terminator) = &block.terminator {
             terminator.reads(|operand| {
                 operand.read_locals(&mut |local| score(local, block_index, -1));
             });
         }
     }
-    // Each call may have to convert the argument.
+    // A call may have to convert the argument. That is counted here, once.
     for parameter in definers.parameters.keys() {
         score(*parameter, usize::MAX, -1);
     }
@@ -2046,6 +2116,35 @@ fn accepted_comparison(
         .into_iter()
         .any(|operand| operand.local().is_some());
     (side_ok(lhs) && side_ok(rhs) && any_local).then(|| (lhs.clone(), rhs.clone()))
+}
+
+/// The divisions that the statements which round them now do themselves.
+fn divided_quotients(
+    blocks: &[BasicBlock],
+    forms: &Forms,
+    quotients: &Quotients,
+    is_retyped: impl Fn(LocalId) -> bool,
+) -> HashSet<Definition> {
+    let mut divided = HashSet::new();
+    for (site, form) in forms {
+        let statement = blocks
+            .get(site.block)
+            .and_then(|block| block.statements.get(site.statement));
+        if *form == Form::Quotient
+            && let Some(
+                statement
+                @ (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }),
+            ) = statement
+            && statement.defs().is_some_and(&is_retyped)
+            && let Some(quotient) = operations::rounded_quotient(value, quotients)
+        {
+            divided.insert(Definition {
+                block: quotient.block,
+                statement: quotient.statement,
+            });
+        }
+    }
+    divided
 }
 
 /// Rewrites one body after the widths are chosen.
@@ -2092,30 +2191,6 @@ impl Rewriter<'_> {
                 && self.is_integer_side(lhs)
                 && self.is_integer_side(rhs)
                 && (lhs.local().is_some() || rhs.local().is_some()))
-    }
-
-    /// The divisions that the statements which round them now do themselves.
-    fn divided_quotients(&self, blocks: &[BasicBlock]) -> HashSet<Definition> {
-        let mut divided = HashSet::new();
-        for (site, form) in self.forms {
-            let statement = blocks
-                .get(site.block)
-                .and_then(|block| block.statements.get(site.statement));
-            if *form == Form::Quotient
-                && let Some(
-                    statement @ (Statement::Assign { value, .. }
-                    | Statement::AssignPlace { value, .. }),
-                ) = statement
-                && statement.defs().is_some_and(|dest| self.is_retyped(dest))
-                && let Some(quotient) = operations::rounded_quotient(value, self.quotients)
-            {
-                divided.insert(Definition {
-                    block: quotient.block,
-                    statement: quotient.statement,
-                });
-            }
-        }
-        divided
     }
 
     /// Rewrites every statement and the terminator of the block at `index`,
@@ -2219,6 +2294,10 @@ impl Rewriter<'_> {
                     rhs,
                 } = value
                 {
+                    if let Some(kept) = operations::unchanged_operand(op, lhs, rhs) {
+                        *value = Rvalue::Use(kept.clone());
+                        return;
+                    }
                     *source = op;
                     if let Some(count) = count {
                         *rhs = Operand::Const(Constant::Int(count));
@@ -2271,6 +2350,18 @@ impl Rewriter<'_> {
         };
         if !self.is_integer_side(lhs) || !self.is_integer_side(rhs) {
             self.rewrite_rvalue(value, prelude);
+            return;
+        }
+        if let Some(kept) = operations::unchanged_operand(*op, lhs, rhs) {
+            // `x | 0` only cuts `x` to 32 bits.
+            let word = Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToInt32,
+                operand: kept.clone(),
+            };
+            *value = Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToInt32,
+                operand: self.temporary(IntWidth::I32, word, prelude),
+            };
             return;
         }
         let [lhs, rhs] = [lhs, rhs].map(|operand| match operand {
@@ -2385,9 +2476,7 @@ impl Rewriter<'_> {
                     Callee::Op(op, _) => {
                         op.reads_mut(|operand| self.rewrite_number_operand(operand, prelude));
                     }
-                    Callee::Static(_, _)
-                    | Callee::Builtin(_)
-                    | Callee::BaseInit(_) => {}
+                    Callee::Static(_, _) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
                 }
                 for arg in args {
                     self.rewrite_number_operand(arg, prelude);
@@ -2773,7 +2862,7 @@ mod tests {
     #[test]
     fn unguarded_increment_stays_float() {
         let output = optimized(
-            "function f(limit: number): number {\n  let i = 0;\n  while (true) {\n    i++;\n    if (i > limit) {\n      break;\n    }\n  }\n  return i;\n}\nconsole.log(f(3));\n",
+            "export function f(limit: number): number {\n  let i = 0;\n  while (true) {\n    i++;\n    if (i > limit) {\n      break;\n    }\n  }\n  return i;\n}\nconsole.log(f(3));\n",
         );
         assert_eq!(binding_type(&output, "f", "i"), "Float", "{output}");
     }
@@ -2817,15 +2906,29 @@ mod tests {
     #[test]
     fn counter_from_an_arbitrary_number_stays_float() {
         let output = optimized(
-            "function f(start: number, xs: number[]): number {\n  let i = start;\n  let acc = 0;\n  while (i < xs.length) {\n    acc += xs[i];\n    i++;\n  }\n  return acc;\n}\nconsole.log(f(0, [1]));\n",
+            "export function f(start: number, xs: number[]): number {\n  let i = start;\n  let acc = 0;\n  while (i < xs.length) {\n    acc += xs[i];\n    i++;\n  }\n  return acc;\n}\nconsole.log(f(0, [1]));\n",
         );
         assert_eq!(binding_type(&output, "f", "i"), "Float", "{output}");
+    }
+
+    /// Every call of a function that no other module can reach is known.
+    #[test]
+    fn parameter_takes_the_range_of_every_call() {
+        let source = "function f(start: number, xs: number[]): number { let i = start; \
+             let acc = 0; while (i < xs.length) { acc += xs[i]; i++; } return acc; }\n\
+             console.log(f(0, [1]), f(SECOND, [1]));\n";
+        let whole = optimized(&source.replace("SECOND", "2"));
+        assert!(whole.contains("param start: usize"), "{whole}");
+        assert_eq!(binding_type(&whole, "f", "i"), "usize", "{whole}");
+        let fraction = optimized(&source.replace("SECOND", "0.5"));
+        assert!(fraction.contains("param start: Float"), "{fraction}");
+        assert_eq!(binding_type(&fraction, "f", "i"), "Float", "{fraction}");
     }
 
     #[test]
     fn guard_against_an_unproven_number_stays_float() {
         let output = optimized(
-            "function f(n: number): number {\n  let i = 0;\n  while (i < n) {\n    i++;\n  }\n  return i;\n}\nconsole.log(f(2.5));\n",
+            "export function f(n: number): number {\n  let i = 0;\n  while (i < n) {\n    i++;\n  }\n  return i;\n}\nconsole.log(f(2.5));\n",
         );
         assert_eq!(binding_type(&output, "f", "i"), "Float", "{output}");
     }
@@ -2845,20 +2948,60 @@ mod tests {
     /// The optimized MIR text of a function with parameters `n: number`, of
     /// which nothing is known, and `xs: number[]`.
     fn body(statements: &str) -> String {
-        let source = format!(
-            "export function f(n: number, xs: number[]): number {{ {statements} }}\n"
-        );
+        let source =
+            format!("export function f(n: number, xs: number[]): number {{ {statements} }}\n");
         optimized(&source)
     }
 
-    /// A ring buffer: `(i + 1) % xs.length` is an index, and never `NaN` under the guard.
+    /// A ring buffer: `(i + 1) % size` is an index, and never `NaN` under the guard `i < size`.
     #[test]
     fn remainder_of_a_counter_is_an_index() {
         let output = body(
-            "let s = 0; for (let i = 0; i < xs.length; i++) { const j = (i + 1) % xs.length; s += xs[j]; } return s;",
+            "let s = 0; const size = xs.length; for (let i = 0; i < size; i++) { const j = (i + 1) % size; s += xs[j]; } return s;",
         );
         assert_eq!(binding_type(&output, "f", "j"), "usize", "{output}");
         assert_eq!(binding_type(&output, "f", "i"), "usize", "{output}");
+    }
+
+    /// `-1` and `-4` arrive as operators on `1` and `4`.
+    #[test]
+    fn negative_literals_are_integers() {
+        let output = body(
+            "let s = 0; for (let i = 1; i < 9; i++) { for (let d = -1; d <= 1; d++) { s += xs[i + d]; } const word = i & -4; s += xs[word]; } return s;",
+        );
+        assert_eq!(binding_type(&output, "f", "d"), "i64", "{output}");
+        assert_eq!(binding_type(&output, "f", "word"), "i64", "{output}");
+        assert!(!output.contains("primitive_cast_float"), "{output}");
+    }
+
+    /// `-0` is no integer.
+    #[test]
+    fn negative_zero_literal_stays_float() {
+        let output = body("let at = -0; at = at + 1; at = -0; return xs[at];");
+        assert_eq!(binding_type(&output, "f", "at"), "Float", "{output}");
+    }
+
+    /// `| 0` of an int32 is nothing at all, and of a wider integer one conversion.
+    #[test]
+    fn or_zero_computes_nothing() {
+        let output = body(
+            "let s = 0; for (let i = 0; i < 9; i++) { const same = i | 0; const cut = (i * 1000000000) | 0; s += xs[same] + xs[cut]; } return s;",
+        );
+        assert_eq!(binding_type(&output, "f", "same"), "usize", "{output}");
+        assert_eq!(binding_type(&output, "f", "cut"), "i64", "{output}");
+        assert!(!output.contains(" | "), "{output}");
+    }
+
+    /// The recursion passes the parameter on as the integer it is, and the
+    /// division moves into the rounding: no conversion is left.
+    #[test]
+    fn recursive_parameter_that_is_divided_is_an_integer() {
+        let output = optimized(
+            "function digits(n: number): number { return n < 10 ? 1 : 1 + digits(Math.floor(n / 10)); }\n\
+             console.log(digits(1234567));\n",
+        );
+        assert!(output.contains("param n: usize"), "{output}");
+        assert!(!output.contains("primitive_cast_float"), "{output}");
     }
 
     /// `-1 % 3` is `-1`, and `-3 % 3` is `-0`.

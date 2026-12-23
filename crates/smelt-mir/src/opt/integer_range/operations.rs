@@ -160,9 +160,9 @@ fn shift(op: BinOp, a: Option<Range>, b: Option<Range>) -> (Value, Form) {
         let range = a
             .zip(constant)
             .map_or(Range::INT32, |(value, count)| value.shifted_left(count));
-        let exact = a.zip(constant).is_some_and(|(value, count)| {
-            Some(range) == value.product(Range::power_of_two(count))
-        });
+        let exact = a
+            .zip(constant)
+            .is_some_and(|(value, count)| Some(range) == value.product(Range::power_of_two(count)));
         let form = bits_form(a.zip(b), exact, Form::Direct { op, count });
         return (Value::whole(range), form);
     }
@@ -304,12 +304,10 @@ pub(super) fn is_integer_definition(
             rhs,
         } => is_integer_operand(lhs, candidates) && is_integer_operand(rhs, candidates),
         Rvalue::Binary { op, .. } => is_bit_operation(*op),
-        Rvalue::NumericRound { .. } => {
-            rounded_quotient(value, quotients).is_some_and(|quotient| {
-                is_integer_operand(&quotient.lhs, candidates)
-                    && is_integer_operand(&quotient.rhs, candidates)
-            })
-        }
+        Rvalue::NumericRound { .. } => rounded_quotient(value, quotients).is_some_and(|quotient| {
+            is_integer_operand(&quotient.lhs, candidates)
+                && is_integer_operand(&quotient.rhs, candidates)
+        }),
         Rvalue::Len { .. } => true,
         _ => false,
     }
@@ -342,6 +340,18 @@ pub(super) fn operands<'body>(
         (_, Rvalue::Use(operand)) => vec![operand],
         _ => Vec::new(),
     }
+}
+
+/// The local whose low 32 bits `lhs op rhs` leaves as they are: `x | 0`,
+/// `x ^ 0`, `x << 0` and `x >> 0`.
+pub(super) fn unchanged_operand<'body>(
+    op: BinOp,
+    lhs: &'body Operand,
+    rhs: &Operand,
+) -> Option<&'body Operand> {
+    let is_kept = matches!(op, BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr)
+        && matches!(rhs, Operand::Const(zero) if integral_constant(zero) == Some(0));
+    (is_kept && lhs.local().is_some()).then_some(lhs)
 }
 
 /// The integer constant for the low 32 bits of `constant`, as an `i32` holds them.
