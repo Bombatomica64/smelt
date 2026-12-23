@@ -257,7 +257,8 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `value` is one of type `target` with its own
     /// representation kept: the same type, an arm of the union or optional
     /// `target`, or a subclass instance (the code generator upcasts it to the
-    /// base's handle, as it does for `b: Base = Leaf()`).
+    /// base's handle, as it does for `b: Base = Leaf()`). A union is one when
+    /// each of its arms is.
     fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
         if value == target {
             return true;
@@ -270,7 +271,8 @@ impl ModuleBuilder<'_> {
             (Some(Type::Optional(inner, _)), value_ty) => {
                 value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner)
             }
-            (Some(Type::Union(arms)), _) => arms.contains(&value),
+            (_, Some(Type::Union(arms))) => arms.iter().all(|arm| self.is_value_of(*arm, target)),
+            (Some(Type::Union(arms)), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
             (
                 Some(Type::Class { name: base, args: base_args }),
                 Some(Type::Class { name: leaf, args: leaf_args }),

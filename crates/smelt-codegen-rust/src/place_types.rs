@@ -1,0 +1,69 @@
+//! The declared types of the places a MIR body reads, without emitter state.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate-wide class passes read these"
+)]
+
+use smelt_hir::{Symbol, Type, TypeId};
+use smelt_mir::{GlobalProjection, LocalDecl, LocalId, Mir, Operand, Place};
+
+use crate::classify::strip_optionals;
+
+/// The type of the slot `operand` reads; a constant reads none.
+pub(crate) fn operand_ty(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
+    place_ty(mir, locals, operand.place()?)
+}
+
+/// The declared type of `local`, without its optional layers.
+pub(crate) fn local_ty(mir: &Mir, locals: &[LocalDecl], local: LocalId) -> Option<TypeId> {
+    crate::classify::declared_local_type(locals, local).map(|ty| strip_optionals(mir, ty))
+}
+
+/// The type of the slot `place` names.
+pub(crate) fn place_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option<TypeId> {
+    match place {
+        Place::Local(local) => local_ty(mir, locals, *local),
+        Place::Field { field, .. }
+        | Place::Global {
+            projection: GlobalProjection::Field(field),
+            ..
+        } => field_ty(mir, owner_ty(mir, locals, place)?, *field),
+        Place::Index { base, .. } => element_ty(mir, local_ty(mir, locals, *base)?),
+        Place::Global {
+            base,
+            projection: GlobalProjection::Index { .. },
+        } => element_ty(mir, strip_optionals(mir, mir.global(*base)?.ty)),
+    }
+}
+
+/// The type of the value whose field `place` names.
+pub(crate) fn owner_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option<TypeId> {
+    match place {
+        Place::Field { base, .. } => local_ty(mir, locals, *base),
+        Place::Global {
+            base,
+            projection: GlobalProjection::Field(_),
+        } => mir
+            .global(*base)
+            .map(|global| strip_optionals(mir, global.ty)),
+        Place::Local(_) | Place::Index { .. } | Place::Global { .. } => None,
+    }
+}
+
+/// The declared type of the field `field` of the record type `record`.
+pub(crate) fn field_ty(mir: &Mir, record: TypeId, field: Symbol) -> Option<TypeId> {
+    let Some(Type::Class { name, .. }) = mir.types.get(record) else {
+        return None;
+    };
+    crate::classify::record_field_type(mir, *name, field)
+}
+
+/// The type of what indexing a `container` answers.
+pub(crate) fn element_ty(mir: &Mir, container: TypeId) -> Option<TypeId> {
+    match mir.types.get(container) {
+        Some(Type::List(element) | Type::Dict(_, element) | Type::JsMap(_, element)) => {
+            Some(*element)
+        }
+        _ => None,
+    }
+}
