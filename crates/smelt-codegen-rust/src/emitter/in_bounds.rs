@@ -42,7 +42,7 @@ impl FunctionEmitter<'_> {
         // length, which `[]` refuses with a panic.
         let index_text = match self.mir.types.get(self.operand_ty(index)?) {
             Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
-                self.operand_expr(index)?.delimited().to_string()
+                self.operand_expr(index)?.delimited().to_owned()
             }
             Some(Type::FixedInt(_)) => {
                 format!("{} as usize", self.operand_expr(index)?.as_cast_operand())

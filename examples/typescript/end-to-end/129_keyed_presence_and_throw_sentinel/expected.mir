@@ -95,7 +95,7 @@ fn insert (FuncId(2)) -> None throws
     %8 = copy %6 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %3 = copy %1[copy %6]
+    %3 = copy %1[copy %6]!inb
     %4 = undefined
     %4 = copy %2.field4?.[copy %3]
     %10 = !copy %4
@@ -117,7 +117,7 @@ fn insert (FuncId(2)) -> None throws
     %14 = copy %12 < move %13
     switch move %14 ? bb8 : bb10
   bb8:
-    %5 = copy %11[copy %12]
+    %5 = copy %11[copy %12]!inb
     %15 = copy %5
     %16 = ":"
     %17 = string_starts_with move %5, move %16
@@ -291,7 +291,7 @@ fn add (FuncId(6)) -> None throws
     %17 = copy %15 < move %16
     switch move %17 ? bb5 : bb7
   bb5:
-    %4 = copy %14[copy %15]
+    %4 = copy %14[copy %15]!inb
     %19 = copy %0.field13?.[copy %1]
     %20 = copy %0.field13
     %21 = present copy %20["ALL"] else "Cannot read properties of undefined"

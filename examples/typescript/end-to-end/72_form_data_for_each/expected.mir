@@ -101,7 +101,7 @@ fn main (FuncId(0)) -> None
     %32 = copy %30 < move %31
     switch move %32 ? bb2 : bb4
   bb2:
-    %2 = copy %29[copy %30]
+    %2 = copy %29[copy %30]!inb
     %3 = tuple_index copy %2, 1
     %4 = tuple_index move %2, 0
     %35 = "" + copy %4
@@ -131,7 +131,7 @@ fn main (FuncId(0)) -> None
     %51 = copy %49 < move %50
     switch move %51 ? bb7 : bb9
   bb7:
-    %6 = copy %48[copy %49]
+    %6 = copy %48[copy %49]!inb
     %52 = primitive_cast_string move %6
     %53 = list_push copy %5, move %52
     goto bb8
@@ -152,7 +152,7 @@ fn main (FuncId(0)) -> None
     %59 = copy %57 < move %58
     switch move %59 ? bb12 : bb14
   bb12:
-    %9 = copy %56[copy %57]
+    %9 = copy %56[copy %57]!inb
     %10 = tuple_index copy %9, 1
     %11 = tuple_index move %9, 0
     %12 = copy %0
@@ -179,7 +179,7 @@ fn main (FuncId(0)) -> None
     %70 = copy %68 < move %69
     switch move %70 ? bb19 : bb21
   bb19:
-    %15 = copy %67[copy %68]
+    %15 = copy %67[copy %68]!inb
     %16 = tuple_index copy %15, 1
     %17 = tuple_index move %15, 0
     %73 = "" + move %17
@@ -204,7 +204,7 @@ fn main (FuncId(0)) -> None
     %82 = copy %80 < move %81
     switch move %82 ? bb24 : bb26
   bb24:
-    %20 = copy %79[copy %80]
+    %20 = copy %79[copy %80]!inb
     %21 = tuple_index copy %20, 1
     %22 = tuple_index move %20, 0
     %23 = copy %13
