@@ -596,7 +596,7 @@ fn collect_body_field_write_triggers(
                 continue;
             };
             let (base, property) = match place {
-                Place::Field { base, field } => (*base, WrittenProperty::Named(*field)),
+                Place::Field { base, field } => (*base, WrittenProperty::Named(field)),
                 Place::Index { base, index, .. } => (*base, WrittenProperty::of_key(index)),
                 // Neither names a base local whose class could be recorded.
                 Place::Local(_) | Place::Global { .. } => continue,
@@ -619,7 +619,7 @@ fn collect_body_field_write_triggers(
 #[derive(Clone, Copy)]
 enum WrittenProperty<'mir> {
     /// `value.name = ..`.
-    Named(Symbol),
+    Named(&'mir Symbol),
     /// `value["name"] = ..` and `delete value.name`.
     Spelled(&'mir str),
     /// `value[key] = ..`: known when the program runs.
@@ -638,7 +638,7 @@ impl<'mir> WrittenProperty<'mir> {
     /// Whether the record type `record` declares it.
     fn is_declared_by(self, mir: &Mir, record: Symbol) -> bool {
         match self {
-            Self::Named(field) => record_field_type(mir, record, field).is_some(),
+            Self::Named(field) => record_field_type(mir, record, *field).is_some(),
             Self::Spelled(key) => record_property(mir, record, key).is_some(),
             Self::Computed => true,
         }
@@ -1235,7 +1235,7 @@ pub(crate) fn for_each_operand_flow(
                         local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
                     {
                         for (key, operand) in entries {
-                            let Operand::Const(smelt_mir::Constant::String(property)) = key else {
+                            let Operand::Const(Constant::String(property)) = key else {
                                 continue;
                             };
                             if let Some(slot) = record_property(mir, *name, property) {
