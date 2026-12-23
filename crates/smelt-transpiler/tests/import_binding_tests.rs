@@ -1004,6 +1004,44 @@ fn exported_bindings_are_initialized_once() -> TestResult {
     self_imports_share_their_declaration_slot(&text)
 }
 
+/// An exported object literal takes its record from its importers' uses as from
+/// its own module's: a named, renamed and default import, a member of a
+/// namespace import, `export { x as y } from`, an exported alias, a list of
+/// literals, and a parameter typed by an interface only the importer declares.
+/// The object is one to all of them. A literal whose uses nobody can list keeps
+/// its dictionary: one whose importer observes its keys (`keyed`, `loose`), one
+/// whose module's namespace object is handed on (`whole`) or loaded while the
+/// program runs (`late`), and one the entry module exports again (`shown`).
+#[test]
+fn exported_literals_take_the_record_of_their_importers() -> TestResult {
+    verify("exported-literals", &["build"], |_| Ok(()))?;
+    let text = generated_text("exported-literals")?;
+    for (binding, record) in [
+        ("SMELT_IDENTITY__POINT", true),
+        ("SMELT_IDENTITY__NESTED", true),
+        ("SMELT_IDENTITY__ROWS", true),
+        ("SMELT_IDENTITY__SETTINGS", true),
+        ("SMELT_IDENTITY__FALLBACK", true),
+        ("SMELT_IDENTITY__AGAIN", true),
+        ("SMELT_IDENTITY__WIDENED", true),
+        ("SMELT_IDENTITY__KEYED", false),
+        ("SMELT_IDENTITY__STATE_LOOSE", false),
+        ("SMELT_IDENTITY__SEEN_WHOLE", false),
+        ("SMELT_IDENTITY__LATE", false),
+        ("SMELT_IDENTITY__SHOWN", false),
+    ] {
+        let slot = text
+            .lines()
+            .find(|line| line.contains(&format!("static SMELT_GLOBAL_{binding}_")))
+            .ok_or_else(|| format!("no `{binding}` slot"))?;
+        ensure(
+            slot.contains("SmeltUnknown") != record,
+            format!("`{binding}` is a record struct ({record}): {slot}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A self-import of a binding whose initializer runs code (`selfobj.ts`, and
 /// the entry module's own `stamp`) is that binding: the alias and the
 /// declaration's name read ONE typed slot, whichever name created it, and an
