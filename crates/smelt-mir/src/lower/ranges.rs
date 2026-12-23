@@ -39,54 +39,51 @@ pub(super) struct RangeSource {
     reversed: bool,
 }
 
-/// How a counting loop knows it has an element left.
-enum Remaining {
-    /// The counter is before (`Lt`) or after (`Gt`) the bound.
-    Bound(BinOp, Operand),
-    /// A count of the elements left.
-    Count(LocalId),
-}
-
 impl LoweringCtx<'_> {
     /// The `range(...)`, or `reversed(range(...))`, that `iter` is.
     pub(super) fn range_source(&self, iter: ExprId) -> Result<Option<RangeSource>, LowerError> {
-        Ok(match &self.hir_expr(iter)?.kind {
-            ExprKind::ListRange { start, end, step } => Some(RangeSource {
-                start: *start,
-                stop: *end,
-                step: *step,
-                reversed: false,
-            }),
-            ExprKind::PyNumericCall {
-                op: PyNumericOp::Range,
-                args,
-            } => match args.as_slice() {
-                [start, stop, step] => Some(RangeSource {
-                    start: *start,
-                    stop: *stop,
-                    step: *step,
-                    reversed: false,
-                }),
-                _ => None,
-            },
-            ExprKind::ListReversed { list } => self.range_source(*list)?.map(|range| RangeSource {
+        let kind = &self.hir_expr(iter)?.kind;
+        if let ExprKind::ListReversed { list } = kind {
+            return Ok(self.range_source(*list)?.map(|range| RangeSource {
                 reversed: !range.reversed,
                 ..range
-            }),
-            _ => None,
-        })
+            }));
+        }
+        let (start, stop, step) = if let ExprKind::ListRange { start, end, step } = kind {
+            (*start, *end, *step)
+        } else if let ExprKind::PyNumericCall {
+            op: PyNumericOp::Range,
+            args,
+        } = kind
+            && let [start, stop, step] = args.as_slice()
+        {
+            (*start, *stop, *step)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(RangeSource {
+            start,
+            stop,
+            step,
+            reversed: false,
+        }))
     }
 
     /// Whether the constant `expr` counts up, `None` when it is zero or no
     /// constant.
     fn counts_up(&self, expr: ExprId) -> Result<Option<bool>, LowerError> {
-        Ok(match &self.hir_expr(expr)?.kind {
-            ExprKind::Literal(Literal::Int(value)) if *value != 0 => Some(*value > 0),
-            ExprKind::UnaryOp {
-                op: UnaryOp::Neg,
-                operand,
-            } => self.counts_up(*operand)?.map(|up| !up),
-            _ => None,
+        let kind = &self.hir_expr(expr)?.kind;
+        if let ExprKind::UnaryOp {
+            op: UnaryOp::Neg,
+            operand,
+        } = kind
+        {
+            return Ok(self.counts_up(*operand)?.map(|up| !up));
+        }
+        Ok(if let ExprKind::Literal(Literal::Int(value)) = kind {
+            (*value != 0).then_some(*value > 0)
+        } else {
+            None
         })
     }
 
@@ -112,27 +109,34 @@ impl LoweringCtx<'_> {
                 value
             });
         }
-        let [start, stop, step] = held.as_slice() else {
+        let [bound_start, stop, step] = held.as_slice() else {
             return Err(self.error("a range has a start, a stop and a step", Some(span)));
         };
         // An `int` slot can hold a `bool`, and a range counts from its number:
         // adding zero gives it, where a copy would print `True`.
-        let start = &if start.local().is_some() {
-            self.assign_temp(int_ty, span, binary(BinOp::Add, start.clone(), int(0)))?
+        let start = if bound_start.local().is_some() {
+            self.assign_temp(
+                int_ty,
+                span,
+                binary(BinOp::Add, bound_start.clone(), int(0)),
+            )?
         } else {
-            start.clone()
+            bound_start.clone()
         };
+        let copy = |local: LocalId| Operand::Copy(Place::Local(local));
+        let at = self.push_temp(int_ty, span);
         let direction = if range.reversed {
             None
         } else {
             self.counts_up(range.step)?
         };
-        let (first, step, remaining) = if let Some(up) = direction {
+        let (first, stride, more, countdown) = if let Some(up) = direction {
             let op = if up { BinOp::Lt } else { BinOp::Gt };
             (
-                start.clone(),
+                start,
                 step.clone(),
-                Remaining::Bound(op, stop.clone()),
+                binary(op, copy(at), stop.clone()),
+                None,
             )
         } else {
             let count = self.finish_fallible_op(
@@ -153,17 +157,20 @@ impl LoweringCtx<'_> {
                 let distance =
                     self.assign_temp(int_ty, span, binary(BinOp::Mul, steps, step.clone()))?;
                 (
-                    self.assign_temp(int_ty, span, binary(BinOp::Add, start.clone(), distance))?,
+                    self.assign_temp(int_ty, span, binary(BinOp::Add, start, distance))?,
                     self.assign_temp(int_ty, span, binary(BinOp::Sub, int(0), step.clone()))?,
                 )
             } else {
-                (start.clone(), step.clone())
+                (start, step.clone())
             };
-            (first, stride, Remaining::Count(left))
+            (
+                first,
+                stride,
+                binary(BinOp::Lt, int(0), copy(left)),
+                Some(left),
+            )
         };
 
-        let copy = |local: LocalId| Operand::Copy(Place::Local(local));
-        let at = self.push_temp(int_ty, span);
         self.block_mut()?.statements.push(Statement::Assign {
             dest: at,
             value: Rvalue::Use(first),
@@ -171,14 +178,7 @@ impl LoweringCtx<'_> {
         let header = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(header);
-        let cond = self.assign_temp(
-            self.loop_bool_ty,
-            span,
-            match &remaining {
-                Remaining::Bound(op, bound) => binary(*op, copy(at), bound.clone()),
-                Remaining::Count(left) => binary(BinOp::Lt, int(0), copy(*left)),
-            },
-        )?;
+        let cond = self.assign_temp(self.loop_bool_ty, span, more)?;
         let body_mir = self.function.push_block(self.hir_block(body_hir)?.span);
         let after = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Switch {
@@ -196,8 +196,8 @@ impl LoweringCtx<'_> {
                 });
             })
         };
-        advance(at, BinOp::Add, step)?;
-        if let Remaining::Count(left) = remaining {
+        advance(at, BinOp::Add, stride)?;
+        if let Some(left) = countdown {
             advance(left, BinOp::Sub, int(1))?;
         }
         self.block_mut()?.statements.insert(
