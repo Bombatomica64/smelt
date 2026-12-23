@@ -89,12 +89,6 @@ fn smelt_host_buffer_element_kind(marker: &str) -> Option<(&'static str, usize)>
 fn smelt_host_buffer_stride(marker: &str) -> usize { smelt_host_buffer_element_kind(marker).map_or(1, |(_, width)| width) }
 /// Read one raw byte out of a `bytes` storage list, zero past the end.
 fn smelt_host_buffer_raw_byte(bytes: &[SmeltUnknown], index: usize) -> u8 { match bytes.get(index) { Some(SmeltUnknown::Number(value)) if value.is_finite() => *value as i64 as u8, _ => 0 } }
-/// Coerce a JavaScript number to the integer an integer view stores.
-//~
-//~ Truncates toward zero and maps the non-finite values to `0`, matching
-//~ ECMAScript `ToIntegerOrInfinity` followed by the modulo-2^n wrap that the
-//~ caller's `as i8`/`as u16`/... cast performs.
-fn smelt_host_buffer_to_integer(value: f64) -> i64 { if value.is_finite() { value.trunc() as i64 } else { 0 } }
 /// Decode the element of type `kind` starting at byte `offset`.
 //~
 //~ Little-endian, and signed for the signed views: byte `0xff` decodes to
