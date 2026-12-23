@@ -738,13 +738,14 @@ function run(): void { const doll: Doll = { size: 1 }; }
 #[test]
 fn a_recursive_union_of_many_arms_is_classified() {
     let arms: Vec<String> = (0..30_u8).map(|arm| format!("A{arm}")).collect();
-    let declared: String = arms
+    let declared: Vec<String> = arms
         .iter()
-        .map(|arm| format!("interface {arm} {{ k: '{arm}'; o: E }}\n"))
+        .map(|arm| format!("interface {arm} {{ k: '{arm}'; o: E }}"))
         .collect();
+    let interfaces = declared.join("\n");
     let union = arms.join(" | ");
     let names = reference_class_names(&format!(
-        "interface Leaf {{ k: 'leaf'; v: number }}\n{declared}type E = Leaf | {union};\nfunction run(e: E): void {{ console.log(e, JSON.stringify(e)); const back = JSON.parse('') as E; }}\n"
+        "interface Leaf {{ k: 'leaf'; v: number }}\n{interfaces}\ntype E = Leaf | {union};\nfunction run(e: E): void {{ console.log(e, JSON.stringify(e)); const back = JSON.parse('') as E; }}\n"
     ));
     assert_eq!(names.len(), 30, "every arm but the leaf holds the union");
 }
