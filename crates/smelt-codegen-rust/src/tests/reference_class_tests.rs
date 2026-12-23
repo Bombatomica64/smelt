@@ -227,6 +227,76 @@ function absent(p: Point | undefined): boolean { return p === undefined; }
     assert!(names.is_empty(), "{names:?}");
 }
 
+/// The record types of `body`'s program that become handles, given the shapes
+/// `P { x }`, `Q { y }`, a `P | string` holder and a `P[]`.
+fn compared_records(body: &str) -> Vec<String> {
+    reference_class_names(&format!(
+        r"
+interface P {{ x: number }}
+interface Q {{ y: number }}
+interface Holder {{ p: P; maybe?: P; either: P | string; q: Q }}
+function run(h: Holder, ps: P[], qs: Q[], p: P, name: string): unknown {{ {body} }}
+"
+    ))
+}
+
+#[test]
+fn an_identity_operation_lifts_the_type_its_operand_has_wherever_it_is_read() {
+    // Rule: the operand's type decides, not where the operand is read from.
+    for body in [
+        "return h.p === h.p;",
+        "return h.maybe === h.p;",
+        "return h.either === p;",
+        "return Object.is(h.p, p);",
+        "return ps[0] !== ps[1];",
+        "switch (p) { case ps[0]: return 1; default: return 2; }",
+        "return () => h.p === p;",
+        "return ps.indexOf(p);",
+        "return ps.lastIndexOf(p);",
+        "return ps.includes(h.p);",
+    ] {
+        assert_eq!(compared_records(body), vec!["P".to_owned()], "{body}");
+    }
+}
+
+#[test]
+fn a_class_parameter_compared_by_identity_lifts_what_its_instances_bind() {
+    // Rule: `T` stands for the types the values of `Bag<..>` bind it to. A
+    // call's own type arguments come from the checker, which this harness does
+    // not run: the `identity_operands` parity fixture covers those.
+    let names = |member: &str, body: &str| {
+        reference_class_names(&format!(
+            r"
+interface P {{ x: number }}
+class Bag<T> {{ constructor(public items: T[]) {{}} {member} }}
+type Named = Bag<P>;
+function run(ps: P[]): unknown {{ {body} }}
+"
+        ))
+    };
+    let compares = "has(item: T): boolean { return this.items.includes(item); }";
+    assert!(names(compares, "return new Bag<P>(ps).has(ps[0]!);").contains(&"P".to_owned()));
+    // No value has the type `Named` names.
+    assert!(!names(compares, "return ps[0]!.x;").contains(&"P".to_owned()));
+    // `undefined` is lowered at the type `T`, but it is no object.
+    let absence = "gone(item: T): boolean { return item === undefined; }";
+    assert!(!names(absence, "return new Bag<P>(ps).gone(ps[0]!);").contains(&"P".to_owned()));
+}
+
+#[test]
+fn an_operation_that_asks_no_identity_lifts_nothing() {
+    // Negative: a presence or kind test, a search by predicate, a field read.
+    for body in [
+        "return h.maybe === undefined;",
+        "return h.either === name;",
+        "return h.p.x === p.x;",
+        "return ps.findIndex((item) => item.x === p.x);",
+        "return ps.length === qs.length;",
+    ] {
+        assert!(compared_records(body).is_empty(), "{body}");
+    }
+}
+
 // ---- Emitter shape --------------------------------------------------------
 
 #[test]
