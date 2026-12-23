@@ -242,6 +242,8 @@ declare_needs! {
     PyException,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
     PyInt,
+    /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
+    IntBools,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
     /// Python's format-spec mini-language (`py_format.rs`).
@@ -494,6 +496,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
+    (Need::IntBools, &[Need::PyInt]),
     (Need::PyStrMethods, &[Need::PyException]),
     (
         Need::PyValue,
@@ -966,6 +969,9 @@ impl RuntimeDemand {
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
             demand.add(Need::LiveDicts);
+        }
+        if smelt_mir::int_bools::int_holds_bool(mir) {
+            demand.add(Need::IntBools);
         }
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir, generics);

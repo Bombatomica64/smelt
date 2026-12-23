@@ -217,17 +217,7 @@ fn emit_interface_type(
         writer.line("#[allow(dead_code)]");
     } else if needs_bounded_impls {
         writer.line("#[allow(dead_code)]");
-    } else if needs_serde_json
-        && interface_is_json_serializable(
-            mir,
-            &|shape| context.is_reference_class(shape),
-            interface,
-        )
-        && !fields
-            .iter()
-            .any(|field| accessor_prelude::is_accessor_field(mir, interface.name, field.name))
-        && !json_extras
-    {
+    } else if needs_serde_json && interface_is_json_serializable(mir, context, interface) {
         serde_derived = true;
         writer.line(format!(
             "#[derive(Clone, Debug, Default{interface_partial_eq_derive}, serde::Serialize, serde::Deserialize)]"
@@ -527,9 +517,7 @@ fn emit_class_type(
         writer.line("#[allow(dead_code)]");
     } else if is_generic {
         writer.line("#[allow(dead_code)]");
-    } else if needs_serde_json
-        && class_is_json_serializable(mir, &|shape| context.is_reference_class(shape), class)
-    {
+    } else if needs_serde_json && class_is_json_serializable(mir, context, class) {
         serde_derived = true;
         writer.line(format!(
             "#[derive(Clone, Debug{default_derive}{partial_eq_derive}, serde::Serialize, serde::Deserialize)]"

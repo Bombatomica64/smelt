@@ -1,0 +1,21 @@
+[True, 2] True 1
+[False, True] [True, 1]
+(True, False)
+True 1 True True
+True
+2
+True
+True 2 bool
+4 5 int
+False
+True
+{'a': True, 'k': False} True True False
+{1: False, 2: True}
+[[True], [0, False]]
+True
+1 1 -1 2 2 1
+(True, 's')
+[True, 2]
+[True, 2, True] True 2 0
+[1, 2]
+b ab 2

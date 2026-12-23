@@ -1235,6 +1235,7 @@ impl ModuleBuilder<'_> {
         self.callback_arguments(&mut args, signature, &mut instantiation, body)?;
         if let Some((item_ty, packed)) = packed_args {
             let item = self.instantiate(item_ty, &instantiation);
+            let packed = packed.into_iter().map(|arg| self.bools_at_int_slots(arg, item, body)).collect();
             let rest_ty = self.intern_type(Type::List(item));
             args.push(body.push_expr(HirExpr {
                 kind: ExprKind::ListLit(packed),
@@ -1297,7 +1298,7 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            if self.holds_python_value(*expected) || self.holds_python_value(supplied) {
+            if self.holds_python_value(*expected) || self.holds_python_value(supplied) || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) {
                 *arg = self.at_dynamic_slot(*arg, *expected, body);
                 continue;
             }
@@ -1396,7 +1397,8 @@ impl ModuleBuilder<'_> {
         for keyword in keywords {
             if let Some(arg) = &keyword.arg {
                 let key = self.string_literal_expr(arg.as_str(), keyword.range, body);
-                let value = self.expression(&keyword.value, body)?;
+                let passed = self.expression(&keyword.value, body)?;
+                let value = self.bools_at_int_slots(passed, value_ty, body);
                 entries.push((key, value));
             } else {
                 Self::flush_kwargs_entries(&mut chunks, &mut entries, dict_ty, span, body);

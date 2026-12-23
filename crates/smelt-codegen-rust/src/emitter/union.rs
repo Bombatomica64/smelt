@@ -64,6 +64,16 @@ fn class_arms_check(
     format!("match &{value} {{ {}, _ => false }}", tests.join(", "))
 }
 
+/// One union member's method, as a call on that member sees it.
+struct UnionMemberMethod {
+    /// The types of its parameters, without the receiver.
+    params: Vec<TypeId>,
+    /// The type it returns.
+    return_ty: TypeId,
+    /// Whether it can throw.
+    can_throw: bool,
+}
+
 impl FunctionEmitter<'_> {
     /// Render a concrete union storage type at a use site of the current
     /// function, with its generic arguments resolved in this function's
@@ -254,15 +264,22 @@ impl FunctionEmitter<'_> {
         };
         let receiver_text = self.operand_expr(receiver)?;
         let method_name = self.method_rust_name(method)?;
-        let args_text = args
-            .iter()
-            .map(|arg| self.operand_expr(arg))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
         let union = self.union_name(receiver_ty);
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().copied().enumerate() {
-            let (return_ty, can_throw) = self.union_member_method_return_type(member, method)?;
+            let UnionMemberMethod {
+                params,
+                return_ty,
+                can_throw,
+            } = self.union_member_method(member, method)?;
+            // Each arm declares its own parameters, so each converts the
+            // arguments to them.
+            let args_text = args
+                .iter()
+                .enumerate()
+                .map(|(position, arg)| self.union_method_argument(arg, params.get(position)))
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ");
             // An arm's method that can throw returns `Result`. Its error leaves
             // as a panic, which the enclosing `try` catches (the call has an
             // unwind edge there) or the caller's channel carries on.
@@ -286,13 +303,29 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Resolve and instantiate one union member's declared method return type,
-    /// with whether that method can throw.
-    fn union_member_method_return_type(
+    /// An argument of a union method call, at the type `param` one arm's method
+    /// declares for it.
+    fn union_method_argument(
+        &self,
+        arg: &Operand,
+        param: Option<&TypeId>,
+    ) -> Result<RustExpr, EmitError> {
+        let text = self.operand_expr(arg)?;
+        let source = self.operand_ty(arg)?;
+        match param {
+            Some(slot) if *slot != source => {
+                self.rendered_at_type(&text, source, *slot, &self.render_scope())
+            }
+            _ => Ok(text),
+        }
+    }
+
+    /// Resolve and instantiate one union member's declared method.
+    fn union_member_method(
         &self,
         member_ty: TypeId,
         method: Symbol,
-    ) -> Result<(TypeId, bool), EmitError> {
+    ) -> Result<UnionMemberMethod, EmitError> {
         let Some(Type::Class { name, args }) = self.mir.types.get(member_ty) else {
             return Err(EmitError::new("union method member must be a class value"));
         };
@@ -321,14 +354,20 @@ impl FunctionEmitter<'_> {
             .zip(args.iter().copied())
             .map(|(param, arg)| (param.name, arg))
             .collect::<HashMap<_, _>>();
-        Ok((
-            crate::generic_bindings::substitute_existing_type(
-                self.mir,
-                function.return_ty,
-                &substitutions,
-            ),
-            function.can_throw,
-        ))
+        let instantiated =
+            |ty| crate::generic_bindings::substitute_existing_type(self.mir, ty, &substitutions);
+        Ok(UnionMemberMethod {
+            // The first parameter is the receiver.
+            params: function
+                .params
+                .iter()
+                .skip(1)
+                .filter_map(|param| function.locals.get(param.index()))
+                .map(|decl| instantiated(decl.ty))
+                .collect(),
+            return_ty: instantiated(function.return_ty),
+            can_throw: function.can_throw,
+        })
     }
 
     /// Return canonical members when a union has fully concrete Rust storage.

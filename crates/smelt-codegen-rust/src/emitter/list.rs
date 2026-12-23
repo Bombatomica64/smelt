@@ -1073,7 +1073,7 @@ impl FunctionEmitter<'_> {
             "{{ let smelt_length = {length}; {receiver}.resize_with(smelt_length, || {hole}); }}",
             length = self.array_length_expr(length, length_checked)?.delimited(),
             receiver = list_write_expr(&receiver).tight(),
-            hole = self.array_hole_value(item_ty)?.delimited()
+            hole = self.element_missing_value(item_ty)?.delimited()
         )))
     }
 

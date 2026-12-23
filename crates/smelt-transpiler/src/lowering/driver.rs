@@ -212,6 +212,11 @@ impl SeededLowering {
             .iter()
             .map(|(roots, order)| smelt_frontend_ts::ProgramRun {
                 roots: named(roots),
+                public: roots.iter().any(|root| {
+                    sources
+                        .get(*root)
+                        .is_some_and(|source| source.is_entry || !source.is_test)
+                }),
                 order: named(order),
             })
             .collect();
@@ -222,7 +227,7 @@ impl SeededLowering {
             .filter(|((source, _), _)| source.lang.is_typescript())
             .map(|((source, file_id), path)| (path.as_str(), source.source.as_str(), *file_id))
             .collect();
-        smelt_frontend_ts::find_assignment_proofs(&typescript_sources, &runs, &mut self.ts);
+        smelt_frontend_ts::analyze_program(&typescript_sources, &runs, &mut self.ts);
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();
