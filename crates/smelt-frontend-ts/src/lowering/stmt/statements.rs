@@ -412,13 +412,10 @@ impl ModuleBuilder<'_> {
                     // A Map or Set, or a fresh iterator over one
                     // (`map.entries()`), is walked live by position: no
                     // iterator object, and entries added meanwhile are seen.
-                    if let Some((collection, op, set, item_ty)) =
-                        this.collection_for_of_source(iter, body)
-                    {
-                        this.lower_collection_for_of(
-                            for_stmt, collection, op, set, item_ty, body, block,
-                        )?;
-                        return Ok(None);
+                    if let Some(walk) = this.collection_walk(iter, body) {
+                        let (pat, loop_body) =
+                            this.for_binding_and_body(&for_stmt.left, &for_stmt.body, walk, body)?;
+                        return Ok(Some((pat, walk, loop_body)));
                     }
                     // An object iterates through its `[Symbol.iterator]()`:
                     // a generator, or a hand-written iterator driven as one

@@ -229,6 +229,9 @@ declare_needs! {
     PythonDictRead,
     /// Python's raising `xs[i]` read.
     PythonListRead,
+    /// The steps of a loop over a Python `dict` or `set` that raise when it
+    /// changed size (`smelt_py_next_position`).
+    PyWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
@@ -507,6 +510,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::PyException, Need::PyInt, Need::PythonNumberFormat],
     ),
     (Need::PythonDictRead, &[Need::PyException]),
+    (Need::PyWalk, &[Need::PyException]),
     // A checked binding read raises through the error its language throws.
     (Need::BindingTdz, &[Need::Binding, Need::Unknown]),
     (Need::BindingPy, &[Need::Binding, Need::PyException]),

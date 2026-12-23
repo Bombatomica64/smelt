@@ -569,6 +569,18 @@ impl FunctionEmitter<'_> {
                 default: None,
             } => self.python_dict_pop_call(dict, key)?,
             Rvalue::DictPopItem { dict } => self.python_dict_popitem_call(dict)?,
+            Rvalue::CheckedCollectionNext {
+                set,
+                collection,
+                after,
+                size,
+                seen,
+            } => (
+                RenderedCall::propagating(
+                    self.checked_collection_next_expr(*set, collection, after, size, seen)?,
+                ),
+                dest_ty,
+            ),
             Rvalue::ListPop { list, .. } => self.python_list_pop_call(list)?,
             Rvalue::PyListPopAt { list, index } => self.python_list_pop_at_call(list, index)?,
             Rvalue::PyCollectionNew {

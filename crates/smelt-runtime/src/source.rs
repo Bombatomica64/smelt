@@ -359,6 +359,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/slots.rs"),
     },
     RuntimeModule {
+        name: "py_walk",
+        source: include_str!("runtime/py_walk.rs"),
+    },
+    RuntimeModule {
         name: "sqlite",
         source: include_str!("runtime/sqlite.rs"),
     },

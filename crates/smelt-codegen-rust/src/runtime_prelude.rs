@@ -382,6 +382,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "base64" => Need::Base64,
         "python_division" => Need::PythonDivision,
         "python_dict_read" => Need::PythonDictRead,
+        "py_walk" => Need::PyWalk,
         "python_list_read" => Need::PythonListRead,
         "py_exception" => Need::PyException,
         "py_int" => Need::PyInt,

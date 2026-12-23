@@ -344,6 +344,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::DictPopItem { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }
             | Rvalue::PyJsonLoads { .. }
@@ -971,16 +972,16 @@ impl FunctionEmitter<'_> {
             Rvalue::CollectionIterator {
                 op,
                 set,
+                checked,
                 collection,
-            } => self.collection_iterator_expr(*op, *set, collection),
+            } => self.collection_iterator_expr(*op, *set, *checked, collection),
             Rvalue::ListIterator { list } => self.list_iterator_expr(list),
-            Rvalue::CollectionLen { collection, .. } => {
-                let collection_text = self.operand_expr(collection)?;
-                Ok(RustExpr::atom(format!(
-                    "({collection}.smelt_live_len() as f64)",
-                    collection = collection_text.delimited()
-                )))
+            Rvalue::CollectionEnd { collection, .. } => {
+                Ok(self.operand_expr(collection)?.postfix(".smelt_end()"))
             }
+            Rvalue::CollectionNext {
+                collection, after, ..
+            } => self.collection_next_expr(collection, after.as_ref()),
             Rvalue::CollectionAt {
                 op,
                 set,

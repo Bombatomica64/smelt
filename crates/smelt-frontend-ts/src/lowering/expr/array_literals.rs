@@ -755,6 +755,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op: smelt_hir::DictProjectionOp::Entries,
                 set: false,
+                checked: false,
                 collection: value,
             },
             ty,

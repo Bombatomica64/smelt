@@ -10,14 +10,14 @@ use oxc::ast::ast::{Argument, BindingPattern, Expression, Statement};
 use oxc::span::GetSpan;
 use smelt_hir::{
     BinOp, Body, DictProjectionOp, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern,
-    SetProjectionOp, Stmt, Type,
+    Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
     /// The key and value types of a KEYED collection, for a `forEach` loop.
     ///
     /// `Some` for the collections whose `forEach` callback receives a key as
-    /// its second argument rather than a numeric index: a record, a `Map`, and
+    /// its second argument rather than a numeric index: a record, a `Map`, a `Set`, and
     /// the modeled host collections. One rule, so a host collection's callback
     /// is typed from its own surface — `FormData`'s entry value is the same
     /// `string | File` union every other member of that surface answers.
@@ -30,6 +30,10 @@ impl ModuleBuilder<'_> {
         {
             return Some((key_ty, value_ty));
         }
+        // A `Set` passes the member as both the value and the key.
+        if let Some(Type::Set(item_ty)) = self.ctx.krate.types.get(iter_ty) {
+            return Some((*item_ty, *item_ty));
+        }
         if self.is_modeled_class(iter_ty, smelt_stdlib::StdlibClass::FormData) {
             let string_ty = self.ctx.krate.types.intern(Type::String);
             let value_ty = self.form_data_value_type();
@@ -38,12 +42,13 @@ impl ModuleBuilder<'_> {
         None
     }
 
-    /// Project a keyed collection into its `[key, value]` entries list.
+    /// The `[key, value]` entries a `forEach` over a keyed collection visits.
     ///
-    /// The projection each collection already models, so the loop iterates the
-    /// same insertion-ordered list its own `entries()` answers.
-    fn for_each_entries_projection(
-        &self,
+    /// A `Map`, `Set` or record is walked live, as JavaScript's `forEach` does:
+    /// an entry added during the loop is visited, one deleted before its turn is
+    /// not. A `FormData` answers its own `entries()` list.
+    fn for_each_entries(
+        &mut self,
         receiver: smelt_hir::ExprId,
         iter_ty: smelt_hir::TypeId,
         entries_ty: smelt_hir::TypeId,
@@ -61,14 +66,7 @@ impl ModuleBuilder<'_> {
                 span,
             });
         }
-        body.push_expr(Expr {
-            kind: ExprKind::DictProjection {
-                op: DictProjectionOp::Entries,
-                dict: receiver,
-            },
-            ty: entries_ty,
-            span,
-        })
+        self.collection_iterator(DictProjectionOp::Entries, receiver, span, body)
     }
 
     /// Lower side-effecting `array.forEach((item) => { ... })` as a normal loop.
@@ -164,7 +162,7 @@ impl ModuleBuilder<'_> {
                 })
             });
             let entries =
-                self.for_each_entries_projection(projected, iter_ty, entries_ty, span, body);
+                self.for_each_entries(projected, iter_ty, entries_ty, span, body);
             let entry_symbol = self.ctx.krate.symbols.intern("__for_each_entry");
             let entry_local = body.push_local(LocalDecl {
                 name: Some(entry_symbol),
@@ -258,18 +256,10 @@ impl ModuleBuilder<'_> {
         let item_ty = match self.ctx.krate.types.get(iter_ty).cloned() {
             Some(Type::List(item_ty)) => item_ty,
             // `set.forEach(value => …)` iterates the set's values in
-            // insertion order; project them into a list and reuse the array
-            // loop below.
+            // insertion order, live.
             Some(Type::Set(item_ty)) => {
-                let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                iter = body.push_expr(Expr {
-                    kind: ExprKind::SetProjection {
-                        op: SetProjectionOp::Values,
-                        set: iter,
-                    },
-                    ty: list_ty,
-                    span: self.span(member.object.span().start, member.object.span().end),
-                });
+                let span = self.span(member.object.span().start, member.object.span().end);
+                iter = self.collection_iterator(DictProjectionOp::Values, iter, span, body);
                 item_ty
             }
             // A modeled host collection with one callback parameter iterates
@@ -292,16 +282,9 @@ impl ModuleBuilder<'_> {
                 });
                 value_ty
             }
-            Some(Type::Dict(_, value_ty)) => {
-                let list_ty = self.ctx.krate.types.intern(Type::List(value_ty));
-                iter = body.push_expr(Expr {
-                    kind: ExprKind::DictProjection {
-                        op: DictProjectionOp::Values,
-                        dict: iter,
-                    },
-                    ty: list_ty,
-                    span: self.span(member.object.span().start, member.object.span().end),
-                });
+            Some(Type::Dict(_, value_ty) | Type::JsMap(_, value_ty)) => {
+                let span = self.span(member.object.span().start, member.object.span().end);
+                iter = self.collection_iterator(DictProjectionOp::Values, iter, span, body);
                 value_ty
             }
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {

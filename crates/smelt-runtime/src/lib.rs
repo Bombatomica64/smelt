@@ -158,6 +158,7 @@ mod runtime {
     include!("runtime/regexp.rs");
     include!("runtime/regexp_match.rs");
     include!("runtime/slots.rs");
+    include!("runtime/py_walk.rs");
     include!("runtime/sqlite.rs");
     include!("runtime/string_to_number.rs");
     include!("runtime/strings.rs");

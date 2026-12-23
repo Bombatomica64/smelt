@@ -532,7 +532,7 @@ impl ModuleBuilder<'_> {
         if let Some(Type::Generator { is_async: false, .. }) = self.ctx.krate.types.get(Self::expr_ty(body, raw_iter)) {
             return self.generator_for_loop(for_stmt, raw_iter, body, block);
         }
-        let iter = self.for_iterable(raw_iter, body);
+        let iter = self.walked_iterable(&for_stmt.iter, raw_iter, body);
         let iter_ty = Self::expr_ty(body, iter);
         let item_ty = self
             .iter_item_type(iter_ty)

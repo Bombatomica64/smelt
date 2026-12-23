@@ -304,6 +304,7 @@ impl ModuleBuilder<'_> {
         if let Some(ExprKind::CollectionIterator {
             op,
             set,
+            checked: _,
             collection,
         }) = body.expr_at(generator).map(|expr| expr.kind.clone())
         {

@@ -345,7 +345,7 @@ impl ModuleBuilder<'_> {
         let ty = if let Some(annotation) = &declarator.type_annotation {
             self.ts_type_to_hir(&annotation.type_annotation)?
         } else {
-            self.index_type(iter_ty)?
+            self.loop_item_type(iter_ty)?
         };
         let name = binding.name.as_str();
         let symbol = self.intern_source_name(name);
@@ -411,7 +411,7 @@ impl ModuleBuilder<'_> {
             .as_ref()
             .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
             .transpose()?
-            .unwrap_or(self.index_type(iter_ty)?);
+            .unwrap_or(self.loop_item_type(iter_ty)?);
         let symbol = self.intern_synthesized_name("__smelt_for_item");
         let local = body.push_local(LocalDecl {
             name: Some(symbol),
@@ -748,208 +748,76 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// The collection a `for...of` over `iter` walks by position, with what
-    /// each item is and its type: a fresh collection iterator
-    /// (`map.keys()`, `set.values()`, `map.entries()`) or a `Map`/`Set`
-    /// itself (whose default iterator is its entries / its values). `None`
-    /// for any other iterable.
-    pub(in crate::lowering) fn collection_for_of_source(
+    /// `iter` as the live walk a `for...of` over a `Map` or `Set` is: its
+    /// default iterator (a `Map`'s entries, a `Set`'s values), or the fresh
+    /// iterator the source makes (`map.keys()`). `None` for any other iterable.
+    ///
+    /// A loop over it steps through the collection's positions, with no iterator
+    /// object, and sees the entries added while it runs
+    /// (`LoweringCtx::lower_collection_walk` in `smelt-mir`).
+    pub(in crate::lowering) fn collection_walk(
         &mut self,
         iter: smelt_hir::ExprId,
-        body: &Body,
-    ) -> Option<(smelt_hir::ExprId, DictProjectionOp, bool, smelt_hir::TypeId)> {
-        if let Some((
-            ExprKind::CollectionIterator {
-                op,
-                set,
-                collection,
-            },
-            ty,
-        )) = body.expr_at(iter).map(|expr| (expr.kind.clone(), expr.ty))
-            && let Some(Type::Generator { yield_ty, .. }) = self.ctx.krate.types.get(ty).cloned()
-        {
-            return Some((collection, op, set, yield_ty));
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let fresh = body.expr_at(iter)?;
+        if matches!(fresh.kind, ExprKind::CollectionIterator { .. }) {
+            return Some(iter);
         }
-        match self.ctx.krate.types.get(Self::expr_ty(body, iter)).cloned() {
-            Some(Type::Set(item_ty)) => Some((iter, DictProjectionOp::Values, true, item_ty)),
-            Some(Type::JsMap(key_ty, value_ty) | Type::Dict(key_ty, value_ty)) => {
-                let entry_ty = self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Tuple(vec![key_ty, value_ty]));
-                Some((iter, DictProjectionOp::Entries, false, entry_ty))
+        let span = fresh.span;
+        match self.ctx.krate.types.get(fresh.ty).cloned() {
+            Some(Type::Set(_)) => {
+                Some(self.collection_iterator(DictProjectionOp::Values, iter, span, body))
+            }
+            Some(Type::JsMap(..) | Type::Dict(..)) => {
+                Some(self.collection_iterator(DictProjectionOp::Entries, iter, span, body))
             }
             _ => None,
         }
     }
 
-    /// Lower `for (x of collection)`, `for (x of map.entries())` and the other
-    /// collection iterators to a live positional loop:
-    ///
-    /// ```text
-    /// let collection = <collection>; let index = 0;
-    /// while index < CollectionLen(collection) { let x = CollectionAt(collection, index); <body>; index += 1 }
-    /// ```
-    ///
-    /// The length is re-read at every step, so the loop sees entries added
-    /// while it runs, as JavaScript's iteration does, and there is no iterator
-    /// object or resume call: what a hand-written port's indexed loop is.
-    /// `op` selects the item (keys, values or entries) and `set` whether the
-    /// collection is a `Set`; `item_ty` is the item's type.
-    pub(in crate::lowering) fn lower_collection_for_of(
+    /// The live iterator over the keys, values or entries of the `Map` or `Set`
+    /// in `collection`.
+    pub(in crate::lowering) fn collection_iterator(
         &mut self,
-        for_stmt: &oxc::ast::ast::ForOfStatement<'_>,
-        collection: smelt_hir::ExprId,
         op: DictProjectionOp,
-        set: bool,
-        item_ty: smelt_hir::TypeId,
+        collection: smelt_hir::ExprId,
+        span: smelt_hir::Span,
         body: &mut Body,
-        block: smelt_hir::BlockId,
-    ) -> Result<(), SmeltError> {
-        let ForStatementLeft::VariableDeclaration(decl) = &for_stmt.left else {
-            return Err(SmeltError::unsupported(
-                self.span(for_stmt.left.span().start, for_stmt.left.span().end),
-                "for...of targets must be variable declarations for now",
-            ));
+    ) -> smelt_hir::ExprId {
+        let types = &mut self.ctx.krate.types;
+        let (set, key_ty, value_ty) = match types.get(Self::expr_ty(body, collection)) {
+            Some(Type::Set(item)) => (true, *item, *item),
+            Some(Type::JsMap(key, value) | Type::Dict(key, value)) => (false, *key, *value),
+            _ => (false, types.intern(Type::UNDEFINED), types.intern(Type::UNDEFINED)),
         };
-        let [declarator] = decl.declarations.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(decl.span.start, decl.span.end),
-                "for...of currently supports exactly one loop binding",
-            ));
+        let yield_ty = match op {
+            DictProjectionOp::Entries => types.intern(Type::Tuple(vec![key_ty, value_ty])),
+            DictProjectionOp::Values => value_ty,
+            _ => key_ty,
         };
-        let annotated_ty = declarator
-            .type_annotation
-            .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-            .transpose()?;
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
-        let span = self.expression_span(&for_stmt.right);
-        let collection_ty = Self::expr_ty(body, collection);
-        let number_ty = self.ctx.krate.types.intern(Type::Float);
-        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-
-        // The collection is evaluated once, as the iterable is.
-        let collection_symbol = self.intern_synthesized_name("__smelt_collection");
-        let collection_local = body.push_local(LocalDecl {
-            name: Some(collection_symbol),
-            ty: collection_ty,
-            mutable: false,
-            span,
-        });
-        let collection_pat = body.push_pattern(Pattern::Binding(collection_local));
-        body.push_stmt_to_block(
-            block,
-            Stmt::Let {
-                pat: collection_pat,
-                ty: collection_ty,
-                value: Some(collection),
-            },
-        );
-        let index_symbol = self.intern_synthesized_name("__smelt_index");
-        let index_local = body.push_local(LocalDecl {
-            name: Some(index_symbol),
-            ty: number_ty,
-            mutable: true,
-            span,
-        });
-        let index_pat = body.push_pattern(Pattern::Binding(index_local));
-        let zero = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Float(0.0)),
-            ty: number_ty,
-            span,
-        });
-        body.push_stmt_to_block(
-            block,
-            Stmt::Let {
-                pat: index_pat,
-                ty: number_ty,
-                value: Some(zero),
-            },
-        );
-        let read = |kind: ExprKind, ty: smelt_hir::TypeId, arena: &mut Body| {
-            arena.push_expr(Expr { kind, ty, span })
-        };
-
-        // Body: bind the item at the current position, then the statements.
-        let loop_body = body.push_block(self.statement_span(&for_stmt.body));
-        let item_collection = read(ExprKind::Local(collection_local), collection_ty, body);
-        let item_index = read(ExprKind::Local(index_local), number_ty, body);
-        let item = read(
-            ExprKind::CollectionAt {
+        let ty = self.collection_iterator_type(yield_ty);
+        body.push_expr(Expr {
+            kind: ExprKind::CollectionIterator {
                 op,
                 set,
-                collection: item_collection,
-                index: item_index,
+                checked: false,
+                collection,
             },
-            item_ty,
-            body,
-        );
-        // The body's flow facts stay inside the loop (see `for_binding_and_body`).
-        self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
-            this.binding_declaration(
-                &declarator.id,
-                Some(item),
-                annotated_ty,
-                mutable,
-                body,
-                loop_body,
-            )?;
-            if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
-                this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
-                for nested_statement in &block_stmt.body {
-                    this.statement_in_block(nested_statement, body, loop_body)?;
-                }
-            } else {
-                this.statement_in_block(&for_stmt.body, body, loop_body)?;
-            }
-            Ok(())
-        })?;
+            ty,
+            span,
+        })
+    }
 
-        // Condition: the position is below the live length.
-        let cond_index = read(ExprKind::Local(index_local), number_ty, body);
-        let cond_collection = read(ExprKind::Local(collection_local), collection_ty, body);
-        let len = read(
-            ExprKind::CollectionLen {
-                set,
-                collection: cond_collection,
-            },
-            number_ty,
-            body,
-        );
-        let cond = read(
-            ExprKind::BinOp {
-                op: smelt_hir::BinOp::Lt,
-                lhs: cond_index,
-                rhs: len,
-            },
-            bool_ty,
-            body,
-        );
-        // Latch: advance the position.
-        let update_target = read(ExprKind::Local(index_local), number_ty, body);
-        let update_current = read(ExprKind::Local(index_local), number_ty, body);
-        let one = read(ExprKind::Literal(Literal::Float(1.0)), number_ty, body);
-        let update_value = read(
-            ExprKind::BinOp {
-                op: smelt_hir::BinOp::Add,
-                lhs: update_current,
-                rhs: one,
-            },
-            number_ty,
-            body,
-        );
-        body.push_stmt_to_block(
-            block,
-            Stmt::WhileUpdate {
-                cond,
-                body: loop_body,
-                update_target,
-                update_value,
-            },
-        );
-        Ok(())
+    /// The type of the items a loop over `iter_ty` binds.
+    fn loop_item_type(
+        &mut self,
+        iter_ty: smelt_hir::TypeId,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        match self.ctx.krate.types.get(iter_ty) {
+            Some(Type::Generator { yield_ty, .. }) => Ok(*yield_ty),
+            _ => self.index_type(iter_ty),
+        }
     }
 
     /// Build a `generator.next()` HIR expression resuming the stored handle.

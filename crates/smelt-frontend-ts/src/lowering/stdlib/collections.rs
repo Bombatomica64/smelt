@@ -711,6 +711,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: false,
+                checked: false,
                 collection: dict,
             },
             ty: iterator_ty,
@@ -879,6 +880,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: true,
+                checked: false,
                 collection: set,
             },
             ty,
