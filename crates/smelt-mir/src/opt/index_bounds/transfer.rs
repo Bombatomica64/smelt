@@ -1,8 +1,8 @@
-//! The MIR-to-rows translation: which locals are variables, what each
-//! statement does to the facts, and which rows a branch adds.
+//! The MIR-to-facts translation: which locals are variables, what each
+//! statement does to the facts, and which facts a branch adds.
 //!
-//! This module is part of the trusted base (with the certificate checker): a
-//! row it emits must hold of every run of the generated program.
+//! This module is trusted: a fact it states must hold of every run of the
+//! generated program.
 //!
 //! # Variables
 //!
@@ -10,62 +10,105 @@
 //!   every value it takes is an integer in `[-2^53, 2^53]`, so the generated
 //!   Rust holds it in a machine integer and `+`, `-` and comparisons on it are
 //!   exact integer operations;
-//! * one length variable `L_xs` per list-typed local `xs`: the `Vec` length of
-//!   the buffer `xs` names right now.
+//! * one length per list-typed local `xs`: the `Vec` length of the buffer `xs`
+//!   names right now.
+//!
+//! Lengths and `usize` locals are never negative.
+//!
+//! Variables that never meet in a definition, a comparison or a read have
+//! nothing to say about each other, so each connected *group* has its own small
+//! [`Zone`], and a group without a list read has none.
 //!
 //! # Statements (whitelist)
 //!
 //! A statement is *neutral* when it can neither run source code nor change any
 //! list's length: a copy, a constant, `+ - * / % < ...` and unary operators on
 //! primitive operands, `len`, a primitive cast, a fresh list literal, an element
-//! read of a list. Anything else is *opaque*. An opaque statement forgets
-//! (projects out) the length of every list that is not *confined* and of every
-//! list it mentions. A confined list (`list_escape`: one local names its buffer
+//! read of a list. Anything else is *opaque*, a store into a list (a write past
+//! the end grows it) and `xs.length = n` included. An opaque statement forgets
+//! the length of every list that is not *confined* and of every list it
+//! mentions. A confined list (`list_escape`: one local names its buffer
 //! for its whole lifetime and no handle leaves the frame) can only change
 //! length through a statement that names it, so an opaque statement that does
 //! not name it cannot reach it. Calls, awaits and the unknown-variant default
 //! fall in "opaque"; a newly added `Rvalue` variant is opaque until listed.
 //!
-//! Integer definitions: `x = c`, `x = y`, `x = a ± b`, `x = len xs` become the
-//! equality `x = expr` after projecting the old `x` out (through a scratch
-//! column when `expr` reads `x`); any other definition of a variable projects
-//! it out.
+//! Integer definitions: `x = c`, `x = y`, `x = a ± b` and `x = len xs` say what
+//! `x` is; any other definition of a variable forgets it.
 //!
 //! # Branches
 //!
 //! A `switch` on a comparison of two integer operands (variables or integral
 //! constants) adds the comparison on the `then` edge and its negation on the
 //! `else` edge. `a < b` becomes `a - b <= -1`: both sides are integers, so the
-//! strict inequality and the shifted one agree. `!=` adds nothing (a
-//! disjunction). Unproven `number` operands never produce a row.
+//! strict inequality and the shifted one agree. `!=` adds nothing. Unproven
+//! `number` operands never produce a fact.
 
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, IntWidth, Type, TypeInterner, UnaryOp};
 
-use super::oracle::Axioms;
-use super::rows::{Facts, Row, Var};
+use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
 use crate::{
     BasicBlock, Constant, LocalDecl, LocalId, Operand, Place, Rvalue, Statement, Terminator,
 };
 
-/// Largest length a JavaScript array (and, in practice, any `Vec` a program
-/// builds) can have.
-const MAX_LENGTH: i64 = (1 << 32) - 1;
-
-/// Largest magnitude of an integer constant used in a row.
+/// Largest magnitude of an integer constant used in a fact.
 const EXACT_LIMIT: i64 = 1 << 53;
 
-/// Maps the tracked locals of one body to LP columns.
+/// What is known at a program point: one [`Zone`] per group of variables.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Facts {
+    /// The zones, by group.
+    zones: Vec<Zone>,
+}
+
+impl Facts {
+    /// What holds in every state of either.
+    pub(super) fn merge(&self, other: &Self) -> Self {
+        self.pairwise(other, Zone::merge)
+    }
+
+    /// `self` weakened until it holds in `next` too; see [`Zone::widen`].
+    pub(super) fn widen(&self, next: &Self, thresholds: &[i64]) -> Self {
+        self.pairwise(next, |old, new| old.widen(new, thresholds))
+    }
+
+    /// The same states with every zone closed, if there is one.
+    pub(super) fn closed(&self) -> Option<Self> {
+        let zones = self.zones.iter().map(Zone::closed).collect::<Option<_>>()?;
+        Some(Self { zones })
+    }
+
+    /// `combine` on each group's two zones.
+    fn pairwise(&self, other: &Self, combine: impl Fn(&Zone, &Zone) -> Zone) -> Self {
+        let pairs = self.zones.iter().zip(&other.zones);
+        Self {
+            zones: pairs.map(|(left, right)| combine(left, right)).collect(),
+        }
+    }
+}
+
+/// Where the facts about one local are: a group and a variable of its zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Column {
+    /// Index of the zone.
+    group: usize,
+    /// Variable in the zone.
+    var: Var,
+}
+
+/// The tracked locals of one body.
 pub(super) struct Vars {
-    /// `FixedInt` locals.
-    ints: HashMap<LocalId, Var>,
-    /// List locals, to their length variable.
-    lens: HashMap<LocalId, Var>,
+    /// `FixedInt` locals (their value) and list locals (their length) of the
+    /// groups that have a list read.
+    columns: HashMap<LocalId, Column>,
+    /// Per group: which variables are never negative.
+    never_negative: Vec<Vec<bool>>,
+    /// Every list local.
+    lists: HashSet<LocalId>,
     /// Lists no statement can resize without naming them.
     confined: HashSet<LocalId>,
-    /// The scratch column used by self-referencing definitions.
-    scratch: Var,
     /// Per-local flags: whether its declared type is a primitive that no
     /// operator can run source code on.
     primitive: Vec<bool>,
@@ -73,25 +116,64 @@ pub(super) struct Vars {
     primitive_elements: HashSet<LocalId>,
 }
 
-/// An affine form `sum coeffs + constant`.
-type Affine = (Vec<(Var, i64)>, i64);
+/// `local + offset`, or `offset` alone: an operand of the integer forms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Term {
+    /// The integer local, or the list whose length it is.
+    local: Option<LocalId>,
+    /// The constant part.
+    offset: i64,
+}
+
+/// An integer definition: `left + right` or `left - right`.
+#[derive(Debug, Clone, Copy)]
+struct Definition {
+    /// First operand.
+    left: Term,
+    /// Second operand; the constant 0 in a copy.
+    right: Term,
+    /// Whether the second operand is subtracted.
+    subtract: bool,
+}
 
 /// A guard's comparison: operator, left and right operand.
 type Comparison = (BinOp, Operand, Operand);
 
+/// The constant `offset`.
+const fn constant_term(offset: i64) -> Term {
+    Term {
+        local: None,
+        offset,
+    }
+}
+
+impl Definition {
+    /// `x = term`.
+    const fn copy(left: Term) -> Self {
+        Self {
+            left,
+            right: constant_term(0),
+            subtract: false,
+        }
+    }
+}
+
 impl Vars {
-    /// The variables of a body, with their type axioms.
+    /// The variables of a body.
     pub(super) fn new(
         locals: &[LocalDecl],
+        blocks: &[BasicBlock],
         types: &TypeInterner,
         confined: HashSet<LocalId>,
-        axioms: &mut Axioms,
     ) -> Self {
-        let mut ints = HashMap::new();
-        let mut lens = HashMap::new();
-        let mut next: Var = 0;
-        let mut primitive = Vec::with_capacity(locals.len());
-        let mut primitive_elements = HashSet::new();
+        let mut vars = Self {
+            columns: HashMap::new(),
+            never_negative: Vec::new(),
+            lists: HashSet::new(),
+            confined,
+            primitive: Vec::with_capacity(locals.len()),
+            primitive_elements: HashSet::new(),
+        };
         let is_primitive = |ty: Option<&Type>| {
             matches!(
                 ty,
@@ -105,62 +187,153 @@ impl Vars {
                 )
             )
         };
+        // Each tracked local, and whether it is never negative.
+        let mut tracked: Vec<(LocalId, bool)> = Vec::new();
         for (index, decl) in locals.iter().enumerate() {
             let Ok(raw) = u32::try_from(index) else { break };
             let local = LocalId(raw);
             let ty = types.get(decl.ty);
-            primitive.push(is_primitive(ty));
-            if let Some(Type::List(item)) = ty
-                && is_primitive(types.get(*item))
-            {
-                primitive_elements.insert(local);
-            }
+            vars.primitive.push(is_primitive(ty));
             match ty {
-                Some(Type::FixedInt(width)) => {
-                    if *width == IntWidth::Usize
-                        && let Some(row) = Row::new([(next, -1)], 0)
-                    {
-                        axioms.add(next, row);
+                Some(Type::FixedInt(width)) => tracked.push((local, *width == IntWidth::Usize)),
+                Some(Type::List(item)) => {
+                    tracked.push((local, true));
+                    vars.lists.insert(local);
+                    if is_primitive(types.get(*item)) {
+                        vars.primitive_elements.insert(local);
                     }
-                    ints.insert(local, next);
-                    next = next.saturating_add(1);
-                }
-                Some(Type::List(_)) => {
-                    if let (Some(low), Some(high)) =
-                        (Row::new([(next, -1)], 0), Row::new([(next, 1)], MAX_LENGTH))
-                    {
-                        axioms.add(next, low);
-                        axioms.add(next, high);
-                    }
-                    lens.insert(local, next);
-                    next = next.saturating_add(1);
                 }
                 _ => {}
             }
         }
-        Self {
-            ints,
-            lens,
-            confined,
-            scratch: next,
-            primitive,
-            primitive_elements,
+        // While the groups are made, every tracked local is in `columns`, for
+        // `term` to know it.
+        for (local, _) in &tracked {
+            vars.columns.insert(
+                *local,
+                Column {
+                    group: 0,
+                    var: ZERO,
+                },
+            );
+        }
+        let mut groups = Groups::default();
+        for block in blocks {
+            vars.connect(block, &mut groups);
+        }
+        vars.columns.clear();
+        let mut numbers: HashMap<LocalId, usize> = HashMap::new();
+        let read: HashSet<LocalId> = groups.read.iter().map(|list| groups.root(*list)).collect();
+        for (local, never_negative) in tracked {
+            let root = groups.root(local);
+            if !read.contains(&root) {
+                continue;
+            }
+            let next = numbers.len();
+            let group = *numbers.entry(root).or_insert(next);
+            if group == next {
+                // `ZERO` is a variable of every zone.
+                vars.never_negative.push(vec![true]);
+            }
+            if let Some(flags) = vars.never_negative.get_mut(group) {
+                let var = flags.len();
+                flags.push(never_negative);
+                vars.columns.insert(local, Column { group, var });
+            }
+        }
+        vars
+    }
+
+    /// Records which locals of `block` meet, and which lists it reads.
+    fn connect(&self, block: &BasicBlock, groups: &mut Groups) {
+        let mut site = |operand: &Operand| {
+            if let Some(Place::Index { base, index, .. }) = operand.place()
+                && let Some(at) = self.index_local(*base, index)
+            {
+                groups.join(*base, at);
+                groups.read.push(*base);
+            }
+        };
+        for statement in &block.statements {
+            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
+                statement
+            {
+                value.reads(&mut site);
+            }
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.reads(&mut site);
+        }
+        for statement in &block.statements {
+            let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) =
+                statement
+            else {
+                continue;
+            };
+            if let Some(dest) = statement.defs()
+                && self.columns.contains_key(&dest)
+                && let Some(Definition { left, right, .. }) = self.definition(value)
+            {
+                for local in [left.local, right.local].into_iter().flatten() {
+                    groups.join(dest, local);
+                }
+            }
+            if let Rvalue::Binary { op, lhs, rhs } = value
+                && op.is_comparison()
+                && let (Some(left), Some(right)) = (self.term(lhs), self.term(rhs))
+                && let (Some(one), Some(other)) = (left.local, right.local)
+            {
+                groups.join(one, other);
+            }
         }
     }
 
     /// Whether the body has anything to reason about.
-    pub(super) fn is_empty(&self) -> bool {
-        self.ints.is_empty() || self.lens.is_empty()
+    pub(super) const fn is_empty(&self) -> bool {
+        self.never_negative.is_empty()
     }
 
-    /// The variable of a `FixedInt` local.
-    pub(super) fn int(&self, local: LocalId) -> Option<Var> {
-        self.ints.get(&local).copied()
+    /// The facts true by type alone.
+    pub(super) fn anything(&self) -> Facts {
+        let zones = self
+            .never_negative
+            .iter()
+            .map(|flags| {
+                let mut zone = Zone::anything(flags.len());
+                for (var, never_negative) in flags.iter().enumerate() {
+                    if *never_negative {
+                        // Lower bounds alone cannot contradict each other.
+                        let _: Reached = zone.assume(fact(ZERO, var, Some(0)));
+                    }
+                }
+                zone
+            })
+            .collect();
+        Facts { zones }
     }
 
-    /// The length variable of a list local.
-    pub(super) fn len(&self, local: LocalId) -> Option<Var> {
-        self.lens.get(&local).copied()
+    /// The local of an integer index into a list, if both are tracked.
+    fn index_local(&self, base: LocalId, index: &Operand) -> Option<LocalId> {
+        let local = index.local()?;
+        (self.lists.contains(&base)
+            && self.columns.contains_key(&base)
+            && self.columns.contains_key(&local)
+            && !self.lists.contains(&local))
+        .then_some(local)
+    }
+
+    /// Whether `facts` prove `0 <= index < len(base)`.
+    pub(super) fn proves(&self, facts: &Facts, base: LocalId, index: &Operand) -> bool {
+        let Some(local) = self.index_local(base, index) else {
+            return false;
+        };
+        let (Some(at), Some(len)) = (self.columns.get(&local), self.columns.get(&base)) else {
+            return false;
+        };
+        facts
+            .zones
+            .get(at.group)
+            .is_some_and(|zone| zone.in_bounds(at.var, len.var))
     }
 
     /// Whether `operand` reads a value no operator can run source code on.
@@ -182,43 +355,51 @@ impl Vars {
         }
     }
 
-    /// The affine form of an integer operand: a variable or an integral constant.
-    fn operand_affine(&self, operand: &Operand) -> Option<Affine> {
+    /// The integer an operand holds: a variable or an integral constant.
+    fn term(&self, operand: &Operand) -> Option<Term> {
         match operand {
-            Operand::Const(constant) => {
-                integral_constant(constant).map(|value| (Vec::new(), value))
-            }
+            Operand::Const(constant) => integral_constant(constant).map(constant_term),
             Operand::Copy(_) | Operand::Move(_) => operand
                 .local()
-                .and_then(|local| self.int(local))
-                .map(|var| (vec![(var, 1)], 0)),
+                .and_then(|local| self.local_term(local, false)),
         }
     }
 
-    /// The affine form of an integer definition, if it is one of the forms.
+    /// The value of an integer local, or with `list` the length of a list local.
+    fn local_term(&self, local: LocalId, list: bool) -> Option<Term> {
+        (self.columns.contains_key(&local) && self.lists.contains(&local) == list).then_some(Term {
+            local: Some(local),
+            offset: 0,
+        })
+    }
+
+    /// What `value` makes of an integer local, or of a list local's length: a
+    /// literal's item count, or the length of the list a copy aliases.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "only the listed definition forms have an affine value; any other or future Rvalue has none"
+        reason = "only the listed forms say what they are; any other or future Rvalue is unknown"
     )]
-    fn rvalue_affine(&self, value: &Rvalue) -> Option<Affine> {
+    fn definition(&self, value: &Rvalue) -> Option<Definition> {
         match value {
-            Rvalue::Use(operand) => self.operand_affine(operand),
+            Rvalue::Use(operand) => self
+                .term(operand)
+                .or_else(|| self.local_term(operand.local()?, true))
+                .map(Definition::copy),
+            Rvalue::Len {
+                operand: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
+            } => self.local_term(*base, true).map(Definition::copy),
+            Rvalue::List(items) => i64::try_from(items.len())
+                .ok()
+                .map(|count| Definition::copy(constant_term(count))),
             Rvalue::Binary {
                 op: op @ (BinOp::Add | BinOp::Sub),
                 lhs,
                 rhs,
-            } => {
-                let (mut coeffs, left) = self.operand_affine(lhs)?;
-                let (right_coeffs, right) = self.operand_affine(rhs)?;
-                let sign = if *op == BinOp::Add { 1 } else { -1 };
-                for (var, coeff) in right_coeffs {
-                    coeffs.push((var, coeff.checked_mul(sign)?));
-                }
-                Some((coeffs, left.checked_add(right.checked_mul(sign)?)?))
-            }
-            Rvalue::Len {
-                operand: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
-            } => self.len(*base).map(|var| (vec![(var, 1)], 0)),
+            } => Some(Definition {
+                left: self.term(lhs)?,
+                right: self.term(rhs)?,
+                subtract: *op == BinOp::Sub,
+            }),
             _ => None,
         }
     }
@@ -238,7 +419,7 @@ impl Vars {
             // The `Vec` or string length; no getter runs.
             Rvalue::Len { operand } => operand
                 .local()
-                .is_some_and(|local| self.lens.contains_key(&local) || self.is_primitive(operand)),
+                .is_some_and(|local| self.lists.contains(&local) || self.is_primitive(operand)),
             // A fresh buffer: storing elements resizes nothing that exists.
             Rvalue::List(items) => items.iter().all(|item| self.is_neutral_read(item)),
             _ => false,
@@ -250,98 +431,126 @@ impl Vars {
     fn is_neutral_read(&self, operand: &Operand) -> bool {
         match operand.place() {
             None | Some(Place::Local(_)) => true,
-            Some(Place::Index { base, .. }) => self.lens.contains_key(base),
+            Some(Place::Index { base, .. }) => self.lists.contains(base),
             Some(Place::Field { .. } | Place::Global { .. }) => false,
         }
     }
 
-    /// Projects out the length of every list an opaque step may resize:
-    /// every non-confined list and every list in `mentioned`.
-    fn forget_lengths(&self, facts: &mut Facts, mentioned: &HashSet<LocalId>) -> bool {
-        let mut lens: Vec<(LocalId, Var)> = self
-            .lens
+    /// Forgets the length of every list an opaque step may resize: every
+    /// non-confined list and every list in `mentioned`.
+    fn forget_lengths(&self, facts: &mut Facts, mentioned: &HashSet<LocalId>) -> Reached {
+        self.lists
             .iter()
-            .filter(|(local, _)| !self.confined.contains(local) || mentioned.contains(local))
-            .map(|(local, var)| (*local, *var))
-            .collect();
-        lens.sort_unstable_by_key(|(local, _)| local.0);
-        lens.into_iter().all(|(_, var)| facts.eliminate(var))
+            .filter(|list| !self.confined.contains(list) || mentioned.contains(list))
+            .try_for_each(|list| self.forget_local(facts, *list))
     }
 
-    /// Defines tracked `dest` as `value`. Returns `false` when the facts
-    /// become contradictory (the point is unreachable).
-    fn define(&self, facts: &mut Facts, dest: LocalId, value: &Rvalue) -> bool {
-        if let Some(var) = self.int(dest) {
-            return match self.rvalue_affine(value) {
-                Some((coeffs, constant)) => self.assign(facts, var, &coeffs, constant),
-                None => facts.eliminate(var),
-            };
-        }
-        if let Some(var) = self.len(dest) {
-            return match self.rvalue_length(value) {
-                Some((coeffs, constant)) => self.assign(facts, var, &coeffs, constant),
-                None => facts.eliminate(var),
-            };
-        }
-        true
+    /// Forgets the value of an integer local or the length of a list local.
+    fn forget_local(&self, facts: &mut Facts, local: LocalId) -> Reached {
+        self.update(facts, local, |zone, var| {
+            zone.forget(var);
+            Ok(())
+        })
     }
 
-    /// The length of the list `value` makes, when it is known: a literal's
-    /// item count, or the length of the list a copy aliases.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "only a literal and a copy have a known length; any other or future Rvalue has none"
-    )]
-    fn rvalue_length(&self, value: &Rvalue) -> Option<Affine> {
-        match value {
-            Rvalue::List(items) => i64::try_from(items.len())
-                .ok()
-                .map(|count| (Vec::new(), count)),
-            Rvalue::Use(operand) => operand
-                .local()
-                .and_then(|source| self.len(source))
-                .map(|source| (vec![(source, 1)], 0)),
-            _ => None,
-        }
-    }
-
-    /// `var := sum coeffs + constant`, exact even when the form reads `var`.
-    fn assign(&self, facts: &mut Facts, var: Var, coeffs: &[(Var, i64)], constant: i64) -> bool {
-        let reads_self = coeffs.iter().any(|(read, _)| *read == var);
-        let target = if reads_self { self.scratch } else { var };
-        if reads_self {
-            // The scratch column is never live between statements.
-            if !facts.eliminate(self.scratch) {
-                return false;
-            }
-        } else if !facts.eliminate(var) {
-            return false;
-        }
-        // target - (coeffs + constant) = 0
-        let mut difference: Vec<(Var, i64)> = vec![(target, 1)];
-        for (read, coeff) in coeffs {
-            let Some(negated) = coeff.checked_neg() else {
-                return facts.eliminate(target);
-            };
-            difference.push((*read, negated));
-        }
-        let Some(negated) = constant.checked_neg() else {
-            return facts.eliminate(target);
+    /// Changes what is known about `local` with `change`, then adds back what
+    /// its type says.
+    fn update(
+        &self,
+        facts: &mut Facts,
+        local: LocalId,
+        change: impl FnOnce(&mut Zone, Var) -> Reached,
+    ) -> Reached {
+        let Some(Column { group, var }) = self.columns.get(&local).copied() else {
+            return Ok(());
         };
-        if !facts.add_equality(&difference, negated) {
-            return false;
+        let Some(zone) = facts.zones.get_mut(group) else {
+            return Ok(());
+        };
+        change(zone, var)?;
+        let never_negative = self
+            .never_negative
+            .get(group)
+            .and_then(|flags| flags.get(var));
+        if never_negative == Some(&true) {
+            zone.assume(fact(ZERO, var, Some(0)))?;
         }
-        if reads_self {
-            if !facts.eliminate(var) {
-                return false;
-            }
-            facts.rename(self.scratch, var);
-        }
-        true
+        Ok(())
     }
 
-    /// Applies one statement. Returns `false` when the point after it is unreachable.
-    pub(super) fn apply(&self, statement: &Statement, facts: &mut Facts) -> bool {
+    /// The variable of a term's local in its group's zone.
+    fn var(&self, term: Term) -> Var {
+        term.local
+            .and_then(|local| self.columns.get(&local))
+            .map_or(ZERO, |column| column.var)
+    }
+
+    /// Defines tracked `dest` as `value`.
+    fn define(&self, facts: &mut Facts, dest: LocalId, value: &Rvalue) -> Reached {
+        let Some(definition) = self.definition(value) else {
+            return self.forget_local(facts, dest);
+        };
+        self.update(facts, dest, |zone, var| self.set(zone, var, definition))
+    }
+
+    /// `var = left ± right` in `zone` (the model's `sum` and `difference`).
+    ///
+    /// A sum of two variables is not a difference bound. What the bounds of each
+    /// operand say about `var` and the other one is.
+    fn set(&self, zone: &mut Zone, var: Var, definition: Definition) -> Reached {
+        let Definition {
+            mut left,
+            mut right,
+            subtract,
+        } = definition;
+        if !subtract && self.var(right) == var {
+            std::mem::swap(&mut left, &mut right);
+        }
+        let (first, second) = (self.var(left), self.var(right));
+        let (Some(minus_left), Some(minus_right)) =
+            (left.offset.checked_neg(), right.offset.checked_neg())
+        else {
+            zone.forget(var);
+            return Ok(());
+        };
+        // `right <= most` and `-right <= least`; the same for `left`.
+        let most = plus(zone.bound(second, ZERO), Some(right.offset));
+        let least = plus(zone.bound(ZERO, second), Some(minus_right));
+        if subtract {
+            let above = plus(
+                zone.bound(first, second),
+                left.offset.checked_add(minus_right),
+            );
+            let below = plus(
+                zone.bound(second, first),
+                right.offset.checked_add(minus_left),
+            );
+            zone.assign(
+                var,
+                first,
+                plus(least, Some(left.offset)),
+                plus(most, Some(minus_left)),
+            )?;
+            zone.assume(fact(var, ZERO, above))?;
+            return zone.assume(fact(ZERO, var, below));
+        }
+        let left_most = plus(zone.bound(first, ZERO), Some(left.offset));
+        let left_least = plus(zone.bound(ZERO, first), Some(minus_left));
+        zone.assign(
+            var,
+            first,
+            plus(most, Some(left.offset)),
+            plus(least, Some(minus_left)),
+        )?;
+        if second == var {
+            return Ok(());
+        }
+        zone.assume(fact(var, second, plus(left_most, Some(right.offset))))?;
+        zone.assume(fact(second, var, plus(left_least, Some(minus_right))))
+    }
+
+    /// Applies one statement.
+    pub(super) fn apply(&self, statement: &Statement, facts: &mut Facts) -> Reached {
         let (dest, value) = match statement {
             Statement::Assign { dest, value }
             | Statement::AssignPlace {
@@ -350,21 +559,20 @@ impl Vars {
             } => (Some(*dest), value),
             Statement::AssignPlace { value, .. } => (None, value),
             Statement::DictEntryUpdate { current, .. } => {
-                return self.forget_lengths(facts, &mentioned_locals(statement))
-                    && self.forget_local(facts, *current);
+                self.forget_lengths(facts, &mentioned_locals(statement))?;
+                return self.forget_local(facts, *current);
             }
-            Statement::StorageLive(_) => return true,
+            Statement::StorageLive(_) => return Ok(()),
         };
-        let neutral = dest.is_some() && self.is_neutral(value);
-        if !neutral && !self.forget_lengths(facts, &mentioned_locals(statement)) {
-            return false;
+        if dest.is_none() || !self.is_neutral(value) {
+            self.forget_lengths(facts, &mentioned_locals(statement))?;
         }
-        dest.is_none_or(|defined| self.define(facts, defined, value))
+        dest.map_or(Ok(()), |defined| self.define(facts, defined, value))
     }
 
     /// Applies a terminator's own effect (before its edges are taken): an
     /// opaque call or await, and the definition of its destination.
-    pub(super) fn apply_terminator(&self, terminator: &Terminator, facts: &mut Facts) -> bool {
+    pub(super) fn apply_terminator(&self, terminator: &Terminator, facts: &mut Facts) -> Reached {
         match terminator {
             Terminator::Call { dest, unwind, .. } | Terminator::Await { dest, unwind, .. } => {
                 let mut mentioned = HashSet::new();
@@ -382,91 +590,56 @@ impl Vars {
                         mentioned.insert(local);
                     });
                 }
-                self.forget_lengths(facts, &mentioned)
-                    && self.forget_local(facts, *dest)
-                    && unwind
-                        .and_then(|handler| handler.exception_local)
-                        .is_none_or(|local| self.forget_local(facts, local))
+                self.forget_lengths(facts, &mentioned)?;
+                self.forget_local(facts, *dest)?;
+                unwind
+                    .and_then(|handler| handler.exception_local)
+                    .map_or(Ok(()), |local| self.forget_local(facts, local))
             }
             Terminator::Goto(_)
             | Terminator::Switch { .. }
             | Terminator::Match { .. }
             | Terminator::Return(_)
-            | Terminator::Throw(_) => true,
+            | Terminator::Throw(_) => Ok(()),
         }
     }
 
-    /// Projects out whatever variable `local` carries.
-    fn forget_local(&self, facts: &mut Facts, local: LocalId) -> bool {
-        let int = self.int(local).is_none_or(|var| facts.eliminate(var));
-        int && self.len(local).is_none_or(|var| facts.eliminate(var))
-    }
-
-    /// The rows a `switch` adds on its `then` (`sense = true`) or `else` edge.
+    /// Adds what a `switch` on `cond` says on its `then` (`sense = true`) or
+    /// `else` edge.
     ///
     /// The condition must be defined in `block` by a comparison (through any
     /// number of `!`) of two integer operands that nothing after the
-    /// comparison in the block redefines; otherwise no row.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "only `<`, `<=`, `>`, `>=` and equality add rows; `!=` and any other operator add none"
-    )]
-    pub(super) fn guard_rows(&self, block: &BasicBlock, cond: &Operand, sense: bool) -> Vec<Row> {
+    /// comparison in the block redefines; otherwise it says nothing.
+    pub(super) fn apply_guard(
+        &self,
+        block: &BasicBlock,
+        cond: &Operand,
+        sense: bool,
+        facts: &mut Facts,
+    ) -> Reached {
         let Some((op, lhs, rhs)) = self.guard(block, cond) else {
-            return Vec::new();
+            return Ok(());
         };
-        let tested = if sense {
-            op
-        } else {
-            op.negated().unwrap_or(op)
-        };
-        let (Some((left, l0)), Some((right, r0))) =
-            (self.operand_affine(&lhs), self.operand_affine(&rhs))
+        let tested = if sense { Some(op) } else { op.negated() };
+        let (Some(tested), Some(left), Some(right)) = (tested, self.term(&lhs), self.term(&rhs))
         else {
-            return Vec::new();
+            return Ok(());
         };
-        // lhs - rhs as coefficients, constant moved to the bound.
-        let mut difference = left;
-        for (var, coeff) in right {
-            let Some(negated) = coeff.checked_neg() else {
-                return Vec::new();
-            };
-            difference.push((var, negated));
-        }
-        let Some(negated_difference) = difference
-            .iter()
-            .map(|(var, coeff)| coeff.checked_neg().map(|negated| (*var, negated)))
-            .collect::<Option<Vec<(Var, i64)>>>()
-        else {
-            return Vec::new();
+        let column = left
+            .local
+            .or(right.local)
+            .and_then(|local| self.columns.get(&local));
+        let Some(zone) = column.and_then(|at| facts.zones.get_mut(at.group)) else {
+            return Ok(());
         };
-        let Some(offset) = r0.checked_sub(l0) else {
-            return Vec::new();
-        };
-        // lhs - rhs <= k  <=>  sum(difference) <= k + r0 - l0.
-        let at_most = |k: i64| {
-            offset
-                .checked_add(k)
-                .and_then(|bound| Row::new(difference.iter().copied(), bound))
-        };
-        let at_least = |k: i64| {
-            // lhs - rhs >= k  <=>  -(sum difference) <= -(k + r0 - l0)
-            offset
-                .checked_add(k)
-                .and_then(i64::checked_neg)
-                .and_then(|bound| Row::new(negated_difference.iter().copied(), bound))
-        };
-        let rows = match tested {
-            BinOp::Lt => vec![at_most(-1)],
-            BinOp::Lte => vec![at_most(0)],
-            BinOp::Gt => vec![at_least(1)],
-            BinOp::Gte => vec![at_least(0)],
-            BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => {
-                vec![at_most(0), at_least(0)]
-            }
-            _ => Vec::new(),
-        };
-        rows.into_iter().flatten().collect()
+        comparison_facts(
+            tested,
+            (self.var(left), left.offset),
+            (self.var(right), right.offset),
+        )
+        .into_iter()
+        .flatten()
+        .try_for_each(|known| zone.assume(known))
     }
 
     /// The comparison a `switch` condition tests, normalized so `true` means `lhs op rhs`.
@@ -506,8 +679,8 @@ impl Vars {
                     cursor = position;
                 }
                 Rvalue::Binary { op, lhs, rhs } if op.is_comparison() => {
-                    self.operand_affine(lhs)?;
-                    self.operand_affine(rhs)?;
+                    self.term(lhs)?;
+                    self.term(rhs)?;
                     let compared: Vec<LocalId> =
                         [lhs, rhs].into_iter().filter_map(Operand::local).collect();
                     let redefined =
@@ -527,6 +700,65 @@ impl Vars {
                 }
                 _ => return None,
             }
+        }
+    }
+}
+
+/// The facts of `left op right`, each a variable plus a constant (the model's
+/// `comparison_facts`).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only `<`, `<=`, `>`, `>=` and equality give facts; `!=` and any other operator give none"
+)]
+pub(super) fn comparison_facts(
+    op: BinOp,
+    left: (Var, i64),
+    right: (Var, i64),
+) -> [Option<Fact>; 2] {
+    let ((left_var, left_offset), (right_var, right_offset)) = (left, right);
+    // `left_var - right_var <= right_offset - left_offset - strict`, and the
+    // same with the sides exchanged.
+    let below =
+        |strict: i64| -> Bound { right_offset.checked_sub(left_offset)?.checked_sub(strict) };
+    let above =
+        |strict: i64| -> Bound { left_offset.checked_sub(right_offset)?.checked_sub(strict) };
+    match op {
+        BinOp::Lt => [Some(fact(left_var, right_var, below(1))), None],
+        BinOp::Lte => [Some(fact(left_var, right_var, below(0))), None],
+        BinOp::Gt => [Some(fact(right_var, left_var, above(1))), None],
+        BinOp::Gte => [Some(fact(right_var, left_var, above(0))), None],
+        BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => [
+            Some(fact(left_var, right_var, below(0))),
+            Some(fact(right_var, left_var, above(0))),
+        ],
+        _ => [None, None],
+    }
+}
+
+/// Which locals meet, as a union-find forest.
+#[derive(Default)]
+struct Groups {
+    /// Parent of each local that is not a root.
+    parents: HashMap<LocalId, LocalId>,
+    /// Lists read with an integer index.
+    read: Vec<LocalId>,
+}
+
+impl Groups {
+    /// The representative of `local`'s group.
+    fn root(&self, local: LocalId) -> LocalId {
+        let mut root = local;
+        while let Some(parent) = self.parents.get(&root) {
+            root = *parent;
+        }
+        root
+    }
+
+    /// Puts `left` and `right` in one group.
+    fn join(&mut self, left: LocalId, right: LocalId) {
+        let (root, other) = (self.root(left), self.root(right));
+        if root != other {
+            self.parents.insert(root, other);
         }
     }
 }

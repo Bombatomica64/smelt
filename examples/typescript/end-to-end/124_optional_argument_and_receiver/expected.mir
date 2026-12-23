@@ -68,7 +68,7 @@ fn main (FuncId(0)) -> None
     %16 = copy %14 < move %15
     switch move %16 ? bb4 : bb6
   bb4:
-    %3 = copy %2[copy %14]
+    %3 = copy %2[copy %14]!inb
     %17 = unknown_is Null copy %3
     %18 = !move %17
     switch move %18 ? bb7 : bb8

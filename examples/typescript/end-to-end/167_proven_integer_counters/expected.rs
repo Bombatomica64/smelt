@@ -1009,7 +1009,7 @@ pub(crate) fn sum_pairs(xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     _smelt_tmp_6 = i + 1;
-    _smelt_tmp_7 = xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole()) * xs.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| smelt_number_hole());
+    _smelt_tmp_7 = xs.borrow()[i] * xs.borrow()[_smelt_tmp_6];
     total = total + _smelt_tmp_7;
     i = i + 1;
     }
@@ -1025,7 +1025,7 @@ pub(crate) fn last_index_down(xs: SmeltList<JsString>) -> f64 {
     loop {
     _smelt_tmp_4 = i >= 0;
     if !(_smelt_tmp_4) { break; }
-    _smelt_tmp_5 = xs.borrow().get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) == "stop";
+    _smelt_tmp_5 = xs.borrow()[i as usize].clone() == "stop";
     if _smelt_tmp_5 {
     break;
     } else {
@@ -1057,7 +1057,7 @@ pub(crate) fn step_two(xs: SmeltList<f64>) -> JsString {
     _smelt_tmp_13 = i as f64;
     _smelt_tmp_5 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_13));
     _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from(":");
-    _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole())));
+    _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(xs.borrow()[i]));
     _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from(" ");
     out = out + &_smelt_tmp_8;
     i = i + 2;
@@ -1107,7 +1107,7 @@ pub(crate) fn grid(rows: SmeltList<SmeltList<f64>>) -> f64 {
     _smelt_tmp_5 = rows.len();
     _smelt_tmp_6 = r < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    row = Into::<SmeltList<_>>::into(rows.borrow().get(r).cloned().unwrap_or_else(|| SmeltList::new(Vec::<f64>::new())));
+    row = Into::<SmeltList<_>>::into(rows.borrow()[r].clone());
     c = 0;
     loop {
     _smelt_tmp_7 = row.len();
@@ -1115,7 +1115,7 @@ pub(crate) fn grid(rows: SmeltList<SmeltList<f64>>) -> f64 {
     if !(_smelt_tmp_8) { break; }
     _smelt_tmp_9 = r + 1;
     _smelt_tmp_15 = _smelt_tmp_9 as f64;
-    _smelt_tmp_10 = row.borrow().get(c).cloned().unwrap_or_else(|| smelt_number_hole()) * _smelt_tmp_15;
+    _smelt_tmp_10 = row.borrow()[c] * _smelt_tmp_15;
     _smelt_tmp_16 = c as f64;
     _smelt_tmp_11 = _smelt_tmp_10 + _smelt_tmp_16;
     acc = acc + _smelt_tmp_11;

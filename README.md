@@ -382,7 +382,6 @@ label.
 | `smelt-frontend-ts` | 93.15% | 87.63% | 76.36% |
 | `smelt-hir` | 89.83% | 84.09% | 75.22% |
 | `smelt-mir` | 93.82% | 93.12% | 80.35% |
-| `smelt-optimization` | 93.40% | 93.31% | 91.93% |
 | `smelt-py-types` | 86.49% | 94.62% | 82.26% |
 | `smelt-runtime` | 37.61% | 44.94% | 44.82% |
 | `smelt-specialize` | 71.88% | 79.66% | 61.95% |

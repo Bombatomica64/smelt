@@ -1770,7 +1770,7 @@ loop {
 _smelt_tmp_5 = _smelt_tmp_3.len();
 _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
 if !(_smelt_tmp_6) { break; }
-key = _smelt_tmp_3.get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+key = _smelt_tmp_3[_smelt_tmp_4].clone();
 _smelt_tmp_7 = self.0.borrow().entries.clone().get(&key);
 _smelt_tmp_8 = _smelt_tmp_7.unwrap_or(f64::NAN);
 sum = sum + _smelt_tmp_8;

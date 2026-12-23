@@ -104,7 +104,7 @@ fn count (FuncId(3)) -> Float
     %8 = copy %6 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %3 = copy %1[copy %6]
+    %3 = copy %1[copy %6]!inb
     %4 = tuple_index copy %3, 0
     %5 = tuple_index move %3, 1
     %11 = move %4 + move %5
@@ -165,7 +165,7 @@ fn add (FuncId(6)) -> None throws
     %8 = copy %6 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %4 = copy %5[copy %6]
+    %4 = copy %5[copy %6]!inb
     %9 = closure_call copy %4.field4(copy %1, copy %2, copy %3)
     goto bb3
   bb3:
@@ -208,7 +208,7 @@ fn new (FuncId(8)) -> App
     %9 = copy %7 < move %8
     switch move %9 ? bb2 : bb4
   bb2:
-    %2 = copy %1[copy %7]
+    %2 = copy %1[copy %7]!inb
     %10 = closure ClosureId(4) [copy %0, copy %2]
     %0[copy %2] = move %10
     goto bb3

@@ -24,7 +24,7 @@ fn drop_while (FuncId(0)) -> List<T>
     %8 = copy %6 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %2 = copy %5[copy %6]
+    %2 = copy %5[copy %6]!inb
     %3 = tuple_index copy %2, 0
     %4 = tuple_index move %2, 1
     %11 = closure_call copy %1(move %4, copy %3, copy %0)

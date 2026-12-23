@@ -41,7 +41,7 @@ fn main (FuncId(0)) -> None
     %6 = copy %2 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %7 = [copy %0[copy %2]]
+    %7 = [copy %0[copy %2]!inb]
     %8 = primitive_cast_from_char_codes move %7
     %1 = move %1 + move %8
     goto bb3

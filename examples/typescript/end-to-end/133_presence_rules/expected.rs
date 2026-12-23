@@ -6076,7 +6076,7 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     _smelt_tmp_10 = parts.len();
     _smelt_tmp_11 = _smelt_tmp_9 < _smelt_tmp_10;
     if !(_smelt_tmp_11) { break; }
-    p = parts.get(_smelt_tmp_9).cloned().unwrap_or_else(|| JsString::new());
+    p = parts[_smelt_tmp_9].clone();
     __smelt_update_tmp = i + 1.0;
     i = __smelt_update_tmp;
     next = parts.get({ let smelt_normalized = { let smelt_key: f64 = __smelt_update_tmp; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
@@ -6130,7 +6130,7 @@ pub(crate) fn buckets() -> JsString {
     _smelt_tmp_13 = _smelt_tmp_11.len();
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if !(_smelt_tmp_14) { break; }
-    __smelt_for_item = _smelt_tmp_11.get(_smelt_tmp_12).cloned().unwrap_or_else(|| (0.0, JsString::new()));
+    __smelt_for_item = _smelt_tmp_11[_smelt_tmp_12].clone();
     count = __smelt_for_item.0.clone();
     item = __smelt_for_item.1.clone();
     __smelt_logical_4 = Into::<SmeltList<_>>::into(SmeltList::new(Vec::<JsString>::new()));

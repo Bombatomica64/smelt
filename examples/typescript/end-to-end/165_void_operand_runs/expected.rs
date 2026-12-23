@@ -5206,7 +5206,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_9 = _smelt_tmp_7.len();
     _smelt_tmp_10 = _smelt_tmp_8 < _smelt_tmp_9;
     if !(_smelt_tmp_10) { break; }
-    label = _smelt_tmp_7.get(_smelt_tmp_8).cloned().unwrap_or_else(|| JsString::new());
+    label = _smelt_tmp_7[_smelt_tmp_8].clone();
     let _smelt_tmp_11 = SmeltFuture::from_future_primed(Box::pin(later(label)));
     _smelt_tmp_12 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_11.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
     _smelt_tmp_8 = _smelt_tmp_8 + 1;

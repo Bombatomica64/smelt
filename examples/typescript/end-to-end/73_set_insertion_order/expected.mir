@@ -82,7 +82,7 @@ fn main (FuncId(0)) -> None
     %20 = copy %18 < move %19
     switch move %20 ? bb3 : bb5
   bb3:
-    %2 = copy %17[copy %18]
+    %2 = copy %17[copy %18]!inb
     %21 = list_push copy %1, move %2
     goto bb4
   bb4:

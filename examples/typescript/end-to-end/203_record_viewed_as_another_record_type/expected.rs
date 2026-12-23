@@ -6800,7 +6800,7 @@ pub(crate) fn shout(all: SmeltList<Named>) -> () {
     _smelt_tmp_3 = all.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    each = all.borrow().get(_smelt_tmp_2).cloned().unwrap_or_else(|| Default::default());
+    each = all.borrow()[_smelt_tmp_2].clone();
     _smelt_tmp_5 = (*each.0.label()).clone().to_upper_case();
     (*each.0.label_mut()) = _smelt_tmp_5;
     _smelt_tmp_2 = _smelt_tmp_2 + 1;

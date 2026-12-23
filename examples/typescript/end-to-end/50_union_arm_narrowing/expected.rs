@@ -5905,7 +5905,7 @@ fn main() {
     _smelt_tmp_47 = _smelt_tmp_45.len();
     _smelt_tmp_48 = _smelt_tmp_46 < _smelt_tmp_47;
     if !(_smelt_tmp_48) { break; }
-    value = _smelt_tmp_45.borrow().get(_smelt_tmp_46).cloned().unwrap_or_else(|| SmeltUnion14::M0(JsString::new()));
+    value = _smelt_tmp_45.borrow()[_smelt_tmp_46].clone();
     _smelt_tmp_49 = matches!(value.clone(), SmeltUnion14::M1(_));
     if _smelt_tmp_49 {
     _smelt_tmp_50 = match value { SmeltUnion14::M1(value) => value, SmeltUnion14::M0(_) => smelt_throw_union_arm("File", "string") };

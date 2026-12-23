@@ -6950,7 +6950,7 @@ pub(crate) fn describe_items() -> JsString {
     _smelt_tmp_8 = items.len();
     _smelt_tmp_9 = _smelt_tmp_7 < _smelt_tmp_8;
     if !(_smelt_tmp_9) { break; }
-    item = items.get(_smelt_tmp_7).cloned().unwrap_or_else(|| Default::default());
+    item = items[_smelt_tmp_7].clone();
     if item.0.borrow().enabled.clone() {
     _smelt_tmp_10 = true;
     } else {
