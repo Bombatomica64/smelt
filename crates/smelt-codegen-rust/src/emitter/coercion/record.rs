@@ -454,6 +454,10 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
             impl_writer.block(
                 "fn smelt_from_unknown(value: SmeltUnknown) -> Self",
                 |fn_writer| {
+                    let carried = crate::emitter::python_value::takes_back_carried_text(context.demand());
+                    if !carried.is_empty() {
+                        fn_writer.line(carried);
+                    }
                     fn_writer.line("let mut result = Self::default();");
                     let record_text = name.to_owned();
                     fn_writer.block("if let SmeltUnknown::Object(object) = value.clone()", |body| {

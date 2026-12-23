@@ -258,6 +258,10 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         |impl_writer| {
             impl_writer.line("const HOLDS_RECORD: bool = true;");
             impl_writer.block("fn smelt_from_unknown(value: SmeltUnknown) -> Self", |fn_writer| {
+                let carried = crate::emitter::python_value::takes_back_carried_text(context.demand());
+                if !carried.is_empty() {
+                    fn_writer.line(carried);
+                }
                 fn_writer.line(format!("let SmeltUnknown::Object(smelt_object) = value.clone() else {{ smelt_throw_not_a_record({name:?}, &value) }};"));
                 fn_writer.line("if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }");
                 // A polymorphic handle also takes back an erased instance of a

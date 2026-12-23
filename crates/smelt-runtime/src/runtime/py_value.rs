@@ -807,6 +807,16 @@ fn smelt_py_value_from_erased(value: SmeltUnknown) -> SmeltPyValue {
     }
 }
 
+/// A value a generic body carried as a Python one, as the very value stored,
+/// or the JavaScript value another type is converted from.
+#[allow(dead_code)]
+fn smelt_py_carried<T: Clone + 'static>(value: SmeltUnknown) -> Result<T, SmeltUnknown> {
+    match value {
+        SmeltUnknown::Python(carried) => carried.stored_as().ok_or_else(|| SmeltPyValue::clone(&carried).into_js()),
+        other => Err(other),
+    }
+}
+
 impl IntoSmeltUnknown for SmeltPyValue {
     fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self) }
 }
@@ -817,7 +827,7 @@ impl SmeltFromUnknown for SmeltPyValue {
 //~ A JavaScript object in a Python slot is itself.
 impl SmeltPyTyped for SmeltUnknown {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { smelt_py_value_from_erased(self.clone()).is_builtin(builtin) }
-    fn is_instance(&self, classes: &[&str]) -> bool { smelt_py_value_from_erased(self.clone()).is_instance(classes) }
+    fn class_names(&self) -> &'static [&'static str] { smelt_py_value_from_erased(self.clone()).class_names() }
     fn py_type_name() -> &'static str { "object" }
     fn into_py_value(self) -> SmeltPyValue {
         if matches!(self, Self::Python(_) | Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::String(_)) {
@@ -954,6 +964,10 @@ mod py_value_tests {
         let back = carried(value);
         assert!(back.is_instance(&["B"]) && back.is_instance(&["A"]));
         assert!(!back.is_instance(&["C"]) && !back.is_builtin(SmeltPyBuiltin::Int));
+        // An optional and a union ask the value they hold.
+        let erased = Some(back.into_smelt_unknown());
+        assert!(erased.is_instance(&["B"]) && erased.is_instance(&["A"]));
+        assert!(!erased.is_instance(&["C"]));
     }
 
     /// A value a declared type cannot hold raises, naming both types.
