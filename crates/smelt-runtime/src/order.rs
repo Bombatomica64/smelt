@@ -198,6 +198,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SMELT_OBJECT_PROTOTYPE_MEMBERS"),
     Entry::Item("SMELT_BUILTIN_MEMBERS"),
     Entry::Item("SmeltDynCallable"),
+    Entry::Item("smelt_take_absent_record_field"),
     Entry::Item("smelt_require_promise_receiver"),
     Entry::Item("smelt_get_array_field"),
     Entry::Item("SmeltDeepEq"),

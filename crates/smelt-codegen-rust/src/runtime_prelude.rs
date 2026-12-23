@@ -422,6 +422,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "host_constructor" => Need::HostConstructor,
         "this_channel" => Need::ThisChannel,
         "this_read" => Need::ThisRead,
+        "absent_field" => Need::AbsentField,
         "promise_receiver" => Need::PromiseReceiver,
         "construct" => Need::Construct,
         "instance_of_value" => Need::InstanceOfValue,

@@ -731,6 +731,16 @@ pub(crate) fn missing_required_field_throw(
     })
 }
 
+/// The one value of a type that is only an absence: `undefined`, `null`, or an
+/// optional one of them. `None` for every type that has another value.
+pub(crate) fn only_absence(mir: &Mir, ty: TypeId) -> Option<smelt_hir::Absence> {
+    match mir.types.get(ty) {
+        Some(Type::Optional(inner, _)) => only_absence(mir, *inner),
+        Some(Type::None(absence)) => Some(*absence),
+        _ => None,
+    }
+}
+
 /// The conversion of `value`, what an erased object holds under `field`, to a
 /// field whose type `ty` is only an absence (`undefined`, `null`, or an optional
 /// one); `None` for every other type.
@@ -746,14 +756,7 @@ pub(crate) fn absent_field_conversion(
     ty: TypeId,
     value: &str,
 ) -> Option<String> {
-    let absence = match mir.types.get(ty) {
-        Some(Type::Optional(inner, _)) => *inner,
-        _ => ty,
-    };
-    let Some(Type::None(kind)) = mir.types.get(absence) else {
-        return None;
-    };
-    let expected = match kind {
+    let expected = match only_absence(mir, ty)? {
         smelt_hir::Absence::Undefined => "undefined",
         smelt_hir::Absence::Null => "null",
     };
