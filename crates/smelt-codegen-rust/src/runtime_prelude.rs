@@ -314,6 +314,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
+        "method_check" => Need::MethodCheck,
         "union_arm_excluded" => Need::UnionArmExcluded,
         "list_gap" => Need::ListGap,
         "list_length" => Need::ListLength,

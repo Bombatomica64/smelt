@@ -1509,27 +1509,34 @@ impl ModuleBuilder<'_> {
         for argument in expanded {
             args.push(self.lower_call_arg(argument, None, body)?);
         }
-        // A prototype method read off an ERASED value (`anyValue.at(-1)`) is
-        // resolved by the runtime on the value it meets (see
-        // `dispatch_builtin_call`), and a value with no such method must throw
-        // JavaScript's `TypeError: x.at is not a function` when CALLED.
-        // Synthesizing a typed function signature from the arguments would
-        // adapt the read into a typed callback, whose adapter has no callee to
-        // call for a non-callable value and answers a default instead. The
-        // callee therefore stays erased, and the call takes the erased call ABI,
-        // which invokes whatever callable the read produced or throws.
-        if self.ctx.krate.types.get(callee_ty) == Some(&Type::Unknown)
-            && smelt_stdlib::is_erased_prototype_call(
-                member.property.name.as_str(),
-                call.arguments.len(),
-            )
-            && self.receiver_is_statically_erased(&member.object, body)
-        {
+        // A member read off an ERASED value (`anyValue.at(-1)`, `anyValue.run()`)
+        // is resolved by the runtime on the value it meets, and one that holds
+        // no function must throw JavaScript's `TypeError: x.at is not a
+        // function` when CALLED. A function type synthesized from the arguments
+        // would adapt the read into a typed callback, which is called with no
+        // name to throw. The callee therefore stays erased, and the call takes
+        // the erased call ABI, which invokes whatever callable the read produced
+        // or throws.
+        //
+        // An optional erased member (`run?: any`) is one, unless the call tests
+        // it (`o.run?.()`).
+        let erased_callee = match self.ctx.krate.types.get(callee_ty) {
+            Some(Type::Unknown) => Some(callee_ty),
+            Some(Type::Optional(inner, _))
+                if self.ctx.krate.types.get(*inner) == Some(&Type::Unknown)
+                    && !call.optional
+                    && !Self::static_chain_has_optional_link(member) =>
+            {
+                Some(*inner)
+            }
+            _ => None,
+        };
+        if let Some(erased_ty) = erased_callee {
             let span = self.span(call.span.start, call.span.end);
             let callee = self.bind_member_call_receiver(callee, member, body, span);
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
-                ty: callee_ty,
+                ty: erased_ty,
                 span,
             })));
         }

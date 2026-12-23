@@ -507,6 +507,7 @@ impl RuntimeDemand {
             }
             // Its receiver is erased, which the receiver's type asks for.
             Rvalue::PropertyWriteCheck { .. } => {}
+            Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::ListGapCheck { .. } => {
                 self.add(Need::ListGap);
             }

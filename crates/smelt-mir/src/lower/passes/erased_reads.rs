@@ -192,7 +192,7 @@ impl GuardedBody<'_> {
                     throws |= self.can_throw(operand);
                 }
             });
-            throws |= self.refusable(statement).is_some() || self.deletes_member(statement);
+            throws |= self.refusable(statement).is_some() || self.needs_object(statement);
             let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
             return throws.then_some(if whole { Guard::Whole } else { Guard::PerRead });
         }
@@ -256,13 +256,16 @@ impl GuardedBody<'_> {
             })
     }
 
-    /// Whether `statement` deletes a member of an erased value, which throws
-    /// when the value is absent.
-    fn deletes_member(&self, statement: &Statement) -> bool {
+    /// Whether `statement` is an operation on an erased value that throws when
+    /// the value is absent: a `delete` of a member, or an `Object.assign` to it.
+    fn needs_object(&self, statement: &Statement) -> bool {
         matches!(
             statement,
-            Statement::Assign { value: Rvalue::DictRemoveKey { dict, .. }, .. }
-                if dict.local().is_some_and(|local| self.is_erased(local))
+            Statement::Assign {
+                value: Rvalue::DictRemoveKey { dict: object, .. }
+                    | Rvalue::DictAssign { target: object, .. },
+                ..
+            } if object.local().is_some_and(|local| self.is_erased(local))
         )
     }
 

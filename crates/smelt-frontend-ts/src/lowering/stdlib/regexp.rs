@@ -653,6 +653,11 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
+        // The call resolves the method itself, and throws where there is none.
+        let receiver = match body.expr_at(receiver).map(|expr| &expr.kind) {
+            Some(ExprKind::MethodReceiver { receiver, .. }) => *receiver,
+            _ => receiver,
+        };
         let pattern = self.argument(pattern_argument, body)?;
         // The result of a method the receiver's run-time value selects: erased
         // because the receiver is, not a new erasure.

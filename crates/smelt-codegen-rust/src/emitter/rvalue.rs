@@ -335,6 +335,17 @@ impl FunctionEmitter<'_> {
                 };
                 Ok(instance_text.postfix(format!(".{method}()")))
             }
+            Rvalue::MethodCheck {
+                receiver,
+                method,
+                callee,
+            } => {
+                let receiver = self.operand_borrow_expr(receiver)?;
+                Ok(RustExpr::atom(format!(
+                    "smelt_check_method(&{receiver}, {method:?}, {callee:?})",
+                    receiver = receiver.tight()
+                )))
+            }
             // Lowering gives each of these a call terminator (`fallible_op`).
             Rvalue::Base64Transcode { .. }
             | Rvalue::PythonDictRead { .. }

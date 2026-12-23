@@ -775,7 +775,6 @@ impl ModuleBuilder<'_> {
             }
             if self.try_lower_negative_bracket_write_statement(assign, body, block)?
                 || self.try_asserted_record_key_write(assign, body, block)?
-                || self.try_lower_list_length_assignment_statement(assign, body, block)?
                 || self.array_destructuring_assignment_statement(assign, body, block)?
                 || self.try_collect_callable_local_prop(assign, body, block)?
             {
@@ -789,7 +788,8 @@ impl ModuleBuilder<'_> {
                 return Ok(());
             }
             let (target, value) = self.assignment_parts(assign, body)?;
-            body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            let store = self.store_statement(target, value, body);
+            body.push_stmt_to_block(block, store);
             return Ok(());
         }
         if let Expression::UnaryExpression(unary) = expression
@@ -805,7 +805,8 @@ impl ModuleBuilder<'_> {
                 return Ok(());
             }
             let (target, value) = self.update_parts(update, body)?;
-            body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            let store = self.store_statement(target, value, body);
+            body.push_stmt_to_block(block, store);
             return Ok(());
         }
         if let Expression::YieldExpression(yield_expr) = expression
@@ -933,7 +934,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let (target, value) = self.assignment_parts(assign, body)?;
-        body.push_stmt_to_block(block, Stmt::Assign { target, value });
+        let store = self.store_statement(target, value, body);
+        body.push_stmt_to_block(block, store);
         let null_expr = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty: self.ctx.krate.types.intern(Type::UNDEFINED),

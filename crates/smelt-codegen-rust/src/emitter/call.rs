@@ -1199,7 +1199,7 @@ impl FunctionEmitter<'_> {
                     self.dynamic_callable_dispatch_expr(
                         &callee_text,
                         &args_expr,
-                        self.prototype_method_not_callable(indirect_callee)
+                        self.callee_spelling(indirect_callee)
                             .as_deref(),
                     )?,
                 )?

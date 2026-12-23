@@ -9,7 +9,7 @@
 
 use crate::rust::RustExpr;
 use smelt_hir::{Base64Op, PythonDivisionOp, Type, TypeId, UriTranscodeOp};
-use smelt_mir::{Operand, Rvalue};
+use smelt_mir::{NegativeIndex, Operand, Rvalue};
 
 use super::call::RenderedCall;
 use super::{EmitError, FunctionEmitter};

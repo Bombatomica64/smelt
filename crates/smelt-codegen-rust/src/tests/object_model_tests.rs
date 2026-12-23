@@ -471,11 +471,10 @@ export function doubled(): number[] {
 }
 
 /// Calling an erased value that holds no function throws `TypeError` whatever
-/// the callee is. A prototype-method read (`o.at`) names the callee in the
-/// message, as V8 does; any other callee (`o.handler`) throws through the dispatch
-/// without a spelling (see `prototype_method_not_callable`).
+/// the callee is, and the message names it as the source wrote it: a
+/// prototype-method read (`o.at`), any other member (`o.handler`), a binding.
 #[test]
-fn a_table_method_read_names_its_callee_and_others_throw_unnamed() {
+fn an_erased_callee_is_named_in_its_type_error() {
     let source = source_for(
         r"
 export function viaField(o: any): unknown {
@@ -485,13 +484,21 @@ export function viaField(o: any): unknown {
 export function viaMethod(o: any): unknown {
   return o.at(1);
 }
+
+export function viaBinding(callback: any): unknown {
+  return callback(1);
+}
 ",
     );
     let field = emitted_function_body(&source, "fn via_field(");
     assert!(
-        !field.contains("smelt_throw_not_callable(")
-            && field.contains("smelt_value_not_callable()"),
-        "a non-table callee throws TypeError without a spelling:\n{field}"
+        field.contains("smelt_throw_not_callable(\"o.handler\")"),
+        "a member callee is named with its receiver:\n{field}"
+    );
+    let binding = emitted_function_body(&source, "fn via_binding(");
+    assert!(
+        binding.contains("smelt_throw_not_callable(\"callback\")"),
+        "a binding callee is named:\n{binding}"
     );
     let method = emitted_function_body(&source, "fn via_method(");
     assert!(

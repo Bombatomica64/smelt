@@ -3013,6 +3013,21 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@property_write_check".to_owned())
                 => (format!("property_write_check {receiver}, {key}"));
+            /// A check that an erased value has the method an operation stands
+            /// for: an absent value, and one without it, throw a `TypeError`.
+            /// It answers nothing.
+            ///
+            /// MIR lowering places it before the operation
+            /// (`ExprKind::MethodReceiver`).
+            MethodCheck {
+                /// The receiver of the call.
+                receiver: one @READ,
+                /// The method's name.
+                method: [String],
+                /// The call's callee, as the `TypeError` names it.
+                callee: [String],
+            }
+                => (format!("method_check {receiver}.{method} ({callee})"));
             /// A check, before a write of an element of a typed list inside a
             /// `try`, that the write leaves no gap: an index past the length
             /// throws a `RangeError` (`docs/list-gaps.md`).

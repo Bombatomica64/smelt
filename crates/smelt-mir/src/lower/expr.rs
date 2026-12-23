@@ -368,6 +368,30 @@ impl LoweringCtx<'_> {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
                 }
             }
+            ExprKind::MethodReceiver {
+                receiver,
+                method,
+                callee,
+            } => {
+                let value = self.lower_expr(*receiver)?;
+                // The check and the operation read one value.
+                let value = if value.local().is_some() {
+                    value
+                } else {
+                    self.assign_temp(expr.ty, expr.span, Rvalue::Use(value))?
+                };
+                let nothing = self.krate.types.intern_late(Type::UNDEFINED);
+                self.place_source_call_op(
+                    nothing,
+                    expr.span,
+                    Rvalue::MethodCheck {
+                        receiver: value.clone(),
+                        method: method.clone(),
+                        callee: callee.clone(),
+                    },
+                )?;
+                value
+            }
             ExprKind::ListPush { list, item } => {
                 let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
                 let item_operand = self.lower_expr(*item)?;

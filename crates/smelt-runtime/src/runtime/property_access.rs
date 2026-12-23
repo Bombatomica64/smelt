@@ -86,6 +86,35 @@ fn smelt_throw_absent_object() -> ! { smelt_throw_builtin_error("TypeError", "Ca
 
 // @smelt:item-end
 
+// @smelt:item smelt_check_method when unknown & method_check
+/// Throw what calling `method` on `value` throws when `value` has no such method.
+//~ It stands before an operation the call was lowered to, which answers for a
+//~ value it knows. A value whose members the runtime models (a host object, a
+//~ class instance) is left to the operation: only a primitive, an array and a
+//~ plain object are known here to lack a method.
+fn smelt_check_method(value: &SmeltUnknown, method: &str, callee: &str) {
+    let inherited = || smelt_object_prototype_member(method).is_some();
+    let has = match value {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_member(value, method),
+        SmeltUnknown::String(_) => smelt_string_has_method(method) || inherited(),
+        SmeltUnknown::Number(_) => matches!(method, "toFixed" | "toPrecision" | "toExponential") || inherited(),
+        SmeltUnknown::Bool(_) => inherited(),
+        SmeltUnknown::Array(_) => smelt_array_has_method(method) || inherited(),
+        SmeltUnknown::Object(object) if !object.store.borrow().has_internal_keys() => matches!(smelt_plain_object_field(object.get(method), method, || value.clone()), SmeltUnknown::Function(_) | SmeltUnknown::Object(_)),
+        _ => true,
+    };
+    if !has { smelt_throw_not_callable(callee); }
+}
+/// Whether `Array.prototype` itself has `method`.
+fn smelt_array_has_method(method: &str) -> bool {
+    matches!(method, "at" | "concat" | "copyWithin" | "entries" | "every" | "fill" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "map" | "pop" | "push" | "reduce" | "reduceRight" | "reverse" | "shift" | "slice" | "some" | "sort" | "splice" | "toReversed" | "toSorted" | "toSpliced" | "unshift" | "values" | "with")
+}
+/// Whether `String.prototype` itself has `method`.
+fn smelt_string_has_method(method: &str) -> bool {
+    matches!(method, "at" | "charAt" | "charCodeAt" | "codePointAt" | "concat" | "endsWith" | "includes" | "indexOf" | "isWellFormed" | "lastIndexOf" | "localeCompare" | "match" | "matchAll" | "normalize" | "padEnd" | "padStart" | "repeat" | "replace" | "replaceAll" | "search" | "slice" | "split" | "startsWith" | "substr" | "substring" | "toLocaleLowerCase" | "toLocaleUpperCase" | "toLowerCase" | "toUpperCase" | "toWellFormed" | "trim" | "trimEnd" | "trimLeft" | "trimRight" | "trimStart")
+}
+// @smelt:item-end
+
 // JavaScript property-key coercion: `obj[key]` stringifies whatever `key`
 // is. Lives in the prelude rather than as a nested `fn` at every dynamic
 // property-key site, which would make a generated file like es-toolkit's

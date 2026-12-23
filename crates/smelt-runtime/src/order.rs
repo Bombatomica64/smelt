@@ -183,6 +183,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_blob_parts_bytes"),
     Entry::Item("smelt_index_assign"),
     Entry::Item("smelt_set_non_object_property"),
+    Entry::Item("smelt_check_method"),
     Entry::Item("smelt_symbol_key_escape"),
     Entry::Item("smelt_property_key"),
     Entry::Item("SmeltSymbol"),
