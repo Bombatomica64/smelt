@@ -77,3 +77,30 @@ console.log(received([1, 2]), received(undefined), received({ a: 1 }), received(
 function stored<T>(key: string, value: T): string { const map = new Map<string, T>(); map.set(key, value); return String(map.get("k")); }
 console.log(stored<number | null>("k", null), stored<number | null>("j", null), stored("k", 1));
 console.log(chosen(3, "x"), chosen("", "y"), chosen("a", "b"));
+
+// A missing element stays missing wherever it goes: out of a call, into a new
+// or an existing record, a list, an instance, a closure's variable or result.
+interface Slot<T> { v: T }
+function first<T>(items: T[]): T { return items[0]; }
+function chain<T>(items: T[]): T { return first(items); }
+function fill<T>(slot: Slot<T>, items: T[]): void { slot.v = items[0]; }
+function viaCall<T>(items: T[]): string { return String(first(items)); }
+function viaChain<T>(items: T[]): string { return `${chain(items)}`; }
+function viaRecord<T>(items: T[]): string { const slot: Slot<T> = { v: items[0] }; return String(slot.v); }
+function viaWrite<T>(items: T[], one: T): string { const slot: Slot<T> = { v: one }; slot.v = items[0]; return String(slot.v); }
+function viaFill<T>(items: T[], one: T): string { const slot: Slot<T> = { v: one }; fill(slot, items); return String(slot.v); }
+function viaClass<T>(items: T[]): string { return String(new Box(items[0]).value); }
+function viaCallback<T>(items: T[]): string { const read = () => items[0]; return String(read()); }
+function viaGiven<T>(items: T[], pick: (items: T[]) => T): string { return String(pick(items)); }
+function viaMapped<T>(items: T[]): string { return [0].map((at) => items[at]).map((item) => String(item)).join("+"); }
+function viaPush<T>(items: T[]): string { const out: T[] = []; out.push(items[0]); let all = ""; for (const item of out) all += String(item); return all; }
+function viaCapture<T>(items: T[], one: T): string { let held = one; const put = () => { held = items[0]; }; put(); return String(held); }
+function beside<T>(items: T[], one: T): string { const item = first(items); console.log(item); return String(one); }
+function called<T>(items: T[]): string { const read = (item: T) => String(item); let all = ""; for (const item of items) all += read(item); return all; }
+console.log(viaCall(["a"]), viaCall<string>([]), viaCall<number>([]), viaChain(["a"]), viaChain<string>([]));
+console.log(viaRecord(["a"]), viaRecord<string>([]), viaRecord<number>([]));
+console.log(viaWrite(["a"], "z"), viaWrite<string>([], "z"), viaFill(["a"], "z"), viaFill<string>([], "z"));
+console.log(viaClass(["a"]), viaClass<string>([]), viaCallback(["a"]), viaCallback<string>([]));
+console.log(viaGiven(["a"], first), viaGiven<string>([], first), viaMapped(["a"]), viaMapped<string>([]));
+console.log(viaPush(["a"]), viaPush<string>([]), viaCapture(["a"], "z"), viaCapture<string>([], "z"));
+console.log(beside(["a"], "z"), beside<string>([], "z"), called(["a", "b"]), called<string>([]));

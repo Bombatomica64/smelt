@@ -29,10 +29,7 @@
     reason = "`settled` is shared with the crate's emission entry points"
 )]
 
-use std::{
-    borrow::Cow,
-    collections::{HashMap, HashSet},
-};
+use std::{borrow::Cow, collections::HashMap};
 
 use smelt_hir::{ErasureReason, ErasureRecord, Symbol, Type, TypeId};
 use smelt_mir::{Callee, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement, Terminator};
@@ -205,12 +202,10 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
             .is_some_and(|place| place_mentions(place, param))
     };
     let whole = |operand: &Operand| matches!(operand, Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) if *local == param);
-    let inspected = crate::generic_inspection::InspectedBody::of(
-        mir,
-        &locals,
-        &function.blocks,
-        HashSet::new(),
-    );
+    // The only value of the type parameter is the argument itself, which is
+    // what the caller passed.
+    let inspected =
+        crate::generic_inspection::InspectedBody::of(&locals, &function.blocks, &|| false);
     for block in &function.blocks {
         for statement in &block.statements {
             match statement {

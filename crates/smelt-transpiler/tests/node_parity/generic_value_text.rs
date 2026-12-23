@@ -11,6 +11,10 @@ use crate::verified_program;
 /// wider box, and holds the object it was given. Before, a call that needed
 /// that type did not compile (`E0308`). Type preservation: no function here
 /// takes its `T` erased.
+///
+/// A function that may hold an element read past the end stays as it was: that
+/// element is `undefined`, however many calls, records and closures it went
+/// through before its text was asked for.
 #[test]
 fn the_text_of_a_type_parameter_keeps_it_generic() -> TestResult {
     let program = verified_program("generic_value_text", &[])?;
@@ -29,6 +33,7 @@ fn the_text_of_a_type_parameter_keeps_it_generic() -> TestResult {
         "each",
         "counted",
         "described",
+        "called",
     ] {
         ensure(
             program.contains(&format!("fn {name}<T: ")),

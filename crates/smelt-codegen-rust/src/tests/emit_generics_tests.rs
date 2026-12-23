@@ -762,6 +762,72 @@ fn same(left: SmeltUnknown, right: SmeltUnknown) -> bool"
     );
 }
 
+/// The text of a bare `T` value is a question too: `String(x)`, a template, and `+` with a string
+/// beside it. `x + x` is arithmetic on what the `T` holds and keeps the function erased.
+///
+/// Planted defect: accepting `+` without a string beside the `T` makes `doubled` generic.
+#[test]
+fn the_text_of_a_type_param_keeps_it_generic_and_addition_does_not() {
+    let source = source_for(
+        r"
+export function text<T>(value: T): string { return String(value); }
+export function labelled<T>(value: T): string { return 'v' + value; }
+export function doubled(value: any) { return value + value; }
+console.log(text(1), labelled(2), doubled(3));
+",
+    );
+
+    assert_eq!(
+        rust_items(&source, &["sig text", "sig labelled", "sig doubled"]),
+        r"fn text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> JsString
+
+fn labelled<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> JsString
+
+fn doubled(value: SmeltUnknown) -> SmeltUnknown"
+    );
+}
+
+/// A function asks for the text of its `T` typed only when no `T` it holds can be missing.
+///
+/// Each function below makes a missing element one way (a read past the end, a callee, a callee
+/// that fills its argument, a record key, a gap, an unknown function's answer), or holds one of
+/// another parameter beside the text. The element is `undefined` in JavaScript and a default in a
+/// typed list, so they stay erased. A read inside its bounds and a closure's own answer are there.
+#[test]
+fn the_text_of_a_type_param_beside_a_missing_element_stays_erased() {
+    let source = source_for(
+        r#"
+interface Slot<T> { v: T }
+function first<T>(items: T[]): T { return items[0]; }
+function fill<T>(slot: Slot<T>, items: T[]): void { slot.v = items[0]; }
+function read<T>(items: T[]): string { const item = items[0]; return String(item); }
+function call<T>(items: T[]): string { return String(first(items)); }
+function filled<T>(items: T[], one: T): string { const slot: Slot<T> = { v: one }; fill(slot, items); return String(slot.v); }
+function keyed<T>(items: Record<string, T>): string { const item = items["k"]; return String(item); }
+function gap<T>(one: T): string { const items: T[] = []; items[2] = one; let all = ""; for (const item of items) all += String(item); return all; }
+function given<T>(items: T[], pick: (items: T[]) => T): string { return String(pick(items)); }
+function beside<T, K>(items: T[], key: K): string { console.log(first(items)); return String(key); }
+function looped<T>(items: T[]): string { let all = ""; for (const item of items) all += String(item); return all; }
+function own<T>(one: T): string { const get = () => one; return String(get()); }
+console.log(read(["a"]), call(["a"]), filled(["a"], "b"), keyed({ k: "a" }), gap("a"));
+console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), own("a"));
+"#,
+    );
+
+    for name in ["read", "call", "filled", "keyed", "gap", "given", "beside"] {
+        assert!(
+            !source.contains(&format!("fn {name}<")),
+            "`{name}` is generic:\n{source}"
+        );
+    }
+    for name in ["looped", "own"] {
+        assert!(
+            source.contains(&format!("fn {name}<T: ")),
+            "`{name}` is erased:\n{source}"
+        );
+    }
+}
+
 /// A type parameter moved into an `unknown[]` slot still lifts.
 ///
 /// Old requirement: `collect` stayed erased, because the erased list could not reach the

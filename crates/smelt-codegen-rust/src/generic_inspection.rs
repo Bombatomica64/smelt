@@ -42,7 +42,8 @@
 //! - A comparison of two `T` values, an ordering, arithmetic (a `+` with no
 //!   string beside the `T` included), `x ?? y`: the answer is not a property of
 //!   one value's erased copy alone, or the value itself is the result.
-//! - The text of an element that may be missing (`const last = items[i]`): it is
+//! - The text of a `T` in a function that may hold a missing one (`const last =
+//!   items[i]`, or the result of a function that reads one so): it is
 //!   `undefined`, which a typed read does not give ([`crate::missing_elements`]).
 //!
 //! # A guard does not license a reinterpretation
@@ -59,12 +60,12 @@
     reason = "crate-visible items are shared with the lifting analysis and the emitter"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use smelt_hir::{BinOp, PrimitiveCastOp, Symbol, Type, TypeId, TypeParamDef, UnaryOp};
 use smelt_mir::{
-    BasicBlock, Constant, LocalDecl, LocalId, LocalKind, Mir, MirClosure, MirField, Operand, Place,
-    Rvalue, Statement, Terminator,
+    BasicBlock, Constant, LocalDecl, LocalId, LocalKind, Mir, MirField, Operand, Place, Rvalue,
+    Statement, Terminator,
 };
 
 use crate::id_index;
@@ -275,39 +276,26 @@ pub(crate) const fn is_equality(op: BinOp) -> bool {
 }
 
 /// What the scalar inspections of one body depend on beyond the operation.
-pub(crate) struct InspectedBody {
+pub(crate) struct InspectedBody<'fact> {
     /// The temporaries that only hold an absent value ([`absent_only_locals`]).
     absent: HashMap<LocalId, Absent>,
-    /// The locals that may hold an element that is not there
-    /// ([`crate::missing_elements`]). A typed one has no text to give for it.
-    missing: HashSet<LocalId>,
+    /// Whether the function may hold a missing value of a type parameter
+    /// ([`crate::missing_elements`]). A typed one has no text to give.
+    missing: &'fact dyn Fn() -> bool,
 }
 
-impl InspectedBody {
-    /// The facts of the body with these `locals` and `blocks`.
-    ///
-    /// `captured` are the locals of a closure's body whose value may be missing
-    /// where the closure is created.
+impl<'fact> InspectedBody<'fact> {
+    /// The facts of the body with these `locals` and `blocks`, in a function
+    /// that `missing` answers for.
     pub(crate) fn of(
-        mir: &Mir,
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
-        captured: HashSet<LocalId>,
+        missing: &'fact dyn Fn() -> bool,
     ) -> Self {
         Self {
             absent: absent_only_locals(locals, blocks),
-            missing: crate::missing_elements::maybe_missing_elements(mir, locals, blocks, captured),
+            missing,
         }
-    }
-
-    /// The locals of `closure`, created in this body, that may be missing.
-    pub(crate) fn captured_by(&self, closure: &MirClosure) -> HashSet<LocalId> {
-        crate::missing_elements::captured_missing(closure, &self.missing)
-    }
-
-    /// Whether `operand` may be a list element that is not there.
-    fn may_be_missing(&self, operand: &Operand) -> bool {
-        matches!(operand.place(), Some(Place::Local(local)) if self.missing.contains(local))
     }
 }
 
@@ -329,7 +317,7 @@ pub(crate) fn is_scalar_inspection(
     locals: &[LocalDecl],
     rvalue: &Rvalue,
     name: Symbol,
-    body: &InspectedBody,
+    body: &InspectedBody<'_>,
 ) -> bool {
     let absent_locals = &body.absent;
     let bare = |operand: &Operand| {
@@ -343,10 +331,8 @@ pub(crate) fn is_scalar_inspection(
     if let Rvalue::Binary { op, lhs, rhs } = rvalue {
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {
-            let part = |operand: &Operand| {
-                is_text(operand) || bare(operand) && !body.may_be_missing(operand)
-            };
-            return (is_text(lhs) || is_text(rhs)) && part(lhs) && part(rhs);
+            let part = |operand: &Operand| is_text(operand) || bare(operand);
+            return (is_text(lhs) || is_text(rhs)) && part(lhs) && part(rhs) && !(body.missing)();
         }
         return is_equality(*op)
             && ((bare(lhs) && operand_absence(rhs, absent_locals).is_some())
@@ -368,7 +354,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return bare(operand) && !body.may_be_missing(operand);
+        return bare(operand) && !(body.missing)();
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,

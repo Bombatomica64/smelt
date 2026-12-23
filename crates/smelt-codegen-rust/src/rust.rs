@@ -850,7 +850,7 @@ mod tests {
         );
     }
 
-    /// Each binding level answers the two inlining questions on its own terms.
+    /// A block value that begins with a block is no statement: it is parenthesized.
     #[test]
     fn a_block_value_does_not_begin_with_a_statement() {
         let chosen = "match x { _ => 1.0 }";
@@ -860,6 +860,7 @@ mod tests {
         assert_eq!(RustExpr::loose("y + x").as_block_value(), "y + x");
     }
 
+    /// Each binding level answers the two inlining questions on its own terms.
     #[test]
     fn precedence_decides_parentheses() {
         assert_eq!(RustExpr::chain("a.b()").parenthesized_if_needed(), "a.b()");

@@ -48,3 +48,12 @@ got undefined got undefined got undefined
 got 1,2 got undefined got [object Object] got named n
 null undefined 1
 3x y ab
+a undefined undefined a undefined
+a undefined undefined
+a undefined a undefined
+a undefined a undefined
+a undefined a undefined
+a undefined a undefined
+a
+undefined
+z z ab 

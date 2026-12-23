@@ -1012,7 +1012,7 @@ impl EmitContext {
             &self.owned_callback_params,
             &self.bound_traits,
             &self.type_param_elision,
-            &self.erased_arguments,
+            &self.lifting_facts,
         )
     }
 
@@ -1048,7 +1048,7 @@ impl EmitContext {
             &self.owned_callback_params,
             &self.bound_traits,
             &self.type_param_elision,
-            &self.erased_arguments,
+            &self.lifting_facts,
             name,
         )
     }
@@ -1062,7 +1062,7 @@ impl EmitContext {
             &self.owned_callback_params,
             &self.bound_traits,
             &self.type_param_elision,
-            &self.erased_arguments,
+            &self.lifting_facts,
         )
     }
 
@@ -1079,7 +1079,7 @@ impl EmitContext {
             &self.owned_callback_params,
             &self.bound_traits,
             &self.type_param_elision,
-            &self.erased_arguments,
+            &self.lifting_facts,
             &self.names,
         )
     }
@@ -1098,7 +1098,7 @@ impl EmitContext {
             &self.owned_callback_params,
             &self.bound_traits,
             &self.type_param_elision,
-            &self.erased_arguments,
+            &self.lifting_facts,
             crate::classes::generated_type_param_bounds(&self.demand),
             &self.map_key_bounds,
         )

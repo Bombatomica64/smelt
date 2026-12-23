@@ -1,4 +1,4 @@
-//! Locals that may hold a list element that is not there.
+//! Values of a type parameter that may be missing.
 //!
 //! `const last = items[i]` with `items: T[]` is typed `T`, yet JavaScript
 //! answers `undefined` when `i` is past the end. A typed list has no such `T`
@@ -7,104 +7,363 @@
 //! (`docs/null-and-undefined.md`, "Open"), so a rule that makes a function
 //! generic asks here first and leaves such a function as it was.
 //!
+//! A missing value follows the value wherever it goes: into a record, a list, a
+//! closure's result, a caller. Once a function is generic every `T` in it is
+//! typed, so the question is asked of the whole function: does its body, a
+//! closure it creates or a function it calls make a missing `T`? The makers are
+//! an element or key read that may not find its value, a write or an allocation
+//! that may leave a gap in a list, and a call of a function value or a method
+//! whose body is not known here.
+//!
 //! A read is known to find its element when it opens the block entered only by
 //! the true edge of `i < items.length`: what `for (const item of items)` and a
 //! counted loop lower to. Any other read may miss, which costs a function its
 //! type parameter and never a wrong answer.
 #![expect(
     clippy::redundant_pub_crate,
-    reason = "the rule is shared with the lifting and the implicit generics"
+    reason = "the rule is shared with the lifting"
 )]
 
 use std::collections::HashSet;
 
 use smelt_hir::{BinOp, IntWidth, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BlockId, LocalDecl, LocalId, Mir, MirClosure, NegativeIndex, Operand, Place,
-    Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, Callee, FuncId, LocalDecl, LocalId, Mir, MirBody, MirClosure, MirFunction,
+    NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
 };
 
-use crate::id_index;
+use crate::{generic_bindings::visit_type_params, id_index};
 
-/// The locals of a body that may hold the element of a list read past its end,
-/// directly or copied from another such local. `captured` are the ones a
-/// closure's body gets from outside ([`captured_missing`]).
-pub(crate) fn maybe_missing_elements(
-    mir: &Mir,
-    locals: &[LocalDecl],
-    blocks: &[BasicBlock],
-    captured: HashSet<LocalId>,
-) -> HashSet<LocalId> {
-    let mut missing = captured;
-    let mut copies = Vec::new();
-    for block in blocks {
-        let guard = entering_guard(mir, locals, blocks, block.id);
-        let mut opens_block = true;
-        for statement in &block.statements {
-            let Statement::Assign { dest, value } = statement else {
-                opens_block &= matches!(statement, Statement::StorageLive(_));
-                continue;
-            };
-            if let Rvalue::Use(read) = value {
-                if let Some(Place::Local(source)) = read.place() {
-                    copies.push((*source, *dest));
-                } else if let Some((list, index)) = list_element(mir, locals, read)
-                    && !(opens_block && guard.is_some() && guard == index.map(|slot| (slot, list)))
-                {
-                    missing.insert(*dest);
+/// The functions of a program that may hand a missing value to their caller,
+/// in their result or in a container they were given.
+#[derive(Debug)]
+pub(crate) struct MissingElements {
+    /// Each such function, directly or through one it calls.
+    makers: HashSet<FuncId>,
+}
+
+impl MissingElements {
+    /// Find them, to a fixpoint over the calls between functions.
+    pub(crate) fn of(mir: &Mir) -> Self {
+        let searched: Vec<(FuncId, Search<'_>)> = mir
+            .functions
+            .iter()
+            .map(|function| (function.id, Search::of(mir, function)))
+            .collect();
+        let mut found = Self {
+            makers: HashSet::new(),
+        };
+        loop {
+            let known = found.makers.len();
+            for (id, search) in &searched {
+                if found.reaches(search) {
+                    found.makers.insert(*id);
                 }
             }
-            opens_block = false;
-        }
-    }
-    loop {
-        let known = missing.len();
-        for (source, dest) in &copies {
-            if missing.contains(source) {
-                missing.insert(*dest);
+            if found.makers.len() == known {
+                return found;
             }
         }
-        if missing.len() == known {
-            return missing;
+    }
+
+    /// Whether `function` may hold a missing value of a type parameter, any of
+    /// them: a function that keeps one parameter for its text types the others.
+    pub(crate) fn held_by(&self, function: &MirFunction) -> bool {
+        self.makers.contains(&function.id)
+    }
+
+    /// Whether the searched function makes a missing value or calls a maker.
+    fn reaches(&self, search: &Search<'_>) -> bool {
+        search.makes
+            || search
+                .calls
+                .iter()
+                .any(|callee| self.makers.contains(callee))
+    }
+}
+
+/// What one function, with the closures it creates, does that may leave it
+/// with a missing value.
+struct Search<'mir> {
+    /// The program.
+    mir: &'mir Mir,
+    /// Whether it makes a missing value itself.
+    makes: bool,
+    /// The functions whose missing value would reach it.
+    calls: HashSet<FuncId>,
+    /// The closures already searched.
+    seen: HashSet<u32>,
+}
+
+impl<'mir> Search<'mir> {
+    /// Search `function`.
+    fn of(mir: &'mir Mir, function: &MirFunction) -> Self {
+        let mut search = Self {
+            mir,
+            makes: false,
+            calls: HashSet::new(),
+            seen: HashSet::new(),
+        };
+        search.body(function.as_mir_body(), &HashSet::new());
+        search
+    }
+
+    /// Search one body. `captured` are the locals of a closure's body holding a
+    /// closure that the function itself creates.
+    fn body(&mut self, body: MirBody<'_>, captured: &HashSet<LocalId>) {
+        let own = own_closures(body, captured);
+        for block in body.blocks {
+            let guard = entering_guard(self.mir, body.locals, body.blocks, block.id);
+            let mut opens_block = true;
+            for statement in &block.statements {
+                if let Statement::StorageLive(_) = statement {
+                    continue;
+                }
+                if !(opens_block && guard.is_some() && guard == guarded_read(statement)) {
+                    statement.reads(|read| {
+                        if let smelt_mir::Read::Operand(operand) = read {
+                            self.operand(body, operand);
+                        }
+                    });
+                }
+                opens_block = false;
+                self.statement(body, statement, &own);
+            }
+            if let Some(terminator) = &block.terminator {
+                terminator.reads(|operand| self.operand(body, operand));
+                self.terminator(body, terminator, &own);
+            }
+        }
+    }
+
+    /// Whether `ty` mentions a type parameter.
+    fn mentions(&self, ty: TypeId) -> bool {
+        visit_type_params(self.mir, ty, &mut |_| true)
+    }
+
+    /// Whether the type of `local` mentions one.
+    fn local_mentions(&self, body: MirBody<'_>, local: LocalId) -> bool {
+        body.local_decl(local)
+            .is_some_and(|decl| self.mentions(decl.ty))
+    }
+
+    /// A read of a list element or a dictionary key that may not be there.
+    fn operand(&mut self, body: MirBody<'_>, operand: &Operand) {
+        let base = match operand.place() {
+            Some(
+                Place::Field { base, .. }
+                | Place::Index {
+                    base,
+                    negative: NegativeIndex::OutOfRange,
+                    ..
+                },
+            ) => *base,
+            // Python's read raises past the end, so it always finds its element.
+            Some(Place::Index { .. } | Place::Local(_) | Place::Global { .. }) | None => return,
+        };
+        let read = body
+            .local_decl(base)
+            .and_then(|decl| self.mir.types.get(decl.ty));
+        if let Some(Type::List(value) | Type::Dict(_, value) | Type::JsMap(_, value)) = read {
+            self.makes |= self.mentions(*value);
+        }
+    }
+
+    /// What `statement` does beyond its reads.
+    fn statement(&mut self, body: MirBody<'_>, statement: &Statement, own: &HashSet<LocalId>) {
+        match statement {
+            Statement::Assign { dest, value } => self.rvalue(body, value, *dest, own),
+            Statement::AssignPlace { place, value } => {
+                let (Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. }) =
+                    place
+                else {
+                    return;
+                };
+                // A write past the end, or of the length, leaves a gap.
+                self.makes |= !matches!(place, Place::Local(_))
+                    && self.local_mentions(body, *base)
+                    && body
+                        .local_decl(*base)
+                        .and_then(|decl| self.mir.types.get(decl.ty))
+                        .is_some_and(|ty| matches!(ty, Type::List(_)));
+                self.rvalue(body, value, *base, own);
+            }
+            Statement::DictEntryUpdate { base, value, .. } => {
+                self.rvalue(body, value, *base, own);
+            }
+            Statement::StorageLive(_) => {}
+        }
+    }
+
+    /// What evaluating `value` into `dest` does beyond its reads.
+    fn rvalue(&mut self, body: MirBody<'_>, value: &Rvalue, dest: LocalId, own: &HashSet<LocalId>) {
+        if let Rvalue::Closure { id, .. } = value
+            && self.seen.insert(id.0)
+            && let Some(closure) = self.mir.closure(*id)
+        {
+            self.body(closure.as_mir_body(), &captured_closures(closure, own));
+        }
+        let runs_unknown_code = matches!(
+            value,
+            Rvalue::UnionMethod { .. }
+                | Rvalue::BoundMethod { .. }
+                | Rvalue::BoundField { .. }
+                | Rvalue::ExternalClassInstance { .. }
+                | Rvalue::GeneratorYield { .. }
+        ) || smelt_mir::list_escape::rvalue_called_operands(value)
+            .into_iter()
+            .any(|operand| self.unknown_function(body, operand, own));
+        let leaves_gaps = matches!(value, Rvalue::ListFromLength { .. });
+        self.makes |= (runs_unknown_code || leaves_gaps) && self.local_mentions(body, dest);
+    }
+
+    /// The calls among the terminators.
+    fn terminator(&mut self, body: MirBody<'_>, terminator: &Terminator, own: &HashSet<LocalId>) {
+        let Terminator::Call {
+            callee, args, dest, ..
+        } = terminator
+        else {
+            return;
+        };
+        let answers = self.local_mentions(body, *dest);
+        match callee {
+            Callee::Static(function, _) | Callee::BaseInit(function) => {
+                let given = args.iter().any(|operand| self.fillable(body, operand));
+                if answers || given {
+                    self.calls.insert(*function);
+                }
+            }
+            Callee::Indirect(function) => {
+                self.makes |= answers && !is_own_closure(function, own);
+            }
+            Callee::Op(value, _) => self.rvalue(body, value, *dest, own),
+            Callee::Builtin(_) => {}
+        }
+    }
+
+    /// Whether `operand` is a function value answering a value of a type
+    /// parameter that the function did not create itself.
+    fn unknown_function(
+        &self,
+        body: MirBody<'_>,
+        operand: &Operand,
+        own: &HashSet<LocalId>,
+    ) -> bool {
+        let answers = operand
+            .local()
+            .and_then(|local| body.local_decl(local))
+            .is_none_or(|decl| {
+                let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, decl.ty).0;
+                matches!(
+                    self.mir.types.get(payload),
+                    Some(Type::Function(function)) if self.mentions(function.return_ty)
+                )
+            });
+        answers && operand.place().is_some() && !is_own_closure(operand, own)
+    }
+
+    /// Whether a callee can leave a missing value in `operand`: a container that
+    /// mentions a type parameter, not a bare value of one.
+    fn fillable(&self, body: MirBody<'_>, operand: &Operand) -> bool {
+        let Some(place) = operand.place() else {
+            return false;
+        };
+        let mut found = false;
+        place.read_locals(&mut |local| {
+            found |= body.local_decl(local).is_some_and(|decl| {
+                let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, decl.ty).0;
+                self.mentions(payload)
+                    && !matches!(
+                        self.mir.types.get(payload),
+                        Some(Type::TypeParam { .. } | Type::Function(_))
+                    )
+            });
+        });
+        found
+    }
+}
+
+/// The locals of `body` that only ever hold a closure the function creates:
+/// its code is searched with the function's, so calling it tells nothing new.
+fn own_closures(body: MirBody<'_>, captured: &HashSet<LocalId>) -> HashSet<LocalId> {
+    let mut own = captured.clone();
+    let mut other: HashSet<LocalId> = body.params.iter().copied().collect();
+    let mut copies = Vec::new();
+    for block in body.blocks {
+        for statement in &block.statements {
+            if let Statement::Assign { dest, value } = statement {
+                if let Rvalue::Closure { .. } = value {
+                    own.insert(*dest);
+                } else if let Rvalue::Use(source) = value
+                    && let Some(from) = whole_local(source)
+                {
+                    copies.push((from, *dest));
+                } else {
+                    other.insert(*dest);
+                }
+            } else {
+                other.extend(statement.defs());
+            }
+        }
+        other.extend(block.terminator.as_ref().and_then(Terminator::defs));
+    }
+    follow_copies(&copies, &mut own);
+    other.extend(
+        copies
+            .iter()
+            .filter(|(from, _)| !own.contains(from))
+            .map(|(_, dest)| *dest),
+    );
+    follow_copies(&copies, &mut other);
+    own.retain(|local| !other.contains(local));
+    own
+}
+
+/// Add to `locals` every destination of a `(source, destination)` copy that one
+/// of them reaches.
+fn follow_copies(copies: &[(LocalId, LocalId)], locals: &mut HashSet<LocalId>) {
+    loop {
+        let known = locals.len();
+        for (from, dest) in copies {
+            if locals.contains(from) {
+                locals.insert(*dest);
+            }
+        }
+        if locals.len() == known {
+            return;
         }
     }
 }
 
-/// The locals of `closure`'s body that hold one of the `missing` locals of the
+/// The locals of `closure`'s body that hold one of the `own` closures of the
 /// body that creates it.
-pub(crate) fn captured_missing(
-    closure: &MirClosure,
-    missing: &HashSet<LocalId>,
-) -> HashSet<LocalId> {
+fn captured_closures(closure: &MirClosure, own: &HashSet<LocalId>) -> HashSet<LocalId> {
     closure
         .captures
         .iter()
-        .filter(|capture| missing.contains(&capture.source_local))
+        .filter(|capture| own.contains(&capture.source_local))
         .filter_map(|capture| capture.target_local)
         .collect()
 }
 
-/// The list and the index local of a JavaScript element read `list[index]`.
-/// Python's read raises past the end, so it always finds its element.
-fn list_element(
-    mir: &Mir,
-    locals: &[LocalDecl],
-    read: &Operand,
-) -> Option<(LocalId, Option<LocalId>)> {
-    let Place::Index {
-        base,
-        index,
-        negative: NegativeIndex::OutOfRange,
+/// Whether `operand` is one of the `own` closures.
+fn is_own_closure(operand: &Operand, own: &HashSet<LocalId>) -> bool {
+    whole_local(operand).is_some_and(|local| own.contains(&local))
+}
+
+/// The index and list locals of a statement that only reads `list[index]`.
+fn guarded_read(statement: &Statement) -> Option<(LocalId, LocalId)> {
+    let Statement::Assign {
+        value: Rvalue::Use(read),
         ..
-    } = read.place()?
+    } = statement
     else {
         return None;
     };
-    let is_list = matches!(
-        mir.types.get(local_type(locals, *base)?),
-        Some(Type::List(_))
-    );
-    is_list.then(|| (*base, whole_local(index)))
+    let Place::Index { base, index, .. } = read.place()? else {
+        return None;
+    };
+    whole_local(index).map(|slot| (slot, *base))
 }
 
 /// `(index, list)` when the only way into `target` is the true edge of
