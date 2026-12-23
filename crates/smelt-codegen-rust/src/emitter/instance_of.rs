@@ -394,7 +394,9 @@ impl FunctionEmitter<'_> {
         if let Some(check) = self.tagged_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
         }
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(value_ty) {
+        if let Some(Type::Class { name, .. }) = self.mir.types.get(value_ty)
+            && !(self.is_erased_class_type(value_ty) && self.class_extends_or_equals(class, *name))
+        {
             return Ok(RustExpr::from(
                 self.class_extends_or_equals(*name, class).to_string(),
             ));
@@ -428,6 +430,30 @@ impl FunctionEmitter<'_> {
             },
             _ => return Ok(None),
         };
+        let Some(check) = self.tagged_instance_check(static_class, class) else {
+            return Ok(None);
+        };
+        let value_text = self.operand_expr(value)?;
+        Ok(Some(RustExpr::atom(if optional {
+            format!(
+                "{}.as_ref().is_some_and(|smelt_value| {})",
+                value_text.tight(),
+                check("smelt_value"),
+            )
+        } else {
+            check(value_text.tight().as_ref())
+        })))
+    }
+
+    /// The test of whether an instance held at `static_class`, given as a place
+    /// expression, is one of its strict subclass `class`; `None` where the two
+    /// classes settle it or the instance names no class of its own
+    /// ([`Self::tagged_instance_of_expr`]).
+    pub(super) fn tagged_instance_check(
+        &self,
+        static_class: Symbol,
+        class: Symbol,
+    ) -> Option<impl Fn(&str) -> String> {
         // A polymorphic handle's cell IS an instance of the constructed
         // class, which names itself (`crate::class_polymorphism`); a value
         // hierarchy carries the tag field instead (`crate::class_identity`).
@@ -443,33 +469,22 @@ impl FunctionEmitter<'_> {
             || self.class_extends_or_equals(static_class, class)
             || !may_hold_target
         {
-            return Ok(None);
+            return None;
         }
         let accepted =
             crate::class_identity::identity_literals_extending(self.mir, class).join(" | ");
+        let by_reference = self.context.is_reference_class(static_class);
         let field = crate::class_identity::CLASS_IDENTITY_FIELD;
-        let tag_of = |base: &str| {
-            if polymorphic {
+        Some(move |base: &str| {
+            let tag = if polymorphic {
                 Self::polymorphic_class_name_expr(base)
-            } else if self.context.is_reference_class(static_class) {
+            } else if by_reference {
                 format!("{base}.0.borrow().{field}")
             } else {
                 format!("{base}.{field}")
-            }
-        };
-        let value_text = self.operand_expr(value)?;
-        Ok(Some(RustExpr::atom(if optional {
-            format!(
-                "{value}.as_ref().is_some_and(|smelt_value| matches!({tag}, {accepted}))",
-                value = value_text.tight(),
-                tag = tag_of("smelt_value"),
-            )
-        } else {
-            format!(
-                "matches!({tag}, {accepted})",
-                tag = tag_of(value_text.tight().as_ref()),
-            )
-        })))
+            };
+            format!("matches!({tag}, {accepted})")
+        })
     }
 
     /// Answer `value instanceof C` for an ERASED operand and a source class `C`.
@@ -497,8 +512,11 @@ impl FunctionEmitter<'_> {
         let optional = match self.mir.types.get(value_ty) {
             Some(Type::Unknown | Type::TypeParam { .. }) => false,
             Some(Type::Union(_)) if self.concrete_union_members(value_ty).is_none() => false,
+            // A host class (`Error`) whose slot holds the erased instance.
+            Some(Type::Class { .. }) if self.is_erased_class_type(value_ty) => false,
             Some(Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Unknown)) =>
+                if matches!(self.mir.types.get(*inner), Some(Type::Unknown))
+                    || self.is_erased_class_type(*inner) =>
             {
                 true
             }

@@ -1,0 +1,37 @@
+//! An instance of a subclass in a slot of a class above its own.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: a subclass instance keeps the fields its base
+/// lacks in a variable, a list, a dict, a tuple, a field, a result, an
+/// optional, a union, a callback's argument, a yielded value and in what a base
+/// method makes of `self`; at three levels; in its printed text; and as one
+/// object behind every name bound to it.
+///
+/// Type preservation: every slot stays typed at the base class.
+///
+/// Planted defects (2026-12-23, each restored after): list items ignored;
+/// returned values ignored.
+#[test]
+fn a_subclass_keeps_its_fields_in_a_base_slot() -> TestResult {
+    let program = verified_program("subclass_in_a_base_slot")?;
+    for expected in [
+        "let mut items: SmeltList<ItemBase>",
+        "let mut entries: SmeltRecord<String, EntryBase>",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: a conditional that makes one class or another
+/// is the instance it made where a class above them is expected.
+#[test]
+fn a_union_of_classes_enters_a_base_slot() -> TestResult {
+    verified_program("union_of_classes_in_a_base_slot")?;
+    Ok(())
+}
