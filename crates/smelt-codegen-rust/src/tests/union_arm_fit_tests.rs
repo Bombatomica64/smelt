@@ -146,3 +146,38 @@ type To = B | string;"#,
     );
     assert_eq!(excluded(&text), 1, "`O` does not fit `L`'s place: {text}");
 }
+
+/// Behaviour: a cast that excludes several arms throws with the name of the one
+/// the value holds. Size: each projection spells one arm for all of them, so a
+/// `switch` over n arms stays linear.
+#[test]
+fn several_excluded_arms_share_one_that_names_the_value() {
+    let source = source_for(
+        r#"
+interface Circle { kind: "circle"; radius: number }
+interface Square { kind: "square"; side: number }
+interface Line { kind: "line"; length: number }
+export function area(shape: Circle | Square | Line): number {
+  switch (shape.kind) {
+    case "circle": return shape.radius;
+    case "square": return shape.side;
+    case "line": return shape.length;
+  }
+}
+"#,
+    );
+    assert_eq!(
+        source
+            .matches("smelt_excluded => smelt_throw_union_arm(")
+            .count(),
+        3,
+        "{source}"
+    );
+    assert_eq!(
+        source
+            .matches(r#"Self::M0(_) => "Circle", Self::M1(_) => "Square", Self::M2(_) => "Line""#)
+            .count(),
+        1,
+        "{source}"
+    );
+}

@@ -8,7 +8,9 @@ use super::*;
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use crate::union_arm_fit::{ArmFit, LiteralTest};
-use std::fmt::Write as _;
+
+/// The method of a generated enum that names the arm it holds.
+const UNION_ARM_NAME: &str = "type_name";
 
 /// Return the stable generated Rust name for an interned union type.
 pub(crate) fn union_name(ty: TypeId) -> String {
@@ -1388,14 +1390,14 @@ impl FunctionEmitter<'_> {
                 }
             }
             let fallback = self.excluded_union_arms(
-                &source_name,
+                source,
                 source_members,
                 |index| {
                     let pattern = format!("{source_name}::M{index}(");
                     !open.contains(&index) && arms.iter().any(|arm| arm.starts_with(&pattern))
                 },
                 target,
-            );
+            )?;
             return Ok(Some(RustExpr::atom(format!(
                 "match {value_text} {{ {}{fallback} }}",
                 arms.join(", "),
@@ -1588,7 +1590,7 @@ impl FunctionEmitter<'_> {
             .collect::<Vec<_>>()
             .join(", ");
         let fallback = self.excluded_union_arms(
-            &source_name,
+            source,
             source_members,
             |index| {
                 matching.contains(&index)
@@ -1598,7 +1600,7 @@ impl FunctionEmitter<'_> {
                     || erased.contains(&index)
             },
             target,
-        );
+        )?;
         Ok(Some(RustExpr::atom(format!(
             "match {value_text} {{ {arms}{fallback} }}",
             value_text = value_text.delimited()
@@ -1610,6 +1612,10 @@ impl FunctionEmitter<'_> {
     /// through `smelt_throw_union_arm` with the target's and the arm's
     /// JavaScript type names. Empty when every arm is covered.
     ///
+    /// One excluded arm is named in place. Several share an arm that asks the
+    /// value for its name ([`Self::union_arm_names`]): a `switch` over n arms
+    /// projects n times, and would otherwise spell n - 1 names in each.
+    ///
     /// Every projection of a union spells its excluded arms here. A narrowing
     /// the program proved never reaches them; a cast nothing proved does (a
     /// record field a callee merged a value of another type into, still read
@@ -1617,28 +1623,69 @@ impl FunctionEmitter<'_> {
     /// as it would the one JavaScript throws at the value's first use.
     pub(super) fn excluded_union_arms(
         &self,
-        source_name: &str,
+        source: TypeId,
         source_members: &[TypeId],
         covered: impl Fn(usize) -> bool,
         target: TypeId,
-    ) -> String {
+    ) -> Result<String, EmitError> {
+        let mut excluded = source_members
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !covered(*index));
+        let Some((index, member)) = excluded.next() else {
+            return Ok(String::new());
+        };
+        self.context.note_emitted_need(Need::UnionArmExcluded);
         let expected_name = self.js_type_name(target);
         let expected = expected_name.escape_default();
-        let mut arms = String::new();
-        for (index, member) in source_members.iter().enumerate() {
-            if !covered(index) {
-                let actual_name = self.js_type_name(*member);
-                let actual = actual_name.escape_default();
-                let _ = write!(
-                    arms,
-                    ", {source_name}::M{index}(_) => smelt_throw_union_arm(\"{expected}\", \"{actual}\")"
-                );
-            }
+        if excluded.next().is_some() {
+            self.union_arm_names(source, source_members)?;
+            return Ok(format!(
+                ", smelt_excluded => smelt_throw_union_arm(\"{expected}\", smelt_excluded.{UNION_ARM_NAME}())"
+            ));
         }
-        if !arms.is_empty() {
-            self.context.note_emitted_need(Need::UnionArmExcluded);
+        let actual_name = self.js_type_name(*member);
+        Ok(format!(
+            ", {}::M{index}(_) => smelt_throw_union_arm(\"{expected}\", \"{}\")",
+            union_name(source),
+            actual_name.escape_default()
+        ))
+    }
+
+    /// Mints the method of the generated enum of `union` that answers the
+    /// JavaScript type name of the arm a value holds.
+    fn union_arm_names(&self, union: TypeId, members: &[TypeId]) -> Result<(), EmitError> {
+        let minted = &self.context.minted.union_arm_names;
+        if minted.borrow().contains_key(&union.0) {
+            return Ok(());
         }
-        arms
+        let params = self
+            .union_type_params(union)?
+            .iter()
+            .map(|param| self.union_type_param_name(*param))
+            .collect::<Result<Vec<_>, _>>()?;
+        let generics = if params.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", params.join(", "))
+        };
+        let names = members
+            .iter()
+            .enumerate()
+            .map(|(index, member)| {
+                format!(
+                    "Self::M{index}(_) => \"{}\"",
+                    self.js_type_name(*member).escape_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let method = format!(
+            "impl{generics} {}{generics} {{\n    /// The JavaScript type name of the value held.\n    pub(crate) const fn {UNION_ARM_NAME}(&self) -> &'static str {{ match self {{ {names} }} }}\n}}\n",
+            union_name(union)
+        );
+        minted.borrow_mut().insert(union.0, method);
+        Ok(())
     }
 
     /// The JavaScript name of what a value of `ty` is, for an error message:
