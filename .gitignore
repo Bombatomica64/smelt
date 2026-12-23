@@ -115,3 +115,7 @@ __pycache__/
 
 # The pinned Node type declarations the embedded TypeScript checker loads.
 !crates/smelt-ts-types/vendor/node_modules/
+
+# The pinned AnTT library and the rendered shared cases, both put here by scripts/check_proofs.py.
+/proofs/.antt/
+/proofs/src/Cases.antt

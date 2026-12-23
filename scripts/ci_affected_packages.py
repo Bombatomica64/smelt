@@ -61,6 +61,7 @@ IGNORED = (
     ".github/workflows/compat.yml",
     ".github/workflows/library-probes.yml",
     ".github/workflows/pages.yml",
+    ".github/workflows/proofs.yml",
     ".github/workflows/publish-crates.yml",
     ".github/workflows/publish-smelt.yml",
     ".github/workflows/coverage.yml",
@@ -72,6 +73,8 @@ IGNORED = (
 #: with `/`.
 PATH_RULES = {
     "examples/": ("smelt-transpiler", "smelt-codegen-rust"),
+    # The shared cases in proofs/cases, which the bounds prover's tests answer too.
+    "proofs/": ("smelt-mir",),
 }
 
 

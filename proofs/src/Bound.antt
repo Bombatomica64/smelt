@@ -1,0 +1,200 @@
+-- An upper bound: an integer, or none for "no bound", which stands above every integer.
+from native.Int use
+    leb, leb-eq-true_iff, linear, ltb, ltb-eq-false_iff, max, min, ℤ, ≤_refl, 𝟘, ◌+◌, ◌-◌, ◌≤◌
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub Bound : Type 0
+Bound = Option ℤ
+
+-- `x - y ≤ c`; no bound says nothing
+abbrev pub Within : ℤ → ℤ → Bound → Type 0
+Within x y none = Unit
+Within x y (some c) = x - y ≤ c
+
+-- `a` is at least as strong as `b`
+abbrev pub ◌⊑◌ : Bound → Bound → Type 0
+a ⊑ none = Unit
+none ⊑ some b = ⊥
+some a ⊑ some b = a ≤ b
+
+infix 50 ◌⊑◌
+unfoldable pub plus : Bound → Bound → Bound
+plus none b = none
+plus (some a) none = none
+plus (some a) (some b) = some (a + b)
+
+-- the stronger of two bounds
+unfoldable pub meet : Bound → Bound → Bound
+meet none b = b
+meet (some a) none = some a
+meet (some a) (some b) = some (min a b)
+
+-- the weaker of two bounds
+unfoldable pub join : Bound → Bound → Bound
+join none b = none
+join (some a) none = none
+join (some a) (some b) = some (max a b)
+
+unfoldable pub negative : Bound → Bool
+negative none = false
+negative (some c) = ltb c 𝟘
+
+unfoldable pub at_most : Bound → ℤ → Bool
+at_most none c = false
+at_most (some b) c = leb b c
+
+pub ⊑_refl : (a : Bound) → a ⊑ a
+⊑_refl none = tt
+⊑_refl (some a) = ≤_refl a
+
+pub ⊑_trans : (a b c : Bound) → a ⊑ b → b ⊑ c → a ⊑ c
+⊑_trans a b none h k = tt
+⊑_trans a none (some c) h k = absurd k
+⊑_trans none (some b) (some c) h k = absurd h
+⊑_trans (some a) (some b) (some c) h k = omega linear
+
+-- `x - y ≤ a` and `y - z ≤ b` give `x - z ≤ a + b`
+pub path : (x y z a b : ℤ) → x - y ≤ a → y - z ≤ b → x - z ≤ a + b
+path x y z a b h k = omega linear
+
+pub Within-plus : (x y z : ℤ) (a b : Bound) → Within x y a → Within y z b → Within x z (plus a b)
+unfolding plus
+Within-plus x y z none b h k = tt
+Within-plus x y z (some a) none h k = tt
+Within-plus x y z (some a) (some b) h k = path x y z a b h k
+
+pub Within-⊑ : (x y : ℤ) (a b : Bound) → a ⊑ b → Within x y a → Within x y b
+Within-⊑ x y a none h k = tt
+Within-⊑ x y none (some b) h k = absurd h
+Within-⊑ x y (some a) (some b) h k = omega linear
+
+pub Within-meet : (x y : ℤ) (a b : Bound) → Within x y a → Within x y b → Within x y (meet a b)
+unfolding meet
+Within-meet x y none b h k = k
+Within-meet x y (some a) none h k = h
+Within-meet x y (some a) (some b) h k = omega linear
+
+pub meet-⊑_left : (a b : Bound) → meet a b ⊑ a
+unfolding meet
+meet-⊑_left none b = tt
+meet-⊑_left (some a) none = ≤_refl a
+meet-⊑_left (some a) (some b) = omega linear
+
+pub meet-⊑_right : (a b : Bound) → meet a b ⊑ b
+unfolding meet
+meet-⊑_right none b = ⊑_refl b
+meet-⊑_right (some a) none = tt
+meet-⊑_right (some a) (some b) = omega linear
+
+pub ⊑-meet : (a b c : Bound) → c ⊑ a → c ⊑ b → c ⊑ meet a b
+unfolding meet
+⊑-meet none b c h k = k
+⊑-meet (some a) none c h k = h
+⊑-meet (some a) (some b) none h k = h
+⊑-meet (some a) (some b) (some c) h k = omega linear
+
+pub ⊑-join_left : (a b : Bound) → a ⊑ join a b
+unfolding join
+⊑-join_left none b = tt
+⊑-join_left (some a) none = tt
+⊑-join_left (some a) (some b) = omega linear
+
+pub ⊑-join_right : (a b : Bound) → b ⊑ join a b
+unfolding join
+⊑-join_right none b = tt
+⊑-join_right (some a) none = tt
+⊑-join_right (some a) (some b) = omega linear
+
+pub plus_mono : (a b c d : Bound) → a ⊑ c → b ⊑ d → plus a b ⊑ plus c d
+unfolding plus
+plus_mono a b none d h k = tt
+plus_mono a b (some c) none h k = tt
+plus_mono none b (some c) (some d) h k = absurd h
+plus_mono (some a) none (some c) (some d) h k = absurd k
+plus_mono (some a) (some b) (some c) (some d) h k = omega linear
+
+-- a detour through a pivot whose own cycle is not negative is no shortcut
+pub detour : (ik kj kk kp pk : Bound)
+    → some 𝟘 ⊑ kk
+    → kk ⊑ plus kp pk
+    → plus ik kj ⊑ plus (plus ik kp) (plus pk kj)
+unfolding plus
+detour none kj kk kp pk z h = tt
+detour (some a) kj kk none pk z h = tt
+detour (some a) kj kk (some c) none z h = tt
+detour (some a) none kk (some c) (some d) z h = tt
+detour (some a) (some b) none (some c) (some d) z h = absurd h
+detour (some a) (some b) (some e) (some c) (some d) z h = omega linear
+
+pub plus_assoc : (a b c : Bound) → plus (plus a b) c ≡ plus a (plus b c)
+unfolding plus
+plus_assoc none b c = refl
+plus_assoc (some a) none c = refl
+plus_assoc (some a) (some b) none = refl
+plus_assoc (some a) (some b) (some c) = ap some (omega linear)
+
+pub ⊑-plus_right : (a k : Bound) → some 𝟘 ⊑ k → a ⊑ plus a k
+unfolding plus
+⊑-plus_right none k h = tt
+⊑-plus_right (some a) none h = tt
+⊑-plus_right (some a) (some k) h = omega linear
+
+pub ⊑-plus_left : (a k : Bound) → some 𝟘 ⊑ k → a ⊑ plus k a
+unfolding plus
+⊑-plus_left a none h = tt
+⊑-plus_left none (some k) h = tt
+⊑-plus_left (some a) (some k) h = omega linear
+
+-- a path that takes the stronger of two bounds at each step is one of four paths
+pub ⊑-plus-meet : (x a b c d : Bound)
+    → x ⊑ plus a c
+    → x ⊑ plus a d
+    → x ⊑ plus b c
+    → x ⊑ plus b d
+    → x ⊑ plus (meet a b) (meet c d)
+unfolding plus meet
+⊑-plus-meet x none b none d h k l m = m
+⊑-plus-meet x none b (some c) none h k l m = l
+⊑-plus-meet x (some a) none none d h k l m = k
+⊑-plus-meet x (some a) none (some c) none h k l m = h
+⊑-plus-meet x none none (some c) (some d) h k l m = tt
+⊑-plus-meet none none (some b) (some c) (some d) h k l m = absurd l
+⊑-plus-meet (some x) none (some b) (some c) (some d) h k l m = omega linear
+⊑-plus-meet x (some a) (some b) none none h k l m = tt
+⊑-plus-meet none (some a) (some b) none (some d) h k l m = absurd k
+⊑-plus-meet (some x) (some a) (some b) none (some d) h k l m = omega linear
+⊑-plus-meet none (some a) b (some c) d h k l m = absurd h
+⊑-plus-meet (some x) (some a) none (some c) (some d) h k l m = omega linear
+⊑-plus-meet (some x) (some a) (some b) (some c) none h k l m = omega linear
+⊑-plus-meet (some x) (some a) (some b) (some c) (some d) h k l m = omega linear
+
+pub negative-Within : (x : ℤ) (a : Bound) → Within x x a → negative a ≡ false
+unfolding negative
+negative-Within x none h = refl
+negative-Within x (some c) h = (ltb-eq-false_iff c 𝟘).1 (omega linear)
+
+pub not_negative : (a : Bound) → negative a ≡ false → some 𝟘 ⊑ a
+unfolding negative
+not_negative none h = tt
+not_negative (some c) h = (ltb-eq-false_iff c 𝟘).0 h
+
+pub at_most-⊑ : (a : Bound) (c : ℤ) → at_most a c ≡ true → a ⊑ some c
+unfolding at_most
+at_most-⊑ none c h = absurd (grind_qf h)
+at_most-⊑ (some b) c h = (leb-eq-true_iff b c).0 h
+
+pub plus-none_left : (a b : Bound) → a ≡ none → plus a b ≡ none
+unfolding plus
+plus-none_left a b e = ap (λ a. plus a b) e
+
+pub plus-none_right : (a b : Bound) → b ≡ none → plus a b ≡ none
+unfolding plus
+plus-none_right none b e = refl
+plus-none_right (some a) b e = ap (plus (some a)) e
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding plus meet join negative at_most
+runs = tt

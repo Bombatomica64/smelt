@@ -1,0 +1,170 @@
+-- Closure of a table of facts `x - y ≤ c` under paths, for any number of variables.
+-- `close` is the algorithm. It keeps the set of states, and says so in both directions (`close_exact`).
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from native.Bool use all_below, all_below_of_forall, of_all_below
+from native.Int use ℤ, 𝟘
+from smelt.Bound use
+    Bound, Within, Within-meet, Within-plus, Within-⊑, meet, meet-⊑_left, meet-⊑_right, negative,
+    negative-Within, not_negative, plus, plus_mono, ⊑-meet, ⊑-plus_left, ⊑-plus_right, ⊑_refl,
+    ⊑_trans, ◌⊑◌
+from smelt.Table use Table, entry, entry-table, table
+from std.Bool use Bool, false, not, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+-- the value of each variable; variable 0 is the one that stands for zero
+abbrev pub State : Type 0
+State = ℕ → ℤ
+
+-- every fact of the table is true of the state
+abbrev pub Holds : ℕ → Table → State → Type 0
+Holds n z σ = (i j : ℕ) → i < n → j < n → Within (σ i) (σ j) (entry z i j)
+
+-- the bound along the path x, y₁, y₂, …
+unfoldable pub walk : Table → ℕ → List ℕ → Bound
+walk z x [] = some 𝟘
+walk z x (y ∷ ys) = plus (entry z x y) (walk z y ys)
+
+unfoldable pub last : ℕ → List ℕ → ℕ
+last x [] = x
+last x (y ∷ ys) = last y ys
+
+abbrev pub Below : ℕ → List ℕ → Type 0
+Below n [] = Unit
+Below n (y ∷ ys) = (y < n) × Below n ys
+
+zero_path : (x : ℤ) → Within x x (some 𝟘)
+zero_path x = omega native.Int.linear
+
+-- a derived fact is the sum of the facts along a path
+pub walk_sound : (n : ℕ) (z : Table) (σ : State)
+    → Holds n z σ
+    → (x : ℕ) (ys : List ℕ) → x < n
+    → Below n ys
+    → Within (σ x) (σ (last x ys)) (walk z x ys)
+unfolding walk last
+walk_sound n z σ h x [] p q = zero_path (σ x)
+walk_sound n z σ h x (y ∷ ys) p q =
+    Within-plus (σ x) (σ y) (σ (last y ys)) (entry z x y) (walk z y ys) (h x y p q.0)
+      (walk_sound n z σ h y ys q.0 q.1)
+
+-- a contradiction is a negative cycle
+pub negative_cycle : (n : ℕ) (z : Table) (x : ℕ) (ys : List ℕ)
+    → x < n
+    → Below n ys
+    → last x ys ≡ x
+    → negative (walk z x ys) ≡ true
+    → (σ : State) → ¬ Holds n z σ
+negative_cycle n z x ys p q e neg σ h =
+    let w : Within (σ x) (σ x) (walk z x ys) =
+      subst (λ y. Within (σ x) (σ y) (walk z x ys)) e (walk_sound n z σ h x ys p q) in
+    cc (neg, negative-Within (σ x) (walk z x ys) w)
+
+-- every path through the pivot k, taken where it is shorter
+unfoldable pub relax : ℕ → ℕ → Table → Table
+relax n k z = table n λ i j. meet (entry z i j) (plus (entry z i k) (entry z k j))
+
+-- the pivots 0 … k - 1 in turn
+unfoldable pub close_to : ℕ → ℕ → Table → Table
+close_to n zero z = z
+close_to n (suc k) z = relax n k (close_to n k z)
+
+unfoldable pub close : ℕ → Table → Table
+close n z = close_to n n z
+
+-- no variable is below itself
+unfoldable pub consistent : ℕ → Table → Bool
+consistent n z = all_below n λ i. not (negative (entry z i i))
+
+pub entry-relax : (n k : ℕ) (z : Table) (i j : ℕ)
+    → i < n
+    → j < n
+    → entry (relax n k z) i j ≡ meet (entry z i j) (plus (entry z i k) (entry z k j))
+unfolding relax
+entry-relax n k z i j p q =
+    entry-table n (λ i j. meet (entry z i j) (plus (entry z i k) (entry z k j))) i j p q
+
+pub relax-⊑ :
+    (n k : ℕ) (z : Table) (i j : ℕ) → i < n → j < n → entry (relax n k z) i j ⊑ entry z i j
+relax-⊑ n k z i j p q =
+    subst (λ b. b ⊑ entry z i j) (sym (entry-relax n k z i j p q))
+      (meet-⊑_left (entry z i j) (plus (entry z i k) (entry z k j)))
+
+relax_sound : (n k : ℕ) (z : Table) (σ : State) → k < n → Holds n z σ → Holds n (relax n k z) σ
+relax_sound n k z σ l h i j p q = subst (Within (σ i) (σ j)) (sym (entry-relax n k z i j p q)) (
+    Within-meet (σ i) (σ j) (entry z i j) (plus (entry z i k) (entry z k j)) (h i j p q)
+      (Within-plus (σ i) (σ k) (σ j) (entry z i k) (entry z k j) (h i k p l) (h k j l q)))
+
+relax_back : (n k : ℕ) (z : Table) (σ : State) → Holds n (relax n k z) σ → Holds n z σ
+relax_back n k z σ h i j p q =
+    Within-⊑ (σ i) (σ j) (entry (relax n k z) i j) (entry z i j) (relax-⊑ n k z i j p q) (h i j p q)
+
+close_to_sound :
+    (n k : ℕ) (z : Table) (σ : State) → k ≤ n → Holds n z σ → Holds n (close_to n k z) σ
+unfolding close_to
+close_to_sound n zero z σ l h = h
+close_to_sound n (suc k) z σ l h =
+    relax_sound n k (close_to n k z) σ l (close_to_sound n k z σ (omega l) h)
+
+close_to_back : (n k : ℕ) (z : Table) (σ : State) → Holds n (close_to n k z) σ → Holds n z σ
+unfolding close_to
+close_to_back n zero z σ h = h
+close_to_back n (suc k) z σ h = close_to_back n k z σ (relax_back n k (close_to n k z) σ h)
+
+-- closure keeps the set of satisfying states
+pub close_exact : (n : ℕ) (z : Table) (σ : State) → Holds n z σ ↔ Holds n (close n z) σ
+unfolding close
+close_exact n z σ = (close_to_sound n n z σ omega, close_to_back n n z σ)
+
+-- a table that is not consistent has no state
+pub Holds-consistent : (n : ℕ) (z : Table) (σ : State) → Holds n z σ → consistent n z ≡ true
+unfolding consistent
+Holds-consistent n z σ h =
+    all_below_of_forall n (λ i. not (negative (entry z i i)))
+      λ i p. ap not (negative-Within (σ i) (entry z i i) (h i i p p))
+
+pub contradiction_sound :
+    (n : ℕ) (z : Table) → consistent n (close n z) ≡ false → (σ : State) → ¬ Holds n z σ
+contradiction_sound n z e σ h = cc (e, Holds-consistent n (close n z) σ ((close_exact n z σ).0 h))
+
+-- The rest shows that closure is complete: after it, no path is shorter than its end points' entry.
+
+abbrev pub Consistent : ℕ → Table → Type 0
+Consistent n z = (i : ℕ) → i < n → some 𝟘 ⊑ entry z i i
+
+-- no entry is weaker than the path through p
+abbrev pub Through : ℕ → Table → ℕ → Type 0
+Through n z p = (i j : ℕ) → i < n → j < n → entry z i j ⊑ plus (entry z i p) (entry z p j)
+
+not-true : (b : Bool) → not b ≡ true → b ≡ false
+not-true true h = sym h
+not-true false h = refl
+
+pub consistent-Consistent : (n : ℕ) (z : Table) → consistent n z ≡ true → Consistent n z
+unfolding consistent
+consistent-Consistent n z h i p =
+    not_negative (entry z i i)
+      (not-true (negative (entry z i i)) (of_all_below n (λ i. not (negative (entry z i i))) h i p))
+
+pub relax_through_pivot : (n k : ℕ) (z : Table) → k < n → Consistent n z → Through n (relax n k z) k
+relax_through_pivot n k z l c i j p q =
+    let ij = entry z i j in
+    let ik = entry z i k in
+    let kj = entry z k j in
+    let kk = entry z k k in
+    let to = plus ik kj in
+    let short : meet ij to ⊑ to = meet-⊑_right ij to in
+    let left : ik ⊑ meet ik (plus ik kk) =
+      ⊑-meet ik (plus ik kk) ik (⊑_refl ik) (⊑-plus_right ik kk (c k l)) in
+    let right : kj ⊑ meet kj (plus kk kj) =
+      ⊑-meet kj (plus kk kj) kj (⊑_refl kj) (⊑-plus_left kj kk (c k l)) in
+    rw (entry-relax n k z i j p q, entry-relax n k z i k p l, entry-relax n k z k j l q)
+      (⊑_trans (meet ij to) to (plus (meet ik (plus ik kk)) (meet kj (plus kk kj))) short
+        (plus_mono ik kj (meet ik (plus ik kk)) (meet kj (plus kk kj)) left right))
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding walk last relax close_to close consistent
+runs = tt
