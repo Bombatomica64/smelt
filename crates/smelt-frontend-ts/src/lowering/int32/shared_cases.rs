@@ -225,7 +225,11 @@ impl Case {
     /// The range of a counter, and the one `case` states.
     fn counter(case: &Value) -> Result<(Option<Range>, Option<Range>), String> {
         let start = range(field(case, "left")?)?.ok_or("no range to start in")?;
-        let moves = |way: &str| field(case, way)?.as_bool().ok_or("not true or false");
+        let moves = |way: &str| {
+            field(case, way)?
+                .as_bool()
+                .ok_or_else(|| "not true or false".to_owned())
+        };
         let found = counter_range(start, moves("up")?, moves("down")?);
         Ok((Some(found), range(field(case, "result")?)?))
     }

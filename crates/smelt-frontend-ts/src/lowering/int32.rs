@@ -2153,16 +2153,19 @@ impl ModuleBuilder<'_> {
             }
             ExprKind::New { class, args, .. } => constructed(0, *class, args.len()),
             ExprKind::BaseConstructorInit { base, args, .. } => constructed(1, *base, args.len()),
-            ExprKind::ClosureCall { callee, args } => match types.get(ty_of(*callee)) {
-                Some(Type::Function(function)) => std::iter::once(Slot::Read)
-                    .chain((0..args.len()).map(|index| {
-                        function.params.get(index).map_or(Slot::Unstated, |ty| {
-                            self.int32_parameter_slot(*ty, "it".to_owned(), None)
-                        })
-                    }))
-                    .collect(),
-                _ => vec![Slot::Unstated; count],
-            },
+            // `v?.take(..)` on an interface calls an optional function.
+            ExprKind::ClosureCall { callee, args } => {
+                match types.get(smelt_hir::type_normalize::peel_optional(types, ty_of(*callee)).0) {
+                    Some(Type::Function(function)) => std::iter::once(Slot::Read)
+                        .chain((0..args.len()).map(|index| {
+                            function.params.get(index).map_or(Slot::Unstated, |ty| {
+                                self.int32_parameter_slot(*ty, "it".to_owned(), None)
+                            })
+                        }))
+                        .collect(),
+                    _ => vec![Slot::Unstated; count],
+                }
+            }
             ExprKind::GlobalSet { item, .. } => match self.ctx.krate.items.get(item.0 as usize) {
                 Some(Item::MutableGlobal(global)) => vec![Slot::Of(
                     global.ty,

@@ -4,7 +4,7 @@ from Prim.Native.Nat use bit_and, ℕ, ◌%◌ as ◌%ₙ◌, ◌/◌ as ◌/ₙ
 from native.Bits use bit_and-le_left, bit_and-le_right, two-pow-pos
 use native.Bool as Bool
 from native.Int use
-    abs, abs_of_nonneg, eq-zero-or-eq-zero, eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb,
+    abs, abs_of_nonneg, computes, eq-zero-or-eq-zero, eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb,
     leb-eq-false_iff, leb-eq-true_iff, linear, ltb, ltb-eq-false_iff, max, min, mod-eq-sub-mul-div,
     mod-eq_of_<, mod-lt-abs, mod_nonneg, mod_parts, mul-div_cancel, mul-le-mul_left, mul-one,
     mul_nonneg, neg, neg-mul, of_nat, of_nat-div, of_nat-up, up, zero-mul, ℤ, ≤-div_iff_mul-≤,
@@ -543,7 +543,7 @@ fall_holds : (round : ℤ → Number) → Rounding round → Sticks round → (i
     → i.hi ≤ max_exact
     → Holds i v
     → Holds i (js_sub round v (whole 𝟙))
-unfolding js_sub js_neg js_add
+unfolding computes js_sub js_neg js_add
 fall_holds round r t i (whole x) l u h = go (eqb x (neg max_exact)) refl
   where
     go : (c : Bool) → eqb x (neg max_exact) ≡ c → Holds i (round (x - 𝟙))
@@ -586,7 +586,7 @@ counter_sound round r t i up down x w e h (rise {v = v} c s) =
     top b = cond b max_exact i.hi ≡ max_exact
 
     low : (d : Bool) → neg max_exact ≤ cond d (neg max_exact) i.lo
-    low true = ≤_refl
+    low true = ≤_refl (neg max_exact)
     low false = e.0
 counter_sound round r t i up down x w e h (fall {v = v} c s) =
     fall_holds round r t (counter i up down) v (subst end (sym c) refl) (high up)
@@ -596,7 +596,7 @@ counter_sound round r t i up down x w e h (fall {v = v} c s) =
     end b = cond b (neg max_exact) i.lo ≡ neg max_exact
 
     high : (u : Bool) → cond u max_exact i.hi ≤ max_exact
-    high true = ≤_refl
+    high true = ≤_refl max_exact
     high false = e.1
 
 -- ── 32 bits
@@ -765,7 +765,8 @@ store_sound i negative_zero e h = absurd h
 store_sound i (other b) e h = absurd h
 
 -- ── Tests that narrow a local
--- A local with a range of its own (all of `int32`, or a counter's), or any other expression with the range the prover knows for it.
+-- A local with a range of its own (all of `int32`, or a counter's), or any other expression with the range
+-- the prover knows for it.
 pub data Side : Type 0 where
   local : ℕ → Side
   value : ℕ → Option Range → Side
