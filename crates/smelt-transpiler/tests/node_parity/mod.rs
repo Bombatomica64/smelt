@@ -24,6 +24,7 @@ mod generic_value_text;
 mod instance_printing;
 mod keyof_records;
 mod list_identity;
+mod live_record_arguments;
 mod loops;
 mod mutating_calls;
 mod narrowed_optionals;

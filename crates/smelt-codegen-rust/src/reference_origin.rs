@@ -205,7 +205,9 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         // A view target writes its own cell through its accessors
         // (`crate::structural_views`).
         let place = match view_accessors.and_then(|accessors| accessors.get(&field.name)) {
-            Some(accessor) => format!("(*result.0.{}())", accessor.get_mut),
+            Some(accessor) => {
+                accessor.write_call("result", context.strays().leaves(class, field.name))
+            }
             None => crate::class_polymorphism::guard_field_place(
                 mir,
                 context,
@@ -267,8 +269,15 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 // A polymorphic handle also takes back an erased instance of a
                 // subclass, as the same object (`crate::class_polymorphism`).
                 for (subclass, upcast) in subclass_origins {
+                    // A generic view target is recovered at arguments only the
+                    // running program knows (`crate::structural_views`).
+                    let answer = if view_accessors.is_some() && !type_args.is_empty() {
+                        format!("let smelt_view: Box<dyn ::std::any::Any> = Box::new({upcast}); if let Ok(smelt_view) = smelt_view.downcast::<Self>() {{ return *smelt_view; }}")
+                    } else {
+                        format!("return {upcast};")
+                    };
                     fn_writer.line(format!(
-                        "if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<{subclass}>() {{ return {upcast}; }}"
+                        "if let Some(smelt_subclass_origin) = smelt_object.smelt_origin::<{subclass}>() {{ {answer} }}"
                     ));
                 }
                 fn_writer.line("let result = Self::default();");

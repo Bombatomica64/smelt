@@ -80,7 +80,6 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let value_ty = self.operand_ty(value_operand)?;
-        let value_is_function = matches!(self.mir.types.get(value_ty), Some(Type::Function(_)));
         let scope = self.render_scope();
         let mut arms = Vec::new();
         for field in fields {
@@ -88,11 +87,7 @@ impl FunctionEmitter<'_> {
             if key.starts_with('#') || key.starts_with("__smelt") {
                 continue;
             }
-            let assignable = field.ty == value_ty
-                || (value_is_function && self.is_callable_interface_record(field.ty))
-                || self.same_call_signature(value_ty, field.ty)
-                || self.shares_arm(value_ty, field.ty);
-            if !assignable {
+            if !self.slot_takes(value_ty, field.ty) {
                 continue;
             }
             let lvalue = place(field.name)?;
@@ -114,6 +109,45 @@ impl FunctionEmitter<'_> {
             "match smelt_key.as_str() {{ {} _ => {{}} }}",
             arms.join(" ")
         )))
+    }
+
+    /// The store of `smelt_keyed_value`, the value of `value_operand`, under
+    /// `smelt_key` in the dictionary `smelt_union_arm` of type `dictionary`.
+    /// `None` when the dictionary's values cannot be it.
+    pub(super) fn keyed_entry_write(
+        &self,
+        dictionary: TypeId,
+        (key_ty, item_ty): (TypeId, TypeId),
+        value_operand: &Operand,
+    ) -> Result<Option<String>, EmitError> {
+        let value_ty = self.operand_ty(value_operand)?;
+        if !self.slot_takes(value_ty, item_ty) {
+            return Ok(None);
+        }
+        let stored = self.rendered_at_type(
+            &RustExpr::path("smelt_keyed_value").cloned_value(),
+            value_ty,
+            item_ty,
+            &self.render_scope(),
+        )?;
+        let store = self.dict_store_text(
+            &RustExpr::path("smelt_union_arm"),
+            dictionary,
+            key_ty,
+            &RustExpr::atom("smelt_key.clone().into()"),
+            &stored,
+        );
+        Ok(Some(format!("{{ {store}; }}")))
+    }
+
+    /// Whether a computed write stores a value of type `value` in a slot of type
+    /// `slot`.
+    fn slot_takes(&self, value: TypeId, slot: TypeId) -> bool {
+        slot == value
+            || (matches!(self.mir.types.get(value), Some(Type::Function(_)))
+                && self.is_callable_interface_record(slot))
+            || self.same_call_signature(value, slot)
+            || self.shares_arm(value, slot)
     }
 
     /// Whether a value of type `value` can be one a slot of type `slot` holds

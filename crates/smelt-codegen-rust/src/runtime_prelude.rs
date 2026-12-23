@@ -247,7 +247,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
-                || (demand.has(Need::LiveDicts)
+                || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
         ),
@@ -283,7 +283,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // (`emitter::live_view`, `smelt-runtime/src/runtime/live_view.rs`).
         // A typed dictionary's erased views use the same link (`SmeltLiveDict`).
         "live_views" => Some(
-            (facts.live_records || demand.has(Need::LiveDicts))
+            (facts.live_records || demand.has(Need::Strays) || demand.has(Need::LiveDicts))
                 && demand.has(Need::Unknown)
                 && demand.has(Need::JsString),
         ),
@@ -442,6 +442,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "accessors" => Need::Accessors,
         "presence" => Need::Presence,
         "json_extras" => Need::JsonExtras,
+        "strays" => Need::Strays,
+        "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
         "dep_tokio" => Need::DepTokio,
