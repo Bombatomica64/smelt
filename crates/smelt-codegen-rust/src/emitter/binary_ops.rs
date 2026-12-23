@@ -2222,6 +2222,14 @@ impl FunctionEmitter<'_> {
     /// itself. A `name: &T` parameter's copy keeps its `.clone()`: dropping it
     /// would borrow the reference (`&&T`).
     pub(super) fn appended_text_borrow(&self, piece: &Operand) -> Result<RustExpr, EmitError> {
+        if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = piece
+            && self.code_unit_locals.contains_key(local)
+        {
+            return Ok(RustExpr::atom(format!(
+                "JsStr::from_units(&{units})",
+                units = self.local_value(*local)?.tight()
+            )));
+        }
         let text = self.string_like_operand_expr(piece, "string addition")?;
         Ok(
             if text.has_clone_tail() && !self.operand_renders_as_shared_reference(piece) {

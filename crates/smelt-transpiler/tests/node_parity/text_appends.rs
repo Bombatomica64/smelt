@@ -29,12 +29,22 @@ fn a_text_append_writes_in_place_and_changes_no_earlier_copy() -> TestResult {
 /// with no, one and many arguments, with spreads beside them, codes that wrap
 /// and truncate, and a surrogate pair made by two appends.
 ///
-/// Rule: codes written as arguments need no list.
+/// Rule: codes written as arguments need no list, and a text made of code units
+/// only to be appended is never allocated.
 #[test]
 fn text_from_codes_needs_no_list() -> TestResult {
     let program = verified_program("text_from_codes", &[])?;
-    ensure(
-        program.contains("JsString::from_units(&[(n % 65536.0) as i64 as u16])"),
-        format!("a one-code text is not made from its unit:\n{program}"),
-    )
+    for expected in [
+        "JsString::from_units(&[(n % 65536.0) as i64 as u16])",
+        "+ JsStr::from_units(&",
+        ".text.push_str(JsStr::from_units(&",
+        "borrow_mut().push_str(JsStr::from_units(&",
+        "smelt_text.push_str(JsStr::from_units(&",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
 }

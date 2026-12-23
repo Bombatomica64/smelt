@@ -239,6 +239,7 @@ pub(crate) use type_facts::{
     dict_key_uses_js_key_map, dict_key_uses_smelt_record, dict_renders_as_index_map,
     js_map_key_is_typed,
 };
+mod code_unit_locals;
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
@@ -2207,6 +2208,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// never needs an owned copy. See [`typeof_str_locals`] for exactly which
     /// locals qualify and why the analysis is a whitelist.
     static_typeof_str_locals: HashSet<LocalId>,
+    /// Temporaries emitted as `[u16; N]`, with their N; see [`code_unit_locals`].
+    code_unit_locals: HashMap<LocalId, usize>,
     /// List locals emitted as a plain `Vec<T>` rather than a `SmeltList<T>`;
     /// see [`vec_list_locals`].
     vec_list_locals: HashSet<LocalId>,

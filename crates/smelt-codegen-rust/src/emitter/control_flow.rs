@@ -540,7 +540,7 @@ impl FunctionEmitter<'_> {
                 // value. See `emitter::typeof_str_locals`.
                 #[expect(
                     clippy::wildcard_enum_match_arm,
-                    reason = "two rvalue shapes have a destination-specific rendering; every other rvalue renders through `rvalue_expr_for_dest`"
+                    reason = "a few rvalue shapes have a destination-specific rendering; every other rvalue renders through `rvalue_expr_for_dest`"
                 )]
                 let rendered_value = match value {
                     Rvalue::UnknownCast { .. }
@@ -557,6 +557,11 @@ impl FunctionEmitter<'_> {
                         value: typeof_operand,
                     } if self.local_is_static_typeof_str(*dest) => {
                         self.typeof_str_expr(typeof_operand)?.into_string()
+                    }
+                    Rvalue::StringFromCodes { codes, .. }
+                        if self.code_unit_locals.contains_key(dest) =>
+                    {
+                        self.code_units_expr(codes)?.into_string()
                     }
                     _ if self.local_is_vec_list(*dest) => {
                         self.local_value_expr(*dest, value, local.ty)?.into_string()

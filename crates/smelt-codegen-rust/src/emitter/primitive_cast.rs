@@ -60,11 +60,6 @@ impl FunctionEmitter<'_> {
 
     /// The string of the numbers `codes`, without a list in between:
     /// `JsString::from_units(&[(code % 65536.0) as i64 as u16])`.
-    ///
-    /// A code unit is ECMAScript `ToUint16`: the remainder keeps the value
-    /// modulo 2^16 and in range of the integer conversion, which truncates
-    /// toward zero and answers 0 for `NaN` (what an infinite code leaves); the
-    /// last cast wraps a negative one.
     pub(super) fn string_from_codes_expr(
         &self,
         kind: smelt_hir::TextCodeKind,
@@ -78,36 +73,52 @@ impl FunctionEmitter<'_> {
                 "String::new()"
             }));
         }
-        let float = self.type_id(Type::Float)?;
-        let units = kind == smelt_hir::TextCodeKind::CodeUnit;
-        let mut parts = Vec::with_capacity(codes.len());
-        for code in codes {
-            let value = self.value_at_type(code, float)?;
-            parts.push(if !units {
-                value.into_string()
-            } else if let Operand::Const(Constant::Float(constant)) = code
-                && let Some(unit) = exact_code_unit(*constant)
-            {
-                unit.to_string()
+        if kind == smelt_hir::TextCodeKind::CodeUnit {
+            let units = self.code_units_expr(codes)?;
+            return Ok(RustExpr::atom(if utf16 {
+                format!("JsString::from_units(&{units})", units = units.tight())
             } else {
-                format!("({} % 65536.0) as i64 as u16", value.as_binary_operand())
-            });
+                format!("String::from_utf16_lossy(&{units})", units = units.tight())
+            }));
         }
-        let parts = parts.join(", ");
-        Ok(RustExpr::atom(if !units {
-            let text = format!(
-                "[{parts}].into_iter().map(|smelt_code: f64| {CODE_POINT_CHAR}).collect::<String>()"
-            );
-            if utf16 {
-                format!("JsString::from({text})")
-            } else {
-                text
-            }
-        } else if utf16 {
-            format!("JsString::from_units(&[{parts}])")
+        let float = self.type_id(Type::Float)?;
+        let points = codes
+            .iter()
+            .map(|code| Ok(self.value_at_type(code, float)?.into_string()))
+            .collect::<Result<Vec<_>, EmitError>>()?
+            .join(", ");
+        let text = format!(
+            "[{points}].into_iter().map(|smelt_code: f64| {CODE_POINT_CHAR}).collect::<String>()"
+        );
+        Ok(RustExpr::atom(if utf16 {
+            format!("JsString::from({text})")
         } else {
-            format!("String::from_utf16_lossy(&[{parts}])")
+            text
         }))
+    }
+
+    /// The array of the code units `codes`: `[(code % 65536.0) as i64 as u16]`.
+    ///
+    /// A code unit is ECMAScript `ToUint16`: the remainder keeps the value
+    /// modulo 2^16 and in range of the integer conversion, which truncates
+    /// toward zero and answers 0 for `NaN` (what an infinite code leaves); the
+    /// last cast wraps a negative one.
+    pub(super) fn code_units_expr(&self, codes: &[Operand]) -> Result<RustExpr, EmitError> {
+        let float = self.type_id(Type::Float)?;
+        let mut units = Vec::with_capacity(codes.len());
+        for code in codes {
+            units.push(
+                if let Operand::Const(Constant::Float(constant)) = code
+                    && let Some(unit) = exact_code_unit(*constant)
+                {
+                    unit.to_string()
+                } else {
+                    let value = self.value_at_type(code, float)?;
+                    format!("({} % 65536.0) as i64 as u16", value.as_binary_operand())
+                },
+            );
+        }
+        Ok(RustExpr::atom(format!("[{}]", units.join(", "))))
     }
 
     /// Converts a primitive cast to Rust text.

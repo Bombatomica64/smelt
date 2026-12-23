@@ -53,3 +53,21 @@ const next = (n: number): number => {
 console.log(String.fromCharCode(next(1), ...[next(2)], next(3)), calls);
 const loose: any = "66";
 console.log(String.fromCharCode(loose, true as any));
+
+// Codes appended wherever a text can live, and codes at the front.
+let trail = "";
+function hop(n: number): void {
+  trail += String.fromCharCode(n, n + 1);
+}
+hop(97);
+hop(65535);
+let caught = "";
+const catchUnit = (n: number): void => {
+  caught += String.fromCharCode(n);
+  caught = String.fromCharCode(n + 1) + caught;
+};
+catchUnit(98);
+catchUnit(0xddff);
+let both = "";
+for (let i = 0; i < 3; i++) both = String.fromCharCode(48 + i) + both + String.fromCharCode(65 + i) + String.fromCharCode(97 + i);
+console.log(units(trail), units(caught), both);
