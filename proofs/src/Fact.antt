@@ -1,0 +1,195 @@
+-- Facts `x - y ≤ c`, how a table takes one in, and the facts that a comparison gives.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.Int use linear, ℤ, ℤ_discrete, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+from smelt.Bound use Within, Within-meet, Within-⊑, meet, meet-⊑_left, meet-⊑_right
+from smelt.Closure use Holds, State
+from smelt.Table use Table, entry, entry-table, table
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- `left - right ≤ bound`
+pub record Fact : Type 0 where
+  pub left : ℕ
+  pub right : ℕ
+  pub bound : ℤ
+
+abbrev pub fact : ℕ → ℕ → ℤ → Fact
+fact x y c = record { left = x; right = y; bound = c }
+
+abbrev pub True : Fact → State → Type 0
+True f σ = σ f.left - σ f.right ≤ f.bound
+
+abbrev pub AllTrue : List Fact → State → Type 0
+AllTrue [] σ = Unit
+AllTrue (f ∷ fs) σ = True f σ × AllTrue fs σ
+
+unfoldable pub insert : ℕ → Fact → Table → Table
+insert n f z =
+    table n
+      λ i j. cond (eqb i f.left && eqb j f.right) (meet (entry z i j) (some f.bound)) (entry z i j)
+
+entry-insert : (n : ℕ) (f : Fact) (z : Table) (i j : ℕ)
+    → i < n
+    → j < n
+    → entry (insert n f z) i j
+      ≡ cond (eqb i f.left && eqb j f.right) (meet (entry z i j) (some f.bound)) (entry z i j)
+unfolding insert
+entry-insert n f z i j p q =
+    entry-table n
+      (λ i j.
+        cond (eqb i f.left && eqb j f.right) (meet (entry z i j) (some f.bound)) (entry z i j))
+      i j p q
+
+pub insert_sound :
+    (n : ℕ) (f : Fact) (z : Table) (σ : State) → Holds n z σ → True f σ → Holds n (insert n f z) σ
+insert_sound n f z σ h t i j p q =
+    subst (Within (σ i) (σ j)) (sym (entry-insert n f z i j p q))
+      (go (eqb i f.left) (eqb j f.right) refl refl)
+  where
+    go : (a b : Bool)
+        → eqb i f.left ≡ a
+        → eqb j f.right ≡ b
+        → Within (σ i) (σ j) (cond (a && b) (meet (entry z i j) (some f.bound)) (entry z i j))
+    go true true a b =
+        Within-meet (σ i) (σ j) (entry z i j) (some f.bound) (h i j p q)
+          (rw ((eqb-eq-true_iff i f.left).0 a, (eqb-eq-true_iff j f.right).0 b) t)
+    go true false a b = h i j p q
+    go false b a c = h i j p q
+
+pub insert_back : (n : ℕ) (f : Fact) (z : Table) (σ : State)
+    → f.left < n
+    → f.right < n
+    → Holds n (insert n f z) σ
+    → Holds n z σ × True f σ
+insert_back n f z σ l m h = (old, new)
+  where
+    old : Holds n z σ
+    old i j p q =
+        go (eqb i f.left && eqb j f.right)
+          (subst (Within (σ i) (σ j)) (entry-insert n f z i j p q) (h i j p q))
+      where
+        go : (b : Bool)
+            → Within (σ i) (σ j) (cond b (meet (entry z i j) (some f.bound)) (entry z i j))
+            → Within (σ i) (σ j) (entry z i j)
+        go true w =
+            Within-⊑ (σ i) (σ j) (meet (entry z i j) (some f.bound)) (entry z i j)
+              (meet-⊑_left (entry z i j) (some f.bound)) w
+        go false w = w
+
+    hit : (eqb f.left f.left && eqb f.right f.right) ≡ true
+    hit = rw ((eqb-eq-true_iff f.left f.left).1 refl, (eqb-eq-true_iff f.right f.right).1 refl) refl
+
+    new : True f σ
+    new =
+        Within-⊑ (σ f.left) (σ f.right) (meet (entry z f.left f.right) (some f.bound))
+          (some f.bound) (meet-⊑_right (entry z f.left f.right) (some f.bound))
+          (subst
+            (λ b.
+              Within (σ f.left) (σ f.right)
+                (cond b (meet (entry z f.left f.right) (some f.bound)) (entry z f.left f.right)))
+            hit
+            (subst (Within (σ f.left) (σ f.right)) (entry-insert n f z f.left f.right l m)
+              (h f.left f.right l m)))
+
+-- a length is not negative: variable 0 is zero
+pub nonnegative_fact : (σ : State) (len : ℕ) → σ 0 ≡ 𝟘 → 𝟘 ≤ σ len → True (fact 0 len 𝟘) σ
+nonnegative_fact σ len z h = rw z (omega linear)
+
+pub data Comparison : Type 0 where
+  lt : Comparison
+  le : Comparison
+  gt : Comparison
+  ge : Comparison
+  eq : Comparison
+  ne : Comparison
+
+abbrev pub Means : Comparison → ℤ → ℤ → Type 0
+Means lt a b = a <ℤ b
+Means le a b = a ≤ b
+Means gt a b = b <ℤ a
+Means ge a b = b ≤ a
+Means eq a b = a ≡ b
+Means ne a b = a ≢ b
+
+unfoldable pub negated : Comparison → Comparison
+negated lt = ge
+negated le = gt
+negated gt = le
+negated ge = lt
+negated eq = ne
+negated ne = eq
+
+-- `variable + offset`; a constant is variable 0 and an offset
+abbrev pub Operand : Type 0
+Operand = ℕ × ℤ
+
+abbrev pub value : State → Operand → ℤ
+value σ (x, c) = σ x + c
+
+-- `!=` gives no fact: it is a choice between two
+unfoldable pub comparison_facts : Comparison → Operand → Operand → List Fact
+comparison_facts lt (x, c) (y, d) = [ fact x y (d - c - 𝟙) ]
+comparison_facts le (x, c) (y, d) = [ fact x y (d - c) ]
+comparison_facts gt (x, c) (y, d) = [ fact y x (c - d - 𝟙) ]
+comparison_facts ge (x, c) (y, d) = [ fact y x (c - d) ]
+comparison_facts eq (x, c) (y, d) = [ fact x y (d - c), fact y x (c - d) ]
+comparison_facts ne (x, c) (y, d) = []
+
+-- the facts on the edge where the comparison came out as `taken`
+unfoldable pub guard : Comparison → Operand → Operand → Bool → List Fact
+guard o a b taken = comparison_facts (cond taken o (negated o)) a b
+
+pub comparison_sound : (o : Comparison) (a b : Operand) (σ : State)
+    → Means o (value σ a) (value σ b)
+    → AllTrue (comparison_facts o a b) σ
+unfolding comparison_facts
+comparison_sound lt (x, c) (y, d) σ h = (omega linear, tt)
+comparison_sound le (x, c) (y, d) σ h = (omega linear, tt)
+comparison_sound gt (x, c) (y, d) σ h = (omega linear, tt)
+comparison_sound ge (x, c) (y, d) σ h = (omega linear, tt)
+comparison_sound eq (x, c) (y, d) σ h = (omega linear, (omega linear, tt))
+comparison_sound ne (x, c) (y, d) σ h = tt
+
+-- and they say no less than the comparison
+pub comparison_exact : (o : Comparison) (a b : Operand) (σ : State)
+    → o ≢ ne
+    → AllTrue (comparison_facts o a b) σ
+    → Means o (value σ a) (value σ b)
+unfolding comparison_facts
+comparison_exact lt (x, c) (y, d) σ n (h, u) = omega linear
+comparison_exact le (x, c) (y, d) σ n (h, u) = omega linear
+comparison_exact gt (x, c) (y, d) σ n (h, u) = omega linear
+comparison_exact ge (x, c) (y, d) σ n (h, u) = omega linear
+comparison_exact eq (x, c) (y, d) σ n (h, (k, u)) = omega linear
+comparison_exact ne (x, c) (y, d) σ n h = absurd (n refl)
+
+negated_means : (o : Comparison) (a b : ℤ) → ¬ Means o a b → Means (negated o) a b
+unfolding negated
+negated_means lt a b h = omega (linear, h)
+negated_means le a b h = omega (linear, h)
+negated_means gt a b h = omega (linear, h)
+negated_means ge a b h = omega (linear, h)
+negated_means eq a b h = h
+negated_means ne a b h = elim (ℤ_discrete a b) [ yes e ↦ e | no n ↦ absurd (h n) ]
+
+pub guard_taken : (o : Comparison) (a b : Operand) (σ : State)
+    → Means o (value σ a) (value σ b)
+    → AllTrue (guard o a b true) σ
+unfolding guard
+guard_taken o a b σ h = comparison_sound o a b σ h
+
+pub guard_not_taken : (o : Comparison) (a b : Operand) (σ : State)
+    → ¬ Means o (value σ a) (value σ b)
+    → AllTrue (guard o a b false) σ
+unfolding guard
+guard_not_taken o a b σ h =
+    comparison_sound (negated o) a b σ (negated_means o (value σ a) (value σ b) h)
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding insert negated comparison_facts guard
+runs = tt
