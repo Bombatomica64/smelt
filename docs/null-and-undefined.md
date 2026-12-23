@@ -51,7 +51,10 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   nothing at run time: `kind::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n)`. The representation plan decides which
   functions get it (`emitter::absence_policy`); every other generic function keeps its plain signature. A `T` held by a
   class is not covered yet: its `null` reads as `undefined` there.
-- An absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
+- A write past the end of a typed list (`xs[5] = v` on a list of two) fills the slots between with the element type's
+  default, where JavaScript leaves them empty, because real code writes such lists and never reads those slots (Hono's
+  router builds one from index 1); decided by the project owner on 2026-12-23.
+- Apart from that, an absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
 
 ## Reading an absent value at a type without `undefined`
@@ -277,6 +280,6 @@ Still open, outside this rule:
 ## Open
 
 - Reads past the end of an array or a string. They are undecided and need their own decision, because the answer
-  affects the cost of every indexed loop. Writes past the end are decided: `list-gaps.md`.
+  affects the cost of every indexed loop.
 - A type that admits both, where nothing in the program can tell them apart, could be one `Option<T>`. That needs a
   whole-program proof that includes printing, JSON and `typeof`.

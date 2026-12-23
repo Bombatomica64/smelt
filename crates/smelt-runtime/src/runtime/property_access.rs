@@ -639,7 +639,9 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         //~ recognise one.
         //~ `call`/`apply`/`bind` read as VALUES (`f.bind(x)` lowers to a read
         //~ and a call) are `Function.prototype`'s, bound to this function.
-        SmeltUnknown::Function(function) => match smelt_function_value_property(function, field) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Function"), SmeltUnknown::Undefined if matches!(field, "call" | "apply" | "bind") => smelt_function_method(value.clone(), field), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        //~ A function an unmodeled import was assigned onto answers that import for
+        //~ a member it lacks (see `smelt_unknown_assign`).
+        SmeltUnknown::Function(function) => match smelt_function_value_property(function, field) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Function"), SmeltUnknown::Undefined if matches!(field, "call" | "apply" | "bind") => smelt_function_method(value.clone(), field), SmeltUnknown::Undefined => match smelt_function_value_property(function, "__smelt_method:__smelt_unmodeled") { SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), unmodeled => unmodeled }, value => value },
         //~ A PROMISE reached dynamically still has its continuation members: the
         //~ typed `p.catch(f)` lowers to an `AsyncOp`, and this is the same
         //~ operation for a promise the static types lost (see

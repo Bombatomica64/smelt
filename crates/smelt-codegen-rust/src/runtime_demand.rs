@@ -85,11 +85,7 @@ declare_needs! {
     /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
     /// an arm ([`EMITTED_NEEDS`]), not by the scan.
     UnionArmExcluded,
-    /// The `RangeError` of a write that would leave a gap in a typed list
-    /// (`smelt_list_gap`). Recorded by the emitter when it writes such a store
-    /// ([`EMITTED_NEEDS`]), and by the scan for a check of one.
-    ListGap,
-    /// `xs.length = n` on a typed list (`smelt_checked_list_length`).
+    /// `xs.length = n` on a typed list (`smelt_array_length`).
     ListLength,
     /// JavaScript `bigint`.
     BigInt,
@@ -542,8 +538,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
-    (Need::ListGap, &[Need::PanicRaise]),
-    (Need::ListLength, &[Need::ListGap]),
+    (Need::ListLength, &[Need::PanicRaise]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
@@ -798,7 +793,6 @@ pub(crate) struct CarrierUse {
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
-    Need::ListGap,
     Need::PanicRaise,
     Need::PanicRoute,
 ];

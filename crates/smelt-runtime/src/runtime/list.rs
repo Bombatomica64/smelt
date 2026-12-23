@@ -124,9 +124,8 @@ impl<T: Clone> SmeltList<T> {
     //~ Read one element by index, cloned out of the shared buffer (JS `arr[i]`).
     fn get_index(&self, index: usize) -> Option<T> { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().get(index).cloned() }
     //~ Set the element at a numeric index, as JS `arr[i] = v`: overwrite, append at
-    //~ the end, or extend with what `fill` makes of the length. It runs only for a
-    //~ store that would leave a gap, and a typed list's throws (`smelt_list_gap`).
-    fn set_index(&self, index: usize, value: T, fill: impl FnOnce(usize) -> T) { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { let hole = fill(values.len()); values.resize(index, hole); } values.push(value); } /*@if list_links*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
+    //~ the end, or extend with holes built by `fill`, which runs only in that case.
+    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } /*@if list_links*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
     // @smelt:if list_links
     //~ Append one element (JS `arr.push(v)`), keeping a linked `unknown[]`
     //~ view in step by that one element (`smelt_list_sync`).
@@ -362,7 +361,7 @@ mod list_tests {
     #[test]
     fn set_index_extends_with_holes() {
         let list = SmeltList::new(vec![1]);
-        list.set_index(3, 9, |_| 0);
+        list.set_index(3, 9, || 0);
         assert_eq!(list.to_vec(), vec![1, 0, 0, 9], "the gap is filled");
         assert_eq!(list.get_index(3), Some(9), "and the element landed");
         assert_eq!(list.get_index(9), None, "out of range reads as missing");
@@ -373,7 +372,7 @@ mod list_tests {
     #[test]
     fn set_index_builds_the_fill_only_for_a_gap() {
         let calls = ::std::cell::Cell::new(0_u32);
-        let fill = |_| {
+        let fill = || {
             calls.set(calls.get() + 1);
             0
         };

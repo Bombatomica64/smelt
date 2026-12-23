@@ -1145,22 +1145,20 @@ export function fresh(): unknown { const v: any = {}; v.x = 1; return v; }
     );
 }
 
-/// The checks of a list write, a length and a numeric argument take typed
+/// The checks of a length and a numeric argument take typed
 /// values, so a typed program that reaches one stays typed.
 #[test]
-fn a_refused_typed_write_erases_nothing() {
+fn a_refused_typed_argument_erases_nothing() {
     let source = source_for(
         r"
-export function gap(xs: number[], i: number): void { xs[i] = 1; }
-export function grow(xs: string[], n: number): void { xs.length = n; }
+export function resize(xs: string[], n: number): void { xs.length = n; }
 export function sized(n: number): number[] { return new Array<number>(n); }
 export function digits(x: number, n: number): string { return x.toFixed(n); }
 export function form(s: string, f: string): string { return s.normalize(f); }
 ",
     );
     for (function, check) in [
-        ("fn gap(", "smelt_check_list_gap("),
-        ("fn grow(", "smelt_checked_list_length("),
+        ("fn resize(", "smelt_array_length("),
         ("fn sized(", "smelt_array_length("),
         ("fn digits(", "smelt_number_format("),
         ("fn form(", "smelt_string_normalize("),
@@ -1171,31 +1169,19 @@ export function form(s: string, f: string): string { return s.normalize(f); }
     }
 }
 
-/// An index the loop proves in range, a literal digit count and a literal
-/// length need no check and keep their direct form.
+/// A literal digit count and a literal length need no check and keep their direct form.
 #[test]
 fn a_proven_argument_needs_no_check() {
     let source = source_for(
         r"
-export function fill(n: number): number[] {
-  const xs: number[] = [];
-  for (let i = 0; i < n; i++) { xs[i] = i; }
-  return xs;
-}
-export function twice(xs: number[]): void {
-  for (let i = 0; i < xs.length; i++) { xs[i] = xs[i] * 2; }
-}
 export function cents(x: number): string { return x.toFixed(2); }
 export function three(): number[] { return new Array<number>(3); }
+export function clear(xs: number[]): void { xs.length = 0; }
 ",
     );
-    for function in ["fn fill(", "fn twice(", "fn cents(", "fn three("] {
+    for function in ["fn cents(", "fn three(", "fn clear("] {
         let body = emitted_function_body(&source, function);
-        for check in [
-            "smelt_check_list_gap(",
-            "smelt_array_length(",
-            "smelt_number_format(",
-        ] {
+        for check in ["smelt_array_length(", "smelt_number_format("] {
             assert!(!body.contains(check), "`{check}..)` is not needed:\n{body}");
         }
     }

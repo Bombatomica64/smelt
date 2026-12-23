@@ -462,24 +462,17 @@ impl FunctionEmitter<'_> {
                 let base_read = self.local_value(base)?;
                 let index_text =
                     self.normalized_index_expr(&base_read.postfix(".len()"), index, negative)?;
-                // A store past the end would leave a gap, which a typed list
-                // has no value for: it throws (`docs/list-gaps.md`). An
-                // `unknown[]` holds `undefined` there, as JavaScript reads it.
-                let leaves_gap = negative == NegativeIndex::OutOfRange
-                    && !matches!(self.mir.types.get(*item), Some(Type::Unknown));
-                let fill = if leaves_gap {
-                    self.context.note_emitted_need(Need::ListGap);
-                    RustExpr::chain("smelt_list_gap(smelt_assign_index, smelt_assign_len)")
-                } else {
-                    self.array_hole_value(*item)?
-                };
+                // Growing past the end leaves JS *holes*, which read as
+                // `undefined`, not `null` (see `array_hole_value`).
+                let default_value = self.array_hole_value(*item)?;
                 // The assigned value is bound before the write for the same
                 // reason the index is: `a[i] = a[j]` would otherwise evaluate
                 // a READ borrow of the same shared cell whose guard is still
                 // live when the write takes its `borrow_mut()`, panicking
                 // "already borrowed". A `let` ends the read guard first.
                 // A store at the end appends, and only a store past it builds
-                // the hole value, or throws, so an in-bounds or appending store
+                // the hole value (`default_value` may allocate: an empty list
+                // for a list element), so an in-bounds or appending store
                 // never pays for it. `set_index` takes it as a closure for the
                 // same reason.
                 // A program that links typed lists to `unknown[]` views
@@ -489,25 +482,16 @@ impl FunctionEmitter<'_> {
                 // no view, and is written in place below.
                 if self.context.demand().has(Need::ListLinks) && !base_read.is_plain_vec() {
                     out.push_str(&format!(
-                        "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, |smelt_assign_len| {fill}); }}\n",
+                        "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, || {default_value}); }}\n",
                         index_text = index_text.delimited(),
                         rendered_value = rendered_value.delimited(),
                         base_read = base_read.tight(),
-                        fill = fill.delimited()
+                        default_value = default_value.delimited()
                     ));
                     return Ok(());
                 }
-                let grow = if leaves_gap {
-                    fill.postfix(";")
-                } else {
-                    base_mut.postfix(format!(
-                        ".resize(smelt_assign_index, {});",
-                        fill.delimited()
-                    ))
-                };
-                let grow = grow.tight();
                 out.push_str(&format!(
-                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {grow} }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight()
+                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {base_mut}.resize(smelt_assign_index, {default_value}); }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight(), default_value = default_value.delimited()
                 ));
             }
             Some(Type::Tuple(items)) => {

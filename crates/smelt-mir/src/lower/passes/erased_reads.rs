@@ -22,15 +22,12 @@
 //! a primitive. JavaScript throws after it evaluated the assigned value, so the
 //! check ([`Rvalue::PropertyWriteCheck`]) comes last before the write. A `delete`
 //! of a member is an operation, and gets the edge as one.
-//!
-//! So does a write past the end of a typed list, which would leave a gap the
-//! list has no value for ([`Rvalue::ListGapCheck`]).
 
 use smelt_hir::{OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner};
 
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, Constant, ExceptionHandler, IndexBounds, LocalDecl,
-    LocalId, Mir, NegativeIndex, Operand, Place, Read, ReadMut, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, ExceptionHandler, LocalDecl, LocalId, Mir,
+    Operand, Place, Read, ReadMut, Rvalue, Statement, Terminator,
 };
 
 use super::super::erased_receivers::ErasedReceivers;
@@ -123,14 +120,6 @@ impl Names<'_> {
     }
 }
 
-/// What a statement writes to that can refuse it.
-enum Write {
-    /// A member of an erased value, by its key.
-    Member(Operand),
-    /// An element of a typed list, by its index.
-    Element(Operand),
-}
-
 /// One body whose reads are being guarded.
 struct GuardedBody<'a> {
     /// The types held erased.
@@ -218,42 +207,24 @@ impl GuardedBody<'_> {
         }
     }
 
-    /// The write `statement` makes that can throw, and the local it writes to:
-    /// a member of an erased value (an absent value and a primitive hold none),
-    /// or an element of a typed list (one past the end would leave a gap).
-    fn refusable(&self, statement: &Statement) -> Option<(LocalId, Write)> {
+    /// The member of an erased value `statement` writes, as the local that holds
+    /// the value and the member's key. The write throws when the value is absent
+    /// or a primitive, which hold no member.
+    fn refusable(&self, statement: &Statement) -> Option<(LocalId, Operand)> {
         let Statement::AssignPlace { place, .. } = statement else {
             return None;
         };
         match place {
             Place::Field { base, field } if self.is_erased(*base) => {
-                Some((*base, Write::Member(self.names.key(*field)?)))
+                Some((*base, self.names.key(*field)?))
             }
             Place::Index { base, index, .. } if self.is_erased(*base) => {
-                Some((*base, Write::Member(index.as_ref().clone())))
+                Some((*base, index.as_ref().clone()))
             }
-            Place::Index {
-                base,
-                index,
-                negative: NegativeIndex::OutOfRange,
-                bounds: IndexBounds::Total,
-            } if self.is_typed_list(*base) => Some((*base, Write::Element(index.as_ref().clone()))),
             Place::Local(_) | Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                 None
             }
         }
-    }
-
-    /// Whether `local` holds a list of a typed element, which has no value for
-    /// a gap.
-    fn is_typed_list(&self, local: LocalId) -> bool {
-        self.locals
-            .get(local.index())
-            .and_then(|decl| self.types.get(decl.ty))
-            .is_some_and(|ty| {
-                matches!(ty, Type::List(item)
-                    if !matches!(self.types.get(*item), Some(Type::Unknown)))
-            })
     }
 
     /// Whether `statement` is an operation on an erased value that throws when
@@ -300,9 +271,9 @@ impl GuardedBody<'_> {
             });
             // The write itself comes last: its value is read before it throws.
             if taken.is_ok()
-                && let Some((receiver, write)) = self.refusable(&statement)
+                && let Some((receiver, key)) = self.refusable(&statement)
             {
-                taken = self.check_write(receiver, write, span, &mut checks);
+                taken = self.check_write(receiver, key, span, &mut checks);
             }
             if let Some(slot) = self
                 .blocks
@@ -328,23 +299,19 @@ impl GuardedBody<'_> {
         Ok(())
     }
 
-    /// Adds to `checks` the one of `write` on `receiver`.
+    /// Adds to `checks` the one of a write of member `key` of `receiver`.
     fn check_write(
         &mut self,
         receiver: LocalId,
-        write: Write,
+        key: Operand,
         span: Span,
         checks: &mut Vec<Check>,
     ) -> Result<(), String> {
-        let receiver = Operand::Copy(Place::Local(receiver));
         let none = self.types.intern(Type::UNDEFINED);
         checks.push(Check {
-            op: match write {
-                Write::Member(key) => Rvalue::PropertyWriteCheck { receiver, key },
-                Write::Element(index) => Rvalue::ListGapCheck {
-                    list: receiver,
-                    index,
-                },
+            op: Rvalue::PropertyWriteCheck {
+                receiver: Operand::Copy(Place::Local(receiver)),
+                key,
             },
             ty: None,
             dest: push_temp(self.locals, none, span)?,

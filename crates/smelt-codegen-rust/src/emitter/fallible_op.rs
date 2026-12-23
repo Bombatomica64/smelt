@@ -9,7 +9,7 @@
 
 use crate::rust::RustExpr;
 use smelt_hir::{Base64Op, PythonDivisionOp, Type, TypeId, UriTranscodeOp};
-use smelt_mir::{NegativeIndex, Operand, Rvalue};
+use smelt_mir::{Operand, Rvalue};
 
 use super::call::RenderedCall;
 use super::{EmitError, FunctionEmitter};
@@ -534,18 +534,6 @@ impl FunctionEmitter<'_> {
                 self.binding_check_call(binding, *unbound)?
             }
             Rvalue::ListCheck { list } => self.list_check_call(list)?,
-            Rvalue::ListGapCheck { list, index } => {
-                let len = self.operand_borrow_expr(list)?.postfix(".len()");
-                let index = self.normalized_index_expr(&len, index, NegativeIndex::OutOfRange)?;
-                (
-                    RenderedCall::plain(RustExpr::atom(format!(
-                        "smelt_check_list_gap({index}, {len})",
-                        index = index.delimited(),
-                        len = len.delimited()
-                    ))),
-                    self.none_ty,
-                )
-            }
             Rvalue::PropertyWriteCheck { receiver, key } => {
                 let key_text = self
                     .property_key_to_string_expr(&self.operand_expr(key)?, self.operand_ty(key)?)?;

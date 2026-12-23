@@ -754,8 +754,7 @@ impl ModuleBuilder<'_> {
     /// expression) goes through here, because one target is an operation and not
     /// a place: `list.length`. Setting it resizes the list. A smaller length
     /// removes every element from it onward, which is `list.splice(length)`.
-    /// A larger one throws a `RangeError`: a Smelt list is a `Vec<T>`, which has
-    /// no value for the gap JavaScript leaves (`docs/list-gaps.md`).
+    /// A larger one leaves the list as it is.
     pub(in crate::lowering) fn store_statement(
         &mut self,
         target: smelt_hir::ExprId,
@@ -772,7 +771,7 @@ impl ModuleBuilder<'_> {
             return Stmt::Assign { target, value };
         }
         let span = Self::body_expr_span(body, target);
-        let start = self.checked_list_length(value, list, span, body);
+        let start = self.checked_list_length(value, span, body);
         Stmt::Expr(body.push_expr(Expr {
             kind: ExprKind::ListSplice {
                 list,
@@ -786,34 +785,24 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// `length`, checked to be one the typed list `list` can be set to. Every
-    /// list can be emptied, so `xs.length = 0` needs no check, and an
-    /// `unknown[]` has a value for a gap.
+    /// `length`, checked to be one an array can have. A literal one needs no
+    /// check.
     fn checked_list_length(
         &mut self,
         length: smelt_hir::ExprId,
-        list: smelt_hir::ExprId,
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let empties = matches!(
+        if matches!(
             body.expr_at(length).map(|expr| &expr.kind),
-            Some(ExprKind::Literal(Literal::Float(value))) if *value == 0.0
-        );
-        let types = &self.ctx.krate.types;
-        let erased = matches!(types.get(Self::expr_ty(body, list)), Some(Type::List(item))
-            if matches!(types.get(*item), Some(Type::Unknown)));
-        if empties || erased {
+            Some(ExprKind::Literal(Literal::Float(value)))
+                if value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(value)
+        ) {
             return length;
         }
         let ty = self.ctx.krate.types.intern(Type::Float);
-        let current = body.push_expr(Expr {
-            kind: ExprKind::Len { operand: list },
-            ty,
-            span,
-        });
         body.push_expr(Expr {
-            kind: ExprKind::CheckedListLength { length, current },
+            kind: ExprKind::CheckedListLength { length },
             ty,
             span,
         })

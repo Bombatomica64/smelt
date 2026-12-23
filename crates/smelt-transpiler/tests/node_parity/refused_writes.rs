@@ -1,4 +1,5 @@
-//! Writes, calls and numeric arguments that JavaScript or a typed list refuses.
+//! Writes, calls and numeric arguments that JavaScript refuses, and writes that
+//! land somewhere a typed value has no room for.
 
 use crate::common::{TestResult, ensure, generated_fn};
 use crate::{verified_program, verify_decided_difference};
@@ -9,6 +10,14 @@ use crate::{verified_program, verify_decided_difference};
 #[test]
 fn erased_member_writes() -> TestResult {
     verified_program("erased_member_writes", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `Object.assign` onto a function writes the members
+/// onto the function itself, whether its type declares them or not, and a later
+/// read and `Object.keys` see them.
+#[test]
+fn assigned_function_members() -> TestResult {
+    verified_program("assigned_function_members", &[]).map(drop)
 }
 
 /// Behaviour, against Node: every built-in method called on a value that has no
@@ -32,17 +41,17 @@ fn named_uncallable_callees() -> TestResult {
 #[test]
 fn range_errors() -> TestResult {
     let program = verified_program("range_errors", &[])?;
-    let guarded = generated_fn(&program, "form")?;
+    let open = generated_fn(&program, "opt")?;
     ensure(
-        !guarded.contains("JsString = smelt_unknown"),
-        format!("a checked argument erased its result:\n{guarded}"),
+        !open.contains("SmeltUnknown"),
+        format!("a checked argument erased its result:\n{open}"),
     )
 }
 
-/// A write that would leave a gap in a typed list throws (`docs/list-gaps.md`),
-/// where Node leaves an empty slot: by index and by length, for each element
-/// type, inside a `try` and outside it. Appends, shortening and a list of `any`
-/// agree with Node.
+/// A write past the end of a typed list fills the slots between with the
+/// element type's default (`docs/null-and-undefined.md`), where Node leaves
+/// them empty: a list of numbers, of strings and of lists. The written slots
+/// and the length agree with Node.
 #[test]
 fn typed_list_gaps() -> TestResult {
     verify_decided_difference("typed_list_gaps")

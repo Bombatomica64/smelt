@@ -779,18 +779,14 @@ macro_rules! op_group_transcribed {
                 affix: one,
             }
                 => (format!("string_{} {haystack}, {affix}", op.remove_text()));
-            /// The length a typed list is being set to (`xs.length = n`), once
-            /// it is known to be one the list can take: `n` when it shortens
-            /// the list or keeps it. A longer one would leave a gap, and one
-            /// that is no array length is an error in JavaScript: both throw a
-            /// `RangeError` (`docs/list-gaps.md`).
+            /// The length a list is being set to (`xs.length = n`), once it is
+            /// known to be one an array can have: any other throws JavaScript's
+            /// `RangeError`.
             CheckedListLength {
                 /// The length asked for.
                 length: one,
-                /// The length the list has.
-                current: one,
             }
-                => (format!("checked_list_length {length}, {current}"));
+                => (format!("checked_list_length {length}"));
             /// Repeat a string a numeric number of times.
             ///
             /// JavaScript throws a `RangeError` for a negative or infinite count
@@ -3028,21 +3024,6 @@ macro_rules! op_group_transcribed {
                 callee: [String],
             }
                 => (format!("method_check {receiver}.{method} ({callee})"));
-            /// A check, before a write of an element of a typed list inside a
-            /// `try`, that the write leaves no gap: an index past the length
-            /// throws a `RangeError` (`docs/list-gaps.md`).
-            ///
-            /// MIR lowering places it (`lower::passes::erased_reads`) so that
-            /// throw has the handler's unwind edge. It answers nothing.
-            ListGapCheck {
-                /// The list written to.
-                list: one @READ,
-                /// The index of the element.
-                index: one @READ,
-            }
-                fallible(true)
-                call("@list_gap_check".to_owned())
-                => (format!("list_gap_check {list}, {index}"));
             /// Python's `d[k]` read, which raises `KeyError` on a missing key.
             PythonDictRead {
                 /// The dictionary.

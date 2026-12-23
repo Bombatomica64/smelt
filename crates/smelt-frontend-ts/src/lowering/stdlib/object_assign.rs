@@ -121,6 +121,10 @@ impl ModuleBuilder<'_> {
             })));
         }
 
+        if let Some(expr) = self.object_assign_function_target(target_arg, source_args, call, body)? {
+            return Ok(Some(expr));
+        }
+
         let mut sources = Vec::with_capacity(source_args.len());
         let mut record_ty = None;
         for source_arg in source_args {
@@ -640,6 +644,52 @@ impl ModuleBuilder<'_> {
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::DictAssign { target, sources },
             ty,
+            span: self.span(call.span.start, call.span.end),
+        })))
+    }
+
+    /// Lower `Object.assign(f, ..sources)` onto a function `f`.
+    ///
+    /// JavaScript writes the sources' members onto `f` itself, so a later
+    /// `f.member` reads them, whoever holds `f`. A Rust closure has no members:
+    /// the runtime keeps a function's properties by its identity, and the
+    /// erased view of `f` is what reaches them, so the members are written
+    /// through it in place. The record path merged into a copy that nothing
+    /// read again. `None`, having lowered nothing, for a target of another type.
+    fn object_assign_function_target(
+        &mut self,
+        target_arg: &Argument<'_>,
+        source_args: &[Argument<'_>],
+        call: &CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(target_expression) = target_arg.as_expression() else {
+            return Ok(None);
+        };
+        let mark = self.speculation_mark(body);
+        let function = self.expression(target_expression, body)?;
+        let function_ty = Self::expr_ty(body, function);
+        let resolved = self.type_param_constraint_or_self(function_ty);
+        if !matches!(self.ctx.krate.types.get(resolved), Some(Type::Function(_))) {
+            self.roll_back_to(mark, body);
+            return Ok(None);
+        }
+        let unknown_ty = self.erase_with(ErasureReason::UnmodeledType, "callable object");
+        let target = body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: function,
+                target: unknown_ty,
+            },
+            ty: unknown_ty,
+            span: self.span(target_arg.span().start, target_arg.span().end),
+        });
+        let mut sources = Vec::with_capacity(source_args.len());
+        for source_arg in source_args {
+            sources.push(self.argument(source_arg, body)?);
+        }
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::DictAssign { target, sources },
+            ty: unknown_ty,
             span: self.span(call.span.start, call.span.end),
         })))
     }

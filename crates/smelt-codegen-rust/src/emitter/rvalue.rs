@@ -355,7 +355,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
-            | Rvalue::ListGapCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }
@@ -687,10 +686,9 @@ impl FunctionEmitter<'_> {
                 haystack,
                 affix,
             } => self.string_remove_affix_expr(*op, haystack, affix),
-            Rvalue::CheckedListLength { length, current } => Ok(RustExpr::chain(format!(
-                "smelt_checked_list_length({}, {})",
-                self.float_operand_expr(length)?.delimited(),
-                self.float_operand_expr(current)?.delimited()
+            Rvalue::CheckedListLength { length } => Ok(RustExpr::chain(format!(
+                "smelt_array_length({})",
+                self.float_operand_expr(length)?.delimited()
             ))),
             Rvalue::StringRepeat {
                 operand,
