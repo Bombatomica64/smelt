@@ -205,6 +205,58 @@ impl LoweringCtx<'_> {
         }
     }
 
+    /// [`Self::lower_place`] for a place that is read as well as written: the
+    /// inner projection of a nested write (`buckets[a]` in `buckets[a][b] = v`).
+    ///
+    /// `Place::Global` names an entry of a map global inside its cell, which
+    /// can be assigned but not read. Such an entry is rooted at a copy of the
+    /// global instead. A map is a shared handle, so the copy names the same
+    /// storage and nothing has to be committed back.
+    fn lower_read_place(&mut self, expr_id: ExprId) -> Result<LoweredPlace, LowerError> {
+        let expr = self.hir_expr(expr_id)?.clone();
+        if let ExprKind::TypeAssert { value }
+        | ExprKind::UnknownCast { value, .. }
+        | ExprKind::PresentValue { value, .. } = &expr.kind
+        {
+            return self.lower_read_place(*value);
+        }
+        let (ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) = &expr.kind
+        else {
+            return self.lower_place(expr_id);
+        };
+        let (place, writebacks) = self.lower_place(expr_id)?;
+        let Place::Global { projection, .. } = place else {
+            return Ok((place, writebacks));
+        };
+        let global = self.lower_expr(*receiver)?;
+        let global_ty = self.hir_expr(*receiver)?.ty;
+        let copy = self.materialize_operand_local(global, global_ty, expr.span)?;
+        let rooted = match projection {
+            GlobalProjection::Field(field) => Place::Field { base: copy, field },
+            GlobalProjection::Index { index, negative } => Place::Index {
+                base: copy,
+                index,
+                negative,
+                bounds: crate::IndexBounds::Total,
+            },
+        };
+        Ok((rooted, writebacks))
+    }
+
+    /// [`Self::lower_read_place`] for the receiver of an in-place collection
+    /// method. A named property of a map global keeps its `Place::Global`: the
+    /// caller reads it as any read of it is (`lower_mutation_receiver`).
+    pub(super) fn lower_mutated_place(
+        &mut self,
+        expr_id: ExprId,
+    ) -> Result<LoweredPlace, LowerError> {
+        if matches!(self.hir_expr(expr_id)?.kind, ExprKind::Field { .. }) {
+            self.lower_place(expr_id)
+        } else {
+            self.lower_read_place(expr_id)
+        }
+    }
+
     /// The local a place projection is rooted at, plus any writeback the root
     /// needs.
     ///
@@ -234,7 +286,7 @@ impl LoweringCtx<'_> {
             // An entry of a record is checked and read in one step; another
             // receiver is held in a local first.
             let (held, mut writebacks) = if self.record_entry_lookup(*value)?.is_some() {
-                self.lower_place(*value)?
+                self.lower_read_place(*value)?
             } else {
                 let (base, writebacks) = self.place_base_local(*value, span)?;
                 (Place::Local(base), writebacks)
@@ -271,17 +323,8 @@ impl LoweringCtx<'_> {
             let local = self.materialize_operand_local(receiver_operand, receiver_expr.ty, span)?;
             return Ok((local, PlaceWritebacks::new()));
         }
-        let (place, mut writebacks) = self.lower_place(receiver)?;
+        let (place, mut writebacks) = self.lower_read_place(receiver)?;
         if let Place::Local(local) = place {
-            return Ok((local, writebacks));
-        }
-        // A mutable global's cell is already the assignment root: `Place::Global`
-        // exists precisely so the write does not go through a copy, and it has
-        // no lvalue fragment to compose a nested projection onto. Fall back to
-        // the value read for it, which is what the previous code always did.
-        if matches!(place, Place::Global { .. }) {
-            let receiver_operand = self.lower_expr(receiver)?;
-            let local = self.materialize_operand_local(receiver_operand, receiver_expr.ty, span)?;
             return Ok((local, writebacks));
         }
         let local = self.push_temp(receiver_expr.ty, span);
@@ -382,10 +425,10 @@ impl LoweringCtx<'_> {
     /// Returns `None` for every other receiver, so the ordinary
     /// materialize-a-local path runs unchanged. Only a DIRECT read of the
     /// binding qualifies: a nested projection (`cache[a][b] = v`) has an inner
-    /// receiver that is itself an `Index`, which is not a `GlobalGet` and so
-    /// falls through to the existing path and its blocker. That is deliberate —
-    /// the inner read has to produce a value, and whether that value shares
-    /// with the cell is the question `Place::Global` exists to avoid asking.
+    /// receiver that is itself an `Index`, which is not a `GlobalGet` and is
+    /// rooted at a temporary by [`Self::place_base_local`]: the write is
+    /// committed back into the cell, so it lands whether or not the inner value
+    /// shares its storage.
     fn mutable_global_receiver(&self, receiver: ExprId) -> Option<u32> {
         let expr = self.hir_expr(receiver).ok()?;
         match &expr.kind {

@@ -495,6 +495,10 @@ pub struct HirCtx {
     /// The module slots that hold an assertion view (`const view = erased as
     /// T`), with the `T` each stands for (`lowering::assertion_views`).
     pub assertion_view_slots: HashMap<ItemId, TypeId>,
+    /// Module bindings lifted from their declaration to a mutable global and
+    /// written inside a container they hold (`conf.pair[0] = v`); see
+    /// `lowering::module_init::tuple_writes`.
+    pub nested_written_globals: HashSet<ItemId>,
     /// The struct of each module namespace used as a value, with its keys in
     /// the namespace's order (`lowering::namespace_value`).
     pub namespace_structs: HashMap<smelt_hir::Symbol, Vec<String>>,
@@ -804,6 +808,7 @@ impl HirCtx {
             source_erased_consts: HashSet::new(),
             reassignable_globals: HashSet::new(),
             assertion_view_slots: HashMap::new(),
+            nested_written_globals: HashSet::new(),
             namespace_structs: HashMap::new(),
             object_value_collections: Published::default(),
             const_collections: Published::default(),
@@ -972,6 +977,7 @@ impl HirCtx {
         self.item_predicates.retain(|item, _| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
         self.assertion_view_slots.retain(|item, _| kept(item));
+        self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
         self.erased_item_type_params.retain(|item, _| kept(item));
         self.module_bindings.retain(|_, bindings| {

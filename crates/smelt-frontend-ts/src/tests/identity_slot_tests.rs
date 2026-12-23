@@ -191,3 +191,105 @@ export function fresh(text: string): boolean {
     );
     Ok(())
 }
+
+/// The names of the module slots `source` declares, and whether `read` reads
+/// one.
+fn slots_and_read(source: &str) -> Result<(Vec<String>, bool), String> {
+    let mut ctx = HirCtx::new();
+    let module_id = lower_ok(source, &mut ctx)?;
+    let slots = ctx
+        .krate
+        .items
+        .iter()
+        .filter_map(|item| {
+            if let Item::MutableGlobal(global) = item {
+                Some(global.name)
+            } else {
+                None
+            }
+        })
+        .map(|name| ctx.krate.symbols.get(name).unwrap_or_default().to_owned())
+        .collect();
+    let module = module(&ctx, module_id)?;
+    let read = function_body(&ctx, named_function_item(&ctx, module, "read")?)?;
+    Ok((slots, !global_reads(read).is_empty()))
+}
+
+/// A module constant with literals, an object, a list of objects and a list
+/// of numbers, read by `read` and by the module body.
+fn nested_constant(read: &str) -> String {
+    format!(
+        r"
+interface Leaf {{ n: number }}
+interface Conf {{ width: number; leaf: Leaf; leaves: Leaf[]; sizes: number[] }}
+const conf: Conf = {{ width: 3, leaf: {{ n: 1 }}, leaves: [{{ n: 2 }}], sizes: [4, 5] }};
+export function read(key: number): unknown {{ {read} }}
+console.log(conf.width);
+"
+    )
+}
+
+#[test]
+fn a_read_that_reaches_an_inner_object_shares_the_declared_one() -> Result<(), String> {
+    // Each hands out an object inside `conf`: the module body and `read` have
+    // to name one slot, the declaration's (not a `smelt_identity` copy).
+    for read in [
+        "return conf.leaf;",
+        "return conf.leaves[0];",
+        "return conf.leaves[key];",
+        "return conf.sizes;",
+        "const { leaf } = conf; return leaf;",
+        "const { leaves: [first] } = conf; return first;",
+        "return { ...conf };",
+        "return [...conf.leaves];",
+        "for (const leaf of conf.leaves) { return leaf; } return 0;",
+        "return conf.leaves.find((leaf) => leaf.n === key);",
+    ] {
+        let (slots, reads) = slots_and_read(&nested_constant(read))?;
+        ensure!(
+            slots == ["conf"] && reads,
+            "`{read}`: {slots:?} slots, read: {reads}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_constant_read_for_its_primitives_stays_folded() -> Result<(), String> {
+    let (slots, reads) = slots_and_read(&nested_constant("return conf.width;"))?;
+    ensure!(slots.is_empty() && !reads, "{slots:?} slots, read: {reads}");
+    Ok(())
+}
+
+#[test]
+fn a_literal_some_code_can_change_is_read_from_the_slot() -> Result<(), String> {
+    // `leaf` puts the constant in a slot. `width` still folds beside it, but
+    // only while no write reaches it. The writes through an alias, a call that
+    // receives the object and `Object.assign` are found by the program-wide
+    // analysis: the `const_object_folding` parity fixture covers them.
+    let constant = |change: &str| {
+        format!(
+            r"
+interface Conf {{ width?: number; leaf: {{ n: number }} }}
+const conf: Conf = {{ width: 3, leaf: {{ n: 1 }} }};
+export function leaf(): {{ n: number }} {{ return conf.leaf; }}
+export function read(): number | undefined {{ return conf.width; }}
+function grow(target: Conf): void {{ target.width = 8; }}
+{change}
+"
+        )
+    };
+    let (slots, reads) = slots_and_read(&constant("grow({ leaf: conf.leaf });"))?;
+    ensure!(
+        slots == ["conf"] && !reads,
+        "unchanged: {slots:?} slots, read: {reads}"
+    );
+    for change in ["conf.width = 4;", "delete conf.width;"] {
+        let changed = slots_and_read(&constant(change))?;
+        ensure!(
+            changed == (vec!["conf".to_owned()], true),
+            "`{change}`: {changed:?}"
+        );
+    }
+    Ok(())
+}
