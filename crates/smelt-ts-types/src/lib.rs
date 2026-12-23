@@ -34,6 +34,7 @@ mod diagnostics;
 mod layered_fs;
 mod node_types;
 mod project;
+mod unchecked_values;
 mod walk;
 
 use std::collections::HashMap;
@@ -46,6 +47,7 @@ pub use smelt_ts_model::{
 };
 
 use crate::convert::Converter;
+use crate::unchecked_values::UncheckedValues;
 
 /// Stack size of the checker thread; matches the tsrs command line.
 const CHECKER_STACK_BYTES: usize = 512 << 20;
@@ -202,6 +204,19 @@ fn analyze_on_checker_thread(
             walk::collect_declared_keys(&mut converter, file),
         );
     }
+    let mut unchecked = UncheckedValues::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        unchecked.collect(&mut converter, file);
+    }
+    let unchecked_parameters = unchecked
+        .reached()
+        .into_iter()
+        .filter_map(|(file, start)| Some(((*input_paths.get(&file)?).to_owned(), start)))
+        .collect();
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
@@ -210,7 +225,8 @@ fn analyze_on_checker_thread(
         .with_consumed_instances(consumed_instances)
         .with_instantiations(instantiations)
         .with_generic_value_slots(generic_value_slots)
-        .with_declared_keys(declared_keys))
+        .with_declared_keys(declared_keys)
+        .with_unchecked_parameters(unchecked_parameters))
 }
 
 /// Best-effort text of a thread panic payload.

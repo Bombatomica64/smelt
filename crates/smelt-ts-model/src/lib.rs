@@ -13,7 +13,7 @@
 
 pub mod model;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 
@@ -89,6 +89,9 @@ pub struct TsTypeFacts {
     /// By input path, the property each bracket access names (see
     /// [`Self::declared_key`]).
     declared_keys: HashMap<String, FileKeys>,
+    /// The parameters an unchecked absent value reaches (see
+    /// [`Self::receives_unchecked_absence`]).
+    unchecked_parameters: HashSet<(String, u32)>,
 }
 
 /// The declared property each bracket access of a file names, by the access's
@@ -156,6 +159,7 @@ impl TsTypeFacts {
             instantiations: HashMap::new(),
             generic_value_slots: HashMap::new(),
             declared_keys: HashMap::new(),
+            unchecked_parameters: HashSet::new(),
         }
     }
 
@@ -190,6 +194,23 @@ impl TsTypeFacts {
             .get(path)?
             .get(&(start, end))
             .copied()
+    }
+
+    /// Adds the parameters unchecked absent values reach (see
+    /// [`Self::receives_unchecked_absence`]).
+    #[must_use]
+    pub fn with_unchecked_parameters(mut self, parameters: HashSet<(String, u32)>) -> Self {
+        self.unchecked_parameters = parameters;
+        self
+    }
+
+    /// Whether the parameter whose name starts at `start` in `path` can be
+    /// given `null` or `undefined` through `any`, past what its type says:
+    /// `part(JSON.parse(text))`, or a call that passes on a parameter which can.
+    #[must_use]
+    pub fn receives_unchecked_absence(&self, path: &str, start: u32) -> bool {
+        self.unchecked_parameters
+            .contains(&(path.to_owned(), start))
     }
 
     /// Adds the properties bracket accesses name (see [`Self::declared_key`]).

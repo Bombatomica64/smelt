@@ -727,8 +727,11 @@ impl ModuleBuilder<'_> {
     /// (`unchecked_params`, the erased type). A parameter annotated as a
     /// record is `Option` when the body tests the parameter for presence (`presence_tested_locals`): such a function
     /// accepts an absent value whatever its annotation says (`if (!obj) return
-    /// {}`), and a record has no way to hold one. A use of the parameter as an
-    /// object where the test does not cover it throws on an absent one.
+    /// {}`), and a record has no way to hold one. So is one an `any` value
+    /// reaches (`TsTypeFacts::receives_unchecked_absence`), which holds `null`
+    /// and `undefined` apart, because the error a use throws names the one
+    /// found. A use of the parameter as an object where no test covers it
+    /// throws on an absent one.
     pub(in crate::lowering) fn presence_widened_param_type(
         &mut self,
         param: &oxc::ast::ast::FormalParameter<'_>,
@@ -751,9 +754,13 @@ impl ModuleBuilder<'_> {
         let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
             return ty;
         };
-        if !self
-            .presence_widened_bindings
-            .contains_key(&binding.span.start)
+        let unchecked = self
+            .ts_facts
+            .is_some_and(|facts| facts.receives_unchecked_absence(&self.path, binding.span.start));
+        if !unchecked
+            && !self
+                .presence_widened_bindings
+                .contains_key(&binding.span.start)
         {
             return ty;
         }
@@ -769,10 +776,12 @@ impl ModuleBuilder<'_> {
         if object {
             let declaration = self.span(binding.span.start, binding.span.end);
             self.note_absent_local(declaration);
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(ty, smelt_hir::Absence::Undefined))
+            smelt_hir::type_normalize::rebuild_optional(
+                &mut self.ctx.krate.types,
+                ty,
+                true,
+                unchecked,
+            )
         } else {
             ty
         }
