@@ -1,6 +1,7 @@
 module examples/typescript/end-to-end/131_reduce_right_and_declared_const_shapes/input.ts (ModuleId(0))
   body BodyId(12)
   items
+    global mut paths: Dict<String, (Float, List<(String, Float)>)>
     type ParamAssocArray = List<(String, Float)>
     fn param_index_map owner Module
     fn visit_order owner Module
@@ -8,89 +9,71 @@ module examples/typescript/end-to-end/131_reduce_right_and_declared_const_shapes
     fn last_minus_rest owner Module
     fn handler_index owner Module
   locals
-    %0 const paths: Dict<String, (Float, List<(String, Float)>)>
-    %1 const replacement: List<Float>
+    %0 const replacement: List<Float>
   exprs
-    #0: String = "/users/:id/posts/:post"
-    #1: Float = 0.0
-    #2: String = "id"
-    #3: Float = 0.0
-    #4: (String, Float) = (#2, #3)
-    #5: String = "post"
-    #6: Float = 1.0
-    #7: (String, Float) = (#5, #6)
-    #8: List<(String, Float)> = [#4, #7]
-    #9: (Float, List<(String, Float)>) = (#1, #8)
-    #10: String = "/tags/:tag"
-    #11: Float = 1.0
-    #12: String = "tag"
-    #13: Float = 2.0
-    #14: (String, Float) = (#12, #13)
-    #15: List<(String, Float)> = [#14]
-    #16: (Float, List<(String, Float)>) = (#11, #15)
-    #17: Dict<String, (Float, List<(String, Float)>)> = {#0: #9, #10: #16}
-    #18: Float = 3.0
-    #19: Float = 1.0
-    #20: Float = 2.0
-    #21: List<Float> = [#18, #19, #20]
-    #22: String = "/users/:id/posts/:post"
-    #23: fn(String) -> Dict<String, Float> = @4(param_index_map)
-    #24: Dict<String, Float> = call #23(#22)
-    #25: String = json_stringify #24
-    #26: None = @14(console_log)
-    #27: None = call #26(#25)
-    #28: String = "/tags/:tag"
-    #29: fn(String) -> Dict<String, Float> = @4(param_index_map)
-    #30: Dict<String, Float> = call #29(#28)
-    #31: String = json_stringify #30
-    #32: None = @15(console_log)
-    #33: None = call #32(#31)
-    #34: String = "a"
-    #35: String = "b"
-    #36: String = "c"
-    #37: List<String> = [#34, #35, #36]
-    #38: fn(List<String>) -> String = @5(visit_order)
-    #39: String = call #38(#37)
-    #40: None = @16(console_log)
-    #41: None = call #40(#39)
-    #42: String = "a"
-    #43: String = "b"
-    #44: String = "c"
-    #45: List<String> = [#42, #43, #44]
-    #46: fn(List<String>) -> String = @6(forward_order)
-    #47: String = call #46(#45)
-    #48: None = @17(console_log)
-    #49: None = call #48(#47)
-    #50: Float = 1.0
-    #51: Float = 2.0
-    #52: Float = 10.0
-    #53: List<Float> = [#50, #51, #52]
-    #54: fn(List<Float>) -> Float = @7(last_minus_rest)
-    #55: Float = call #54(#53)
-    #56: None = @18(console_log)
-    #57: None = call #56(#55)
-    #58: String = "/tags/:tag"
-    #59: fn(String) -> Float = @8(handler_index)
-    #60: Float = call #59(#58)
-    #61: None = @19(console_log)
-    #62: None = call #61(#60)
-    #63: List<Float> = %1
-    #64: fn(Float, Int, List<Float>) -> Float = closure BodyId(11) captures 0 -> Float
-    #65: List<Float> = list_map #63, #64
-    #66: String = ","
-    #67: String = string_join #65, #66
-    #68: None = @20(console_log)
-    #69: None = call #68(#67)
+    #0: None = global_get @4(paths)
+    #1: Float = 3.0
+    #2: Float = 1.0
+    #3: Float = 2.0
+    #4: List<Float> = [#1, #2, #3]
+    #5: String = "/users/:id/posts/:post"
+    #6: fn(String) -> Dict<String, Float> = @5(param_index_map)
+    #7: Dict<String, Float> = call #6(#5)
+    #8: String = json_stringify #7
+    #9: None = @14(console_log)
+    #10: None = call #9(#8)
+    #11: String = "/tags/:tag"
+    #12: fn(String) -> Dict<String, Float> = @5(param_index_map)
+    #13: Dict<String, Float> = call #12(#11)
+    #14: String = json_stringify #13
+    #15: None = @15(console_log)
+    #16: None = call #15(#14)
+    #17: String = "a"
+    #18: String = "b"
+    #19: String = "c"
+    #20: List<String> = [#17, #18, #19]
+    #21: fn(List<String>) -> String = @6(visit_order)
+    #22: String = call #21(#20)
+    #23: None = @16(console_log)
+    #24: None = call #23(#22)
+    #25: String = "a"
+    #26: String = "b"
+    #27: String = "c"
+    #28: List<String> = [#25, #26, #27]
+    #29: fn(List<String>) -> String = @7(forward_order)
+    #30: String = call #29(#28)
+    #31: None = @17(console_log)
+    #32: None = call #31(#30)
+    #33: Float = 1.0
+    #34: Float = 2.0
+    #35: Float = 10.0
+    #36: List<Float> = [#33, #34, #35]
+    #37: fn(List<Float>) -> Float = @8(last_minus_rest)
+    #38: Float = call #37(#36)
+    #39: None = @18(console_log)
+    #40: None = call #39(#38)
+    #41: String = "/tags/:tag"
+    #42: fn(String) -> Float = @9(handler_index)
+    #43: Float = call #42(#41)
+    #44: None = @19(console_log)
+    #45: None = call #44(#43)
+    #46: List<Float> = %0
+    #47: fn(Float, Int, List<Float>) -> Float = closure BodyId(11) captures 0 -> Float
+    #48: List<Float> = list_map #46, #47
+    #49: String = ","
+    #50: String = string_join #48, #49
+    #51: None = @20(console_log)
+    #52: None = call #51(#50)
   stmts
-    s0: let %0: Dict<String, (Float, List<(String, Float)>)> = #17
-    s1: let %1: List<Float> = #21
-    s2: #27
-    s3: #33
-    s4: #41
-    s5: #49
-    s6: #57
-    s7: #62
-    s8: #69
+    s0: #0
+    s1: let %0: List<Float> = #4
+    s2: #10
+    s3: #16
+    s4: #24
+    s5: #32
+    s6: #40
+    s7: #45
+    s8: #52
 
 interned types
   t0 = String
@@ -116,8 +99,8 @@ interned types
   t20 = fn(Dict<String, Float>, (String, Float), Int, List<(String, Float)>) -> Dict<String, Float>
   t21 = fn(String, String, Int, List<String>) -> String
   t22 = fn(Float, Float, Int, List<Float>) -> Float
-  t23 = fn(String) -> Dict<String, Float>
-  t24 = None
+  t23 = None
+  t24 = fn(String) -> Dict<String, Float>
   t25 = fn(List<String>) -> String
   t26 = fn(List<Float>) -> Float
   t27 = fn(String) -> Float

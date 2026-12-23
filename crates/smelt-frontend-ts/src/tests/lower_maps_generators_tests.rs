@@ -271,7 +271,8 @@ const patterns = { separator: /[T ]/i };
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
-    let body = function_item(&ctx, module, 0).and_then(|function| function_body(&ctx, function))?;
+    let body = named_function_item(&ctx, module, "parts")
+        .and_then(|function| function_body(&ctx, function))?;
     let split_separator = body.exprs.iter().find_map(|expr| match &expr.kind {
         ExprKind::StringSplit { separator, .. } => Some(*separator),
         _ => None,

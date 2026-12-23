@@ -132,19 +132,15 @@ impl FunctionEmitter<'_> {
     /// callee value, coerces the argument expression into a `Vec<SmeltUnknown>`,
     /// extracts whichever callable form is present, invokes it (propagating a
     /// thrown error via `smelt_panic_throw`), and, when the value is not callable,
-    /// throws JavaScript's `TypeError: <callee> is not a function` only when
-    /// `not_callable` names the callee (`Some`), which is what an erased method
-    /// call on a receiver whose runtime value has no such method
-    /// (`(5 as any).map(f)`) must do.
+    /// throws JavaScript's `TypeError: <callee> is not a function`.
     ///
     /// `callee_text` is the expression producing the callee value. `args_expr` is
     /// the expression fed to `Into::into` to build the argument vector; callers
     /// differ only in how they materialize that expression (an explicit
     /// `vec![...]` for `ClosureCall`, a pre-flattened list for
     /// `ClosureCallSpread`), so it is the single parameterized hole in the shared
-    /// snippet. A non-callable callee throws `TypeError`; `not_callable` is its
-    /// source spelling when one is known (see
-    /// [`Self::prototype_method_not_callable`]).
+    /// snippet. `not_callable` is the callee's source spelling when one is known
+    /// (see [`Self::callee_spelling`]).
     pub(super) fn dynamic_callable_dispatch_expr(
         &self,
         callee_text: &RustExpr,
@@ -155,46 +151,31 @@ impl FunctionEmitter<'_> {
         // clones the local it reads), so take an owned copy rather than
         // deep-copying it a second time.
         let callee_text = &callee_text.cloned_value();
-        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_function_value = {callee_text}; let smelt_call_args: Vec<SmeltUnknown> = Into::into({args_expr}); let smelt_callable = match smelt_function_value {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function.clone()), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_callable {{ (smelt_function)(smelt_call_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)) }} else {{ {fallback} }} }}",
-            fallback = not_callable.map_or_else(
-                || RustExpr::chain("smelt_value_not_callable()"),
-                |description| RustExpr::chain(format!("smelt_throw_not_callable({description:?})"))
-            ).delimited(), callee_text = callee_text.delimited(), args_expr = args_expr.delimited(),
-        ))))
+        let name = not_callable.unwrap_or("value");
+        self.carrier()?;
+        self.context.note_carrier_use();
+        Ok(RustExpr::chain(format!(
+            "smelt_call_erased({callee_text}, Into::into({args_expr}), {name:?})",
+            callee_text = callee_text.delimited(),
+            args_expr = args_expr.delimited(),
+        )))
     }
 
-    /// The `TypeError` spelling for a non-callable callee, when it must throw.
+    /// The name `TypeError: <name> is not a function` gives a callee that holds
+    /// no function, as the source wrote it: `v`, `obj.run`, `host.bag.items.at`.
     ///
-    /// A callee that is a prototype method READ off an erased value
-    /// (`anyValue.at`, resolved at run time by the erased method tables — see
-    /// `smelt_stdlib::erased_prototype_methods`) throws JavaScript's
-    /// `TypeError: x.at is not a function` when the value has no such method:
-    /// that is the behaviour the runtime resolution exists to provide, and the
-    /// read answers a callable whenever JavaScript would.
-    ///
-    /// Every other erased callee answers `None` and throws the same `TypeError`
-    /// without a spelling, from the dispatch. The rule is by callee SHAPE, not by
-    /// name alone: the chain must end in a field read of a table method.
-    ///
-    /// JavaScript names the callee the way the source wrote it. MIR keeps no
-    /// expression text, but the callee of an erased method call is a compiler
-    /// temporary assigned once from a field read (`%t = copy %x.map`, possibly
-    /// through a receiver bind and a forwarding copy), so the spelling is
-    /// recovered by following those single assignments back to named locals and
-    /// field symbols; an unrecoverable base answers the generic `"expression"`.
-    pub(super) fn prototype_method_not_callable(&self, callee: &Operand) -> Option<String> {
+    /// MIR keeps no expression text, but the callee of an erased call is a
+    /// binding, or a compiler temporary assigned once from a field read (`%t =
+    /// copy %x.map`, possibly through a receiver bind and a forwarding copy), so
+    /// the spelling is recovered by following those single assignments back to
+    /// named locals and field symbols. `None` when the chain ends in a value the
+    /// source gave no name (a call result, an element): the dispatch then throws
+    /// the same `TypeError` under a generic name.
+    pub(super) fn callee_spelling(&self, callee: &Operand) -> Option<String> {
         let (Operand::Copy(place) | Operand::Move(place)) = callee else {
             return None;
         };
-        let field = self.terminal_field_name(place, 0)?;
-        if !smelt_stdlib::is_erased_prototype_method(field) {
-            return None;
-        }
-        Some(
-            self.place_description(place, 0)
-                .unwrap_or_else(|| "expression".to_owned()),
-        )
+        self.place_description(place, 0)
     }
 
     /// Wrap the dispatch of a call through an erased `callee` so the call
@@ -336,18 +317,6 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The field name a callee's single-assignment chain ends in, if any.
-    fn terminal_field_name(&self, place: &Place, depth: usize) -> Option<&str> {
-        match place {
-            Place::Field { field, .. } => self.symbol_source_name(*field).ok(),
-            Place::Local(local) => {
-                let source = self.single_assigned_source(*local, depth)?;
-                self.terminal_field_name(source, depth.saturating_add(1))
-            }
-            Place::Index { .. } | Place::Global { .. } => None,
-        }
-    }
-
     /// Recover `name` / `base.field` for a place, following single assignments.
     ///
     /// `depth` bounds the walk so a malformed (cyclic) assignment chain cannot
@@ -364,12 +333,27 @@ impl FunctionEmitter<'_> {
                 if field_name.starts_with("__smelt_") {
                     return None;
                 }
-                Some(format!(
-                    "{}.{field_name}",
-                    self.local_description(*base, depth)?
-                ))
+                let base_name = self.local_description(*base, depth)?;
+                // V8 spells a private name in brackets: `this[#run]`.
+                Some(if field_name.starts_with('#') {
+                    format!("{base_name}[{field_name}]")
+                } else {
+                    format!("{base_name}.{field_name}")
+                })
             }
-            Place::Index { .. } | Place::Global { .. } => None,
+            Place::Index { base, index, .. } => {
+                let base_name = self.local_description(*base, depth)?;
+                match index.as_ref() {
+                    Operand::Const(Constant::String(key)) => Some(format!("{base_name}.{key}")),
+                    Operand::Const(Constant::Float(key)) => Some(format!("{base_name}[{key}]")),
+                    Operand::Copy(key) | Operand::Move(key) => Some(format!(
+                        "{base_name}[{}]",
+                        self.place_description(key, depth.saturating_add(1))?
+                    )),
+                    Operand::Const(_) => None,
+                }
+            }
+            Place::Global { .. } => None,
         }
     }
 
@@ -381,13 +365,32 @@ impl FunctionEmitter<'_> {
             | LocalKind::Param {
                 symbol: Some(symbol),
             } => {
-                return self.symbol_source_name(symbol).ok().map(str::to_owned);
+                // A binding Smelt minted has no spelling in the source either.
+                return self
+                    .symbol_source_name(symbol)
+                    .ok()
+                    .filter(|name| !name.starts_with("__smelt_"))
+                    .map(str::to_owned);
             }
             LocalKind::Param { symbol: None } => return None,
             LocalKind::Temp => {}
         }
+        if let Some(name) = self.read_global_name(local) {
+            return Some(name.to_owned());
+        }
         let source = self.single_assigned_source(local, depth)?;
         self.place_description(source, depth.saturating_add(1))
+    }
+
+    /// The name of the module variable a compiler temporary was read from, when
+    /// that read is all it is assigned.
+    fn read_global_name(&self, local: LocalId) -> Option<&str> {
+        let mut assigned = self.temp_assigned_values(local);
+        let (Some(Rvalue::GlobalGet { global }), None) = (assigned.next(), assigned.next()) else {
+            return None;
+        };
+        let variable = self.mir.globals.get(usize::try_from(*global).ok()?)?;
+        self.symbol_source_name(variable.name).ok()
     }
 
     /// Emits `Object.assign` when the target is a callable JavaScript value.

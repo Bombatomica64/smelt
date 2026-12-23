@@ -162,6 +162,15 @@ macro_rules! define_try_map_child_exprs {
                         value: f(value)?,
                     },
                     Self::TypeAssert { value } => Self::TypeAssert { value: f(value)? },
+                    Self::MethodReceiver {
+                        receiver,
+                        method,
+                        callee,
+                    } => Self::MethodReceiver {
+                        receiver: f(receiver)?,
+                        method,
+                        callee,
+                    },
                     Self::BinOp { op, lhs, rhs } => Self::BinOp {
                         op,
                         lhs: f(lhs)?,
