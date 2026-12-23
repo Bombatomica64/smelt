@@ -209,6 +209,7 @@ impl FunctionEmitter<'_> {
             );
             let branch_declared = self.declared_scope();
             out.push_str(&format!("    {branch_label}: {{\n"));
+            let inside = self.flow.enter_labelled_block();
             out.push_str(&format!(
                 "    if {} {{\n",
                 self.truthy_operand_expr(cond)?.delimited()
@@ -218,6 +219,7 @@ impl FunctionEmitter<'_> {
             out.push_str("    }\n");
             branch_declared.reset();
             self.emit_block_until_goto(else_, *else_target, RegionExit::Join, out)?;
+            drop(inside);
             out.push_str("    };\n");
             branch_declared.close();
             return self.emit_block(self.block(*else_target)?, out);
@@ -442,6 +444,7 @@ impl FunctionEmitter<'_> {
             );
             let branch_declared = self.declared_scope();
             out.push_str(&format!("    {branch_label}: {{\n"));
+            let inside = self.flow.enter_labelled_block();
             out.push_str(&format!(
                 "    if {} {{\n",
                 self.truthy_operand_expr(cond)?.delimited()
@@ -454,6 +457,7 @@ impl FunctionEmitter<'_> {
                 out.push_str("    }\n");
                 branch_declared.reset();
                 self.emit_block_until_goto(else_, then_target, RegionExit::Join, out)?;
+                drop(inside);
                 out.push_str("    };\n");
                 branch_declared.close();
                 // After the labeled block, the `break {branch_label}` path (the
@@ -480,6 +484,7 @@ impl FunctionEmitter<'_> {
             out.push_str("    }\n");
             branch_declared.reset();
             self.emit_block(else_, out)?;
+            drop(inside);
             out.push_str("    };\n");
             branch_declared.close();
             // Control always falls through the labeled-block *statement*: the

@@ -214,27 +214,23 @@ impl FunctionEmitter<'_> {
                     .map(|(join, index, rejoined)| (*exit, join, index, rejoined))
             })
             .min_by_key(|(_, _, index, rejoined)| (std::cmp::Reverse(*rejoined), *index));
-        match best {
-            Some((exit, join, index, _)) => {
-                (Some(exit), self.exit_join_past(header, join, index, &shape))
-            }
-            None => {
-                let only = match shape.exits[..] {
-                    [only] => Some(only),
-                    _ => None,
-                };
-                let exit = continuing
-                    .first()
-                    .copied()
-                    .or_else(|| {
-                        region
-                            .map(|(stop, _)| stop)
-                            .filter(|stop| shape.leaves_to(*stop, self))
-                    })
-                    .or(only);
-                (exit, None)
-            }
+        if let Some((exit, join, index, _)) = best {
+            return (Some(exit), self.exit_join_past(header, join, index, &shape));
         }
+        let only = match shape.exits[..] {
+            [only] => Some(only),
+            _ => None,
+        };
+        let exit = continuing
+            .first()
+            .copied()
+            .or_else(|| {
+                region
+                    .map(|(stop, _)| stop)
+                    .filter(|stop| shape.leaves_to(*stop, self))
+            })
+            .or(only);
+        (exit, None)
     }
 
     /// The exit join of a loop in a closure body, headed by `header` and
@@ -463,7 +459,9 @@ impl FunctionEmitter<'_> {
             return Ok(exit_block);
         };
         let region_declared = self.declared_scope();
+        let inside = self.flow.enter_labelled_block();
         self.emit_block_until_goto(self.block(exit_block)?, join, RegionExit::Join, out)?;
+        drop(inside);
         out.push_str("    }\n");
         region_declared.close();
         Ok(join)
