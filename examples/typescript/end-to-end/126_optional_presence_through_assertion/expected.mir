@@ -16,8 +16,7 @@ fn add (FuncId(0)) -> None
     %4 = copy %0.field6
     %5 = {"handler": move %2, "score": move %3}
     %6 = {move %1: move %5}
-    %7 = list_push copy %4, move %6
-    %0.field6 = move %4
+    %7 = list_push move %4, move %6
     return undefined
 
 fn lookup (FuncId(1)) -> List<String>
@@ -199,7 +198,6 @@ fn main (FuncId(4)) -> None
     %4.field14 = move %37
     %38 = copy %4.field14
     %38["k"] = "v"
-    %4.field14 = move %38
     %39 = copy %4.field14?.["k"]
     %40 = call @console_log(copy %4.field2, copy %4.field3, move %39) -> bb19
   bb19:
