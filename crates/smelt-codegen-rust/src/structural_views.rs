@@ -396,10 +396,22 @@ fn stored_field_type(mir: &Mir, shape: Symbol, field: Symbol) -> Option<TypeId> 
         .map(|candidate| candidate.ty)
 }
 
+/// The arms of the union `ty` when it is stored as a generated enum, `ty`
+/// itself when it is no union, and nothing for an erased union.
+fn stored_arms<'mir>(mir: &'mir Mir, ty: &'mir TypeId) -> Option<&'mir [TypeId]> {
+    match mir.types.get(*ty) {
+        Some(Type::Union(arms)) => {
+            crate::union_storage::union_is_concrete(mir, *ty, &|_| false).then_some(arms)
+        }
+        _ => Some(std::slice::from_ref(ty)),
+    }
+}
+
 /// Call `pair(source, target)` for every record type of `source` that sits at
 /// the position of another record type in `slot`: the two types themselves,
 /// or the same position inside matching `Optional`, array, tuple and
-/// dictionary-value types.
+/// dictionary-value types, or a union's arm and the arm it enters
+/// (`crate::union_arm_fit`).
 fn for_each_record_pair(
     mir: &Mir,
     source: TypeId,
@@ -437,6 +449,17 @@ fn for_each_record_pair(
         (Some(Type::Tuple(from)), Some(Type::Tuple(to))) if from.len() == to.len() => {
             for (from_item, to_item) in from.iter().zip(to) {
                 for_each_record_pair(mir, *from_item, *to_item, deeper, pair);
+            }
+        }
+        (Some(Type::Union(_)), _) | (_, Some(Type::Union(_))) => {
+            let (Some(from), Some(to)) = (stored_arms(mir, &held), stored_arms(mir, &wanted))
+            else {
+                return;
+            };
+            for arm in from.iter().filter(|arm| !to.contains(arm)) {
+                for fit in crate::union_arm_fit::fitting_arms(mir, *arm, to) {
+                    for_each_record_pair(mir, *arm, fit.arm, deeper, pair);
+                }
             }
         }
         _ => {}
