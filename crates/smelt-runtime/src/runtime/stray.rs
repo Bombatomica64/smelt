@@ -14,7 +14,7 @@
 // Only the properties a program can leave in that state ask these functions
 // (`crate::stray_storage` in the code generator).
 
-// @smelt:item smelt_stray when strays
+// @smelt:item smelt_stray_get when strays
 impl<V: 'static> SmeltAddressTable<V> {
     //~ The metadata of the allocation at `key`, to change.
     fn get_mut(&mut self, key: usize) -> Option<&mut V> { self.entries.get_mut(&key).map(|entry| entry.value_mut()) }
