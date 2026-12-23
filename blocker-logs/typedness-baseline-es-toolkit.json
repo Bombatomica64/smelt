@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14653,
+      "concrete": 14652,
       "generic": 471,
-      "erased": 6316
+      "erased": 6312
     },
     "reads": {
       "concrete": 399,
@@ -1739,7 +1739,7 @@
       "values": {
         "concrete": 6,
         "generic": 0,
-        "erased": 7
+        "erased": 6
       },
       "reads": {
         "concrete": 0,
@@ -6856,7 +6856,7 @@
       "values": {
         "concrete": 11,
         "generic": 0,
-        "erased": 27
+        "erased": 25
       },
       "reads": {
         "concrete": 0,
@@ -8061,9 +8061,9 @@
     },
     "src/compat/string/truncate.ts": {
       "values": {
-        "concrete": 60,
+        "concrete": 59,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       },
       "reads": {
         "concrete": 8,
