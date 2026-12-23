@@ -243,7 +243,7 @@ fn a_queue_stays_small() {
         if turn >= 100 { queue.remove(&((turn - 100) as f64)); }
     }
     let store = queue.store.borrow();
-    let runs = store.entries.moved.as_ref().map_or(0, |moved| moved.runs.len());
+    let runs = match &store.entries.places { SmeltSlotPlaces::Far(moved) => moved.runs.len(), SmeltSlotPlaces::Near { .. } => 0 };
     assert_eq!(store.entries.len(), 100, "the queue holds the last hundred");
     assert!(store.entries.slot_count() <= 200 && runs <= 200, "{} slots, {runs} runs", store.entries.slot_count());
 }
