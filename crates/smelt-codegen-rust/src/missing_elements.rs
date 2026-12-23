@@ -11,9 +11,11 @@
 //! closure's result, a caller. Once a function is generic every `T` in it is
 //! typed, so the question is asked of the whole function: does its body, a
 //! closure it creates or a function it calls make a missing `T`? The makers are
-//! an element or key read that may not find its value, a write or an allocation
-//! that may leave a gap in a list, and a call of a function value or a method
-//! whose body is not known here.
+//! an element read that may not find its value, an optional value (a key read's,
+//! `items.pop()`) put where its absence cannot be kept with no presence test
+//! proving it is there ([`smelt_mir::narrowing`]), a write or an
+//! allocation that may leave a gap in a list, and a call of a function value or
+//! a method whose body is not known here.
 //!
 //! A read is known to find its element when it opens the block entered only by
 //! the true edge of `i < items.length`: what `for (const item of items)` and a
@@ -26,13 +28,14 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{BinOp, IntWidth, Type, TypeId};
+use smelt_hir::{BinOp, IntWidth, Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BlockId, Callee, FuncId, LocalDecl, LocalId, Mir, MirBody, MirClosure, MirFunction,
-    NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, Callee, Constant, FuncId, LocalDecl, LocalId, Mir, MirBody, MirClosure,
+    MirFunction, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
+    narrowing::AssertedOptionals,
 };
 
-use crate::{generic_bindings::visit_type_params, id_index};
+use crate::{classify::SlotOwner, generic_bindings::visit_type_params, id_index};
 
 /// The functions of a program that may hand a missing value to their caller,
 /// in their result or in a container they were given.
@@ -45,10 +48,11 @@ pub(crate) struct MissingElements {
 impl MissingElements {
     /// Find them, to a fixpoint over the calls between functions.
     pub(crate) fn of(mir: &Mir) -> Self {
+        let asserted = AssertedOptionals::compute(mir);
         let searched: Vec<(FuncId, Search<'_>)> = mir
             .functions
             .iter()
-            .map(|function| (function.id, Search::of(mir, function)))
+            .map(|function| (function.id, Search::of(mir, &asserted, function)))
             .collect();
         let mut found = Self {
             makers: HashSet::new(),
@@ -87,6 +91,8 @@ impl MissingElements {
 struct Search<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// The optional locals read as present with no test proving it.
+    asserted: &'mir AssertedOptionals,
     /// Whether it makes a missing value itself.
     makes: bool,
     /// The functions whose missing value would reach it.
@@ -97,20 +103,39 @@ struct Search<'mir> {
 
 impl<'mir> Search<'mir> {
     /// Search `function`.
-    fn of(mir: &'mir Mir, function: &MirFunction) -> Self {
+    fn of(mir: &'mir Mir, asserted: &'mir AssertedOptionals, function: &MirFunction) -> Self {
         let mut search = Self {
             mir,
+            asserted,
             makes: false,
             calls: HashSet::new(),
             seen: HashSet::new(),
         };
-        search.body(function.as_mir_body(), &HashSet::new());
+        search.body(function.as_mir_body(), function.return_ty, &HashSet::new());
         search
     }
 
     /// Search one body. `captured` are the locals of a closure's body holding a
     /// closure that the function itself creates.
-    fn body(&mut self, body: MirBody<'_>, captured: &HashSet<LocalId>) {
+    fn body(&mut self, body: MirBody<'_>, return_ty: TypeId, captured: &HashSet<LocalId>) {
+        let mut loses = false;
+        crate::classify::for_each_operand_flow(
+            self.mir,
+            (body.locals, body.blocks),
+            return_ty,
+            true,
+            |operand, slot, owner| {
+                // A callee is instantiated at the optional type itself, and a
+                // record's field is judged at the record's own type arguments
+                // ([`Self::field_loses_absence`]).
+                let instantiated = owner == SlotOwner::Declaration
+                    && matches!(self.mir.types.get(slot), Some(Type::TypeParam { .. }));
+                let proven = matches!(owner, SlotOwner::Local(_))
+                    && self.proven_present(body, operand, slot);
+                loses |= !instantiated && !proven && self.loses_absence(body, operand, slot);
+            },
+        );
+        self.makes |= loses;
         let own = own_closures(body, captured);
         for block in body.blocks {
             let guard = entering_guard(self.mir, body.locals, body.blocks, block.id);
@@ -147,6 +172,94 @@ impl<'mir> Search<'mir> {
             .is_some_and(|decl| self.mentions(decl.ty))
     }
 
+    /// Whether `operand` is an optional value and `slot` holds none, so an
+    /// absent one is lost there. An erased slot keeps it as `undefined`.
+    fn loses_absence(&self, body: MirBody<'_>, operand: &Operand, slot: TypeId) -> bool {
+        let optional = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::Optional(..)));
+        crate::generic_inspection::inspected_type(self.mir, body.locals, operand)
+            .is_some_and(|ty| optional(ty) && self.mentions(ty))
+            && !optional(slot)
+            && self.mentions(slot)
+    }
+
+    /// Whether `operand`, assigned to a local of type `slot`, is an optional read
+    /// at its payload type after a presence test, as every such read of it is.
+    fn proven_present(&self, body: MirBody<'_>, operand: &Operand, slot: TypeId) -> bool {
+        whole_local(operand).is_some_and(|local| {
+            let payload = body
+                .local_decl(local)
+                .and_then(|decl| self.mir.types.get(decl.ty));
+            matches!(payload, Some(Type::Optional(payload, _)) if *payload == slot)
+                && !self.asserted.contains(body.owner, local)
+        })
+    }
+
+    /// Whether `value`, evaluated into `dest`, stores an optional value in a
+    /// container that keeps no absent one.
+    fn stores_absence(&self, body: MirBody<'_>, value: &Rvalue, dest: LocalId) -> bool {
+        let mut containers = vec![dest];
+        value.reads(|operand| containers.extend(operand.local()));
+        let held: Vec<TypeId> = containers
+            .into_iter()
+            .filter_map(|local| self.held_type(body, local))
+            .collect();
+        smelt_mir::list_escape::rvalue_stored_operands(value)
+            .into_iter()
+            .any(|operand| {
+                held.iter()
+                    .any(|slot| self.loses_absence(body, operand, *slot))
+            })
+    }
+
+    /// Whether a property of the record `base` is given an optional value it
+    /// does not keep the absence of.
+    fn field_loses_absence(
+        &self,
+        body: MirBody<'_>,
+        base: LocalId,
+        field: Symbol,
+        operand: &Operand,
+    ) -> bool {
+        let place = Operand::Copy(Place::Field { base, field });
+        crate::generic_inspection::inspected_type(self.mir, body.locals, &place)
+            .is_some_and(|slot| self.loses_absence(body, operand, slot))
+    }
+
+    /// [`Self::field_loses_absence`] for every property of the record literal
+    /// `value`, built as `dest`.
+    fn literal_loses_absence(&self, body: MirBody<'_>, value: &Rvalue, dest: LocalId) -> bool {
+        if let Rvalue::Struct { fields, .. } = value {
+            return fields
+                .iter()
+                .any(|(field, operand)| self.field_loses_absence(body, dest, *field, operand));
+        }
+        let (Rvalue::Dict(entries), Some(Type::Class { name, .. })) = (
+            value,
+            body.local_decl(dest)
+                .and_then(|decl| self.mir.types.get(decl.ty)),
+        ) else {
+            return false;
+        };
+        entries.iter().any(|(key, operand)| {
+            let Operand::Const(Constant::String(property)) = key else {
+                return false;
+            };
+            crate::classify::record_property(self.mir, *name, property)
+                .is_some_and(|field| self.field_loses_absence(body, dest, field.name, operand))
+        })
+    }
+
+    /// The type of what the container `local` holds.
+    fn held_type(&self, body: MirBody<'_>, local: LocalId) -> Option<TypeId> {
+        if let Type::List(held) | Type::Set(held) | Type::Dict(_, held) | Type::JsMap(_, held) =
+            self.mir.types.get(body.local_decl(local)?.ty)?
+        {
+            Some(*held)
+        } else {
+            None
+        }
+    }
+
     /// A read of a list element or a dictionary key that may not be there.
     fn operand(&mut self, body: MirBody<'_>, operand: &Operand) {
         let base = match operand.place() {
@@ -161,12 +274,9 @@ impl<'mir> Search<'mir> {
             // Python's read raises past the end, so it always finds its element.
             Some(Place::Index { .. } | Place::Local(_) | Place::Global { .. }) | None => return,
         };
-        let read = body
-            .local_decl(base)
-            .and_then(|decl| self.mir.types.get(decl.ty));
-        if let Some(Type::List(value) | Type::Dict(_, value) | Type::JsMap(_, value)) = read {
-            self.makes |= self.mentions(*value);
-        }
+        self.makes |= self
+            .held_type(body, base)
+            .is_some_and(|held| self.mentions(held));
     }
 
     /// What `statement` does beyond its reads.
@@ -187,6 +297,16 @@ impl<'mir> Search<'mir> {
                         .and_then(|decl| self.mir.types.get(decl.ty))
                         .is_some_and(|ty| matches!(ty, Type::List(_)));
                 self.rvalue(body, value, *base, own);
+                if let Rvalue::Use(operand) = value {
+                    let slot = if let Place::Local(local) = place {
+                        body.local_decl(*local).map(|decl| decl.ty)
+                    } else {
+                        self.held_type(body, *base)
+                    };
+                    self.makes |= slot.is_some_and(|ty| self.loses_absence(body, operand, ty))
+                        || matches!(place, Place::Field { base, field }
+                            if self.field_loses_absence(body, *base, *field, operand));
+                }
             }
             Statement::DictEntryUpdate { base, value, .. } => {
                 self.rvalue(body, value, *base, own);
@@ -201,7 +321,11 @@ impl<'mir> Search<'mir> {
             && self.seen.insert(id.0)
             && let Some(closure) = self.mir.closure(*id)
         {
-            self.body(closure.as_mir_body(), &captured_closures(closure, own));
+            self.body(
+                closure.as_mir_body(),
+                closure.return_ty,
+                &captured_closures(closure, own),
+            );
         }
         let runs_unknown_code = matches!(
             value,
@@ -213,6 +337,8 @@ impl<'mir> Search<'mir> {
         ) || smelt_mir::list_escape::rvalue_called_operands(value)
             .into_iter()
             .any(|operand| self.unknown_function(body, operand, own));
+        self.makes |=
+            self.stores_absence(body, value, dest) || self.literal_loses_absence(body, value, dest);
         let leaves_gaps = matches!(value, Rvalue::ListFromLength { .. });
         self.makes |= (runs_unknown_code || leaves_gaps) && self.local_mentions(body, dest);
     }

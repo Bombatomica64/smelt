@@ -95,6 +95,9 @@ function viaGiven<T>(items: T[], pick: (items: T[]) => T): string { return Strin
 function viaMapped<T>(items: T[]): string { return [0].map((at) => items[at]).map((item) => String(item)).join("+"); }
 function viaPush<T>(items: T[]): string { const out: T[] = []; out.push(items[0]); let all = ""; for (const item of out) all += String(item); return all; }
 function viaCapture<T>(items: T[], one: T): string { let held = one; const put = () => { held = items[0]; }; put(); return String(held); }
+function viaKey<T>(items: Record<string, T>, one: T): string { let item = one; item = items["k"]; return String(item); }
+function viaKeyPush<T>(items: Record<string, T>): string { const out: T[] = []; out.push(items["k"]); let all = ""; for (const item of out) all += String(item); return all; }
+function honest<T>(items: Record<string, T>): string { const item = items["k"]; return String(item) + text(items["j"]); }
 function beside<T>(items: T[], one: T): string { const item = first(items); console.log(item); return String(one); }
 function called<T>(items: T[]): string { const read = (item: T) => String(item); let all = ""; for (const item of items) all += read(item); return all; }
 console.log(viaCall(["a"]), viaCall<string>([]), viaCall<number>([]), viaChain(["a"]), viaChain<string>([]));
@@ -104,3 +107,5 @@ console.log(viaClass(["a"]), viaClass<string>([]), viaCallback(["a"]), viaCallba
 console.log(viaGiven(["a"], first), viaGiven<string>([], first), viaMapped(["a"]), viaMapped<string>([]));
 console.log(viaPush(["a"]), viaPush<string>([]), viaCapture(["a"], "z"), viaCapture<string>([], "z"));
 console.log(beside(["a"], "z"), beside<string>([], "z"), called(["a", "b"]), called<string>([]));
+console.log(viaKey({ k: "a" }, "z"), viaKey<string>({}, "z"), viaKeyPush({ k: "a" }), viaKeyPush<string>({}));
+console.log(honest({ k: "a", j: "b" }), honest<string>({}));

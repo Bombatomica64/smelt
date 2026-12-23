@@ -76,7 +76,7 @@ use crate::id_index;
 ///
 /// `None` for a place read any other way. An element `items[i]` is one: past
 /// the end it is no `T` ([`crate::missing_elements`]).
-fn inspected_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
+pub(crate) fn inspected_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
     let local_type = |local: LocalId| {
         let index = id_index(local.0, "local index does not fit usize").ok()?;
         locals.get(index).map(|decl| decl.ty)

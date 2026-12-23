@@ -1578,10 +1578,15 @@ impl RuntimeDemand {
         // erased goes through the same helper as one at `unknown`.
         if let Statement::Assign {
             dest,
-            value:
-                Rvalue::Use(Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source))),
+            value: Rvalue::Use(read),
+        }
+        | Statement::AssignPlace {
+            place: Place::Local(dest),
+            value: Rvalue::Use(read),
         } = statement
-            && reads_optional_at_type_param(mir, locals, *dest, *source)
+            && read
+                .local()
+                .is_some_and(|source| reads_optional_at_type_param(mir, locals, *dest, source))
         {
             self.add(Need::OptionalUnknownRead);
         }

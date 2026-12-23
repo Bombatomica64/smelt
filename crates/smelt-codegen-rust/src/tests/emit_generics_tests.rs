@@ -790,7 +790,7 @@ fn doubled(value: SmeltUnknown) -> SmeltUnknown"
 /// A function asks for the text of its `T` typed only when no `T` it holds can be missing.
 ///
 /// Each function below makes a missing element one way (a read past the end, a callee, a callee
-/// that fills its argument, a record key, a gap, an unknown function's answer), or holds one of
+/// that fills its argument, a record key put in a `T`, a gap, an unknown function's answer), or holds one of
 /// another parameter beside the text. The element is `undefined` in JavaScript and a default in a
 /// typed list, so they stay erased. A read inside its bounds and a closure's own answer are there.
 #[test]
@@ -802,25 +802,35 @@ function first<T>(items: T[]): T { return items[0]; }
 function fill<T>(slot: Slot<T>, items: T[]): void { slot.v = items[0]; }
 function read<T>(items: T[]): string { const item = items[0]; return String(item); }
 function call<T>(items: T[]): string { return String(first(items)); }
-function filled<T>(items: T[], one: T): string { const slot: Slot<T> = { v: one }; fill(slot, items); return String(slot.v); }
-function keyed<T>(items: Record<string, T>): string { const item = items["k"]; return String(item); }
+function refilled<T>(items: T[], one: T): string { const slot: Slot<T> = { v: one }; fill(slot, items); return String(slot.v); }
+function keyed<T>(items: Record<string, T>, one: T): string { let item = one; item = items["k"]; return String(item); }
+function pushed<T>(items: Record<string, T>): string { const all: T[] = []; all.push(items["k"]); let out = ""; for (const item of all) out += String(item); return out; }
+function recorded<T>(items: Record<string, T>): string { const slot: Slot<T> = { v: items["k"] }; return String(slot.v); }
+function handed<T>(items: Record<string, T>): string { return honest(items) + String(same(items["k"])); }
+function same<T>(value: T): T { return value; }
+function honest<T>(items: Record<string, T>): string { const item = items["k"]; return String(item); }
 function gap<T>(one: T): string { const items: T[] = []; items[2] = one; let all = ""; for (const item of items) all += String(item); return all; }
 function given<T>(items: T[], pick: (items: T[]) => T): string { return String(pick(items)); }
 function beside<T, K>(items: T[], key: K): string { console.log(first(items)); return String(key); }
 function looped<T>(items: T[]): string { let all = ""; for (const item of items) all += String(item); return all; }
+function present<T>(item?: T): string { if (item === undefined) return "none"; const found: T = item; return String(found); }
+function forced<T>(item?: T): string { const found: T = item!; return String(found); }
 function own<T>(one: T): string { const get = () => one; return String(get()); }
-console.log(read(["a"]), call(["a"]), filled(["a"], "b"), keyed({ k: "a" }), gap("a"));
-console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), own("a"));
+console.log(read(["a"]), call(["a"]), refilled(["a"], "b"), keyed({ k: "a" }, "b"), pushed({ k: "a" }), honest({ k: "a" }), recorded({ k: "a" }), handed({ k: "a" }), gap("a"));
+console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), own("a"), present("a"), forced("a"));
 "#,
     );
 
-    for name in ["read", "call", "filled", "keyed", "gap", "given", "beside"] {
+    for name in [
+        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "given", "beside",
+        "forced",
+    ] {
         assert!(
             !source.contains(&format!("fn {name}<")),
             "`{name}` is generic:\n{source}"
         );
     }
-    for name in ["looped", "own"] {
+    for name in ["looped", "own", "honest", "handed", "present"] {
         assert!(
             source.contains(&format!("fn {name}<T: ")),
             "`{name}` is erased:\n{source}"

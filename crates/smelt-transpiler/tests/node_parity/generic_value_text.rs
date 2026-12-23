@@ -34,6 +34,7 @@ fn the_text_of_a_type_parameter_keeps_it_generic() -> TestResult {
         "counted",
         "described",
         "called",
+        "honest",
     ] {
         ensure(
             program.contains(&format!("fn {name}<T: ")),
