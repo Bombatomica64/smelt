@@ -164,41 +164,104 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// rounds, in every build profile; [`OptimizeError::InvalidAfterPass`] in debug
 /// and test builds.
 pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
-    check_after(mir, "lowering")?;
-    if ProvenUnwrap.run(mir) {
-        after_pass(mir);
-        check_after(mir, ProvenUnwrap.name())?;
+    run_pipeline(mir, &mut PassBudget::unlimited())
+}
+
+/// [`try_optimize`] stopped after `limit` changes: a pass run that leaves the
+/// MIR as it was costs nothing. Returns the pass behind each change, in order.
+///
+/// A test hook, for bisecting wrong output to the pass that introduced it
+/// (`smelt-codegen-rust`'s `random_programs` test): every prefix of the
+/// pipeline is a valid program, because no pass is required for correctness.
+///
+/// # Errors
+///
+/// As [`try_optimize`].
+#[doc(hidden)]
+pub fn try_optimize_limited(
+    mir: &mut Mir,
+    limit: usize,
+) -> Result<Vec<&'static str>, OptimizeError> {
+    let mut budget = PassBudget {
+        limit: Some(limit),
+        applied: Vec::new(),
+    };
+    run_pipeline(mir, &mut budget)?;
+    Ok(budget.applied)
+}
+
+/// How many more changes the pipeline may make, and the ones it made.
+struct PassBudget {
+    /// The most changes to make; `None` for no limit.
+    limit: Option<usize>,
+    /// The pass behind each change made so far.
+    applied: Vec<&'static str>,
+}
+
+impl PassBudget {
+    /// The budget of every real compilation.
+    const fn unlimited() -> Self {
+        Self {
+            limit: None,
+            applied: Vec::new(),
+        }
     }
-    run_fixpoint(mir, &fixpoint_passes())?;
-    IntegerRange.run(mir);
-    after_pass(mir);
-    check_after(mir, "IntegerRange")
+
+    /// Whether no further pass may run.
+    fn is_spent(&self) -> bool {
+        self.limit.is_some_and(|limit| self.applied.len() >= limit)
+    }
+
+    /// Runs one pass, unless the budget is spent, and re-establishes and checks
+    /// the MIR's invariants after it. Returns whether the pass changed the MIR.
+    fn run(
+        &mut self,
+        mir: &mut Mir,
+        name: &'static str,
+        pass: impl FnOnce(&mut Mir) -> bool,
+    ) -> Result<bool, OptimizeError> {
+        if self.is_spent() {
+            return Ok(false);
+        }
+        let changed = pass(mir);
+        if changed {
+            self.applied.push(name);
+        }
+        after_pass(mir);
+        check_after(mir, name)?;
+        Ok(changed)
+    }
+}
+
+/// The whole pipeline, as far as `budget` allows.
+fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeError> {
+    check_after(mir, "lowering")?;
+    budget.run(mir, ProvenUnwrap.name(), |mir| ProvenUnwrap.run(mir))?;
+    run_fixpoint(mir, &fixpoint_passes(), budget)?;
+    budget.run(mir, "IntegerRange", |mir| IntegerRange.run(mir))?;
+    Ok(())
 }
 
 /// Run `passes` in order until a whole round changes nothing, at most
 /// [`MAX_OPTIMIZE_ROUNDS`] rounds.
-fn run_fixpoint(mir: &mut Mir, passes: &[Box<dyn Pass>]) -> Result<(), OptimizeError> {
-    let mut converged = false;
+fn run_fixpoint(
+    mir: &mut Mir,
+    passes: &[Box<dyn Pass>],
+    budget: &mut PassBudget,
+) -> Result<(), OptimizeError> {
     let mut changing = Vec::new();
     for _ in 0..MAX_OPTIMIZE_ROUNDS {
         changing.clear();
         for pass in passes {
-            if pass.run(mir) {
+            if budget.run(mir, pass.name(), |mir| pass.run(mir))? {
                 changing.push(pass.name());
             }
-            after_pass(mir);
-            check_after(mir, pass.name())?;
         }
         if changing.is_empty() {
-            converged = true;
-            break;
+            return Ok(());
         }
     }
-    if converged {
-        Ok(())
-    } else {
-        Err(OptimizeError::DidNotConverge { changing })
-    }
+    Err(OptimizeError::DidNotConverge { changing })
 }
 
 /// [`try_optimize`] for callers that treat a failure as a bug: the test
@@ -473,7 +536,7 @@ mod fixpoint_tests {
         BodyId, FileId, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner,
     };
 
-    use super::{CopyPropagation, OptimizeError, Pass, run_fixpoint};
+    use super::{CopyPropagation, OptimizeError, Pass, PassBudget, run_fixpoint};
     use crate::{
         FuncId, HirOrigin, LocalDecl, LocalId, LocalKind, Mir, MirFunction, Operand, Place, Rvalue,
         Statement, Terminator,
@@ -527,7 +590,7 @@ mod fixpoint_tests {
     fn mutually_inverting_passes_do_not_hang() {
         let mut mir = program();
         let passes: Vec<Box<dyn Pass>> = vec![Box::new(Flip), Box::new(Unflip)];
-        let result = run_fixpoint(&mut mir, &passes);
+        let result = run_fixpoint(&mut mir, &passes, &mut PassBudget::unlimited());
         assert!(
             matches!(result, Err(OptimizeError::DidNotConverge { .. })),
             "{result:?}"
