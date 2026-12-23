@@ -247,11 +247,13 @@ impl Vars {
     /// Records which locals of `block` meet, and which lists it reads.
     fn connect(&self, block: &BasicBlock, groups: &mut Groups) {
         let mut site = |operand: &Operand| {
-            if let Some(Place::Index { base, index, .. }) = operand.place()
-                && let Some(at) = self.index_local(*base, index)
-            {
-                groups.join(*base, at);
-                groups.read.push(*base);
+            let mut read = operand;
+            while let Some(Place::Index { base, index, .. }) = read.place() {
+                if let Some(at) = self.index_local(*base, index) {
+                    groups.join(*base, at);
+                    groups.read.push(*base);
+                }
+                read = index;
             }
         };
         for statement in &block.statements {

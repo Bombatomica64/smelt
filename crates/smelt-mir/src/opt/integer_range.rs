@@ -421,8 +421,10 @@ const fn is_comparison(op: BinOp) -> bool {
     op.is_comparison()
 }
 
-/// Whether `value` is one of the integer-producing definition forms.
-fn is_integer_definition(value: &Rvalue, candidates: &Candidates) -> bool {
+/// Whether `value` is one of the integer-producing definition forms. A function
+/// keeps its parameter count as an `f64`, so the length of one of `functions`
+/// is not.
+fn is_integer_definition(value: &Rvalue, candidates: &Candidates, functions: &LocalSet) -> bool {
     match value {
         Rvalue::Use(operand) => is_integer_operand(operand, candidates),
         Rvalue::Binary {
@@ -430,7 +432,9 @@ fn is_integer_definition(value: &Rvalue, candidates: &Candidates) -> bool {
             lhs,
             rhs,
         } => is_integer_operand(lhs, candidates) && is_integer_operand(rhs, candidates),
-        Rvalue::Len { .. } => true,
+        Rvalue::Len { operand } => operand
+            .local()
+            .is_none_or(|local| !functions.contains(&local)),
         _ => false,
     }
 }
@@ -467,7 +471,8 @@ fn retype_body(
     if initial.is_empty() {
         return false;
     }
-    let (candidates, definitions) = definition_closed_candidates(blocks, initial);
+    let functions = function_locals(locals, types);
+    let (candidates, definitions) = definition_closed_candidates(blocks, initial, &functions);
     if candidates.locals.is_empty() {
         return false;
     }
@@ -629,9 +634,10 @@ fn useful_locals(
     (useful, reassigned)
 }
 
-/// Accepted locals that only hold a `.length`, and are only read by
+/// Accepted locals that only hold the `.length` of a local, and are only read by
 /// comparisons between integers: `xs.length === 0` is `xs.len() == 0`, and no
-/// use needs a conversion.
+/// use needs a conversion. A field may hold a function, whose length is an `f64`
+/// (see [`is_integer_definition`]); its type is not known here.
 fn compared_lengths(
     blocks: &[BasicBlock],
     candidates: &Candidates,
@@ -648,13 +654,13 @@ fn compared_lengths(
                         block.and_then(|found| found.statements.get(site.statement)),
                         Some(
                             Statement::Assign {
-                                value: Rvalue::Len { .. },
+                                value: Rvalue::Len { operand },
                                 ..
                             } | Statement::AssignPlace {
-                                value: Rvalue::Len { .. },
+                                value: Rvalue::Len { operand },
                                 ..
                             }
-                        )
+                        ) if operand.local().is_some()
                     )
                 })
         })
@@ -778,12 +784,29 @@ fn collect_escaping_locals(blocks: &[BasicBlock], excluded: &mut HashSet<LocalId
     }
 }
 
+/// Locals that hold a function, or perhaps one.
+fn function_locals(locals: &[LocalDecl], types: &TypeInterner) -> LocalSet {
+    locals
+        .iter()
+        .enumerate()
+        .filter(|(_, decl)| {
+            let mut ty = types.get(decl.ty);
+            while let Some(Type::Optional(inner, _)) = ty {
+                ty = types.get(*inner);
+            }
+            matches!(ty, Some(Type::Function(_)))
+        })
+        .filter_map(|(index, _)| u32::try_from(index).ok().map(LocalId))
+        .collect()
+}
+
 /// Narrows `initial` to locals whose every definition is an integer form over candidates.
 ///
 /// Returns the surviving candidates together with each one's definition sites.
 fn definition_closed_candidates(
     blocks: &[BasicBlock],
     initial: Vec<LocalId>,
+    functions: &LocalSet,
 ) -> (Candidates, Definitions) {
     let mut current = initial;
     loop {
@@ -805,7 +828,7 @@ fn definition_closed_candidates(
                 if !candidates.contains(dest) {
                     continue;
                 }
-                if is_integer_definition(value, &candidates) {
+                if is_integer_definition(value, &candidates, functions) {
                     definitions.entry(dest).or_default().push(Definition {
                         block: block_index,
                         statement: statement_index,
@@ -2145,6 +2168,35 @@ mod tests {
         );
         assert!(output.contains(" temp: usize"), "{output}");
         assert_eq!(binding_type(&output, "told", "n"), "Float", "{output}");
+    }
+
+    /// A function keeps its parameter count as an `f64`: neither a comparison nor
+    /// a loop bound makes an integer of it, nor of a field that may hold one.
+    #[test]
+    fn length_of_a_function_stays_float() {
+        let output = optimized(
+            "type Fn = (...args: any[]) => any;\n\
+             function curried(use: Fn): boolean { return use.length === 0 || use.length === 1; }\n\
+             function looped(use: Fn): number { let s = 0; \
+             for (let i = 0; i < use.length; i++) { s += 2; } return s; }\n\
+             function held(box: { use: Fn }): boolean { return box.use.length === 0; }\n\
+             console.log(curried(() => 1), looped(() => 1), held({ use: () => 1 }));\n",
+        );
+        for name in ["curried", "looped", "held"] {
+            let header = format!("fn {name} ");
+            let body = output
+                .split("\n\n")
+                .find(|chunk| chunk.trim_start().starts_with(&header))
+                .unwrap_or_default();
+            assert!(body.contains("= len "), "{name}:\n{output}");
+            for line in body.lines().filter(|line| line.contains("= len ")) {
+                let length = line.split('=').next().unwrap_or_default().trim();
+                assert!(
+                    body.contains(&format!("{length} temp: Float")),
+                    "{name}: {length} in:\n{output}"
+                );
+            }
+        }
     }
 
     #[test]

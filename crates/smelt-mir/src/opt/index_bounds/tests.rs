@@ -43,6 +43,16 @@ fn canonical_forward_loop_is_in_bounds() {
     );
 }
 
+/// The read that computes an index is a read too; the outer one stays total.
+#[test]
+fn read_inside_an_index_is_in_bounds() {
+    assert_proven(
+        "function follow(xs: number[]): number { let s = 0; for (let i = 0; i < xs.length; i++) { s += xs[xs[i]]; } return s; }\nconsole.log(follow([1, 0]));\n",
+        "follow",
+        1,
+    );
+}
+
 #[test]
 fn reverse_loop_is_in_bounds() {
     assert_proven(
