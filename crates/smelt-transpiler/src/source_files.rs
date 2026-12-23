@@ -169,17 +169,19 @@ pub(crate) fn retain_included_paths(
     if excludes.is_empty() {
         return;
     }
-    paths.retain(|path| !is_excluded_source(path, excludes, manifest_dir));
+    let base = exclusion_base(manifest_dir);
+    paths.retain(|path| !is_excluded_source(path, excludes, &base));
 }
 
-/// Returns whether `path` matches any `exclude` glob relative to `manifest_dir`.
+/// Returns whether `path` matches any `exclude` glob relative to `base`, the
+/// manifest directory's [`exclusion_base`].
 ///
-/// The comparison goes through [`exclusion_base`] / [`manifest_relative_path`]
+/// The comparison goes through that and [`manifest_relative_path`],
 /// so a manifest named with no directory component, or reached through a
 /// symlink, matches the same globs as an absolute one. The ROOT set and the
 /// dependency closure ask the same question and must not answer it differently.
-fn is_excluded_source(path: &Path, excludes: &[String], manifest_dir: &Path) -> bool {
-    let relative = manifest_relative_path(path, &exclusion_base(manifest_dir));
+fn is_excluded_source(path: &Path, excludes: &[String], base: &Path) -> bool {
+    let relative = manifest_relative_path(path, base);
     excludes
         .iter()
         .any(|pattern| path_matches_glob(&relative, pattern))
