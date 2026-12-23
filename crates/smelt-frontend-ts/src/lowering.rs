@@ -1356,6 +1356,12 @@ struct ModuleBuilder<'ctx> {
     /// required literal-typed field). Such an arm keeps its own record even
     /// when its fields share one value type (`anonymous_record_literal_type`).
     union_arm_literal: Option<u32>,
+    /// The object types of this module on the cycle of a recursive alias, by
+    /// where they start (`crate::recursive_aliases`).
+    recursive_literals: HashMap<u32, crate::recursive_aliases::RecursiveLiteral>,
+    /// Whether the type being lowered is a checker type spelled as text: its
+    /// spans are not this module's.
+    lowering_respelled: bool,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands

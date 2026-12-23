@@ -56,6 +56,7 @@ use smelt_ts_model::model::{
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
+use crate::context::ModuleKey;
 
 pub(in crate::lowering) mod iterator_shape;
 use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotUse};
@@ -1766,8 +1767,10 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let saved_facts = self.ts_facts.take();
+        let nested = std::mem::replace(&mut self.lowering_respelled, true);
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.ts_type_to_hir(&alias.type_annotation).ok();
+        self.lowering_respelled = nested;
         self.ts_facts = saved_facts;
         let anchor = self.span(start, end);
         for record in self.ctx.krate.erasures.iter_mut().skip(records_before) {
@@ -1846,6 +1849,16 @@ impl Respeller<'_, '_> {
                 return Some(text);
             }
         }
+        // A recursive alias has no finite structure to spell: its name is the
+        // reference back to it.
+        if let Some(alias) = ty.alias.as_ref().filter(|alias| {
+            self.is_recursive(&alias.symbol)
+                && self.builder.type_name_visible(&alias.symbol)
+                && !self.declares(&alias.symbol)
+        }) && let Some(text) = self.named(&alias.symbol.name, &alias.type_arguments, next)
+        {
+            return Some(text);
+        }
         keyword(&ty.kind)
             .map(str::to_owned)
             .or_else(|| self.structure(&ty.kind, next))
@@ -1856,6 +1869,23 @@ impl Respeller<'_, '_> {
                 }
                 self.named(&alias.symbol.name, &alias.type_arguments, next)
             })
+    }
+
+    /// Whether `symbol` is an alias that refers to itself
+    /// (`crate::recursive_aliases`).
+    fn is_recursive(&self, symbol: &TsSymbolRef) -> bool {
+        symbol.declaration.as_ref().is_some_and(|declaration| {
+            !is_lib_file(&declaration.file)
+                && self
+                    .builder
+                    .ctx
+                    .module_graph
+                    .recursive_aliases()
+                    .declares(
+                        &ModuleKey::of_path(&declaration.file),
+                        declaration.start..declaration.end,
+                    )
+        })
     }
 
     /// Whether `symbol`'s declaration encloses the annotation being re-spelled.

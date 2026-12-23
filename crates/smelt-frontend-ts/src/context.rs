@@ -535,6 +535,10 @@ pub struct HirCtx {
     /// Keyed by the interned spelling of the declared name, which is what an
     /// unqualified type reference to it resolves to.
     pub class_type_params: HashMap<smelt_hir::Symbol, Vec<TypeParamDef>>,
+    /// The struct of each object type on the cycle of a recursive alias, by the
+    /// name its shape would have were it not on one
+    /// (`lowering::decls::anonymous_record`).
+    pub(crate) recursive_records: HashMap<String, smelt_hir::TypeId>,
     /// Each class declaration's constructor parameter types, lowered in the
     /// class's own type-parameter scope by a prepass
     /// (`collect_class_constructor_param_types`), keyed like
@@ -815,6 +819,7 @@ impl HirCtx {
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),
             class_type_params: HashMap::new(),
+            recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
             derived_records: HashMap::new(),
             erased_item_type_params: HashMap::new(),
