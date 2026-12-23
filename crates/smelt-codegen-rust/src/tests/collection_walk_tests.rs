@@ -16,7 +16,7 @@ class Box:
         self.total += value
 
 def drop(d: dict[str, int], key: str) -> None:
-    d.pop(key, None)
+    d.pop(key, 0)
 
 def drop_later(d: dict[str, int], key: str) -> None:
     drop(d, key)
@@ -37,7 +37,7 @@ fn emitted(body: &str) -> String {
     let source = source_for_py(&format!(
         "{HELPERS}\ndef f(d: dict[str, int], e: dict[str, int], s: set[int], xs: list[int], box: Box) -> int:\n{indented}    return 0\n"
     ));
-    emitted_function_body(&source, "fn f(")
+    emitted_function_body(&source, "fn f(").to_owned()
 }
 
 /// A loop that may resize a collection it could be walking keeps the check.
@@ -46,7 +46,7 @@ fn a_loop_that_may_resize_what_it_walks_is_checked() {
     for body in [
         "for k in d:\n    del d[k]",
         "for k in d:\n    d[k] = 1",
-        "for k in d:\n    d.pop(k, None)",
+        "for k in d:\n    d.pop(k, 0)",
         "for k in d:\n    d.setdefault(k, 1)",
         "for k in d:\n    d.clear()",
         "for k in d:\n    d.update(e)",

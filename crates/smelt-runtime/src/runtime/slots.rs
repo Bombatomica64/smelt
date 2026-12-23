@@ -106,7 +106,7 @@ impl<T> SmeltSlots<T> {
     fn get(&self, slot: usize) -> Option<&T> { match self.holed() { None => self.values.get(slot), Some(moved) => moved.holed.get(slot)?.as_ref() } }
     #[inline]
     fn get_mut(&mut self, slot: usize) -> Option<&mut T> { match &mut self.moved { Some(moved) if !moved.holed.is_empty() => moved.holed.get_mut(slot)?.as_mut(), _ => self.values.get_mut(slot) } }
-    fn last(&self) -> Option<&T> { self.get(self.slot_count().checked_sub(1)?) }
+    fn last_value(&self) -> Option<&T> { self.get(self.slot_count().checked_sub(1)?) }
     //~ The values in order. Without a hole the second half is empty, and with
     //~ one the first is.
     #[inline]

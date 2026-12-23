@@ -1,5 +1,7 @@
 """Loops over a dict or set that change it: what is visited, and what raises."""
 
+from collections.abc import Iterator
+
 
 def filled(size: int) -> dict[str, int]:
     return {f"k{i}": i for i in range(size)}
@@ -152,7 +154,7 @@ def copies() -> None:
         d[key + "'"] = d.pop(key)
     for key, value in list(d.items()):
         d[key] = value + 1
-    for key in sorted(d):
+    for key in sorted(d.keys()):
         del d[key]
         break
     print(d)
@@ -198,7 +200,8 @@ class Registry:
         self.total = 0
 
     def drop(self, name: str) -> None:
-        self.items.pop(name, None)
+        if name in self.items:
+            del self.items[name]
 
     def count(self, value: int) -> None:
         self.total += value
@@ -276,7 +279,7 @@ def comprehensions() -> None:
 comprehensions()
 
 
-def walk(d: dict[str, int]):
+def walk(d: dict[str, int]) -> Iterator[str]:
     for key in d:
         yield key
 

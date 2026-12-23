@@ -370,7 +370,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
         if key.smelt_is_internal_key() { self.internal += 1; self.internal_prints |= smelt_fingerprint_bit(key.smelt_marker_print()); }
         let fingerprint = key.smelt_entry_tag();
 // @smelt:if js_key_order
-        if let Some(index) = key.smelt_array_index() && self.entries.last().is_some_and(|last| last.key.smelt_array_index().is_none_or(|existing| existing > index)) {
+        if let Some(index) = key.smelt_array_index() && self.entries.last_value().is_some_and(|last| last.key.smelt_array_index().is_none_or(|existing| existing > index)) {
             let entries = ::std::mem::take(&mut self.entries);
             self.entries = entries.with_inserted(SmeltFieldEntry { fingerprint, key, value }, |entry| entry.key.smelt_array_index().is_some_and(|existing| existing < index));
             self.reindex();

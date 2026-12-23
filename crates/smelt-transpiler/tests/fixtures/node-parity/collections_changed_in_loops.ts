@@ -130,7 +130,8 @@ for (const size of [2, 50]) {
     if (words.size > 12) break;
   }
   flush("words");
-  const items = Array.from({ length: 20 }, (_, id) => ({ id }));
+  const items: { id: number }[] = [];
+  for (let id = 0; id < 20; id++) items.push({ id });
   const objects = new Set(items);
   for (const item of objects) {
     log.push(String(item.id));

@@ -190,7 +190,7 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
 // @smelt:else
     //~ Remove and return the last entry (Python `dict.popitem()`); only a
     //~ Python program can ask for it.
-//=     fn pop_last(&self) -> Option<(K, V)> { let key = self.store.borrow().entries.last()?.key.clone(); let value = self.remove(&key)?; Some((key, value)) }
+//=     fn pop_last(&self) -> Option<(K, V)> { let key = self.store.borrow().entries.last_value()?.key.clone(); let value = self.remove(&key)?; Some((key, value)) }
 // @smelt:end
     //~ The default is a CLOSURE, not a value. A JavaScript accumulator loop
     //~ (`groupBy`, `countBy`, `uniqBy`) calls this once per element and the key
