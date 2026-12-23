@@ -75,7 +75,7 @@ impl ModuleBuilder<'_> {
         }
         let (_, admits_undefined, _) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        (admits_undefined || !self.initializer_is_type_zero_default(initializer))
+        (admits_undefined || !self.initializer_is_type_zero_default(initializer, ty))
             .then_some(initializer)
     }
 
@@ -167,25 +167,27 @@ impl ModuleBuilder<'_> {
             _ => param.ty,
         };
         let fallback = self.expression_with_hint(default, body, Some(inner_ty))?;
-        let value = if matches!(
-            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, param.ty),
-            (_, true, true)
-        ) {
-            // `x: T | null = d`: `??` would replace a `null` too, so only
-            // `undefined` selects the default and `null` passes through.
-            self.undefined_default_expr(param.local, param.ty, inner_ty, fallback, param.span, body)
+        let optional = body.push_expr(Expr {
+            kind: ExprKind::Local(param.local),
+            ty: param.ty,
+            span: param.span,
+        });
+        // `x: T | null = d`, or an erased `x` that may hold a `null`: `??`
+        // would replace the `null` too, and only `undefined` selects a default.
+        let (base, _, admits_null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, param.ty);
+        let keeps_null =
+            admits_null || matches!(self.ctx.krate.types.get(base), Some(Type::Unknown));
+        let kind = if keeps_null {
+            ExprKind::OptionalDefault { optional, fallback }
         } else {
-            let optional = body.push_expr(Expr {
-                kind: ExprKind::Local(param.local),
-                ty: param.ty,
-                span: param.span,
-            });
-            body.push_expr(Expr {
-                kind: ExprKind::OptionalCoalesce { optional, fallback },
-                ty: inner_ty,
-                span: param.span,
-            })
+            ExprKind::OptionalCoalesce { optional, fallback }
         };
+        let value = body.push_expr(Expr {
+            kind,
+            ty: inner_ty,
+            span: param.span,
+        });
         let applied = body.push_local(LocalDecl {
             name: Some(param.name),
             ty: inner_ty,

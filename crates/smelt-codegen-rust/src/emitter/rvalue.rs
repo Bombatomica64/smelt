@@ -464,6 +464,9 @@ impl FunctionEmitter<'_> {
             Rvalue::OptionalCoalesce { optional, fallback } => {
                 self.optional_coalesce_expr(optional, fallback, dest_ty)
             }
+            Rvalue::OptionalDefault { optional, fallback } => {
+                self.optional_default_expr(optional, fallback, dest_ty)
+            }
             // A `rebound` check is fallible and emitted as a call terminator
             // (`rebound_instance_of_call`); an assignment holds only the plain one.
             Rvalue::InstanceOf {

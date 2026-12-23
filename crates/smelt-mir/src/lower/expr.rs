@@ -366,6 +366,9 @@ impl LoweringCtx<'_> {
                 if let Some(result) = self.lower_short_circuit_coalesce(
                     &lowered_optional,
                     *fallback,
+                    (&Constant::None, |optional, fallback| {
+                        Rvalue::OptionalCoalesce { optional, fallback }
+                    }),
                     expr.ty,
                     expr.span,
                 )? {
@@ -376,6 +379,30 @@ impl LoweringCtx<'_> {
                         expr.ty,
                         expr.span,
                         Rvalue::OptionalCoalesce {
+                            optional: lowered_optional,
+                            fallback: lowered_fallback,
+                        },
+                    )?
+                }
+            }
+            ExprKind::OptionalDefault { optional, fallback } => {
+                let lowered_optional = self.lower_expr(*optional)?;
+                if let Some(result) = self.lower_short_circuit_coalesce(
+                    &lowered_optional,
+                    *fallback,
+                    (&Constant::Undefined, |optional, fallback| {
+                        Rvalue::OptionalDefault { optional, fallback }
+                    }),
+                    expr.ty,
+                    expr.span,
+                )? {
+                    result
+                } else {
+                    let lowered_fallback = self.lower_expr(*fallback)?;
+                    self.assign_temp(
+                        expr.ty,
+                        expr.span,
+                        Rvalue::OptionalDefault {
                             optional: lowered_optional,
                             fallback: lowered_fallback,
                         },
@@ -1491,10 +1518,15 @@ impl LoweringCtx<'_> {
     /// (`Optional<T>` to `T`, or the erased value as is). Only those two
     /// result shapes take the branch; any other (a widened union, an element
     /// read whose absence is not an `Option`) keeps the eager form.
+    ///
+    /// `absent` and `select` name the operation: `null` (either absence) and
+    /// `OptionalCoalesce` for `??`, `undefined` and `OptionalDefault` for a
+    /// parameter default.
     fn lower_short_circuit_coalesce(
         &mut self,
         optional: &Operand,
         fallback: ExprId,
+        (absent, select): (&Constant, fn(Operand, Operand) -> Rvalue),
         ty: TypeId,
         span: Span,
     ) -> Result<Option<Operand>, LowerError> {
@@ -1524,9 +1556,13 @@ impl LoweringCtx<'_> {
             bool_ty,
             span,
             Rvalue::Binary {
-                op: smelt_hir::BinOp::Eq,
+                op: if matches!(absent, Constant::Undefined) {
+                    smelt_hir::BinOp::JsStrictEq
+                } else {
+                    smelt_hir::BinOp::Eq
+                },
                 lhs: read.clone(),
-                rhs: Operand::Const(Constant::None),
+                rhs: Operand::Const(absent.clone()),
             },
         )?;
         let dest = self.push_temp(ty, span);
@@ -1542,10 +1578,7 @@ impl LoweringCtx<'_> {
         let lowered_fallback = self.lower_expr(fallback)?;
         self.block_mut()?.statements.push(Statement::Assign {
             dest,
-            value: Rvalue::OptionalCoalesce {
-                optional: read.clone(),
-                fallback: lowered_fallback,
-            },
+            value: select(read.clone(), lowered_fallback),
         });
         let nullish_tail = self
             .block()?
@@ -1617,6 +1650,7 @@ impl LoweringCtx<'_> {
                 | ExprKind::UnaryOp { .. }
                 | ExprKind::Conditional { .. }
                 | ExprKind::OptionalCoalesce { .. }
+                | ExprKind::OptionalDefault { .. }
                 | ExprKind::Len { .. }
         );
         if !leaf_or_read {

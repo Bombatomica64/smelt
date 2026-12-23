@@ -397,6 +397,35 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Emits a parameter default: `optional`, or `fallback` when it is
+    /// `undefined`. A `null` is kept, by the inner type of the optional.
+    pub(super) fn optional_default_expr(
+        &self,
+        optional: &Operand,
+        fallback: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(optional)?) else {
+            return Err(EmitError::new("a parameter default reads an optional"));
+        };
+        let optional_text = self.operand_expr(optional)?;
+        let fallback_text = self.value_at_type(fallback, *inner)?;
+        // `Some` of an erased value can hold `undefined` itself: an argument
+        // that was passed, but erased.
+        let selected = if matches!(self.mir.types.get(*inner), Some(Type::Unknown)) {
+            optional_text.postfix(format!(
+                ".filter(|smelt_value| !matches!(smelt_value, SmeltUnknown::Undefined)).unwrap_or_else(|| {fallback_text})",
+                fallback_text = fallback_text.delimited()
+            ))
+        } else {
+            optional_text.postfix(format!(
+                ".unwrap_or_else(|| {fallback_text})",
+                fallback_text = fallback_text.delimited()
+            ))
+        };
+        self.rendered_at_type(&selected, *inner, dest_ty, &self.render_scope())
+    }
+
     /// Emits TypeScript nullish coalescing for optional operands.
     pub(super) fn optional_coalesce_expr(
         &self,

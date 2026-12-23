@@ -1275,8 +1275,10 @@ impl ModuleBuilder<'_> {
 
     /// The arm of a union contextual type a `new Map(..)` builds: its only
     /// map or record arm (`{ input: new Map(..) }` where `input` is
-    /// `string | Map<string, T> | ..`). Any other hint is returned unchanged.
+    /// `string | Map<string, T> | ..`), under any absence the slot admits. Any
+    /// other hint is returned unchanged.
     fn map_arm_of_hint(&self, hint: smelt_hir::TypeId) -> smelt_hir::TypeId {
+        let (hint, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
         let Some(Type::Union(arms)) = self.ctx.krate.types.get(hint) else {
             return hint;
         };
@@ -1316,7 +1318,7 @@ impl ModuleBuilder<'_> {
                     let key_ty = self.ts_type_to_hir(key)?;
                     let value_ty = self.ts_type_to_hir(value)?;
                     self.ctx.krate.types.intern(Type::JsMap(key_ty, value_ty))
-                } else if let Some(hint) = type_hint
+                } else if let Some(hint) = type_hint.map(|hint| self.map_arm_of_hint(hint))
                     && let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
                         self.ctx.krate.types.get(hint)
                 {

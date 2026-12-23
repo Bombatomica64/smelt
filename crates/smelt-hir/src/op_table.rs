@@ -3389,6 +3389,16 @@ macro_rules! op_group_custom {
             }
                 // Both arms may become the result.
                 => (format!("{optional} ?? {fallback}"));
+            /// Return an optional value, or a fallback when it is `undefined`:
+            /// a parameter default, which keeps a `null`.
+            OptionalDefault {
+                /// Optional operand to inspect.
+                optional: one @ALIAS,
+                /// Fallback operand used when the optional is `undefined`.
+                fallback: one @ALIAS,
+            }
+                // Both arms may become the result.
+                => (format!("{optional} default {fallback}"));
             /// Push one item into a list and return the new length.
             ListPush {
                 /// List value to mutate.

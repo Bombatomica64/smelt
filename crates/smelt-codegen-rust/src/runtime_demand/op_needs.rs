@@ -694,6 +694,7 @@ impl RuntimeDemand {
             | Rvalue::ClosureCall { .. }
             | Rvalue::OptionalMethod { .. }
             | Rvalue::OptionalCoalesce { .. }
+            | Rvalue::OptionalDefault { .. }
             | Rvalue::ListPush { .. }
             | Rvalue::ListExtend { .. }
             | Rvalue::ListInsert { .. }

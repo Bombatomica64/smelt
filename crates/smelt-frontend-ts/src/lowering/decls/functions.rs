@@ -11,8 +11,8 @@ use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, LocalDecl,
-    Param, Span, Type,
+    Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl,
+    Param, Type,
 };
 
 /// A function declaration lowered by
@@ -608,71 +608,18 @@ impl ModuleBuilder<'_> {
         param.initializer.is_some() || matches!(param.pattern, BindingPattern::AssignmentPattern(_))
     }
 
-    /// `param === undefined ? fallback : param`, with the present arm at
-    /// `inner_ty` (the parameter's own type, which still admits `null`).
+    /// Whether a parameter default is the zero value of the parameter's type.
     ///
-    /// The default of a parameter whose annotation admits `null` (an ABI of
-    /// both absences, `Option<Option<T>>`): JavaScript applies a default for
-    /// `undefined` only.
-    pub(in crate::lowering) fn undefined_default_expr(
-        &mut self,
-        abi_local: smelt_hir::LocalId,
-        abi_ty: smelt_hir::TypeId,
-        inner_ty: smelt_hir::TypeId,
-        fallback: smelt_hir::ExprId,
-        span: Span,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let read = |target: &mut Body| {
-            target.push_expr(Expr {
-                kind: ExprKind::Local(abi_local),
-                ty: abi_ty,
-                span,
-            })
-        };
-        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let tested = read(body);
-        let undefined = body.push_expr(Expr {
-            kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
-            ty: none_ty,
-            span,
-        });
-        let cond = body.push_expr(Expr {
-            kind: ExprKind::BinOp {
-                op: smelt_hir::BinOp::JsStrictEq,
-                lhs: tested,
-                rhs: undefined,
-            },
-            ty: bool_ty,
-            span,
-        });
-        let present = read(body);
-        let narrowed = body.push_expr(Expr {
-            kind: ExprKind::TypeAssert { value: present },
-            ty: inner_ty,
-            span,
-        });
-        body.push_expr(Expr {
-            kind: ExprKind::Conditional {
-                cond,
-                then_expr: fallback,
-                else_expr: narrowed,
-            },
-            ty: inner_ty,
-            span,
-        })
-    }
-
-    /// Return whether a parameter default is the type's zero value.
+    /// An omitted argument already synthesizes the zero value of the type, so
+    /// such a parameter keeps its plain (non-`Optional`) ABI. This also
+    /// preserves mutable-reference threading for parameters that accumulate
+    /// state across recursive calls.
     ///
-    /// For such defaults (`= ""`, `= false`, `= []`, `= {}`,
-    /// `= new Map()`, `= new Set()`, `= undefined`) omitted call arguments
-    /// already synthesize exactly the defaulted value, so the parameter keeps
-    /// its plain (non-`Optional`) ABI. This also preserves mutable-reference
-    /// threading for parameters that accumulate state across recursive calls.
+    /// Both have to match: `""` is the zero value of `string`, but the one of
+    /// `string | null` is `null`, the one of a union is its first member's,
+    /// and the one of an erased or generic type is `undefined`.
     ///
-    /// `= 0` is not one: JavaScript applies a default exactly when the
+    /// `= 0` is never one: JavaScript applies a default exactly when the
     /// argument is `undefined`, and the `number` carrier spells `undefined` as
     /// the hole (`smelt_number_hole`), not `0`. An omitted argument padded
     /// with `undefined` (a call through a function value) or an explicit
@@ -681,21 +628,37 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn initializer_is_type_zero_default(
         &self,
         initializer: &Expression<'_>,
+        ty: smelt_hir::TypeId,
     ) -> bool {
+        let Some(ty) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
         match initializer {
-            Expression::StringLiteral(literal) => literal.value.is_empty(),
-            Expression::BooleanLiteral(literal) => !literal.value,
-            Expression::NullLiteral(_) => true,
-            Expression::Identifier(identifier) => identifier.name == "undefined",
-            Expression::ArrayExpression(array) => array.elements.is_empty(),
-            Expression::ObjectExpression(object) => object.properties.is_empty(),
+            Expression::StringLiteral(literal) => {
+                literal.value.is_empty() && matches!(ty, Type::String)
+            }
+            Expression::BooleanLiteral(literal) => !literal.value && matches!(ty, Type::Bool),
+            Expression::NullLiteral(_) => matches!(
+                ty,
+                Type::Optional(_, smelt_hir::Absence::Null)
+                    | Type::None(smelt_hir::Absence::Null)
+            ),
+            Expression::ArrayExpression(array) => {
+                array.elements.is_empty() && matches!(ty, Type::List(_))
+            }
+            Expression::ObjectExpression(object) => {
+                object.properties.is_empty() && matches!(ty, Type::Dict(..) | Type::Class { .. })
+            }
             Expression::NewExpression(new_expr) => {
-                new_expr.arguments.is_empty()
-                    && matches!(
-                        &new_expr.callee,
-                        Expression::Identifier(callee)
-                            if self.names_host(callee.name.as_str(), "Map") || self.names_host(callee.name.as_str(), "Set")
-                    )
+                let Expression::Identifier(callee) = &new_expr.callee else {
+                    return false;
+                };
+                let host = match ty {
+                    Type::JsMap(..) | Type::Dict(..) => "Map",
+                    Type::Set(_) => "Set",
+                    _ => return false,
+                };
+                new_expr.arguments.is_empty() && self.names_host(callee.name.as_str(), host)
             }
             _ => false,
         }
