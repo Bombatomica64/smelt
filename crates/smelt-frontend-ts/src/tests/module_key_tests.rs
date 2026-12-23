@@ -6,6 +6,7 @@ use crate::HirCtx;
 /// meanwhile, and the next compile resolves it again.
 #[cfg(unix)]
 #[test]
+#[expect(clippy::expect_used, reason = "a test fails fast on what it set up")]
 fn a_path_names_one_module_for_one_compile() {
     let directory = std::env::temp_dir().join(format!("smelt-module-key-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("directory");

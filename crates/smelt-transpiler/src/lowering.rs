@@ -1308,6 +1308,7 @@ mod tests {
     /// gone by the time the order is computed.
     #[cfg(unix)]
     #[test]
+    #[expect(clippy::expect_used, reason = "a test fails fast on what it set up")]
     fn every_spelling_of_a_file_is_one_source() {
         let directory = tempfile::tempdir().expect("directory");
         let real = directory.path().join("real");
