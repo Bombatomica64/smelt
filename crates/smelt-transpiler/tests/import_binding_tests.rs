@@ -702,6 +702,124 @@ fn test_file_importing_the_entry_evaluates_in_node_order() -> TestResult {
     Ok(())
 }
 
+/// A module that only declares functions or types has no function for its body,
+/// and the modules that run code keep their order, each run once: one reached
+/// only through such modules, one that such a module and another import in a
+/// cycle, a test file's imports, and an entry that awaits.
+#[test]
+fn modules_that_do_nothing_are_left_out() -> TestResult {
+    let case = "idle-modules";
+    let bodies = |rust: &GeneratedSources| -> TestResult {
+        // `chunk` keeps its own name: no body shares it.
+        ensure(
+            rust.text("src/chunk.ts")?.contains("fn chunk("),
+            "`chunk` keeps its name in `chunk.ts`",
+        )?;
+        ensure_eq(
+            &rust.text("src/chunk.ts")?.matches("fn ").count(),
+            &1,
+            "functions of `chunk.ts`",
+        )?;
+        ensure_eq(
+            &rust.text("src/even.ts")?.matches("fn ").count(),
+            &1,
+            "functions of `even.ts`",
+        )?;
+        ensure(
+            rust.text("src/shapes.ts").is_err(),
+            "`shapes.ts` has types only, so no file of its own",
+        )?;
+        for file in ["src/log.ts", "src/zero.ts", "src/first.ts"] {
+            ensure(
+                rust.text(file)?.contains("() -> () {"),
+                format!("`{file}` has a body that runs"),
+            )?;
+        }
+        Ok(())
+    };
+    verify(case, &["build"], bodies)?;
+    let project = project(case, ImportOrder::Written)?;
+    let root = project.path();
+    let manifest = fs::read_to_string(root.join("Smelt.toml"))?.replace(
+        "entries = [\"src/main.ts\"]",
+        "roots = [\"src\"]\nentries = [\"src/main.ts\"]\ntest-globs = [\"**/*.test.ts\"]",
+    );
+    fs::write(root.join("Smelt.toml"), manifest)?;
+    smelt_in(root, &["build"])?;
+    let printed = cargo_test_manifest(&root.join("dist/Cargo.toml"))?;
+    ensure(
+        printed.contains("test result: ok. 2 passed"),
+        format!("{case}: generated tests\n{printed}"),
+    )
+}
+
+/// An error thrown while a module loads ends the program before the entry
+/// runs, also when only modules that do nothing lead to it.
+#[test]
+fn module_behind_an_idle_one_throws_at_load() -> TestResult {
+    let project = project("idle-then-throws", ImportOrder::Written)?;
+    let root = project.path();
+    if let Err(node) = node_stdout(root, "idle-then-throws") {
+        ensure(
+            node.to_string().contains("module failed"),
+            format!("Node reports the module's error: {node}"),
+        )?;
+    }
+    smelt_in(root, &["build"])?;
+    let Err(failure) = cargo_run_manifest(&root.join("dist/Cargo.toml")) else {
+        return Err("the program ends with the module's error".into());
+    };
+    let report = failure.to_string();
+    ensure(
+        report.contains("stdout:\nbefore 2\nstderr:") && report.contains("module failed"),
+        format!("the first line printed, then the error: {report}"),
+    )
+}
+
+/// The Python side of [`modules_that_do_nothing_are_left_out`]: import-time
+/// effects run in `python3`'s order, `__name__` is each module's own, and a
+/// module attribute is read from outside.
+#[test]
+fn python_modules_that_do_nothing_are_left_out() -> TestResult {
+    let case = "idle-python";
+    let project = project(case, ImportOrder::Written)?;
+    let root = project.path();
+    let expected = fs::read_to_string(
+        workspace_root()?
+            .join("crates/smelt-transpiler/tests/fixtures/import-binding")
+            .join(case)
+            .join("stdout"),
+    )?;
+    if common::python_runs_corpus() {
+        let output = output_within(
+            Command::new("python3").current_dir(root).arg("src/main.py"),
+            program_run_limit(),
+            case,
+        )?;
+        ensure_eq(
+            &String::from_utf8(output.stdout)?,
+            &expected,
+            format!("{case}: python3"),
+        )?;
+    } else {
+        tool_missing(case, &[common::PYTHON_ORACLE])?;
+    }
+    let manifest =
+        fs::read_to_string(root.join("Smelt.toml"))?.replace("src/main.ts", "src/main.py");
+    fs::write(root.join("Smelt.toml"), manifest)?;
+    smelt_in(root, &["build"])?;
+    ensure_eq(
+        &GeneratedSources::read(root)?
+            .text("src/quiet.py")?
+            .matches("fn ")
+            .count(),
+        &1,
+        "functions of `quiet.py`",
+    )?;
+    let printed = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
+    ensure_eq(&printed, &expected, format!("{case}: generated Rust"))
+}
+
 /// The declarations of one enum merge into one object, imported or read in
 /// its own module: a later declaration continues the earlier one and reads its
 /// members (`C = B + 1`, `D = A + 5`).

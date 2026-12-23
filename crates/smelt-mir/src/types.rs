@@ -565,6 +565,10 @@ pub struct MirFunction {
     pub is_test: bool,
     /// Whether this function can return through an uncaught throw path.
     pub can_throw: bool,
+    /// Whether this is a module's top-level body: what evaluating the module
+    /// runs, rather than a function the source declares.
+    #[serde(default)]
+    pub is_module_body: bool,
     /// Parameter local IDs.
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this function came from `...args`.
@@ -607,6 +611,40 @@ impl MirFunction {
         AbsentSpelling::of(self.language)
     }
 
+    /// Whether evaluating this module does nothing: its body returns without
+    /// running a statement, a call, an `await` or a throw.
+    ///
+    /// Nothing observes whether such a body runs, or when, so a back end need
+    /// not emit it. The answer holds for the body as it stands: ask after the
+    /// optimizer, which may have removed the last statement.
+    #[must_use]
+    pub fn is_idle_module_body(&self) -> bool {
+        if !self.is_module_body {
+            return false;
+        }
+        let mut at = self.entry;
+        // A chain of jumps longer than the block count repeats a block, so the
+        // body never returns: that is not doing nothing.
+        for _ in 0..self.blocks.len() {
+            let Some(block) = self.blocks.iter().find(|block| block.id == at) else {
+                return false;
+            };
+            if !block
+                .statements
+                .iter()
+                .all(|statement| matches!(statement, Statement::StorageLive(_)))
+            {
+                return false;
+            }
+            match &block.terminator {
+                Some(Terminator::Goto(next)) => at = *next,
+                Some(Terminator::Return(Operand::Const(_))) => return true,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// Creates a new MIR function with an empty entry block.
     pub(crate) fn new(
         id: FuncId,
@@ -624,6 +662,7 @@ impl MirFunction {
             is_generator: false,
             is_test: false,
             can_throw: false,
+            is_module_body: false,
             params: Vec::new(),
             rest: None,
             required_params: None,
