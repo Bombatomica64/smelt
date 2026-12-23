@@ -27,3 +27,12 @@ fn a_dictionary_view_carries_another_types_value() -> TestResult {
     verify_node_parity("dictionary_view_carries")?;
     verify_node_parity("dictionary_view_records")
 }
+
+/// A spread and `Object.assign` copy an interface, a map's entries, an absent
+/// record and dictionaries of other value types into the result, in the order
+/// JavaScript gives the keys; `Object.assign` before refused two dictionaries
+/// of different value types, and read a later literal at the first one's type.
+#[test]
+fn sources_of_other_value_types_merge() -> TestResult {
+    verify_node_parity("dictionary_merges")
+}
