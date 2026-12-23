@@ -803,10 +803,11 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
     ///
-    /// This is the one "missing element" notion the emitter has, and two places
-    /// must agree on it: an out-of-range element READ (`arr[99]`), and the holes
-    /// `Array(n)` allocates at construction. If they disagreed, `Array(3)[0]`
-    /// and `[][0]` would answer differently for the same element type.
+    /// This is the one "missing element" notion the emitter has, and every place
+    /// that needs one must agree on it: an out-of-range element READ (`arr[99]`),
+    /// the holes `Array(n)` allocates, and those a store past the end or a
+    /// larger `length` leaves. If they disagreed, `Array(3)[0]` and `[][0]`
+    /// would answer differently for the same element type.
     ///
     /// JS out-of-bounds element access is `undefined`, not `null`. A type
     /// parameter that is in scope for the current generic function is a real
@@ -829,6 +830,7 @@ impl<'mir> FunctionEmitter<'mir> {
             self.mir.types.get(item_ty),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
         ) && self.concrete_union_members(item_ty).is_none()
+            || self.indexes_utf16() && self.renders_erased(item_ty)?
         {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
