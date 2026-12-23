@@ -1,15 +1,15 @@
 //! Bun's `int32` (`import type { int32 } from "bun"`): slot typing, store
 //! proofs and the TS100031–TS100034 diagnostics.
 //!
-//! Design adapted from Bun's `--aot` (oven-sh/bun#45631), the "32-bit
-//! integers" section of `docs/bundler/executables.mdx`. Each acceptance test
+//! The design is Bun's proposal in oven-sh/bun#45631 at commit 1ce5e158, which
+//! Bun 1.5 no longer follows (see `lowering::int32`). Each acceptance test
 //! pins the HIR slot type; each rejection test pins the exact message text,
-//! which follows Bun's wording.
+//! which follows the proposal's wording.
 
 use super::*;
 use smelt_hir::IntWidth;
 
-/// The `Cursor`/`advance` example from Bun's documentation, verbatim.
+/// The `Cursor`/`advance` example from the documentation of Bun's proposal, verbatim.
 const CURSOR: &str = "import type { int32 } from \"bun\";\n\nclass Cursor {\n  line: int32 = 0;\n  column: int32 = 0;\n}\n\nfunction advance(cursor: Cursor, by: int32): int32 {\n  cursor.column = (cursor.column + by) | 0;\n  return cursor.column;\n}\n\nconst c = new Cursor();\nconsole.log(advance(c, 3));\n";
 
 /// The single diagnostic of a failed lowering.
@@ -334,5 +334,214 @@ fn a_member_that_is_int32_in_only_one_of_two_types() -> Result<(), String> {
         "import type { int32 } from \"bun\";\ninterface Point {\n  x: number;\n}\nclass Pixel implements Point {\n  x: int32 = 0;\n}\nconsole.log(new Pixel().x);\n",
         "smelt::int32-differs",
         "A 'Pixel' is used as a 'Point', and 'x' is an 'int32' in only one of the two. Declare it 'int32' in both, or in neither.",
+    )
+}
+
+/// Every way a program can store a value, each with one that is no int32 and
+/// the diagnostic it must stop with. All of these print another number in Node
+/// than an `i32` slot would hold.
+#[test]
+fn every_kind_of_store_is_proven_or_refused() -> Result<(), String> {
+    const CURSOR: &str =
+        "interface Cursor { column: int32; }\ninterface Loose { column: number; }\n";
+    let not_int32 = "smelt::int32-not-int32";
+    let unproven = "smelt::int32-unproven";
+    let differs = "smelt::int32-differs";
+    let cases = [
+        // Writes inside an expression.
+        (
+            "function f(): number { let i: int32 = 1; const y = (i = 1.5); return i + y; }",
+            not_int32,
+        ),
+        (
+            "function f(): number { let i: int32 = 2147483647; return i++; }",
+            unproven,
+        ),
+        (
+            "function f(n: number): number { let i: int32 = 0; let c = 0; while (i < 2147483647) { c += (i++) + (i++); if (c > n) break; } return i; }",
+            unproven,
+        ),
+        (
+            "function g(n: number): void {}\nfunction f(): void { let i: int32 = 0; g(i += 1); }",
+            unproven,
+        ),
+        (
+            "class C { n: int32 = 0; next(): number { return this.n++; } }",
+            unproven,
+        ),
+        // The test also writes what it bounds.
+        (
+            "function f(i: int32): void { if (i < 10 && (i = 2147483647) > 0) { i = i + 1; } }",
+            unproven,
+        ),
+        // A module variable another function writes.
+        (
+            "let i: int32 = 5;\nfunction set(): void { i = 2147483647; }\nif (i < 10) { set(); i = i + 1; }",
+            unproven,
+        ),
+        // Literals that become a record somewhere inside another value.
+        ("const xs: Cursor[] = [{ column: 1.5 }];", not_int32),
+        (
+            "const xs: Cursor[] = [];\nxs.push({ column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const xs: Cursor[] = [];\nxs[0] = { column: 1.5 };",
+            not_int32,
+        ),
+        (
+            "const xs: Cursor[] = [];\nxs.unshift({ column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const m = new Map<string, Cursor>();\nm.set(\"a\", { column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const s = new Set<Cursor>();\ns.add({ column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "interface Doc { cursor: Cursor; }\nconst d: Doc = { cursor: { column: 1.5 } };",
+            not_int32,
+        ),
+        (
+            "const r: Record<string, Cursor> = { a: { column: 1.5 } };",
+            not_int32,
+        ),
+        (
+            "const t: [Cursor, number] = [{ column: 1.5 }, 2];",
+            not_int32,
+        ),
+        (
+            "const k = [1].length;\nconst c: Cursor = k > 1 ? { column: 1 } : { column: 1.5 };",
+            not_int32,
+        ),
+        (
+            "async function f(): Promise<Cursor> { return { column: 1.5 }; }",
+            not_int32,
+        ),
+        // Values stored under a type that says `number`.
+        (
+            "const l: Loose = { column: 1.5 };\nconst c: Cursor = { ...l };",
+            unproven,
+        ),
+        (
+            "const l: Loose = { column: 1.5 };\nconst xs: Cursor[] = [l];",
+            differs,
+        ),
+        (
+            "const ls: Loose[] = [{ column: 1.5 }];\nconst cs: Cursor[] = ls;",
+            differs,
+        ),
+        (
+            "const c: Cursor = { column: 1 };\nObject.assign(c, { column: 1.5 });",
+            not_int32,
+        ),
+        (
+            "const l: Loose = { column: 1.5 };\nconst c: Cursor = { column: 1 };\nObject.assign(c, l);",
+            differs,
+        ),
+        (
+            "const cs: Cursor[] = [1.5].map((x) => ({ column: x }));",
+            differs,
+        ),
+        // A second name of an int32 record, through which any number goes.
+        (
+            "const c: Cursor = { column: 1 };\nconst l: Loose = c;\nl.column = 1.5;",
+            differs,
+        ),
+        (
+            "function f(l: Loose): void { l.column = 1.5; }\nconst c: Cursor = { column: 1 };\nf(c);",
+            differs,
+        ),
+        // Members reached under another name or signature.
+        (
+            "const c: Cursor = { column: 1 };\nconst k: keyof Cursor = \"column\";\nc[k] = 1.5;",
+            not_int32,
+        ),
+        (
+            "class S { set v(x: int32) { console.log(x); } }\nnew S().v = 1.5;",
+            not_int32,
+        ),
+        (
+            "class C { z: int32; constructor(z: int32) { this.z = z; } }\nclass D extends C { constructor() { super(1.5); } }",
+            not_int32,
+        ),
+        (
+            "class C { z: int32; constructor(z: int32) { this.z = z; } }\nclass D extends C {}\nnew D(1.5);",
+            not_int32,
+        ),
+        (
+            "class A { v(): int32 { return 1; } }\nclass B extends A { v(): number { return 1.5; } }",
+            differs,
+        ),
+        (
+            "class A { v(x: number): number { return x; } }\nclass B extends A { v(x: int32): number { return x; } }",
+            differs,
+        ),
+        (
+            "interface A { set(n: int32): number; }\nconst a: A = { set(n: number): number { return n; } };",
+            differs,
+        ),
+        (
+            "interface A { get(): int32; }\nconst a: A = { get(): number { return 1.5; } };",
+            differs,
+        ),
+        (
+            "interface A { get(): int32; }\nfunction h(): number { return 1.5; }\nconst a: A = { get: h };",
+            differs,
+        ),
+        (
+            "interface A { get(): int32; }\nconst a: A = { get: () => 1.5 };",
+            not_int32,
+        ),
+        // The field keeps its parent's type, so the store is what is refused.
+        (
+            "interface Wide extends Cursor { column: number; }\nconst w: Wide = { column: 1.5 };",
+            not_int32,
+        ),
+        // A `const` has its value's range, a `let` only its type's.
+        ("const half = 1.5;\nconst a: int32 = half;", unproven),
+        (
+            "function f(n: number): number { let m = 1; m = n; const a: int32 = m; return a; }",
+            unproven,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (source, code) in cases {
+        let program = format!("import type {{ int32 }} from \"bun\";\n{CURSOR}{source}\n");
+        let mut ctx = HirCtx::new();
+        let codes: Vec<&str> = match lower_checked(&[("main.ts", &program)], &mut ctx)? {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.iter().map(|error| error.code).collect(),
+        };
+        if codes != [code] {
+            wrong.push(format!("{source}\n  expected {code}, got {codes:?}"));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// A product past `2^53` is rounded, so its exact bounds prove nothing about
+/// what is computed from it. The bounds used to overflow the prover's integers:
+/// a debug compiler panicked, a release one took the wrapped bounds as a proof.
+#[test]
+fn a_product_past_the_exact_range_proves_nothing() -> Result<(), String> {
+    assert_rejected(
+        "import type { int32 } from \"bun\";\nfunction f(x: number): number {\n  const a: int32 = ((x & 1) * 4294967296 * 4294967296 * 4294967296 * 4294967296) % 7;\n  return a;\n}\nconsole.log(f(1));\n",
+        "smelt::int32-unproven",
+        "'a' is an 'int32', and the compiler cannot prove that this value is one: a remainder can be -0 or NaN. Convert it with '| 0'.",
+    )
+}
+
+/// `1 ** NaN` is `NaN` in JavaScript, and `1` in IEEE `pow`.
+#[test]
+fn one_to_the_nan_is_not_an_int32() -> Result<(), String> {
+    assert_rejected(
+        "import type { int32 } from \"bun\";\nconst x: int32 = 1 ** (0 / 0);\nconsole.log(x);\n",
+        "smelt::int32-not-int32",
+        "'x' is an 'int32', and '1 ** (0 / 0)' is not: it is NaN.",
     )
 }
