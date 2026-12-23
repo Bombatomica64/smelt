@@ -17,7 +17,7 @@ use oxc::ast_visit::{Visit, walk};
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType};
 use smelt_ts_types::model::{TsTupleElementKind, TsTypeKind};
-use smelt_ts_types::{SourceInput, TsType, TsTypeFacts, TsTypeId, analyze};
+use smelt_ts_types::{Absences, SourceInput, TsType, TsTypeFacts, TsTypeId, analyze};
 
 /// `(start, end)` byte span of a probed node.
 type Span = (u32, u32);
@@ -732,17 +732,16 @@ either(undefined as any)
 anything(loose)
 ";
     let facts = facts(source)?;
-    let of = |name: &str| -> Result<(bool, bool), String> {
+    let of = |name: &str| -> Result<Absences, String> {
         let offset = source.find(name).ok_or("the parameter is not declared")?;
         let start = u32::try_from(offset).map_err(|error| error.to_string())?;
-        let absences = facts.unchecked_absences(FILE, start);
-        Ok((absences.null, absences.undefined))
+        Ok(facts.unchecked_absences(FILE, start))
     };
-    assert_eq!(of("p_last")?, (true, false));
-    assert_eq!(of("p_nulled")?, (true, false));
-    assert_eq!(of("p_missing")?, (false, true));
-    assert_eq!(of("p_either")?, (true, true));
-    assert_eq!(of("p_anything")?, (true, true));
+    assert_eq!(of("p_last")?, Absences::new(true, false));
+    assert_eq!(of("p_nulled")?, Absences::new(true, false));
+    assert_eq!(of("p_missing")?, Absences::new(false, true));
+    assert_eq!(of("p_either")?, Absences::new(true, true));
+    assert_eq!(of("p_anything")?, Absences::new(true, true));
     Ok(())
 }
 
