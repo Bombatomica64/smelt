@@ -345,13 +345,13 @@ fn erased_callable_adapter(
     let mut args = Vec::new();
     // Callback, rest and mutated parameters are spelled by the method's own signature,
     // which only its emitter knows (`FunctionEmitter::erased_proto_argument`).
-    let mut method_emitter = None;
+    let mut method_emitter = crate::emitter::FunctionEmitter::new(mir, context, function)?;
+    let mut generics_erased = false;
     for (index, (position, param)) in function.params.iter().enumerate().skip(skipped).enumerate() {
         let local = local_decl(function, *param)
             .ok_or_else(|| EmitError::new("class method parameter has no local declaration"))?;
         let is_rest = function.rest == Some(position);
-        let is_borrowed = crate::emitter::FunctionEmitter::new(mir, context, function)?
-            .takes_mutable_reference(*param)?;
+        let is_borrowed = method_emitter.takes_mutable_reference(*param)?;
         if is_rest || is_borrowed || callback_parameter(mir, local.ty).is_some() {
             let erased = if is_rest {
                 // The remaining arguments, as the array JavaScript binds.
@@ -364,16 +364,12 @@ fn erased_callable_adapter(
             // The adapter is the erased boundary of a method that may declare
             // its own Rust generics (`map<U>`): it spells none of them, so
             // they instantiate at `SmeltUnknown`.
-            if method_emitter.is_none() {
-                let mut emitter = crate::emitter::FunctionEmitter::new(mir, context, function)?;
-                emitter.erase_own_generics();
-                method_emitter = Some(emitter);
+            if !generics_erased {
+                method_emitter.erase_own_generics();
+                generics_erased = true;
             }
-            let Some(emitter) = &method_emitter else {
-                return Err(EmitError::new("class method adapter has no emitter"));
-            };
             args.push(RustExpr::atom(
-                emitter.erased_proto_argument(*param, &erased)?,
+                method_emitter.erased_proto_argument(*param, &erased)?,
             ));
             continue;
         }
@@ -439,13 +435,7 @@ fn erased_callable_adapter(
         // Rust method hands back the `SmeltFuture` of it, which crosses as an
         // erased promise of that payload. An async GENERATOR method returns
         // its generator (`Type::Generator`), which erases below like any value.
-        let emitter = match &method_emitter {
-            Some(emitter) => emitter,
-            None => method_emitter.insert(crate::emitter::FunctionEmitter::new(
-                mir, context, function,
-            )?),
-        };
-        emitter
+        method_emitter
             .erased_future_text(&RustExpr::path("smelt_result"), function.return_ty)?
             .into_string()
     } else if let Some(Type::None(absence)) = mir.types.get(function.return_ty) {
@@ -473,13 +463,7 @@ fn erased_callable_adapter(
         // projection alone dropped them, so `K.build(1).describe()` through
         // an erased class value found no method. A generic class keeps the
         // projection: its inline erasure needs the caller's render scope.
-        let emitter = match &method_emitter {
-            Some(emitter) => emitter,
-            None => method_emitter.insert(crate::emitter::FunctionEmitter::new(
-                mir, context, function,
-            )?),
-        };
-        emitter
+        method_emitter
             .erased_value_text(&RustExpr::path("smelt_result"), function.return_ty)?
             .into_string()
     } else {

@@ -25,6 +25,21 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
+/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
+/// of two equally close candidates, the even one.
+#[allow(dead_code)]
+fn smelt_shortest_exponential(value: f64) -> String {
+    let text = format!("{value:e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
+    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
+    if digits < 16 { return text; }
+    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
+    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
+    if halfway.total_cmp(&1.0).is_ne() { return text; }
+    let even = format!("{value:.*e}", digits - 1);
+    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
+}
+
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
@@ -32,7 +47,7 @@ fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     if value == 0.0 { return "0".to_owned(); }
     if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
     if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = format!("{value:e}");
+    let exponential = smelt_shortest_exponential(value);
     let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
@@ -1121,6 +1136,16 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The 64 bits an integer view stores of a JavaScript number: its integer part
+/// modulo 2^64, and 0 for `NaN` and the infinities.
+#[allow(dead_code)]
+fn smelt_host_buffer_to_integer(value: f64) -> i64 {
+    if value.abs() < 9_223_372_036_854_775_808.0 { return value as i64; }
+    let remainder = value % 18_446_744_073_709_551_616.0;
+    let magnitude = (remainder.abs() as u64).cast_signed();
+    if remainder < 0.0 { magnitude.wrapping_neg() } else { magnitude }
+}
+
 /// A WHATWG `Headers` list: ordered name/value pairs, case-insensitive
 /// names, comma-joined reads, and the `Set-Cookie` carve-out.
 #[derive(Clone)]
@@ -1354,17 +1379,10 @@ impl SmeltTypedArrayKind {
     }
     fn encode_bytes(self, value: f64) -> [u8; 8] {
         match self {
-            Self::Int8 => [(value as i64 as i8) as u8, 0, 0, 0, 0, 0, 0, 0],
-            Self::Uint8 => [(value as i64 as u8), 0, 0, 0, 0, 0, 0, 0],
+            Self::Int8 | Self::Uint8 | Self::Int16 | Self::Uint16 | Self::Int32 | Self::Uint32 | Self::BigInt64 | Self::BigUint64 => smelt_host_buffer_to_integer(value).to_le_bytes(),
             Self::Uint8Clamped => [(if value.is_nan() { 0.0 } else { value.round_ties_even().clamp(0.0, 255.0) }) as u8, 0, 0, 0, 0, 0, 0, 0],
-            Self::Int16 => { let mut out = [0_u8; 8]; out[..2].copy_from_slice(&(value as i64 as i16).to_le_bytes()); out },
-            Self::Uint16 => { let mut out = [0_u8; 8]; out[..2].copy_from_slice(&(value as i64 as u16).to_le_bytes()); out },
-            Self::Int32 => { let mut out = [0_u8; 8]; out[..4].copy_from_slice(&(value as i64 as i32).to_le_bytes()); out },
-            Self::Uint32 => { let mut out = [0_u8; 8]; out[..4].copy_from_slice(&(value as i64 as u32).to_le_bytes()); out },
             Self::Float32 => { let mut out = [0_u8; 8]; out[..4].copy_from_slice(&(value as f32).to_le_bytes()); out },
             Self::Float64 => value.to_le_bytes(),
-            Self::BigInt64 => (value as i64).to_le_bytes(),
-            Self::BigUint64 => (value as i64 as u64).to_le_bytes(),
         }
     }
 }

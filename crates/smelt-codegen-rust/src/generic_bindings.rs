@@ -1370,7 +1370,11 @@ fn throw_channel_adapts(declared: &FunctionType, actual: &FunctionType) -> bool 
 
 /// Calls `visit` on each type parameter occurring anywhere inside `ty`, stopping
 /// at the first one it answers `true` for.
-fn visit_type_params(mir: &Mir, ty: TypeId, visit: &mut dyn FnMut(Symbol) -> bool) -> bool {
+pub(crate) fn visit_type_params(
+    mir: &Mir,
+    ty: TypeId,
+    visit: &mut dyn FnMut(Symbol) -> bool,
+) -> bool {
     match mir.types.get(ty) {
         Some(Type::TypeParam { name }) => visit(*name),
         Some(other) => other

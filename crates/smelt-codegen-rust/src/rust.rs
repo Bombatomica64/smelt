@@ -550,6 +550,24 @@ impl RustExpr {
         }
     }
 
+    /// The text as the value a block ends with (`{ value }`).
+    ///
+    /// Rust reads a block-like expression at the start of a statement as the
+    /// whole statement, so `{ match x { .. } + y }` does not parse. An operator
+    /// or a cast that begins with one is parenthesized.
+    #[must_use]
+    pub fn as_block_value(&self) -> std::borrow::Cow<'_, str> {
+        let operates = matches!(self.precedence, Precedence::Cast | Precedence::Loose);
+        let begins_with_block = ["match ", "{", "unsafe {"]
+            .iter()
+            .any(|opening| self.text.starts_with(opening));
+        if operates && begins_with_block {
+            std::borrow::Cow::Owned(format!("({})", self.text))
+        } else {
+            std::borrow::Cow::Borrowed(&self.text)
+        }
+    }
+
     /// Returns the rendered source text for this expression.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -830,6 +848,16 @@ mod tests {
             erased_string(&longer).as_str(),
             r#"SmeltUnknown::String(("a\"b".to_owned().to_uppercase()).into())"#
         );
+    }
+
+    /// A block value that begins with a block is no statement: it is parenthesized.
+    #[test]
+    fn a_block_value_does_not_begin_with_a_statement() {
+        let chosen = "match x { _ => 1.0 }";
+        let sum = RustExpr::loose(format!("{chosen} + y"));
+        assert_eq!(sum.as_block_value(), format!("({chosen} + y)"));
+        assert_eq!(RustExpr::atom(chosen).as_block_value(), chosen);
+        assert_eq!(RustExpr::loose("y + x").as_block_value(), "y + x");
     }
 
     /// Each binding level answers the two inlining questions on its own terms.

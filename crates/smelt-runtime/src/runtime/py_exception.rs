@@ -241,7 +241,9 @@ fn smelt_py_slice_positions(len: usize, start: Option<i64>, end: Option<i64>, st
     let mut positions = Vec::new();
     while (step > 0 && position < limit) || (step < 0 && position > limit) {
         positions.extend(usize::try_from(position).ok());
-        position += step;
+        //~ A step past `i64` is past the end too.
+        let Some(next) = position.checked_add(step) else { break };
+        position = next;
     }
     Ok(positions)
 }
