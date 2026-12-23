@@ -1,0 +1,52 @@
+//! `print`, `str`, `repr` and an f-string of a value whose type is a type
+//! parameter.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: the text of a `bool`, a `float`, an `int`, a
+/// `str`, `None`, a container, a dataclass and a class with its own `__str__`,
+/// each passed as a type parameter, alone, as `T | None` and as the items of a
+/// list, a tuple and a dict; in `print` with separators, `%s`, a padded f-string
+/// and an exception's arguments; in a lambda and a nested function.
+///
+/// Type preservation: the type argument writes the text, so every function
+/// stays generic and nothing of theirs reaches the erased runtime.
+#[test]
+fn text_of_a_type_parameter() -> TestResult {
+    let program = verified_program("type_parameter_text")?;
+    for name in [
+        "show",
+        "texts",
+        "several",
+        "maybe",
+        "items",
+        "pair",
+        "entries",
+        "failing",
+        "failing_two",
+        "through",
+        "nested",
+        "join",
+        "joined",
+        "as_texts",
+        "mapped",
+        "logged",
+        "nestlist",
+        "fun",
+        "padded",
+    ] {
+        let (_, generic) = program
+            .split_once(&format!("pub(crate) fn {name}<"))
+            .ok_or_else(|| format!("`{name}` is no longer generic"))?;
+        let body = generic
+            .split_once("{\n")
+            .and_then(|(_, rest)| rest.split("\n}\n").next())
+            .ok_or_else(|| format!("`{name}` has no body"))?;
+        ensure(
+            !body.contains("nknown") && !body.contains("SmeltPyValue"),
+            format!("a type parameter was erased to write its text:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

@@ -122,6 +122,17 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
                 ))));
             }
+            // A record handed in as another record type its object is seen at
+            // (`crate::structural_views`) is searched for as that object.
+            if self.sees_in_place(needle_ty, item_ty) {
+                let needle = self.rendered_at_type(
+                    &self.operand_expr(item)?,
+                    needle_ty,
+                    item_ty,
+                    &self.render_scope(),
+                )?;
+                return Ok(list_text.postfix(format!(".contains(&{})", needle.tight())));
+            }
             // An erased side can hold a value of the other side's type (an
             // `unknown[]` holding functions searched for `sameFn`), so both
             // sides meet as erased values and compare with SameValueZero. A

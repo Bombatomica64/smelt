@@ -240,6 +240,19 @@ impl FunctionEmitter<'_> {
                         ));
                     }
                 }
+            } else if function
+                .params
+                .get(index)
+                .is_some_and(|param| self.parameter_needs_mutable_reference_in(function, *param))
+            {
+                // A dict, an object, or a list of the callee's own element
+                // type: borrowed, as a call without the adapter borrows it.
+                let bindings = pinned.as_ref().map(|instance| &instance.bindings);
+                let kind = self.mutable_reference_kind(target_ty, bindings);
+                rendered_args.extend(
+                    self.render_static_call_argument(&kind, function, arg, bindings)?
+                        .map(RustExpr::into_string),
+                );
             } else if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
                 // The guard above declined the adapter for a callee whose
                 // callback parameter mentions a type parameter it emits, so the
