@@ -38,6 +38,7 @@ indexmap = { version = "2", features = ["serde"] }
 itertools = { version = "0.15" }
 litemap = { version = "0.8", default-features = false, features = ["alloc"] }
 memchr = { version = "2" }
+num-traits = { version = "0.2", features = ["i128"] }
 once_cell = { version = "1" }
 ordermap = { version = "1" }
 percent-encoding = { version = "2" }

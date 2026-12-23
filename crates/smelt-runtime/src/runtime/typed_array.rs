@@ -21,6 +21,25 @@
 // eleven views' names, element widths and `[object X]` tags cannot drift from
 // the erased face's answers for the same eleven classes.
 
+// Emit the integer conversion every integer element store shares: the concrete
+// views' (`SmeltTypedArrayKind::encode`) and the erased records'
+// (`smelt_host_buffer_encode_element`).
+// @smelt:item smelt_host_buffer_to_integer when element_store
+/// The 64 bits an integer view stores of a JavaScript number: its integer part
+/// modulo 2^64, and 0 for `NaN` and the infinities.
+//~ The low bits are what `ToInt8` .. `ToUint32` keep, because each narrower
+//~ modulus divides 2^64. `value as i64` alone is not that: it saturates.
+#[allow(dead_code)]
+fn smelt_host_buffer_to_integer(value: f64) -> i64 {
+    if value.abs() < 9_223_372_036_854_775_808.0 { return value as i64; }
+    //~ `%` is exact and keeps the sign; NaN and the infinities leave NaN, which casts to 0.
+    let remainder = value % 18_446_744_073_709_551_616.0;
+    let magnitude = (remainder.abs() as u64).cast_signed();
+    if remainder < 0.0 { magnitude.wrapping_neg() } else { magnitude }
+}
+
+// @smelt:item-end
+
 // Emit the element-kind enum: width, spec tag, and the element codec.
 //
 // One enum per element type rather than a generic parameter, because the kind
@@ -160,19 +179,14 @@ impl SmeltTypedArrayKind {
     //~ One element's little-endian bytes, low-order first.
     fn encode_bytes(self, value: f64) -> [u8; 8] {
         match self {
-            Self::Int8 => [(value as i64 as i8) as u8, 0, 0, 0, 0, 0, 0, 0],
-            Self::Uint8 => [(value as i64 as u8), 0, 0, 0, 0, 0, 0, 0],
+            //~ Little-endian, so a narrower element is the low bytes of the
+            //~ 64-bit one: the caller copies as many as its width.
+            Self::Int8 | Self::Uint8 | Self::Int16 | Self::Uint16 | Self::Int32 | Self::Uint32 | Self::BigInt64 | Self::BigUint64 => smelt_host_buffer_to_integer(value).to_le_bytes(),
             //~ The saturating write: `new Uint8ClampedArray([300])[0]`
             //~ is 255, not 44.
             Self::Uint8Clamped => [(if value.is_nan() { 0.0 } else { value.round_ties_even().clamp(0.0, 255.0) }) as u8, 0, 0, 0, 0, 0, 0, 0],
-            Self::Int16 => { let mut out = [0_u8; 8]; out[..2].copy_from_slice(&(value as i64 as i16).to_le_bytes()); out },
-            Self::Uint16 => { let mut out = [0_u8; 8]; out[..2].copy_from_slice(&(value as i64 as u16).to_le_bytes()); out },
-            Self::Int32 => { let mut out = [0_u8; 8]; out[..4].copy_from_slice(&(value as i64 as i32).to_le_bytes()); out },
-            Self::Uint32 => { let mut out = [0_u8; 8]; out[..4].copy_from_slice(&(value as i64 as u32).to_le_bytes()); out },
             Self::Float32 => { let mut out = [0_u8; 8]; out[..4].copy_from_slice(&(value as f32).to_le_bytes()); out },
             Self::Float64 => value.to_le_bytes(),
-            Self::BigInt64 => (value as i64).to_le_bytes(),
-            Self::BigUint64 => (value as i64 as u64).to_le_bytes(),
         }
     }
 }

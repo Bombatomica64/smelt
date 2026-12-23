@@ -3173,6 +3173,7 @@ dependencies = [
 name = "smelt-mir"
 version = "0.1.1"
 dependencies = [
+ "proptest",
  "serde",
  "smelt-frontend-ts",
  "smelt-hir",
@@ -3235,6 +3236,7 @@ dependencies = [
  "num-bigint 0.4.8",
  "num-integer",
  "num-traits",
+ "proptest",
  "rand 0.9.5",
  "regex",
  "regress",
@@ -4650,6 +4652,7 @@ dependencies = [
  "linux-raw-sys",
  "litemap",
  "memchr",
+ "num-traits",
  "once_cell",
  "ordermap",
  "percent-encoding",

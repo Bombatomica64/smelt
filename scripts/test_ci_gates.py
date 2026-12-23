@@ -464,7 +464,7 @@ class CiPin(unittest.TestCase):
     def test_the_real_file_holds_what_ci_asks_for(self):
         with open(ci_pin.CONFIG, encoding="utf-8") as handle:
             config = json.load(handle)
-        for tool in ("node", "typescript"):
+        for tool in ("node", "typescript", "antt"):
             self.assertTrue(ci_pin.pin(config, "tool", tool))
         for library in ("remeda", "radash", "hono", "es-toolkit"):
             self.assertRegex(ci_pin.pin(config, "ref", library), r"^[0-9a-f]{40}$")
@@ -566,6 +566,16 @@ class CiGates(unittest.TestCase):
             self.assertEqual(len(check_ci_gates.pin_violations("x.yml", text)), 1, text)
         self.assertEqual(check_ci_gates.pin_violations(
             "x.yml", "node-version: ${{ steps.pins.outputs.node }}\n"), [])
+
+    def test_a_proofs_workflow_that_misses_the_prover_is_refused(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, ".github/workflows/proofs.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(check_ci_gates.proof_violations(text, root), [])
+        for part in ("check_proofs.py --build", "- 'crates/smelt-mir/src/opt/index_bounds/**'"):
+            self.assertEqual(len(check_ci_gates.proof_violations(text.replace(part, ""), root)), 1)
+        with tempfile.TemporaryDirectory() as empty:
+            self.assertEqual(len(check_ci_gates.proof_violations(text, empty)), len(check_ci_gates.PROOF_PATHS))
 
     def test_every_tier_runs_by_pattern(self):
         tiers = check_ci_gates.tier_violations

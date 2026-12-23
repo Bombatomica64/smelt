@@ -82,6 +82,9 @@ marks the read `IndexBounds::ProvenInBounds`, and codegen emits
    (`transfer.rs`), the projection (`rows.rs`) and the checker; the simplex, the
    paper backend, candidate selection and Houdini are untrusted.
 
+The rules of the difference-bound domain that is to replace the LP, and of `Interval`, are proved in
+AnTT on a model of them: `docs/antt-proofs.md`.
+
 ## Guards (tests)
 
 - Unit tests (`index_bounds/tests.rs`): forward loop, reverse loop (`i64`

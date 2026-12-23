@@ -25,6 +25,21 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
+/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
+/// of two equally close candidates, the even one.
+#[allow(dead_code)]
+fn smelt_shortest_exponential(value: f64) -> String {
+    let text = format!("{value:e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
+    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
+    if digits < 16 { return text; }
+    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
+    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
+    if halfway.total_cmp(&1.0).is_ne() { return text; }
+    let even = format!("{value:.*e}", digits - 1);
+    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
+}
+
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
@@ -32,7 +47,7 @@ fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     if value == 0.0 { return "0".to_owned(); }
     if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
     if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = format!("{value:e}");
+    let exponential = smelt_shortest_exponential(value);
     let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
@@ -113,7 +128,7 @@ fn smelt_number_to_exponential(value: f64, digits: Option<usize>) -> String {
     } else if let Some(digits) = digits {
         smelt_number_round_significant(magnitude, digits + 1)
     } else {
-        let text = format!("{magnitude:e}");
+        let text = smelt_shortest_exponential(magnitude);
         let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
         (mantissa.bytes().filter(u8::is_ascii_digit).collect(), exponent.parse().unwrap_or(0))
     };
@@ -2263,6 +2278,16 @@ impl<K, V> SmeltRecord<K, V> {
 /// Return whether an erased object key is visible to JavaScript `for...in` iteration.
 fn smelt_object_has_host_marker(object: &SmeltObject) -> bool { object.store.borrow().has_internal_keys() && ["__smelt_abortcontroller", "__smelt_abortsignal", "__smelt_arraybuffer", "__smelt_sharedarraybuffer", "__smelt_int8array", "__smelt_uint8array", "__smelt_uint8clampedarray", "__smelt_int16array", "__smelt_uint16array", "__smelt_int32array", "__smelt_uint32array", "__smelt_float32array", "__smelt_float64array", "__smelt_bigint64array", "__smelt_biguint64array", "__smelt_buffer", "__smelt_dataview", "__smelt_weakmap", "__smelt_weakset", "__smelt_file", "__smelt_blob", "__smelt_headers", "__smelt_urlsearchparams", "__smelt_url", "__smelt_crypto_key", "__smelt_request", "__smelt_response", "__smelt_textencoder", "__smelt_textdecoder", "__smelt_eventemitter", "__smelt_httpserver", "__smelt_incomingmessage", "__smelt_serverresponse", "__smelt_formdata", "__smelt_databasesync", "__smelt_statementsync", "__smelt_readablestream", "__smelt_domexception", "__smelt_intl_collator", "__smelt_intl_displaynames", "__smelt_intl_durationformat", "__smelt_intl_listformat", "__smelt_intl_locale", "__smelt_intl_numberformat", "__smelt_intl_pluralrules", "__smelt_intl_segmenter", "__smelt_number", "__smelt_boolean", "__smelt_string", "__smelt_symbol", "__smelt_builtin_namespace", "__smelt_global_object"].iter().any(|marker| object.contains_key(marker)) }
 fn smelt_record_has_host_marker<V>(record: &SmeltRecord<JsString, V>) -> bool { record.store.borrow().has_internal_keys() && ["__smelt_abortcontroller", "__smelt_abortsignal", "__smelt_arraybuffer", "__smelt_sharedarraybuffer", "__smelt_int8array", "__smelt_uint8array", "__smelt_uint8clampedarray", "__smelt_int16array", "__smelt_uint16array", "__smelt_int32array", "__smelt_uint32array", "__smelt_float32array", "__smelt_float64array", "__smelt_bigint64array", "__smelt_biguint64array", "__smelt_buffer", "__smelt_dataview", "__smelt_weakmap", "__smelt_weakset", "__smelt_file", "__smelt_blob", "__smelt_headers", "__smelt_urlsearchparams", "__smelt_url", "__smelt_crypto_key", "__smelt_request", "__smelt_response", "__smelt_textencoder", "__smelt_textdecoder", "__smelt_eventemitter", "__smelt_httpserver", "__smelt_incomingmessage", "__smelt_serverresponse", "__smelt_formdata", "__smelt_databasesync", "__smelt_statementsync", "__smelt_readablestream", "__smelt_domexception", "__smelt_intl_collator", "__smelt_intl_displaynames", "__smelt_intl_durationformat", "__smelt_intl_listformat", "__smelt_intl_locale", "__smelt_intl_numberformat", "__smelt_intl_pluralrules", "__smelt_intl_segmenter", "__smelt_number", "__smelt_boolean", "__smelt_string", "__smelt_symbol", "__smelt_builtin_namespace", "__smelt_global_object"].iter().any(|marker| record.has_text_key(marker)) }
+/// The 64 bits an integer view stores of a JavaScript number: its integer part
+/// modulo 2^64, and 0 for `NaN` and the infinities.
+#[allow(dead_code)]
+fn smelt_host_buffer_to_integer(value: f64) -> i64 {
+    if value.abs() < 9_223_372_036_854_775_808.0 { return value as i64; }
+    let remainder = value % 18_446_744_073_709_551_616.0;
+    let magnitude = (remainder.abs() as u64).cast_signed();
+    if remainder < 0.0 { magnitude.wrapping_neg() } else { magnitude }
+}
+
 /// Return the byte-backed host marker a record carries, if any.
 fn smelt_host_buffer_marker(map: &SmeltObject) -> Option<&'static str> { if !map.store.borrow().has_internal_keys() { return None; } ["__smelt_arraybuffer", "__smelt_sharedarraybuffer", "__smelt_int8array", "__smelt_uint8array", "__smelt_uint8clampedarray", "__smelt_int16array", "__smelt_uint16array", "__smelt_int32array", "__smelt_uint32array", "__smelt_float32array", "__smelt_float64array", "__smelt_bigint64array", "__smelt_biguint64array", "__smelt_buffer", "__smelt_dataview"].into_iter().find(|marker| map.contains_key(marker)) }
 /// Whether an erased value is a *view* over byte storage (`ArrayBuffer.isView`).
@@ -2275,8 +2300,6 @@ fn smelt_host_buffer_element_kind(marker: &str) -> Option<(&'static str, usize)>
 fn smelt_host_buffer_stride(marker: &str) -> usize { smelt_host_buffer_element_kind(marker).map_or(1, |(_, width)| width) }
 /// Read one raw byte out of a `bytes` storage list, zero past the end.
 fn smelt_host_buffer_raw_byte(bytes: &[SmeltUnknown], index: usize) -> u8 { match bytes.get(index) { Some(SmeltUnknown::Number(value)) if value.is_finite() => *value as i64 as u8, _ => 0 } }
-/// Coerce a JavaScript number to the integer an integer view stores.
-fn smelt_host_buffer_to_integer(value: f64) -> i64 { if value.is_finite() { value.trunc() as i64 } else { 0 } }
 /// Decode the element of type `kind` starting at byte `offset`.
 fn smelt_host_buffer_decode_element(kind: &str, bytes: &[SmeltUnknown], offset: usize) -> SmeltUnknown { let mut raw = [0u8; 8]; let width = smelt_host_buffer_kind_width(kind); for index in 0..width { raw[index] = smelt_host_buffer_raw_byte(bytes, offset + index); } SmeltUnknown::Number(match kind { "int8" => i8::from_le_bytes([raw[0]]) as f64, "uint8" => raw[0] as f64, "uint8clamped" => raw[0] as f64, "int16" => i16::from_le_bytes([raw[0], raw[1]]) as f64, "uint16" => u16::from_le_bytes([raw[0], raw[1]]) as f64, "int32" => i32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as f64, "uint32" => u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as f64, "float32" => f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as f64, "float64" => f64::from_le_bytes(raw), "bigint64" => i64::from_le_bytes(raw) as f64, "biguint64" => u64::from_le_bytes(raw) as f64, _ => raw[0] as f64 }) }
 /// The byte width of an element tag, for the decode buffer above.
