@@ -212,13 +212,13 @@ fn smelt_list_mirror_on(address: usize, from: Option<usize>, element: usize) {
 
 /// Hold (`hold`) or release the buffer at `address` for its link to `other`.
 fn smelt_list_hold(address: usize, other: usize, hold: bool) {
-    let released = SMELT_LIST_LINKS.with(|links| { let links = links.borrow(); let end = links.get(&address)?.ends.iter().find(|end| end.other == other)?; let mut held = end.held.borrow_mut(); if held.is_some() == hold { return None; } Some(::std::mem::replace(&mut *held, if hold { end.own.upgrade() } else { None })) });
+    let released = SMELT_LIST_LINKS.with(|links| { let links = links.borrow(); let end = links.get(&address)?.ends.iter().find(|end| end.other == other)?; let mut buffer = end.held.borrow_mut(); if buffer.is_some() == hold { return None; } Some(::std::mem::replace(&mut *buffer, if hold { end.own.upgrade() } else { None })) });
     if released.is_some() { smelt_list_held_changed(&[(address, other)], hold); }
 }
 
 /// Record that `ends` are held (`hold`) or no longer are.
 fn smelt_list_held_changed(ends: &[(usize, usize)], hold: bool) {
-    let count = SMELT_LIST_HELD.with(|held| { let mut held = held.borrow_mut(); for end in ends { if hold { held.insert(*end); } else { held.remove(end); } } held.len() });
+    let count = SMELT_LIST_HELD.with(|all| { let mut all = all.borrow_mut(); for end in ends { if hold { all.insert(*end); } else { all.remove(end); } } all.len() });
     SMELT_LIST_HELD_COUNT.with(|total| total.set(count));
 }
 
