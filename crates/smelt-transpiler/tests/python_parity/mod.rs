@@ -10,6 +10,7 @@ mod generic_callables;
 mod generic_union_containers;
 mod instance_tests;
 mod literal_types;
+mod loops;
 mod subclass_slots;
 mod union_type_arguments;
 mod value_positions;
