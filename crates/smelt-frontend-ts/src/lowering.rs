@@ -1469,6 +1469,9 @@ struct ModuleBuilder<'ctx> {
     /// at an assumed type to reach a fixed point
     /// (`ModuleBuilder::constructor_function_field_type`).
     pinned_nodes: Vec<(usize, smelt_hir::LocalId, smelt_hir::TypeId)>,
+    /// How many plain links of an optional chain were lowered on an erased
+    /// value so far (`stdlib::optional_call`).
+    erased_chain_receivers: usize,
     /// Optional erased calls being lowered (by node address), so the call
     /// re-lowered inside its present arm is not claimed again
     /// (`optional_erased_receiver_call`).

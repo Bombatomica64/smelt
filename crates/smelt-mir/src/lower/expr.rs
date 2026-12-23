@@ -244,7 +244,7 @@ impl LoweringCtx<'_> {
                 };
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    return self.assign_temp(
+                    return self.place_source_call_op(
                         expr.ty,
                         expr.span,
                         Rvalue::BoundField {
@@ -256,10 +256,11 @@ impl LoweringCtx<'_> {
                 }
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                Operand::Copy(Place::Field {
+                let read = Operand::Copy(Place::Field {
                     base,
                     field: *field,
-                })
+                });
+                self.placed_member_read(receiver_ty, read, &expr)?
             }
             ExprKind::Index { receiver, index } => {
                 let IndexedReceiver {
@@ -294,12 +295,13 @@ impl LoweringCtx<'_> {
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                Operand::Copy(Place::Index {
+                let read = Operand::Copy(Place::Index {
                     base,
                     index: Box::new(index_operand),
                     negative: self.negative_index_policy(expr.span),
                     bounds: crate::IndexBounds::Total,
-                })
+                });
+                self.placed_member_read(receiver_ty, read, &expr)?
             }
             // A record lookup asserted present is one read of the entry, not a
             // lookup held in a temporary and then checked.
@@ -1515,8 +1517,8 @@ impl LoweringCtx<'_> {
     /// with the fallback lowered inside the nullish arm only. The nullish arm
     /// keeps the original rvalue, so the value it selects is rendered exactly
     /// as before; the present arm is a plain read, which the emitter narrows
-    /// (`Optional<T>` to `T`, or the erased value as is). Only those two
-    /// result shapes take the branch; any other (a widened union, an element
+    /// (`Optional<T>` to `T` or to the erased value, or the value as is). Only
+    /// those result shapes take the branch; any other (a widened union, an element
     /// read whose absence is not an `Option`) keeps the eager form.
     ///
     /// `absent` and `select` name the operation: `null` (either absence) and
@@ -1533,6 +1535,8 @@ impl LoweringCtx<'_> {
         if self.hir_expr_is_eager_safe(fallback)? {
             return Ok(None);
         }
+        // The present arm of an erased result erases the value it reads.
+        let erases = self.krate.types.get(ty) == Some(&Type::Unknown);
         // Only a local is read twice (by the test and by an arm) for free.
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = optional
         else {
@@ -1541,7 +1545,7 @@ impl LoweringCtx<'_> {
         let optional_ty = self.mir_local(*local)?.ty;
         let optional_shape = self.krate.types.get(optional_ty);
         let shapes_agree = if let Some(Type::Optional(inner, _)) = optional_shape {
-            *inner == ty
+            *inner == ty || optional_ty == ty || erases
         } else {
             optional_shape == Some(&Type::Unknown)
                 && self.krate.types.get(ty) == Some(&Type::Unknown)
@@ -1606,6 +1610,32 @@ impl LoweringCtx<'_> {
         Ok(Some(Operand::Copy(Place::Local(dest))))
     }
 
+    /// Whether a member read off a value of type `receiver` throws when the
+    /// value is absent: only an erased value can be, and still have the member
+    /// read (a typed one is proven present first).
+    fn member_read_can_throw(&self, receiver: TypeId) -> bool {
+        matches!(
+            self.krate.types.get(receiver),
+            Some(Type::Unknown | Type::TypeParam { .. })
+        )
+    }
+
+    /// The operand of the member read `read`, off a value of type `receiver`:
+    /// inside a `try`, one that can throw is evaluated here, with the handler
+    /// as its unwind edge.
+    fn placed_member_read(
+        &mut self,
+        receiver: TypeId,
+        read: Operand,
+        expr: &Expr,
+    ) -> Result<Operand, LowerError> {
+        if self.current_exception_handler().is_some() && self.member_read_can_throw(receiver) {
+            self.place_source_call_op(expr.ty, expr.span, Rvalue::Use(read))
+        } else {
+            Ok(read)
+        }
+    }
+
     /// Whether evaluating `expr_id` eagerly is unobservable: it reads values
     /// and builds literals, calls nothing, and asserts nothing that can fail.
     ///
@@ -1627,6 +1657,13 @@ impl LoweringCtx<'_> {
             {
                 return Ok(false);
             }
+        }
+        // A member of an erased value: the read throws when the value is
+        // absent (`x && !!x[k]`).
+        if let ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } = kind
+            && self.member_read_can_throw(self.hir_expr(receiver)?.ty)
+        {
+            return Ok(false);
         }
         let leaf_or_read = matches!(
             kind,

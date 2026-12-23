@@ -59,9 +59,14 @@ impl FunctionEmitter<'_> {
                 )));
             }
             let mapped = self.rendered_at_type(&value, field_ty, dest_ty, &self.render_scope())?;
+            let absent = if matches!(self.mir.types.get(dest_ty), Some(Type::Unknown)) {
+                self.absent_value()?
+            } else {
+                self.default_value(dest_ty)?
+            };
             Ok(receiver_text.postfix(format!(
                 ".as_ref().map_or({}, |_smelt_value| {mapped})",
-                self.default_value(dest_ty)?.delimited(),
+                absent.delimited(),
                 mapped = mapped.delimited()
             )))
         } else {
@@ -378,6 +383,25 @@ impl FunctionEmitter<'_> {
     ) -> Result<(RustExpr, TypeId, bool), EmitError> {
         let receiver_ty = self.operand_ty(receiver)?;
         let receiver_text = self.operand_expr(receiver)?;
+        // An erased receiver holds its absence as a tag, under any `Option`
+        // around it: `?.` tests the value, and a read off an absent one throws.
+        let (base, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, receiver_ty);
+        if matches!(self.mir.types.get(base), Some(Type::Unknown)) {
+            let value = receiver_text.cloned_value();
+            let held = match (undefined, null) {
+                (true, true) => value.postfix(".flatten()"),
+                (false, false) => {
+                    RustExpr::chain(format!("Some({value})", value = value.delimited()))
+                }
+                _ => value,
+            };
+            return Ok((
+                held.postfix(".filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value))"),
+                base,
+                true,
+            ));
+        }
         // `?.` on a `T | null | undefined` (`Option<Option<T>>`) reads `T`
         // when present at both layers: the two absences are one `None` here.
         if let Some(&Type::Optional(inner, _)) = self.mir.types.get(receiver_ty)
@@ -414,7 +438,7 @@ impl FunctionEmitter<'_> {
         // that was passed, but erased.
         let selected = if matches!(self.mir.types.get(*inner), Some(Type::Unknown)) {
             optional_text.postfix(format!(
-                ".filter(|smelt_value| !matches!(smelt_value, SmeltUnknown::Undefined)).unwrap_or_else(|| {fallback_text})",
+                ".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value)).unwrap_or_else(|| {fallback_text})",
                 fallback_text = fallback_text.delimited()
             ))
         } else {

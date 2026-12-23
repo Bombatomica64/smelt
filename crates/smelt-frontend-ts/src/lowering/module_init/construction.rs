@@ -72,6 +72,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             fn_ctx: FnCtx::default(),
             array_view_receivers: Vec::new(),
             pinned_nodes: Vec::new(),
+            erased_chain_receivers: 0,
             claimed_optional_calls: Vec::new(),
             keep_enclosing_this: false,
             asymmetric_matchers_lowered: 0,
