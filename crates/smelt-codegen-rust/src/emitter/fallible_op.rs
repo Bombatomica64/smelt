@@ -547,6 +547,13 @@ impl FunctionEmitter<'_> {
                     self.none_ty,
                 )
             }
+            Rvalue::PropertyReadCheck { read } => (
+                RenderedCall::plain(RustExpr::atom(format!(
+                    "drop({})",
+                    self.operand_expr(read)?.delimited()
+                ))),
+                self.none_ty,
+            ),
             Rvalue::PythonListRead { list, index } => {
                 let list_ty = self.operand_ty(list)?;
                 let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
