@@ -1,6 +1,6 @@
 //! The cases of `proofs/cases/int32.json`, asked of [`Int32Prover`].
 //!
-//! AnTT runs the same file on the model of the prover that it proves sound
+//! `AnTT` runs the same file on the model of the prover that it proves sound
 //! (`docs/antt-proofs.md`), so a rule that changes here and not there, or the
 //! other way round, fails one of the two.
 
@@ -224,6 +224,7 @@ impl Case {
     }
 }
 
+/// Every case of the file gets the answer it states.
 #[test]
 fn the_prover_answers_the_shared_cases() -> Result<(), String> {
     let path = concat!(
