@@ -1,6 +1,6 @@
 //! Optional calls (`f?.(..)`).
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: an optional call through a value typed
@@ -45,5 +45,21 @@ fn optional_call_ends_chain() -> TestResult {
     ensure(
         program.contains("smelt_optional_link: Option<JsString>"),
         format!("the tested link is stored at its own type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a method called through `?.` on an optional host
+/// object (`AbortSignal`), an `any` value and a typed record. An absent one
+/// ends the call before its arguments run.
+///
+/// Type preservation, on the same source: no made-up callback stands in for the
+/// method of an absent receiver.
+#[test]
+fn optional_calls_on_host_objects() -> TestResult {
+    let program = verified_program("optional_calls_on_host_objects", &[])?;
+    let listen = generated_fn(&program, "listen")?;
+    ensure(
+        listen.contains("signal.is_none()") || listen.contains("if let Some("),
+        format!("the receiver is not tested before the call:\n{listen}"),
     )
 }

@@ -481,12 +481,7 @@ impl ModuleBuilder<'_> {
         let types = self.arrow_callback_param_types_with_hint(arrow, contextual.as_ref())?;
         let mut params = Vec::new();
         for (index, (param, mut ty)) in arrow.params.items.iter().zip(types).enumerate() {
-            let defaulted = matches!(param.pattern, BindingPattern::BindingIdentifier(_))
-                && param
-                    .initializer
-                    .as_deref()
-                    .is_some_and(|initializer| !self.initializer_is_type_zero_default(initializer));
-            if param.optional || defaulted {
+            if param.optional || self.parameter_default(param, ty).is_some() {
                 ty = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty);
             }
             let (name, span) = match &param.pattern {

@@ -511,8 +511,8 @@ pub struct FunctionType {
     /// The rest parameter's type still appears in `params`; this flag records
     /// source call semantics so array parameters are not confused with `...args`.
     pub rest: Option<usize>,
-    /// Number of leading parameters a call may not omit (those before the
-    /// first optional, defaulted or rest one). Not `Function.length`, which an
+    /// Number of leading parameters a call may not omit (those up to
+    /// the last one before a rest that is neither optional nor defaulted). Not `Function.length`, which an
     /// optional `b?` does not stop: see the value's own `length`.
     ///
     /// This differs from `params.len()` when later parameters have defaults or
@@ -532,6 +532,18 @@ pub struct FunctionType {
     pub is_async: bool,
     /// Whether calls can leave through a source-language throw.
     pub may_throw: bool,
+}
+
+impl FunctionType {
+    /// Whether a call may omit the argument of parameter `index`, one that is
+    /// optional or has a default. A rest parameter collects arguments instead.
+    #[must_use]
+    pub fn may_omit(&self, index: usize) -> bool {
+        self.rest != Some(index)
+            && self
+                .required_params
+                .is_some_and(|required| index >= required)
+    }
 }
 
 /// Interns and deduplicates types.

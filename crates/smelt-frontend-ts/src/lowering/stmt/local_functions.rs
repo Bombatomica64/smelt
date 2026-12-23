@@ -6,6 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::RestParam;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use oxc::ast::ast::BindingPattern;
 use smelt_hir::{
@@ -50,12 +51,7 @@ impl ModuleBuilder<'_> {
                 };
                 Some(RestParam { index, item_ty })
             });
-            let required_params = arrow
-                .params
-                .items
-                .iter()
-                .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                .unwrap_or(arrow.params.items.len());
+            let required_params = Self::required_parameter_count(&arrow.params);
             let return_ty = arrow
                 .return_type
                 .as_ref()
@@ -322,7 +318,7 @@ impl ModuleBuilder<'_> {
             let mut closure_params = Vec::new();
             let mut param_names = HashSet::new();
             let mut saved_locals = Vec::new();
-            let mut defaulted_params = Vec::new();
+            let mut bound_params = Vec::new();
 
             // A nested `function` that reads its own `arguments` is variadic: the
             // object is the ACTUAL argument list, which a declared-arity signature
@@ -344,14 +340,7 @@ impl ModuleBuilder<'_> {
             // recorded for every nested declaration, not only the variadic one:
             // without it a call that omits a defaulted or optional argument
             // looked short of the declared arity and lost every argument.
-            let source_required_params = Some(
-                function
-                    .params
-                    .items
-                    .iter()
-                    .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                    .unwrap_or(function.params.items.len()),
-            );
+            let source_required_params = Some(Self::required_parameter_count(&function.params));
             if let Some(forwarding) = &arguments_forwarding {
                 closure_params.extend(forwarding.params.iter().cloned());
                 param_tys.extend(forwarding.param_tys.iter().copied());
@@ -405,18 +394,21 @@ impl ModuleBuilder<'_> {
                 param_tys.push(ty);
                 if let Some(source_name) = source_name {
                     param_names.insert(source_name.clone());
-                    if let Some(initializer) = default_initializer {
-                        defaulted_params.push((
-                            local,
-                            ty,
-                            initializer,
-                            symbol,
-                            source_name.clone(),
-                            param_span,
-                        ));
-                    }
                     saved_locals.push((source_name.clone(), this.scope.bind(source_name, local)));
+                } else {
+                    let mut names = Vec::new();
+                    Self::binding_pattern_names(&param.pattern, &mut names);
+                    for name in names {
+                        saved_locals.push((name.clone(), this.scope.lookup(name.as_str())));
+                        param_names.insert(name);
+                    }
                 }
+                bound_params.extend(BoundParam::new(
+                    param,
+                    default_initializer,
+                    (local, ty),
+                    (symbol, param_span),
+                ));
             }
 
             // Lower an optional `...rest` parameter exactly as top-level functions,
@@ -578,8 +570,7 @@ impl ModuleBuilder<'_> {
                 // Defaults run first, in callee scope, before any body
                 // statement; each rebinds its parameter name to the applied
                 // local, which the `saved_locals` restore below undoes.
-                let mut lowering_result =
-                    this.apply_parameter_defaults(defaulted_params, &mut closure_body);
+                let mut lowering_result = this.bind_parameters(bound_params, &mut closure_body);
                 for statement in
                     crate::lowering::hoisting::hoisted_statements(&function_body.statements)
                 {
@@ -747,14 +738,7 @@ impl ModuleBuilder<'_> {
         Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
             params,
             rest: None,
-            required_params: Some(
-                arrow
-                    .params
-                    .items
-                    .iter()
-                    .position(|param| param.optional || Self::formal_parameter_has_default(param))
-                    .unwrap_or(arrow.params.items.len()),
-            ),
+            required_params: Some(Self::required_parameter_count(&arrow.params)),
             mutable_params,
             return_ty,
             is_async: arrow.r#async,
