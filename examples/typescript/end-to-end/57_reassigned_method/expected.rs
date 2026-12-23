@@ -866,7 +866,6 @@ impl Router {
     return _smelt_tmp_3;
     }
     fn route(&self, path: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-    let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_11: JsString;
     let before: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(path.clone()) };
@@ -878,8 +877,8 @@ impl Router {
     let after: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(path.clone()) };
     let _smelt_tmp_7: JsString = self.0.borrow().log.clone();
     let _smelt_tmp_8: JsString = self.describe(path);
-    _smelt_tmp_9 = _smelt_tmp_7 + &_smelt_tmp_8;
-    self.0.borrow_mut().log = _smelt_tmp_9;
+    self.0.borrow_mut().log = _smelt_tmp_7;
+    self.0.borrow_mut().log.push_str(&_smelt_tmp_8);
     _smelt_tmp_10 = before + &JsString::from(",");
     _smelt_tmp_11 = _smelt_tmp_10 + &after;
     return Ok(_smelt_tmp_11);
