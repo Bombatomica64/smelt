@@ -5,6 +5,7 @@
 //! into each other without a conflict; two modules do not.
 
 mod dynamic_values;
+mod float_text;
 mod function_identity;
 mod generic_callables;
 mod generic_union_containers;

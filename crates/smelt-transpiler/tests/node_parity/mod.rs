@@ -26,6 +26,7 @@ mod list_identity;
 mod loops;
 mod narrowed_optionals;
 mod null_type_arguments;
+mod number_text;
 mod one_type_argument_per_call;
 mod optional_calls;
 mod overloaded_callables;
