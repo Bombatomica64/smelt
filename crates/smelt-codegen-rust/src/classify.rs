@@ -826,6 +826,12 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             viewed.push(name);
         }
     });
+    viewed.extend(
+        crate::dict_adoption::record_flows(mir)
+            .read_as_dictionaries
+            .into_iter()
+            .filter(|name| liftable(*name)),
+    );
     // A record seen through an erased view hands out the records its fields
     // hold through that same view: `merge(target, source)` reads
     // `target.a`, merges `source.a` into it and writes it back, and the

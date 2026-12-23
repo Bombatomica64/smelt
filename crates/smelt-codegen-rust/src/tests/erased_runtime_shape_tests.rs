@@ -81,15 +81,15 @@ export function isThenable(value: unknown): boolean {
     // One property read off the erased value, which answers a promise's
     // inherited `then`, instead of a copy of its own entries. `?.` answers
     // `undefined` for a `null` value, and an absent property is the optional
-    // slot's `None`.
+    // slot's `None`. `!!` asks the value read: a `then` of `null` or `0` is
+    // there and false.
     assert_eq!(
         rust_items(&source, &["fn is_thenable"]),
         r#"fn is_thenable(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: SmeltUnknown = Some(value.clone()).filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value)).as_ref().map_or(SmeltUnknown::Undefined, |_smelt_value| smelt_get_unknown_field(::std::borrow::Borrow::borrow(&_smelt_value), "then"));
-let _smelt_tmp_2: Option<SmeltUnknown> = if smelt_unknown_is_undefined(&_smelt_tmp_1) { None } else { Some(_smelt_tmp_1) };
-let _smelt_tmp_3: bool = !(_smelt_tmp_2.is_some());
-let _smelt_tmp_4: bool = !(_smelt_tmp_3);
-return _smelt_tmp_4;
+let _smelt_tmp_1: Option<SmeltUnknown> = Some(value.clone()).filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value)).as_ref().and_then(|_smelt_value| match smelt_get_unknown_field(::std::borrow::Borrow::borrow(&_smelt_value), "then") { SmeltUnknown::Undefined => None, _smelt_field => Some(_smelt_field) });
+let _smelt_tmp_2: bool = !(match _smelt_tmp_1.clone() { None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true });
+let _smelt_tmp_3: bool = !(_smelt_tmp_2);
+return _smelt_tmp_3;
 }"#
     );
 }

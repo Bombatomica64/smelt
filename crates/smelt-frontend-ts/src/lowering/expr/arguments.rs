@@ -132,8 +132,14 @@ impl ModuleBuilder<'_> {
             Argument::LogicalExpression(logical) => self.logical_expression(logical, body),
             Argument::UnaryExpression(unary) => self.unary_expression(unary, body),
             Argument::UpdateExpression(update) => self.update_expression(update, body),
-            Argument::ArrayExpression(array) => self.array_expression(array, body, None),
-            Argument::ObjectExpression(object) => self.object_expression(object, body, None),
+            Argument::ArrayExpression(array) => {
+                let record = self.inline_literal_record(array.span.start);
+                self.array_expression(array, body, record)
+            }
+            Argument::ObjectExpression(object) => {
+                let record = self.inline_literal_record(object.span.start);
+                self.object_expression(object, body, record)
+            }
             Argument::CallExpression(call) => self.call_expression(call, body),
             Argument::ChainExpression(chain) => self.chain_expression(chain, body),
             Argument::TemplateLiteral(template) => self.template_literal_expression(template, body),
@@ -247,8 +253,14 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match argument {
-            Argument::ArrayExpression(array) => self.array_expression(array, body, type_hint),
-            Argument::ObjectExpression(object) => self.object_expression(object, body, type_hint),
+            Argument::ArrayExpression(array) => {
+                let record = self.inline_literal_record(array.span.start);
+                self.array_expression(array, body, record.or(type_hint))
+            }
+            Argument::ObjectExpression(object) => {
+                let record = self.inline_literal_record(object.span.start);
+                self.object_expression(object, body, record.or(type_hint))
+            }
             Argument::ArrowFunctionExpression(arrow) => {
                 self.arrow_function_expression_with_hint(arrow, body, type_hint)
             }

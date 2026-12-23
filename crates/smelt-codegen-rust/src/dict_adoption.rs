@@ -27,9 +27,14 @@
 //! flows are found the way the IR spells them ([`record_flows`]): an
 //! assignment or move between locals, an element of a list, tuple or
 //! dictionary literal, a field of a record literal, a write to a field or an
-//! element, an argument against the callee's parameter, a `return` against
+//! element, both operands of a list concatenation, an argument against the
+//! callee's parameter, a `return` against
 //! the body's return type, looking through `Optional`, lists, tuples,
 //! dictionaries, a union's one record arm and same-named record properties.
+//!
+//! The same flows read the other way, a record handed to a dictionary slot
+//! ([`RecordFlows::read_as_dictionaries`]), make the record a live one too:
+//! the dictionary is a view of it, inside a list as on its own.
 //!
 //! An adopter is a reference record with views (the classification lifts it,
 //! and the runtime demand carries the view runtime), and the conversion makes
@@ -79,6 +84,10 @@ pub(crate) struct RecordFlows {
     /// which becomes a live view of it (`SmeltRecord::smelt_adopt_typed`), so
     /// the record must be a reference record with views.
     pub(crate) adopters: HashSet<Symbol>,
+    /// Every record a slot reads as a dictionary, wherever in the value it is
+    /// held (`double(rows)` at `items: Record<string, number>[]`): the slot
+    /// gets a live view of the record, so a write through it is the caller's.
+    pub(crate) read_as_dictionaries: HashSet<Symbol>,
 }
 
 /// The dictionary-to-record flows of every body (see
@@ -251,6 +260,11 @@ impl Flows<'_> {
         };
         match value {
             Rvalue::Use(operand) => self.operand_into(operand, slot),
+            // A new array holds the elements of both.
+            Rvalue::ListConcat { left, right } => {
+                self.operand_into(left, slot);
+                self.operand_into(right, slot);
+            }
             Rvalue::List(operands) | Rvalue::Set(operands) => {
                 if let Some(element) = element_of(self.mir) {
                     for operand in operands {
@@ -385,8 +399,9 @@ fn strip_optional(mir: &Mir, mut ty: TypeId) -> TypeId {
     ty
 }
 
-/// Record every adopter a value of type `value_ty` converted to type
-/// `slot_ty` reaches: a typed dictionary converted to a record, position by
+/// Record every record a value of type `value_ty` converted to type `slot_ty`
+/// shares with a dictionary: a typed dictionary converted to a record, and a
+/// record read as a dictionary, position by
 /// position through options, lists, tuples, dictionaries, a union's one
 /// record arm and the same-named properties of two records.
 fn pair_types(
@@ -423,7 +438,11 @@ fn pair_types(
         {
             pairs.adopters.insert(*name);
         }
-        (Some(Type::Dict(_, from)), Some(Type::Dict(_, to))) => {
+        (Some(Type::Class { name, .. }), Some(Type::Dict(_, _))) => {
+            pairs.read_as_dictionaries.insert(*name);
+        }
+        (Some(Type::Dict(_, from)), Some(Type::Dict(_, to)))
+        | (Some(Type::List(from)), Some(Type::List(to))) => {
             pair_types(mir, *from, *to, adopt, deeper, pairs);
         }
         (Some(Type::Tuple(from)), Some(Type::Tuple(to))) => {

@@ -898,8 +898,11 @@ impl RuntimeDemand {
         // A record built from a typed dictionary adopts it as a live view
         // (`crate::dict_adoption::RecordFlows::adopters`), which the live-view
         // runtime does, over the erased carrier and JavaScript strings.
+        // A record a list or tuple hands to a dictionary slot crosses through
+        // its erasure as one handed on its own does.
+        let flows = crate::dict_adoption::record_flows(mir);
         if demand.has(Need::JsString)
-            && !crate::dict_adoption::record_flows(mir).adopters.is_empty()
+            && !(flows.adopters.is_empty() && flows.read_as_dictionaries.is_empty())
         {
             demand.add(Need::Unknown);
         }

@@ -288,6 +288,37 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// Lower the key argument of a map method for a key slot of type
+    /// `key_ty`. An object key is lowered into the slot: a literal is built as
+    /// the key's record, and an object held at another type is converted, which
+    /// keeps the object it is. Every method that takes a key goes through here,
+    /// so a lookup compares the very value `set` stored.
+    fn map_key_argument(
+        &mut self,
+        argument: &Argument<'_>,
+        key_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if !matches!(self.ctx.krate.types.get(key_ty), Some(Type::Class { .. })) {
+            return self.collection_item_argument(argument, key_ty, body);
+        }
+        let key = self.argument_with_hint(argument, body, Some(key_ty))?;
+        let held = Self::expr_ty(body, key);
+        if self.map_key_type_compatible(key_ty, held)
+            || !matches!(
+                self.ctx.krate.types.get(held),
+                Some(Type::Class { .. } | Type::Dict(..))
+            )
+        {
+            return Ok(key);
+        }
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: key },
+            ty: key_ty,
+            span: self.span(argument.span().start, argument.span().end),
+        }))
+    }
+
     /// Lower direct TypeScript `Set` mutation methods.
     ///
     /// `receiver` is the pre-lowered set receiver (narrowed for optional chains).
@@ -403,7 +434,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let key_ty = *dict_key_ty;
-        let key = self.collection_item_argument(key_argument, key_ty, body)?;
+        let key = self.map_key_argument(key_argument, key_ty, body)?;
         if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -452,7 +483,7 @@ impl ModuleBuilder<'_> {
         };
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.collection_item_argument(key_argument, key_ty, body)?;
+        let key = self.map_key_argument(key_argument, key_ty, body)?;
         if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -508,7 +539,7 @@ impl ModuleBuilder<'_> {
                         "Map.set requires key and value arguments",
                     ));
                 };
-                let mut key = self.argument(key_argument, body)?;
+                let mut key = self.map_key_argument(key_argument, key_ty, body)?;
                 // Contextually type a fresh record at its Map value slot, just
                 // as a typed local would. Without this hint a mixed-field
                 // literal is first built as a dynamic dictionary and then
@@ -555,7 +586,7 @@ impl ModuleBuilder<'_> {
                         "Map.delete requires exactly one key argument",
                     ));
                 };
-                let mut key = self.argument(key_argument, body)?;
+                let mut key = self.map_key_argument(key_argument, key_ty, body)?;
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },

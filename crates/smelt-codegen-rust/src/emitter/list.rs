@@ -614,7 +614,16 @@ impl FunctionEmitter<'_> {
     /// resort and only when the crate already interns `List<Unknown>`. Returns
     /// `None` when no interned type covers both — the caller then reports an
     /// emit error rather than guessing.
+    ///
+    /// A record type covers a dictionary of its properties, and the element
+    /// stays the object it is: the record adopts the dictionary
+    /// (`crate::dict_adoption`), where the erased list would hold copies.
     fn narrowest_common_list_ty(&self, left: TypeId, right: TypeId) -> Option<TypeId> {
+        for (dictionary, record) in [(left, right), (right, left)] {
+            if self.record_covers_dictionary(record, dictionary) {
+                return self.find_type_id(&Type::List(record));
+            }
+        }
         let mut needed = self.type_union_members(left);
         needed.extend(self.type_union_members(right));
         needed.sort_unstable_by_key(|member| member.0);
@@ -645,6 +654,13 @@ impl FunctionEmitter<'_> {
         }
         let unknown_ty = self.find_type_id(&Type::Unknown)?;
         self.find_type_id(&Type::List(unknown_ty))
+    }
+
+    /// Whether `record` is a live record a dictionary of type `dictionary`
+    /// converts to as one object with it.
+    fn record_covers_dictionary(&self, record: TypeId, dictionary: TypeId) -> bool {
+        matches!(self.mir.types.get(record), Some(Type::Class { name, .. }) if self.context.is_live_record(*name))
+            && matches!(self.mir.types.get(dictionary), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key))
     }
 
     /// Return a type's union members, or the type itself when it is not a union.

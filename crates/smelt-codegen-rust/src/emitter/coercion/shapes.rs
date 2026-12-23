@@ -17,6 +17,8 @@ impl FunctionEmitter<'_> {
         self.has_dynamic_shape(inner)
             || self.structural_record_adapter_available(source, inner)
             || self.string_dict_record_adapter_available(source, inner)
+            || self.record_reads_as_dict(source, inner)
+            || self.host_value_reads_erased(source, inner)
             || matches!(
                 (self.mir.types.get(source), self.mir.types.get(inner)),
                 (Some(Type::Int), Some(Type::Float))
@@ -31,6 +33,42 @@ impl FunctionEmitter<'_> {
                     | (Some(Type::Dict(_, _)), Some(Type::Dict(_, _)))
                     | (Some(Type::Function(_)), Some(Type::Function(_)))
             )
+    }
+
+    /// Whether a generated record (a struct of declared fields) is asked for
+    /// at a dictionary type: the object of its own enumerable properties.
+    pub(super) fn record_reads_as_dict(&self, source: TypeId, target: TypeId) -> bool {
+        matches!(self.mir.types.get(target), Some(Type::Dict(_, _)))
+            && self
+                .structural_record_fields(source)
+                .is_some_and(|fields| !fields.is_empty())
+    }
+
+    /// Whether a concrete host value (`Blob`, `Headers`) is asked for at a
+    /// type whose adapters read an erased object: a collection, or the record
+    /// of an object type (`source as { type: string }` where `instanceof`
+    /// narrowed `source` to a `Blob`). A class is nominal, and a record every
+    /// member of which the host class exposes has its own adapter
+    /// (`structural_record_adapter`).
+    pub(super) fn host_value_reads_erased(&self, source: TypeId, target: TypeId) -> bool {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
+            return false;
+        };
+        let reads_erased = match self.mir.types.get(target) {
+            Some(Type::Dict(_, _) | Type::List(_) | Type::Set(_)) => true,
+            Some(Type::Class { name: record, .. }) => {
+                crate::classes::find_class(self.mir, *record).is_none()
+                    && self.can_extract_unknown_object_record(target)
+                    && !self.structural_record_adapter_available(source, target)
+            }
+            _ => false,
+        };
+        reads_erased
+            && self
+                .stdlib_class_of_symbol(*name)
+                .ok()
+                .flatten()
+                .is_some_and(smelt_stdlib::StdlibClass::erases_through_adapter)
     }
 
     /// Returns true when a string-keyed dictionary can fill a structural record.

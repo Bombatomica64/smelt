@@ -838,6 +838,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = asserted {
             return Ok(expr);
         }
+        if !is_assignment_target && let Some(expr) = self.asserted_host_member_read(member, body)? {
+            return Ok(expr);
+        }
         // `args.length` on a tuple rest with optional elements counts the
         // arguments given (`lowering::tuple_rest`).
         if !is_assignment_target && let Some(expr) = self.optional_tuple_rest_length(member, body) {

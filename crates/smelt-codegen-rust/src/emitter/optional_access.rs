@@ -149,6 +149,13 @@ impl FunctionEmitter<'_> {
             dest_inner,
             &self.render_scope(),
         )?;
+        // A payload with no layout of its own (`then?: Function`) keeps the
+        // `null` the object holds: only an absent property is `None`.
+        if self.is_erased_class_type(dest_inner) {
+            return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                "match {value_text} {{ SmeltUnknown::Undefined => None, _smelt_field => Some({mapped}) }}", value_text = value_text.delimited(), mapped = mapped.delimited()
+            )))));
+        }
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "match {value_text} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => None, _smelt_field => Some({mapped}) }}", value_text = value_text.delimited(), mapped = mapped.delimited()
         )))))

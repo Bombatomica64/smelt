@@ -55,3 +55,129 @@ fn class_value_slots() -> TestResult {
         format!("the class is read at the declared type:\n{bump}"),
     )
 }
+
+/// Behaviour, against Node: an object handed to a parameter that takes a
+/// dictionary or nothing is the caller's object there, so what the callee
+/// writes or keeps shows through the caller's name.
+///
+/// Type preservation, on the same source: the caller's object stays a struct.
+#[test]
+fn optional_dictionary_arguments() -> TestResult {
+    let program = verified_program("optional_dictionary_arguments", &[])?;
+    ensure(
+        program.contains("let annotated: SmeltRecord")
+            && !program.contains("let annotated: SmeltRecord<"),
+        "the annotated object is a struct",
+    )
+}
+
+/// Behaviour, against Node: a member of a `Blob` or a typed array read through
+/// an assertion to an object type is the host object's own member.
+///
+/// Type preservation, on the same source: the member is read at its type.
+#[test]
+fn asserted_host_members() -> TestResult {
+    let program = verified_program("asserted_host_members", &[])?;
+    ensure(
+        program.contains(".blob_type()") && program.contains(".byte_length()"),
+        "the members are the host types' own",
+    )
+}
+
+/// Behaviour, against Node: an optional member of an asserted value is absent
+/// only when the value is nullish or has no such property; a `null` it holds
+/// is `null`, and falsy.
+#[test]
+fn asserted_optional_members() -> TestResult {
+    let program = verified_program("asserted_optional_members", &[])?;
+    ensure(
+        !program.contains("if smelt_unknown_is_undefined(&_smelt_tmp_"),
+        "the chain answers the optional member itself",
+    )
+}
+
+/// Behaviour, against Node: a `Map` keyed by an object type keys on the
+/// object, not on what it holds.
+///
+/// Type preservation, on the same source: the keys are structs.
+#[test]
+fn object_map_keys() -> TestResult {
+    let program = verified_program("object_map_keys", &[])?;
+    ensure(
+        program.contains("let mut seen: SmeltJsMap<SmeltRecord")
+            && !program.contains("let mut seen: SmeltJsMap<SmeltRecord<"),
+        "the map is keyed by the object type",
+    )
+}
+
+/// Behaviour, against Node: a literal spelled where a type parameter takes it,
+/// alone, spread or beside a dictionary, is one object with what the callee
+/// sees.
+///
+/// Type preservation, on the same source: the literal is the struct its
+/// callbacks read, and literals differing only in their values share one.
+#[test]
+fn inline_literal_arguments() -> TestResult {
+    let program = verified_program("inline_literal_arguments", &[])?;
+    let literals = generated_fn(&program, "literals")?;
+    ensure(
+        !literals.contains("SmeltUnknown") && !literals.contains("SmeltRecord<"),
+        format!("each literal is a struct:\n{literals}"),
+    )?;
+    let mixed = generated_fn(&program, "mixed")?;
+    ensure(
+        !mixed.contains("SmeltUnknown") && mixed.contains("SmeltList<SmeltRecord"),
+        format!("the spread lists are one list of structs:\n{mixed}"),
+    )?;
+    let beside = generated_fn(&program, "beside")?;
+    ensure(
+        beside.contains("SmeltRecord<JsString, f64>") && !beside.contains("Inner {"),
+        format!("a literal beside a dictionary is one:\n{beside}"),
+    )
+}
+
+/// Behaviour, against Node: an array type with items before its rest holds
+/// each item as what it is.
+#[test]
+fn tuple_rest_items() -> TestResult {
+    verified_program("tuple_rest_items", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a literal without an annotation holds the class
+/// instance it is given, so a write through either shows through the other.
+///
+/// Type preservation, on the same source: the literal is a struct with a field
+/// of the class.
+#[test]
+fn literal_class_parts() -> TestResult {
+    let program = verified_program("literal_class_parts", &[])?;
+    let hold = generated_fn(&program, "hold")?;
+    ensure(
+        hold.contains("cell: Cell") && !hold.contains("SmeltUnknown"),
+        format!("the instance is read at its class:\n{hold}"),
+    )
+}
+
+/// Behaviour, against Node: a list of records handed to a list of
+/// dictionaries, on its own or in a spread, hands over the caller's objects,
+/// so a write through a dictionary shows through the record and the other way
+/// round.
+///
+/// Type preservation, on the same source: a dictionary spelled with its keys
+/// (`{ a: "x", b: "y" }` at `Record<K, V>`) is one dictionary type.
+#[test]
+fn records_in_lists() -> TestResult {
+    let program = verified_program("records_in_lists", &[])?;
+    ensure(
+        program.contains("fn invert_at_0(obj: SmeltPropKeyRecord<JsString>)")
+            && program.contains("fn invert_at_1(obj: SmeltPropKeyRecord<f64>)"),
+        "each call of a generic over `Record<K, V>` has its own value type",
+    )
+}
+
+/// Behaviour, against Node: a literal the program keeps as a dictionary (its
+/// keys are enumerated), spread into a list of records, is the record there.
+#[test]
+fn dictionaries_in_lists() -> TestResult {
+    verified_program("dictionaries_in_lists", &[]).map(drop)
+}

@@ -69,6 +69,17 @@ impl ModuleBuilder<'_> {
         if result_ty == unknown_ty {
             return Ok(Some(read));
         }
+        // `(value as { then?: Function })?.then`: the chain itself answers the
+        // optional of an erased member; no conversion follows it.
+        if member.optional
+            && let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(result_ty)
+            && (*inner == unknown_ty || self.is_layoutless_class(*inner))
+        {
+            if let Some(chain) = body.expr_at_mut(read) {
+                chain.ty = result_ty;
+            }
+            return Ok(Some(read));
+        }
         let admits_absence = matches!(
             self.ctx.krate.types.get(result_ty),
             Some(Type::Optional(..) | Type::None(_) | Type::Union(_) | Type::TypeParam { .. })
@@ -99,6 +110,51 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             span,
         })))
+    }
+
+    /// Whether `ty` names a class nothing declares a layout for (the lib's
+    /// `Function`), whose values stay on the erased carrier.
+    fn is_layoutless_class(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
+            if self.find_class(*name).is_none() && self.find_interface(*name).is_none())
+            && !self.concrete_stdlib_class_type(ty)
+    }
+
+    /// Lower `(blob as T).member` as the host value's own typed member
+    /// (`blob.member`), when the value behind the assertion is a concrete host
+    /// value (`instanceof` narrowed it) whose member has the type `T` gives
+    /// it. `None` leaves the ordinary assertion path, which converts.
+    pub(in crate::lowering) fn asserted_host_member_read(
+        &mut self,
+        member: &StaticMemberExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if member.optional || asserted_operand(&member.object).is_none() {
+            return Ok(None);
+        }
+        self.speculate(body, |this, body| {
+            let Some((receiver, target)) = this.asserted_erased_object(&member.object, body)?
+            else {
+                return Ok(None);
+            };
+            if !this.is_structural_object_type(target) {
+                return Ok(None);
+            }
+            let field = this.intern_source_name(member.property.name.as_str());
+            let Ok(declared) = this.class_field_type(target, field) else {
+                return Ok(None);
+            };
+            let receiver_ty = Self::expr_ty(body, receiver);
+            // A member the host value lacks is the conversion's to answer.
+            let read = match this.typed_array_member_read(member, receiver, receiver_ty, body) {
+                Ok(Some(read)) => Some(read),
+                _ => this
+                    .blob_member_read(member, receiver, receiver_ty, body)
+                    .ok()
+                    .flatten(),
+            };
+            Ok(read.filter(|read| Self::expr_ty(body, *read) == declared))
+        })
     }
 
     /// Lower `(erased as T).member` as the target of a write: the property of

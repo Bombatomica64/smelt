@@ -2116,11 +2116,28 @@ impl ModuleBuilder<'_> {
         // live record's comparison of its views, which sees the keys its
         // open shape holds), not identity. Only a nominal class, whose
         // `toEqual` the erased walk owns, still erases.
-        if actual_ty == expected_ty
-            && let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(actual_ty)
-            && self.find_interface(*name).is_some()
-        {
+        // One that may be absent (`find(..)`) takes the other into its slot.
+        let is_record = |ty: smelt_hir::TypeId| {
+            matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
+                if self.find_interface(*name).is_some())
+        };
+        let holds = |slot: smelt_hir::TypeId, ty: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(slot), Some(Type::Optional(inner, _)) if *inner == ty);
+        if is_record(actual_ty) && actual_ty == expected_ty {
             return (actual, expected);
+        }
+        let present = |value: smelt_hir::ExprId, slot: smelt_hir::TypeId, target: &mut Body| {
+            let span = self.span(span.start, span.end);
+            target.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty: slot,
+                span,
+            })
+        };
+        if is_record(expected_ty) && holds(actual_ty, expected_ty) {
+            return (actual, present(expected, actual_ty, body));
+        }
+        if is_record(actual_ty) && holds(expected_ty, actual_ty) {
+            return (present(actual, expected_ty, body), expected);
         }
         let unknown_ty = self.erase_with(ErasureReason::TestHarness, "deep equality operands");
         let span = self.span(span.start, span.end);

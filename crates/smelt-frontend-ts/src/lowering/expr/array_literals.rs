@@ -387,8 +387,15 @@ impl ModuleBuilder<'_> {
         let Some(first_ty) = item_tys.first().copied() else {
             return self.erase_with(ErasureReason::MissingAnnotation, "empty array literal");
         };
-        if item_tys.iter().all(|item_ty| *item_ty == first_ty) {
-            return first_ty;
+        let shared = item_tys.iter().try_fold(first_ty, |shared, item_ty| {
+            if shared == *item_ty {
+                Some(shared)
+            } else {
+                self.record_holding_both(shared, *item_ty)
+            }
+        });
+        if let Some(shared) = shared {
+            return shared;
         }
         // One present type and absent values (`[2, null]`, `[2, undefined]`,
         // `[null, undefined]`): the optional of the present type with a layer
@@ -674,6 +681,24 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The record among two types of list items when the other is a dictionary
+    /// of its properties: one object type in two representations
+    /// (`[...points, ...drawn]`), which the record's list holds as the objects
+    /// they are.
+    fn record_holding_both(
+        &mut self,
+        left: smelt_hir::TypeId,
+        right: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        [(left, right), (right, left)]
+            .into_iter()
+            .find_map(|(record, dictionary)| {
+                (matches!(self.ctx.krate.types.get(dictionary), Some(Type::Dict(..)))
+                    && self.uniform_dictionary(record) == Some(dictionary))
+                .then_some(record)
+            })
+    }
+
     /// Infer the list item type for an array spread literal from its lowered
     /// pieces.
     ///
@@ -726,6 +751,11 @@ impl ModuleBuilder<'_> {
             match unified {
                 None => unified = Some(candidate),
                 Some(existing) if existing == candidate => {}
+                Some(existing)
+                    if let Some(record) = self.record_holding_both(existing, candidate) =>
+                {
+                    unified = Some(record);
+                }
                 // not a new erasure: one piece is already erased
                 Some(existing) if existing == unknown || candidate == unknown => return unknown,
                 Some(_) => {
