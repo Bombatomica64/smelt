@@ -236,6 +236,15 @@ declare_needs! {
     PyCollections,
     /// The unbounded store of Python's `@functools.cache` (`SmeltPyCache`).
     PyMemo,
+    /// A Python value of no static type, `SmeltPyValue`: what an `Any` or an
+    /// `object` slot holds.
+    PyValue,
+    /// Python's arithmetic and ordering on a `SmeltPyValue`
+    /// (`py_value_ops.rs`).
+    PyValueOps,
+    /// Some generic body puts a value of a type parameter in a `SmeltPyValue`
+    /// slot, so every type parameter carries the `SmeltPyTyped` bound.
+    PyTypedParams,
     /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
     /// (`SmeltPyLruCache`), over the `lru` crate.
     PyLruCache,
@@ -450,6 +459,18 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::PyStrMethods, &[Need::PyException]),
+    (
+        Need::PyValue,
+        &[
+            Need::PyException,
+            Need::PyInt,
+            Need::PyRepr,
+            Need::PanicRoute,
+        ],
+    ),
+    // `a - b` of two sets makes a set whatever member types the two hold.
+    (Need::PyValueOps, &[Need::PyValue, Need::PrimSet]),
+    (Need::PyTypedParams, &[Need::PyValue]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
     // out its contents as identity-bearing lists.
@@ -660,6 +681,34 @@ pub(crate) fn has_generic_items(mir: &Mir) -> bool {
             .functions
             .iter()
             .any(|function| !function.type_params.is_empty())
+}
+
+/// Whether `function` holds both a value of a type parameter and one of no
+/// static type, so it may store the first as the second.
+fn puts_type_param_in_python_value(mir: &Mir, function: &smelt_mir::MirFunction) -> bool {
+    let holds = |wanted: fn(&Type) -> bool| {
+        function
+            .locals
+            .iter()
+            .map(|local| local.ty)
+            .chain([function.return_ty])
+            .any(|ty| {
+                mir.types
+                    .get(ty)
+                    .is_some_and(|found| type_holds(mir, found, wanted))
+            })
+    };
+    holds(|ty| matches!(ty, Type::PyValue)) && holds(|ty| matches!(ty, Type::TypeParam { .. }))
+}
+
+/// Whether `ty` is, or holds, a type `wanted` accepts.
+fn type_holds(mir: &Mir, ty: &Type, wanted: fn(&Type) -> bool) -> bool {
+    wanted(ty)
+        || ty.children().any(|child| {
+            mir.types
+                .get(child)
+                .is_some_and(|found| type_holds(mir, found, wanted))
+        })
 }
 
 /// Proof that the closed demand holds a need: only [`RuntimeDemand::require`]
@@ -1113,6 +1162,9 @@ impl RuntimeDemand {
             self.add(Need::Unknown);
         }
         for function in &mir.functions {
+            if puts_type_param_in_python_value(mir, function) {
+                self.add(Need::PyTypedParams);
+            }
             if function.language == smelt_hir::Language::Python {
                 self.add(Need::PythonNumberFormat);
                 // A container `print` may show is drawn by Python's `repr`.
@@ -1230,6 +1282,7 @@ impl RuntimeDemand {
                 }
                 Type::BigInt => self.add(Need::BigInt),
                 Type::PyInt => self.add(Need::PyInt),
+                Type::PyValue => self.add(Need::PyValue),
                 // A JavaScript string is a `JsString` wherever it is spelled.
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),

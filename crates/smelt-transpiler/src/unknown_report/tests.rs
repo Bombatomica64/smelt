@@ -1186,6 +1186,7 @@ fn markdown_flags_avoidable_regression() {
         files_scanned: 1,
         total: 2,
         category_totals: BTreeMap::from([(Category::AvoidableErasure.as_str().to_owned(), 2usize)]),
+        python_totals: BTreeMap::new(),
         shapes: Vec::new(),
         erasure: None,
     };
@@ -1194,6 +1195,7 @@ fn markdown_flags_avoidable_regression() {
         files_scanned: 1,
         total: 5,
         category_totals: BTreeMap::from([(Category::AvoidableErasure.as_str().to_owned(), 5usize)]),
+        python_totals: BTreeMap::new(),
         shapes: Vec::new(),
         erasure: None,
     };
@@ -1211,6 +1213,7 @@ fn markdown_reports_no_regression_when_flat() {
         files_scanned: 1,
         total: 4,
         category_totals: BTreeMap::from([(Category::AvoidableErasure.as_str().to_owned(), 4usize)]),
+        python_totals: BTreeMap::new(),
         shapes: Vec::new(),
         erasure: None,
     };
@@ -1231,6 +1234,7 @@ fn fixture_scan(avoidable: usize, avoidable_by_file: &[(&str, usize)]) -> ScanRe
                 Category::AvoidableErasure.as_str().to_owned(),
                 avoidable,
             )]),
+            python_totals: BTreeMap::new(),
             shapes: Vec::new(),
             erasure: None,
         },
@@ -1252,6 +1256,7 @@ fn fixture_baseline(avoidable: usize) -> UnknownReport {
             Category::AvoidableErasure.as_str().to_owned(),
             avoidable,
         )]),
+        python_totals: BTreeMap::new(),
         shapes: Vec::new(),
         erasure: None,
     }
@@ -1543,4 +1548,48 @@ fn per_token_never_broadens_a_marker_free_line() {
             "{line}"
         );
     }
+}
+
+/// A Python value of no static type counts as erased wherever a `SmeltUnknown`
+/// would: its storage and the store that makes one are avoidable, its checked
+/// read and its crossings into the erased runtime are boundaries. The report
+/// gives its share separately.
+#[test]
+fn python_values_are_counted_as_erased() {
+    let storage = "    let a: SmeltPyValue = SmeltPyTyped::into_py_value(SmeltPyInt::Small(3));";
+    assert_eq!(
+        classify_program_occurrences(storage),
+        vec![Category::AvoidableErasure; 2]
+    );
+    for boundary in [
+        "    let n: SmeltPyInt = smelt_py_value_read::<SmeltPyInt>(&a)?;",
+        "    keep(smelt_py_value_into_erased(a.clone()));",
+        "    b = smelt_py_value_from_erased(kept);",
+        "    call(smelt_py_value_into_js(a.clone()));",
+    ] {
+        assert_eq!(
+            classify_program_occurrences(boundary),
+            vec![Category::LegitimateBoundary],
+            "{boundary}"
+        );
+    }
+
+    let dir = std::env::temp_dir().join(format!(
+        "smelt-unknown-report-python-{}",
+        std::process::id()
+    ));
+    drop(std::fs::remove_dir_all(&dir));
+    assert!(std::fs::create_dir_all(&dir).is_ok(), "directory created");
+    let file = dir.join("gen.rs");
+    let source = format!("// source: src/main.py\n{storage}\n    let b: SmeltUnknown;\n");
+    assert!(std::fs::write(&file, source).is_ok(), "file written");
+    let totals = scan_files(&[file]).ok().map(|scan| {
+        let python = scan.report.python_totals.get("avoidable-erasure").copied();
+        (
+            scan.report.category_total(Category::AvoidableErasure),
+            python,
+        )
+    });
+    assert_eq!(totals, Some((3, Some(2))));
+    drop(std::fs::remove_dir_all(&dir));
 }

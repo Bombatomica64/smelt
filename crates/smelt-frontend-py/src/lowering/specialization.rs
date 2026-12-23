@@ -1188,7 +1188,7 @@ impl ModuleBuilder<'_> {
                 // A specialized signature carries no source span; the record
                 // points at the start of the module being lowered.
                 let span = Span::new(self.file_id, 0, 0);
-                return self.erase(
+                return self.python_value(
                     smelt_hir::ErasureReason::DynamicMetadata,
                     span,
                     "specialized signature",

@@ -27,7 +27,8 @@
 //!
 //! Each is **concrete**, **generic** (it mentions a type parameter that the
 //! Rust output carries as a real generic) or **erased** (its Rust type
-//! mentions `SmeltUnknown` or `SmeltErasedFunction` anywhere).
+//! mentions `SmeltUnknown`, `SmeltErasedFunction` or, for a Python value of no
+//! static type, `SmeltPyValue` anywhere).
 //!
 //! # Same predicates as codegen
 //!

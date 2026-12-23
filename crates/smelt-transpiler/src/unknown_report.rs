@@ -182,6 +182,11 @@ pub(crate) struct UnknownReport {
     total: usize,
     /// Occurrence totals keyed by category identifier, in stable order.
     category_totals: BTreeMap<String, usize>,
+    /// The part of `category_totals` that is Python values of no static type
+    /// (`SmeltPyValue`) rather than the erased runtime's, keyed alike, so a
+    /// site moving from one to the other does not read as a fall.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    python_totals: BTreeMap<String, usize>,
     /// Distinct shape groups, most frequent first.
     shapes: Vec<ShapeGroup>,
     /// Per-reason / per-source-line breakdown from `smelt-erasure.json`

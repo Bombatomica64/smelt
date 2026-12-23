@@ -70,10 +70,12 @@ impl ModuleBuilder<'_> {
                 // compared with `==`, not switched on as a literal.
                 || matches!(&case.pattern, RuffPattern::MatchValue(value) if matches!(value.value.as_ref(), Expr::Attribute(_)))
         });
-        if guarded {
-            return self.guarded_match_statement(match_stmt, body, block);
-        }
         let scrutinee = self.expression(&match_stmt.subject, body)?;
+        // A value of no static type is compared with `==` too: Rust has no
+        // literal pattern for it.
+        if guarded || self.is_python_value(Self::expr_ty(body, scrutinee)) {
+            return self.guarded_match_statement(match_stmt, scrutinee, body, block);
+        }
         let mut arms: Vec<MatchArm> = Vec::new();
         let mut default_block: Option<smelt_hir::BlockId> = None;
 
@@ -160,11 +162,11 @@ impl ModuleBuilder<'_> {
     fn guarded_match_statement(
         &mut self,
         match_stmt: &StmtMatch,
+        subject_value: smelt_hir::ExprId,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         let span = self.span(match_stmt.range);
-        let subject_value = self.expression(&match_stmt.subject, body)?;
         let subject_ty = Self::expr_ty(body, subject_value);
         let subject = body.push_local(self.synthetic_local("__smelt_match_subject", subject_ty, false, span));
         let subject_pat = body.push_pattern(HirPattern::Binding(subject));
@@ -300,7 +302,7 @@ impl ModuleBuilder<'_> {
         let class_ty = self.intern_type(Type::Class { name: class_sym, args: Vec::new() });
         let read = Self::pattern_subject_read(subject, span, body);
         let mut tests = Vec::new();
-        match self.instance_test(read, &[InstanceTarget::Class(class_sym)], span, body)? {
+        match self.instance_test(read, &[PyInstanceTarget::Class(class_sym)], span, body)? {
             InstanceTest::Always => {}
             InstanceTest::Never => {
                 let bool_ty = self.intern_type(Type::Bool);
@@ -310,7 +312,8 @@ impl ModuleBuilder<'_> {
         }
         let mut narrowed = subject.clone();
         if subject.ty() != class_ty {
-            narrowed.steps.push(SubjectStep::Cast(class_ty));
+            let dynamic = self.is_python_value(subject.ty());
+            narrowed.steps.push(if dynamic { SubjectStep::DynamicRead(class_ty) } else { SubjectStep::Cast(class_ty) });
         }
         let positional = &class_pattern.arguments.patterns;
         let match_args = if positional.is_empty() { Vec::new() } else { self.class_match_args(class_sym) };
@@ -378,6 +381,9 @@ impl ModuleBuilder<'_> {
             read = match *step {
                 SubjectStep::Cast(target) => {
                     body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target }, ty: target, span })
+                }
+                SubjectStep::DynamicRead(target) => {
+                    body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: read, target }, ty: target, span })
                 }
                 SubjectStep::Field(field, ty) => {
                     body.push_expr(HirExpr { kind: ExprKind::Field { receiver: read, field }, ty, span })
@@ -520,6 +526,8 @@ impl ModuleBuilder<'_> {
 enum SubjectStep {
     /// The value read as the given class (after its class test passed).
     Cast(TypeId),
+    /// A value of no static type read at the given class, likewise.
+    DynamicRead(TypeId),
     /// The value's attribute, at its type.
     Field(Symbol, TypeId),
 }
@@ -540,7 +548,7 @@ impl PatternSubject {
     /// The value's type.
     fn ty(&self) -> TypeId {
         match self.steps.last() {
-            Some(SubjectStep::Cast(ty) | SubjectStep::Field(_, ty)) => *ty,
+            Some(SubjectStep::Cast(ty) | SubjectStep::DynamicRead(ty) | SubjectStep::Field(_, ty)) => *ty,
             None => self.local_ty,
         }
     }

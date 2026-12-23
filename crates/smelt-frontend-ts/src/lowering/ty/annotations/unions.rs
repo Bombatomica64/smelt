@@ -403,6 +403,7 @@ impl ModuleBuilder<'_> {
                 | Type::String
                 | Type::PyStr
                 | Type::PyInt
+                | Type::PyValue
                 | Type::Symbol
                 | Type::PropKey,
             ) => true,

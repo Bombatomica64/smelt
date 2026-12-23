@@ -37,20 +37,7 @@ pub(crate) fn python_text_impl_text(
     let Some(repr_method) = repr else {
         return Ok(String::new());
     };
-    let call = |function: &MirFunction| -> Result<String, EmitError> {
-        let emitter = FunctionEmitter::new(mir, context, function)?;
-        let HirOrigin::ClassMethod { method, .. } = function.origin else {
-            return Err(EmitError::new(
-                "a Python __str__/__repr__ protocol target is not an instance method",
-            ));
-        };
-        let name = emitter.method_rust_name(method)?;
-        Ok(if function.can_throw {
-            format!("self.{name}().unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")
-        } else {
-            format!("self.{name}()")
-        })
-    };
+    let call = |function: &MirFunction| text_method_call(mir, context, function, "self");
     let repr_call = call(repr_method)?;
     let str_call = str_method
         .map(call)
@@ -59,6 +46,28 @@ pub(crate) fn python_text_impl_text(
     Ok(format!(
         "\nimpl{impl_generics} SmeltPyRepr for {class_name}{type_args} {{\n    fn py_repr(&self) -> String {{ {repr_call} }}\n    fn py_str(&self) -> String {{ {str_call} }}\n}}\n"
     ))
+}
+
+/// A call of the text method `function` (`__str__` or `__repr__`) on
+/// `receiver`; an exception it raises goes through the panic route.
+pub(crate) fn text_method_call(
+    mir: &Mir,
+    context: &EmitContext,
+    function: &MirFunction,
+    receiver: &str,
+) -> Result<String, EmitError> {
+    let emitter = FunctionEmitter::new(mir, context, function)?;
+    let HirOrigin::ClassMethod { method, .. } = function.origin else {
+        return Err(EmitError::new(
+            "a Python __str__/__repr__ protocol target is not an instance method",
+        ));
+    };
+    let name = emitter.method_rust_name(method)?;
+    Ok(if function.can_throw {
+        format!("{receiver}.{name}().unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")
+    } else {
+        format!("{receiver}.{name}()")
+    })
 }
 
 /// Whether the class named `class` has a `SmeltPyRepr` impl (a `__repr__`).

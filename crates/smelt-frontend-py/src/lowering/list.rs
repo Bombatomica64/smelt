@@ -144,7 +144,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
-        type_hint: Option<TypeId>,
+        expected: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Expr::Name(name) = call.func.as_ref() else {
             return Ok(None);
@@ -160,6 +160,14 @@ impl ModuleBuilder<'_> {
                 "container constructors do not support keyword arguments yet",
             ));
         }
+        // `list()` is `[]`: in a slot of no static type its items have none.
+        let type_hint = match (expected.and_then(|hint| self.dynamic_slot(hint)), constructor) {
+            (Some(slot), "list") => Some(self.intern_type(Type::List(slot))),
+            (Some(slot), "set") => Some(self.intern_type(Type::Set(slot))),
+            (Some(slot), "dict") => Some(self.intern_type(Type::Dict(slot, slot))),
+            (Some(_), _) => None,
+            (None, _) => expected,
+        };
         match (constructor, call.arguments.args.as_ref()) {
             ("list", []) => {
                 let Some(ty) = type_hint else {

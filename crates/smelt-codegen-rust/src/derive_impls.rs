@@ -535,6 +535,7 @@ pub(crate) fn type_supports_partial_eq_where(
             | Type::PropKey
             | Type::None(_)
             | Type::Unknown
+            | Type::PyValue
             | Type::IndexedAccess { .. }
             | Type::Never
             | Type::TypeParam { .. },

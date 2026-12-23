@@ -40,6 +40,7 @@ fn union_member_is_concrete(
         // A mapped type is stored and rendered as its base.
         Some(Type::Mapped(base)) => union_member_is_concrete(mir, *base, is_generic_arm),
         Some(Type::Unknown | Type::IndexedAccess { .. } | Type::Never) | None => false,
+        Some(Type::PyValue) => true,
         // A type parameter of a function that lifts it to a Rust generic
         // is an arm like any other: the union is a generic enum over it
         // (`SmeltUnionN<T>`), which the function spells with its own `T`

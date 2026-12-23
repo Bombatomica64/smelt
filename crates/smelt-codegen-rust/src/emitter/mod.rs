@@ -206,6 +206,7 @@ mod py_int;
 mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
+pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;
 mod redeclared_field;
@@ -471,6 +472,9 @@ pub(crate) struct EmitContext {
     /// exists in such a crate, so an exhaustive match over the erased carrier
     /// names that arm only when this is set.
     needs_bigint: bool,
+    /// Why the conversion being rendered may move a Python value of no static
+    /// type across the erased runtime (see [`python_value`]).
+    python_crossing: std::cell::Cell<python_value::PythonCrossingState>,
 }
 
 /// The state of an [`EmitContext`]'s body-render outputs at one point, restored
@@ -710,6 +714,7 @@ impl EmitContext {
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
             needs_bigint: demand.has(Need::BigInt),
+            python_crossing: std::cell::Cell::default(),
             demand,
             this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
             carrier_touched: std::cell::Cell::new(false),

@@ -925,6 +925,7 @@ pub(crate) fn record_field_unknown_expr(
             | Type::GeneratorResult { .. },
         )
         | None => RustExpr::atom("SmeltUnknown::Null"),
+        Some(Type::PyValue) => crate::emitter::python_value::erased_field(value_text),
         Some(Type::Bool) => RustExpr::atom(format!(
             "SmeltUnknown::Bool({value_text})",
             value_text = value_text.delimited()

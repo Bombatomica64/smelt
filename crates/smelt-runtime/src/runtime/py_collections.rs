@@ -69,6 +69,11 @@ impl<T: Clone + PartialEq> SmeltPyDeque<T> {
         deque.extend(items);
         Ok(deque)
     }
+    //~ A deque of the last `maxlen` of `items`.
+    fn bounded(mut items: ::std::collections::VecDeque<T>, maxlen: Option<usize>) -> Self {
+        if let Some(bound) = maxlen { items.drain(..items.len().saturating_sub(bound)); }
+        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items, maxlen })) }
+    }
     //~ `d.append(x)`: add on the right, dropping the leftmost item when full.
     fn append(&self, item: T) {
         let mut store = self.store.borrow_mut();

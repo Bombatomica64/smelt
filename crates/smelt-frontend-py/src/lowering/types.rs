@@ -582,13 +582,12 @@ impl ModuleBuilder<'_> {
             "str" => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
             "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
-            "object" => {
-                // Top type — no exact HIR equivalent, map to opaque Class.
-                let sym = self.intern_name("object");
-                Ok(self.intern_type(Type::Class {
-                    name: sym,
-                    args: vec![],
-                }))
+            // Any value at all. `object` says so; `Any` says nothing.
+            "object" if !self.items.contains_key(name) => {
+                Ok(self.python_value(smelt_hir::ErasureReason::SourceUnknown, span, name))
+            }
+            "Any" if !self.items.contains_key(name) => {
+                Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, name))
             }
             // Bare generic names without args are an error.
             "Optional" | "Union" | "List" | "Dict" | "Set" | "Tuple" | "Callable" | "Awaitable" => {
