@@ -3,6 +3,7 @@ member: TypeError: Cannot read properties of undefined (reading 'name') | TypeEr
 member: n | nnundefined | n | w
 asserted: TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of undefined (reading 'name') | z
 checked: t
+one kind: TypeError: Cannot read properties of null (reading 'name') | 1 | TypeError: Cannot read properties of undefined (reading 'name') | 2
 chain: TypeError: Cannot read properties of null (reading 'name') | TypeError: Cannot read properties of undefined (reading 'name') | in c
 asks: TypeError: Cannot read properties of null (reading 'name') | 1 | object true false true true null undefined | undefined false true true true undefined undefined | object false false false false [obj
 guards: absent | absent | g | gone null | gone undefined | e | nnoo | pp

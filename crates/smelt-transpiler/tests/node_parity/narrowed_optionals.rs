@@ -109,11 +109,13 @@ fn parameter_defaults() -> TestResult {
 #[test]
 fn presence_tested_records() -> TestResult {
     let program = verified_program("presence_tested_records", &[])?;
-    for name in ["size", "first"] {
+    // `size` is given `null` and `undefined`, `first` only `null`.
+    for (name, param) in [
+        ("size", "Option<Option<SmeltRecord<JsString, f64>>>"),
+        ("first", "Option<SmeltRecord<JsString, f64>>"),
+    ] {
         ensure(
-            program.contains(&format!(
-                "fn {name}(obj: Option<Option<SmeltRecord<JsString, f64>>>"
-            )),
+            program.contains(&format!("fn {name}(obj: {param}")),
             format!("`{name}` cannot hold an absent record:\n{program}"),
         )?;
     }

@@ -756,9 +756,9 @@ impl ModuleBuilder<'_> {
     /// record is `Option` when the body tests the parameter for presence (`presence_tested_locals`): such a function
     /// accepts an absent value whatever its annotation says (`if (!obj) return
     /// {}`), and a record has no way to hold one. So is one an `any` value
-    /// reaches (`TsTypeFacts::receives_unchecked_absence`), which holds `null`
-    /// and `undefined` apart, because the error a use throws names the one
-    /// found. A use of the parameter as an object where no test covers it
+    /// reaches (`TsTypeFacts::unchecked_absences`), with an option for each
+    /// absent value that can arrive: where both can, they are held apart,
+    /// because the error a use throws names the one found. A use of the parameter as an object where no test covers it
     /// throws on an absent one.
     pub(in crate::lowering) fn presence_widened_param_type(
         &mut self,
@@ -788,8 +788,9 @@ impl ModuleBuilder<'_> {
         };
         let unchecked = self
             .ts_facts
-            .is_some_and(|facts| facts.receives_unchecked_absence(&self.path, binding.start));
-        if !unchecked && !self.presence_widened_bindings.contains_key(&binding.start) {
+            .map(|facts| facts.unchecked_absences(&self.path, binding.start))
+            .unwrap_or_default();
+        if unchecked.is_empty() && !self.presence_widened_bindings.contains_key(&binding.start) {
             return ty;
         }
         if self.is_record_parameter(param, ty) {
@@ -798,8 +799,8 @@ impl ModuleBuilder<'_> {
             smelt_hir::type_normalize::rebuild_optional(
                 &mut self.ctx.krate.types,
                 ty,
-                true,
-                unchecked,
+                unchecked.undefined || unchecked.is_empty(),
+                unchecked.null,
             )
         } else {
             ty

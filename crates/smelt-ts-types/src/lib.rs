@@ -37,13 +37,13 @@ mod project;
 mod unchecked_values;
 mod walk;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
 pub use smelt_ts_model::{
-    FileTypes, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType, TsTypeFacts, TsTypeId,
-    TsTypeKind, TsTypeTable, model,
+    Absences, FileTypes, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType, TsTypeFacts,
+    TsTypeId, TsTypeKind, TsTypeTable, model,
 };
 
 use crate::convert::Converter;
@@ -143,12 +143,12 @@ pub fn analyze_program(
 }
 
 /// The parameters of `inputs` that an unchecked absent value reaches, by input
-/// path and start.
+/// path and start, with the absent values it may be.
 fn unchecked_parameters(
     converter: &mut Converter<'_>,
     program: &tsrs_compiler::Program,
     inputs: &[SourceInput],
-) -> Result<HashSet<Binding>, TsTypesError> {
+) -> Result<HashMap<Binding, Absences>, TsTypesError> {
     let mut paths = HashMap::new();
     let mut unchecked = UncheckedValues::default();
     for input in inputs {
@@ -162,7 +162,9 @@ fn unchecked_parameters(
     Ok(unchecked
         .reached()
         .into_iter()
-        .filter_map(|(file, start)| Some(((*paths.get(&file)?).to_owned(), start)))
+        .filter_map(|((file, start), absences)| {
+            Some((((*paths.get(&file)?).to_owned(), start), absences))
+        })
         .collect())
 }
 

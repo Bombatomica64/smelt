@@ -8,7 +8,8 @@
 //!
 //! - **sources**: an argument whose value was `any` (or an asserted `unknown`)
 //!   and may be `null` or `undefined`. Assertions are looked through, so
-//!   `null as any` is one and `{ a: 1 } as any` is not;
+//!   `null as any` is one and `{ a: 1 } as any` is not. The value's own type
+//!   says which absence it may be: `null as any` is never `undefined`;
 //! - **steps**: an argument that names a parameter passes on what it holds, so
 //!   a parameter reached only through another function is found too;
 //! - **overrides**: a call of a method may run any override of it, so the
@@ -23,8 +24,9 @@
     reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
+use smelt_ts_model::Absences;
 use tsrs_ast::{Kind, ModifierFlags, Node, SourceFile};
 use tsrs_checker::{Type, TypeFlags};
 use tsrs_core::P;
@@ -38,8 +40,8 @@ pub(crate) type Binding = (String, u32);
 /// The arguments seen so far, as the values they bring to parameters.
 #[derive(Default)]
 pub(crate) struct UncheckedValues {
-    /// Parameters given an unchecked value that may be absent.
-    sources: HashSet<Binding>,
+    /// For each parameter given an unchecked value, the absent ones it may be.
+    sources: HashMap<Binding, Absences>,
     /// For each parameter, those it is passed on to.
     passed_to: HashMap<Binding, Vec<Binding>>,
 }
@@ -209,8 +211,10 @@ impl UncheckedValues {
                     }
                 }
                 _ => {
-                    if unchecked && may_be_absent(ty) && !builds_an_object(node) {
-                        self.sources.insert(parameter.clone());
+                    let absences = absences_of(ty);
+                    if unchecked && !absences.is_empty() && !builds_an_object(node) {
+                        let held = self.sources.entry(parameter.clone()).or_default();
+                        *held = held.union(absences);
                     } else if let Some(holder) = binding_read(converter, node) {
                         self.pass(holder, parameter.clone());
                     }
@@ -219,15 +223,21 @@ impl UncheckedValues {
         }
     }
 
-    /// Every parameter such a value reaches, directly or passed on.
-    pub(crate) fn reached(self) -> HashSet<Binding> {
-        let mut work: Vec<Binding> = self.sources.into_iter().collect();
-        let mut reached = HashSet::new();
-        while let Some(parameter) = work.pop() {
-            if let Some(next) = self.passed_to.get(&parameter) {
-                work.extend(next.iter().filter(|to| !reached.contains(*to)).cloned());
+    /// Every parameter such a value reaches, directly or passed on, with the
+    /// absent values it may be.
+    pub(crate) fn reached(self) -> HashMap<Binding, Absences> {
+        let mut work: Vec<(Binding, Absences)> = self.sources.into_iter().collect();
+        let mut reached: HashMap<Binding, Absences> = HashMap::new();
+        while let Some((parameter, absences)) = work.pop() {
+            let known = reached.get(&parameter).copied().unwrap_or_default();
+            let held = known.union(absences);
+            if held == known {
+                continue;
             }
-            reached.insert(parameter);
+            if let Some(next) = self.passed_to.get(&parameter) {
+                work.extend(next.iter().map(|to| (to.clone(), held)));
+            }
+            reached.insert(parameter, held);
         }
         reached
     }
@@ -317,14 +327,18 @@ fn builds_an_object(node: P<Node>) -> bool {
     })
 }
 
-/// Whether a value of type `ty` can be `null` or `undefined`.
-fn may_be_absent(ty: P<Type>) -> bool {
-    let absent = TypeFlags::Any
-        | TypeFlags::Unknown
-        | TypeFlags::Null
-        | TypeFlags::Undefined
-        | TypeFlags::Void;
-    ty.flags().intersects(absent)
-        || (ty.flags().intersects(TypeFlags::Union)
-            && ty.types().iter().any(|arm| arm.flags().intersects(absent)))
+/// The absent values a value of type `ty` can be.
+fn absences_of(ty: P<Type>) -> Absences {
+    let flags = ty.flags();
+    if flags.intersects(TypeFlags::Union) {
+        return ty
+            .types()
+            .iter()
+            .fold(Absences::default(), |all, &arm| all.union(absences_of(arm)));
+    }
+    let anything = flags.intersects(TypeFlags::Any | TypeFlags::Unknown);
+    Absences {
+        null: anything || flags.intersects(TypeFlags::Null),
+        undefined: anything || flags.intersects(TypeFlags::Undefined | TypeFlags::Void),
+    }
 }

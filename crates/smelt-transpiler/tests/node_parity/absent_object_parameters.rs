@@ -11,7 +11,7 @@ use crate::verified_program;
 /// on, stored, captured and caught.
 ///
 /// Type preservation, on the same source: the parameter keeps its struct, in an
-/// option per absence, and past its first use the body reads the struct. A
+/// option per absence that arrives, and past its first use the body reads the struct. A
 /// parameter no unchecked value reaches keeps the bare struct.
 #[test]
 fn absent_object_parameters() -> TestResult {
@@ -25,6 +25,13 @@ fn absent_object_parameters() -> TestResult {
         twice.matches("smelt_throw_absent").count() == 2,
         format!("the parameter is checked at more than its first use:\n{twice}"),
     )?;
+    for name in ["only_null", "only_undefined"] {
+        let one = generated_fn(&program, name)?;
+        ensure(
+            one.contains("p: Option<Part>"),
+            format!("a parameter given one absence holds more than one:\n{one}"),
+        )?;
+    }
     let checked = generated_fn(&program, "only_checked")?;
     ensure(
         checked.contains("p: Part"),

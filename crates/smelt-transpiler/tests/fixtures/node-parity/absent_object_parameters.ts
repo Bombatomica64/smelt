@@ -42,6 +42,11 @@ show("asserted", attempt(() => name(none as Part)), attempt(() => name(missing a
 function onlyChecked(p: Part): string { return p.name; }
 show("checked", onlyChecked({ name: "t" }));
 
+// Only one of the two absent values arrives.
+function onlyNull(p: Part): string { return p.name; }
+function onlyUndefined(p: Part): string { return p.name; }
+show("one kind", attempt(() => onlyNull(null as any)), onlyNull({ name: "1" }), attempt(() => onlyUndefined(undefined as any)), onlyUndefined({ name: "2" }));
+
 // Reached only through other functions.
 function inner(p: Part): string { return "in " + p.name; }
 function outer(p: Part): string { return inner(p); }

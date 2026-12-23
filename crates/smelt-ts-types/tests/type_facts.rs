@@ -663,7 +663,8 @@ fn reached(source: &str) -> Result<Vec<String>, String> {
     Ok(source
         .match_indices("p_")
         .filter(|(offset, _)| {
-            u32::try_from(*offset).is_ok_and(|start| facts.receives_unchecked_absence(FILE, start))
+            u32::try_from(*offset)
+                .is_ok_and(|start| !facts.unchecked_absences(FILE, start).is_empty())
         })
         .map(|(start, _)| {
             source[start..]
@@ -709,6 +710,39 @@ new Box(loose).take(loose)
             "p_method"
         ]
     );
+    Ok(())
+}
+
+/// A parameter is given only the absent values its arguments can be.
+#[test]
+fn an_unchecked_value_brings_only_the_absences_it_can_be() -> Result<(), String> {
+    let source = r"
+interface Part { name: string }
+declare const loose: any
+declare const maybe: Part | undefined
+function last(p_last: Part): void {}
+function nulled(p_nulled: Part): void { last(p_nulled) }
+function missing(p_missing: Part): void {}
+function either(p_either: Part): void {}
+function anything(p_anything: Part): void {}
+nulled(null as any)
+missing(maybe as any)
+either(null as any)
+either(undefined as any)
+anything(loose)
+";
+    let facts = facts(source)?;
+    let of = |name: &str| -> Result<(bool, bool), String> {
+        let offset = source.find(name).ok_or("the parameter is not declared")?;
+        let start = u32::try_from(offset).map_err(|error| error.to_string())?;
+        let absences = facts.unchecked_absences(FILE, start);
+        Ok((absences.null, absences.undefined))
+    };
+    assert_eq!(of("p_last")?, (true, false));
+    assert_eq!(of("p_nulled")?, (true, false));
+    assert_eq!(of("p_missing")?, (false, true));
+    assert_eq!(of("p_either")?, (true, true));
+    assert_eq!(of("p_anything")?, (true, true));
     Ok(())
 }
 

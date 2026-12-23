@@ -13,7 +13,7 @@
 
 pub mod model;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 
@@ -90,8 +90,34 @@ pub struct TsTypeFacts {
     /// [`Self::declared_key`]).
     declared_keys: HashMap<String, FileKeys>,
     /// The parameters an unchecked absent value reaches (see
-    /// [`Self::receives_unchecked_absence`]).
-    unchecked_parameters: HashSet<(String, u32)>,
+    /// [`Self::unchecked_absences`]).
+    unchecked_parameters: HashMap<(String, u32), Absences>,
+}
+
+/// Which of JavaScript's two absent values a place can be given.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Absences {
+    /// `null` can arrive.
+    pub null: bool,
+    /// `undefined` can arrive.
+    pub undefined: bool,
+}
+
+impl Absences {
+    /// Whether neither can arrive.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        !self.null && !self.undefined
+    }
+
+    /// Those of either.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            null: self.null || other.null,
+            undefined: self.undefined || other.undefined,
+        }
+    }
 }
 
 /// The declared property each bracket access of a file names, by the access's
@@ -159,7 +185,7 @@ impl TsTypeFacts {
             instantiations: HashMap::new(),
             generic_value_slots: HashMap::new(),
             declared_keys: HashMap::new(),
-            unchecked_parameters: HashSet::new(),
+            unchecked_parameters: HashMap::new(),
         }
     }
 
@@ -197,20 +223,26 @@ impl TsTypeFacts {
     }
 
     /// Adds the parameters unchecked absent values reach (see
-    /// [`Self::receives_unchecked_absence`]).
+    /// [`Self::unchecked_absences`]).
     #[must_use]
-    pub fn with_unchecked_parameters(mut self, parameters: HashSet<(String, u32)>) -> Self {
+    pub fn with_unchecked_parameters(
+        mut self,
+        parameters: HashMap<(String, u32), Absences>,
+    ) -> Self {
         self.unchecked_parameters = parameters;
         self
     }
 
-    /// Whether the parameter whose name starts at `start` in `path` can be
-    /// given `null` or `undefined` through `any`, past what its type says:
-    /// `part(JSON.parse(text))`, or a call that passes on a parameter which can.
+    /// The absent values the parameter whose name starts at `start` in `path`
+    /// can be given through `any`, past what its type says: both for
+    /// `part(JSON.parse(text))`, only `null` for `part(null as any)`, and for a
+    /// call that passes on a parameter, those of that parameter.
     #[must_use]
-    pub fn receives_unchecked_absence(&self, path: &str, start: u32) -> bool {
+    pub fn unchecked_absences(&self, path: &str, start: u32) -> Absences {
         self.unchecked_parameters
-            .contains(&(path.to_owned(), start))
+            .get(&(path.to_owned(), start))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Adds the properties bracket accesses name (see [`Self::declared_key`]).
