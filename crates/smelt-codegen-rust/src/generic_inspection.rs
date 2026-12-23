@@ -13,6 +13,10 @@
 //! - its run-time kind: `typeof x`, and a `typeof x === "string"` guard;
 //! - its truthiness: `!x`, `Boolean(x)`, `if (x)`, `x ? a : b`.
 //!
+//! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
+//! of `x` as the class found) need no copy: they are methods of the
+//! `SmeltPyTyped` bound, answered by the type argument.
+//!
 //! A hand port writes the same thing: the function stays generic and the one
 //! place that needs the dynamic answer converts a clone.
 //!
@@ -222,6 +226,14 @@ pub(crate) fn is_scalar_inspection(
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
+        return bare(value);
+    }
+    // Python's class tests are methods of a bound the parameter carries
+    // (`SmeltPyTyped`), so the type argument answers them.
+    if let Rvalue::PyValueInstance { value, .. }
+    | Rvalue::PyValueTypeName { value }
+    | Rvalue::PyValueRead { value, .. } = rvalue
+    {
         return bare(value);
     }
     if let Rvalue::PrimitiveCast {

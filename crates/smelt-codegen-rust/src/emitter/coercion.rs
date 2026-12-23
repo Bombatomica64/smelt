@@ -640,6 +640,9 @@ impl FunctionEmitter<'_> {
         // it reads), so take an owned copy rather than deep-copying it a second time.
         let smelt_owned_text = text.cloned_value();
         let ty = self.operand_ty(operand)?;
+        if self.keeps_python_kind(ty) {
+            return self.erase_value(&RenderedValue::new(text, ty));
+        }
         // A lifted `T` VALUE erases through the `IntoSmeltUnknown` bound its
         // signature declares (`classes::GENERATED_TYPE_PARAM_BOUNDS`): the
         // bound's own method, which every instantiation supplies, so the generic
@@ -942,6 +945,21 @@ impl FunctionEmitter<'_> {
     /// the recovered entries cannot carry a `T` the annotation erased, or vice
     /// versa.
     pub(in crate::emitter) fn extract_rendered(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if self.carries_python_container(target) {
+            return self.carried_python_value(text, target, |carried| {
+                self.extract_erased(carried, target, scope)
+            });
+        }
+        self.extract_erased(text, target, scope)
+    }
+
+    /// [`Self::extract_rendered`] of a value that came as a JavaScript one.
+    fn extract_erased(
         &self,
         text: &RustExpr,
         target: TypeId,

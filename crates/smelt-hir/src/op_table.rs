@@ -3165,6 +3165,13 @@ macro_rules! op_group_transcribed {
                 exception: one,
             }
                 => (format!("py_exception_args {exception}"));
+            /// `type(e).__name__` of an exception: the name of the class that was
+            /// raised, which an `except` clause of several classes does not say.
+            PyExceptionTypeName {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_type_name {exception}"));
             /// Python's `print(...)` with `sep=`, `end=` or `file=`: write
             /// `text`, already joined and ended, to standard output (or
             /// standard error) as it is, adding no newline.

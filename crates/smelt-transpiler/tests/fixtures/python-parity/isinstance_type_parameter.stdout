@@ -1,0 +1,27 @@
+int int bool float or str float or str other
+list dict set tuple set
+int bool float str NoneType
+list dict Square Color
+4 -1 100000000000000000001 2
+int float 14 -1
+above one
+True 5 b
+4 -1
+other int float or str
+7 0 0
+True 3 another shape
+4 square 16 True Square
+other other
+int 4 other
+205 0
+35 0
+{'ab': 2, 'c': 1} {}
+([1, 2], set()) {'a'} {'pair': [3, 4]} {}
+25 10 8
+True int no text True bool no text False str ab False float no text
+True False
+[3, 2] []
+not an int
+first ValueError
+first KeyError
+second ZeroDivisionError division by zero

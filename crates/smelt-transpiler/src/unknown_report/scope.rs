@@ -36,7 +36,7 @@ use std::ops::Range;
 /// The token spellings the report counts as an erased value (see
 /// `count_value_erasures` in `scan.rs`): the erased runtime's own, and those of
 /// a Python value of no static type ([`PYTHON_TOKENS`]).
-pub(super) const ERASED_TOKENS: [&str; 8] = [
+pub(super) const ERASED_TOKENS: [&str; 9] = [
     "SmeltUnknown",
     "SmeltErasedFunction",
     PYTHON_TOKENS[0],
@@ -45,18 +45,20 @@ pub(super) const ERASED_TOKENS: [&str; 8] = [
     PYTHON_TOKENS[3],
     PYTHON_TOKENS[4],
     PYTHON_TOKENS[5],
+    PYTHON_TOKENS[6],
 ];
 
 /// The spellings of a Python value of no static type: its type, the store that
 /// makes one from a typed value, its checked read, and its crossings to and
 /// from the erased runtime.
-pub(super) const PYTHON_TOKENS: [&str; 6] = [
+pub(super) const PYTHON_TOKENS: [&str; 7] = [
     smelt_codegen_rust::PYTHON_VALUE_TYPE,
     smelt_codegen_rust::PYTHON_VALUE_STORE_FN,
     smelt_codegen_rust::PYTHON_VALUE_READ_FN,
     smelt_codegen_rust::PYTHON_VALUE_INTO_ERASED_FN,
     smelt_codegen_rust::PYTHON_VALUE_INTO_JS_FN,
     smelt_codegen_rust::PYTHON_VALUE_FROM_ERASED_FN,
+    smelt_codegen_rust::PYTHON_TESTED_READ_FN,
 ];
 
 /// Whether the counted token at `span` on `line` is a Python value's.

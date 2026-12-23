@@ -3336,8 +3336,7 @@ pub(crate) fn emit_union_definitions(
         output.push_str("    fn into_smelt_unknown(self) -> SmeltUnknown {\n");
         output.push_str("        match self {\n");
         // The adapter a generic bound asks for.
-        let _python_crossing =
-            emitter.python_crossing_because(smelt_hir::ErasureReason::ErasedGeneric);
+        let _python_crossing = emitter.python_adapter_crossing();
         for (member_index, member) in members.iter().enumerate() {
             let erased = emitter.erase_rendered(&RustExpr::path("value"), *member)?;
             output.push_str(&format!(
@@ -3350,6 +3349,10 @@ pub(crate) fn emit_union_definitions(
         // Genuine dynamic boundary: recovering a union from an erased value is
         // the adapter's whole job, and `smelt-unknown-report` counts it as one.
         output.push_str("    fn from_smelt_unknown(value: SmeltUnknown) -> Self {\n");
+        output.push_str(python_value::union_takes_back_carried_text(
+            context.demand(),
+            !params.is_empty(),
+        ));
         output.push_str(&emitter.union_from_smelt_unknown_body_in_scope(members, &member_scope)?);
         output.push_str("    }\n}\n");
         output.push_str(&format!("impl{impl_generics} PartialEq for {target} {{\n"));

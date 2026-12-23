@@ -398,8 +398,13 @@ impl ModuleBuilder<'_> {
         }
         let lambda_templates = self.scope.lambda_templates.clone();
         let globals = self.scope.globals.clone();
+        let narrowed = self.captured_narrowings(&captures, body);
+        let mut single_binding = self.scope.single_binding.clone();
+        single_binding.extend(Self::comprehension_targets(&comp.generators));
         let yield_ty = self.with_fn_scope(FnKind::Sync, |this| -> Result<TypeId, SmeltError> {
             this.scope.locals = locals;
+            this.scope.narrowed = narrowed;
+            this.scope.single_binding = single_binding;
             this.scope.local_callbacks = callbacks;
             this.scope.lambda_templates = lambda_templates;
             this.scope.globals = globals;
@@ -409,7 +414,8 @@ impl ModuleBuilder<'_> {
             for clause in rest {
                 levels.push(this.comprehension_level(clause, None, span, &mut generator)?);
             }
-            let item = this.expression(&comp.elt, &mut generator)?;
+            let facts = this.comprehension_facts(&comp.generators, &generator);
+            let item = this.with_narrowings(&facts, |inner| inner.expression(&comp.elt, &mut generator))?;
             let yield_ty = Self::expr_ty(&generator, item);
             this.scope.generator = Some(GeneratorScope { yielded: yield_ty, sent: none_ty, returned: none_ty });
             let append = ComprehensionAppend::Yield { item };

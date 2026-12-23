@@ -132,6 +132,11 @@ impl SmeltPyException {
         Box::new(self)
     }
 
+    //~ `type(e).__name__`.
+    fn type_name(&self) -> &'static str {
+        self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()).first().copied().unwrap_or("Exception")
+    }
+
     //~ `e.args`.
     fn args(&self) -> SmeltPyExceptionArgs {
         self.instance

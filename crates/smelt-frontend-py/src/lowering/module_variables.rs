@@ -530,6 +530,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let span = self.span(aug.range);
         let current = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
         if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
