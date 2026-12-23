@@ -29,6 +29,19 @@ use crate::bigint_prelude::BIGINT_TYPE;
 use crate::emitter::call::RenderedCall;
 use crate::rust::RustExpr;
 
+/// What a match over the erased carrier reads out of the value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TagReading {
+    /// Whether it is truthy.
+    Truth,
+    /// Its text.
+    Text,
+    /// Its JavaScript number.
+    Number,
+    /// The whole part of its JavaScript number.
+    Integer,
+}
+
 impl FunctionEmitter<'_> {
     /// Whether `ty` is the JavaScript `bigint` type.
     pub(super) fn is_bigint_type(&self, ty: TypeId) -> bool {
@@ -47,6 +60,41 @@ impl FunctionEmitter<'_> {
         } else {
             String::new()
         }
+    }
+
+    /// The arms of an exhaustive match over the erased carrier for the tags
+    /// only some crates have: a JavaScript `bigint` and a Python value of no
+    /// static type. Each answers the match's `reading` of its own value.
+    pub(super) fn optional_tag_arms(&self, reading: TagReading) -> String {
+        self.tag_arms(reading, "", "")
+    }
+
+    /// [`Self::optional_tag_arms`] of a match over an `Option` of the carrier.
+    pub(super) fn present_tag_arms(&self, reading: TagReading) -> String {
+        self.tag_arms(reading, "Some(", ")")
+    }
+
+    /// The arms of [`Self::optional_tag_arms`], each pattern between `open`
+    /// and `close`.
+    fn tag_arms(&self, reading: TagReading, open: &str, close: &str) -> String {
+        let (bigint, python) = match reading {
+            TagReading::Truth => ("!::num_traits::Zero::is_zero(&value)", "value.truthy()"),
+            TagReading::Text => ("value.to_string()", "value.to_string()"),
+            TagReading::Number => ("smelt_bigint_to_number(&value)", "value.to_js_number()"),
+            TagReading::Integer => (
+                "smelt_bigint_to_number(&value) as i64",
+                "value.to_js_number() as i64",
+            ),
+        };
+        let mut arms = self.bigint_unknown_arm(&format!(
+            "{open}SmeltUnknown::BigInt(value){close} => {bigint},"
+        ));
+        if self.context.demand().has(Need::PyValue) {
+            arms.push_str(&format!(
+                "{open}SmeltUnknown::Python(value){close} => {python}, "
+            ));
+        }
+        arms
     }
 
     /// Renders a BORROW of a bigint operand.

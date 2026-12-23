@@ -1,0 +1,15 @@
+deque([1, 2, 3], maxlen=3) True False True
+deque([2, 3, 4], maxlen=3)
+Counter({'b': 6, 'a': 2}) True
+defaultdict(<class 'list'>, {'x': [1]}) defaultdict
+OrderedDict() False
+OrderedDict({'k': 1})
+('bad', 3) ValueError('bad', 3) ValueError True
+own Oops
+[] {} {1: 'a', 'b': [2.0, None]} [] {'n': []}
+[1, [2], (3, 'x')] True True
+5 5 last 5
+Color.RED True False True
+RED
+1 2 generator
+1 neg 1 int

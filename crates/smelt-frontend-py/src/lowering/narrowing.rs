@@ -41,29 +41,6 @@ struct NarrowingFacts {
     else_facts: Vec<(NarrowKey, TypeId)>,
 }
 
-/// One class or builtin type named by `isinstance`'s second argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum InstanceTarget {
-    /// `int` (a `bool` is one too).
-    Int,
-    /// `float`.
-    Float,
-    /// `str`.
-    Str,
-    /// `bool`.
-    Bool,
-    /// `list`, whatever its items.
-    List,
-    /// `dict`, whatever its keys and values.
-    Dict,
-    /// `set`, whatever its items.
-    Set,
-    /// `tuple`, whatever its items.
-    Tuple,
-    /// A class of the program.
-    Class(Symbol),
-}
-
 /// Whether a static type is an instance of a target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InstanceAnswer {
@@ -223,13 +200,20 @@ impl ModuleBuilder<'_> {
     fn instance_test(
         &mut self,
         value: smelt_hir::ExprId,
-        targets: &[InstanceTarget],
+        targets: &[PyInstanceTarget],
         span: Span,
         body: &mut Body,
     ) -> Result<InstanceTest, SmeltError> {
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.intern_type(Type::Bool);
         let members = self.flattened_members(value_ty);
+        // A value of no static type knows its class only when it runs.
+        if members.iter().any(|&member| self.is_python_value(member)) {
+            let dynamic_ty = self.intern_type(Type::PyValue);
+            let dynamic = self.at_dynamic_slot(value, dynamic_ty, body);
+            let kind = ExprKind::PyValueInstance { value: dynamic, targets: targets.to_vec() };
+            return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind, ty: bool_ty, span })));
+        }
         self.record_unlowered_ancestry(&members, targets);
         let mut passing = Vec::new();
         let mut subclass = None;
@@ -274,7 +258,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The types `isinstance`'s second argument names.
-    fn instance_targets(&mut self, target: &Expr, span: Span) -> Result<Vec<InstanceTarget>, SmeltError> {
+    fn instance_targets(&mut self, target: &Expr, span: Span) -> Result<Vec<PyInstanceTarget>, SmeltError> {
         if let Expr::Tuple(tuple) = target {
             let mut targets = Vec::new();
             for item in &tuple.elts {
@@ -287,14 +271,14 @@ impl ModuleBuilder<'_> {
         };
         let spelled = name.id.as_str();
         let builtin_target = match spelled {
-            "int" => Some(InstanceTarget::Int),
-            "float" => Some(InstanceTarget::Float),
-            "str" => Some(InstanceTarget::Str),
-            "bool" => Some(InstanceTarget::Bool),
-            "list" => Some(InstanceTarget::List),
-            "dict" => Some(InstanceTarget::Dict),
-            "set" => Some(InstanceTarget::Set),
-            "tuple" => Some(InstanceTarget::Tuple),
+            "int" => Some(PyInstanceTarget::Int),
+            "float" => Some(PyInstanceTarget::Float),
+            "str" => Some(PyInstanceTarget::Str),
+            "bool" => Some(PyInstanceTarget::Bool),
+            "list" => Some(PyInstanceTarget::List),
+            "dict" => Some(PyInstanceTarget::Dict),
+            "set" => Some(PyInstanceTarget::Set),
+            "tuple" => Some(PyInstanceTarget::Tuple),
             _ => None,
         };
         if let Some(builtin) = builtin_target
@@ -305,7 +289,7 @@ impl ModuleBuilder<'_> {
         if let Some(&item) = self.items.get(spelled)
             && let Item::Class(class) = self.item_ref(item)
         {
-            return Ok(vec![InstanceTarget::Class(class.name)]);
+            return Ok(vec![PyInstanceTarget::Class(class.name)]);
         }
         // A class of this module not lowered yet: a function body reaches a
         // class the module defines further down (pass 1 lowers declarations
@@ -315,7 +299,7 @@ impl ModuleBuilder<'_> {
         if !self.program_binds_name(spelled)
             && self.module_class_bases.iter().any(|(class, _)| class == spelled)
         {
-            return Ok(vec![InstanceTarget::Class(self.intern_name(spelled))]);
+            return Ok(vec![PyInstanceTarget::Class(self.intern_name(spelled))]);
         }
         Err(SmeltError::unsupported(span, format!("isinstance() of `{spelled}` is not supported")))
     }
@@ -335,19 +319,19 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether every value of `member` is an instance of one of `targets`.
-    fn instance_answer(&self, member: TypeId, targets: &[InstanceTarget]) -> InstanceAnswer {
+    fn instance_answer(&self, member: TypeId, targets: &[PyInstanceTarget]) -> InstanceAnswer {
         let mut answer = InstanceAnswer::Never;
         for target in targets {
             let one = match (self.ctx.krate.types.get(member), *target) {
-                (Some(Type::PyInt | Type::Bool), InstanceTarget::Int)
-                | (Some(Type::Float), InstanceTarget::Float)
-                | (Some(Type::PyStr), InstanceTarget::Str)
-                | (Some(Type::Bool), InstanceTarget::Bool)
-                | (Some(Type::List(_)), InstanceTarget::List)
-                | (Some(Type::Dict(..)), InstanceTarget::Dict)
-                | (Some(Type::Set(_)), InstanceTarget::Set)
-                | (Some(Type::Tuple(_)), InstanceTarget::Tuple) => InstanceAnswer::Always,
-                (Some(&Type::Class { name, .. }), InstanceTarget::Class(class)) => {
+                (Some(Type::PyInt | Type::Bool), PyInstanceTarget::Int)
+                | (Some(Type::Float), PyInstanceTarget::Float)
+                | (Some(Type::PyStr), PyInstanceTarget::Str)
+                | (Some(Type::Bool), PyInstanceTarget::Bool)
+                | (Some(Type::List(_)), PyInstanceTarget::List)
+                | (Some(Type::Dict(..)), PyInstanceTarget::Dict)
+                | (Some(Type::Set(_)), PyInstanceTarget::Set)
+                | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
+                (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) => {
                     if self.class_extends(name, class) {
                         InstanceAnswer::Always
                     } else if self.class_extends(class, name) || self.classes_share_descendant(name, class) {
@@ -419,11 +403,11 @@ impl ModuleBuilder<'_> {
     /// further down: pass 1 lowers declarations in source order, so a function
     /// body may test against a class whose HIR item does not exist yet. Its
     /// bases that are classes of this module are read from the definition.
-    fn record_unlowered_ancestry(&mut self, members: &[TypeId], targets: &[InstanceTarget]) {
+    fn record_unlowered_ancestry(&mut self, members: &[TypeId], targets: &[PyInstanceTarget]) {
         let mut pending: Vec<Symbol> = targets
             .iter()
             .filter_map(|target| match target {
-                InstanceTarget::Class(class) => Some(*class),
+                PyInstanceTarget::Class(class) => Some(*class),
                 _ => None,
             })
             .collect();

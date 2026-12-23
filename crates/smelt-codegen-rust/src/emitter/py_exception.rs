@@ -125,7 +125,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// The `&'static [&'static str]` literal of the class names `classes`.
-    fn py_class_names_literal(&self, classes: &[Symbol]) -> Result<String, EmitError> {
+    pub(in crate::emitter) fn py_class_names_literal(
+        &self,
+        classes: &[Symbol],
+    ) -> Result<String, EmitError> {
         let names = classes
             .iter()
             .map(|class| self.symbol_name(*class).map(|name| format!("{name:?}")))

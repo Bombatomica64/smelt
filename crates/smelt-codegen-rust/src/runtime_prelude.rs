@@ -384,6 +384,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_sort" => Need::PySort,
         "py_collections" => Need::PyCollections,
         "py_memo" => Need::PyMemo,
+        "py_value" => Need::PyValue,
+        "py_value_ops" => Need::PyValueOps,
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,

@@ -264,6 +264,9 @@ impl ModuleBuilder<'_> {
         }
         let types = &self.ctx.krate.types;
         match (types.get(target), types.get(value)) {
+            // Anything goes into an `Any`, and an `Any` is accepted anywhere
+            // and checked where it is read ([`Self::at_dynamic_slot`]).
+            (Some(Type::PyValue), _) | (_, Some(Type::PyValue)) => true,
             (Some(Type::Optional(inner, _)), value_ty) => {
                 value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner)
             }

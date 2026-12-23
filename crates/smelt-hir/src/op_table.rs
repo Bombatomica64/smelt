@@ -2984,6 +2984,53 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@python_dict_read".to_owned())
                 => (format!("python_dict_read {dict}, {key}"));
+            /// A dynamic Python value (an `Any` or an `object`) read at the
+            /// declared type of the slot it goes into. A value that type cannot
+            /// hold raises `TypeError`; nothing is converted silently.
+            ///
+            /// The Python frontend puts one wherever a value whose type holds a
+            /// `PyValue` reaches a slot of another type, so an enclosing `try`
+            /// sees the error. Where only Rust codegen meets the two types (the
+            /// adapter of a callback), it makes the same checked read and raises
+            /// through the panic route.
+            PyValueRead {
+                /// The dynamic value.
+                value: one,
+                /// The slot's type.
+                target: (ty),
+            }
+                fallible(true)
+                call("@py_value_read".to_owned())
+                => (format!("py_value_read {value} as {target}"));
+            /// A Python operator on a dynamic value (see [`crate::PyValueOp`]).
+            /// An operand of a static type is taken as the dynamic value it is.
+            PyValueCall {
+                /// Which operator this is.
+                op: [$crate::PyValueOp],
+                /// The left operand.
+                left: one,
+                /// The right operand.
+                right: one,
+            }
+                fallible(true)
+                call(format!("@py_value {}", op.name()))
+                => (format!("py_value {left} {} {right}", op.name()));
+            /// Python's `type(value).__name__` of a dynamic value: the class of
+            /// what it holds.
+            PyValueTypeName {
+                /// The dynamic value.
+                value: one,
+            }
+                => (format!("py_value_type_name {value}"));
+            /// Python's `isinstance(value, targets)` of a dynamic value: the
+            /// class of what it holds is one of `targets` or below one.
+            PyValueInstance {
+                /// The dynamic value.
+                value: one,
+                /// The types tested for.
+                targets: [Vec<$crate::PyInstanceTarget>],
+            }
+                => (format!("py_value_instance {value} of {targets:?}"));
             /// Python's `xs[i]` on a list: a negative index counts from the end,
             /// and an index out of range raises `IndexError`.
             PythonListRead {
@@ -3545,8 +3592,8 @@ macro_rules! op_group_custom {
                 fallible(*raises_when_empty)
                 => (format!("list_pop {list}{}", if *raises_when_empty { " raises" } else { "" }));
             /// Python's `format(value, spec)` (an f-string's `{value:spec}`) over an
-            /// `int`, a `float` or a `str`, with `CPython`'s format-spec
-            /// mini-language; a spec the type does not take is a `ValueError`.
+            /// `int`, a `float`, a `str` or a dynamic value, with `CPython`'s
+            /// format-spec mini-language; a spec the type does not take is a `ValueError`.
             PyFormat {
                 /// The formatted value.
                 value: one,

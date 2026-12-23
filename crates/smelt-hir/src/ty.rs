@@ -60,6 +60,16 @@ pub enum Type {
     /// text asks [`Type::is_text`]; logic that holds for one language's
     /// strings matches its variant.
     PyStr,
+    /// A Python value of no static type: what an annotation of `Any` or
+    /// `object` declares.
+    ///
+    /// Separate from [`Type::Unknown`], whose value (`SmeltUnknown`) is
+    /// JavaScript's: Python tells an `int` from a `float`, prints `True`, and
+    /// has one `None`. It lowers to the runtime's `SmeltPyValue`. The two never
+    /// convert implicitly. Reading one at a declared type is an operation that
+    /// can raise ([`crate::ExprKind::PyValueRead`]). Every slot of this type is
+    /// erased, and counts as erased in every report.
+    PyValue,
     /// A JavaScript `symbol`: a value with identity, compared by `===` and
     /// usable as a property key that never collides with a string key.
     ///
@@ -288,6 +298,7 @@ impl Type {
             | Self::Symbol
             | Self::PropKey
             | Self::Unknown
+            | Self::PyValue
             | Self::Never
             | Self::TypeParam { .. }
             | Self::None(_) => (&[], [None; 3]),
@@ -344,6 +355,7 @@ impl Type {
             | Self::Symbol
             | Self::PropKey
             | Self::Unknown
+            | Self::PyValue
             | Self::Never
             | Self::TypeParam { .. }
             | Self::None(_) => self.clone(),
@@ -431,6 +443,7 @@ impl Type {
             | Self::IndexedAccess { .. }
             | Self::Mapped(_)
             | Self::Unknown
+            | Self::PyValue
             | Self::Never
             | Self::TypeParam { .. }
             | Self::None(_)

@@ -574,7 +574,7 @@ impl FunctionEmitter<'_> {
     /// (`[A(1), B()]`, `[[A(1)], [B()]]`), never Rust's `Debug`.
     fn is_python_only_type(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(Type::PyInt | Type::PyStr) => true,
+            Some(Type::PyInt | Type::PyStr | Type::PyValue) => true,
             Some(Type::Class { name, .. }) => {
                 py_text_protocol::class_has_python_repr(self.mir, *name)
                     || self.is_py_exception_type(ty)
@@ -602,6 +602,7 @@ impl FunctionEmitter<'_> {
                 | Type::Bool
                 | Type::String
                 | Type::PyStr
+                | Type::PyValue
                 | Type::None(_),
             ) => true,
             Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_repr(*inner),
@@ -641,6 +642,10 @@ impl FunctionEmitter<'_> {
         Some(match self.mir.types.get(ty)? {
             Type::String | Type::PyStr => RustExpr::chain(format!(
                 "smelt_py_str_repr({reference})",
+                reference = reference.delimited()
+            )),
+            Type::PyValue => RustExpr::chain(format!(
+                "SmeltPyRepr::py_repr({reference})",
                 reference = reference.delimited()
             )),
             Type::Int | Type::PyInt => RustExpr::chain(format!(
@@ -729,6 +734,9 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.delimited()
                 ),
             ))
+        } else if matches!(self.mir.types.get(ty), Some(Type::PyValue)) {
+            // Its `Display` is the `str` of whatever it holds.
+            Ok(("{}", self.operand_expr(operand)?.into_string()))
         } else if self.is_py_exception_type(ty) || self.is_py_exception_args_type(ty) {
             // `print(e)` writes `str(e)`, the exception's `Display`.
             Ok(("{}", self.operand_expr(operand)?.into_string()))

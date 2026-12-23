@@ -35,7 +35,7 @@
 /// A Python `int`: arbitrary precision, with a machine-word fast path.
 #[derive(Clone, PartialEq, Eq, Hash)]
 #[allow(dead_code)]
-enum SmeltPyInt {
+pub enum SmeltPyInt {
     //~ Every value in `i64` range.
     Small(i64),
     //~ Every value outside `i64` range; never one that fits it.

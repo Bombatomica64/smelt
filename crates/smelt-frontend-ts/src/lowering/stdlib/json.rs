@@ -440,6 +440,8 @@ impl ModuleBuilder<'_> {
             // An unevaluated indexed access is never a value's type (see
             // `Type::IndexedAccess`); it answers as the `unknown` it erases to.
             Type::IndexedAccess { .. } => true,
+            // Python's own dynamic value never reaches `JSON.stringify`.
+            Type::PyValue => false,
             // Never a value on its own; only a record key.
             Type::PropKey => true,
             // `JSON.stringify(1n)` throws `TypeError: Do not know how to

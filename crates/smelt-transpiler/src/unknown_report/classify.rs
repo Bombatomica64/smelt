@@ -141,6 +141,7 @@ fn adapter_item_closing(line: &str) -> Option<&'static str> {
     let implements_adapter = line.starts_with("impl")
         && (line.contains(" IntoSmeltUnknown for ")
             || line.contains(" SmeltFromUnknown for ")
+            || line.contains(" SmeltPyTyped for ")
             || line.contains(" SmeltLiveObject for "));
     if implements_adapter
         || line.starts_with("fn __smelt_from_unknown_record_")
@@ -282,7 +283,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 56] = [
+const BOUNDARY_MARKERS: [&str; 60] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -768,6 +769,18 @@ const BOUNDARY_MARKERS: [&str; 56] = [
     // this marker (it binds `smelt_adapted_callable`). Proven in
     // `erased_callable_narrowing_is_a_boundary`.
     boundary::ERASED_CALLABLE_NARROWING,
+    // A Python value of no static type read at a declared type: a runtime
+    // check of a value the source itself typed `Any` or `object`. The store
+    // that makes such a value is not a boundary: it is counted where it is
+    // made, as a `SmeltUnknown::Number(..)` is. Proven in
+    // `python_values_are_counted_as_erased`.
+    smelt_codegen_rust::PYTHON_VALUE_READ_FN,
+    // The named crossings between a Python value and the erased runtime, each
+    // rendered by one function that records its reason
+    // (`codegen::python_value::python_value_crossing`).
+    smelt_codegen_rust::PYTHON_VALUE_INTO_ERASED_FN,
+    smelt_codegen_rust::PYTHON_VALUE_INTO_JS_FN,
+    smelt_codegen_rust::PYTHON_VALUE_FROM_ERASED_FN,
 ];
 
 /// Whether the token at `token` is a tag PATTERN (`SmeltUnknown::Number(v) =>`,
