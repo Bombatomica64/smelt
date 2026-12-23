@@ -41,6 +41,8 @@
 //! %0.text = copy %0.text + move %4
 //! ```
 //!
+//! or, when no statement runs in between, only the second line.
+//!
 //! The first store releases what the place held. If that was still the old text,
 //! the temporary's handle is the last one but any the program itself kept.
 //!
@@ -232,27 +234,29 @@ impl Slot {
         }
     }
 
-    /// The statement storing `value` here. `unread` is a local nobody reads, for
-    /// the value a module variable's store evaluates to.
-    fn store(&self, value: Operand, unread: Option<LocalId>) -> Option<Statement> {
-        Some(match self {
+    /// The statement storing `value` here. `unit` declares a temporary of the
+    /// statement-only type: a module variable's store must leave no second
+    /// handle of the text in a local.
+    fn store(&self, value: Operand, unit: impl FnOnce() -> LocalId) -> Statement {
+        match self {
             Self::Place(place) => Statement::AssignPlace {
                 place: place.clone(),
                 value: Rvalue::Use(value),
             },
             Self::Global(global) => Statement::Assign {
-                dest: unread?,
+                dest: unit(),
                 value: Rvalue::GlobalSet {
                     global: *global,
                     value,
                 },
             },
-        })
+        }
     }
 
-    /// The statement adding `piece` at the end of the text held here.
-    fn append(&self, piece: Operand, unit: Option<LocalId>) -> Option<Statement> {
-        Some(match self {
+    /// The statement adding `piece` at the end of the text held here; `unit` as
+    /// for [`Self::store`].
+    fn append(&self, piece: Operand, unit: impl FnOnce() -> LocalId) -> Statement {
+        match self {
             Self::Place(place) => Statement::AssignPlace {
                 place: place.clone(),
                 value: Rvalue::Binary {
@@ -262,13 +266,13 @@ impl Slot {
                 },
             },
             Self::Global(global) => Statement::Assign {
-                dest: unit?,
+                dest: unit(),
                 value: Rvalue::GlobalTextPush {
                     global: *global,
                     piece,
                 },
             },
-        })
+        }
     }
 }
 
@@ -326,11 +330,9 @@ struct Append {
     len: usize,
     /// Where the new text goes.
     slot: Slot,
-    /// The store's destination, for a module variable: a local nobody reads.
-    stored: Option<LocalId>,
     /// The temporary holding the old text, unless the first concatenation reads
     /// the place itself.
-    snapshot: Option<Operand>,
+    snapshot: Option<LocalId>,
     /// The texts added at the end, in order.
     pieces: Vec<Operand>,
 }
@@ -353,7 +355,7 @@ impl Append {
                 Some(built) => facts.single_use_read(operand) == Some(built),
                 None => true,
             };
-            let (slot, stored) = match statement {
+            let slot = match statement {
                 Statement::Assign {
                     dest,
                     value:
@@ -384,12 +386,12 @@ impl Append {
                 } if continues(lhs) => {
                     left = left.or(Some(lhs));
                     pieces.push(rhs.clone());
-                    (Slot::Place(place.clone()), None)
+                    Slot::Place(place.clone())
                 }
                 Statement::AssignPlace {
                     place,
                     value: Rvalue::Use(value),
-                } if built.is_some() && continues(value) => (Slot::Place(place.clone()), None),
+                } if built.is_some() && continues(value) => Slot::Place(place.clone()),
                 Statement::Assign {
                     dest,
                     value: Rvalue::GlobalSet { global, value },
@@ -398,7 +400,7 @@ impl Append {
                     && !facts.reads.contains_key(dest)
                     && body.is_temp(*dest) =>
                 {
-                    (Slot::Global(*global), Some(*dest))
+                    Slot::Global(*global)
                 }
                 Statement::Assign { .. }
                 | Statement::AssignPlace { .. }
@@ -419,7 +421,7 @@ impl Append {
                 if !slot.is_read_by(facts.snapshots.get(&old)?) {
                     return None;
                 }
-                Some(left.clone())
+                Some(old)
             };
             let after_store = usize::from(snapshot.is_none());
             if !pieces
@@ -436,7 +438,6 @@ impl Append {
             return Some(Self {
                 len: index.saturating_add(1),
                 slot,
-                stored,
                 snapshot,
                 pieces,
             });
@@ -446,16 +447,16 @@ impl Append {
 
     /// The statements that replace it. `unit` declares a fresh temporary of the
     /// statement-only type.
-    fn into_statements(self, mut unit: impl FnMut() -> LocalId) -> Option<Vec<Statement>> {
-        let mut statements = Vec::with_capacity(self.pieces.len().saturating_add(1));
-        if let Some(old) = self.snapshot {
-            statements.push(self.slot.store(old, self.stored)?);
-        }
+    fn into_statements(self, mut unit: impl FnMut() -> LocalId) -> Vec<Statement> {
+        let restored = self
+            .snapshot
+            .map(|old| Operand::Move(Place::Local(old)))
+            .map(|old| self.slot.store(old, &mut unit));
+        let mut statements: Vec<_> = restored.into_iter().collect();
         for piece in self.pieces {
-            let result = matches!(self.slot, Slot::Global(_)).then(&mut unit);
-            statements.push(self.slot.append(piece, result)?);
+            statements.push(self.slot.append(piece, &mut unit));
         }
-        Some(statements)
+        statements
     }
 }
 
@@ -478,16 +479,25 @@ fn append_in_body(
                 locals,
                 blocks: &[],
             };
-            let Some(append) = Append::at(rest, body, &facts, slots) else {
+            let Some(mut append) = Append::at(rest, body, &facts, slots) else {
                 at = at.saturating_add(1);
                 continue;
             };
             let end = at.saturating_add(append.len);
-            let Some(statements) = append.into_statements(|| unread_temp(locals, slots.unit))
-            else {
-                at = at.saturating_add(1);
-                continue;
-            };
+            // Nothing ran since the old text was read: it is still there.
+            let before = at.checked_sub(1);
+            if let Some(before) = before
+                && let Some(old) = append.snapshot
+                && block
+                    .statements
+                    .get(before)
+                    .and_then(Statement::defs)
+                    .is_some_and(|defined| defined == old)
+            {
+                append.snapshot = None;
+                at = before;
+            }
+            let statements = append.into_statements(|| unread_temp(locals, slots.unit));
             let next = at.saturating_add(statements.len());
             block.statements.splice(at..end, statements);
             at = next;
@@ -758,10 +768,16 @@ mod tests {
         };
         assert_eq!(
             run(append(THIRD), |_| {}),
+            Some(vec!["%6 = global_text_push #0, move %1".to_owned()])
+        );
+        // Something ran since the old text was read.
+        let mut called = append(THIRD);
+        called.insert(1, Statement::StorageLive(TEXT));
+        assert_eq!(
+            run(called, |_| {}).map(|lines| lines[2..].to_vec()),
             Some(vec![
-                "%3 = global_get #0".to_owned(),
-                "%5 = global_set #0 = move %3".to_owned(),
-                "%6 = global_text_push #0, move %1".to_owned(),
+                "%6 = global_set #0 = move %3".to_owned(),
+                "%7 = global_text_push #0, move %1".to_owned(),
             ])
         );
         // The stored value is read: `return (g += piece)`.
