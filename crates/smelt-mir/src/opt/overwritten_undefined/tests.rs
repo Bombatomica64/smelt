@@ -62,6 +62,7 @@ fn body(blocks: Vec<(Vec<Statement>, Terminator)>) -> Vec<BasicBlock> {
             id: BlockId(id),
             statements,
             terminator: Some(terminator),
+            span: Span::new(FileId(0), 0, 0),
         })
         .collect()
 }
