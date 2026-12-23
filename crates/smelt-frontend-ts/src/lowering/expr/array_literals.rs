@@ -192,9 +192,10 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Project a UNION hint to the arm an array literal can be lowered at.
+    /// Project a UNION hint to the arm an array literal can be lowered at, and
+    /// an optional one to its present type: a literal is never absent.
     ///
-    /// Answers the hint unchanged when it is not a union, and `None` -> `None`.
+    /// Answers any other hint unchanged, and `None` -> `None`.
     /// A union contributes an arm only when exactly ONE of its members is a
     /// list or a tuple: with two candidate arms (`string[] | number[]`) the
     /// literal's own elements are the better evidence, which is what the
@@ -203,7 +204,8 @@ impl ModuleBuilder<'_> {
         &self,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
-        let hint = type_hint?;
+        let hint = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, type_hint?).0;
+        let type_hint = Some(hint);
         let Some(Type::Union(items)) = self.ctx.krate.types.get(hint) else {
             return type_hint;
         };
