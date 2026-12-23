@@ -98,7 +98,8 @@ function records(cs: Cursor[]): string {
   const r: Record<string, Cursor> = { a: cs[0] };
   r["b"] = { column: 2 };
   const ls = Object.values(r).map((c) => ({ column: c.column / 4 }));
-  return [Object.keys(r).join(), text(ls), Object.entries(r)[1][1].column / 4].join(" ");
+  const ops: Record<string, (c: Cursor) => Loose> = { half };
+  return [ops["half"](cs[2]).column, Object.keys(r).join(), text(ls), Object.entries(r)[1][1].column / 4].join(" ");
 }
 function tuples(cs: Cursor[]): string {
   const pair: [Cursor, Loose] = [cs[2], { column: 1.5 }];
@@ -114,6 +115,17 @@ function copies(c: Cursor): string {
   spread.column = 1.5;
   l.column /= 2;
   return [l.column, spread.column, c.column].join();
+}
+
+// A method's own parameters, after its receiver.
+class Ruler {
+  at: int32 = 0;
+  move(by: number, to: int32): number { this.at = to; return by; }
+  gap(c: Cursor, l: Loose): number { return c.column - l.column; }
+}
+function methods(cs: Cursor[]): string {
+  const r = new Ruler();
+  return [r.move(1.5, 3), r.at / 2, r.gap(cs[2], { column: 0.5 })].join();
 }
 
 // A second name of a wider type that is only read.
@@ -148,4 +160,5 @@ console.log(sets(cursors()));
 console.log(records(cursors()));
 console.log(tuples(cursors()));
 console.log(copies({ column: 5 }));
+console.log(methods(cursors()));
 console.log(wider(cursors()));

@@ -34,17 +34,22 @@
 //! One walk visits every statement and every expression of a body, the
 //! statements inside expressions (`f(i++)`) included, and hands each stored
 //! value to one function, [`ModuleBuilder::store`]. What an operation does with
-//! its operands is stated in one table, [`ModuleBuilder::int32_operand_slots`].
+//! its operands is stated in one table, [`ModuleBuilder::int32_operand_slots`]:
+//! which one is stored into the receiver, which only goes into the result, what
+//! a callback is given and where its result goes ([`containers`]).
 //! An operation the table does not name is not assumed harmless: its operands
 //! are checked against every int32 record its other operands and its result
 //! have room for ([`Slot::Unstated`]).
 //!
-//! A record reaches a slot of another type in two ways. A literal is followed
-//! into the slot property by property. Any other value was stored under its own
-//! type, so the two types must agree on which members are int32 ([`records`]);
-//! that also refuses a second name through which a plain `number` could be
-//! stored (`const l: { column: number } = cursor`). A value whose type was
-//! erased (`any`, `unknown`) is outside the proof.
+//! A record reaches a slot of another type in three ways. A literal is followed
+//! into the slot property by property. A copy (`Object.assign`, a spread) has
+//! fields of its own, so an int32 may become a `number` there, and never the
+//! reverse. Any other value was stored under its own type, so the two types must
+//! agree on which members are int32 ([`records`]); that also refuses a second
+//! name through which a plain `number` could be stored
+//! (`const l: { column: number } = cursor`), unless the name is only read
+//! ([`wider`]). A value whose type was erased (`any`, `unknown`) is outside the
+//! proof.
 //!
 //! # Diagnostic codes
 //!

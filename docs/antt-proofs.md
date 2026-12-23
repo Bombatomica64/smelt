@@ -89,6 +89,12 @@ The proofs do not show that the Rust is correct. Trusted are:
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
   length, `indexOf` and `Math.clz32`; the folding of constants, which `constant` does in `f64`; and that
   IEEE 754 rounding leaves whole numbers up to 2^53 alone;
+- for `Int32`: where an `int32` record may be used as one whose member is a `number`. Trusted are the
+  table of what each container operation stores (`int32/containers.rs`), that a copy may turn an `int32`
+  into a `number` and not the reverse (`int32/records.rs`), and that a name of the wider type is only read
+  (`int32/wider.rs`): not written, passed on, stored, returned or captured, in a body that changes no
+  `int32` record. The generated code gives such a name a copy. A change made by *another* function while
+  the name is in use is not looked for, and the copy keeps the old value;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.

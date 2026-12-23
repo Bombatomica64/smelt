@@ -137,6 +137,7 @@ impl ModuleBuilder<'_> {
             | ExprKind::ListRandomChoice { .. }
             | ExprKind::ListIterator { .. }
             | ExprKind::ListPop { .. }
+            | ExprKind::ListShift { .. }
             | ExprKind::ListNext { .. }
             | ExprKind::ListToSet { .. }
             | ExprKind::ListPairsToDict { .. }
@@ -190,6 +191,14 @@ impl ModuleBuilder<'_> {
                     into(*dict, Part::Key),
                     into(*dict, Part::Value),
                 ]
+            }
+            // The result is the operand itself, a copy of it or an element.
+            ExprKind::PresentValue { value, .. }
+            | ExprKind::StructuredClone { operand: value, .. } => {
+                vec![Slot::Gives {
+                    parts: vec![ty_of(*value)],
+                    into: expr.ty,
+                }]
             }
             // They look at their operands, or drop elements.
             ExprKind::ListContains { .. }
