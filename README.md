@@ -368,7 +368,7 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 82.94% |
+| Functions | 82.95% |
 | Lines | 85.55% |
 | Regions | 79.58% |
 | Branches | 74.76% |
@@ -377,7 +377,7 @@ label.
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 92.94% | 88.66% | 77.90% |
+| `smelt-codegen-rust` | 92.96% | 88.66% | 77.88% |
 | `smelt-frontend-py` | 89.42% | 84.58% | 74.30% |
 | `smelt-frontend-ts` | 93.25% | 87.78% | 76.46% |
 | `smelt-hir` | 89.94% | 84.38% | 75.44% |
@@ -391,6 +391,7 @@ label.
 | `smelt-ts-model` | 94.87% | 95.88% | 50.00% |
 | `smelt-ts-types` | 88.02% | 92.66% | 87.30% |
 <!-- COVERAGE:END -->
+
 
 
 
