@@ -97,11 +97,12 @@ pub(super) struct FinallyClause {
 /// read would have gone. Lowering knows it at the moment it appends the
 /// statement, so it writes it down here.
 ///
-/// The list checks (`passes::list_checks`) need it too, for the same reason.
+/// The list checks (`passes::list_checks`) and the reads of erased members
+/// (`passes::erased_reads`) need it too, for the same reason.
 ///
-/// The marks are positions as lowering appended them; those two passes read
-/// them before anything else rewrites the body, and the first one to split a
-/// block says so ([`HandlerMarks::split`]).
+/// The marks are positions as lowering appended them; those passes read them
+/// before anything else rewrites the body, and one that splits a block for the
+/// next says so ([`HandlerMarks::split`]).
 #[derive(Debug, Clone, Default)]
 pub(super) struct HandlerMarks {
     /// Per block, each statement index at which the handler changed, with the

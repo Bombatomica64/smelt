@@ -11,8 +11,7 @@ use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{
-    Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl,
-    Param, Type,
+    Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl, Param, Type,
 };
 
 /// A function declaration lowered by
@@ -640,8 +639,7 @@ impl ModuleBuilder<'_> {
             Expression::BooleanLiteral(literal) => !literal.value && matches!(ty, Type::Bool),
             Expression::NullLiteral(_) => matches!(
                 ty,
-                Type::Optional(_, smelt_hir::Absence::Null)
-                    | Type::None(smelt_hir::Absence::Null)
+                Type::Optional(_, smelt_hir::Absence::Null) | Type::None(smelt_hir::Absence::Null)
             ),
             Expression::ArrayExpression(array) => {
                 array.elements.is_empty() && matches!(ty, Type::List(_))

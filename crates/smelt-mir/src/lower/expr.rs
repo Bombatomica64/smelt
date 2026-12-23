@@ -18,6 +18,7 @@ use crate::{
 
 use super::context::LoweringCtx;
 use super::late_check::IndexedReceiver;
+use super::passes::erased_reads::member_read_can_throw;
 use super::transcribe::transcribed_op_pattern;
 use super::{
     LowerError, LoweredMutationReceiver, MutationWriteback, lower_literal, lower_literal_as,
@@ -256,11 +257,10 @@ impl LoweringCtx<'_> {
                 }
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                let read = Operand::Copy(Place::Field {
+                Operand::Copy(Place::Field {
                     base,
                     field: *field,
-                });
-                self.placed_member_read(receiver_ty, read, &expr)?
+                })
             }
             ExprKind::Index { receiver, index } => {
                 let IndexedReceiver {
@@ -295,13 +295,12 @@ impl LoweringCtx<'_> {
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                let read = Operand::Copy(Place::Index {
+                Operand::Copy(Place::Index {
                     base,
                     index: Box::new(index_operand),
                     negative: self.negative_index_policy(expr.span),
                     bounds: crate::IndexBounds::Total,
-                });
-                self.placed_member_read(receiver_ty, read, &expr)?
+                })
             }
             // A record lookup asserted present is one read of the entry, not a
             // lookup held in a temporary and then checked.
@@ -1610,32 +1609,6 @@ impl LoweringCtx<'_> {
         Ok(Some(Operand::Copy(Place::Local(dest))))
     }
 
-    /// Whether a member read off a value of type `receiver` throws when the
-    /// value is absent: only an erased value can be, and still have the member
-    /// read (a typed one is proven present first).
-    fn member_read_can_throw(&self, receiver: TypeId) -> bool {
-        matches!(
-            self.krate.types.get(receiver),
-            Some(Type::Unknown | Type::TypeParam { .. })
-        )
-    }
-
-    /// The operand of the member read `read`, off a value of type `receiver`:
-    /// inside a `try`, one that can throw is evaluated here, with the handler
-    /// as its unwind edge.
-    fn placed_member_read(
-        &mut self,
-        receiver: TypeId,
-        read: Operand,
-        expr: &Expr,
-    ) -> Result<Operand, LowerError> {
-        if self.current_exception_handler().is_some() && self.member_read_can_throw(receiver) {
-            self.place_source_call_op(expr.ty, expr.span, Rvalue::Use(read))
-        } else {
-            Ok(read)
-        }
-    }
-
     /// Whether evaluating `expr_id` eagerly is unobservable: it reads values
     /// and builds literals, calls nothing, and asserts nothing that can fail.
     ///
@@ -1661,7 +1634,7 @@ impl LoweringCtx<'_> {
         // A member of an erased value: the read throws when the value is
         // absent (`x && !!x[k]`).
         if let ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } = kind
-            && self.member_read_can_throw(self.hir_expr(receiver)?.ty)
+            && member_read_can_throw(&self.krate.types, self.hir_expr(receiver)?.ty)
         {
             return Ok(false);
         }

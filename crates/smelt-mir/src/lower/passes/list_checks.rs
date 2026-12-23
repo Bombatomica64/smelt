@@ -900,6 +900,7 @@ fn insert_sites(
                 op: Rvalue::ListCheck {
                     list: list.operand(),
                 },
+                ty: None,
                 dest,
             });
         }

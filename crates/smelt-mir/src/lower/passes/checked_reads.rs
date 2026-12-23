@@ -4,16 +4,20 @@
 //! statements before the position stay, each check continues into the next
 //! block, and the last block holds the rest of the original one.
 
+use smelt_hir::TypeId;
+
 use crate::{
     BasicBlock, BlockId, Callee, ExceptionHandler, LocalDecl, LocalId, Rvalue, Statement,
     Terminator,
 };
 
-/// One check to insert: the operation, and the unit temporary it answers into.
+/// One check to insert: the operation, and the temporary it answers into.
 pub(super) struct Check {
     /// The fallible operation.
     pub(super) op: Rvalue,
-    /// Where its `()` goes.
+    /// The type it answers, or `None` for one that answers nothing.
+    pub(super) ty: Option<TypeId>,
+    /// Where its answer (or `()`) goes.
     pub(super) dest: LocalId,
 }
 
@@ -49,7 +53,7 @@ pub(super) fn insert_checks(
             span,
         });
         block_mut(blocks, current)?.terminator = Some(Terminator::Call {
-            callee: Callee::Op(Box::new(check.op), None),
+            callee: Callee::Op(Box::new(check.op), check.ty),
             args: Vec::new(),
             dest: check.dest,
             target: next,

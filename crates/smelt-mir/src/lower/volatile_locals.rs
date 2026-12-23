@@ -23,7 +23,9 @@
 //! field nothing in the crate can write cannot change, so its read stays a
 //! place; a keyed write with a non-literal key (`o[k] = v`) or an
 //! `Object.assign` can write any field of a receiver of the target's type (of
-//! any receiver when the target is wholly erased).
+//! any receiver when the target is wholly erased). A member read of an erased
+//! value throws when the value is absent, and does so before the sibling runs, so
+//! it is snapshotted whatever its name.
 //! A property read on a string-keyed record of erased values can itself run a
 //! getter, so it counts as running code and is snapshotted ahead of a later
 //! sibling that runs code or reads a module global.
@@ -40,6 +42,8 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, Stmt, Type, TypeInterner};
+
+use super::passes::erased_reads::member_read_can_throw;
 
 /// The volatile locals of every HIR body; see the module docs.
 #[derive(Debug, Default)]
@@ -157,9 +161,9 @@ fn can_run_code(
 
 /// Whether `kind` is a property read that can run a getter: a field or element
 /// read on a string-keyed record of erased values, where an object literal
-/// stores its `get` and the read calls it. A read on a wholly erased value is
-/// left lazy, as it was: snapshotting it would add an erased temporary to
-/// every such read for the rare erased object that carries a getter.
+/// stores its `get` and the read calls it. A read of a wholly erased value is
+/// not counted: an erased object rarely carries a getter, and counting it would
+/// add an erased temporary to every read ahead of one.
 fn read_may_run_accessor(body: &Body, types: &TypeInterner, kind: &ExprKind) -> bool {
     let (ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) = kind else {
         return false;
@@ -364,9 +368,11 @@ fn early_reads(
                         .ok()
                         .and_then(|index| body.exprs.get(index))
                         .map(|receiver_expr| receiver_expr.ty);
-                    krate.symbols.get(*field).is_some_and(|name| {
-                        receiver_ty.is_some_and(|ty| assigned_fields.may_write(types, ty, name))
-                    })
+                    // One that can throw throws before the later sibling runs.
+                    receiver_ty.is_some_and(|ty| member_read_can_throw(types, ty))
+                        || krate.symbols.get(*field).is_some_and(|name| {
+                            receiver_ty.is_some_and(|ty| assigned_fields.may_write(types, ty, name))
+                        })
                 }
                 Some(ExprKind::Index { .. }) => true,
                 _ => false,

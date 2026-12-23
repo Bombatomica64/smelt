@@ -511,26 +511,7 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
-        let op_ty = Self::expr_ty(body, op);
-        // An erased call stays erased: its absent arm is the `undefined` tag,
-        // not an `Option`'s `None` (`null`).
-        let erased = matches!(self.ctx.krate.types.get(op_ty), Some(Type::Unknown));
-        let (result_ty, absent) = if erased {
-            let absent = Expr {
-                kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
-                ty: op_ty,
-                span,
-            };
-            (op_ty, absent)
-        } else {
-            let absent = Expr {
-                kind: ExprKind::Literal(smelt_hir::Literal::None),
-                ty: self.ctx.krate.types.intern(Type::UNDEFINED),
-                span,
-            };
-            (self.optional_chain_result_type(op_ty), absent)
-        };
-        let then_expr = body.push_expr(absent);
+        let (then_expr, result_ty) = self.absent_arm(Self::expr_ty(body, op), span, body);
         body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond: nullish,
@@ -540,6 +521,28 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             span,
         })
+    }
+
+    /// The `undefined` an optional chain answers where its link is absent, and
+    /// the type of the whole chain, given `op_ty`, the type it has otherwise.
+    ///
+    /// An erased result stays erased: its absent arm is the `undefined` tag, not
+    /// an `Option`'s `None`.
+    fn absent_arm(
+        &mut self,
+        op_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, smelt_hir::TypeId) {
+        let erased = matches!(self.ctx.krate.types.get(op_ty), Some(Type::Unknown));
+        let (ty, result_ty) = if erased {
+            (op_ty, op_ty)
+        } else {
+            let undefined_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
+            (undefined_ty, self.optional_chain_result_type(op_ty))
+        };
+        let kind = ExprKind::Literal(smelt_hir::Literal::Undefined);
+        (body.push_expr(Expr { kind, ty, span }), result_ty)
     }
 
     /// Lower `callee?.(args)` for a callee that is a value rather than a name
@@ -799,9 +802,11 @@ impl ModuleBuilder<'_> {
                     };
                     let first = read(body);
                     if !erased {
-                        return Ok(Some(this.wrap_optional_receiver_method(
+                        let absent = this.absent_arm(Self::expr_ty(body, arm), span, body);
+                        return Ok(Some(this.where_present(
                             first,
                             arm,
+                            absent,
                             source_span,
                             body,
                         )));
