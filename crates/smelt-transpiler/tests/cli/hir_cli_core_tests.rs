@@ -30,9 +30,6 @@ entries = ["src/main.py"]
 target = "./dist"
 crate-name = "python_specialization_cache"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -160,9 +157,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "generated_app"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -201,9 +195,6 @@ target = "./dist"
 crate-name = "generated_library"
 kind = "library"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -255,9 +246,6 @@ entries = ["src/rich/_null_file.py", "src/rich/__init__.py", "tests/test_null_fi
 target = "./dist"
 crate-name = "rich_null_file"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -344,9 +332,6 @@ entries = ["src/main.py"]
 target = "./dist"
 crate-name = "py_dotted_bases"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -423,9 +408,6 @@ entries = ["src/main.py"]
 target = "./dist"
 crate-name = "py_or_none"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -473,9 +455,6 @@ entries = ["src/math.ts", "src/main.ts"]
 target = "./dist"
 crate-name = "linked_ts"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -536,9 +515,6 @@ entries = ["src/generated.d.ts", "src/generated.pyi"]
 target = "./dist"
 crate-name = "declaration_input"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -582,9 +558,6 @@ entries = ["src/arith.py", "src/main.py"]
 target = "./dist"
 crate-name = "linked_py"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -641,9 +614,6 @@ entries = ["src/main.py", "src/arith.ts"]
 target = "./dist"
 crate-name = "cross_run_reversed"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -685,9 +655,6 @@ entries = ["src/isSaturday/index.ts", "src/index.ts", "src/types.ts"]
 target = "./dist"
 crate-name = "type_only_import_order"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -739,9 +706,6 @@ exclude = ["src/notes.ts"]
 target = "./dist"
 crate-name = "exclude_cwd"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#;
 
 /// Write the exclude fixture into `project_path`.

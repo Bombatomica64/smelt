@@ -481,8 +481,7 @@ mod tests {
         let manifest = format!(
             "[project]\nname = \"ex\"\nversion = \"0.1.0\"\n\n\
              [sources]\nentries = [\"main.ts\"]\n\n\
-             [output]\ntarget = \"{target}\"\ncrate-name = \"ex\"\n\n\
-             [runtime]\nclone-strategy = \"aggressive\"\n"
+             [output]\ntarget = \"{target}\"\ncrate-name = \"ex\"\n"
         );
         let config: Config = toml::from_str(&manifest).expect("manifest");
         discover_source_files(&config, root.path())
