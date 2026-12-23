@@ -2589,7 +2589,8 @@ impl FunctionEmitter<'_> {
             let lhs_trunc_text = self.numeric_trunc_f64_expr(&lhs_text);
             let rhs_trunc_text = self.numeric_trunc_f64_expr(&rhs_text);
             return Ok(RustExpr::atom(format!(
-                "{{ let smelt_shift_value = {lhs_trunc_text}; let smelt_shift_value = if smelt_shift_value.is_finite() {{ smelt_shift_value.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; let smelt_shift_count = {rhs_trunc_text}; let smelt_shift_count = if smelt_shift_count.is_finite() {{ smelt_shift_count.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; (smelt_shift_value >> (smelt_shift_count & 31)) as f64 }}",
+                "{{ let smelt_shift_value = {lhs_trunc_text}; let smelt_shift_value = if smelt_shift_value.is_finite() {{ smelt_shift_value.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; let smelt_shift_count = {rhs_trunc_text}; let smelt_shift_count = if smelt_shift_count.is_finite() {{ smelt_shift_count.rem_euclid(4294967296.0) as u32 }} else {{ 0_u32 }}; (smelt_shift_value >> (smelt_shift_count & 31)) as {result_cast} }}",
+                result_cast = self.bit_result_type(dest_ty),
                 lhs_trunc_text = lhs_trunc_text.delimited(),
                 rhs_trunc_text = rhs_trunc_text.delimited()
             )));
@@ -2604,11 +2605,7 @@ impl FunctionEmitter<'_> {
         {
             let lhs_text = self.bitwise_operand_number_expr(lhs)?;
             let rhs_text = self.bitwise_operand_number_expr(rhs)?;
-            let result_cast = if matches!(self.mir.types.get(dest_ty), Some(Type::Int)) {
-                "i64"
-            } else {
-                "f64"
-            };
+            let result_cast = self.bit_result_type(dest_ty);
             return Ok(Self::js_int32_binary_expr(
                 op,
                 &lhs_text,
@@ -2622,11 +2619,7 @@ impl FunctionEmitter<'_> {
             let lhs_trunc_text = self.numeric_trunc_f64_expr(&lhs_text);
             let rhs_trunc_text = self.numeric_trunc_f64_expr(&rhs_text);
             let op_text = smelt_hir::bin_op_text(op);
-            let result_cast = if matches!(self.mir.types.get(dest_ty), Some(Type::Int)) {
-                "i64"
-            } else {
-                "f64"
-            };
+            let result_cast = self.bit_result_type(dest_ty);
             return Ok(RustExpr::loose(format!(
                 "(({lhs_trunc_text} as i128) {op_text} (({rhs_trunc_text} as u32).min(127))) as {result_cast}",
                 lhs_trunc_text = lhs_trunc_text.as_cast_operand(),
@@ -2645,11 +2638,7 @@ impl FunctionEmitter<'_> {
             let lhs_trunc_text = self.numeric_trunc_f64_expr(&lhs_text);
             let rhs_trunc_text = self.numeric_trunc_f64_expr(&rhs_text);
             let op_text = smelt_hir::bin_op_text(op);
-            let result_cast = if matches!(self.mir.types.get(dest_ty), Some(Type::Int)) {
-                "i64"
-            } else {
-                "f64"
-            };
+            let result_cast = self.bit_result_type(dest_ty);
             return Ok(RustExpr::atom(format!(
                 "({{ let smelt_bit_lhs = {{ let smelt_bit_v = {lhs_trunc_text}; if smelt_bit_v.is_finite() {{ smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 }} else {{ 0_i32 }} }}; let smelt_bit_rhs = {{ let smelt_bit_v = {rhs_trunc_text}; if smelt_bit_v.is_finite() {{ smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 }} else {{ 0_i32 }} }}; (smelt_bit_lhs {op_text} smelt_bit_rhs) as {result_cast} }})",
                 lhs_trunc_text = lhs_trunc_text.delimited(),
@@ -2776,6 +2765,16 @@ impl FunctionEmitter<'_> {
                     )))
                 }
             }
+        }
+    }
+
+    /// The Rust type a 32-bit result is cast to for a destination of type `dest_ty`.
+    fn bit_result_type(&self, dest_ty: TypeId) -> &'static str {
+        match self.mir.types.get(dest_ty) {
+            Some(Type::Int) => "i64",
+            // The range analysis proved that this type holds the result.
+            Some(Type::FixedInt(width)) => width.rust_name(),
+            _ => "f64",
         }
     }
 

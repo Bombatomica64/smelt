@@ -19,6 +19,7 @@ mod function_keys;
 mod function_unions;
 mod generic_union_containers;
 mod instance_printing;
+mod integers;
 mod keyof_records;
 mod list_identity;
 mod narrowed_optionals;

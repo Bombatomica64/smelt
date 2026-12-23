@@ -1,0 +1,352 @@
+//! Which value an operator gives, and which integer code computes it.
+//!
+//! [`arithmetic`](super::arithmetic) says what range a result has. This module
+//! applies it to a MIR operator and picks the [`Form`] of the emitted code. A
+//! form is chosen from ranges alone, so it is right wherever the ranges are.
+
+use std::collections::HashMap;
+
+use smelt_hir::{BinOp, NumericRoundOp};
+
+use super::arithmetic::Range;
+use super::{Candidates, Value, integral_constant, is_integer_operand};
+use crate::{BasicBlock, Constant, LocalDecl, LocalId, LocalKind, Operand, Rvalue, Statement};
+
+/// The integer code of one definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    /// A copy, a constant or a length.
+    Plain,
+    /// `a op b` on the group's own integers. For a shift by a constant, `count`
+    /// is the constant modulo 32.
+    Direct {
+        /// The Rust operator; not always the source's (`Math.imul` may be `*`).
+        op: BinOp,
+        /// The count of a shift, when it is a constant.
+        count: Option<i64>,
+    },
+    /// `(a & 4294967295) >> b`: `>>>` of an integer that may be negative.
+    Unsigned {
+        /// The count, when it is a constant.
+        count: Option<i64>,
+    },
+    /// `a op b` on `i32`s, which wrap as JavaScript's do.
+    Int32,
+    /// `Math.floor(a / b)` as an integer division.
+    Quotient,
+    /// JavaScript's operator on `number`s, whose result is cast to the integer.
+    Number,
+}
+
+impl Form {
+    /// Whether the operands are read as integers of the destination's width.
+    pub(super) const fn shares_width(self) -> bool {
+        matches!(
+            self,
+            Self::Plain | Self::Direct { .. } | Self::Unsigned { .. } | Self::Quotient
+        )
+    }
+
+    /// Whether the operator is one that costs less on integers than on `f64`s.
+    pub(super) const fn gain(self) -> i64 {
+        match self {
+            Self::Direct {
+                op: BinOp::Add | BinOp::Sub | BinOp::Mul,
+                ..
+            }
+            | Self::Plain
+            | Self::Number => 0,
+            Self::Quotient => 2,
+            // An `f64` remainder is a library call, and a bit operation on
+            // `f64`s converts both operands and the result.
+            Self::Direct { .. } | Self::Unsigned { .. } | Self::Int32 => 8,
+        }
+    }
+}
+
+/// Whether `op` takes the 32 low bits of its operands, whatever they are.
+pub(super) const fn is_bit_operation(op: BinOp) -> bool {
+    matches!(
+        op,
+        BinOp::BitAnd
+            | BinOp::BitOr
+            | BinOp::BitXor
+            | BinOp::Shl
+            | BinOp::Shr
+            | BinOp::UShr
+            | BinOp::IMul
+    )
+}
+
+/// The value of `left op right`, and its form when both operands are integers.
+pub(super) fn binary(op: BinOp, left: Value, right: Value) -> (Value, Form) {
+    let (a, b) = (left.whole_range(), right.whole_range());
+    let direct = |op| Form::Direct { op, count: None };
+    let proven = |range: Option<Range>| range.map_or_else(Value::any, Value::whole);
+    let both = a.zip(b);
+    match op {
+        BinOp::Add => (left.add(right), direct(op)),
+        BinOp::Sub => (left.sub(right), direct(op)),
+        BinOp::Mul => (proven(both.and_then(|(a, b)| a.product(b))), direct(op)),
+        BinOp::Rem => (proven(both.and_then(|(a, b)| a.remainder(b))), direct(op)),
+        BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => {
+            let range = bitwise(op, a, b);
+            // An `i64` holds an int32 with its sign, and a mask that is not
+            // negative drops every bit in which a wider integer differs.
+            let int32s = both.is_some_and(|(a, b)| {
+                (a.is_within(Range::INT32) && b.is_within(Range::INT32))
+                    || (op == BinOp::BitAnd && range.lo >= 0)
+            });
+            (Value::whole(range), bits_form(both, int32s, direct(op)))
+        }
+        BinOp::IMul => {
+            let range = both.map_or(Range::INT32, |(a, b)| a.wrapping_product(b));
+            let exact = both.and_then(|(a, b)| a.product(b)) == Some(range);
+            (
+                Value::whole(range),
+                bits_form(both, exact, direct(BinOp::Mul)),
+            )
+        }
+        BinOp::Shl | BinOp::Shr | BinOp::UShr => shift(op, a, b),
+        BinOp::Div
+        | BinOp::Eq
+        | BinOp::StrictEq
+        | BinOp::JsStrictEq
+        | BinOp::JsLooseEq
+        | BinOp::NotEq
+        | BinOp::StrictNotEq
+        | BinOp::JsStrictNotEq
+        | BinOp::JsLooseNotEq
+        | BinOp::Lt
+        | BinOp::Lte
+        | BinOp::Gt
+        | BinOp::Gte
+        | BinOp::And
+        | BinOp::Or => (Value::any(), Form::Number),
+    }
+}
+
+/// `direct` where it is right, else the form that wraps; integers beyond 2^53
+/// and other numbers are left to JavaScript's own operator.
+fn bits_form(both: Option<(Range, Range)>, is_direct: bool, direct: Form) -> Form {
+    match both {
+        Some(_) if is_direct => direct,
+        Some(_) => Form::Int32,
+        None => Form::Number,
+    }
+}
+
+/// The range of `&`, `|` or `^`.
+fn bitwise(op: BinOp, a: Option<Range>, b: Option<Range>) -> Range {
+    if op == BinOp::BitAnd {
+        return Range::masked(a, b);
+    }
+    a.zip(b).map_or(Range::INT32, |(a, b)| a.either_bits(b))
+}
+
+/// The value and the form of a shift.
+fn shift(op: BinOp, a: Option<Range>, b: Option<Range>) -> (Value, Form) {
+    let constant = b.filter(|count| count.lo == count.hi).map(|count| count.lo);
+    let count = constant.and_then(|count| i64::try_from(count.rem_euclid(32)).ok());
+    // Rust shifts by the count itself, so an unknown one has to be below 32.
+    let fits = count.is_some() || b.is_some_and(|count| count.lo >= 0 && count.hi < 32);
+    let source = if op == BinOp::UShr {
+        Range::UINT32
+    } else {
+        Range::INT32
+    };
+    let unwrapped = a.filter(|value| value.is_within(source));
+    if op == BinOp::Shl {
+        let range = a
+            .zip(constant)
+            .map_or(Range::INT32, |(value, count)| value.shifted_left(count));
+        let exact = a.zip(constant).is_some_and(|(value, count)| {
+            Some(range) == value.product(Range::power_of_two(count))
+        });
+        let form = bits_form(a.zip(b), exact, Form::Direct { op, count });
+        return (Value::whole(range), form);
+    }
+    let range = unwrapped.unwrap_or(source).shifted_right(constant);
+    let form = match (a.zip(b), unwrapped) {
+        (None, _) => Form::Number,
+        (Some(_), Some(_)) if fits => Form::Direct {
+            op: BinOp::Shr,
+            count,
+        },
+        (Some(_), _) if op == BinOp::Shr => Form::Int32,
+        (Some(_), _) if fits => Form::Unsigned { count },
+        (Some(_), _) => Form::Number,
+    };
+    (Value::whole(range), form)
+}
+
+/// A division whose only reader rounds it, and what it divides.
+#[derive(Debug, Clone)]
+pub(super) struct Quotient {
+    /// The block of the division.
+    pub(super) block: usize,
+    /// The statement of the division.
+    pub(super) statement: usize,
+    /// The dividend.
+    pub(super) lhs: Operand,
+    /// The divisor.
+    pub(super) rhs: Operand,
+}
+
+/// The [`Quotient`] each temporary holds.
+pub(super) type Quotients = HashMap<LocalId, Quotient>;
+
+/// The temporaries that hold a division, are read once, in the same block, and
+/// find the divided locals unchanged there. The reader can then divide itself.
+pub(super) fn quotients(blocks: &[BasicBlock], locals: &[LocalDecl]) -> Quotients {
+    let mut reads: HashMap<LocalId, usize> = HashMap::new();
+    let mut writes: HashMap<LocalId, usize> = HashMap::new();
+    let mut count = |local| {
+        let seen: &mut usize = reads.entry(local).or_default();
+        *seen = seen.saturating_add(1);
+    };
+    for block in blocks {
+        for statement in &block.statements {
+            statement.read_locals(&mut count);
+            if let Some(dest) = statement.defs() {
+                let seen = writes.entry(dest).or_default();
+                *seen = seen.saturating_add(1);
+            }
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.reads(|operand| operand.read_locals(&mut count));
+        }
+    }
+    let once = |counts: &HashMap<LocalId, usize>, local| counts.get(&local) == Some(&1);
+    let mut found = Quotients::new();
+    for (block_index, block) in blocks.iter().enumerate() {
+        for (index, statement) in block.statements.iter().enumerate() {
+            let Statement::Assign {
+                dest,
+                value:
+                    Rvalue::Binary {
+                        op: BinOp::Div,
+                        lhs,
+                        rhs,
+                    },
+            } = statement
+            else {
+                continue;
+            };
+            let is_temporary = locals
+                .get(dest.index())
+                .is_some_and(|decl| matches!(decl.kind, LocalKind::Temp));
+            if !is_temporary || !once(&reads, *dest) || !once(&writes, *dest) {
+                continue;
+            }
+            let divided = [lhs.local(), rhs.local()];
+            let mut rest = block.statements.iter().skip(index.saturating_add(1));
+            let reader = rest.find(|later| {
+                let mut stops = later
+                    .defs()
+                    .is_some_and(|written| divided.contains(&Some(written)));
+                later.read_locals(|local| stops |= local == *dest);
+                stops
+            });
+            let mut is_read = false;
+            if let Some(reader) = reader {
+                reader.read_locals(|local| is_read |= local == *dest);
+            }
+            if is_read {
+                found.insert(
+                    *dest,
+                    Quotient {
+                        block: block_index,
+                        statement: index,
+                        lhs: lhs.clone(),
+                        rhs: rhs.clone(),
+                    },
+                );
+            }
+        }
+    }
+    found
+}
+
+/// The division that `value` rounds down, if it is `Math.floor(a / b)`,
+/// `Math.trunc(a / b)` or `(a / b) | 0`: for a quotient that is not negative
+/// they agree, `| 0` up to the largest int32.
+pub(super) fn rounded_quotient<'body>(
+    value: &Rvalue,
+    quotients: &'body Quotients,
+) -> Option<&'body Quotient> {
+    let operand = match value {
+        Rvalue::NumericRound {
+            op: NumericRoundOp::Floor | NumericRoundOp::Trunc,
+            operand,
+        } => operand,
+        Rvalue::Binary {
+            op: BinOp::BitOr,
+            lhs,
+            rhs: Operand::Const(zero),
+        } if integral_constant(zero) == Some(0) => lhs,
+        _ => return None,
+    };
+    quotients.get(&operand.local()?)
+}
+
+/// Whether `value` defines an integer whenever its operands' ranges prove it.
+pub(super) fn is_integer_definition(
+    value: &Rvalue,
+    candidates: &Candidates,
+    quotients: &Quotients,
+) -> bool {
+    match value {
+        Rvalue::Use(operand) => is_integer_operand(operand, candidates),
+        Rvalue::Binary {
+            op: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Rem,
+            lhs,
+            rhs,
+        } => is_integer_operand(lhs, candidates) && is_integer_operand(rhs, candidates),
+        Rvalue::Binary { op, .. } => is_bit_operation(*op),
+        Rvalue::NumericRound { .. } => {
+            rounded_quotient(value, quotients).is_some_and(|quotient| {
+                is_integer_operand(&quotient.lhs, candidates)
+                    && is_integer_operand(&quotient.rhs, candidates)
+            })
+        }
+        Rvalue::Len { .. } => true,
+        _ => false,
+    }
+}
+
+/// A well-typed form for a definition that never runs, so has no ranges.
+pub(super) fn unreached_form(value: &Rvalue, quotients: &Quotients) -> Form {
+    match value {
+        Rvalue::Binary { op, .. } if is_bit_operation(*op) => Form::Number,
+        Rvalue::Binary { op, .. } => Form::Direct {
+            op: *op,
+            count: None,
+        },
+        _ if rounded_quotient(value, quotients).is_some() => Form::Quotient,
+        _ => Form::Plain,
+    }
+}
+
+/// The operands a definition of this form computes with.
+pub(super) fn operands<'body>(
+    value: &'body Rvalue,
+    form: Form,
+    quotients: &'body Quotients,
+) -> Vec<&'body Operand> {
+    match (form, value) {
+        (Form::Quotient, _) => rounded_quotient(value, quotients)
+            .map(|quotient| vec![&quotient.lhs, &quotient.rhs])
+            .unwrap_or_default(),
+        (_, Rvalue::Binary { lhs, rhs, .. }) => vec![lhs, rhs],
+        (_, Rvalue::Use(operand)) => vec![operand],
+        _ => Vec::new(),
+    }
+}
+
+/// The integer constant for the low 32 bits of `constant`, as an `i32` holds them.
+pub(super) fn int32_constant(constant: &Constant) -> Option<Constant> {
+    let wrapped = integral_constant(constant)?.rem_euclid(1 << 32);
+    let word = u32::try_from(wrapped).ok()?;
+    Some(Constant::Int(i64::from(word.cast_signed())))
+}

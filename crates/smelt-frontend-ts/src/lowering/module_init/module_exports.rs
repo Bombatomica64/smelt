@@ -13,6 +13,7 @@ use crate::lowering::support::source_spelling;
 use crate::module_graph::{ExportResolution, ExportTarget};
 use oxc::ast::ast::{Declaration, Program, Statement, VariableDeclarator};
 use smelt_hir::{Item, Type};
+use std::collections::HashSet;
 
 impl ModuleBuilder<'_> {
     /// The crate-wide key of this module's binding `name`.
@@ -247,13 +248,36 @@ impl ModuleBuilder<'_> {
             return;
         };
         let ambient = record.is_ambient();
-        for name in record.exported_bindings() {
-            self.publish_binding(&name, items);
+        let exported = record.exported_bindings();
+        for name in &exported {
+            self.publish_binding(name, items);
         }
+        self.record_private_functions(&exported, items);
         if ambient {
             self.ctx.ambient_modules.insert(self.module_key.clone());
         }
         self.publish_global_object_aliases();
+    }
+
+    /// List the functions among `items` that the module binds to a name and
+    /// exports under none.
+    fn record_private_functions(
+        &mut self,
+        exported: &indexmap::IndexSet<String>,
+        items: &[smelt_hir::ItemId],
+    ) {
+        let public: HashSet<smelt_hir::ItemId> = exported
+            .iter()
+            .filter_map(|name| self.items.get(name).copied())
+            .collect();
+        let bound: HashSet<smelt_hir::ItemId> = self.items.values().copied().collect();
+        let private = items.iter().copied().filter(|item| {
+            bound.contains(item)
+                && !public.contains(item)
+                && matches!(self.item_ref(*item), Item::Function(_))
+        });
+        let private: Vec<_> = private.collect();
+        self.ctx.krate.private_functions.extend(private);
     }
 
     /// Publish the item of this module's binding `name`, if it has one, and of

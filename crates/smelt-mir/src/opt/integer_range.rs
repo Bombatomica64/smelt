@@ -40,12 +40,21 @@
 //! `1.0` where an integer prints `1`, so the "prints identically" half of the
 //! behavioral requirement does not hold there.
 
+mod arithmetic;
+mod check;
+mod loops;
+mod operations;
+mod parameters;
+
 use std::collections::{HashMap, HashSet};
 
+use arithmetic::Range;
+use operations::{Form, Quotients};
+use parameters::{Known, ParameterWidths, Solution};
 use smelt_hir::{BinOp, IntWidth, Language, PrimitiveCastOp, Type, TypeId, TypeInterner, UnaryOp};
 
 use crate::{
-    BasicBlock, BlockId, Constant, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir, Operand,
+    BasicBlock, BlockId, Callee, Constant, FuncId, GlobalProjection, LocalDecl, LocalId, LocalKind, Mir, Operand,
     Place, Rvalue, Statement, Terminator,
 };
 
@@ -77,49 +86,144 @@ const MAX_ROUNDS: usize = 64;
 pub struct IntegerRange;
 
 impl IntegerRange {
-    /// Retypes proven locals in every JavaScript function and closure body.
+    /// Retypes proven locals in every JavaScript function and closure body, and
+    /// the parameters whose calls are all known.
     pub fn run(&self, mir: &mut Mir) -> bool {
         let Mir {
             functions,
             closures,
             types,
+            private_functions,
             ..
         } = mir;
-        let mut changed = false;
+        let Some(float) = types.all().iter().position(|ty| *ty == Type::Float) else {
+            return false;
+        };
+        let float = TypeId(u32::try_from(float).unwrap_or(u32::MAX));
+        let is_analyzed = |is_generator: bool, language: Language| {
+            !is_generator && language == Language::TypeScript
+        };
+        let (analyzed, opaque): (Vec<_>, Vec<_>) = functions
+            .iter()
+            .map(|body| (is_analyzed(body.is_generator, body.language), &body.blocks[..]))
+            .chain(
+                closures
+                    .iter()
+                    .map(|body| (is_analyzed(body.is_generator, body.language), &body.blocks[..])),
+            )
+            .partition(|(is_analyzed, _)| *is_analyzed);
+        let known = parameters::known(
+            functions,
+            private_functions,
+            float,
+            opaque.into_iter().map(|(_, blocks)| blocks),
+            analyzed.into_iter().map(|(_, blocks)| blocks),
+        );
+        let mut bodies: Vec<BodyMut<'_>> = Vec::new();
         for function in functions.iter_mut() {
-            if function.is_generator || function.language != Language::TypeScript {
+            if !is_analyzed(function.is_generator, function.language) {
                 continue;
             }
-            let excluded = function.params.iter().copied().collect();
-            changed |= retype_body(
-                &mut function.locals,
-                &mut function.blocks,
-                function.entry,
-                excluded,
-                types,
-            );
+            let own = known.get(&function.id).map_or(&[][..], Vec::as_slice);
+            bodies.push(BodyMut {
+                function: Some(function.id),
+                excluded: function
+                    .params
+                    .iter()
+                    .copied()
+                    .filter(|param| !own.iter().any(|(_, known)| known == param))
+                    .collect(),
+                locals: &mut function.locals,
+                blocks: &mut function.blocks,
+                entry: function.entry,
+            });
         }
         for closure in closures.iter_mut() {
-            if closure.is_generator || closure.language != Language::TypeScript {
+            if !is_analyzed(closure.is_generator, closure.language) {
                 continue;
             }
-            let mut excluded: HashSet<LocalId> = closure.params.iter().copied().collect();
-            excluded.extend(
-                closure
-                    .captures
-                    .iter()
-                    .filter_map(|capture| capture.target_local),
-            );
-            changed |= retype_body(
-                &mut closure.locals,
-                &mut closure.blocks,
-                closure.entry,
-                excluded,
-                types,
-            );
+            let captured = closure
+                .captures
+                .iter()
+                .filter_map(|capture| capture.target_local);
+            bodies.push(BodyMut {
+                function: None,
+                excluded: closure.params.iter().copied().chain(captured).collect(),
+                locals: &mut closure.locals,
+                blocks: &mut closure.blocks,
+                entry: closure.entry,
+            });
         }
-        changed
+        retype_program(bodies, &known, float, types)
     }
+}
+
+/// A function's or a closure's body, to retype.
+struct BodyMut<'body> {
+    /// The function, if the body is not a closure's.
+    function: Option<FuncId>,
+    /// Locals that hold a value this pass cannot see.
+    excluded: HashSet<LocalId>,
+    /// The body's locals.
+    locals: &'body mut Vec<LocalDecl>,
+    /// The body's blocks.
+    blocks: &'body mut Vec<BasicBlock>,
+    /// The entry block.
+    entry: BlockId,
+}
+
+/// Analyzes every body, then retypes what was proven. Returns whether anything
+/// changed.
+fn retype_program(
+    bodies: Vec<BodyMut<'_>>,
+    known: &Known,
+    float: TypeId,
+    types: &mut TypeInterner,
+) -> bool {
+    let prepared: Vec<Prepared> = bodies
+        .iter()
+        .map(|body| Prepared::new(body, float))
+        .collect();
+    let views: Vec<parameters::Body<'_>> = bodies
+        .iter()
+        .zip(&prepared)
+        .map(|(body, prepared)| parameters::Body {
+            function: body.function,
+            blocks: body.blocks.as_slice(),
+            prepared,
+        })
+        .collect();
+    let solutions = parameters::solve(&views, known);
+    let broken = parameters::broken_call(&views, known, &solutions);
+    debug_assert_eq!(broken, None, "a call breaks the range of a parameter");
+    if broken.is_some() {
+        return false;
+    }
+    let plans: Vec<Plan> = bodies
+        .iter()
+        .zip(&prepared)
+        .zip(&solutions)
+        .map(|((body, prepared), solution)| {
+            Plan::new(body.locals, body.blocks, types, prepared, solution)
+        })
+        .collect();
+    drop(views);
+    let mut parameter_widths = ParameterWidths::new();
+    for (body, plan) in bodies.iter().zip(&plans) {
+        let Some(function) = body.function else {
+            continue;
+        };
+        for (position, local) in known.get(&function).into_iter().flatten() {
+            if let Some(width) = plan.widths.get(local) {
+                parameter_widths.insert((function, *position), *width);
+            }
+        }
+    }
+    let mut changed = false;
+    for ((body, plan), prepared) in bodies.into_iter().zip(&plans).zip(&prepared) {
+        changed |= plan.rewrite(body, &prepared.quotients, &parameter_widths, float, types);
+    }
+    changed
 }
 
 /// A closed integer interval; `None` on a side means unbounded on that side.
@@ -231,13 +335,17 @@ impl Interval {
 ///
 /// Candidates are closed under `+` and `-`, and one that no guard bounds can
 /// overflow to an infinity, so `x - x` of it is `NaN`: a value outside every
-/// interval, for which `<` and `>=` are both false.
+/// interval, for which `<` and `>=` are both false. Any other operator gives an
+/// integer only from operands that are bounded, and otherwise any value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Value {
     /// Holds the value whenever it is not `NaN`.
     range: Interval,
     /// Whether the value may be `NaN`.
     maybe_nan: bool,
+    /// Whether the value is a whole number and not `-0`, or else an infinity or
+    /// `NaN`. Of any other value nothing is known, its range included.
+    whole: bool,
 }
 
 impl Value {
@@ -246,7 +354,24 @@ impl Value {
         Self {
             range,
             maybe_nan: false,
+            whole: true,
         }
+    }
+
+    /// One of the whole numbers in `range`.
+    const fn whole(range: Range) -> Self {
+        Self::number(Interval {
+            lo: Some(range.lo),
+            hi: Some(range.hi),
+        })
+    }
+
+    /// The range, when the value is certain to be a whole number between two ends.
+    fn whole_range(self) -> Option<Range> {
+        if !self.whole || self.maybe_nan {
+            return None;
+        }
+        Range::new(self.range.lo?, self.range.hi?)
     }
 
     /// Any value at all.
@@ -254,44 +379,77 @@ impl Value {
         Self {
             range: Interval { lo: None, hi: None },
             maybe_nan: true,
+            whole: false,
         }
+    }
+
+    /// Whether every value of `other` is one of `self`.
+    fn contains(self, other: Self) -> bool {
+        if !self.whole {
+            return true;
+        }
+        let lower = |outer: Option<i128>, inner: Option<i128>| {
+            outer.is_none_or(|outer| inner.is_some_and(|inner| outer <= inner))
+        };
+        let (outer, inner) = (self.range, other.range);
+        other.whole
+            && (self.maybe_nan || !other.maybe_nan)
+            && (inner.is_empty()
+                || (lower(outer.lo, inner.lo)
+                    && lower(outer.hi.map(|hi| -hi), inner.hi.map(|hi| -hi))))
     }
 
     /// The value of `a + b`; adding opposite infinities gives `NaN`.
     fn add(self, other: Self) -> Self {
+        if !self.whole || !other.whole {
+            return Self::any();
+        }
         let (left, right) = (self.range, other.range);
         let opposite =
             (left.lo.is_none() && right.hi.is_none()) || (left.hi.is_none() && right.lo.is_none());
         Self {
             range: left.add(right),
             maybe_nan: self.maybe_nan || other.maybe_nan || opposite,
+            whole: true,
         }
     }
 
     /// The value of `a - b`; subtracting equal infinities gives `NaN`.
     fn sub(self, other: Self) -> Self {
+        if !self.whole || !other.whole {
+            return Self::any();
+        }
         let (left, right) = (self.range, other.range);
         let equal =
             (left.lo.is_none() && right.lo.is_none()) || (left.hi.is_none() && right.hi.is_none());
         Self {
             range: left.sub(right),
             maybe_nan: self.maybe_nan || other.maybe_nan || equal,
+            whole: true,
         }
     }
 
     /// The smallest value containing both.
     fn join(self, other: Self) -> Self {
+        if !self.whole || !other.whole {
+            return Self::any();
+        }
         Self {
             range: self.range.join(other.range),
             maybe_nan: self.maybe_nan || other.maybe_nan,
+            whole: true,
         }
     }
 
     /// `self` widened by `next`; see [`Interval::widen`].
     fn widen(self, next: Self, thresholds: &[i128]) -> Self {
+        if !self.whole || !next.whole {
+            return Self::any();
+        }
         Self {
             range: self.range.widen(next.range, thresholds),
             maybe_nan: self.maybe_nan || next.maybe_nan,
+            whole: true,
         }
     }
 }
@@ -421,22 +579,8 @@ const fn is_comparison(op: BinOp) -> bool {
     op.is_comparison()
 }
 
-/// Whether `value` is one of the integer-producing definition forms.
-fn is_integer_definition(value: &Rvalue, candidates: &Candidates) -> bool {
-    match value {
-        Rvalue::Use(operand) => is_integer_operand(operand, candidates),
-        Rvalue::Binary {
-            op: BinOp::Add | BinOp::Sub,
-            lhs,
-            rhs,
-        } => is_integer_operand(lhs, candidates) && is_integer_operand(rhs, candidates),
-        Rvalue::Len { .. } => true,
-        _ => false,
-    }
-}
-
 /// One definition site of a local inside a body.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Definition {
     /// Block holding the definition.
     block: usize,
@@ -444,98 +588,212 @@ struct Definition {
     statement: usize,
 }
 
-/// Retypes the proven locals of one body. Returns whether anything changed.
-fn retype_body(
-    locals: &mut Vec<LocalDecl>,
-    blocks: &mut [BasicBlock],
-    entry: BlockId,
-    mut excluded: HashSet<LocalId>,
-    types: &mut TypeInterner,
-) -> bool {
-    let Some(float) = types.all().iter().position(|ty| *ty == Type::Float) else {
-        return false;
-    };
-    let float = TypeId(u32::try_from(float).unwrap_or(u32::MAX));
-    collect_escaping_locals(blocks, &mut excluded);
-    let initial: Vec<LocalId> = locals
-        .iter()
-        .enumerate()
-        .filter(|(_, decl)| decl.ty == float && !matches!(decl.kind, LocalKind::Param { .. }))
-        .filter_map(|(index, _)| u32::try_from(index).ok().map(LocalId))
-        .filter(|local| !excluded.contains(local))
-        .collect();
-    if initial.is_empty() {
-        return false;
-    }
-    let (candidates, definitions) = definition_closed_candidates(blocks, initial);
-    if candidates.locals.is_empty() {
-        return false;
-    }
-    let user_bindings: Vec<bool> = candidates
-        .locals
-        .iter()
-        .map(|local| {
-            locals
-                .get(local.0 as usize)
-                .is_some_and(|decl| matches!(decl.kind, LocalKind::UserBinding(_)))
-        })
-        .collect();
-    let analysis = Analysis {
-        blocks,
-        candidates: &candidates,
-        entry: entry.0 as usize,
-        user_bindings: &user_bindings,
-        thresholds: widening_thresholds(blocks),
-    };
-    let entry_states = analysis.solve();
-    let hulls = analysis.definition_hulls(&entry_states, &definitions);
-    let accepted = accepted_locals(blocks, &candidates, &definitions, &hulls);
-    if accepted.is_empty() {
-        return false;
-    }
-    let (indexed, reassigned) = useful_locals(blocks, locals, types, &definitions);
-    let stepped = stepped_locals(blocks, &definitions);
-    let lengths = compared_lengths(blocks, &candidates, &definitions, &accepted);
-    let widths = choose_widths(
-        blocks,
-        &candidates,
-        &accepted,
-        &hulls,
-        [&indexed, &reassigned, &stepped, &lengths],
-    );
-    if widths.is_empty() {
-        return false;
-    }
-    // The rewrite turns integral `Float` constants into `Constant::Int`, whose
-    // operand type the emitter looks up as `Type::Int`.
-    types.intern(Type::Int);
-    // Interned in local order, not `widths`' hash order: a new width's
-    // `TypeId` is its position in the table, which must not depend on hash
-    // iteration.
-    let mut ordered: Vec<(LocalId, IntWidth)> = widths
-        .iter()
-        .map(|(local, width)| (*local, *width))
-        .collect();
-    ordered.sort_by_key(|(local, _)| local.0);
-    let retyped: Vec<(LocalId, TypeId)> = ordered
-        .into_iter()
-        .map(|(local, width)| (local, types.intern(Type::FixedInt(width))))
-        .collect();
-    let mut rewriter = Rewriter {
-        locals,
-        widths: &widths,
-        float,
-        types,
-    };
-    for block in blocks.iter_mut() {
-        rewriter.rewrite_block(block);
-    }
-    for (local, ty) in retyped {
-        if let Some(decl) = locals.get_mut(local.0 as usize) {
-            decl.ty = ty;
+/// What the analysis of one body starts from.
+struct Prepared {
+    /// Locals whose values are tracked.
+    candidates: Candidates,
+    /// Each one's definition sites.
+    definitions: Definitions,
+    /// The divisions that a later statement rounds.
+    quotients: Quotients,
+    /// Per candidate: whether it is a user binding (implicitly `0` on entry).
+    user_bindings: Vec<bool>,
+    /// Widening thresholds, sorted ascending; see [`Interval::widen`].
+    thresholds: Vec<i128>,
+    /// Entry block index.
+    entry: usize,
+}
+
+impl Prepared {
+    /// Finds the candidates of `body`.
+    fn new(body: &BodyMut<'_>, float: TypeId) -> Self {
+        let mut excluded = body.excluded.clone();
+        collect_escaping_locals(body.blocks, &mut excluded);
+        let initial: Vec<LocalId> = body
+            .locals
+            .iter()
+            .enumerate()
+            .filter(|(_, decl)| decl.ty == float)
+            .filter_map(|(index, _)| u32::try_from(index).ok().map(LocalId))
+            .filter(|local| !excluded.contains(local))
+            .collect();
+        let quotients = operations::quotients(body.blocks, body.locals);
+        let (candidates, definitions) =
+            definition_closed_candidates(body.blocks, initial, &quotients);
+        let user_bindings = candidates
+            .locals
+            .iter()
+            .map(|local| {
+                body.locals
+                    .get(local.index())
+                    .is_some_and(|decl| matches!(decl.kind, LocalKind::UserBinding(_)))
+            })
+            .collect();
+        let thresholds = if candidates.locals.is_empty() {
+            Vec::new()
+        } else {
+            widening_thresholds(body.blocks)
+        };
+        Self {
+            candidates,
+            definitions,
+            quotients,
+            user_bindings,
+            thresholds,
+            entry: body.entry.index(),
         }
     }
-    true
+
+    /// The analysis of `blocks` when the parameters hold `parameters` on entry.
+    const fn analysis<'body>(
+        &'body self,
+        blocks: &'body [BasicBlock],
+        parameters: &'body HashMap<LocalId, Value>,
+    ) -> Analysis<'body> {
+        Analysis {
+            blocks,
+            candidates: &self.candidates,
+            entry: self.entry,
+            user_bindings: &self.user_bindings,
+            parameters,
+            thresholds: &self.thresholds,
+            quotients: &self.quotients,
+        }
+    }
+}
+
+/// What to retype in one body, and the integer code of each definition.
+struct Plan {
+    /// The retyped locals and their widths.
+    widths: HashMap<LocalId, IntWidth>,
+    /// The integer code of each definition.
+    forms: Forms,
+}
+
+impl Plan {
+    /// Decides what to retype, and checks it (see [`check`]).
+    fn new(
+        locals: &[LocalDecl],
+        blocks: &[BasicBlock],
+        types: &TypeInterner,
+        prepared: &Prepared,
+        solution: &Solution,
+    ) -> Self {
+        let nothing = Self {
+            widths: HashMap::new(),
+            forms: Forms::new(),
+        };
+        let Prepared {
+            candidates,
+            definitions,
+            quotients,
+            ..
+        } = prepared;
+        if candidates.locals.is_empty() {
+            return nothing;
+        }
+        let analysis = prepared.analysis(blocks, &solution.entry);
+        let (hulls, mut forms) = analysis.definition_hulls(&solution.states, definitions);
+        let accepted = accepted_locals(blocks, definitions, &hulls, quotients, &mut forms);
+        if accepted.is_empty() {
+            return nothing;
+        }
+        let (indexed, mut reassigned) = useful_locals(blocks, locals, types, definitions);
+        // A parameter already has the value of the call.
+        reassigned.extend(
+            solution
+                .entry
+                .keys()
+                .filter(|parameter| definitions.contains_key(*parameter)),
+        );
+        let stepped = stepped_locals(blocks, definitions);
+        let depths = loops::depths(
+            blocks,
+            &analysis.predecessors(),
+            &analysis.reverse_post_order(),
+        );
+        let lengths = compared_lengths(blocks, candidates, definitions, &accepted);
+        let widths = choose_widths(
+            blocks,
+            candidates,
+            &accepted,
+            &hulls,
+            &Definers {
+                forms: &forms,
+                quotients,
+                depths: &depths,
+                parameters: &solution.entry,
+            },
+            [&indexed, &reassigned, &stepped, &lengths],
+        );
+        let claims = check::Claims {
+            states: &solution.states,
+            definitions,
+            hulls: &hulls,
+            forms: &forms,
+            widths: &widths,
+        };
+        let defect = claims.defect(&analysis);
+        debug_assert_eq!(defect, None, "the range analysis contradicts itself");
+        if defect.is_some() {
+            return nothing;
+        }
+        Self { widths, forms }
+    }
+
+    /// Retypes the locals of `body`. Returns whether anything changed.
+    fn rewrite(
+        &self,
+        body: BodyMut<'_>,
+        quotients: &Quotients,
+        parameters: &ParameterWidths,
+        float: TypeId,
+        types: &mut TypeInterner,
+    ) -> bool {
+        let BodyMut { locals, blocks, .. } = body;
+        let calls_retyped = blocks.iter().any(|block| {
+            matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Static(callee, _), args, .. })
+                if (0..args.len()).any(|position| parameters.contains_key(&(*callee, position))))
+        });
+        if self.widths.is_empty() && !calls_retyped {
+            return false;
+        }
+        // The rewrite turns integral `Float` constants into `Constant::Int`,
+        // whose operand type the emitter looks up as `Type::Int`.
+        types.intern(Type::Int);
+        // Interned in local order, not `widths`' hash order: a new width's
+        // `TypeId` is its position in the table, which must not depend on hash
+        // iteration.
+        let mut ordered: Vec<(LocalId, IntWidth)> = self
+            .widths
+            .iter()
+            .map(|(local, width)| (*local, *width))
+            .collect();
+        ordered.sort_by_key(|(local, _)| local.0);
+        let retyped: Vec<(LocalId, TypeId)> = ordered
+            .into_iter()
+            .map(|(local, width)| (local, types.intern(Type::FixedInt(width))))
+            .collect();
+        let mut rewriter = Rewriter {
+            locals,
+            widths: &self.widths,
+            float,
+            types,
+            forms: &self.forms,
+            quotients,
+            parameters,
+        };
+        let divided = rewriter.divided_quotients(blocks);
+        for (index, block) in blocks.iter_mut().enumerate() {
+            rewriter.rewrite_block(index, block, &divided);
+        }
+        for (local, ty) in retyped {
+            if let Some(decl) = locals.get_mut(local.0 as usize) {
+                decl.ty = ty;
+            }
+        }
+        true
+    }
 }
 
 /// Candidates whose integer representation is what a hand-written port would use.
@@ -615,7 +873,7 @@ fn useful_locals(
             }
         }
         if let Some(Terminator::Call {
-            callee: crate::Callee::Op(op, _),
+            callee: Callee::Op(op, _),
             ..
         }) = &block.terminator
         {
@@ -678,7 +936,7 @@ fn compared_lengths(
                 });
             });
             if let Terminator::Call {
-                callee: crate::Callee::Op(op, _),
+                callee: Callee::Op(op, _),
                 ..
             } = terminator
             {
@@ -700,10 +958,16 @@ fn stepped_locals(blocks: &[BasicBlock], definitions: &Definitions) -> HashSet<L
                 matches!(
                     &blocks[site.block].statements[site.statement],
                     Statement::Assign {
-                        value: Rvalue::Binary { .. },
+                        value: Rvalue::Binary {
+                            op: BinOp::Add | BinOp::Sub,
+                            ..
+                        },
                         ..
                     } | Statement::AssignPlace {
-                        value: Rvalue::Binary { .. },
+                        value: Rvalue::Binary {
+                            op: BinOp::Add | BinOp::Sub,
+                            ..
+                        },
                         ..
                     }
                 )
@@ -784,6 +1048,7 @@ fn collect_escaping_locals(blocks: &[BasicBlock], excluded: &mut HashSet<LocalId
 fn definition_closed_candidates(
     blocks: &[BasicBlock],
     initial: Vec<LocalId>,
+    quotients: &Quotients,
 ) -> (Candidates, Definitions) {
     let mut current = initial;
     loop {
@@ -805,7 +1070,7 @@ fn definition_closed_candidates(
                 if !candidates.contains(dest) {
                     continue;
                 }
-                if is_integer_definition(value, &candidates) {
+                if operations::is_integer_definition(value, &candidates, quotients) {
                     definitions.entry(dest).or_default().push(Definition {
                         block: block_index,
                         statement: statement_index,
@@ -832,8 +1097,12 @@ struct Analysis<'body> {
     entry: usize,
     /// Per candidate: whether it is a user binding (implicitly `0` on entry).
     user_bindings: &'body [bool],
+    /// The value of each parameter among the candidates, on entry.
+    parameters: &'body HashMap<LocalId, Value>,
     /// Widening thresholds, sorted ascending; see [`Interval::widen`].
-    thresholds: Vec<i128>,
+    thresholds: &'body [i128],
+    /// The divisions that a later statement rounds.
+    quotients: &'body Quotients,
 }
 
 impl Analysis<'_> {
@@ -841,11 +1110,19 @@ impl Analysis<'_> {
     ///
     /// MIR treats a user binding as defined on entry (it is declared with its
     /// type's default, `0` for a number), so its entry value is `[0, 0]`; a
-    /// temporary holds nothing until its definition.
+    /// parameter holds what the calls give it, and a temporary nothing until
+    /// its definition.
     fn initial_state(&self) -> Vec<Option<Value>> {
-        self.user_bindings
+        self.candidates
+            .locals
             .iter()
-            .map(|is_binding| is_binding.then(|| Value::number(Interval::point(0))))
+            .zip(self.user_bindings)
+            .map(|(local, is_binding)| {
+                self.parameters
+                    .get(local)
+                    .copied()
+                    .or_else(|| is_binding.then(|| Value::number(Interval::point(0))))
+            })
             .collect()
     }
 
@@ -894,7 +1171,7 @@ impl Analysis<'_> {
             for &block in &order {
                 let incoming = self.incoming_state(block, &entry_states, predecessors_of(block));
                 let next = if round >= WIDEN_AFTER {
-                    widen_state(&entry_states[block], &incoming, &self.thresholds)
+                    widen_state(&entry_states[block], &incoming, self.thresholds)
                 } else {
                     join_state(&entry_states[block], &incoming)
                 };
@@ -1003,33 +1280,36 @@ impl Analysis<'_> {
             | Statement::StorageLive(_) => return,
         };
         if let Some(&position) = self.candidates.index.get(&dest) {
-            state[position] = self.evaluate(value, state);
+            state[position] = self.evaluate(value, state).map(|(value, _)| value);
         }
     }
 
-    /// Value of an integer definition form under `state`.
-    fn evaluate(&self, value: &Rvalue, state: &[Option<Value>]) -> Option<Value> {
-        match value {
-            Rvalue::Use(operand) => self.operand_value(operand, state),
-            Rvalue::Binary {
-                op: BinOp::Add,
-                lhs,
-                rhs,
-            } => Some(
-                self.operand_value(lhs, state)?
-                    .add(self.operand_value(rhs, state)?),
-            ),
-            Rvalue::Binary {
-                op: BinOp::Sub,
-                lhs,
-                rhs,
-            } => Some(
-                self.operand_value(lhs, state)?
-                    .sub(self.operand_value(rhs, state)?),
-            ),
-            Rvalue::Len { .. } => Some(Value::number(Interval::new(Some(0), Some(MAX_LENGTH)))),
-            _ => Some(Value::any()),
+    /// Value of an integer definition form under `state`, and the integer code
+    /// that computes it; `None` while an operand holds nothing yet.
+    fn evaluate(&self, value: &Rvalue, state: &[Option<Value>]) -> Option<(Value, Form)> {
+        if let Some(quotient) = operations::rounded_quotient(value, self.quotients) {
+            let dividend = self.operand_value(&quotient.lhs, state)?.whole_range();
+            let divisor = self.operand_value(&quotient.rhs, state)?.whole_range();
+            let range = dividend.zip(divisor).and_then(|(a, b)| a.quotient(b));
+            // `| 0` cuts a quotient that is no int32, and rounding does not.
+            let cuts = matches!(value, Rvalue::Binary { .. });
+            if let Some(range) = range.filter(|range| !cuts || range.is_within(Range::INT32)) {
+                return Some((Value::whole(range), Form::Quotient));
+            }
         }
+        Some(match value {
+            Rvalue::Use(operand) => (self.operand_value(operand, state)?, Form::Plain),
+            Rvalue::Binary { op, lhs, rhs } => operations::binary(
+                *op,
+                self.operand_value(lhs, state)?,
+                self.operand_value(rhs, state)?,
+            ),
+            Rvalue::Len { .. } => (
+                Value::number(Interval::new(Some(0), Some(MAX_LENGTH))),
+                Form::Plain,
+            ),
+            _ => (Value::any(), Form::Number),
+        })
     }
 
     /// Value of a candidate local or integral constant; `None` when the local
@@ -1228,7 +1508,9 @@ impl Analysis<'_> {
         if left.is_empty() || right.is_empty() {
             return None;
         }
-        for (operand, refined) in [(lhs, left), (rhs, right)] {
+        // The bounds of `compared` are for whole numbers: `x < 5` leaves 4.5.
+        let sides = [(lhs, left, left_value.whole), (rhs, right, right_value.whole)];
+        for (operand, refined, _) in sides.into_iter().filter(|(.., whole)| *whole) {
             if let Some(&position) = operand
                 .local()
                 .and_then(|local| self.candidates.index.get(&local))
@@ -1246,6 +1528,9 @@ impl Analysis<'_> {
             let (Some(compared), Some(current)) = (state[compared], state[base]) else {
                 continue;
             };
+            if !compared.whole || !current.whole {
+                continue;
+            }
             // A sum that rounds to `2^53` can be any of its neighbours; below
             // that the addition was exact.
             let shifted = |bound: Option<i128>| {
@@ -1268,12 +1553,15 @@ impl Analysis<'_> {
     /// Per candidate that is never `NaN`: the join of the intervals of all its
     /// reachable definitions.
     ///
-    /// A user binding also includes its implicit entry value `0`.
+    /// A user binding also includes its implicit entry value `0`, a parameter
+    /// what the calls give it. Also the
+    /// integer code of each reachable definition.
     fn definition_hulls(
         &self,
         entry_states: &[State],
         definitions: &Definitions,
-    ) -> HashMap<LocalId, Interval> {
+    ) -> (HashMap<LocalId, Interval>, Forms) {
+        let mut forms = Forms::new();
         // Each block is swept once, stopping at its definitions in statement
         // order: replaying the prefix per definition is quadratic in a long block.
         let mut by_block: HashMap<usize, Vec<DefinitionStop>> = HashMap::new();
@@ -1304,25 +1592,57 @@ impl Analysis<'_> {
                 swept = statement;
                 values[position][ordinal] = Some(match &statements[statement] {
                     Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                        self.evaluate(value, &state)
+                        self.evaluate(value, &state).map(|(value, form)| {
+                            forms.insert(Definition { block, statement }, form);
+                            value
+                        })
                     }
                     Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => None,
                 });
             }
         }
+        let initial = self.initial_state();
         let mut hulls = HashMap::new();
         for (position, local) in self.candidates.locals.iter().enumerate() {
-            let mut hull = self.user_bindings[position].then(|| Value::number(Interval::point(0)));
+            let mut hull = initial.get(position).copied().flatten();
             for value in values[position].iter().flatten() {
                 hull = join_value(hull, *value);
             }
             if let Some(hull) = hull
                 && !hull.maybe_nan
+                && hull.whole
             {
                 hulls.insert(*local, hull.range);
             }
         }
-        hulls
+        (hulls, forms)
+    }
+}
+
+/// The integer code of each definition of a candidate that can be reached.
+type Forms = HashMap<Definition, Form>;
+
+/// What [`choose_widths`] knows of the definitions.
+struct Definers<'body> {
+    /// The integer code of each definition of a candidate.
+    forms: &'body Forms,
+    /// The divisions that a later statement rounds.
+    quotients: &'body Quotients,
+    /// How many loops each block is in.
+    depths: &'body [u32],
+    /// The parameters among the candidates.
+    parameters: &'body HashMap<LocalId, Value>,
+}
+
+impl Definers<'_> {
+    /// The operands a definition computes with, and its form.
+    fn operands<'value>(
+        &'value self,
+        site: Definition,
+        value: &'value Rvalue,
+    ) -> (Form, Vec<&'value Operand>) {
+        let form = self.forms.get(&site).copied().unwrap_or(Form::Plain);
+        (form, operations::operands(value, form, self.quotients))
     }
 }
 
@@ -1407,45 +1727,55 @@ const fn negate(op: BinOp) -> BinOp {
     }
 }
 
-/// Candidates whose every definition is bounded in the exact range and reads only accepted locals.
+/// Candidates whose every definition is bounded in the exact range and computed
+/// from accepted locals.
+///
+/// JavaScript's bit operators give an int32 from any number, so one that reads
+/// something else is no reason to reject its result: it keeps the operator on
+/// `number`s ([`Form::Number`] in `forms`).
 fn accepted_locals(
     blocks: &[BasicBlock],
-    candidates: &Candidates,
     definitions: &Definitions,
     hulls: &HashMap<LocalId, Interval>,
+    quotients: &Quotients,
+    forms: &mut Forms,
 ) -> HashSet<LocalId> {
-    let mut accepted: HashSet<LocalId> = candidates
-        .locals
+    let mut accepted: HashSet<LocalId> = hulls
         .iter()
-        .copied()
-        .filter(|local| hulls.get(local).is_some_and(|hull| hull.is_bounded()))
+        .filter(|(_, hull)| hull.is_bounded())
+        .map(|(local, _)| *local)
         .collect();
     loop {
-        let rejected: Vec<LocalId> = accepted
-            .iter()
-            .copied()
-            .filter(|local| {
-                definitions
-                    .get(local)
-                    .into_iter()
-                    .flatten()
-                    .any(|definition| {
-                        let mut reads_rejected = false;
-                        if let Statement::Assign { value, .. }
-                        | Statement::AssignPlace { value, .. } =
-                            &blocks[definition.block].statements[definition.statement]
-                            && !matches!(value, Rvalue::Len { .. })
-                        {
-                            value.reads(|operand| {
-                                if let Some(read) = operand.local() {
-                                    reads_rejected |= !accepted.contains(&read);
-                                }
-                            });
-                        }
-                        reads_rejected
-                    })
-            })
-            .collect();
+        let mut rejected: Vec<LocalId> = Vec::new();
+        for local in &accepted {
+            for site in definitions.get(local).into_iter().flatten() {
+                let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) =
+                    &blocks[site.block].statements[site.statement]
+                else {
+                    continue;
+                };
+                let form = forms
+                    .entry(*site)
+                    .or_insert_with(|| operations::unreached_form(value, quotients));
+                let reads_rejected = *form != Form::Number
+                    && operations::operands(value, *form, quotients)
+                        .into_iter()
+                        .any(|operand| match operand {
+                            Operand::Const(constant) => integral_constant(constant).is_none(),
+                            Operand::Copy(_) | Operand::Move(_) => {
+                                operand.local().is_none_or(|read| !accepted.contains(&read))
+                            }
+                        });
+                if !reads_rejected {
+                    continue;
+                }
+                if matches!(value, Rvalue::Binary { op, .. } if operations::is_bit_operation(*op)) {
+                    *form = Form::Number;
+                } else {
+                    rejected.push(*local);
+                }
+            }
+        }
         if rejected.is_empty() {
             return accepted;
         }
@@ -1477,14 +1807,15 @@ fn union(parents: &mut HashMap<LocalId, LocalId>, left: LocalId, right: LocalId)
 /// Locals that are combined (`a + b`, a copy) or compared with each other share
 /// one width so every integer-closed operation is between equal Rust types. The
 /// group is `usize` when every value of every member is non-negative and no
-/// member is compared with a negative constant, else `i64`. Groups that are
-/// neither list-indexed, counters (see [`useful_locals`]) nor made of
-/// [`compared_lengths`] are left out.
+/// member meets a negative constant, else `i64`. Groups that are neither
+/// list-indexed, counters (see [`useful_locals`]), made of [`compared_lengths`]
+/// nor [`profitable`] are left out.
 fn choose_widths(
     blocks: &[BasicBlock],
     candidates: &Candidates,
     accepted: &HashSet<LocalId>,
     hulls: &HashMap<LocalId, Interval>,
+    definers: &Definers<'_>,
     [indexed, reassigned, stepped, lengths]: [&HashSet<LocalId>; 4],
 ) -> HashMap<LocalId, IntWidth> {
     let mut parents: HashMap<LocalId, LocalId> = HashMap::new();
@@ -1498,8 +1829,8 @@ fn choose_widths(
                 .is_some_and(|hull| hull.lo.is_none_or(|lo| lo < 0))
         })
         .collect();
-    for block in blocks {
-        for statement in &block.statements {
+    for (block_index, block) in blocks.iter().enumerate() {
+        for (statement_index, statement) in block.statements.iter().enumerate() {
             let (dest, value) = match statement {
                 Statement::Assign { dest, value }
                 | Statement::AssignPlace {
@@ -1511,12 +1842,28 @@ fn choose_widths(
                 | Statement::StorageLive(_) => continue,
             };
             if accepted.contains(&dest) {
-                if !matches!(value, Rvalue::Len { .. }) {
-                    value.reads(|operand| {
-                        if let Some(read) = operand.local() {
-                            union(&mut parents, dest, read);
-                        }
-                    });
+                let site = Definition {
+                    block: block_index,
+                    statement: statement_index,
+                };
+                let (form, operands) = definers.operands(site, value);
+                if !form.shares_width() {
+                    continue;
+                }
+                let steps = matches!(
+                    form,
+                    Form::Direct {
+                        op: BinOp::Add | BinOp::Sub,
+                        ..
+                    }
+                );
+                for operand in operands {
+                    if let Some(read) = operand.local() {
+                        union(&mut parents, dest, read);
+                    } else if !steps && negative_constant_magnitude(operand).is_some() {
+                        // `i + -1` is `i - 1`; nothing else drops a sign.
+                        signed_members.push(dest);
+                    }
                 }
                 continue;
             }
@@ -1570,6 +1917,7 @@ fn choose_widths(
             .map(|(_, root)| *root)
             .filter(|root| !mixed_roots.contains(root)),
     );
+    useful_roots.extend(profitable(blocks, &members, definers));
     members
         .into_iter()
         .filter(|(_, root)| useful_roots.contains(root))
@@ -1581,6 +1929,74 @@ fn choose_widths(
             };
             (local, width)
         })
+        .collect()
+}
+
+/// The groups whose operators gain more than their conversions cost.
+///
+/// A gain is an operator that is cheaper on integers ([`Form::gain`]), a cost is
+/// a read of a member where a `number` is wanted; each counts eight times as
+/// much per loop around it.
+fn profitable(
+    blocks: &[BasicBlock],
+    members: &[(LocalId, LocalId)],
+    definers: &Definers<'_>,
+) -> HashSet<LocalId> {
+    let roots: HashMap<LocalId, LocalId> = members.iter().copied().collect();
+    let mut scores: HashMap<LocalId, i64> = HashMap::new();
+    let mut score = |local: LocalId, block: usize, points: i64| {
+        if let Some(root) = roots.get(&local) {
+            let depth = definers.depths.get(block).copied().unwrap_or(0).min(8);
+            let total = scores.entry(*root).or_default();
+            *total = total.saturating_add(points.saturating_mul(8_i64.saturating_pow(depth)));
+        }
+    };
+    for (block_index, block) in blocks.iter().enumerate() {
+        for (statement_index, statement) in block.statements.iter().enumerate() {
+            let site = Definition {
+                block: block_index,
+                statement: statement_index,
+            };
+            let mut reads_number = true;
+            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
+                statement
+            {
+                if let Some(dest) = statement.defs()
+                    && roots.contains_key(&dest)
+                {
+                    let form = definers.forms.get(&site).copied().unwrap_or(Form::Plain);
+                    score(dest, block_index, form.gain());
+                    reads_number = form == Form::Number;
+                } else if let Rvalue::Binary { op, lhs, rhs } = value
+                    && is_comparison(*op)
+                {
+                    let is_integer = |operand: &Operand| match operand {
+                        Operand::Const(constant) => integral_constant(constant).is_some(),
+                        Operand::Copy(_) | Operand::Move(_) => {
+                            operand.local().is_some_and(|local| roots.contains_key(&local))
+                        }
+                    };
+                    reads_number = !is_integer(lhs) || !is_integer(rhs);
+                }
+            }
+            if reads_number {
+                statement.read_locals(|local| score(local, block_index, -1));
+            }
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.reads(|operand| {
+                operand.read_locals(&mut |local| score(local, block_index, -1));
+            });
+        }
+    }
+    // Each call may have to convert the argument.
+    for parameter in definers.parameters.keys() {
+        score(*parameter, usize::MAX, -1);
+    }
+    scores
+        .into_iter()
+        .filter(|(_, total)| *total > 0)
+        .map(|(root, _)| root)
         .collect()
 }
 
@@ -1622,7 +2038,13 @@ struct Rewriter<'body> {
     /// The interned `Float` type.
     float: TypeId,
     /// The crate's types, to recognize list bases.
-    types: &'body TypeInterner,
+    types: &'body mut TypeInterner,
+    /// The integer code of each definition.
+    forms: &'body Forms,
+    /// The divisions that a later statement rounds.
+    quotients: &'body Quotients,
+    /// The parameters of the program that became integers.
+    parameters: &'body ParameterWidths,
 }
 
 impl Rewriter<'_> {
@@ -1651,13 +2073,50 @@ impl Rewriter<'_> {
                 && (lhs.local().is_some() || rhs.local().is_some()))
     }
 
-    /// Rewrites every statement and the terminator of `block`.
-    fn rewrite_block(&mut self, block: &mut BasicBlock) {
+    /// The divisions that the statements which round them now do themselves.
+    fn divided_quotients(&self, blocks: &[BasicBlock]) -> HashSet<Definition> {
+        let mut divided = HashSet::new();
+        for (site, form) in self.forms {
+            let statement = blocks
+                .get(site.block)
+                .and_then(|block| block.statements.get(site.statement));
+            if *form == Form::Quotient
+                && let Some(
+                    statement @ (Statement::Assign { value, .. }
+                    | Statement::AssignPlace { value, .. }),
+                ) = statement
+                && statement.defs().is_some_and(|dest| self.is_retyped(dest))
+                && let Some(quotient) = operations::rounded_quotient(value, self.quotients)
+            {
+                divided.insert(Definition {
+                    block: quotient.block,
+                    statement: quotient.statement,
+                });
+            }
+        }
+        divided
+    }
+
+    /// Rewrites every statement and the terminator of the block at `index`,
+    /// without the divisions in `divided`.
+    fn rewrite_block(
+        &mut self,
+        index: usize,
+        block: &mut BasicBlock,
+        divided: &HashSet<Definition>,
+    ) {
         let statements = std::mem::take(&mut block.statements);
         let mut rewritten = Vec::with_capacity(statements.len());
-        for mut statement in statements {
+        for (position, mut statement) in statements.into_iter().enumerate() {
+            let site = Definition {
+                block: index,
+                statement: position,
+            };
+            if divided.contains(&site) {
+                continue;
+            }
             let mut prelude = Vec::new();
-            self.rewrite_statement(&mut statement, &mut prelude);
+            self.rewrite_statement(site, &mut statement, &mut prelude);
             rewritten.extend(prelude);
             rewritten.push(statement);
         }
@@ -1670,7 +2129,12 @@ impl Rewriter<'_> {
     }
 
     /// Rewrites one statement, pushing any conversion it needs onto `prelude`.
-    fn rewrite_statement(&mut self, statement: &mut Statement, prelude: &mut Vec<Statement>) {
+    fn rewrite_statement(
+        &mut self,
+        site: Definition,
+        statement: &mut Statement,
+        prelude: &mut Vec<Statement>,
+    ) {
         match statement {
             Statement::Assign { dest, value }
             | Statement::AssignPlace {
@@ -1683,7 +2147,8 @@ impl Rewriter<'_> {
                     // element read whose index needs the usual treatment.
                     self.rewrite_rvalue(value, prelude);
                 } else {
-                    Self::rewrite_integer_definition(value, width);
+                    let form = self.forms.get(&site).copied().unwrap_or(Form::Plain);
+                    self.rewrite_integer_definition(value, form, width, prelude);
                 }
             }
             Statement::Assign { value, .. } if self.is_integer_comparison(value) => {
@@ -1711,33 +2176,118 @@ impl Rewriter<'_> {
         }
     }
 
-    /// Rewrites an integer definition: constants become integer constants, and
-    /// on a `usize` a negative constant addend becomes the opposite operation.
-    fn rewrite_integer_definition(value: &mut Rvalue, width: IntWidth) {
-        match value {
-            Rvalue::Use(operand) => integer_constant_operand(operand),
-            Rvalue::Binary { op, lhs, rhs } => {
-                if width == IntWidth::Usize
-                    && let Some(magnitude) = negative_constant_magnitude(rhs)
-                {
-                    *op = if *op == BinOp::Add {
-                        BinOp::Sub
-                    } else {
-                        BinOp::Add
-                    };
-                    *rhs = Operand::Const(Constant::Int(magnitude));
-                } else if width == IntWidth::Usize
-                    && *op == BinOp::Add
-                    && let Some(magnitude) = negative_constant_magnitude(lhs)
-                {
-                    *op = BinOp::Sub;
-                    *lhs = std::mem::replace(rhs, Operand::Const(Constant::Int(magnitude)));
+    /// Rewrites an integer definition to the code its form names.
+    fn rewrite_integer_definition(
+        &mut self,
+        value: &mut Rvalue,
+        form: Form,
+        width: IntWidth,
+        prelude: &mut Vec<Statement>,
+    ) {
+        match form {
+            Form::Plain => {
+                if let Rvalue::Use(operand) = value {
+                    integer_constant_operand(operand);
                 }
-                integer_constant_operand(lhs);
-                integer_constant_operand(rhs);
             }
-            _ => {}
+            Form::Direct { op, count } => {
+                if let Rvalue::Binary {
+                    op: source,
+                    lhs,
+                    rhs,
+                } = value
+                {
+                    *source = op;
+                    if let Some(count) = count {
+                        *rhs = Operand::Const(Constant::Int(count));
+                    }
+                    if width == IntWidth::Usize {
+                        subtract_negative_constant(source, lhs, rhs);
+                    }
+                    integer_constant_operand(lhs);
+                    integer_constant_operand(rhs);
+                }
+            }
+            Form::Unsigned { count } => {
+                if let Rvalue::Binary { op, lhs, rhs } = value {
+                    integer_constant_operand(lhs);
+                    integer_constant_operand(rhs);
+                    let word = Rvalue::Binary {
+                        op: BinOp::BitAnd,
+                        lhs: lhs.clone(),
+                        rhs: Operand::Const(Constant::Int(i64::from(u32::MAX))),
+                    };
+                    *op = BinOp::Shr;
+                    *lhs = self.temporary(width, word, prelude);
+                    if let Some(count) = count {
+                        *rhs = Operand::Const(Constant::Int(count));
+                    }
+                }
+            }
+            Form::Quotient => {
+                if let Some(quotient) = operations::rounded_quotient(value, self.quotients) {
+                    let (mut lhs, mut rhs) = (quotient.lhs.clone(), quotient.rhs.clone());
+                    integer_constant_operand(&mut lhs);
+                    integer_constant_operand(&mut rhs);
+                    *value = Rvalue::Binary {
+                        op: BinOp::Div,
+                        lhs,
+                        rhs,
+                    };
+                }
+            }
+            Form::Int32 => self.rewrite_wrapping(value, prelude),
+            Form::Number => self.rewrite_rvalue(value, prelude),
         }
+    }
+
+    /// Computes a bit operation on `i32`s and widens the result. With an operand
+    /// that did not become an integer, it stays the operator on `number`s.
+    fn rewrite_wrapping(&mut self, value: &mut Rvalue, prelude: &mut Vec<Statement>) {
+        let Rvalue::Binary { op, lhs, rhs } = value else {
+            return;
+        };
+        if !self.is_integer_side(lhs) || !self.is_integer_side(rhs) {
+            self.rewrite_rvalue(value, prelude);
+            return;
+        }
+        let [lhs, rhs] = [lhs, rhs].map(|operand| match operand {
+            Operand::Const(constant) => {
+                Operand::Const(operations::int32_constant(constant).unwrap_or(Constant::Int(0)))
+            }
+            Operand::Copy(_) | Operand::Move(_) => {
+                let word = Rvalue::PrimitiveCast {
+                    op: PrimitiveCastOp::ToInt32,
+                    operand: operand.clone(),
+                };
+                self.temporary(IntWidth::I32, word, prelude)
+            }
+        });
+        let wrapped = Rvalue::Binary { op: *op, lhs, rhs };
+        *value = Rvalue::PrimitiveCast {
+            op: PrimitiveCastOp::ToInt32,
+            operand: self.temporary(IntWidth::I32, wrapped, prelude),
+        };
+    }
+
+    /// A read of a fresh integer temporary that holds `value`.
+    fn temporary(
+        &mut self,
+        width: IntWidth,
+        value: Rvalue,
+        prelude: &mut Vec<Statement>,
+    ) -> Operand {
+        let ty = self.types.intern(Type::FixedInt(width));
+        let span = self.locals.first().map(|decl| decl.span).unwrap_or_default();
+        let dest = LocalId(u32::try_from(self.locals.len()).unwrap_or(u32::MAX));
+        self.locals.push(LocalDecl {
+            ty,
+            kind: LocalKind::Temp,
+            span,
+            init: crate::LocalInit::Definite,
+        });
+        prelude.push(Statement::Assign { dest, value });
+        Operand::Move(Place::Local(dest))
     }
 
     /// Rewrites every operand of a non-integer rvalue.
@@ -1798,16 +2348,25 @@ impl Rewriter<'_> {
     fn rewrite_terminator(&mut self, terminator: &mut Terminator, prelude: &mut Vec<Statement>) {
         match terminator {
             Terminator::Call { args, callee, .. } => {
+                if let Callee::Static(function, _) = callee {
+                    for (position, arg) in args.iter_mut().enumerate() {
+                        match self.parameters.get(&(*function, position)) {
+                            Some(width) => self.rewrite_argument(arg, *width, prelude),
+                            None => self.rewrite_number_operand(arg, prelude),
+                        }
+                    }
+                    return;
+                }
                 match callee {
-                    crate::Callee::Indirect(operand) => {
+                    Callee::Indirect(operand) => {
                         self.rewrite_number_operand(operand, prelude);
                     }
-                    crate::Callee::Op(op, _) => {
+                    Callee::Op(op, _) => {
                         op.reads_mut(|operand| self.rewrite_number_operand(operand, prelude));
                     }
-                    crate::Callee::Static(_, _)
-                    | crate::Callee::Builtin(_)
-                    | crate::Callee::BaseInit(_) => {}
+                    Callee::Static(_, _)
+                    | Callee::Builtin(_)
+                    | Callee::BaseInit(_) => {}
                 }
                 for arg in args {
                     self.rewrite_number_operand(arg, prelude);
@@ -1823,6 +2382,31 @@ impl Rewriter<'_> {
             | Terminator::Return(operand)
             | Terminator::Throw(operand) => self.rewrite_number_operand(operand, prelude),
             Terminator::Goto(_) => {}
+        }
+    }
+
+    /// Rewrites the argument for a parameter that is an integer of `width`.
+    ///
+    /// The range of the parameter covers it, so a conversion is exact.
+    fn rewrite_argument(
+        &mut self,
+        arg: &mut Operand,
+        width: IntWidth,
+        prelude: &mut Vec<Statement>,
+    ) {
+        if arg.local().and_then(|local| self.widths.get(&local)) == Some(&width) {
+            return;
+        }
+        integer_constant_operand(arg);
+        if !matches!(arg, Operand::Const(Constant::Int(_))) {
+            if arg.local().is_none() {
+                self.rewrite_number_operand(arg, prelude);
+            }
+            let converted = Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToInt32,
+                operand: arg.clone(),
+            };
+            *arg = self.temporary(width, converted, prelude);
         }
     }
 
@@ -1844,6 +2428,24 @@ impl Rewriter<'_> {
             },
         });
         temp
+    }
+}
+
+/// Writes `a + -1` as `a - 1`, and `a - -1` as `a + 1`, for a type without a sign.
+fn subtract_negative_constant(op: &mut BinOp, lhs: &mut Operand, rhs: &mut Operand) {
+    let opposite = match op {
+        BinOp::Add => BinOp::Sub,
+        BinOp::Sub => BinOp::Add,
+        _ => return,
+    };
+    if let Some(magnitude) = negative_constant_magnitude(rhs) {
+        *op = opposite;
+        *rhs = Operand::Const(Constant::Int(magnitude));
+    } else if *op == BinOp::Add
+        && let Some(magnitude) = negative_constant_magnitude(lhs)
+    {
+        *op = BinOp::Sub;
+        *lhs = std::mem::replace(rhs, Operand::Const(Constant::Int(magnitude)));
     }
 }
 
@@ -2217,5 +2819,104 @@ mod tests {
     fn constant_that_is_only_printed_keeps_its_number_type() {
         let output = optimized("let count = 42;\nconsole.log(count);\n");
         assert_eq!(binding_type(&output, "main", "count"), "Float", "{output}");
+    }
+
+    /// The optimized MIR text of a function with parameters `n: number`, of
+    /// which nothing is known, and `xs: number[]`.
+    fn body(statements: &str) -> String {
+        let source = format!(
+            "export function f(n: number, xs: number[]): number {{ {statements} }}\n"
+        );
+        optimized(&source)
+    }
+
+    /// A ring buffer: `(i + 1) % xs.length` is an index, and never `NaN` under the guard.
+    #[test]
+    fn remainder_of_a_counter_is_an_index() {
+        let output = body(
+            "let s = 0; for (let i = 0; i < xs.length; i++) { const j = (i + 1) % xs.length; s += xs[j]; } return s;",
+        );
+        assert_eq!(binding_type(&output, "f", "j"), "usize", "{output}");
+        assert_eq!(binding_type(&output, "f", "i"), "usize", "{output}");
+    }
+
+    /// `-1 % 3` is `-1`, and `-3 % 3` is `-0`.
+    #[test]
+    fn remainder_of_a_negative_counter_stays_float() {
+        let output = body(
+            "let s = 0; for (let i = -3; i < 3; i++) { const j = i % 3; s += xs[j]; } return s;",
+        );
+        assert_eq!(binding_type(&output, "f", "j"), "Float", "{output}");
+    }
+
+    /// `i % 0` is `NaN`, where an integer remainder panics.
+    #[test]
+    fn remainder_by_a_possible_zero_stays_float() {
+        let output = body(
+            "let s = 0; for (let i = 0; i < 9; i++) { const j = i % xs.length; s += xs[j]; } return s;",
+        );
+        assert_eq!(binding_type(&output, "f", "j"), "Float", "{output}");
+    }
+
+    #[test]
+    fn product_of_counters_is_an_index() {
+        let output = body(
+            "let s = 0; for (let y = 0; y < 10; y++) { for (let x = 0; x < 20; x++) { const at = y * 20 + x; s += xs[at]; } } return s;",
+        );
+        assert_eq!(binding_type(&output, "f", "at"), "usize", "{output}");
+    }
+
+    /// The product passes 2^53, where doubles round.
+    #[test]
+    fn repeated_multiplication_stays_float() {
+        let output = body("let p = 1; for (let i = 0; i < 40; i++) { p = p * 3; } return xs[p];");
+        assert_eq!(binding_type(&output, "f", "p"), "Float", "{output}");
+    }
+
+    /// The division moves into the rounding, and leaves no `f64` behind.
+    #[test]
+    fn rounded_quotient_is_an_integer_division() {
+        for rounded in ["Math.floor((lo + hi) / 2)", "Math.trunc((lo + hi) / 2)"] {
+            let output = body(&format!(
+                "let lo = 0; let hi = xs.length; while (lo < hi) {{ const mid = {rounded}; if (xs[mid] < n) {{ lo = mid + 1; }} else {{ hi = mid; }} }} return lo;"
+            ));
+            assert_eq!(binding_type(&output, "f", "mid"), "usize", "{output}");
+            assert!(!output.contains("numeric_floor"), "{output}");
+        }
+    }
+
+    /// `| 0` cuts to 32 bits, which a sum of two lengths may pass.
+    #[test]
+    fn quotient_that_is_no_int32_wraps() {
+        let output = body(
+            "let lo = 0; let hi = xs.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[mid] < n) { lo = mid + 1; } else { hi = mid; } } return lo;",
+        );
+        assert_eq!(binding_type(&output, "f", "mid"), "i64", "{output}");
+        assert!(output.contains("i32"), "{output}");
+    }
+
+    /// Bit operators give an int32 whatever they read, `n` included.
+    #[test]
+    fn mask_of_any_number_is_an_index() {
+        let output = body("const slot = n & 15; return xs[slot];");
+        assert_eq!(binding_type(&output, "f", "slot"), "usize", "{output}");
+        let signed = body("const slot = n & -16; return xs[slot];");
+        assert_eq!(binding_type(&signed, "f", "slot"), "i64", "{signed}");
+    }
+
+    /// One conversion in, one out, and nothing gained.
+    #[test]
+    fn int32_that_only_meets_numbers_keeps_its_number_type() {
+        let output = body("const word = n | 0; return word + 0.5;");
+        assert_eq!(binding_type(&output, "f", "word"), "Float", "{output}");
+    }
+
+    /// `p` may be any number, so `0 <= p && p < 10` leaves 4.5, of which the remainder is no index.
+    #[test]
+    fn guard_on_a_value_that_may_be_a_fraction_proves_nothing() {
+        let output = body(
+            "let p = 1; for (let i = 0; i < 40; i++) { p = p * 3; } if (p >= 0 && p < 10) { const j = p % 4; return xs[j]; } return 0;",
+        );
+        assert_eq!(binding_type(&output, "f", "j"), "Float", "{output}");
     }
 }

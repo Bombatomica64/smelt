@@ -6,7 +6,7 @@ from Prim.Native.Nat use
 from native.Bits use bit_or-div-two-pow, bit_or-zero, bit_xor-div-two-pow, two-pow-pos
 from native.Int use
     add-mul, add-mul-mod_self_left, add_comm, computes, div-<_iff_<-mul, leb, leb-eq-true_iff,
-    linear, max, min, mod_nonneg, mul-div-add-mod, mul-le-mul_left, mul-le-mul_right,
+    linear, max, min, mod-eq_of_<, mod_nonneg, mul-div-add-mod, mul-le-mul_left, mul-le-mul_right,
     mul-lt-mul_right, mul-one, mul_assoc, mul_comm, mul_right_comm, of_nat, of_nat-div, of_nat-mod,
     of_nat-mul, of_nat-up, one-mul, up, up-of_nat, ℤ, ≤-div_iff_mul-≤, ≤_of_<, ≤_refl, ≤_trans, 𝟘,
     𝟙, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
@@ -344,7 +344,6 @@ shifted_right_sound (some c) i x n l r h k =
       (div_mono i.lo x (of_nat (2 ^ₙ up (c % of_nat 32))) (power_pos _) h.0,
         div_mono x i.hi (of_nat (2 ^ₙ up (c % of_nat 32))) (power_pos _) h.1)
 
--- ── The forms of the emitted code
 -- `(x & 4294967295) >> c`, on an integer wide enough for both, is `x >>> c`: masking takes the low 32
 -- bits of a negative number too, and `/` rounds down as the shift does
 pub unsigned_form : (x : ℤ) (n : Number)
@@ -353,6 +352,30 @@ unfolding js_ushr bits
 unsigned_form x n = ap whole (
     of_nat-div (up (x % of_nat 4294967296)) (2 ^ₙ (bits n %ₙ 32))
     ∙ ap (λ z. z / of_nat (2 ^ₙ (bits n %ₙ 32))) (low_bits x))
+
+-- the same rule for `>>>` of a uint32
+pub shifted_right_unsigned_sound : (c : Option ℤ) (i : Range) (x : ℤ) (n : Number)
+    → 𝟘 ≤ i.lo
+    → i.hi ≤ of_nat 4294967295
+    → x ∈ i
+    → Count c n
+    → Holds (shifted_right c i) (js_ushr (whole x) n)
+unfolding shifted_right
+shifted_right_unsigned_sound c i x n l r h k =
+    subst (Holds (shifted_right c i))
+      (sym (
+        unsigned_form x n
+        ∙ ap (λ z. whole (z / of_nat (2 ^ₙ (bits n %ₙ 32))))
+            (mod-eq_of_< (≤_trans l h.0) (omega (linear, h.1, r)))))
+      (go c k)
+  where
+    go : (c : Option ℤ) → Count c n → x / of_nat (2 ^ₙ (bits n %ₙ 32)) ∈ shifted_right c i
+    go none k =
+        shrink (min i.lo 𝟘) (max i.hi 𝟘) x (of_nat (2 ^ₙ (bits n %ₙ 32))) (omega (linear, h.0))
+          (omega (linear, h.1)) (omega linear) (omega linear) (power_pos _)
+    go (some c) k =
+        rw (k, count_mod c) (div_mono i.lo x (of_nat (2 ^ₙ up (c % of_nat 32))) (power_pos _) h.0,
+            div_mono x i.hi (of_nat (2 ^ₙ up (c % of_nat 32))) (power_pos _) h.1)
 
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
