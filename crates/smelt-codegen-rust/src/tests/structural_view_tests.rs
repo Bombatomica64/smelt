@@ -151,7 +151,7 @@ fn a_pair_that_does_not_share_plans_no_view() {
 fn a_view_target_is_a_trait_object_over_the_source_cell() {
     let source = source_for(
         "type Point = { x: number; label: string };\ninterface Named { label: string }\n\
-         function rename(p: Named): void { p.label = p.label + '!'; }\n\
+         function rename(p: Named): void { p.label = '!' + p.label; p.label += '?'; }\n\
          function run(): string { const a: Point = { x: 1, label: 'a' }; rename(a); return a.label; }\n",
     );
     let body = program_body(&source);
@@ -165,6 +165,7 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
         "rename(Named(a.clone().0.clone()))",
         "(*p.0.label_mut()) = ",
         "(*p.0.label()).clone()",
+        "(*p.0.label_mut()).push_str(",
     ] {
         assert!(body.contains(expected), "missing `{expected}`:\n{body}");
     }
