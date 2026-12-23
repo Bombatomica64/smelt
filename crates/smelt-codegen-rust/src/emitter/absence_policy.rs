@@ -500,7 +500,7 @@ impl FunctionEmitter<'_> {
     /// Whether the conversions of the Rust type of a `ty` read an absent value
     /// in it as another than the source type says: it holds a `T | null`, or a
     /// type parameter that carries a policy here.
-    fn own_reading_differs(&self, ty: TypeId, depth: usize) -> bool {
+    pub(super) fn own_reading_differs(&self, ty: TypeId, depth: usize) -> bool {
         self.holds_null_absent_in(ty, depth, &|nominal, level| {
             if let Some(Type::TypeParam { name }) = self.mir.types.get(nominal) {
                 return match self.role.closure_inherited_type_args().get(name) {

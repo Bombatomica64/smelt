@@ -52,3 +52,18 @@ fn a_union_instance_keeps_its_absent_value() -> TestResult {
         format!("the instance does not draw its own absent value:\n{generated}"),
     )
 }
+
+/// Behaviour, against Node: the `null` of a nullable type argument survives the
+/// erasure of a recursive type at every depth, on its own, in a list, in a map
+/// and in a class, and `undefined` stays `undefined` in the same generic type.
+///
+/// Type preservation: one enum stores both instances; each erases through one
+/// function of its own source type, and not through the enum's impl.
+#[test]
+fn absent_values_survive_at_any_depth() -> TestResult {
+    let generated = verified_program("absent_values_at_any_depth", &[])?;
+    ensure(
+        generated.contains("fn __smelt_erase_value_"),
+        format!("no erasure by the source type:\n{generated}"),
+    )
+}

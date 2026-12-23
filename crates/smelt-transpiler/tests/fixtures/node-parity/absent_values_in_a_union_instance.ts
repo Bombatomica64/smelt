@@ -23,4 +23,4 @@ const erased: unknown = nothing;
 console.log(erased, JSON.stringify(erased), Object.entries(nothing).join());
 const maybe: number | undefined = Number("x");
 const odd = Number("y");
-console.log(maybe === odd, maybe === maybe);
+console.log(maybe === odd, odd === maybe);

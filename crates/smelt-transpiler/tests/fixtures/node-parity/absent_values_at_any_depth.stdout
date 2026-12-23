@@ -1,0 +1,26 @@
+{"k":"more","v":null,"rest":{"k":"more","v":null,"rest":{"k":"more","v":1,"rest":{"k":"end","last":null}}}} {"k":"more","rest":{"k":"more","rest":{"k":"end"}}}
+{"v":null,"next":{"v":null,"next":{"v":null}}} {"next":{}}
+{"v":null,"kids":[{"v":null,"kids":[{"v":null,"kids":[],"by":{}}],"by":{}}],"by":{}}
+{"item":{"k":"more","v":null,"rest":{"k":"more","v":null,"rest":{"k":"more","v":1,"rest":{"k":"end","last":null}}}},"all":[{"k":"more","v":null,"rest":{"k":"more","v":null,"rest":{"k":"more","v":1,"rest":{"k":"end","last":null}}}}]} {"item":{"k":"more","rest":{"k":"more","rest":{"k":"end"}}},"all":[{"k":"more","rest":{"k":"more","rest":{"k":"end"}}}]}
+{"k":"more","v":null,"rest":{"k":"more","v":null,"rest":{"k":"more","v":1,"rest":{"k":"end","last":null}}}}
+{"k":"more","rest":{"k":"more","rest":{"k":"end"}}}
+{"v":null,"next":{"v":null,"next":{"v":null}}}
+{"next":{}}
+k:"more",v:null,rest:{"k":"more","v":null,"rest":{"k":"more","v":1,"rest":{"k":"end","last":null}}} 3
+{
+  k: 'more',
+  v: null,
+  rest: { k: 'more', v: null, rest: { k: 'more', v: 1, rest: [Object] } }
+} {
+  k: 'more',
+  v: undefined,
+  rest: { k: 'more', v: undefined, rest: { k: 'end', last: undefined } }
+}
+{
+  chains: [
+    { k: 'more', v: null, rest: [Object] },
+    { k: 'more', v: undefined, rest: [Object] }
+  ],
+  byName: Map(1) { 'e' => { v: null, next: [Object] } }
+} [[{"k":"more","v":null,"rest":{"k":"more","v":null,"rest":{"k":"more","v":1,"rest":{"k":"end","last":null}}}}],[{"k":"more","rest":{"k":"more","rest":{"k":"end"}}}]]
+true {"k":"more","v":null,"rest":{"k":"more","v":null,"rest":{"k":"more","v":1,"rest":{"k":"end","last":null}}}}

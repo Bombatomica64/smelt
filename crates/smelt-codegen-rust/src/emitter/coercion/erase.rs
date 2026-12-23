@@ -173,7 +173,7 @@ impl FunctionEmitter<'_> {
         let erases_by_own_impl = matches!(
             self.mir.types.get(item),
             Some(Type::Bool | Type::Float | Type::String)
-        ) && !self.holds_null_absent(item);
+        );
         // The element erasure the emitter chose may itself be the impl
         // (a type parameter's bound, a symbol): the closure would only repeat it.
         let wrap_is_the_impl = matches!(
