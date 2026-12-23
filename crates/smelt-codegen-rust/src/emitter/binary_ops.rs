@@ -520,6 +520,10 @@ impl FunctionEmitter<'_> {
             } else {
                 rhs_text.postfix(".is_none()")
             }
+        } else if let Some(text) = self.present_leaf_equality_expr(lhs, rhs, lhs_inner)? {
+            text
+        } else if let Some(text) = self.present_leaf_equality_expr(rhs, lhs, rhs_inner)? {
+            text
         } else if let Some(inner) = lhs_inner
             && rhs_inner.is_none()
         {
@@ -544,6 +548,35 @@ impl FunctionEmitter<'_> {
         } else {
             text
         }))
+    }
+
+    /// Structural equality of `optional`, an `Option` of `inner`, and `present`,
+    /// a value of `inner`: the present case compares leaf by leaf, by the rule
+    /// two values of `inner` follow (`expect(maybe).toEqual([NaN])`).
+    ///
+    /// `None` for operands of other types, and for a type Rust's own `==`
+    /// compares as JavaScript does.
+    fn present_leaf_equality_expr(
+        &self,
+        optional: &Operand,
+        present: &Operand,
+        inner: Option<TypeId>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(inner) = inner.filter(|inner| self.has_js_equality_leaf(*inner)) else {
+            return Ok(None);
+        };
+        if self.operand_ty(present)? != inner {
+            return Ok(None);
+        }
+        let equal = self.structural_leaf_equality_expr(
+            &RustExpr::path("smelt_present"),
+            &self.operand_expr(present)?,
+            inner,
+        )?;
+        Ok(Some(self.operand_expr(optional)?.postfix(format!(
+            ".as_ref().is_some_and(|smelt_present| {})",
+            equal.delimited()
+        ))))
     }
 
     /// Equality between a `null | undefined` value (`Option<()>`: present is
@@ -1282,14 +1315,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let lhs_ty = self.operand_ty(lhs)?;
-        if lhs_ty != self.operand_ty(rhs)?
-            || !(self.type_nests_float(lhs_ty)
-                || self.type_holds_live_record(lhs_ty, 0)
-                || self
-                    .context
-                    .deep_equality()
-                    .holds_trait_record(self.mir, lhs_ty, 0))
-        {
+        if lhs_ty != self.operand_ty(rhs)? || !self.has_js_equality_leaf(lhs_ty) {
             return Ok(None);
         }
         let equal_text = self.structural_leaf_equality_expr(
@@ -1305,6 +1331,18 @@ impl FunctionEmitter<'_> {
         } else {
             equal_text
         }))
+    }
+
+    /// Whether a value of `ty` holds a leaf that Rust's `PartialEq` compares
+    /// otherwise than JavaScript's deep equality: a number (`NaN`), or a record
+    /// compared by its own properties.
+    fn has_js_equality_leaf(&self, ty: TypeId) -> bool {
+        self.type_nests_float(ty)
+            || self.type_holds_live_record(ty, 0)
+            || self
+                .context
+                .deep_equality()
+                .holds_trait_record(self.mir, ty, 0)
     }
 
     /// Returns whether `ty` holds a `Float` INSIDE a structure Smelt compares
