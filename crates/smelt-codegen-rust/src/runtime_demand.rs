@@ -345,6 +345,9 @@ declare_needs! {
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
     /// `emitter::absence_policy`).
     Absences,
+    /// A `Set` that can hold both `null` and `undefined`
+    /// (`Option<Option<T>>` members), which it tells apart by their layer.
+    NestedAbsence,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -1289,6 +1292,9 @@ impl RuntimeDemand {
     /// ([`ReachableTypes`]): a type interned only for a comparison or an
     /// erasure record renders nowhere, so it demands nothing.
     fn scan_types(&mut self, mir: &Mir, reachable: &ReachableTypes) {
+        if a_set_holds_both_absences(mir, reachable) {
+            self.add(Need::NestedAbsence);
+        }
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
@@ -1509,7 +1515,11 @@ impl RuntimeDemand {
             return;
         };
         let dest = match statement {
-            Statement::Assign { dest, .. } => Some(*dest),
+            Statement::Assign { dest, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                ..
+            } => Some(*dest),
             Statement::AssignPlace { .. }
             | Statement::DictEntryUpdate { .. }
             | Statement::StorageLive(_) => None,
@@ -1595,11 +1605,11 @@ impl RuntimeDemand {
         }
         // A narrowing read of `T | undefined` at a type parameter that renders
         // erased goes through the same helper as one at `unknown`.
-        if let Rvalue::Use(
-            Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source)),
-        ) = value
+        if let Rvalue::Use(read) = value
             && let Some(narrowed) = dest
-            && reads_optional_at_type_param(mir, locals, narrowed, *source)
+            && read
+                .local()
+                .is_some_and(|source| reads_optional_at_type_param(mir, locals, narrowed, source))
         {
             self.add(Need::OptionalUnknownRead);
         }
@@ -2178,4 +2188,26 @@ fn indexes_a_bigint_view(mir: &Mir, locals: &[LocalDecl], base: LocalId) -> bool
         matches!(mir.types.get(ty), Some(Type::Class { name, .. })
             if mir.symbols.get(*name).is_some_and(|text| matches!(text, "BigInt64Array" | "BigUint64Array")))
     })
+}
+
+/// Whether some `Set` of the program can have both `null` and `undefined` as
+/// members: its member type admits both, or is a type parameter in a program
+/// with such a type to instantiate it at.
+fn a_set_holds_both_absences(mir: &Mir, reachable: &ReachableTypes) -> bool {
+    let admits_both = |ty: smelt_hir::TypeId| {
+        matches!(mir.types.get(ty), Some(Type::Optional(inner, _))
+            if matches!(mir.types.get(*inner), Some(Type::Optional(..))))
+    };
+    let mut generic_set = false;
+    let mut both = false;
+    for id in reachable.ids() {
+        both |= admits_both(id);
+        if let Some(Type::Set(member)) = mir.types.get(id) {
+            if admits_both(*member) {
+                return true;
+            }
+            generic_set |= matches!(mir.types.get(*member), Some(Type::TypeParam { .. }));
+        }
+    }
+    generic_set && both
 }

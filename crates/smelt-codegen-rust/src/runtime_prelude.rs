@@ -268,6 +268,8 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // erases: the views live in the carrier's block, and a wholly typed
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
+        // An `Option` method that reads its payload by value clones it.
+        "optional_clones" => Some(demand.has(Need::JsonTyped) || demand.has(Need::NestedAbsence)),
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
@@ -339,6 +341,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "js_string" => Need::JsString,
         "js_null" => Need::JsNull,
         "absences" => Need::Absences,
+        "nested_absence" => Need::NestedAbsence,
         "py_repr" => Need::PyRepr,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "shared_captures" => Need::SharedCaptures,
