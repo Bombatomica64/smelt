@@ -1040,7 +1040,7 @@ impl FunctionEmitter<'_> {
         member: TypeId,
         targets: &[TypeId],
     ) -> Result<Vec<EnteredArm>, EmitError> {
-        crate::union_arm_fit::fitting_arms(self.mir, member, targets)
+        crate::union_arm_fit::fitting_arms(self.mir, &self.context.record_facts, member, targets)
             .into_iter()
             .map(|fit| {
                 let kept = self.keeps_the_value(member, fit.arm)?;

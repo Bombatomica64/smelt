@@ -27,10 +27,12 @@
     reason = "crate-internal module: `pub(crate)` states the visibility the items really have"
 )]
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use smelt_hir::{FunctionType, Literal, Symbol, Type, TypeId};
-use smelt_mir::{Mir, MirField};
+use smelt_mir::Mir;
 
 /// A run-time condition on an arm: the value's property `field`, stored at
 /// `ty`, is one of `literals`.
@@ -58,18 +60,24 @@ pub(crate) struct ArmFit {
 /// The arms of `arms` a value of type `source` enters, in the order they are
 /// tried: each has [`ArmFit::tests`], except the last where every value left
 /// fits it. Empty when none fits.
-pub(crate) fn fitting_arms(mir: &Mir, source: TypeId, arms: &[TypeId]) -> Vec<ArmFit> {
+pub(crate) fn fitting_arms(
+    mir: &Mir,
+    facts: &RecordFacts,
+    source: TypeId,
+    arms: &[TypeId],
+) -> Vec<ArmFit> {
+    let held = facts.of(mir, source);
     let mut found: Vec<(usize, ArmFit)> = arms
         .iter()
         .enumerate()
         .filter_map(|(index, arm)| {
-            let tests = Fitting::new(mir).arm(source, *arm)?;
+            let tests = Fitting::new(mir, facts).arm(source, *arm)?;
             let fit = ArmFit {
                 index,
                 arm: *arm,
                 tests,
             };
-            Some((shared_properties(mir, source, *arm), fit))
+            Some((held.shared_with(&facts.of(mir, *arm)), fit))
         })
         .collect();
     found.sort_by_key(|(shared, fit)| (std::cmp::Reverse(*shared), fit.index));
@@ -78,7 +86,7 @@ pub(crate) fn fitting_arms(mir: &Mir, source: TypeId, arms: &[TypeId]) -> Vec<Ar
         found.truncate(last.saturating_add(1));
     }
     let mut fits: Vec<ArmFit> = found.into_iter().map(|(_, fit)| fit).collect();
-    if covers_every_literal(mir, source, &fits)
+    if covers_every_literal(mir, &held, &fits)
         && let Some(last) = fits.last_mut()
     {
         last.tests.clear();
@@ -88,7 +96,7 @@ pub(crate) fn fitting_arms(mir: &Mir, source: TypeId, arms: &[TypeId]) -> Vec<Ar
 
 /// Whether `fits` are told apart by one property of `source` and take each
 /// literal it can hold between them: what the others leave is the last one's.
-fn covers_every_literal(mir: &Mir, source: TypeId, fits: &[ArmFit]) -> bool {
+fn covers_every_literal(mir: &Mir, source: &Properties, fits: &[ArmFit]) -> bool {
     let Some([first]) = fits.first().map(|fit| fit.tests.as_slice()) else {
         return false;
     };
@@ -99,71 +107,114 @@ fn covers_every_literal(mir: &Mir, source: TypeId, fits: &[ArmFit]) -> bool {
             _ => return false,
         }
     }
-    held_literals(mir, source, first.field, first.ty)
+    source
+        .held_literals(mir, first.field, first.ty)
         .is_some_and(|held| held.iter().all(|value| admitted.contains(&value)))
 }
 
-/// The literals the property `field` of `source`, stored at `ty`, can hold,
-/// when they are finitely many.
-fn held_literals(mir: &Mir, source: TypeId, field: Symbol, ty: TypeId) -> Option<Vec<Literal>> {
-    if let Some(literals) = property_literals(mir, source, field) {
-        return Some(literals.to_vec());
+/// What the rule asks of each object type, looked up once per type.
+///
+/// A `switch` over a union of n object types asks every arm in every case, so
+/// what one question costs is paid n² times.
+#[derive(Default)]
+pub(crate) struct RecordFacts {
+    /// The types asked about so far.
+    known: RefCell<HashMap<TypeId, Rc<Properties>>>,
+}
+
+/// The properties of one object type; none for any other type.
+#[derive(Default)]
+struct Properties {
+    /// Each property with its type, at the object type's type arguments.
+    declared: Vec<(Symbol, TypeId)>,
+    /// [`Self::declared`] by name.
+    types: HashMap<Symbol, TypeId>,
+    /// The literals each literal-typed property admits.
+    literals: Vec<(Symbol, Vec<Literal>)>,
+}
+
+impl RecordFacts {
+    /// The properties of `ty`.
+    fn of(&self, mir: &Mir, ty: TypeId) -> Rc<Properties> {
+        if let Some(found) = self.known.borrow().get(&ty) {
+            return Rc::clone(found);
+        }
+        let found = Rc::new(Properties::of(mir, ty));
+        self.known.borrow_mut().insert(ty, Rc::clone(&found));
+        found
     }
-    matches!(mir.types.get(ty), Some(Type::Bool))
-        .then(|| vec![Literal::Bool(true), Literal::Bool(false)])
 }
 
-/// How many properties of `source` the arm `arm` declares.
-fn shared_properties(mir: &Mir, source: TypeId, arm: TypeId) -> usize {
-    let declared: HashSet<Symbol> = record_properties(mir, arm)
-        .into_iter()
-        .map(|field| field.name)
-        .collect();
-    record_properties(mir, source)
-        .iter()
-        .filter(|field| declared.contains(&field.name))
-        .count()
-}
+impl Properties {
+    /// The properties of `ty`, read from its declaration.
+    fn of(mir: &Mir, ty: TypeId) -> Self {
+        let Some(Type::Class { name, args }) = mir.types.get(ty) else {
+            return Self::default();
+        };
+        let interface = mir.interface_named(*name);
+        let params = crate::classes::find_class(mir, *name).map_or_else(
+            || interface.map_or(&[][..], |shape| shape.type_params.as_slice()),
+            |class| class.type_params.as_slice(),
+        );
+        let bound: HashMap<Symbol, TypeId> = params
+            .iter()
+            .zip(args)
+            .map(|(param, arg)| (param.name, *arg))
+            .collect();
+        let declared: Vec<(Symbol, TypeId)> = crate::classify::record_fields(mir, *name)
+            .into_iter()
+            .map(|field| {
+                let stored =
+                    crate::generic_bindings::substitute_existing_type(mir, field.ty, &bound);
+                (field.name, stored)
+            })
+            .collect();
+        Self {
+            types: declared.iter().copied().collect(),
+            literals: interface
+                .into_iter()
+                .flat_map(|shape| &shape.decode_facts)
+                .filter(|facts| !facts.literals.is_empty())
+                .map(|facts| (facts.name, facts.literals.clone()))
+                .collect(),
+            declared,
+        }
+    }
 
-/// The properties of the record type `ty`, at its type arguments; none for any
-/// other type.
-fn record_properties(mir: &Mir, ty: TypeId) -> Vec<MirField> {
-    let Some(Type::Class { name, args }) = mir.types.get(ty) else {
-        return Vec::new();
-    };
-    let fields = crate::classify::record_fields(mir, *name);
-    let params = crate::classes::find_class(mir, *name).map_or_else(
-        || {
-            mir.interface_named(*name)
-                .map_or(&[][..], |interface| interface.type_params.as_slice())
-        },
-        |class| class.type_params.as_slice(),
-    );
-    let bound: HashMap<Symbol, TypeId> = params
-        .iter()
-        .zip(args)
-        .map(|(param, arg)| (param.name, *arg))
-        .collect();
-    fields
-        .into_iter()
-        .map(|mut field| {
-            field.ty = crate::generic_bindings::substitute_existing_type(mir, field.ty, &bound);
-            field
+    /// The literals the property `field` admits, when its type is a literal one.
+    fn literals_of(&self, field: Symbol) -> Option<&[Literal]> {
+        self.literals
+            .iter()
+            .find(|(name, _)| *name == field)
+            .map(|(_, literals)| literals.as_slice())
+    }
+
+    /// The literals the property `field`, stored at `ty`, can hold, when they
+    /// are finitely many.
+    fn held_literals(&self, mir: &Mir, field: Symbol, ty: TypeId) -> Option<Vec<Literal>> {
+        if let Some(literals) = self.literals_of(field) {
+            return Some(literals.to_vec());
+        }
+        matches!(mir.types.get(ty), Some(Type::Bool))
+            .then(|| vec![Literal::Bool(true), Literal::Bool(false)])
+    }
+
+    /// Whether a literal-typed property of both holds nothing `target` admits:
+    /// the discriminant alone says the two are different arms.
+    fn is_told_apart_from(&self, target: &Self) -> bool {
+        target.literals.iter().any(|(field, admitted)| {
+            self.literals_of(*field)
+                .is_some_and(|held| !held.iter().any(|value| admitted.contains(value)))
         })
-        .collect()
-}
+    }
 
-/// The literals the property `field` of the object type `ty` admits, when its
-/// type is a literal one.
-fn property_literals(mir: &Mir, ty: TypeId, field: Symbol) -> Option<&[Literal]> {
-    let Some(Type::Class { name, .. }) = mir.types.get(ty) else {
-        return None;
-    };
-    mir.interface_named(*name)?
-        .decode_facts
-        .iter()
-        .find(|facts| facts.name == field && !facts.literals.is_empty())
-        .map(|facts| facts.literals.as_slice())
+    /// How many properties `arm` declares too.
+    fn shared_with(&self, arm: &Self) -> usize {
+        self.declared
+            .iter()
+            .filter(|(name, _)| arm.types.contains_key(name))
+            .count()
+    }
 }
 
 /// Whether instances of the class `name` answer `member` without storing it as
@@ -196,6 +247,8 @@ enum LiteralFit {
 struct Fitting<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// The object types' properties.
+    facts: &'mir RecordFacts,
     /// The pairs that fit, in the order asked. One asked again from inside
     /// itself fits as far as the rest does, so a pair that does not fit takes
     /// back what was answered inside it.
@@ -208,9 +261,10 @@ struct Fitting<'mir> {
 
 impl<'mir> Fitting<'mir> {
     /// A new question.
-    fn new(mir: &'mir Mir) -> Self {
+    fn new(mir: &'mir Mir, facts: &'mir RecordFacts) -> Self {
         Self {
             mir,
+            facts,
             held: Vec::new(),
             accepted: HashSet::new(),
             refused: HashSet::new(),
@@ -252,10 +306,6 @@ impl<'mir> Fitting<'mir> {
     }
 
     /// The rule of [`Self::fits`] for two different types.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "a pair of different types no rule relates does not fit"
-    )]
     fn relates(&mut self, source: TypeId, target: TypeId) -> bool {
         let mir = self.mir;
         let (Some(held_type), Some(wanted_type)) = (mir.types.get(source), mir.types.get(target))
@@ -302,12 +352,13 @@ impl<'mir> Fitting<'mir> {
                         .all(|(held_item, wanted_item)| self.fits(*held_item, *wanted_item))
             }
             (Type::Class { .. }, Type::Class { .. }) => {
+                let facts = self.facts.of(mir, source);
                 self.record(source, target).is_some_and(|tests| {
                     // A nested object is converted without a choice: only a
                     // property whose literals are unknown stays open.
                     tests
                         .iter()
-                        .all(|test| held_literals(mir, source, test.field, test.ty).is_none())
+                        .all(|test| facts.held_literals(mir, test.field, test.ty).is_none())
                 })
             }
             _ => false,
@@ -345,32 +396,32 @@ impl<'mir> Fitting<'mir> {
             return mir.class_derives_from(*from, *to).then(Vec::new);
         }
         mir.interface_named(*to)?;
-        let held: HashMap<Symbol, TypeId> = record_properties(mir, source)
-            .into_iter()
-            .map(|field| (field.name, field.ty))
-            .collect();
-        if held.is_empty() && !mir.has_class(*from) {
+        let (held, asked) = (self.facts.of(mir, source), self.facts.of(mir, target));
+        if held.is_told_apart_from(&asked) {
+            return None;
+        }
+        if held.declared.is_empty() && !mir.has_class(*from) {
             return None;
         }
         let mut tests = Vec::new();
-        for wanted in record_properties(mir, target) {
-            let optional = matches!(mir.types.get(wanted.ty), Some(Type::Optional(..)));
-            let Some(ty) = held.get(&wanted.name).copied() else {
-                if optional || class_answers(mir, *from, wanted.name) {
+        for (field, wanted) in &asked.declared {
+            let optional = matches!(mir.types.get(*wanted), Some(Type::Optional(..)));
+            let Some(ty) = held.types.get(field).copied() else {
+                if optional || class_answers(mir, *from, *field) {
                     continue;
                 }
                 return None;
             };
-            if !self.fits(ty, wanted.ty) {
+            if !self.fits(ty, *wanted) {
                 return None;
             }
-            if let Some(admitted) = property_literals(mir, target, wanted.name) {
-                let literals = held_literals(mir, source, wanted.name, ty);
+            if let Some(admitted) = asked.literals_of(*field) {
+                let literals = held.held_literals(mir, *field, ty);
                 match literal_fit(literals.as_deref(), admitted) {
                     LiteralFit::Always => {}
                     LiteralFit::Never => return None,
                     LiteralFit::Sometimes => tests.push(LiteralTest {
-                        field: wanted.name,
+                        field: *field,
                         ty,
                         literals: admitted.to_vec(),
                     }),
@@ -384,13 +435,16 @@ impl<'mir> Fitting<'mir> {
 /// How the literals `held` of a value's property (`None` when its type is not a
 /// literal one) meet the ones an arm admits.
 fn literal_fit(held: Option<&[Literal]>, admitted: &[Literal]) -> LiteralFit {
-    let Some(held) = held else {
+    let Some(literals) = held else {
         return LiteralFit::Sometimes;
     };
-    let shared = held.iter().filter(|value| admitted.contains(value)).count();
+    let shared = literals
+        .iter()
+        .filter(|value| admitted.contains(value))
+        .count();
     match shared {
         0 => LiteralFit::Never,
-        _ if shared == held.len() => LiteralFit::Always,
+        _ if shared == literals.len() => LiteralFit::Always,
         _ => LiteralFit::Sometimes,
     }
 }

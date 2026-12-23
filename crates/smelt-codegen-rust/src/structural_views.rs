@@ -125,6 +125,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, MirInterface};
 
+use crate::union_arm_fit::RecordFacts;
+
 /// The Rust name of the view trait of a view target whose handle type is
 /// named `type_name`; claimed with the type
 /// (`crate::class_polymorphism::REFERENCE_COMPANIONS`).
@@ -414,6 +416,7 @@ fn stored_arms<'mir>(mir: &'mir Mir, ty: &'mir TypeId) -> Option<&'mir [TypeId]>
 /// (`crate::union_arm_fit`).
 fn for_each_record_pair(
     mir: &Mir,
+    facts: &RecordFacts,
     source: TypeId,
     slot: TypeId,
     depth: u8,
@@ -441,14 +444,14 @@ fn for_each_record_pair(
             pair(*from, *to);
         }
         (Some(Type::List(from)), Some(Type::List(to))) => {
-            for_each_record_pair(mir, *from, *to, deeper, pair);
+            for_each_record_pair(mir, facts, *from, *to, deeper, pair);
         }
         (Some(Type::Dict(_, from)), Some(Type::Dict(_, to))) => {
-            for_each_record_pair(mir, *from, *to, deeper, pair);
+            for_each_record_pair(mir, facts, *from, *to, deeper, pair);
         }
         (Some(Type::Tuple(from)), Some(Type::Tuple(to))) if from.len() == to.len() => {
             for (from_item, to_item) in from.iter().zip(to) {
-                for_each_record_pair(mir, *from_item, *to_item, deeper, pair);
+                for_each_record_pair(mir, facts, *from_item, *to_item, deeper, pair);
             }
         }
         (Some(Type::Union(_)), _) | (_, Some(Type::Union(_))) => {
@@ -461,8 +464,8 @@ fn for_each_record_pair(
                 if !matches!(mir.types.get(*arm), Some(Type::Class { .. })) {
                     continue;
                 }
-                for fit in crate::union_arm_fit::fitting_arms(mir, *arm, to) {
-                    for_each_record_pair(mir, *arm, fit.arm, deeper, pair);
+                for fit in crate::union_arm_fit::fitting_arms(mir, facts, *arm, to) {
+                    for_each_record_pair(mir, facts, *arm, fit.arm, deeper, pair);
                 }
             }
         }
@@ -518,8 +521,9 @@ impl StructuralViews {
         // however many value flows carry it.
         let mut judged: HashSet<(Symbol, Symbol)> = HashSet::new();
         let subclasses = Subclasses::of(mir);
+        let facts = RecordFacts::default();
         crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-            for_each_record_pair(mir, source, slot, 0, &mut |from, to| {
+            for_each_record_pair(mir, &facts, source, slot, 0, &mut |from, to| {
                 if !judged.insert((from, to)) {
                     return;
                 }

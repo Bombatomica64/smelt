@@ -324,6 +324,9 @@ pub(crate) struct EmitContext {
     /// Whether each union asked about so far is stored as a generated enum; a
     /// pure function of the MIR that every read of a union member asks.
     pub(crate) concrete_unions: RefCell<HashMap<TypeId, bool>>,
+    /// The object types asked which arm of a union they enter
+    /// ([`crate::union_arm_fit`]).
+    pub(crate) record_facts: crate::union_arm_fit::RecordFacts,
     /// Each class's flattened field layout, derived on first ask; see
     /// [`Self::class_layout`].
     class_layouts: crate::classes::ClassLayouts,
@@ -676,6 +679,7 @@ impl EmitContext {
             function_return_types,
             owned_callback_params,
             concrete_unions: ::std::cell::RefCell::default(),
+            record_facts: crate::union_arm_fit::RecordFacts::default(),
             class_layouts: crate::classes::ClassLayouts::default(),
             field_descriptors: crate::classes::ClassMemberMemo::default(),
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),
