@@ -4,6 +4,7 @@
 //! Tests appended to the end of `python_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod control_flow;
 mod dynamic_values;
 mod function_identity;
 mod generic_callables;

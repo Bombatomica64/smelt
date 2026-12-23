@@ -34,6 +34,18 @@
 
 use super::*;
 
+/// A natural loop as the region around it sees it.
+struct LoopShape {
+    /// The loop's blocks.
+    body: BlockIdSet,
+    /// The blocks its edges leave to, but those written as jumps.
+    exits: Vec<smelt_mir::BlockId>,
+    /// Blocks an edge to which is written as a jump, and the header.
+    boundaries: Vec<smelt_mir::BlockId>,
+    /// The end of the forward region around the loop: the furthest join.
+    last: Option<smelt_mir::BlockId>,
+}
+
 impl FunctionEmitter<'_> {
     /// The natural loop headed by `header`: the blocks that `header` reaches
     /// and that reach `header` again without passing through it.
@@ -87,6 +99,11 @@ impl FunctionEmitter<'_> {
     /// `exit_block`, emitted in a region that ends at `region_stop` (`None`
     /// at function level); see the module docs.
     ///
+    /// The end of a forward region ([`RegionExit::Join`]) is itself a possible
+    /// join: no jump reaches it from inside the loop, so an early exit that
+    /// goes there leaves the labelled block. The end of a loop body is that
+    /// loop's `continue`, which is a jump.
+    ///
     /// `None` keeps the plain loop: no early exit, every early exit already
     /// rejoins at `exit_block` itself (where it renders `break`), no common
     /// rejoin point inside the region, or a call result that the code from
@@ -95,23 +112,100 @@ impl FunctionEmitter<'_> {
         &self,
         header: smelt_mir::BlockId,
         exit_block: smelt_mir::BlockId,
-        region_stop: Option<smelt_mir::BlockId>,
+        region: Option<(smelt_mir::BlockId, RegionExit)>,
     ) -> Option<smelt_mir::BlockId> {
+        let shape = self.loop_shape(header, region);
+        if shape.body.contains(&exit_block) || !shape.exits.iter().any(|exit| *exit != exit_block) {
+            return None;
+        }
+        let (join, index, _) = self.common_exit_join(exit_block, &shape)?;
+        self.exit_join_past(header, join, index, &shape)
+    }
+
+    /// `join`, found `index` steps past a loop's exit, when the loop needs it
+    /// and the code after it can be written outside the labelled block.
+    fn exit_join_past(
+        &self,
+        header: smelt_mir::BlockId,
+        join: smelt_mir::BlockId,
+        index: usize,
+        shape: &LoopShape,
+    ) -> Option<smelt_mir::BlockId> {
+        (index > 0 && !self.region_result_read_after(&[header], join, &shape.boundaries))
+            .then_some(join)
+    }
+
+    /// The blocks and exits of the loop headed by `header` in `region`.
+    fn loop_shape(
+        &self,
+        header: smelt_mir::BlockId,
+        region: Option<(smelt_mir::BlockId, RegionExit)>,
+    ) -> LoopShape {
         // Blocks the walkers already render as jumps; the join must lie
         // before them, and an exit to one of them is that jump, not an arm.
         let mut boundaries = self.flow.open_loop_boundaries();
-        boundaries.extend(region_stop);
-        let body = self.natural_loop_blocks(header, &boundaries);
-        if body.contains(&exit_block) {
-            return None;
-        }
+        let region_end = region.map(|(stop, _)| stop);
+        let mut enclosing = boundaries.clone();
+        enclosing.extend(region_end);
+        let body = self.natural_loop_blocks(header, &enclosing);
+        let last = match region {
+            Some((stop, RegionExit::Join)) if !boundaries.contains(&stop) => Some(stop),
+            _ => {
+                boundaries.extend(region_end);
+                None
+            }
+        };
         boundaries.push(header);
         let exits = self.loop_exits(&body, &boundaries);
-        if !exits.iter().any(|exit| *exit != exit_block) {
-            return None;
+        LoopShape {
+            body,
+            exits,
+            boundaries,
+            last,
         }
-        let (join, index, _) = self.common_exit_join(exit_block, &exits, &body, &boundaries)?;
-        (index > 0 && !self.region_result_read_after(&[header], join, &boundaries)).then_some(join)
+    }
+
+    /// The block the loop headed by `header` `break`s to, and its exit join.
+    ///
+    /// The exit most of the others rejoin soonest is the one whose code comes
+    /// after the loop. A `return` or `throw` among several exits is written
+    /// where it is reached, as in the source, so it is chosen only when it is
+    /// the only exit. `None` when no edge leaves the loop but such ones.
+    pub(super) fn natural_loop_exit(
+        &self,
+        header: smelt_mir::BlockId,
+        region: Option<(smelt_mir::BlockId, RegionExit)>,
+    ) -> (Option<smelt_mir::BlockId>, Option<smelt_mir::BlockId>) {
+        let shape = self.loop_shape(header, region);
+        if let [only] = shape.exits[..] {
+            return (Some(only), None);
+        }
+        let continuing = shape
+            .exits
+            .iter()
+            .copied()
+            .filter(|exit| {
+                !self.block(*exit).is_ok_and(|block| {
+                    matches!(
+                        block.terminator,
+                        Some(Terminator::Return(_) | Terminator::Throw(_))
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        let best = continuing
+            .iter()
+            .filter_map(|exit| {
+                self.common_exit_join(*exit, &shape)
+                    .map(|(join, index, rejoined)| (*exit, join, index, rejoined))
+            })
+            .min_by_key(|(_, _, index, rejoined)| (std::cmp::Reverse(*rejoined), *index));
+        match best {
+            Some((exit, join, index, _)) => {
+                (Some(exit), self.exit_join_past(header, join, index, &shape))
+            }
+            None => (continuing.first().copied(), None),
+        }
     }
 
     /// The exit join of a loop in a closure body, headed by `header` and
@@ -132,15 +226,21 @@ impl FunctionEmitter<'_> {
         let body = self.natural_loop_blocks(header, &boundaries);
         boundaries.push(header);
         let exits = self.loop_exits(&body, &boundaries);
+        let shape = LoopShape {
+            body,
+            exits,
+            boundaries,
+            last: None,
+        };
         // Any exit's chain will do as the base, as long as it is one the
         // others rejoin: an exit that returns on every path has a chain no
         // other exit meets.
-        let join = exits.iter().find_map(|base| {
-            self.common_exit_join(*base, &exits, &body, &boundaries)
+        let join = shape.exits.iter().find_map(|base| {
+            self.common_exit_join(*base, &shape)
                 .filter(|(_, _, rejoined)| *rejoined >= 2)
                 .map(|(join, _, _)| join)
         })?;
-        (!self.region_result_read_after(&[header], join, &boundaries)).then_some(join)
+        (!self.region_result_read_after(&[header], join, &shape.boundaries)).then_some(join)
     }
 
     /// The blocks outside `body` that its edges lead to, minus `boundaries`
@@ -173,7 +273,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The nearest block on `base`'s post-dominator chain (cut at the first
-    /// boundary or loop block) that the chain of every exit meets, with its
+    /// boundary or loop block, or after the region's end) that the chain of every exit meets, with its
     /// index on that chain and the number of exits that meet it.
     ///
     /// An exit that never meets the chain is ignored when it cannot reach it
@@ -183,13 +283,20 @@ impl FunctionEmitter<'_> {
     fn common_exit_join(
         &self,
         base: smelt_mir::BlockId,
-        exits: &[smelt_mir::BlockId],
-        body: &BlockIdSet,
-        boundaries: &[smelt_mir::BlockId],
+        shape: &LoopShape,
     ) -> Option<(smelt_mir::BlockId, usize, usize)> {
+        let LoopShape {
+            body,
+            exits,
+            boundaries,
+            last,
+        } = shape;
         let mut chain = vec![base];
         let mut next = self.immediate_post_dominator_past_throws(base);
         while let Some(block_id) = next {
+            if last.is_some() && chain.last().copied() == *last {
+                break;
+            }
             if boundaries.contains(&block_id)
                 || body.contains(&block_id)
                 || chain.contains(&block_id)

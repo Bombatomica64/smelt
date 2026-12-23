@@ -270,13 +270,6 @@ impl FunctionEmitter<'_> {
             scope.close();
             return self.emit_block(self.block(*else_block)?, out);
         }
-        if let Some((_, exit_block)) = self.call_condition_loop(block, &[])? {
-            let exit_join = self.loop_exit_join(block.id, exit_block, None);
-            let used_join = self.emit_call_condition_loop(block, exit_block, exit_join, out)?;
-            let next = self.emit_loop_exit_region(used_join, exit_block, out)?;
-            return self.emit_block(self.block(next)?, out);
-        }
-
         if let Some((cond, repeat_block, exit_block, repeat_when_true)) =
             self.do_while_body(block)?
         {
@@ -364,6 +357,13 @@ impl FunctionEmitter<'_> {
                 else_block,
                 out,
             );
+        }
+
+        if self.heads_natural_loop(block) {
+            return match self.emit_natural_loop(block, None, out)? {
+                Some(next) => self.emit_block(self.block(next)?, out),
+                None => Ok(()),
+            };
         }
 
         for statement in &block.statements {

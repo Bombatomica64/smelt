@@ -118,7 +118,9 @@ impl FunctionEmitter<'_> {
         if !self.block_reaches_target(*then_block, block.id, &mut BlockIdSet::default()) {
             return Ok(None);
         }
-        if !self.is_back_edge_target(*then_block, block.id) {
+        if !self.is_back_edge_target(*then_block, block.id)
+            || self.is_back_edge_target(*else_block, block.id)
+        {
             return Ok(None);
         }
         if !self.block_exits_to_loop(
@@ -175,6 +177,7 @@ impl FunctionEmitter<'_> {
         };
         if !self.block_reaches_target(*then_block, block.id, &mut BlockIdSet::default())
             || !self.is_back_edge_target(*then_block, block.id)
+            || self.is_back_edge_target(*else_block, block.id)
             || !self.block_exits_to_loop(
                 self.block(*then_block)?,
                 block.id,
@@ -400,7 +403,9 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let latch = self.block(latch_block)?;
-        if !matches!(latch.terminator, Some(Terminator::Goto(target)) if target == block.id) {
+        if !matches!(latch.terminator, Some(Terminator::Goto(target)) if target == block.id)
+            || self.is_back_edge_target(*else_block, block.id)
+        {
             return Ok(None);
         }
         let Some((idx, Statement::Assign { dest, value })) = block
@@ -1656,7 +1661,7 @@ impl FunctionEmitter<'_> {
         // labelled block's end, so it does not count as reaching `stop`.
         if let Some((decision, body_entry, exit_entry, body_is_then)) =
             self.compound_while(block, &boundary)?
-            && let exit_join = self.loop_exit_join(block.id, exit_entry, Some(stop))
+            && let exit_join = self.loop_exit_join(block.id, exit_entry, Some((stop, exit)))
             && !self.block_reaches_target_avoiding(
                 body_entry,
                 stop,
@@ -1683,19 +1688,18 @@ impl FunctionEmitter<'_> {
 
         if let Some((cond, then_block, else_block, cond_statement_idx)) =
             self.while_header(block)?
-        {
-            let Some(break_block) = self.nested_loop_break_block(
+            && let Some(break_block) = self.nested_loop_break_block(
                 then_block,
                 else_block,
                 stop,
                 exit,
                 &[block.id, else_block],
-            ) else {
-                return Ok(false);
-            };
+            )
+        {
             let then = self.block(then_block)?;
             let loop_declared = self.declared_scope();
-            let exit_join = self.nested_loop_exit_join(block.id, break_block, else_block, stop);
+            let exit_join =
+                self.nested_loop_exit_join(block.id, break_block, else_block, stop, exit);
             let open_loop =
                 self.flow
                     .open_loop(block.id, None, Some(break_block), exit_join, out.len());
@@ -1716,19 +1720,19 @@ impl FunctionEmitter<'_> {
             return Ok(true);
         }
 
-        if let Some((then_block, else_block)) = self.constant_true_loop_header(block)? {
-            let Some(break_block) = self.nested_loop_break_block(
+        if let Some((then_block, else_block)) = self.constant_true_loop_header(block)?
+            && let Some(break_block) = self.nested_loop_break_block(
                 then_block,
                 else_block,
                 stop,
                 exit,
                 &[block.id, else_block],
-            ) else {
-                return Ok(false);
-            };
+            )
+        {
             let then = self.block(then_block)?;
             let loop_declared = self.declared_scope();
-            let exit_join = self.nested_loop_exit_join(block.id, break_block, else_block, stop);
+            let exit_join =
+                self.nested_loop_exit_join(block.id, break_block, else_block, stop, exit);
             let open_loop =
                 self.flow
                     .open_loop(block.id, None, Some(break_block), exit_join, out.len());
@@ -1754,20 +1758,19 @@ impl FunctionEmitter<'_> {
 
         if let Some((cond, then_block, latch_block, else_block, cond_statement_idx)) =
             self.while_header_with_latch(block)?
-        {
-            let Some(break_block) = self.nested_loop_break_block(
+            && let Some(break_block) = self.nested_loop_break_block(
                 then_block,
                 else_block,
                 stop,
                 exit,
                 &[block.id, latch_block, else_block],
-            ) else {
-                return Ok(false);
-            };
+            )
+        {
             let then = self.block(then_block)?;
             let latch = self.block(latch_block)?;
             let loop_declared = self.declared_scope();
-            let exit_join = self.nested_loop_exit_join(block.id, break_block, else_block, stop);
+            let exit_join =
+                self.nested_loop_exit_join(block.id, break_block, else_block, stop, exit);
             let open_loop = self.flow.open_loop(
                 block.id,
                 Some(latch_block),
@@ -1795,156 +1798,80 @@ impl FunctionEmitter<'_> {
             return Ok(true);
         }
 
-        if let Some((repeat_block, exit_block)) = self.call_condition_loop(block, &boundary)? {
-            let Some(break_block) = self.nested_loop_break_block(
-                repeat_block,
-                exit_block,
-                stop,
-                exit,
-                &[block.id, exit_block],
-            ) else {
-                return Ok(false);
-            };
-            let exit_join = self.nested_loop_exit_join(block.id, break_block, exit_block, stop);
-            let used_join = self.emit_call_condition_loop(block, break_block, exit_join, out)?;
-            let next = self.emit_loop_exit_region(used_join, exit_block, out)?;
-            self.emit_after_nested_loop(next, stop, exit, out, visited)?;
+        if self.heads_natural_loop(block) {
+            if let Some(next) = self.emit_natural_loop(block, Some((stop, exit)), out)? {
+                self.emit_after_nested_loop(next, stop, exit, out, visited)?;
+            }
             return Ok(true);
         }
 
         Ok(false)
     }
 
-    /// Recognizes `block` as the header of a loop whose condition is a call or
-    /// `await`, answering the body entry and the exit.
+    /// Whether `block` heads a loop: some path from it returns to it without
+    /// passing through one of its strict dominators.
     ///
-    /// A condition that calls splits the header: `block` ends in the `Call`
-    /// (or `Await`), possibly a chain of them for `await f()`, and the decision
-    /// is the `Switch` the chain runs into, so no single-block recogniser sees
-    /// it. The repeating arm must return to `block` without crossing
-    /// `boundary` or an open loop's header, continue target or exit: plain
-    /// reachability holds for every block inside an outer loop, by going round
-    /// that loop.
-    pub(super) fn call_condition_loop(
-        &self,
-        block: &BasicBlock,
-        boundary: &[smelt_mir::BlockId],
-    ) -> Result<Option<(smelt_mir::BlockId, smelt_mir::BlockId)>, EmitError> {
-        // An arm that returns to `block` closes a cycle through it; a block on
-        // none heads no loop, and need not walk the calls after it.
-        if !self.on_cycle(block.id) {
-            return Ok(None);
+    /// This is the definition of a natural loop, whatever ends the header and
+    /// whatever its condition looks like. A graph lowered from source without
+    /// `goto` is reducible, so every cycle has such a header, and
+    /// [`Self::emit_natural_loop`] can write it (Ramsey, "Beyond Relooper",
+    /// 2022). The recognizers before it only choose a shorter spelling
+    /// (`while cond`) for a loop this rule also finds.
+    pub(super) fn heads_natural_loop(&self, block: &BasicBlock) -> bool {
+        // A block on no cycle heads no loop, and need not walk what follows it.
+        if !self.on_cycle(block.id) || self.flow.open_loop_boundaries().contains(&block.id) {
+            return false;
         }
-        let mut avoid = boundary.to_vec();
-        avoid.extend(self.flow.open_loop_boundaries());
-        if avoid.contains(&block.id) {
-            return Ok(None);
-        }
-        let mut seen = BlockIdSet::default();
-        seen.insert(block.id);
-        let mut current = block;
-        let (then_block, else_block) = loop {
-            match &current.terminator {
-                Some(Terminator::Call { target, .. } | Terminator::Await { target, .. }) => {
-                    if !seen.insert(*target) {
-                        return Ok(None);
-                    }
-                    current = self.block(*target)?;
-                }
-                Some(Terminator::Switch {
-                    then_block,
-                    else_block,
-                    ..
-                }) if current.id != block.id => {
-                    break (*then_block, *else_block);
-                }
-                _ => return Ok(None),
-            }
+        let Some(terminator) = &block.terminator else {
+            return false;
         };
-        avoid.push(current.id);
-        let repeats = |arm: smelt_mir::BlockId| {
-            self.block_reaches_target_avoiding(arm, block.id, &avoid, &mut BlockIdSet::default())
-        };
-        Ok(match (repeats(then_block), repeats(else_block)) {
-            (true, false) => Some((then_block, else_block)),
-            (false, true) => Some((else_block, then_block)),
-            _ => None,
-        })
+        let dominators = self.strict_dominators(block.id);
+        self.continuing_successors(terminator)
+            .into_iter()
+            .any(|successor| {
+                self.block_reaches_target_avoiding(
+                    successor,
+                    block.id,
+                    &dominators,
+                    &mut BlockIdSet::default(),
+                )
+            })
     }
 
-    /// Emits a loop recognized by [`Self::call_condition_loop`] as
-    /// `loop { <condition>; <decision and body> }`.
+    /// Emits the loop headed by `block` as `loop { <block and the rest> }` and
+    /// the code from its exit up to its exit join; answers the block emission
+    /// continues at, or `None` when nothing follows the loop.
     ///
-    /// The condition is evaluated once per iteration inside the loop, so its
-    /// temporaries belong to the iteration. From the header's terminator on the
-    /// ordinary loop-branch walker does the rest: an edge back to `block` is
-    /// `continue`, an edge to `break_block` is `break`, and a call inside a
-    /// `try` forks through its handler. Answers the exit join an edge used, as
-    /// [`Self::emit_compound_while`] does.
-    pub(super) fn emit_call_condition_loop(
+    /// From the header's terminator on the ordinary loop-branch walker does
+    /// the work: an edge back to `block` is `continue`, an edge to the exit
+    /// [`Self::natural_loop_exit`] chooses is `break`, and any other way out is
+    /// a labelled jump or is written where it is reached.
+    pub(super) fn emit_natural_loop(
         &self,
         block: &BasicBlock,
-        break_block: smelt_mir::BlockId,
-        exit_join: Option<smelt_mir::BlockId>,
+        region: Option<(smelt_mir::BlockId, RegionExit)>,
         out: &mut String,
     ) -> Result<Option<smelt_mir::BlockId>, EmitError> {
+        let (exit, exit_join) = self.natural_loop_exit(block.id, region);
         let loop_declared = self.declared_scope();
-        let open_loop =
-            self.flow
-                .open_loop(block.id, None, Some(break_block), exit_join, out.len());
+        let open_loop = self
+            .flow
+            .open_loop(block.id, None, exit, exit_join, out.len());
         out.push_str("    loop {\n");
         for statement in &block.statements {
             self.emit_statement_for_block(block, statement, out)?;
         }
         let mut visited = BlockIdSet::default();
         visited.insert(block.id);
-        let in_loop = Continuation::InLoop {
-            continue_target: block.id,
-            break_target: Some(break_block),
-            visited: &visited,
-        };
-        match &block.terminator {
-            Some(Terminator::Call {
-                callee,
-                args,
-                dest,
-                target,
-                unwind,
-            }) => {
-                if let Some(handler) = unwind {
-                    self.emit_throwing_call_terminator(
-                        callee, args, *dest, *target, *handler, &in_loop, out,
-                    )?;
-                } else {
-                    self.emit_call_terminator_statement(callee, args, *dest, out)?;
-                    self.emit_continuation(*target, &in_loop, out)?;
-                }
-            }
-            Some(Terminator::Await {
-                future,
-                dest,
-                target,
-                unwind,
-            }) => {
-                if let Some(handler) = unwind {
-                    self.emit_throwing_await_terminator(
-                        future, *dest, *target, *handler, &in_loop, out,
-                    )?;
-                } else {
-                    self.emit_await_terminator_statement(future, *dest, out)?;
-                    self.emit_continuation(*target, &in_loop, out)?;
-                }
-            }
-            _ => {
-                return Err(EmitError::new(
-                    "call-condition loop header must end in a call or await",
-                ));
-            }
-        }
+        self.emit_loop_branch_terminator(block, block.id, exit, out, &mut visited)?;
         out.push_str("    }\n");
         let used_join = open_loop.close(out);
         loop_declared.close();
-        Ok(used_join)
+        let Some(exit) = exit else {
+            self.flow.record(Flow::Diverges);
+            return Ok(None);
+        };
+        self.emit_loop_exit_region(used_join, exit, out).map(Some)
     }
 
     /// The block a nested loop's body `break`s to, or `None` when the loop
@@ -1996,9 +1923,10 @@ impl FunctionEmitter<'_> {
         break_block: smelt_mir::BlockId,
         else_block: smelt_mir::BlockId,
         stop: smelt_mir::BlockId,
+        exit: RegionExit,
     ) -> Option<smelt_mir::BlockId> {
         (break_block == else_block)
-            .then(|| self.loop_exit_join(header, else_block, Some(stop)))
+            .then(|| self.loop_exit_join(header, else_block, Some((stop, exit))))
             .flatten()
     }
 
