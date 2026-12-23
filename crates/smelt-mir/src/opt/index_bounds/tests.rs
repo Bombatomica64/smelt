@@ -220,3 +220,64 @@ fn step_by_a_variable_keeps_the_lower_bound() {
         1,
     );
 }
+
+/// Asserts that a loop's read is not proven once `change` alters the length of
+/// `xs` before it, and that it is without `change`.
+///
+/// Each change runs on a parameter and on a list the function builds itself,
+/// whose length outlives calls, and there both by name and through an alias.
+fn assert_length_change_is_seen(change: &str, place: LengthChange) {
+    let locals = "const xs = [1, 2, 3]; const n = ys.length;";
+    let params = "const n = ys.length;";
+    for (signature, prologue) in [
+        ("xs: number[], ys: number[]", params),
+        ("ys: number[]", locals),
+    ] {
+        for (alias, name) in [("", "xs"), ("const zs = xs;", "zs")] {
+            let program = |change: &str| {
+                let body = match place {
+                    LengthChange::Grows => format!(
+                        "if (xs.length <= n) {{ {change} for (let i = 0; i < xs.length; i++) {{ s += ys[i]; }} }}"
+                    ),
+                    LengthChange::Shrinks => {
+                        format!("for (let i = 0; i < xs.length; i++) {{ {change} s += xs[i]; }}")
+                    }
+                };
+                format!(
+                    "export function run({signature}): number {{ let s = 0; {prologue} {alias} {body} return s; }}\n"
+                )
+            };
+            assert_proven(&program(&change.replace("LIST", name)), "run", 0);
+            assert_proven(&program(""), "run", 1);
+        }
+    }
+}
+
+/// Which way a change of length breaks a proof: a longer `xs` passes the end of
+/// another list its length bounded, a shorter one ends before the counter.
+#[derive(Clone, Copy)]
+enum LengthChange {
+    /// `xs` may become longer.
+    Grows,
+    /// `xs` may become shorter.
+    Shrinks,
+}
+
+/// A write past the end fills the gap up to it, so the list grows by any amount.
+#[test]
+fn gap_filling_write_forgets_the_length() {
+    assert_length_change_is_seen("LIST[n + 3] = 7;", LengthChange::Grows);
+}
+
+/// `xs.length = n` with a larger `n` fills the list up to it.
+#[test]
+fn growing_resize_forgets_the_length() {
+    assert_length_change_is_seen("LIST.length = n + 3;", LengthChange::Grows);
+}
+
+/// `xs.length = n` with a smaller `n` cuts the list, so the lower bound the
+/// guard gave is gone too.
+#[test]
+fn shrinking_resize_forgets_the_length() {
+    assert_length_change_is_seen("LIST.length = 1;", LengthChange::Shrinks);
+}
