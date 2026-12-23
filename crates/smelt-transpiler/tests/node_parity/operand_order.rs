@@ -65,3 +65,42 @@ fn shared_receivers() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a change of a container read out of an erased
+/// object (hono's `handlerSet.params[key] = ..` on an intersection), out of a
+/// class's erased statics, or through a wider view of a generic instance
+/// reaches the object, and a module binding assigned through a pattern takes
+/// the new value. The read converts the container in the first three, and the
+/// fourth replaces it, so each has to be stored although its type is a handle.
+///
+/// Type preservation, on the same source: a generic instance stores a field
+/// back only when it is a view, and `Stack<number>` itself never does.
+#[test]
+fn converted_receivers() -> TestResult {
+    let program = verified_program("converted_receivers", &[])?;
+    let fill = generated_fn(&program, "fill")?;
+    ensure(
+        fill.contains("if stack.smelt_is_view() {"),
+        format!("a view's converted field is not stored back:\n{fill}"),
+    )?;
+    let put = generated_method(&program, "put")?;
+    ensure(
+        !put.contains(".items = ") && !put.contains("smelt_is_view() {\n    (*"),
+        format!("an instance stores its own list back:\n{put}"),
+    )
+}
+
+/// Behaviour, against Node: the right side of a write removes the object the
+/// left side read, from a list (`pop`, `shift`, `splice`, `length = 0`, a new
+/// list), a map, a record or a field. The write reaches the removed object and
+/// the container stays as the right side left it. `xs[2].v += xs.pop().v` used
+/// to put the popped object back.
+#[test]
+fn removed_targets() -> TestResult {
+    let program = verified_program("removed_targets", &[])?;
+    let pop = generated_fn(&program, "via_pop")?;
+    ensure(
+        !pop.contains("smelt_assign_index"),
+        format!("a written element is stored back into its list:\n{pop}"),
+    )
+}

@@ -21,7 +21,8 @@ fn push (FuncId(0)) -> Float
     %9 temp: Float
   bb0:
     %3 = copy %0.field9
-    %4 = list_push move %3, copy %1
+    %4 = list_push copy %3, copy %1
+    %0.field9 = store_back move %3
     %2 = {"value": move %1}
     %6 = call fn1(copy %0, move %2) -> bb1
   bb1:

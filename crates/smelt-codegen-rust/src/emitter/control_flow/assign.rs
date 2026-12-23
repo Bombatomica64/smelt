@@ -3,6 +3,34 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
+    /// Emits [`Rvalue::StoreBack`]: stores `changed` into `place` where reading
+    /// the place converted it.
+    ///
+    /// Only a field whose type mentions the parameters of its class is
+    /// converted, and only by a handle that is a view of an object built at
+    /// other arguments, which the handle knows at run time.
+    fn emit_store_back(
+        &self,
+        place: &Place,
+        changed: &Operand,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let Place::Field { base, field } = place else {
+            return Ok(());
+        };
+        let base_ty = self.local_decl(*base)?.ty;
+        if !self.field_goes_through_accessors(*base, base_ty)
+            || !crate::class_widening::is_generic_field(self.mir, base_ty, *field)
+        {
+            return Ok(());
+        }
+        let handle = self.local_value(*base)?;
+        out.push_str(&format!("    if {}.smelt_is_view() {{\n", handle.tight()));
+        self.emit_assign_place_statement(place, &Rvalue::Use(changed.clone()), out)?;
+        out.push_str("    }\n");
+        Ok(())
+    }
+
     /// Emits an assignment to a local, field, or index place.
     pub(in crate::emitter) fn emit_assign_place_statement(
         &self,
@@ -10,6 +38,9 @@ impl FunctionEmitter<'_> {
         value: &Rvalue,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if let Rvalue::StoreBack(changed) = value {
+            return self.emit_store_back(place, changed, out);
+        }
         match place {
             // A write through a module-level mutable global goes straight into
             // the cell; see `global_place_assign_expr` for why it must not go
@@ -145,37 +176,36 @@ impl FunctionEmitter<'_> {
     }
 
     /// A write to a field that needs more than a plain assignment.
-    /// The store of `value` under `key` into the map local `base` (of type
+    /// The store of `value` under `key` into the map `base_text` (of type
     /// `base_ty`, keyed by `key_ty`), as one Rust expression.
     ///
     /// A string-keyed record of ERASED values is where an object literal's
     /// accessors live (`{ __smelt_get, __smelt_setter }` markers), so its write
     /// is JavaScript's [[Set]], `smelt_record_put`: a stored setter runs, with
     /// the record as `this`. Every other map stores the value directly.
-    fn dict_store_text(
+    pub(in crate::emitter) fn dict_store_text(
         &self,
-        base: LocalId,
+        base_text: &RustExpr,
         base_ty: TypeId,
         key_ty: TypeId,
         key_text: &RustExpr,
         value: &RustExpr,
-    ) -> Result<String, EmitError> {
-        let base_text = self.local_mut_value(base)?;
+    ) -> String {
         if self.map_op_uses_smelt_record(base_ty, key_ty) && self.dict_holds_erased_values(base_ty)
         {
-            return Ok(format!(
+            return format!(
                 "smelt_record_put(&{base_text}, {key_text}, {value})",
                 base_text = base_text.tight(),
                 key_text = key_text.delimited(),
                 value = value.delimited()
-            ));
+            );
         }
-        Ok(format!(
+        format!(
             "{base_text}.insert({key_text}, {value})",
             base_text = base_text.tight(),
             key_text = key_text.delimited(),
             value = value.delimited()
-        ))
+        )
     }
 
     /// Answers whether the statement is complete; `false` hands it to the shared tail of
@@ -261,7 +291,13 @@ impl FunctionEmitter<'_> {
             let key_text = self.dict_field_key_expr(*key, field)?;
             out.push_str(&format!(
                 "    {};\n",
-                self.dict_store_text(base, base_ty, *key, &key_text, &rendered_value)?
+                self.dict_store_text(
+                    &self.local_mut_value(base)?,
+                    base_ty,
+                    *key,
+                    &key_text,
+                    &rendered_value
+                )
             ));
             return Ok(true);
         }
@@ -441,7 +477,13 @@ impl FunctionEmitter<'_> {
                 };
                 out.push_str(&format!(
                     "    {};\n",
-                    self.dict_store_text(base, base_ty, *key, &key_text, &rendered_value)?
+                    self.dict_store_text(
+                        &self.local_mut_value(base)?,
+                        base_ty,
+                        *key,
+                        &key_text,
+                        &rendered_value
+                    )
                 ));
             }
             Some(Type::List(item)) => {
@@ -508,6 +550,16 @@ impl FunctionEmitter<'_> {
                 ));
             }
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
+                // Objects of known types keep them, and stay the objects the
+                // rest of the program holds.
+                if let Some(statement) =
+                    self.concrete_union_keyed_assign_expr(base, index, value)?
+                {
+                    out.push_str("    ");
+                    out.push_str(statement.as_str());
+                    out.push('\n');
+                    return Ok(());
+                }
                 let rendered_value =
                     self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
                 let index_ty = self.operand_ty(index)?;

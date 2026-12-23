@@ -81,7 +81,8 @@ fn push (FuncId(7)) -> Float
     %4 temp: Float
   bb0:
     %2 = copy %0.field11
-    %3 = list_push move %2, move %1
+    %3 = list_push copy %2, move %1
+    %0.field11 = store_back move %2
     %4 = len copy %0.field11
     return move %4
 

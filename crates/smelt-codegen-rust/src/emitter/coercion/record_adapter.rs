@@ -51,6 +51,18 @@ impl FunctionEmitter<'_> {
         if let Some(retarget) = self.widened_retarget_expr(value_text, source, target)? {
             return Ok(Some(retarget));
         }
+        // A record seen at other type arguments than its object has is that
+        // object behind a converting view (`crate::view_retarget`).
+        // A parameter of the callee's own is bound from this value instead.
+        let spelled = self.current_function_type_params();
+        let binds = crate::generic_bindings::visit_type_params(self.mir, target, &mut |name| {
+            !spelled.contains(&name)
+        });
+        if !binds
+            && let Some(retarget) = self.view_retarget_expr(value_text, source, target, &spelled)?
+        {
+            return Ok(Some(retarget));
+        }
         // A reference class is a handle newtype over `Rc<RefCell<Inner>>`, not a
         // field-wise struct, so it cannot be rebuilt with a `Name { field: .. }`
         // literal (that fails with E0560). When the source already has the
@@ -398,14 +410,12 @@ impl FunctionEmitter<'_> {
         target_field: &MirField,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let source_field_name = self.context.names().field_text(self.mir, source_field.name);
-        let cell = if self.is_reference_class_type(source) {
-            ".0.borrow()"
-        } else {
-            ""
-        };
-        let storage =
-            RustExpr::path("smelt_struct_value").postfix(format!("{cell}.{source_field_name}"));
+        let storage = self.presence_storage_place(
+            &RustExpr::path("smelt_struct_value"),
+            source,
+            source_field.name,
+            false,
+        )?;
         if crate::presence_storage::is_presence_field_of_type(self.mir, source, source_field.name) {
             let value = crate::presence_storage::read_place(&storage).cloned_value();
             let adapted = self.rendered_at_type(&value, source_field.ty, target_field.ty, scope)?;

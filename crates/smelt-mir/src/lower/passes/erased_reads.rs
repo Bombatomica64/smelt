@@ -1,8 +1,10 @@
-//! Member reads of an erased value, inside a `try`.
+//! Member reads that can throw, inside a `try`.
 //!
 //! `v.x` throws a `TypeError` when `v` is absent. A typed receiver is proven
 //! present before the read, but an erased one is only known at run time, so its
-//! read is a place that can throw. Outside a `try` the throw unwinds to the call
+//! read is a place that can throw. So is the read of a typed property that a
+//! wider view of its object may have left with a value of another type
+//! ([`crate::stray_properties`]). Outside a `try` the throw unwinds to the call
 //! a `try` surrounds. A read written directly in a `try` has no call around it,
 //! so this pass gives it the handler's unwind edge.
 //!
@@ -16,6 +18,10 @@
 //! - an operation that suspends the body, whose text awaits and so cannot run
 //!   where a panic is caught.
 //!
+//! An erased read answers `unknown`, which a temporary can hold. For a typed one
+//! a check ([`Rvalue::PropertyReadCheck`]) comes before the statement, which then
+//! reads the property itself.
+//!
 //! A call with an unwind edge needs nothing: its arguments are read under it.
 //!
 //! A write to a member of an erased value throws too, when the value is absent or
@@ -25,6 +31,7 @@
 
 use smelt_hir::{OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner};
 
+use crate::stray_properties::{PropertyKey, StrayProperties};
 use crate::{
     BasicBlock, BlockId, BodyOwner, Callee, Constant, ExceptionHandler, LocalDecl, LocalId, Mir,
     Operand, Place, Read, ReadMut, Rvalue, Statement, Terminator,
@@ -35,9 +42,8 @@ use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
 use super::checked_reads::{Check, call_destinations, guard_statement, insert_checks, push_temp};
 
-/// Gives every read, inside a `try`, of a member of an erased value the
-/// handler's unwind edge (see the module docs), and keeps `facts` true of the
-/// blocks it splits.
+/// Gives every member read inside a `try` that can throw the handler's unwind
+/// edge (see the module docs), and keeps `facts` true of the blocks it splits.
 ///
 /// # Errors
 ///
@@ -46,7 +52,11 @@ pub(in crate::lower) fn guard_erased_reads(
     mir: &mut Mir,
     facts: &mut LoweringFacts,
 ) -> Result<(), LowerError> {
+    if facts.handler_marks.values().all(HandlerMarks::is_empty) {
+        return Ok(());
+    }
     let erased = ErasedReceivers::of_mir(mir);
+    let strays = StrayProperties::of(mir);
     let Mir {
         functions,
         closures,
@@ -81,6 +91,7 @@ pub(in crate::lower) fn guard_erased_reads(
         };
         let mut body = GuardedBody {
             erased: &erased,
+            strays: &strays,
             names: Names { names, symbols },
             types,
             locals,
@@ -124,6 +135,8 @@ impl Names<'_> {
 struct GuardedBody<'a> {
     /// The types held erased.
     erased: &'a ErasedReceivers,
+    /// The typed properties that may hold a value of another type.
+    strays: &'a StrayProperties,
     /// The source names of its members.
     names: Names<'a>,
     /// The program's types.
@@ -181,7 +194,9 @@ impl GuardedBody<'_> {
                     throws |= self.can_throw(operand);
                 }
             });
-            throws |= self.refusable(statement).is_some() || self.needs_object(statement);
+            throws |= self.refusable(statement).is_some()
+                || self.needs_object(statement)
+                || self.reads_stray(statement);
             let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
             return throws.then_some(if whole { Guard::Whole } else { Guard::PerRead });
         }
@@ -195,16 +210,60 @@ impl GuardedBody<'_> {
         (throws && !guarded).then_some(Guard::PerRead)
     }
 
-    /// Whether reading `operand` reads a member of an erased value: it is such a
-    /// read, or the index of a typed one is.
+    /// Whether reading `operand` can throw: it reads a member of an erased value,
+    /// or a typed property that may hold another value, or its index does.
     fn can_throw(&self, operand: &Operand) -> bool {
-        match operand.place() {
-            Some(Place::Field { base, .. }) => self.is_erased(*base),
-            Some(Place::Index { base, index, .. }) => {
-                self.is_erased(*base) || self.can_throw(index)
+        operand.place().is_some_and(|place| {
+            self.is_stray(place)
+                || match place {
+                    Place::Field { base, .. } => self.is_erased(*base),
+                    Place::Index { base, index, .. } => {
+                        self.is_erased(*base) || self.can_throw(index)
+                    }
+                    Place::Local(_) | Place::Global { .. } => false,
+                }
+        })
+    }
+
+    /// Whether `place` is a typed property that may hold a value of another type.
+    fn is_stray(&self, place: &Place) -> bool {
+        match place {
+            Place::Field { base, field } => self.may_be_stray(*base, PropertyKey::Field(*field)),
+            Place::Index { base, index, .. } => {
+                self.may_be_stray(*base, PropertyKey::of_index(index))
             }
-            Some(Place::Local(_) | Place::Global { .. }) | None => false,
+            Place::Local(_) | Place::Global { .. } => false,
         }
+    }
+
+    /// Whether the property `key` of the typed value `local` holds may be one.
+    fn may_be_stray(&self, local: LocalId, key: PropertyKey<'_>) -> bool {
+        self.locals
+            .get(local.index())
+            .is_some_and(|decl| self.strays.read_can_throw(decl.ty, key))
+    }
+
+    /// Whether `statement` reads such a property as an operation (`o?.v`).
+    fn reads_stray(&self, statement: &Statement) -> bool {
+        let (object, key) = match statement.value() {
+            Some(Rvalue::OptionalField { receiver, field }) => {
+                (receiver, PropertyKey::Field(*field))
+            }
+            Some(
+                Rvalue::OptionalIndex {
+                    receiver, index, ..
+                }
+                | Rvalue::DictGet {
+                    dict: receiver,
+                    key: index,
+                    ..
+                },
+            ) => (receiver, PropertyKey::of_index(index)),
+            _ => return false,
+        };
+        object
+            .local()
+            .is_some_and(|local| self.may_be_stray(local, key))
     }
 
     /// The member of an erased value `statement` writes, as the local that holds
@@ -320,7 +379,7 @@ impl GuardedBody<'_> {
     }
 
     /// Replaces the throwing read in `operand` by a temporary, and adds the read
-    /// into it to `reads`.
+    /// into it to `reads`. A typed read stays, and `reads` gets its check.
     fn take_reads(
         &mut self,
         operand: &mut Operand,
@@ -330,6 +389,20 @@ impl GuardedBody<'_> {
         let (Operand::Copy(place) | Operand::Move(place)) = operand else {
             return Ok(());
         };
+        if self.is_stray(place) {
+            if let Place::Index { index, .. } = place {
+                self.take_reads(index, span, reads)?;
+            }
+            let none = self.types.intern(Type::UNDEFINED);
+            reads.push(Check {
+                op: Rvalue::PropertyReadCheck {
+                    read: Operand::Copy(place.clone()),
+                },
+                ty: None,
+                dest: push_temp(self.locals, none, span)?,
+            });
+            return Ok(());
+        }
         let (Place::Field { base, .. } | Place::Index { base, .. }) = place else {
             return Ok(());
         };

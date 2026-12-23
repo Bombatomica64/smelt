@@ -38,6 +38,31 @@ pub fn is_shared_handle(types: &TypeInterner, ty: TypeId) -> bool {
     }
 }
 
+/// Whether an instance of the class `ty` can be a view of another.
+///
+/// Its arguments then mention the erased type or a type parameter: it can be a
+/// view of one built at other arguments,
+/// which converts the fields it hands out ([`crate::Rvalue::StoreBack`]).
+#[must_use]
+pub fn may_be_view(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(
+        types.get(ty),
+        Some(Type::Class { args, .. }) if args.iter().any(|arg| holds_unknown_type(types, *arg))
+    )
+}
+
+/// Whether `ty` mentions the erased type or a type parameter, which may stand
+/// for it.
+fn holds_unknown_type(types: &TypeInterner, ty: TypeId) -> bool {
+    types.get(ty).is_some_and(|kind| {
+        matches!(kind, Type::Unknown | Type::TypeParam { .. })
+            || kind
+                .children()
+                .into_iter()
+                .any(|child| holds_unknown_type(types, child))
+    })
+}
+
 /// Whether a value of type `ty` has no part a write can change.
 fn is_scalar(types: &TypeInterner, ty: TypeId) -> bool {
     matches!(

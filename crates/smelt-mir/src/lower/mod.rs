@@ -180,7 +180,23 @@ type LoweredMutationReceiver = (Operand, Option<MutationWriteback>);
 /// read from. Each level of a nested receiver (`a.b.c[i] = v`) has one entry;
 /// they are committed innermost first, up to the first handle, which everything
 /// outside it already shares.
+///
+/// A read that converts what it hands out ([`ReadConversion`])
+/// gives a copy even of a handle, so that copy is stored back too.
 type PlaceWritebacks = Vec<(WritebackTarget, LocalId)>;
+
+/// Whether reading a field or an element converts it, so that the handle read is
+/// a copy of the object and not the object itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadConversion {
+    /// The read answers the stored handle.
+    Never,
+    /// It depends on the object ([`crate::shared_storage::may_be_view`]).
+    ThroughView,
+    /// An erased value converts what it hands out: a plain object is erased
+    /// anew on each read, and a typed read rebuilds the container.
+    Always,
+}
 
 /// Where a receiver copy commits back to once the write through it is done.
 #[derive(Debug, Clone)]

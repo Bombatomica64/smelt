@@ -24,7 +24,8 @@ fn push (FuncId(1)) -> Chain<T>
     %3 temp: Float
   bb0:
     %2 = copy %0.field5
-    %3 = list_push move %2, copy %1
+    %3 = list_push copy %2, copy %1
+    %0.field5 = store_back move %2
     %0.field4 = move %1
     return move %0
 

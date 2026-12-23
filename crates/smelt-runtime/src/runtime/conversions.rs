@@ -121,6 +121,20 @@ impl IntoSmeltUnknown for i64 {
     }
 // @smelt:end
 }
+// @smelt:if int32_values
+
+impl IntoSmeltUnknown for i32 {
+    fn into_smelt_unknown(self) -> SmeltUnknown {
+        SmeltUnknown::Number(f64::from(self))
+    }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_number(f64::from(*self), out);
+        Ok(true)
+    }
+// @smelt:end
+}
+// @smelt:end
 
 impl IntoSmeltUnknown for String {
     fn into_smelt_unknown(self) -> SmeltUnknown {
@@ -273,6 +287,15 @@ impl SmeltFromUnknown for f64 {
     }
 }
 
+// @smelt:if int32_values
+impl SmeltFromUnknown for i32 {
+    // @smelt:if list_links
+    const LIST_ITEM_KIND: &'static str = "number";
+    // @smelt:end
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { f64::smelt_from_unknown(value) as Self }
+}
+
+// @smelt:end
 impl SmeltFromUnknown for i64 {
     // @smelt:if list_links
     const LIST_ITEM_KIND: &'static str = "number";
