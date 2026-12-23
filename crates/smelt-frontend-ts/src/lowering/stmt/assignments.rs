@@ -4,6 +4,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::MemberRead;
 use crate::lowering::specialization::StaticWriteTarget;
 use oxc::ast::ast::{AssignmentTarget, Expression, SimpleAssignmentTarget};
 use oxc::span::GetSpan;
@@ -212,6 +213,22 @@ impl ModuleBuilder<'_> {
             .map(Some)
     }
 
+    /// The value `update` counts the static or module variable `target` from,
+    /// at the type the tests around it leave. A cell that may hold `undefined`
+    /// (`static n: number;`) counts in `number`: `ToNumber(undefined)` is `NaN`,
+    /// and the update evaluates to a number either way.
+    fn updated_static_operand(
+        &mut self,
+        update: &oxc::ast::ast::UpdateExpression<'_>,
+        target: StaticWriteTarget,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(update.span.start, update.span.end);
+        let (current, _) = self.static_target_load(target, span, body)?;
+        let current = self.narrowed_update_operand(update, current, body);
+        Ok(self.number_operand_of_read(current, body))
+    }
+
     /// Desugar an increment/decrement of a lifted mutable global.
     ///
     /// Prefix `++x` evaluates to the stored (new) value, so the `GlobalSet`
@@ -258,32 +275,17 @@ impl ModuleBuilder<'_> {
             _ => return Ok(None),
         };
         let span = self.span(update.span.start, update.span.end);
-        let (StaticWriteTarget::Global { ty: cell_ty, .. }
-        | StaticWriteTarget::Accessor { ty: cell_ty, .. }
-        | StaticWriteTarget::Inherited { ty: cell_ty, .. }
-        | StaticWriteTarget::Receiver { ty: cell_ty, .. }) = target;
         let op = match update.operator {
             UpdateOperator::Increment => BinOp::Add,
             UpdateOperator::Decrement => BinOp::Sub,
         };
-        // A cell that may hold `undefined` (`static n: number;`) counts in
-        // `number`: `ToNumber(undefined)` is `NaN`, and the update evaluates
-        // to a number either way.
-        let ty = match self.ctx.krate.types.get(cell_ty) {
-            Some(Type::Optional(inner, _))
-                if matches!(self.ctx.krate.types.get(*inner), Some(Type::Float)) =>
-            {
-                *inner
-            }
-            _ => cell_ty,
-        };
-        let step = self.unit_step_literal(ty);
         let build_set =
             |this: &mut Self, target_body: &mut Body| -> Result<smelt_hir::ExprId, SmeltError> {
-                let (current, _) = this.static_target_load(target, span, target_body)?;
-                let current = this.number_operand_of_read(current, target_body);
+                let current = this.updated_static_operand(update, target, target_body)?;
+                let ty = Self::expr_ty(target_body, current);
+                let step = this.unit_step_literal(ty);
                 let one = target_body.push_expr(Expr {
-                    kind: ExprKind::Literal(step.clone()),
+                    kind: ExprKind::Literal(step),
                     ty,
                     span,
                 });
@@ -305,8 +307,8 @@ impl ModuleBuilder<'_> {
         // Postfix in an expression-value position: capture the old value in a
         // temporary, emit the store as a side statement, then evaluate to the
         // captured old value.
-        let (old, _) = self.static_target_load(target, span, body)?;
-        let old = self.number_operand_of_read(old, body);
+        let old = self.updated_static_operand(update, target, body)?;
+        let ty = Self::expr_ty(body, old);
         let temp_local = body.push_local(LocalDecl {
             name: Some(
                 self.ctx
@@ -460,28 +462,40 @@ impl ModuleBuilder<'_> {
                     }
                 };
                 let span = self.span(assign.span.start, assign.span.end);
-                let ty = Self::expr_ty(body, target);
-                // A missing record entry is `undefined` to the operator, as it
-                // is to any read of it.
-                let target = self.record_current_value(target, body);
-                let (target, right) = if self.binary_operands_are_numeric(op, target, right, body) {
+                // The operator reads the place as any read of it there does: a
+                // missing record entry is `undefined`, and a narrowed one has
+                // the narrowed type. The store keeps the declared one.
+                let current = self.record_current_value(target, body);
+                let current = self.checker_narrowed_read(
+                    assign.left.span(),
+                    assign
+                        .left
+                        .as_member_expression()
+                        .map(MemberRead::of_target),
+                    current,
+                    body,
+                );
+                let (current, right) = if self.binary_operands_are_numeric(op, current, right, body)
+                {
                     (
-                        self.number_operand_of_read(target, body),
+                        self.number_operand_of_read(current, body),
                         self.number_operand_of_read(right, body),
                     )
                 } else {
-                    (target, right)
+                    (current, right)
                 };
-                let ty = match self.ctx.krate.types.get(ty) {
-                    Some(Type::Optional(..)) => Self::expr_ty(body, target),
-                    _ => ty,
-                };
-                self.bigint_fallible_binary(op, target, right, span, body)
+                let ty = self.operator_value_type(
+                    op,
+                    Self::expr_ty(body, current),
+                    Self::expr_ty(body, right),
+                    assign.span,
+                );
+                self.bigint_fallible_binary(op, current, right, span, body)
                     .unwrap_or_else(|| {
                         body.push_expr(Expr {
                             kind: ExprKind::BinOp {
                                 op,
-                                lhs: target,
+                                lhs: current,
                                 rhs: right,
                             },
                             ty,
@@ -1068,15 +1082,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
         let target = self.simple_assignment_target_expr(&update.argument, body)?;
-        // A record read that may miss its key, and a place that may hold
-        // `undefined`, count in `number` as `try_global_update_expression`
-        // does: `ToNumber(undefined)` is `NaN`.
-        let current = self.current_number_value(target, body);
-        let current = if current == target {
-            Self::optional_number_operand_in(&self.ctx.krate.types, target, body)
-        } else {
-            current
-        };
+        let current = self.updated_operand(update, target, body);
         let one_ty = Self::expr_ty(body, current);
         let one = body.push_expr(Expr {
             kind: ExprKind::Literal(self.unit_step_literal(one_ty)),
@@ -1097,6 +1103,40 @@ impl ModuleBuilder<'_> {
             span: self.span(update.span.start, update.span.end),
         });
         Ok((target, value))
+    }
+
+    /// The value `update` counts from: the place `target` as any read of it
+    /// there has it, narrowed by the tests around it. A record read that may miss
+    /// its key, and a place that may hold `undefined`, count in `number`:
+    /// `ToNumber(undefined)` is `NaN`.
+    fn updated_operand(
+        &mut self,
+        update: &oxc::ast::ast::UpdateExpression<'_>,
+        target: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let current = self.record_current_value(target, body);
+        let current = self.narrowed_update_operand(update, current, body);
+        self.optional_number_operand(current, body)
+    }
+
+    /// `current`, the value of the place `update` counts, at the type the tests
+    /// around it leave.
+    fn narrowed_update_operand(
+        &mut self,
+        update: &oxc::ast::ast::UpdateExpression<'_>,
+        current: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        self.checker_narrowed_read(
+            update.argument.span(),
+            update
+                .argument
+                .as_member_expression()
+                .map(MemberRead::of_target),
+            current,
+            body,
+        )
     }
 
     /// Lower prefix and postfix increment/decrement used as expression values.
@@ -1126,7 +1166,7 @@ impl ModuleBuilder<'_> {
         if !update.prefix {
             let store = self.store_statement(target, value, body);
             match self.defer_postfix_update(store) {
-                Ok(()) => return Ok(self.current_number_value(target, body)),
+                Ok(()) => return Ok(self.updated_operand(update, target, body)),
                 // Updates are immediate here: the same store is emitted below,
                 // after the old value is snapshotted.
                 Err(_immediate) => {}
@@ -1139,14 +1179,14 @@ impl ModuleBuilder<'_> {
         // already-mutated value and pick up JavaScript's wrong result, so snapshot
         // the correct result value into a temporary and evaluate to it: postfix
         // yields the pre-increment value, prefix the post-increment value.
-        let result_ty = Self::expr_ty(body, target);
         // Snapshot expression captured before the store: postfix keeps the old
         // `target` read; prefix keeps the incremented `value`.
         let snapshot = if update.prefix {
             value
         } else {
-            self.current_number_value(target, body)
+            self.updated_operand(update, target, body)
         };
+        let result_ty = Self::expr_ty(body, snapshot);
         let temp_local = body.push_local(LocalDecl {
             name: Some(
                 self.ctx
@@ -1562,7 +1602,7 @@ impl ModuleBuilder<'_> {
                 body,
             ),
             AssignmentTarget::ComputedMemberExpression(member) => {
-                let read = self.computed_member(member, body)?;
+                let read = self.computed_member_place(member, body)?;
                 let span = self.span(member.span.start, member.span.end);
                 self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
@@ -1661,7 +1701,7 @@ impl ModuleBuilder<'_> {
                 body,
             ),
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
-                let read = self.computed_member(member, body)?;
+                let read = self.computed_member_place(member, body)?;
                 let span = self.span(member.span.start, member.span.end);
                 self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
@@ -1671,6 +1711,26 @@ impl ModuleBuilder<'_> {
                 "update target must be a local, field, or index expression",
             )),
         }
+    }
+
+    /// Read `receiver.#name`.
+    pub(in crate::lowering) fn private_field_read(
+        &mut self,
+        member: &oxc::ast::ast::PrivateFieldExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let read = self.private_field_member(
+            &member.object,
+            member.field.name.as_str(),
+            member.span,
+            body,
+        )?;
+        Ok(self.checker_narrowed_read(
+            member.span,
+            Some(MemberRead::of_private(member.object.span())),
+            read,
+            body,
+        ))
     }
 
     /// Lower access to a private class field through the same field HIR as public fields.

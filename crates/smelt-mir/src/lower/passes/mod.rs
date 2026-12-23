@@ -17,3 +17,4 @@ pub(super) mod inherited_types;
 pub(super) mod list_checks;
 pub(super) mod throwing;
 pub(super) mod unbound_bindings;
+pub(super) mod wide_reads;

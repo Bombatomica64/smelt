@@ -91,18 +91,7 @@ impl ModuleBuilder<'_> {
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
         let op = self.loose_equality_op(op, lhs_ty, rhs_ty);
-        // Erased operands say nothing about `+`; the checker may know it concatenates.
-        let ty = if op == BinOp::Add
-            && self.checker_types_as_string(binary.span.start, binary.span.end)
-        {
-            self.ctx.krate.types.intern(Type::String)
-        } else if let Some(dynamic) =
-            self.dynamic_addition_type(op, lhs_ty, rhs_ty, binary.span.start, binary.span.end)
-        {
-            dynamic
-        } else {
-            self.binary_result_type(op, lhs_ty, rhs_ty)
-        };
+        let ty = self.operator_value_type(op, lhs_ty, rhs_ty, binary.span);
         let span = self.span(binary.span.start, binary.span.end);
         if let Some(call) = self.bigint_fallible_binary(op, lhs, rhs, span, body) {
             return Ok(call);
@@ -112,6 +101,23 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }))
+    }
+
+    /// The type of `op` applied to operands of these types, spelled at `span`:
+    /// a binary expression, or the compound assignment that stores its value.
+    pub(in crate::lowering) fn operator_value_type(
+        &mut self,
+        op: BinOp,
+        lhs_ty: smelt_hir::TypeId,
+        rhs_ty: smelt_hir::TypeId,
+        span: oxc::span::Span,
+    ) -> smelt_hir::TypeId {
+        // Erased operands say nothing about `+`; the checker may know it concatenates.
+        if op == BinOp::Add && self.checker_types_as_string(span.start, span.end) {
+            return self.ctx.krate.types.intern(Type::String);
+        }
+        self.dynamic_addition_type(op, lhs_ty, rhs_ty, span.start, span.end)
+            .unwrap_or_else(|| self.binary_result_type(op, lhs_ty, rhs_ty))
     }
 
     /// The operands of `op` as JavaScript converts them: a `+` beside a

@@ -4,8 +4,8 @@
 //! `true == 1` all hold. The runtime implements it over two erased values
 //! (`smelt_js_loose_eq`), which needs both operands converted to the
 //! `SmeltUnknown` carrier first. When every value either operand can hold is a
-//! `number`, `bigint`, `string` or `boolean` (a scalar of one of those types,
-//! or a generated union whose arms are all of them), the kind of each operand
+//! `number`, `bigint`, `string`, `boolean` or `symbol` (a scalar of one of those
+//! types, or a generated union whose arms are all of them), the kind of each operand
 //! is known per union arm, so each pair of arms is compared by its own rule
 //! with no carrier at all. That is what a hand port writes: a `match` over the
 //! two operands' arms.
@@ -16,7 +16,8 @@
 //! - `number` against `string`: the string through `StringToNumber`;
 //! - `bigint` against `number`: mathematical equality
 //!   (`smelt_bigint_compare_number`, `NaN` and infinities unequal);
-//! - `bigint` against `string`: `StringToBigInt`, unequal when it fails.
+//! - `bigint` against `string`: `StringToBigInt`, unequal when it fails;
+//! - `symbol` against any other kind: unequal, nothing converts a symbol.
 //!
 //! The runtime-demand scan ([`crate::runtime_demand`]) and the emitter ask the
 //! same [`operand_kinds`], so a comparison the emitter types never demands
@@ -41,12 +42,14 @@ pub(crate) enum LooseKind {
     String,
     /// A JavaScript `boolean` (`bool`).
     Bool,
+    /// A JavaScript `symbol` (`SmeltSymbol`).
+    Symbol,
 }
 
 /// The kind of a scalar type, if it is one [`LooseKind`] covers.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "classifier: the four primitive types are the covered kinds; every other type is not one"
+    reason = "classifier: the five primitive types are the covered kinds; every other type is not one"
 )]
 fn scalar_kind(mir: &Mir, ty: TypeId) -> Option<LooseKind> {
     match mir.types.get(ty)? {
@@ -54,6 +57,7 @@ fn scalar_kind(mir: &Mir, ty: TypeId) -> Option<LooseKind> {
         Type::BigInt => Some(LooseKind::BigInt),
         Type::String => Some(LooseKind::String),
         Type::Bool => Some(LooseKind::Bool),
+        Type::Symbol => Some(LooseKind::Symbol),
         _ => None,
     }
 }
@@ -90,11 +94,11 @@ pub(crate) const fn constant_kind(constant: &Constant) -> Option<LooseKind> {
 }
 
 /// The value expression of a matched arm binding `name` (bound by reference):
-/// a number or boolean by value, a bigint or string by reference.
+/// a number or boolean by value, the others by reference.
 pub(crate) fn arm_value(kind: LooseKind, name: &str) -> String {
     match kind {
         LooseKind::Number | LooseKind::Bool => format!("*{name}"),
-        LooseKind::BigInt | LooseKind::String => name.to_owned(),
+        LooseKind::BigInt | LooseKind::String | LooseKind::Symbol => name.to_owned(),
     }
 }
 
@@ -111,9 +115,11 @@ pub(crate) fn pair_equality(
         (K::Bool, K::Bool)
         | (K::Number, K::Number)
         | (K::BigInt, K::BigInt)
-        | (K::String, K::String) => {
+        | (K::String, K::String)
+        | (K::Symbol, K::Symbol) => {
             format!("{left_text} == {right_text}")
         }
+        (K::Symbol, _) | (_, K::Symbol) => "false".to_owned(),
         (K::Bool, _) => pair_equality(K::Number, &bool_as_number(left_text), right, right_text),
         (_, K::Bool) => pair_equality(left, left_text, K::Number, &bool_as_number(right_text)),
         (K::Number, K::String) => format!("{left_text} == smelt_js_string_to_number({right_text})"),

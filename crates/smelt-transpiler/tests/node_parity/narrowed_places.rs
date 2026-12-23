@@ -1,0 +1,55 @@
+//! Places a test or an assignment narrowed: what an operator, a conversion or a
+//! print reads there.
+
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::{verified_program, verify_node_parity};
+
+/// `o.v += 1`, `o.v++` and the other compound writes read the place at the type
+/// the tests around it leave, for a property, an element, an entry, a private and
+/// a static field and a module variable. `o.v += 1` on a `number | string` that
+/// holds `3` printed `31`.
+///
+/// Type preservation, on the same source: the narrowed write adds two numbers
+/// and erases nothing.
+#[test]
+fn a_compound_write_reads_the_narrowed_type() -> TestResult {
+    let program = verified_program("narrowed_property_writes", &[])?;
+    let function = generated_fn(&program, "add")?;
+    ensure(
+        !function.contains("SmeltUnknown"),
+        format!("`add` adds numbers:\n{function}"),
+    )?;
+    verify_node_parity("narrowed_place_writes")?;
+    verify_node_parity("narrowed_absent_writes")?;
+    verify_node_parity("narrowed_write_order")
+}
+
+/// After `o.v = "s"` TypeScript reads `o.v` as a string. Another name of the same
+/// object may have stored a number or a list there since: `String()`, a template,
+/// `console.log`, `===` and a slot of the declared type take whatever is there.
+#[test]
+fn a_reassigned_place_reads_as_what_it_holds() -> TestResult {
+    verify_node_parity("reassigned_reads")?;
+    verify_node_parity("reassigned_object_reads")
+}
+
+/// A union member compared with a primitive, and turned into text.
+#[test]
+fn a_union_member_compares_and_converts() -> TestResult {
+    verify_node_parity("union_member_text")?;
+    verify_node_parity("tuple_element_reads")
+}
+
+/// `==` and `===` over a union with a `symbol` arm: each arm keeps its own rule,
+/// and a symbol equals itself alone.
+///
+/// Type preservation, on the same source: no comparison erases its operands.
+#[test]
+fn a_union_with_a_symbol_arm_compares_by_arm() -> TestResult {
+    let program = verified_program("loose_equality_symbols", &[])?;
+    let function = generated_fn(&program, "main")?;
+    ensure(
+        !function.contains("smelt_js_loose_eq") && !function.contains("js_strict_eq"),
+        format!("the comparisons are typed:\n{function}"),
+    )
+}

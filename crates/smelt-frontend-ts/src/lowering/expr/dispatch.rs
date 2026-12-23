@@ -630,12 +630,7 @@ impl ModuleBuilder<'_> {
                 Ok(self.adopt_contextual_list_allocation_type(value, type_hint, body))
             }
             Expression::TemplateLiteral(tpl) => self.template_literal_expression(tpl, body),
-            Expression::PrivateFieldExpression(member) => self.private_field_member(
-                &member.object,
-                member.field.name.as_str(),
-                member.span,
-                body,
-            ),
+            Expression::PrivateFieldExpression(member) => self.private_field_read(member, body),
             Expression::TaggedTemplateExpression(tagged) => {
                 self.tagged_template_expression(tagged, body)
             }

@@ -98,6 +98,11 @@ pub(super) struct LoweringCtx<'hir> {
     pub(super) handler_marks: HandlerMarks,
     /// The [`HandlerMarks`] of every closure in [`Self::closures`].
     pub(super) closure_handler_marks: Vec<(crate::ClosureId, HandlerMarks)>,
+    /// The member reads narrower than their declaration (see
+    /// [`super::NarrowedReads`]).
+    pub(super) narrowed_reads: super::NarrowedReads,
+    /// Those of every closure in [`Self::closures`].
+    pub(super) closure_narrowed_reads: Vec<(crate::ClosureId, super::NarrowedReads)>,
     /// The HIR locals of [`Self::body`] that some closure expression in it
     /// captures, computed on first use by [`Self::is_captured_by_closure`].
     pub(super) captured_locals: Option<HashSet<HirLocalId>>,
@@ -406,6 +411,8 @@ impl<'hir> LoweringCtx<'hir> {
             type_param_bounds: HashMap::new(),
             handler_marks: HandlerMarks::default(),
             closure_handler_marks: Vec::new(),
+            narrowed_reads: Vec::new(),
+            closure_narrowed_reads: Vec::new(),
             captured_locals: None,
         }
     }

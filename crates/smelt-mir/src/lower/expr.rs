@@ -350,13 +350,15 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::TypeAssert { value } => {
-                let source_ty = self.hir_expr(*value)?.ty;
+                let source = self.hir_expr(*value)?;
+                let source_ty = source.ty;
+                let reads_member =
+                    matches!(source.kind, ExprKind::Field { .. } | ExprKind::Index { .. });
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
-                if self.current_exception_handler().is_some()
-                    && self.union_drops_arm(source_ty, expr.ty)
-                {
+                let drops_arm = self.union_drops_arm(source_ty, expr.ty);
+                let narrowed = if self.current_exception_handler().is_some() && drops_arm {
                     self.place_source_call_op(
                         expr.ty,
                         expr.span,
@@ -367,7 +369,14 @@ impl LoweringCtx<'_> {
                     )?
                 } else {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
+                };
+                if reads_member
+                    && drops_arm
+                    && let Some(temp) = narrowed.local()
+                {
+                    self.narrowed_reads.push((temp, source_ty));
                 }
+                narrowed
             }
             ExprKind::MethodReceiver {
                 receiver,

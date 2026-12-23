@@ -4,6 +4,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::MemberRead;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_text;
 use oxc::ast::ast::{Argument, ChainElement, Expression};
@@ -496,10 +497,9 @@ impl ModuleBuilder<'_> {
         }
         match self.static_member_with_absent_fallback(member, body, true, true, false) {
             Ok(read) => {
-                let read = self.checker_narrowed_member_read(
+                let read = self.checker_narrowed_read(
                     member.span,
-                    member.object.span(),
-                    member.property.name.as_str(),
+                    Some(MemberRead::of_static(member)),
                     read,
                     body,
                 );
@@ -1915,6 +1915,22 @@ impl ModuleBuilder<'_> {
 
     /// Lower a computed member access expression.
     pub(in crate::lowering) fn computed_member(
+        &mut self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let read = self.computed_member_place(member, body)?;
+        Ok(self.checker_narrowed_read(
+            member.span,
+            Some(MemberRead::of_computed(member)),
+            read,
+            body,
+        ))
+    }
+
+    /// `receiver[key]` at the type it is declared with: the target of a write,
+    /// which stores any value of that type whatever a test left of it.
+    pub(in crate::lowering) fn computed_member_place(
         &mut self,
         member: &oxc::ast::ast::ComputedMemberExpression<'_>,
         body: &mut Body,
