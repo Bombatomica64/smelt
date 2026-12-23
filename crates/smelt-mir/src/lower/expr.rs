@@ -20,11 +20,11 @@ use super::context::LoweringCtx;
 use super::late_check::IndexedReceiver;
 use super::transcribe::transcribed_op_pattern;
 use super::{
-    LowerError, LoweredMutationReceiver, MutationWriteback, lower_literal, lower_literal_as,
+    LowerError, LoweredMutationReceiver, MutationWriteback, ReadConversion, lower_literal,
+    lower_literal_as,
 };
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
-use crate::shared_storage::{ReadConversion, read_conversion};
 
 /// A lookup in a record: the record read and the key.
 type RecordLookup = (ExprId, ExprId);
@@ -1947,17 +1947,27 @@ impl LoweringCtx<'_> {
 
     /// How reading `target` handed out the copy that commits to it.
     fn target_conversion(&self, target: &super::WritebackTarget) -> ReadConversion {
+        let types = &self.krate.types;
         let super::WritebackTarget::Place(Place::Field { base, .. } | Place::Index { base, .. }) =
             target
         else {
             return ReadConversion::Never;
         };
-        self.function
-            .locals
-            .get(base.index())
-            .map_or(ReadConversion::Never, |decl| {
-                read_conversion(&self.krate.types, decl.ty)
-            })
+        let Some(decl) = self.function.locals.get(base.index()) else {
+            return ReadConversion::Never;
+        };
+        let base_ty = smelt_hir::type_normalize::peel_optional(types, decl.ty).0;
+        if self
+            .volatile_locals
+            .erased_receivers()
+            .member_read_can_throw(types, base_ty)
+        {
+            ReadConversion::Always
+        } else if crate::shared_storage::may_be_view(types, base_ty) {
+            ReadConversion::ThroughView
+        } else {
+            ReadConversion::Never
+        }
     }
 
     /// Stores `value`, the copy `local` of what `target` held, into `target`.
