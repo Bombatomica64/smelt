@@ -98,6 +98,22 @@ js_rem negative_zero negative_zero = other 0
 js_rem negative_zero (other b) = other b
 js_rem (other b) y = other b
 
+-- `Math.max` and `Math.min` of whole numbers; the prover asks for no other. With an operand that is not
+-- whole the result is left open: `other 0` stands for it.
+unfoldable pub js_max : Number → Number → Number
+js_max (whole x) (whole y) = whole (max x y)
+js_max (whole x) negative_zero = other 0
+js_max (whole x) (other b) = other 0
+js_max negative_zero y = other 0
+js_max (other b) y = other 0
+
+unfoldable pub js_min : Number → Number → Number
+js_min (whole x) (whole y) = whole (min x y)
+js_min (whole x) negative_zero = other 0
+js_min (whole x) (other b) = other 0
+js_min negative_zero y = other 0
+js_min (other b) y = other 0
+
 -- ToUint32
 unfoldable pub bits : Number → ℕ
 bits (whole x) = up (x % of_nat 4294967296)
@@ -177,6 +193,23 @@ rem = both rem_ranges
 -- the two arms of a conditional, a default and an int32
 unfoldable pub join : Option Range → Option Range → Option Range
 join = both hull_ranges
+
+unfoldable pub max_ranges : Range → Range → Option Range
+max_ranges i j = exact (max i.lo j.lo) (max i.hi j.hi)
+
+unfoldable pub min_ranges : Range → Range → Option Range
+min_ranges i j = exact (min i.lo j.lo) (min i.hi j.hi)
+
+-- `max` and `min` are the integers' own
+unfoldable pub larger : Option Range → Option Range → Option Range
+larger = both max_ranges
+
+unfoldable pub smaller : Option Range → Option Range → Option Range
+smaller = both min_ranges
+
+-- `counter_range`
+unfoldable pub counter : Range → Bool → Bool → Range
+counter i up down = range (cond down (neg max_exact) i.lo) (cond up max_exact i.hi)
 
 unfoldable pub negate : Option Range → Option Range
 negate none = none
@@ -443,6 +476,129 @@ join_sound (some i) (some j) x (whole y) false h k =
 join_sound (some i) (some j) x negative_zero false h k = absurd k
 join_sound (some i) (some j) x (other b) false h k = absurd k
 
+pub larger_sound :
+    (i j : Option Range) (x y : Number) → Proved i x → Proved j y → Proved (larger i j) (js_max x y)
+unfolding larger both max_ranges js_max
+larger_sound none j x y h k = tt
+larger_sound (some i) none x y h k = tt
+larger_sound (some i) (some j) (whole x) (whole y) h k =
+    exact_whole (max i.lo j.lo) (max i.hi j.hi) (max x y) (omega (linear, h.0, k.0))
+      (omega (linear, h.1, k.1))
+larger_sound (some i) (some j) (whole x) negative_zero h k = absurd k
+larger_sound (some i) (some j) (whole x) (other b) h k = absurd k
+larger_sound (some i) (some j) negative_zero y h k = absurd h
+larger_sound (some i) (some j) (other b) y h k = absurd h
+
+pub smaller_sound :
+    (i j : Option Range) (x y : Number) → Proved i x → Proved j y → Proved (smaller i j) (js_min x y)
+unfolding smaller both min_ranges js_min
+smaller_sound none j x y h k = tt
+smaller_sound (some i) none x y h k = tt
+smaller_sound (some i) (some j) (whole x) (whole y) h k =
+    exact_whole (min i.lo j.lo) (min i.hi j.hi) (min x y) (omega (linear, h.0, k.0))
+      (omega (linear, h.1, k.1))
+smaller_sound (some i) (some j) (whole x) negative_zero h k = absurd k
+smaller_sound (some i) (some j) (whole x) (other b) h k = absurd k
+smaller_sound (some i) (some j) negative_zero y h k = absurd h
+smaller_sound (some i) (some j) (other b) y h k = absurd h
+
+-- ── Counters
+-- IEEE 754 rounds one past 2^53 back to it: the two neighbours are equally near, and it is the even one.
+abbrev pub Sticks : (ℤ → Number) → Type 0
+Sticks round =
+    (round (max_exact + 𝟙) ≡ whole max_exact)
+      × (round (neg max_exact - 𝟙) ≡ whole (neg max_exact))
+
+-- what a variable holds that starts as `x`, after writes that add one or take one
+pub data Counts (round : ℤ → Number) (up down : Bool) (x : Number) : Number → Type 0 where
+  start : Counts round up down x x
+  rise : {v : Number} → up ≡ true → Counts round up down x v
+      → Counts round up down x (js_add round v (whole 𝟙))
+  fall : {v : Number} → down ≡ true → Counts round up down x v
+      → Counts round up down x (js_sub round v (whole 𝟙))
+
+rise_holds : (round : ℤ → Number) → Rounding round → Sticks round → (i : Range) (v : Number)
+    → neg max_exact ≤ i.lo
+    → i.hi ≡ max_exact
+    → Holds i v
+    → Holds i (js_add round v (whole 𝟙))
+unfolding js_add
+rise_holds round r t i (whole x) l u h = go (eqb x max_exact) refl
+  where
+    go : (c : Bool) → eqb x max_exact ≡ c → Holds i (round (x + 𝟙))
+    go true e =
+        let z : x ≡ max_exact = (eqb-eq-true_iff x max_exact).0 e in
+        subst (λ y. Holds i (round (y + 𝟙))) (sym z)
+          (subst (Holds i) (sym t.0) (subst (i.lo ≤◌) z h.0, omega (linear, u)))
+    go false e =
+        let n : x ≢ max_exact = (eqb-eq-false_iff x max_exact).0 e in
+        let b : x + 𝟙 ≤ max_exact = omega (linear, h.1, u, n) in
+        subst (Holds i) (sym (r (x + 𝟙) (omega (linear, l, h.0)) b))
+          (omega (linear, h.0), omega (linear, b, u))
+rise_holds round r t i negative_zero l u h = absurd h
+rise_holds round r t i (other b) l u h = absurd h
+
+fall_holds : (round : ℤ → Number) → Rounding round → Sticks round → (i : Range) (v : Number)
+    → i.lo ≡ neg max_exact
+    → i.hi ≤ max_exact
+    → Holds i v
+    → Holds i (js_sub round v (whole 𝟙))
+unfolding js_sub js_neg js_add
+fall_holds round r t i (whole x) l u h = go (eqb x (neg max_exact)) refl
+  where
+    go : (c : Bool) → eqb x (neg max_exact) ≡ c → Holds i (round (x - 𝟙))
+    go true e =
+        let z : x ≡ neg max_exact = (eqb-eq-true_iff x (neg max_exact)).0 e in
+        subst (λ y. Holds i (round (y - 𝟙))) (sym z)
+          (subst (Holds i) (sym t.1) (omega (linear, l), subst (◌≤ i.hi) z h.1))
+    go false e =
+        let n : x ≢ neg max_exact = (eqb-eq-false_iff x (neg max_exact)).0 e in
+        let b : neg max_exact ≤ x - 𝟙 = omega (linear, h.0, l, n) in
+        subst (Holds i) (sym (r (x - 𝟙) b (omega (linear, u, h.1))))
+          (omega (linear, b, l), omega (linear, h.1))
+fall_holds round r t i negative_zero l u h = absurd h
+fall_holds round r t i (other b) l u h = absurd h
+
+-- However often it is written, a counter stays whole and in its range, and is never -0.
+pub counter_sound : (round : ℤ → Number) → Rounding round → Sticks round
+    → (i : Range) (up down : Bool) (x v : Number)
+    → (neg max_exact ≤ i.lo) × (i.hi ≤ max_exact)
+    → Holds i x
+    → Counts round up down x v
+    → Holds (counter i up down) v
+unfolding counter
+counter_sound round r t i up down x v e h start = first up down x h
+  where
+    first : (up down : Bool) (x : Number)
+        → Holds i x
+        → Holds (range (cond down (neg max_exact) i.lo) (cond up max_exact i.hi)) x
+    first true true (whole x) h = (≤_trans e.0 h.0, ≤_trans h.1 e.1)
+    first true false (whole x) h = (h.0, ≤_trans h.1 e.1)
+    first false true (whole x) h = (≤_trans e.0 h.0, h.1)
+    first false false (whole x) h = h
+    first up down negative_zero h = absurd h
+    first up down (other b) h = absurd h
+counter_sound round r t i up down x w e h (rise {v = v} c s) =
+    rise_holds round r t (counter i up down) v (low down) (subst top (sym c) refl)
+      (counter_sound round r t i up down x v e h s)
+  where
+    top : Bool → Type 0
+    top b = cond b max_exact i.hi ≡ max_exact
+
+    low : (d : Bool) → neg max_exact ≤ cond d (neg max_exact) i.lo
+    low true = ≤_refl
+    low false = e.0
+counter_sound round r t i up down x w e h (fall {v = v} c s) =
+    fall_holds round r t (counter i up down) v (subst end (sym c) refl) (high up)
+      (counter_sound round r t i up down x v e h s)
+  where
+    end : Bool → Type 0
+    end b = cond b (neg max_exact) i.lo ≡ neg max_exact
+
+    high : (u : Bool) → cond u max_exact i.hi ≤ max_exact
+    high true = ≤_refl
+    high false = e.1
+
 -- ── 32 bits
 bits_lt : (v : Number) → bits v <ₙ 4294967296
 unfolding bits
@@ -609,7 +765,7 @@ store_sound i negative_zero e h = absurd h
 store_sound i (other b) e h = absurd h
 
 -- ── Tests that narrow a local
--- An int32 local, or any other expression with the range the prover knows for it.
+-- A local with a range of its own (all of `int32`, or a counter's), or any other expression with the range the prover knows for it.
 pub data Side : Type 0 where
   local : ℕ → Side
   value : ℕ → Option Range → Side
@@ -629,9 +785,9 @@ abbrev pub number : (ℕ → ℤ) → (ℕ → Number) → Side → Number
 number σ ε (local n) = whole (σ n)
 number σ ε (value n r) = ε n
 
-abbrev pub known : Side → Option Range
-known (local n) = some int32
-known (value n r) = r
+abbrev pub known : (ℕ → Range) → Side → Option Range
+known g (local n) = some (g n)
+known g (value n r) = r
 
 abbrev pub Decides : Comparison → Number → Number → Bool → Type 0
 Decides o (whole a) (whole b) true = Means o a b
@@ -666,7 +822,7 @@ Known ε (choice t u v) = Known ε t × (Known ε u × Known ε v)
 Known ε (constant c) = Unit
 Known ε opaque = Unit
 
--- the range of each int32 local; one that no test narrows has all of `int32`
+-- the range of each local
 abbrev pub Ranges : Type 0
 Ranges = ℕ → Range
 
@@ -676,14 +832,17 @@ meet i j = range (max i.lo j.lo) (min i.hi j.hi)
 unfoldable pub narrow : Ranges → ℕ → Range → Ranges
 narrow f n r = λ m. cond (Bool.eqb m n) (meet (f m) r) (f m)
 
+abbrev pub all : Range
+all = range (neg max_exact) max_exact
+
 -- what `x o y` says of x, for y in the range
 unfoldable pub limit : Comparison → Range → Range
-limit lt r = range int32.lo (r.hi - 𝟙)
-limit le r = range int32.lo r.hi
-limit gt r = range (r.lo + 𝟙) int32.hi
-limit ge r = range r.lo int32.hi
-limit eq r = int32
-limit ne r = int32
+limit lt r = range all.lo (r.hi - 𝟙)
+limit le r = range all.lo r.hi
+limit gt r = range (r.lo + 𝟙) all.hi
+limit ge r = range r.lo all.hi
+limit eq r = all
+limit ne r = all
 
 -- `x o y` is `y (turned o) x`
 unfoldable pub turned : Comparison → Comparison
@@ -708,22 +867,22 @@ is_constant (negation t) b = false
 is_constant (choice t u v) b = false
 is_constant opaque b = false
 
--- `refine_from`
-unfoldable pub refine : Test → Bool → Ranges → Ranges
-refine (compare o x y) b f = go (cond b o (negated o))
+-- `refine_from`: `g` has the ranges before the test, `f` the ones found so far
+unfoldable pub refine : Ranges → Test → Bool → Ranges → Ranges
+refine g (compare o x y) b f = go (cond b o (negated o))
   where
     go : Comparison → Ranges
-    go o = narrow_side (turned o) y (known x) (narrow_side o x (known y) f)
-refine (conjunction t u) true f = refine u true (refine t true f)
-refine (conjunction t u) false f = f
-refine (disjunction t u) true f = f
-refine (disjunction t u) false f = refine u false (refine t false f)
-refine (negation t) b f = refine t (not b) f
-refine (choice t u v) b f =
-    cond (is_constant v (not b)) (refine u b (refine t true f))
-      (cond (is_constant u (not b)) (refine v b (refine t false f)) f)
-refine (constant c) b f = f
-refine opaque b f = f
+    go o = narrow_side (turned o) y (known g x) (narrow_side o x (known g y) f)
+refine g (conjunction t u) true f = refine g u true (refine g t true f)
+refine g (conjunction t u) false f = f
+refine g (disjunction t u) true f = f
+refine g (disjunction t u) false f = refine g u false (refine g t false f)
+refine g (negation t) b f = refine g t (not b) f
+refine g (choice t u v) b f =
+    cond (is_constant v (not b)) (refine g u b (refine g t true f))
+      (cond (is_constant u (not b)) (refine g v b (refine g t false f)) f)
+refine g (constant c) b f = f
+refine g opaque b f = f
 
 abbrev pub Within : Ranges → (ℕ → ℤ) → Type 0
 Within f σ = (n : ℕ) → σ n ∈ f n
@@ -745,7 +904,7 @@ narrow_sound f n r σ h k m = go (Bool.eqb m n) refl
 
 -- the ends that `<`, `<=`, `>` and `>=` give
 pub limit_sound :
-    (o : Comparison) (r : Range) (x y : ℤ) → x ∈ int32 → y ∈ r → Means o x y → x ∈ limit o r
+    (o : Comparison) (r : Range) (x y : ℤ) → x ∈ all → y ∈ r → Means o x y → x ∈ limit o r
 unfolding limit
 limit_sound lt r x y h k m = (h.0, omega (linear, k.1, m))
 limit_sound le r x y h k m = (h.0, omega (linear, k.1, m))
@@ -764,20 +923,19 @@ turned_means eq a b h = sym h
 turned_means ne a b h = λ e. h (sym e)
 
 -- both sides at once, for operands whose ranges hold
-sides_sound : (o : Comparison) (x y : Side) (f : Ranges) (σ : ℕ → ℤ) (ε : ℕ → Number)
-    → Within (λ _. int32) σ
-    → Proved (known x) (number σ ε x)
-    → Proved (known y) (number σ ε y)
+sides_sound : (g : Ranges) (o : Comparison) (x y : Side) (f : Ranges) (σ : ℕ → ℤ) (ε : ℕ → Number)
+    → Within (λ _. all) σ
+    → Proved (known g y) (number σ ε y)
     → ((a b : ℤ) → number σ ε x ≡ whole a → number σ ε y ≡ whole b → Means o a b)
     → Within f σ
-    → Within (narrow_side o x (known y) f) σ
+    → Within (narrow_side o x (known g y) f) σ
 unfolding narrow_side
-sides_sound o (value m r) y f σ ε s h k d w = w
-sides_sound o (local m) (local n) f σ ε s h k d w =
-    narrow_sound f m (limit o int32) σ w
-      (limit_sound o int32 (σ m) (σ n) (s m) (s n) (d (σ m) (σ n) refl refl))
-sides_sound o (local m) (value n none) f σ ε s h k d w = w
-sides_sound o (local m) (value n (some r)) f σ ε s h k d w = go (ε n) refl k
+sides_sound g o (value m r) y f σ ε s k d w = w
+sides_sound g o (local m) (local n) f σ ε s k d w =
+    narrow_sound f m (limit o (g n)) σ w
+      (limit_sound o (g n) (σ m) (σ n) (s m) k (d (σ m) (σ n) refl refl))
+sides_sound g o (local m) (value n none) f σ ε s k d w = w
+sides_sound g o (local m) (value n (some r)) f σ ε s k d w = go (ε n) refl k
   where
     go : (v : Number) → ε n ≡ v → Holds r v → Within (narrow f m (limit o r)) σ
     go (whole b) e p =
@@ -798,14 +956,14 @@ decided o x y b p q h e k =
     go true h = h
     go false h = negated_means o p q h
 
-known_sound : (o : Comparison) (x y : Side) (σ : ℕ → ℤ) (ε : ℕ → Number)
-    → Within (λ _. int32) σ
+known_sound : (g : Ranges) (o : Comparison) (x y : Side) (σ : ℕ → ℤ) (ε : ℕ → Number)
+    → Within g σ
     → Known ε (compare o x y)
-    → Proved (known x) (number σ ε x) × Proved (known y) (number σ ε y)
-known_sound o (local m) (local n) σ ε s k = (s m, s n)
-known_sound o (local m) (value n r) σ ε s k = (s m, k.1)
-known_sound o (value m r) (local n) σ ε s k = (k.0, s n)
-known_sound o (value m r) (value n q) σ ε s k = (k.0, k.1)
+    → Proved (known g x) (number σ ε x) × Proved (known g y) (number σ ε y)
+known_sound g o (local m) (local n) σ ε s k = (s m, s n)
+known_sound g o (local m) (value n r) σ ε s k = (s m, k.1)
+known_sound g o (value m r) (local n) σ ε s k = (k.0, s n)
+known_sound g o (value m r) (value n q) σ ε s k = (k.0, k.1)
 
 not_constant : (t : Test) (b : Bool) (σ : ℕ → ℤ) (ε : ℕ → Number)
     → is_constant t (not b) ≡ true
@@ -822,62 +980,65 @@ not_constant (negation t) b σ ε e h = absurd (grind_qf e)
 not_constant (choice t u v) b σ ε e h = absurd (grind_qf e)
 not_constant opaque b σ ε e h = absurd (grind_qf e)
 
--- Where a test came out as `b`, each int32 local lies in the range that `refine` leaves for it.
-pub refine_sound : (t : Test) (b : Bool) (f : Ranges) (σ : ℕ → ℤ) (ε : ℕ → Number)
-    → Within (λ _. int32) σ
+-- Where a test came out as `b`, each local lies in the range that `refine` leaves for it.
+-- Before the test it lies in the range that `g` gives, and in the whole numbers up to 2^53.
+pub refine_sound : (g : Ranges) (t : Test) (b : Bool) (f : Ranges) (σ : ℕ → ℤ) (ε : ℕ → Number)
+    → Within g σ
+    → Within (λ _. all) σ
     → Known ε t
     → Comes σ ε t b
     → Within f σ
-    → Within (refine t b f) σ
+    → Within (refine g t b f) σ
 unfolding refine
-refine_sound (compare o x y) b f σ ε s k h w =
-    let p = known_sound o x y σ ε s k in
-    sides_sound (turned (cond b o (negated o))) y x
-      (narrow_side (cond b o (negated o)) x (known y) f) σ ε s p.1 p.0
-      (λ a c d e.
-        turned_means (cond b o (negated o)) c a
-          (decided o (number σ ε x) (number σ ε y) b c a h e d))
-      (sides_sound (cond b o (negated o)) x y f σ ε s p.0 p.1
-        (λ a c d e. decided o (number σ ε x) (number σ ε y) b a c h d e) w)
-refine_sound (conjunction t u) true f σ ε s k h w =
-    refine_sound u true (refine t true f) σ ε s k.1 h.1 (refine_sound t true f σ ε s k.0 h.0 w)
-refine_sound (conjunction t u) false f σ ε s k h w = w
-refine_sound (disjunction t u) true f σ ε s k h w = w
-refine_sound (disjunction t u) false f σ ε s k h w =
-    refine_sound u false (refine t false f) σ ε s k.1 h.1 (refine_sound t false f σ ε s k.0 h.0 w)
-refine_sound (negation t) b f σ ε s k h w = refine_sound t (not b) f σ ε s k h w
-refine_sound (choice t u v) b f σ ε s k h w =
+refine_sound g (compare o x y) b f σ ε s a k h w =
+    let p = known_sound g o x y σ ε s k in
+    sides_sound g (turned (cond b o (negated o))) y x
+      (narrow_side (cond b o (negated o)) x (known g y) f) σ ε a p.0
+      (λ m c d e.
+        turned_means (cond b o (negated o)) c m
+          (decided o (number σ ε x) (number σ ε y) b c m h e d))
+      (sides_sound g (cond b o (negated o)) x y f σ ε a p.1
+        (λ m c d e. decided o (number σ ε x) (number σ ε y) b m c h d e) w)
+refine_sound g (conjunction t u) true f σ ε s a k h w =
+    refine_sound g u true (refine g t true f) σ ε s a k.1 h.1 (refine_sound g t true f σ ε s a k.0 h.0 w)
+refine_sound g (conjunction t u) false f σ ε s a k h w = w
+refine_sound g (disjunction t u) true f σ ε s a k h w = w
+refine_sound g (disjunction t u) false f σ ε s a k h w =
+    refine_sound g u false (refine g t false f) σ ε s a k.1 h.1 (refine_sound g t false f σ ε s a k.0 h.0 w)
+refine_sound g (negation t) b f σ ε s a k h w = refine_sound g t (not b) f σ ε s a k h w
+refine_sound g (choice t u v) b f σ ε s a k h w =
     last
       (λ c.
-        refine_sound u b (refine t true f) σ ε s k.1.0 c.1 (refine_sound t true f σ ε s k.0 c.0 w))
+        refine_sound g u b (refine g t true f) σ ε s a k.1.0 c.1 (refine_sound g t true f σ ε s a k.0 c.0 w))
       (λ c.
-        refine_sound v b (refine t false f) σ ε s k.1.1 c.1
-          (refine_sound t false f σ ε s k.0 c.0 w))
+        refine_sound g v b (refine g t false f) σ ε s a k.1.1 c.1
+          (refine_sound g t false f σ ε s a k.0 c.0 w))
       (is_constant v (not b)) refl
   where
     last :
-        (Comes σ ε t true × Comes σ ε u b → Within (refine u b (refine t true f)) σ)
-        → (Comes σ ε t false × Comes σ ε v b → Within (refine v b (refine t false f)) σ)
+        (Comes σ ε t true × Comes σ ε u b → Within (refine g u b (refine g t true f)) σ)
+        → (Comes σ ε t false × Comes σ ε v b → Within (refine g v b (refine g t false f)) σ)
         → (c : Bool) → is_constant v (not b) ≡ c
         → Within
             (cond c
-              (refine u b (refine t true f))
-              (cond (is_constant u (not b)) (refine v b (refine t false f)) f))
+              (refine g u b (refine g t true f))
+              (cond (is_constant u (not b)) (refine g v b (refine g t false f)) f))
             σ
     last p q false e = first (is_constant u (not b)) refl
       where
         first : (c : Bool)
             → is_constant u (not b) ≡ c
-            → Within (cond c (refine v b (refine t false f)) f) σ
+            → Within (cond c (refine g v b (refine g t false f)) f) σ
         first false e = w
         first true e = elim h [ inl r ↦ absurd (not_constant u b σ ε e r.1) | inr r ↦ q r ]
     last p q true e = elim h [ inl r ↦ p r | inr r ↦ absurd (not_constant v b σ ε e r.1) ]
-refine_sound (constant c) b f σ ε s k h w = w
-refine_sound opaque b f σ ε s k h w = w
+refine_sound g (constant c) b f σ ε s a k h w = w
+refine_sound g opaque b f σ ε s a k h w = w
 
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
 unfolding within exact both add_ranges sub_ranges contains_zero zero_with_negative mul_ranges
     rem_ranges hull_ranges neg_range add sub mul rem join negate mask masked and shr ushr fits meet
-    narrow limit turned narrow_side is_constant refine Interval.runs
+    narrow limit turned narrow_side is_constant refine max_ranges min_ranges larger smaller counter
+    Interval.runs
 runs = tt

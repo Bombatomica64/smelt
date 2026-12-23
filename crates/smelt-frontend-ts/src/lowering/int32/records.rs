@@ -3,10 +3,10 @@
 //! `int32` is a slot type only as the whole type of a variable, field,
 //! parameter or result, so a type carries one exactly when it reaches a class
 //! or interface with an int32 member. Two different types may name the same
-//! object (`const l: Loose = cursor`), and a store through either reaches the
-//! other: they agree when every member they share is an int32 in both or in
-//! neither. A copy, and a name that is only read, take an int32 as a `number`
-//! ([`Extent`]).
+//! object (`const l: Loose = cursor`). An int32 member may be seen as a
+//! `number`: the generated code keeps a value that is no int32 beside the
+//! record, and a read as an int32 throws for it. A `number` member is never seen
+//! as an int32 ([`Extent`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -55,17 +55,15 @@ pub(super) struct Differs {
 /// What two records have to agree on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Extent {
-    /// The value becomes the slot: it has to have every int32 field of it, and
-    /// the two agree on every field they share.
-    Whole,
-    /// A class and its parent agree on the members they share.
-    Inherited,
-    /// The value's fields are copied into the slot (`Object.assign`). An int32
-    /// may become a `number`; what a field refers to is shared, not copied.
+    /// The value is seen as the slot's type: it has to have every int32 field
+    /// of the slot, and an int32 may be seen as a `number`.
+    Seen,
+    /// The value's fields are copied into the slot (`Object.assign`), which
+    /// keeps the ones the value does not have.
     Copied,
-    /// The slot is only read, so an int32 may be read as a `number` anywhere
-    /// in it.
-    Read,
+    /// A class and its parent, or two methods: an int32 on both sides or on
+    /// neither.
+    Declared,
 }
 
 impl Extent {
@@ -73,16 +71,8 @@ impl Extent {
     fn allows(self, types: &TypeInterner, value: TypeId, slot: TypeId) -> bool {
         let (from, to) = (int32_slot(types, value), int32_slot(types, slot));
         match self {
-            Self::Whole | Self::Inherited => from.is_some() == to.is_some(),
-            Self::Copied | Self::Read => from.is_some() || to.is_none(),
-        }
-    }
-
-    /// The extent of what a field refers to.
-    const fn of_field(self) -> Self {
-        match self {
-            Self::Read => Self::Read,
-            Self::Whole | Self::Inherited | Self::Copied => Self::Whole,
+            Self::Declared => from.is_some() == to.is_some(),
+            Self::Seen | Self::Copied => from.is_some() || to.is_none(),
         }
     }
 }
@@ -299,9 +289,9 @@ impl Records {
                 self.records_agree(types, *name, *other, extent, seen)
             }
             (Type::Function(from), Type::Function(to)) => {
-                // The function's own body may store through its parameters.
+                // It is given what the slot's callers have.
                 for (from_param, to_param) in from.params.iter().zip(&to.params) {
-                    self.agree_within(types, *to_param, *from_param, Extent::Whole, seen)?;
+                    self.agree_within(types, *to_param, *from_param, Extent::Seen, seen)?;
                 }
                 self.agree_within(types, from.return_ty, to.return_ty, extent, seen)
             }
@@ -348,8 +338,7 @@ impl Records {
             match (self.member(value, *name), target) {
                 (Some(own), _) => self.members_agree(types, own, target, &differs, extent, seen)?,
                 (None, Member::Field(ty))
-                    if matches!(extent, Extent::Whole | Extent::Read)
-                        && int32_slot(types, *ty) == Some(false) =>
+                    if extent == Extent::Seen && int32_slot(types, *ty) == Some(false) =>
                 {
                     return Err(differs);
                 }
@@ -369,36 +358,41 @@ impl Records {
         extent: Extent,
         seen: &mut HashSet<(TypeId, TypeId, Extent)>,
     ) -> Result<(), Differs> {
-        // A method is called with what the slot says, so it agrees both ways.
-        let (extent, pairs): (_, Vec<(TypeId, TypeId)>) = match (value, slot) {
-            (Member::Field(from), Member::Field(to)) => (extent, vec![(*from, *to)]),
+        let agreeing = |from: TypeId, to: TypeId, extent: Extent| {
+            extent.allows(types, from, to)
+                || matches!(types.get(from), Some(Type::TypeParam { .. }))
+                || matches!(types.get(to), Some(Type::TypeParam { .. }))
+        };
+        match (value, slot) {
+            (Member::Field(from), Member::Field(to)) => {
+                if !agreeing(*from, *to, extent) {
+                    return Err(differs.clone());
+                }
+                self.agree_within(types, *from, *to, Extent::Seen, seen)
+            }
             (
                 Member::Method { params, result },
                 Member::Method {
-                    params: other_params,
-                    result: other_result,
+                    params: given,
+                    result: expected,
                 },
-            ) => (
-                Extent::Whole,
-                params
+            ) => {
+                // A call has what the slot says: it gives the method the
+                // slot's parameters, and takes its result.
+                for (from, to) in given
                     .iter()
-                    .copied()
-                    .zip(other_params.iter().copied())
-                    .chain([(*result, *other_result)])
-                    .collect(),
-            ),
-            _ => return Ok(()),
-        };
-        for (from, to) in pairs {
-            if !extent.allows(types, from, to)
-                && !matches!(types.get(from), Some(Type::TypeParam { .. }))
-                && !matches!(types.get(to), Some(Type::TypeParam { .. }))
-            {
-                return Err(differs.clone());
+                    .zip(params)
+                    .chain(std::iter::once((result, expected)))
+                {
+                    if !agreeing(*from, *to, Extent::Declared) {
+                        return Err(differs.clone());
+                    }
+                    self.agree_within(types, *from, *to, Extent::Seen, seen)?;
+                }
+                Ok(())
             }
-            self.agree_within(types, from, to, extent.of_field(), seen)?;
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Checks a class or interface against a parent it can be used as.
@@ -408,13 +402,7 @@ impl Records {
         record: Symbol,
         parent: Symbol,
     ) -> Result<(), Differs> {
-        self.records_agree(
-            types,
-            record,
-            parent,
-            Extent::Inherited,
-            &mut HashSet::new(),
-        )
+        self.records_agree(types, record, parent, Extent::Declared, &mut HashSet::new())
     }
 
     /// Whether a function value of type `value` can be the method `slot`.
@@ -434,7 +422,7 @@ impl Records {
             &value,
             slot,
             differs,
-            Extent::Whole,
+            Extent::Seen,
             &mut HashSet::new(),
         )
     }
@@ -515,7 +503,7 @@ impl Records {
                 matches!(types.get(**place), Some(Type::Class { .. }))
                     && self.may_be(types, value, **place)
             })
-            .try_for_each(|place| self.agree(types, value, *place, Extent::Whole))
+            .try_for_each(|place| self.agree(types, value, *place, Extent::Seen))
     }
 }
 

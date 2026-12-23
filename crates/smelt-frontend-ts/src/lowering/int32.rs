@@ -41,15 +41,13 @@
 //! are checked against every int32 record its other operands and its result
 //! have room for ([`Slot::Unstated`]).
 //!
-//! A record reaches a slot of another type in three ways. A literal is followed
-//! into the slot property by property. A copy (`Object.assign`, a spread) has
-//! fields of its own, so an int32 may become a `number` there, and never the
-//! reverse. Any other value was stored under its own type, so the two types must
-//! agree on which members are int32 ([`records`]); that also refuses a second
-//! name through which a plain `number` could be stored
-//! (`const l: { column: number } = cursor`), unless the name is only read
-//! ([`wider`]). A value whose type was erased (`any`, `unknown`) is outside the
-//! proof.
+//! A record reaches a slot of another type in two ways. A literal is followed
+//! into the slot property by property. Any other value was stored under its own
+//! type, and is copied or seen under the slot's: an int32 may become a `number`
+//! there, and a `number` never an int32 ([`records`]). A write through the wider
+//! name (`const l: { column: number } = cursor`) that is no int32 is kept beside
+//! the record by the generated code, and reading it as an int32 throws. A value
+//! whose type was erased (`any`, `unknown`) is outside the proof.
 //!
 //! # Diagnostic codes
 //!
@@ -68,7 +66,8 @@ use std::collections::{HashMap, HashSet};
 use oxc::ast::ast::{TSType, TSTypeName, TSTypeReference};
 use smelt_hir::{
     BinOp, BlockId, Body, BodyId, Expr, ExprId, ExprKind, IntWidth, Item, ItemId, Literal, LocalId,
-    Pattern, PrimitiveCastOp, Span, Stmt, StmtId, StringSearchOp, Symbol, Type, TypeId, UnaryOp,
+    NumericExtremaOp, Pattern, PrimitiveCastOp, Span, Stmt, StmtId, StringSearchOp, Symbol, Type,
+    TypeId, UnaryOp,
 };
 use smelt_stdlib::DiagnosticCategory;
 
@@ -79,10 +78,8 @@ mod containers;
 mod records;
 #[cfg(test)]
 mod shared_cases;
-mod wider;
 
 use records::{Differs, Extent, Member, Records};
-use wider::ReadOnlyParameters;
 
 /// The module whose `int32` export carries the meaning.
 pub(super) const BUN_MODULE: &str = "bun";
@@ -259,6 +256,10 @@ impl Unproven {
 /// * arithmetic whose interval stays in range (`(a & 255) * 3 + 1`), where a
 ///   product is only proven when it cannot be `-0` and a remainder only when
 ///   the dividend is not negative and the divisor positive;
+/// * `Math.max` and `Math.min` of proven values, and the length of a list
+///   literal;
+/// * a `number` counter that starts at a proven value and that every write moves
+///   by one, where a test bounds it (`for (let i = 0; i < 3; i++)`);
 /// * `i + 1` and `i++` where a test `i < end` (or `i <= end`, `i > start`,
 ///   `i >= start`) bounds `i`; the caller supplies the refined intervals.
 struct Int32Prover<'a> {
@@ -300,6 +301,11 @@ impl Int32Prover<'_> {
                     _ => None,
                 }
             }
+            // A literal with a spread is another expression.
+            ExprKind::Len { operand } => match &self.expr(*operand).kind {
+                ExprKind::ListLit(items) => u32::try_from(items.len()).ok().map(f64::from),
+                _ => None,
+            },
             ExprKind::NumericPow { base, exponent } => {
                 let (base, exponent) = (self.constant(*base)?, self.constant(*exponent)?);
                 // JavaScript differs from IEEE `pow` here: `1 ** NaN` is `NaN`.
@@ -409,6 +415,22 @@ impl Int32Prover<'_> {
                 op: StringSearchOp::Find | StringSearchOp::RFind | StringSearchOp::Regex,
                 ..
             } => Ok((-1, MAX_STRING_LENGTH - 1)),
+            ExprKind::NumericExtrema {
+                op,
+                args,
+                spread: None,
+            } => {
+                let pick = |a: i128, b: i128| match op {
+                    NumericExtremaOp::Max => a.max(b),
+                    NumericExtremaOp::Min => a.min(b),
+                };
+                let mut ranges = args.iter().map(|arg| self.interval(*arg));
+                let first = ranges.next().unwrap_or(Err(Unproven::Number))?;
+                ranges.try_fold(first, |found, range| {
+                    let range = range?;
+                    Ok((pick(found.0, range.0), pick(found.1, range.1)))
+                })
+            }
             ExprKind::NumericPow { .. } => Err(Unproven::Power),
             ExprKind::NumericUnaryFunc {
                 op: smelt_hir::NumericUnaryFuncOp::Clz32,
@@ -564,28 +586,35 @@ impl Int32Prover<'_> {
                 }
                 _ => None,
             },
+            // A `number` that is known to be whole ([`counter_range`]).
+            ExprKind::Local(local) => self.refined.contains_key(local).then_some(*local),
             _ => None,
         };
         let mut narrow = |local: LocalId, lo: i128, hi: i128| {
-            let entry = refined.entry(local).or_insert((INT32_MIN, INT32_MAX));
+            let entry = refined.entry(local).or_insert_with(|| {
+                self.refined
+                    .get(&local)
+                    .copied()
+                    .unwrap_or((INT32_MIN, INT32_MAX))
+            });
             entry.0 = entry.0.max(lo);
             entry.1 = entry.1.min(hi);
         };
         if let (Some(local), Ok(bound)) = (local_of(lhs), self.interval(rhs)) {
             match op {
-                BinOp::Lt => narrow(local, INT32_MIN, bound.1 - 1),
-                BinOp::Lte => narrow(local, INT32_MIN, bound.1),
-                BinOp::Gt => narrow(local, bound.0 + 1, INT32_MAX),
-                BinOp::Gte => narrow(local, bound.0, INT32_MAX),
+                BinOp::Lt => narrow(local, -MAX_EXACT, bound.1 - 1),
+                BinOp::Lte => narrow(local, -MAX_EXACT, bound.1),
+                BinOp::Gt => narrow(local, bound.0 + 1, MAX_EXACT),
+                BinOp::Gte => narrow(local, bound.0, MAX_EXACT),
                 _ => {}
             }
         }
         if let (Some(local), Ok(bound)) = (local_of(rhs), self.interval(lhs)) {
             match op {
-                BinOp::Gt => narrow(local, INT32_MIN, bound.1 - 1),
-                BinOp::Gte => narrow(local, INT32_MIN, bound.1),
-                BinOp::Lt => narrow(local, bound.0 + 1, INT32_MAX),
-                BinOp::Lte => narrow(local, bound.0, INT32_MAX),
+                BinOp::Gt => narrow(local, -MAX_EXACT, bound.1 - 1),
+                BinOp::Gte => narrow(local, -MAX_EXACT, bound.1),
+                BinOp::Lt => narrow(local, bound.0 + 1, MAX_EXACT),
+                BinOp::Lte => narrow(local, bound.0, MAX_EXACT),
                 _ => {}
             }
         }
@@ -605,6 +634,18 @@ const fn is_slot_read(kind: &ExprKind) -> bool {
             | ExprKind::Method { .. }
             | ExprKind::OptionalMethod { .. }
             | ExprKind::ClosureCall { .. }
+    )
+}
+
+/// The range of a `number` that starts in `start` and that every write moves by
+/// one, `up`, `down` or both.
+///
+/// It stays whole and never becomes `-0`. It cannot pass `2^53`: one more than
+/// that rounds back to it.
+fn counter_range(start: (i128, i128), up: bool, down: bool) -> (i128, i128) {
+    (
+        if down { -MAX_EXACT } else { start.0 },
+        if up { MAX_EXACT } else { start.1 },
     )
 }
 
@@ -652,8 +693,6 @@ struct StoreWalk<'r> {
     result: Option<&'r (TypeId, Option<String>)>,
     /// The classes and interfaces that carry an int32.
     records: &'r Records,
-    /// The parameters of called functions that are only read.
-    read_only: &'r ReadOnlyParameters,
     /// The tests that dominate the position, innermost last.
     guards: Vec<Guard>,
     /// The innermost statement being walked.
@@ -676,8 +715,6 @@ enum Slot {
     Of(TypeId, Int32Place),
     /// Its members are copied into a record of this type.
     CopiedInto(TypeId),
-    /// Under a name of this type that is only read ([`wider`]).
-    ReadUnder(TypeId),
     /// Somewhere in a value of this type, as a part of it that it can be.
     Among(TypeId),
     /// It is a container, and these parts of it go somewhere in a value.
@@ -937,7 +974,6 @@ impl ModuleBuilder<'_> {
         let records = Records::of(&self.ctx.krate);
         self.check_int32_members_agree(&records, module_items)?;
         let results = self.body_results();
-        let read_only = self.int32_read_only_parameters(first_body, &records);
         // The pass rewrites bodies in place and reads only items, types and
         // symbols. The bodies are moved out of the crate for its duration, so
         // `krate.bodies` is empty while it runs: a read of another body through
@@ -946,7 +982,7 @@ impl ModuleBuilder<'_> {
         let mut bodies = std::mem::take(&mut self.ctx.krate.bodies);
         let outcome = bodies.iter_mut().skip(first_body).try_for_each(|body| {
             let id = body.id;
-            self.finish_int32_body(body, &records, &read_only, results.get(&id))
+            self.finish_int32_body(body, &records, results.get(&id))
         });
         self.ctx.krate.bodies = bodies;
         outcome
@@ -1000,7 +1036,6 @@ impl ModuleBuilder<'_> {
         &mut self,
         body: &mut Body,
         records: &Records,
-        read_only: &ReadOnlyParameters,
         result: Option<&(TypeId, Option<String>)>,
     ) -> Result<(), SmeltError> {
         self.check_int32_function_values(body)?;
@@ -1009,7 +1044,6 @@ impl ModuleBuilder<'_> {
         let mut walk = StoreWalk {
             result,
             records,
-            read_only,
             guards: Vec::new(),
             statement: None,
             depth: 0,
@@ -1066,15 +1100,6 @@ impl ModuleBuilder<'_> {
                         .map_err(|differs| {
                             self.int32_differs(&differs, body.exprs[value.0 as usize].span)
                         })?;
-                }
-            }
-            Slot::ReadUnder(ty) => {
-                let expr = expr_at(body, value);
-                let types = &self.ctx.krate.types;
-                let agrees = walk.records.agree(types, expr.ty, *ty, Extent::Read);
-                if agrees.is_err() || is_followed(&expr.kind) {
-                    let refined = self.refinements(body, walk);
-                    self.check_int32_flow(body, value, *ty, walk.records, &refined)?;
                 }
             }
             Slot::Among(ty) => self.check_int32_among(body, value, &[*ty], walk)?,
@@ -1165,14 +1190,13 @@ impl ModuleBuilder<'_> {
                     let types = &self.ctx.krate.types;
                     let number = matches!(types.get(decl.ty), Some(Type::Float))
                         || int32_slot(types, decl.ty) == Some(false);
-                    let slot = if int32_slot(types, decl.ty).is_none()
-                        && self.int32_read_only_variable(body, local, walk.records)
-                    {
-                        Slot::ReadUnder(decl.ty)
+                    let slot = Slot::Of(decl.ty, Int32Place::Variable(name));
+                    let steps = if decl.mutable {
+                        self.int32_counter_steps(body, local)
                     } else {
-                        Slot::Of(decl.ty, Int32Place::Variable(name))
+                        Some((false, false))
                     };
-                    if number && !decl.mutable {
+                    if number && let Some((up, down)) = steps {
                         let refined = self.refinements(body, walk);
                         let prover = Int32Prover {
                             body,
@@ -1180,7 +1204,7 @@ impl ModuleBuilder<'_> {
                             refined: &refined,
                         };
                         if let Ok(range) = prover.interval(value) {
-                            walk.constants.insert(local, range);
+                            walk.constants.insert(local, counter_range(range, up, down));
                         }
                     }
                     let converted = self.store(body, value, &slot, walk)?;
@@ -1543,7 +1567,7 @@ impl ModuleBuilder<'_> {
                 })
             }
             _ => records
-                .agree(types, expr.ty, slot, Extent::Whole)
+                .agree(types, expr.ty, slot, Extent::Seen)
                 .map_err(|differs| self.int32_differs(&differs, expr.span)),
         }
     }
@@ -1718,11 +1742,10 @@ impl ModuleBuilder<'_> {
     /// captures it: then the local still holds the value the test saw.
     fn refinements(&self, body: &Body, walk: &StoreWalk<'_>) -> HashMap<LocalId, (i128, i128)> {
         let mut refined = walk.constants.clone();
-        let nothing_known = HashMap::new();
         let tests = Int32Prover {
             body,
             types: &self.ctx.krate.types,
-            refined: &nothing_known,
+            refined: &walk.constants,
         };
         for guard in &walk.guards {
             let mut candidate = HashMap::new();
@@ -1751,6 +1774,44 @@ impl ModuleBuilder<'_> {
             }
         }
         refined
+    }
+
+    /// Whether the variable `local` is a counter, and whether it goes up and
+    /// down: it is declared once, no closure has it, and every write adds one to
+    /// it or takes one from it.
+    fn int32_counter_steps(&self, body: &Body, local: LocalId) -> Option<(bool, bool)> {
+        if Self::captured_in(body, local) {
+            return None;
+        }
+        let (mut declared, mut up, mut down) = (0_usize, false, false);
+        for stmt in &body.stmts {
+            match stmt {
+                Stmt::Let { pat, .. } | Stmt::For { pat, .. }
+                    if body.pattern_locals(*pat).contains(&local) =>
+                {
+                    declared += 1;
+                }
+                Stmt::Assign { value, .. }
+                | Stmt::WhileUpdate {
+                    update_value: value,
+                    ..
+                } if Self::int32_assigns(body, stmt, local) => {
+                    let ExprKind::BinOp { op, lhs, rhs } = expr_at(body, *value).kind else {
+                        return None;
+                    };
+                    let itself =
+                        matches!(expr_at(body, lhs).kind, ExprKind::Local(read) if read == local);
+                    let one = matches!(expr_at(body, rhs).kind, ExprKind::Literal(Literal::Float(step)) if whole_number(step) == Some(1));
+                    match op {
+                        BinOp::Add if itself && one => up = true,
+                        BinOp::Sub if itself && one => down = true,
+                        _ => return None,
+                    }
+                }
+                _ => {}
+            }
+        }
+        (declared == 1).then_some((up, down))
     }
 
     /// Whether `stmt` itself assigns `local`.
@@ -2050,18 +2111,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 };
                 match (function, types.get(ty_of(*callee))) {
-                    (Some(function), _) => {
-                        let mut slots = called(1, Some(function), args.len());
-                        for (slot, param) in slots.iter_mut().skip(1).zip(&function.params) {
-                            if let (Slot::Of(ty, _), Some(callee)) = (&*slot, function.body)
-                                && int32_slot(types, *ty).is_none()
-                                && walk.read_only.contains(&(callee, param.local))
-                            {
-                                *slot = Slot::ReadUnder(*ty);
-                            }
-                        }
-                        slots
-                    }
+                    (Some(_), _) => called(1, function, args.len()),
                     (None, Some(Type::Function(function))) => std::iter::once(Slot::Read)
                         .chain((0..args.len()).map(|index| {
                             function.params.get(index).map_or(Slot::Unstated, |ty| {
@@ -2254,7 +2304,7 @@ impl ModuleBuilder<'_> {
             .zip(&function.params)
             .filter_map(|(argument, param)| Some(((*argument)?, *param)))
             .try_for_each(|(argument, param)| {
-                walk.records.agree(types, argument, param, Extent::Whole)
+                walk.records.agree(types, argument, param, Extent::Seen)
             })
             .and_then(|()| {
                 returned.map_or(Ok(()), |returned| {

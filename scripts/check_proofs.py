@@ -44,7 +44,7 @@ ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
-INT32_PAIRS = ("add", "sub", "mul", "rem", "join", "and")
+INT32_PAIRS = ("add", "sub", "mul", "rem", "join", "and", "larger", "smaller")
 INT32_SHIFTS = ("shr", "ushr")
 CONNECTIVES = {"&&": ("conjunction", 2), "||": ("disjunction", 2), "!": ("negation", 1), "?": ("choice", 3)}
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
@@ -216,12 +216,16 @@ class Condition:
 def render_int32(case):
     """The AnTT type of one case of int32.json."""
     if "test" in case:
-        only_keys(case, ("name", "test", "taken", "local", "range"))
+        only_keys(case, ("name", "test", "taken", "local", "range", "before"))
         if type(case["taken"]) is not bool:
             raise CaseError(f"{case['taken']!r} is not true or false")
         condition = Condition()
         test = condition.test(case["test"])
-        return (f"Int32.refine {test} {str(case['taken']).lower()} (λ _. Int32.int32) "
+        ranges = "Int32.int32"
+        for name, ends in case.get("before", {}).items():
+            ranges = f"cond (Bool.eqb n {condition.local(name)}) ({int32_range(ends)}) ({ranges})"
+        ranges = f"(λ n. {ranges})"
+        return (f"Int32.refine {ranges} {test} {str(case['taken']).lower()} {ranges} "
                 f"{condition.local(case['local'])} ≡ {int32_range(case['range'])}")
     operation = case["op"]
     left = optional(case["left"], int32_range)
@@ -236,10 +240,16 @@ def render_int32(case):
     elif operation == "neg":
         only_keys(case, ("name", "op", "left", "result"))
         call = f"Int32.negate {left}"
+    elif operation == "counter":
+        only_keys(case, ("name", "op", "left", "up", "down", "result"))
+        moves = [case["up"], case["down"]]
+        if any(type(move) is not bool for move in moves):
+            raise CaseError(f"{moves!r} are not true or false")
+        call = f"Int32.counter ({int32_range(case['left'])}) {' '.join(str(move).lower() for move in moves)}"
     else:
         raise CaseError(f"unknown operation `{operation}`")
-    # A bit operation gives a range whatever its operands are.
-    if operation in ("and", *INT32_SHIFTS):
+    # A counter's range is there whenever its start's is. A bit operation gives a range whatever its operands are.
+    if operation in ("and", "counter", *INT32_SHIFTS):
         result = int32_range(case["result"])
     return f"{call} ≡ {result}"
 
@@ -250,12 +260,13 @@ HEADER = """\
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
+use native.Bool as Bool
 use smelt.Int32
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
 from native.Int use computes, neg_of_nat, of_nat
-from std.Bool use false, true
+from std.Bool use cond, false, true
 from std.List use [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌

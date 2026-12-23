@@ -8,11 +8,11 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 use smelt_hir::{
-    BinOp, Body, Expr, ExprId, ExprKind, FileId, IntWidth, Literal, LocalId, PrimitiveCastOp, Span,
-    Type, TypeId, TypeInterner, UnaryOp,
+    BinOp, Body, Expr, ExprId, ExprKind, FileId, IntWidth, Literal, LocalId, NumericExtremaOp,
+    PrimitiveCastOp, Span, Type, TypeId, TypeInterner, UnaryOp,
 };
 
-use super::{INT32_MAX, INT32_MIN, Int32Prover};
+use super::{INT32_MAX, INT32_MIN, Int32Prover, counter_range};
 
 /// The range of a proven whole number.
 type Range = (i128, i128);
@@ -107,6 +107,10 @@ impl Case {
     fn operand(&mut self, value: &Value) -> Result<ExprId, String> {
         if let Some(name) = value.as_str() {
             let local = self.named(name);
+            // A counter is a `number`.
+            if self.known.contains_key(&local) {
+                return self.push(ExprKind::Local(local), self.float);
+            }
             let operand = self.push(ExprKind::Local(local), self.int32)?;
             let read = ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToFloat,
@@ -193,6 +197,15 @@ impl Case {
                 then_expr: left,
                 else_expr: self.operand(field(case, "right")?)?,
             },
+            sign @ ("larger" | "smaller") => ExprKind::NumericExtrema {
+                op: if sign == "larger" {
+                    NumericExtremaOp::Max
+                } else {
+                    NumericExtremaOp::Min
+                },
+                args: vec![left, self.operand(field(case, "right")?)?],
+                spread: None,
+            },
             "add" => binary(BinOp::Add, self.operand(field(case, "right")?)?),
             "sub" => binary(BinOp::Sub, self.operand(field(case, "right")?)?),
             "mul" => binary(BinOp::Mul, self.operand(field(case, "right")?)?),
@@ -209,8 +222,25 @@ impl Case {
         ))
     }
 
+    /// The range of a counter, and the one `case` states.
+    fn counter(case: &Value) -> Result<(Option<Range>, Option<Range>), String> {
+        let start = range(field(case, "left")?)?.ok_or("no range to start in")?;
+        let moves = |way: &str| field(case, way)?.as_bool().ok_or("not true or false");
+        let found = counter_range(start, moves("up")?, moves("down")?);
+        Ok((Some(found), range(field(case, "result")?)?))
+    }
+
     /// The range the test of `case` leaves a local, and the one it states.
     fn narrowing(&mut self, case: &Value) -> Result<(Option<Range>, Option<Range>), String> {
+        for (name, ends) in case
+            .get("before")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            let local = self.named(name);
+            self.known.extend(range(ends)?.map(|ends| (local, ends)));
+        }
         let test = self.test(field(case, "test")?)?;
         let local = self.named(text(case, "local")?);
         let taken = field(case, "taken")?.as_bool().ok_or("no `taken`")?;
@@ -219,6 +249,7 @@ impl Case {
         let found = refined
             .get(&local)
             .copied()
+            .or_else(|| self.known.get(&local).copied())
             .unwrap_or((INT32_MIN, INT32_MAX));
         Ok((Some(found), range(field(case, "range")?)?))
     }
@@ -240,6 +271,8 @@ fn the_prover_answers_the_shared_cases() -> Result<(), String> {
         let mut asked = Case::new();
         let (found, stated) = if case.get("test").is_some() {
             asked.narrowing(case)?
+        } else if text(case, "op")? == "counter" {
+            Case::counter(case)?
         } else {
             asked.operation(case)?
         };
