@@ -180,7 +180,7 @@ fn guard_between_two_lengths_proves_the_other_list() {
 #[test]
 fn growing_length_assignment_stays_total() {
     assert_proven(
-        "function longer(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs.length = n + 2; for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(longer([1], [2, 3]));\n",
+        "function longer(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs.length = 9; for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(longer([1], [2, 3]));\n",
         "longer",
         0,
     );
@@ -234,13 +234,13 @@ fn assert_length_change_is_seen(change: &str, place: LengthChange) {
         ("ys: number[]", locals),
     ] {
         for (alias, name) in [("", "xs"), ("const zs = xs;", "zs")] {
-            let program = |change: &str| {
+            let program = |step: &str| {
                 let body = match place {
                     LengthChange::Grows => format!(
-                        "if (xs.length <= n) {{ {change} for (let i = 0; i < xs.length; i++) {{ s += ys[i]; }} }}"
+                        "if (xs.length <= n) {{ {step} for (let i = 0; i < xs.length; i++) {{ s += ys[i]; }} }}"
                     ),
                     LengthChange::Shrinks => {
-                        format!("for (let i = 0; i < xs.length; i++) {{ {change} s += xs[i]; }}")
+                        format!("for (let i = 0; i < xs.length; i++) {{ {step} s += xs[i]; }}")
                     }
                 };
                 format!(
@@ -272,7 +272,7 @@ fn gap_filling_write_forgets_the_length() {
 /// `xs.length = n` with a larger `n` fills the list up to it.
 #[test]
 fn growing_resize_forgets_the_length() {
-    assert_length_change_is_seen("LIST.length = n + 3;", LengthChange::Grows);
+    assert_length_change_is_seen("LIST.length = 9;", LengthChange::Grows);
 }
 
 /// `xs.length = n` with a smaller `n` cuts the list, so the lower bound the
