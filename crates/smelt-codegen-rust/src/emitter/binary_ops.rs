@@ -520,9 +520,13 @@ impl FunctionEmitter<'_> {
             } else {
                 rhs_text.postfix(".is_none()")
             }
-        } else if let Some(text) = self.present_leaf_equality_expr(lhs, rhs, lhs_inner)? {
+        } else if !strict_nullish
+            && let Some(text) = self.present_leaf_equality_expr(lhs, rhs, lhs_inner)?
+        {
             text
-        } else if let Some(text) = self.present_leaf_equality_expr(rhs, lhs, rhs_inner)? {
+        } else if !strict_nullish
+            && let Some(text) = self.present_leaf_equality_expr(rhs, lhs, rhs_inner)?
+        {
             text
         } else if let Some(inner) = lhs_inner
             && rhs_inner.is_none()
@@ -553,6 +557,9 @@ impl FunctionEmitter<'_> {
     /// Structural equality of `optional`, an `Option` of `inner`, and `present`,
     /// a value of `inner`: the present case compares leaf by leaf, by the rule
     /// two values of `inner` follow (`expect(maybe).toEqual([NaN])`).
+    ///
+    /// `===` is not structural: it compares two objects by identity, and `NaN`
+    /// is not itself, so the caller asks only for the deep operators.
     ///
     /// `None` for operands of other types, and for a type Rust's own `==`
     /// compares as JavaScript does.

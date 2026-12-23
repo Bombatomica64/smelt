@@ -271,23 +271,23 @@ impl FunctionEmitter<'_> {
             if let Some(Type::TypeParam { name }) = self.mir.types.get(nominal) {
                 return params.contains(name);
             }
-            self.union_type_params(nominal)
-                .is_ok_and(|names| names.iter().any(|name| params.contains(name)))
-                || self
-                    .carried_type_args(nominal)
-                    .into_iter()
-                    .any(|arg| self.needs_inspector_in(arg, params, depth.saturating_add(1)))
+            self.carried_type_args(nominal)
+                .into_iter()
+                .any(|arg| self.needs_inspector_in(arg, params, depth.saturating_add(1)))
         })
     }
 
-    /// The type arguments of the record type `ty` its Rust struct still has
-    /// ([`crate::generic_elision`]), in order.
+    /// The type arguments of the Rust type of `ty`, in order: those a record's
+    /// struct still has ([`crate::generic_elision`]), or those of the generic
+    /// enum that stores a union (`Opt<number | null>` is a `SmeltUnionN<T>` at
+    /// `T = number | null`).
     pub(super) fn carried_type_args(&self, ty: TypeId) -> Vec<TypeId> {
         match self.mir.types.get(ty) {
             Some(Type::Class { name, args }) => self
                 .context
                 .type_param_elision()
                 .retain_carried(*name, args.clone()),
+            Some(Type::Union(_)) => self.union_type_args(ty).unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -497,22 +497,7 @@ impl FunctionEmitter<'_> {
                     .position(|param| param == name)
                     .map(param_inspector_name));
             }
-            Some(Type::Union(_)) => {
-                let drawn = self
-                    .union_type_params(ty)?
-                    .into_iter()
-                    .map(|name| {
-                        let own_or_handed = params
-                            .iter()
-                            .position(|param| *param == name)
-                            .map_or_else(own, param_inspector_name);
-                        format!(", &{own_or_handed}")
-                    })
-                    .collect::<Vec<_>>()
-                    .concat();
-                format!("smelt_value.smelt_inspect_with(smelt_ctx, smelt_depth{drawn})")
-            }
-            Some(Type::Class { .. }) => {
+            Some(Type::Class { .. } | Type::Union(_)) => {
                 let drawn = self
                     .carried_type_args(ty)
                     .into_iter()

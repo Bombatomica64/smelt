@@ -354,7 +354,9 @@ impl FunctionEmitter<'_> {
         }
         match self.mir.types.get(ty) {
             Some(Type::Union(_)) => self.is_erased_union(ty),
-            Some(Type::TypeParam { .. }) | None => false,
+            // A function slot has its own ABI for the parameters and the result
+            // it declares (`emitter::record_slot_abi`), which its calls adapt.
+            Some(Type::TypeParam { .. } | Type::Function(_)) | None => false,
             Some(container) => container.children().all(|child| {
                 !crate::deep_equality::mentions_type_param(self.mir, child, 0)
                     || self.is_stored_as_declared(child)

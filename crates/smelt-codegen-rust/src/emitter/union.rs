@@ -104,27 +104,13 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustType, EmitError> {
-        let instance = self.context.union_instance(self.mir, ty);
-        let params = self.union_type_params(instance.as_ref().map_or(ty, |of| of.generic))?;
-        if params.is_empty() {
+        let arguments = self.union_type_args(ty)?;
+        if arguments.is_empty() {
             return Ok(RustType::raw(self.union_name(ty)));
         }
-        let args = params
-            .iter()
-            .map(|param| {
-                if let Some(bound) = &instance {
-                    let argument = bound.argument(*param).ok_or_else(|| {
-                        EmitError::new("union instance leaves a parameter unbound")
-                    })?;
-                    return self.union_argument(argument, substitution);
-                }
-                let param_ty = self
-                    .mir
-                    .types
-                    .lookup(&Type::TypeParam { name: *param })
-                    .ok_or_else(|| EmitError::new("union type parameter is not interned"))?;
-                self.union_argument(param_ty, substitution)
-            })
+        let args = arguments
+            .into_iter()
+            .map(|argument| self.union_argument(argument, substitution))
             .collect::<Result<Vec<_>, EmitError>>()?;
         let text = args
             .iter()
@@ -135,6 +121,25 @@ impl FunctionEmitter<'_> {
             format!("{}<{text}>", self.union_name(ty)),
             &args,
         ))
+    }
+
+    /// The type each parameter of the enum that stores the union `ty` stands
+    /// for, in the order the enum declares them.
+    pub(super) fn union_type_args(&self, ty: TypeId) -> Result<Vec<TypeId>, EmitError> {
+        let instance = self.context.union_instance(self.mir, ty);
+        self.union_type_params(instance.as_ref().map_or(ty, |of| of.generic))?
+            .into_iter()
+            .map(|name| match &instance {
+                Some(bound) => bound
+                    .argument(name)
+                    .ok_or_else(|| EmitError::new("union instance leaves a parameter unbound")),
+                None => self
+                    .mir
+                    .types
+                    .lookup(&Type::TypeParam { name })
+                    .ok_or_else(|| EmitError::new("union type parameter is not interned")),
+            })
+            .collect()
     }
 
     /// An argument of a union's enum, resolved through `substitution`.
@@ -613,14 +618,9 @@ impl FunctionEmitter<'_> {
         // A caller that already owns a clone needs no second one; `.clone().clone()`
         // is not what a hand-writing Rust team would produce.
         if value_text.has_clone_tail() {
-            return Ok(value_text.postfix(
-                self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-            ));
+            return self.erased_union(ty, value_text);
         }
-        Ok(value_text.postfix(self.carrier_format(
-            self.carrier()?,
-            format_args!(".clone().into_smelt_unknown()"),
-        )))
+        self.erased_union(ty, &value_text.postfix(".clone()"))
     }
 
     /// Wrap a concrete value in the matching variant of a target union.
