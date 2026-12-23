@@ -10,9 +10,7 @@
 
 use std::collections::HashMap;
 
-use smelt_hir::{
-    DictProjectionOp, ExprId, LocalId as HirLocalId, Span, Stmt as HirStmt, TypeId,
-};
+use smelt_hir::{DictProjectionOp, ExprId, LocalId as HirLocalId, Span, Stmt as HirStmt, TypeId};
 
 use crate::{
     BlockId, Callee, Constant, ExceptionHandler, GeneratorCleanup, HirOrigin, LocalDecl, LocalId,
@@ -34,6 +32,14 @@ struct CollectionWalk {
     checked: bool,
     /// The collection.
     collection: ExprId,
+}
+
+/// Where a `for` loop puts each item.
+struct LoopItem {
+    /// The local an item is assigned to.
+    local: LocalId,
+    /// The item's type, when the loop's target destructures it.
+    splits: Option<TypeId>,
 }
 
 impl LoweringCtx<'_> {
@@ -776,8 +782,7 @@ impl LoweringCtx<'_> {
             .any(|written| self.locals.get(written) == Some(&local))
     }
 
-    /// The local each item of a `for` loop is assigned to, and the item's type
-    /// when the target destructures it.
+    /// Where each item of a `for` loop goes.
     ///
     /// A destructuring target (`for k, v in pairs`) binds each item to a
     /// temporary and splits it into the pattern's locals at the top of the
@@ -787,29 +792,35 @@ impl LoweringCtx<'_> {
         pat: smelt_hir::PatternId,
         item_ty: Option<TypeId>,
         span: Span,
-    ) -> Result<(LocalId, Option<TypeId>), LowerError> {
+    ) -> Result<LoopItem, LowerError> {
         match self.hir_pattern(pat)? {
             smelt_hir::Pattern::Binding(hir_local) => {
                 let local =
                     self.locals.get(hir_local).copied().ok_or_else(|| {
                         self.error("for pattern references an unknown local", None)
                     })?;
-                Ok((local, None))
+                Ok(LoopItem {
+                    local,
+                    splits: None,
+                })
             }
             smelt_hir::Pattern::Tuple(_) => {
-                let Some(item_ty) = item_ty else {
+                let Some(tuple_ty) = item_ty else {
                     return Err(self.error(
                         "a destructuring for target needs a list or set iterable",
                         Some(span),
                     ));
                 };
-                Ok((self.push_temp(item_ty, span), Some(item_ty)))
+                Ok(LoopItem {
+                    local: self.push_temp(tuple_ty, span),
+                    splits: Some(tuple_ty),
+                })
             }
         }
     }
 
-    /// The local a `for` loop reads its iterable through, given the iterable's
-    /// value.
+    /// The local a `for` loop reads its iterable through, given the value
+    /// `iterable` was `evaluated` to.
     ///
     /// The loop reads its iterable by place, so the iterable needs a base
     /// it can name. A source `for (const x of a.b)` — or of a call result,
@@ -825,10 +836,11 @@ impl LoweringCtx<'_> {
         &mut self,
         pat: smelt_hir::PatternId,
         body: smelt_hir::BlockId,
+        iterable: ExprId,
         evaluated: Operand,
-        ty: TypeId,
-        span: Span,
     ) -> Result<LocalId, LowerError> {
+        let read = self.hir_expr(iterable)?;
+        let (ty, span) = (read.ty, read.span);
         let operand = match evaluated.local() {
             Some(local) if self.loop_writes(pat, body, local) => {
                 let held_ty = self.mir_local(local)?.ty;
@@ -865,10 +877,9 @@ impl LoweringCtx<'_> {
             Some(smelt_hir::Type::Generator { yield_ty, .. }) => Some(*yield_ty),
             _ => None,
         };
-        let (item_local, item_pattern) = self.loop_item(pat, item_ty, span)?;
-        let collection_ty = self.hir_expr(walk.collection)?.ty;
+        let target = self.loop_item(pat, item_ty, span)?;
         let evaluated = self.lower_expr(walk.collection)?;
-        let source = self.loop_source(pat, body_hir, evaluated, collection_ty, span)?;
+        let source = self.loop_source(pat, body_hir, walk.collection, evaluated)?;
         let collection = || Operand::Copy(Place::Local(source));
         let set = walk.set;
         let position_ty = self.loop_usize_ty;
@@ -941,7 +952,7 @@ impl LoweringCtx<'_> {
         };
         // A target annotated with a wider type (`const x: unknown of set`)
         // takes the item through a conversion of its own.
-        let target_ty = self.mir_local(item_local)?.ty;
+        let target_ty = self.mir_local(target.local)?.ty;
         let value = match item_ty.map(|ty| self.krate.types.stored(ty)) {
             Some(read_ty) if read_ty != target_ty => {
                 Rvalue::Use(self.assign_temp(read_ty, span, item)?)
@@ -949,11 +960,11 @@ impl LoweringCtx<'_> {
             _ => item,
         };
         self.block_mut()?.statements.push(Statement::Assign {
-            dest: item_local,
+            dest: target.local,
             value,
         });
-        if let Some(pattern_ty) = item_pattern {
-            self.bind_tuple_pattern(pat, item_local, pattern_ty)?;
+        if let Some(pattern_ty) = target.splits {
+            self.bind_tuple_pattern(pat, target.local, pattern_ty)?;
         }
         self.lower_loop_body(
             body_hir,
@@ -1052,9 +1063,9 @@ impl LoweringCtx<'_> {
                 .copied(),
             _ => None,
         };
-        let (item_local, item_pattern) = self.loop_item(pat, item_ty, iter_span)?;
+        let target = self.loop_item(pat, item_ty, iter_span)?;
         let evaluated = self.lower_expr(iter)?;
-        let iter_local = self.loop_source(pat, body_hir, evaluated, iter_ty, iter_span)?;
+        let iter_local = self.loop_source(pat, body_hir, iter, evaluated)?;
         // The counter is synthesized here and read only as the iterable's
         // index and against its length, so its type is unobservable to the
         // program. A Python body counts in `usize` (0, +1, `.len()`): a
@@ -1116,10 +1127,10 @@ impl LoweringCtx<'_> {
             Some(smelt_hir::Type::Tuple(items))
                 if !items.first().is_some_and(|first| items.iter().all(|item| item == first))
         ) {
-            self.bind_tuple_element_at(iter_local, idx, item_local, iter_span)?;
+            self.bind_tuple_element_at(iter_local, idx, target.local, iter_span)?;
         } else {
             self.block_mut()?.statements.push(Statement::Assign {
-                dest: item_local,
+                dest: target.local,
                 value: Rvalue::Use(Operand::Copy(Place::Index {
                     base: iter_local,
                     index: Box::new(Operand::Copy(Place::Local(idx))),
@@ -1130,8 +1141,8 @@ impl LoweringCtx<'_> {
                 })),
             });
         }
-        if let Some(item_ty) = item_pattern {
-            self.bind_tuple_pattern(pat, item_local, item_ty)?;
+        if let Some(item_ty) = target.splits {
+            self.bind_tuple_pattern(pat, target.local, item_ty)?;
         }
         self.lower_loop_body(
             body_hir,

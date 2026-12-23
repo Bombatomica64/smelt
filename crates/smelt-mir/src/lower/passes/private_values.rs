@@ -56,9 +56,7 @@ pub(super) fn private_values(
                 shared.insert(*dest);
                 shared.extend(handed_on(value, accesses(value)));
             }
-            Some(
-                terminator @ (Terminator::Call { dest, .. } | Terminator::Await { dest, .. }),
-            ) => {
+            Some(terminator @ (Terminator::Call { dest, .. } | Terminator::Await { dest, .. })) => {
                 shared.insert(*dest);
                 terminator.read_locals(|local| {
                     shared.insert(local);
@@ -91,14 +89,15 @@ fn handed_on(value: &Rvalue, accessed: Option<&Operand>) -> Vec<LocalId> {
     let answers_operand = !rvalue_passed_through_operands(value).is_empty();
     let mut handed = Vec::new();
     value.reads(|operand| {
-        let kept = accessed.is_some_and(|known| std::ptr::eq(known, operand)) || uses.iter().any(|(used, usage)| {
-            std::ptr::eq(*used, operand)
-                && match usage {
-                    ValueUse::Looked => true,
-                    ValueUse::Mutated => !answers_operand,
-                    ValueUse::Called | ValueUse::Copied | ValueUse::Kept(_) => false,
-                }
-        });
+        let kept = accessed.is_some_and(|known| std::ptr::eq(known, operand))
+            || uses.iter().any(|(used, usage)| {
+                std::ptr::eq(*used, operand)
+                    && match usage {
+                        ValueUse::Looked => true,
+                        ValueUse::Mutated => !answers_operand,
+                        ValueUse::Called | ValueUse::Copied | ValueUse::Kept(_) => false,
+                    }
+            });
         if !kept {
             handed.extend(operand.local());
         }

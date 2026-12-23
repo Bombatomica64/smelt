@@ -161,8 +161,7 @@ impl ModuleBuilder<'_> {
                     span,
                 })
             });
-            let entries =
-                self.for_each_entries(projected, iter_ty, entries_ty, span, body);
+            let entries = self.for_each_entries(projected, iter_ty, entries_ty, span, body);
             let entry_symbol = self.ctx.krate.symbols.intern("__for_each_entry");
             let entry_local = body.push_local(LocalDecl {
                 name: Some(entry_symbol),

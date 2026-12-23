@@ -71,7 +71,7 @@ impl<T> SmeltMovedSlots<T> {
     fn runs_of(positions: impl Iterator<Item = usize>) -> Vec<SmeltSlotRun> {
         let mut runs: Vec<SmeltSlotRun> = Vec::new();
         for (slot, position) in positions.enumerate() {
-            if !runs.last().is_some_and(|run| run.position + (slot - run.slot) == position) { runs.push(SmeltSlotRun { slot, position }); }
+            if runs.last().is_none_or(|run| run.position + (slot - run.slot) != position) { runs.push(SmeltSlotRun { slot, position }); }
         }
         runs
     }
@@ -123,7 +123,7 @@ impl<T> SmeltSlots<T> {
     fn push(&mut self, value: T) {
         let slot = self.slot_count();
         let Some(moved) = &mut self.moved else { self.values.push(value); return };
-        if !moved.runs.last().is_some_and(|run| run.position + (slot - run.slot) == moved.end) { moved.runs.push(SmeltSlotRun { slot, position: moved.end }); }
+        if moved.runs.last().is_none_or(|run| run.position + (slot - run.slot) != moved.end) { moved.runs.push(SmeltSlotRun { slot, position: moved.end }); }
         moved.end += 1;
         if moved.holed.is_empty() { self.values.push(value); } else { moved.holed.push(Some(value)); moved.live += 1; }
     }

@@ -25,8 +25,8 @@ use smelt_hir::{Symbol, Type, TypeInterner};
 
 use crate::list_escape::{rvalue_mints_fresh_list, rvalue_runs_source_code};
 use crate::{
-    BasicBlock, BlockId, Callee, FuncId, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BlockId, Callee, FuncId, LocalDecl, LocalId, Mir, Operand, Place, Rvalue,
+    Statement, Terminator,
 };
 
 use super::private_values::private_values;
@@ -319,14 +319,14 @@ impl<'a> Resizes<'a> {
     /// Whether a change of the collection in `local` (`None` when no local
     /// holds it) is one to a `dict` or `set` that counts.
     fn changes(&self, local: Option<LocalId>, private_too: bool) -> bool {
-        let Some(local) = local else {
+        let Some(changed) = local else {
             return true;
         };
         let ty = self
             .locals
-            .get(local.index())
+            .get(changed.index())
             .and_then(|decl| self.types.get(decl.ty));
-        !matches!(ty, Some(Type::List(_))) && (private_too || !self.private.contains(&local))
+        !matches!(ty, Some(Type::List(_))) && (private_too || !self.private.contains(&changed))
     }
 }
 
@@ -370,7 +370,7 @@ const fn accessed_collection(value: &Rvalue) -> Option<&Operand> {
 }
 
 /// Whether `value` builds a collection no one else holds.
-fn mints_collection(value: &Rvalue) -> bool {
+const fn mints_collection(value: &Rvalue) -> bool {
     rvalue_mints_fresh_list(value)
         || matches!(
             value,

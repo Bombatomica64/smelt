@@ -58,11 +58,11 @@ impl ModuleBuilder<'_> {
         let (set, yield_ty) = match self.ctx.krate.types.get(Self::expr_ty(body, collection)) {
             Some(Type::Set(item)) => (true, *item),
             Some(Type::Dict(key, value)) => {
-                let (key, value) = (*key, *value);
+                let entry = (*key, *value);
                 (false, match op {
-                    DictProjectionOp::Values => value,
-                    DictProjectionOp::Entries => self.intern_type(Type::Tuple(vec![key, value])),
-                    _ => key,
+                    DictProjectionOp::Values => entry.1,
+                    DictProjectionOp::Entries => self.intern_type(Type::Tuple(vec![entry.0, entry.1])),
+                    _ => entry.0,
                 })
             }
             _ => return self.for_iterable(iter, body),

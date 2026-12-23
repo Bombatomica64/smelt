@@ -792,7 +792,11 @@ impl ModuleBuilder<'_> {
         let (set, key_ty, value_ty) = match types.get(Self::expr_ty(body, collection)) {
             Some(Type::Set(item)) => (true, *item, *item),
             Some(Type::JsMap(key, value) | Type::Dict(key, value)) => (false, *key, *value),
-            _ => (false, types.intern(Type::UNDEFINED), types.intern(Type::UNDEFINED)),
+            _ => (
+                false,
+                types.intern(Type::UNDEFINED),
+                types.intern(Type::UNDEFINED),
+            ),
         };
         let yield_ty = match op {
             DictProjectionOp::Entries => types.intern(Type::Tuple(vec![key_ty, value_ty])),
