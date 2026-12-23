@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use smelt_hir::{TypeArguments, TypeId, TypeInterner, TypeParamDef};
+use smelt_hir::{Symbol, Type, TypeArguments, TypeId, TypeInterner, TypeParamDef};
 
 use crate::{BasicBlock, Callee, FuncId, Mir, MirFunction, Rvalue, Terminator};
 
@@ -136,4 +136,28 @@ impl Mir {
             for_each_stated(&mut closure.blocks, &mut align);
         }
     }
+}
+
+/// Substitute type parameters through `ty`, interning every rewritten layer.
+///
+/// Mirrors the emitter's read-only `substitute_type_params_in_type`, except
+/// that this side may intern: a substituted layer that does not exist yet is
+/// added rather than silently answering the unsubstituted type.
+pub(crate) fn substitute_and_intern(
+    types: &mut TypeInterner,
+    ty: TypeId,
+    substitutions: &HashMap<Symbol, TypeId>,
+) -> TypeId {
+    let Some(kind) = types.get(ty).cloned() else {
+        return ty;
+    };
+    if let Type::TypeParam { name } = kind {
+        return substitutions.get(&name).copied().unwrap_or(ty);
+    }
+    let Some(substituted) =
+        kind.try_map_children(|child| Some(substitute_and_intern(types, child, substitutions)))
+    else {
+        return ty;
+    };
+    types.intern(substituted)
 }
