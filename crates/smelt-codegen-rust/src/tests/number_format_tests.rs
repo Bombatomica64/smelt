@@ -21,8 +21,10 @@ fn the_helper_implements_the_four_layouts() {
         "const SMELT_NUMBER_HOLE_BITS: u64 = 0x7FF4_0000_0000_0000;",
         "if value == 0.0 { return \"0\".to_owned(); }",
         "if value.is_infinite() { return \"Infinity\".to_owned(); }",
-        // The digits are Rust's shortest round-trip ones, not hand-rolled.
-        "let exponential = format!(\"{value:e}\");",
+        // The digits are Rust's shortest round-trip ones, not hand-rolled; only a
+        // tie between two of them is settled here, to the even one.
+        "let exponential = smelt_shortest_exponential(value);",
+        "let text = format!(\"{value:e}\");",
         // The four layouts, at the spec's own boundaries.
         "if k <= n && n <= 21",
         "if 0 < n && n <= 21",

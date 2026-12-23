@@ -188,4 +188,18 @@ mod runtime {
 
         include!("runtime_tests.rs");
     }
+
+    /// Property tests against written specifications, in the same scope.
+    #[cfg(test)]
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss,
+        clippy::float_cmp,
+        reason = "the properties build doubles from integers and compare exact results"
+    )]
+    mod family_properties {
+        use super::*;
+
+        include!("runtime_properties.rs");
+    }
 }

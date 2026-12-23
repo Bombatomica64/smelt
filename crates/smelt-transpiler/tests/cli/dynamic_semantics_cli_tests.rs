@@ -57,10 +57,10 @@ fn build_and_run(root: &Path) -> TestResult<String> {
 /// for another (`typeof f("t")` vs `typeof f(2)`): no concrete Rust type,
 /// union of its operand types or generic can represent it, which is the
 /// dynamic boundary the erased result stands for. `g` keeps the typed
-/// concatenation (a definite string side), `h` returns at its declared
+/// concatenation (a definite string side) of a value whose member it reads, `h` returns at its declared
 /// `number`, and `n += 2` on a `number` stays the typed addition.
 const DYNAMIC_ADD_TS: &str = r#"function f(u: unknown): unknown { return (u as any) + 5; }
-function g(u: any, s: string) { return u + s; }
+function g(u: any, s: string) { return u.length === 0 ? s : u + s; }
 function h(u: any): number { return u + 1; }
 function k(a: any, b: any) { return a + b; }
 function big(u: any) { return u + 10n; }

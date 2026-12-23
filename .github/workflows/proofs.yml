@@ -1,0 +1,66 @@
+name: Proofs
+
+# The AnTT proofs of Smelt's provers (docs/antt-proofs.md).
+#
+# A workflow of its own, not a job of ci.yml, because it runs only when the
+# proofs or the Rust they model change, and only a workflow has a path filter.
+#
+# The check takes seconds. What costs is AnTT itself: about 17 CPU-minutes, some
+# 6 minutes here, when its cache entry is missing. That is the first run after
+# the pin moves, and any run after GitHub evicted the entry: main's compiler
+# caches fill the repository's 10 GB, and the least recently used entry goes
+# first. A pull request reads only main's entries and its own.
+on:
+  push:
+    branches: [ main ]
+    paths: &paths
+      - 'proofs/**'
+      - 'crates/smelt-mir/src/opt/index_bounds/**'
+      - 'crates/smelt-mir/src/opt/integer_range.rs'
+      - 'scripts/check_proofs.py'
+      - '.github/workflows/proofs.yml'
+      - '.github/compat/libraries.json'
+  pull_request:
+    branches: [ main, 'claude/**' ]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proofs-${{ github.ref == 'refs/heads/main' && github.run_id || github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  antt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SMELT_ANTT_CACHE: ${{ github.workspace }}/.antt-cache
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: AnTT's pinned commit
+        id: pin
+        run: echo "commit=$(python3 scripts/ci_pin.py tool antt)" >> "$GITHUB_OUTPUT"
+
+      # The key holds the script too: it says how AnTT is built.
+      - name: Restore AnTT
+        id: antt
+        uses: actions/cache/restore@v6
+        with:
+          path: .antt-cache
+          key: antt-${{ runner.os }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('scripts/check_proofs.py') }}
+
+      - name: Check every proof and shared case (builds AnTT if the cache had none)
+        run: python3 scripts/check_proofs.py --build
+
+      # Also after a failed check: the build is good whatever the proofs are.
+      - name: Save AnTT
+        if: ${{ !cancelled() && steps.antt.outputs.cache-hit != 'true' && hashFiles('.antt-cache/*/antt') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .antt-cache
+          key: ${{ steps.antt.outputs.cache-primary-key }}

@@ -42,6 +42,15 @@ REGRESSION_JOBS = {
     "hono": "hono",
     "es-toolkit-regression": "es-toolkit",
 }
+
+# What proofs.yml must watch: the proofs, and the Rust they model.
+PROOF_PATHS = (
+    "proofs/**",
+    "crates/smelt-mir/src/opt/index_bounds/**",
+    "crates/smelt-mir/src/opt/integer_range.rs",
+    "scripts/check_proofs.py",
+    ".github/compat/libraries.json",
+)
 WORKSPACE_COMPILE = re.compile(r"\bcargo (?:\+\S+ )?(?:build|check|clippy|test|nextest archive)\b")
 
 # The committed erasure baselines, each held by one blocking report step: the
@@ -193,6 +202,23 @@ def workflow_violations(name, text):
     return found
 
 
+def proof_violations(text, root):
+    """proofs.yml still checks the proofs, and still starts when what they model changes.
+
+    A path filter that names a file which moved starts nothing, and an absent
+    run looks like no failure.
+    """
+    found = []
+    if "scripts/check_proofs.py --build" not in text:
+        found.append("proofs.yml: no longer runs scripts/check_proofs.py")
+    for path in PROOF_PATHS:
+        if f"- '{path}'" not in text:
+            found.append(f"proofs.yml: does not start on a change to {path}")
+        if not os.path.exists(os.path.join(root, path.removesuffix("/**"))):
+            found.append(f"proofs.yml: {path} is gone; point PROOF_PATHS and the workflow at its new place")
+    return found
+
+
 def baseline_report_violations(jobs):
     """Every erasure baseline is compared by a step that blocks on a rise.
 
@@ -267,6 +293,8 @@ def main():
     for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.yml"))):
         with open(path, encoding="utf-8") as handle:
             violations += workflow_violations(os.path.basename(path), handle.read())
+    with open(os.path.join(root, ".github/workflows/proofs.yml"), encoding="utf-8") as handle:
+        violations += proof_violations(handle.read(), root)
     for path in sorted(glob.glob(os.path.join(root, ".github/actions/*/action.yml"))):
         with open(path, encoding="utf-8") as handle:
             violations += pin_violations(os.path.relpath(path, root), handle.read())
