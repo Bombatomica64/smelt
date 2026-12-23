@@ -118,10 +118,22 @@ impl Ty {
 struct Effects {
     /// It can grow a list, or replace the list a variable or field holds.
     grows: bool,
-    /// It can change a list in any way.
+    /// It can change a list, an item or a record in place.
     writes: bool,
+    /// It can do so, or assign a variable of an enclosing function.
+    mutates: bool,
     /// It calls a closure.
     calls: bool,
+}
+
+impl Effects {
+    /// Adds what a callee does.
+    const fn absorb(&mut self, callee: Self) {
+        self.grows |= callee.grows;
+        self.writes |= callee.writes;
+        self.mutates |= callee.mutates;
+        self.calls |= callee.calls;
+    }
 }
 
 /// A variable in scope.
@@ -150,6 +162,9 @@ struct Frame {
     frozen: bool,
     /// Whether this is the callback of a list method.
     callback: bool,
+    /// Whether this is the argument of a closure that mutates: see
+    /// [`crate::known::ARGUMENT_READS_CELL`].
+    argument: bool,
     /// Whether `return` carries a number.
     returns: bool,
     /// Whether this is a closure's body rather than a top-level function's.
@@ -211,6 +226,7 @@ pub(crate) fn render(program: &Program, entry: &str) -> Rendered {
         vars: Vec::new(),
         helpers: Vec::new(),
         named: 0,
+        calls: 0,
         frame: Frame::default(),
     };
     for helper in &program.helpers {
@@ -278,6 +294,8 @@ struct Renderer {
     helpers: Vec<(String, Effects)>,
     /// How many names were made.
     named: usize,
+    /// How many calls of the program's own functions were written.
+    calls: usize,
     /// The function being rendered.
     frame: Frame,
 }
@@ -316,6 +334,10 @@ impl Renderer {
         self.vars
             .iter()
             .filter(|var| var.ty == ty)
+            .filter(|var| {
+                !self.frame.argument
+                    || (!var.closure_written && matches!(ty, Ty::Num | Ty::Cond | Ty::Text))
+            })
             .flat_map(|var| {
                 let times = if var.closure_written { 4 } else { 1 };
                 std::iter::repeat_n(var.name.clone(), times)
@@ -353,13 +375,14 @@ impl Renderer {
         true
     }
 
-    /// Notes a change to a list; `false` when it is not allowed here: see
+    /// Notes a change in place; `false` when it is not allowed here: see
     /// [`crate::known::CALLBACK_WRITES_LIST`].
     const fn write(&mut self) -> bool {
         if self.frame.callback {
             return false;
         }
         self.frame.effects.writes = true;
+        self.frame.effects.mutates = true;
         true
     }
 
@@ -377,14 +400,17 @@ impl Renderer {
             .cloned()
             .collect();
         let callee = choose(&callable, pick)?.clone();
+        self.calls = self.calls.saturating_add(1);
+        self.frame.effects.absorb(callee.effects);
         self.frame.effects.calls = true;
-        self.frame.effects.grows |= callee.effects.grows;
-        self.frame.effects.writes |= callee.effects.writes;
-        Some(if callee.ty == Ty::Thunk {
-            format!("{}()", callee.name)
-        } else {
-            format!("{}({})", callee.name, self.num(argument))
-        })
+        if callee.ty == Ty::Thunk {
+            return Some(format!("{}()", callee.name));
+        }
+        let outer = self.frame.argument;
+        self.frame.argument |= callee.effects.mutates;
+        let argument = self.num(argument);
+        self.frame.argument = outer;
+        Some(format!("{}({argument})", callee.name))
     }
 
     /// Runs `render` as the body of a function nested here: it sees every
@@ -426,8 +452,7 @@ impl Renderer {
             renderer.vars.truncate(depth);
             text
         });
-        self.frame.effects.grows |= effects.grows;
-        self.frame.effects.calls |= effects.calls;
+        self.frame.effects.absorb(effects);
         format!("({parameter}) => {text}")
     }
 
@@ -480,8 +505,8 @@ impl Renderer {
                 let Some((name, effects)) = choose(&callable, *pick).cloned() else {
                     return self.num(argument);
                 };
-                self.frame.effects.grows |= effects.grows;
-                self.frame.effects.writes |= effects.writes;
+                self.calls = self.calls.saturating_add(1);
+                self.frame.effects.absorb(effects);
                 let argument = self.num(argument);
                 let list = self.list(list);
                 format!("{name}({argument}, {list})")
@@ -798,6 +823,7 @@ impl Renderer {
     /// The name of the variable at `index`, about to be assigned.
     fn assigned(&mut self, index: usize) -> String {
         let captured = index < self.frame.outer;
+        self.frame.effects.mutates |= captured;
         self.vars.get_mut(index).map_or_else(String::new, |var| {
             var.closure_written |= captured;
             var.name.clone()
@@ -863,10 +889,10 @@ impl Renderer {
                 let by = self.num(by);
                 let key = constant(&KEYS, *key);
                 match choose(&self.names(Ty::Counts), *pick) {
-                    Some(counts) => {
+                    Some(counts) if self.write() => {
                         self.line(&format!("{counts}[{key}] = ({counts}[{key}] ?? 0) + {by};"));
                     }
-                    None => self.print(&by, Ty::Num),
+                    _ => self.print(&by, Ty::Num),
                 }
             }
             Stmt::Group(pick, key, seeded, value) => {
@@ -886,19 +912,7 @@ impl Renderer {
                     _ => self.print(&value, Ty::Num),
                 }
             }
-            Stmt::If(test, then, other) => {
-                let test = self.cond(test);
-                self.line(&format!("if ({test}) {{"));
-                let mut left = self.block(then);
-                if other.is_empty() {
-                    left = false;
-                } else {
-                    self.line("} else {");
-                    left &= self.block(other);
-                }
-                self.line("}");
-                return left;
-            }
+            Stmt::If(test, then, other) => return self.branch(test, then, other),
             Stmt::IfPresent(pick, body) => return self.if_present(*pick, body),
             Stmt::Loop(labelled, head, body) => return self.looped(*labelled, head, body),
             Stmt::Break(outer) => return self.jump("break", *outer),
@@ -918,6 +932,7 @@ impl Renderer {
                 return true;
             }
             Stmt::Try(body, handler, last) => {
+                let before = self.clone();
                 self.line("try {");
                 let mut left = self.block(body);
                 self.line("} catch (error) {");
@@ -927,7 +942,14 @@ impl Renderer {
                 left &= self.block(handler);
                 if let Some(last) = last {
                     self.line("} finally {");
-                    left |= self.block(last);
+                    let last_left = self.block(last);
+                    // See `crate::known::FINALLY_RETURNS`.
+                    if last_left && self.frame.nested {
+                        *self = before;
+                        let without = Stmt::Try(body.clone(), handler.clone(), None);
+                        return self.statement(&without);
+                    }
+                    left |= last_left;
                 }
                 self.line("}");
                 return left;
@@ -939,6 +961,34 @@ impl Renderer {
                     .unwrap_or_else(|| self.num(argument));
                 self.line(&format!("console.log({call});"));
             }
+        }
+        false
+    }
+
+    /// An `if`. When one of two arms leaves, that one is tested alone and the
+    /// other follows it: see [`crate::known::ARM_LEAVES_BEFORE_LOOP`].
+    fn branch(&mut self, test: &Cond, then: &[Stmt], other: &[Stmt]) -> bool {
+        let before = self.clone();
+        let text = self.cond(test);
+        self.line(&format!("if ({text}) {{"));
+        let then_left = self.block(then);
+        if other.is_empty() {
+            self.line("}");
+            return false;
+        }
+        self.line("} else {");
+        let other_left = self.block(other);
+        self.line("}");
+        if then_left == other_left {
+            return then_left;
+        }
+        *self = before;
+        if then_left {
+            self.branch(test, then, &[]);
+            self.bare_block(other);
+        } else {
+            self.branch(&Cond::Not(Box::new(test.clone())), other, &[]);
+            self.bare_block(then);
         }
         false
     }
@@ -983,7 +1033,7 @@ impl Renderer {
             Field::Optional(maybe) => ("o", self.maybe(maybe), Ty::Maybe),
         };
         match choose(&self.names(Ty::Item), pick) {
-            Some(item) if ty != Ty::List || self.grow() => {
+            Some(item) if self.write() && (ty != Ty::List || self.grow()) => {
                 self.line(&format!("{item}.{name} = {text};"));
             }
             _ => self.print(&text, ty),
@@ -1085,11 +1135,20 @@ impl Renderer {
                 )
             }
             Head::While(test, fuel) | Head::Do(test, fuel) => {
+                let calls = self.calls;
                 let test = self.cond(test);
                 let fuel = (fuel & 3).saturating_add(1);
-                let test = format!("while ({test} && {counter} < {fuel})");
                 self.line(&format!("let {counter}: number = 0;"));
-                let step = Some(format!("{counter}++;"));
+                // See `crate::known::LOOP_TEST_BRANCHES`.
+                let branches =
+                    calls != self.calls || test.contains("&&") || test.contains(['|', '?']);
+                let mut step = Some(format!("{counter}++;"));
+                let test = if branches {
+                    step = Some(format!("{counter}++; if (!{test}) {{ break; }}"));
+                    format!("while ({counter} < {fuel})")
+                } else {
+                    format!("while ({test} && {counter} < {fuel})")
+                };
                 if matches!(head, Head::Do(..)) {
                     ("do {".to_owned(), step, format!("}} {test};"))
                 } else {
