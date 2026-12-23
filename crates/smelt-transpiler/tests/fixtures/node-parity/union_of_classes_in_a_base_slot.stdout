@@ -1,0 +1,7 @@
+[ A { n: 0 }, B { n: 1, m: 7 }, A { n: 2 } ]
+A { n: 1 } B { n: 0, m: 9 }
+B { n: 1, m: 2 } C { n: 3 } true false
+4
+B { n: 1, m: 2 } undefined D { n: 4, m: 5 }
+B { n: 1, m: 2 } none
+1 2
