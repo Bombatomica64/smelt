@@ -21,6 +21,7 @@ mod generic_union_containers;
 mod instance_printing;
 mod keyof_records;
 mod list_identity;
+mod loops;
 mod narrowed_optionals;
 mod null_type_arguments;
 mod one_type_argument_per_call;
