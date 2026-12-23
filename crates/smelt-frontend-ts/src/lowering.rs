@@ -19,7 +19,6 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
-pub use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;
 mod narrowing;
@@ -63,9 +62,9 @@ use support::unknown_kind_from_typeof;
 
 #[expect(
     clippy::redundant_pub_crate,
-    reason = "the context holds each module's proofs; `pub` here would be an unreachable_pub"
+    reason = "the context holds each module's proofs and the exported literals; `pub` here would be an unreachable_pub"
 )]
-pub(crate) use self::absent_reads::AssignmentProofs;
+pub(crate) use self::{absent_reads::AssignmentProofs, literal_record_uses::ExportedLiterals};
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
