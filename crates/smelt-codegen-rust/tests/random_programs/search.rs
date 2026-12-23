@@ -226,6 +226,10 @@ fn accepted(source: &Source, facts: &TsTypeFacts) -> Result<Mir, String> {
 fn accept_all(sources: &[Source], facts: &TsTypeFacts) -> Vec<Result<(), String>> {
     let share = sources.len().div_ceil(LOWERING_THREADS).max(1);
     std::thread::scope(|scope| {
+        #[expect(
+            clippy::needless_collect,
+            reason = "every thread starts before one is joined"
+        )]
         let threads: Vec<_> = sources
             .chunks(share)
             .map(|chunk| {
@@ -321,7 +325,7 @@ fn run_together(
     let mut waiting = cases;
     while !waiting.is_empty() {
         let mut groups: Vec<Vec<Case>> = Vec::new();
-        for case in waiting.drain(..) {
+        for case in std::mem::take(&mut waiting) {
             match groups.last_mut() {
                 Some(group) if group.len() < PROGRAMS_PER_BINARY => group.push(case),
                 _ => groups.push(vec![case]),
@@ -390,6 +394,10 @@ fn outputs(
         outcomes.extend(std::thread::scope(|scope| {
             let together = &together;
             let compare = &compare;
+            #[expect(
+                clippy::needless_collect,
+                reason = "every run starts before one is joined"
+            )]
             let runs: Vec<_> = cases
                 .iter()
                 .map(|case| {

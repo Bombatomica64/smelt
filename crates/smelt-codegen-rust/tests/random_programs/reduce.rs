@@ -24,9 +24,9 @@ pub(crate) fn variants(program: &Program) -> Vec<Program> {
     }
     cut_statements(program, &mut out);
     simplify_expressions(program, &mut out);
-    for bit in (0..32).filter(|bit| program.tail >> bit & 1 == 1) {
+    for bit in (0_u32..32).filter(|bit| program.tail >> bit & 1_u32 == 1) {
         out.push(Program {
-            tail: program.tail & !(1 << bit),
+            tail: program.tail & !(1_u32 << bit),
             ..program.clone()
         });
     }

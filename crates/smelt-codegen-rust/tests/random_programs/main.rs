@@ -24,7 +24,16 @@
     clippy::expect_used,
     clippy::panic,
     clippy::print_stderr,
+    clippy::unwrap_in_result,
     reason = "test setup fails fast, and a run reports what it covered"
+)]
+#![expect(
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::type_complexity,
+    clippy::struct_excessive_bools,
+    reason = "the generator is one long match per syntax category, over the names \
+              TypeScript gives the parts; its flags are independent facts"
 )]
 #![allow(
     clippy::redundant_pub_crate,

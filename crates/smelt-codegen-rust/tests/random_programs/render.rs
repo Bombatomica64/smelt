@@ -568,10 +568,10 @@ impl Renderer {
             Cond::SameText(left, right) => {
                 format!("(({} + \"\") === {})", self.text(left), self.text(right))
             }
-            Cond::Present(maybe) => match self.maybe_source(maybe) {
-                Some(maybe) => format!("({maybe} !== undefined)"),
-                None => "(1 < 2)".to_owned(),
-            },
+            Cond::Present(maybe) => self.maybe_source(maybe).map_or_else(
+                || "(1 < 2)".to_owned(),
+                |maybe| format!("({maybe} !== undefined)"),
+            ),
             Cond::HasKey(pick, key) => {
                 let mut records = self.names(Ty::Counts);
                 records.extend(self.names(Ty::Groups));
@@ -1088,6 +1088,7 @@ impl Renderer {
         if self.frame.loops.len() >= most {
             return self.bare_block(body);
         }
+        let before = matches!(head, Head::Do(..)).then(|| self.clone());
         let depth = self.vars.len();
         let label = labelled.then(|| self.fresh("l"));
         let prefix = label
@@ -1169,7 +1170,12 @@ impl Renderer {
         self.frame.frozen = frozen;
         self.vars.truncate(depth);
         self.line(&close);
-        left && matches!(head, Head::Do(..))
+        // See `crate::known::DO_CONTINUES`.
+        if left && let (Some(before), Head::Do(test, fuel)) = (before, head) {
+            *self = before;
+            return self.looped(labelled, &Head::While(test.clone(), *fuel), body);
+        }
+        false
     }
 
     /// A closure bound to a `const`.

@@ -330,8 +330,8 @@ fn check_after(mir: &Mir, pass: &'static str) -> Result<(), OptimizeError> {
 
 /// Propagates copies within a function. Returns true if the function was modified.
 ///
-/// `shared` are the locals a closure can write: a copy of one is a snapshot, not an
-/// alias, since the source can change at any later call.
+/// `shared` are the locals a closure can write: a copy from or to one is a snapshot,
+/// not an alias, since either side can change at any later call.
 fn propagate_function(
     function: &mut MirFunction,
     shared: &HashSet<LocalId>,
@@ -350,6 +350,7 @@ fn propagate_function(
             } = stmt
                 && !mutated.contains(dest)
                 && !mutated.contains(source)
+                && !shared.contains(dest)
                 && !shared.contains(source)
                 && assigned_counts.get(dest) == Some(&1)
                 && !unwind_written.contains(dest)

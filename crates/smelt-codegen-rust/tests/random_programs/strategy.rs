@@ -30,7 +30,7 @@ impl Profile {
     /// core alone, eight add one feature each, and seven mix a random half of
     /// them. A subset reaches combinations that a program using everything is
     /// too busy to build (swarm testing).
-    pub(crate) fn of_seed(seed: u64) -> Self {
+    pub(crate) const fn of_seed(seed: u64) -> Self {
         let features = match seed % 16 {
             0 => 0,
             slot @ 1..=8 => 1 << (slot - 1),
@@ -553,7 +553,7 @@ pub(crate) fn programs(profile: Profile) -> BoxedStrategy<Program> {
     }
     let mut top = simple;
     top.extend(compound_statements(profile, &level, &block));
-    let helper = (block, level.num.clone()).prop_map(|(body, result)| Helper { body, result });
+    let helper = (block, level.num).prop_map(|(body, result)| Helper { body, result });
     (vec(helper, 0..2), vec(one_of(top), 4..18), any::<u32>())
         .prop_map(|(helpers, body, tail)| Program {
             helpers,
