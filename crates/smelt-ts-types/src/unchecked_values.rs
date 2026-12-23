@@ -26,7 +26,7 @@
 
 use std::collections::HashMap;
 
-use smelt_ts_model::Absences;
+use smelt_ts_model::{Absences, ParameterAbsences};
 use tsrs_ast::{Kind, ModifierFlags, Node, SourceFile};
 use tsrs_checker::{Type, TypeFlags};
 use tsrs_core::P;
@@ -41,7 +41,7 @@ pub(crate) type Binding = (String, u32);
 #[derive(Default)]
 pub(crate) struct UncheckedValues {
     /// For each parameter given an unchecked value, the absent ones it may be.
-    sources: HashMap<Binding, Absences>,
+    sources: ParameterAbsences,
     /// For each parameter, those it is passed on to.
     passed_to: HashMap<Binding, Vec<Binding>>,
 }
@@ -225,9 +225,9 @@ impl UncheckedValues {
 
     /// Every parameter such a value reaches, directly or passed on, with the
     /// absent values it may be.
-    pub(crate) fn reached(self) -> HashMap<Binding, Absences> {
+    pub(crate) fn reached(self) -> ParameterAbsences {
         let mut work: Vec<(Binding, Absences)> = self.sources.into_iter().collect();
-        let mut reached: HashMap<Binding, Absences> = HashMap::new();
+        let mut reached = ParameterAbsences::new();
         while let Some((parameter, absences)) = work.pop() {
             let known = reached.get(&parameter).copied().unwrap_or_default();
             let held = known.union(absences);
@@ -337,8 +337,8 @@ fn absences_of(ty: P<Type>) -> Absences {
             .fold(Absences::default(), |all, &arm| all.union(absences_of(arm)));
     }
     let anything = flags.intersects(TypeFlags::Any | TypeFlags::Unknown);
-    Absences {
-        null: anything || flags.intersects(TypeFlags::Null),
-        undefined: anything || flags.intersects(TypeFlags::Undefined | TypeFlags::Void),
-    }
+    Absences::new(
+        anything || flags.intersects(TypeFlags::Null),
+        anything || flags.intersects(TypeFlags::Undefined | TypeFlags::Void),
+    )
 }

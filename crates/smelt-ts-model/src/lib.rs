@@ -91,11 +91,16 @@ pub struct TsTypeFacts {
     declared_keys: HashMap<String, FileKeys>,
     /// The parameters an unchecked absent value reaches (see
     /// [`Self::unchecked_absences`]).
-    unchecked_parameters: HashMap<(String, u32), Absences>,
+    unchecked_parameters: ParameterAbsences,
 }
+
+/// By file path and the start of the parameter's name (or pattern), the absent
+/// values it can be given.
+pub type ParameterAbsences = HashMap<(String, u32), Absences>;
 
 /// Which of JavaScript's two absent values a place can be given.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Absences {
     /// `null` can arrive.
     pub null: bool,
@@ -104,6 +109,12 @@ pub struct Absences {
 }
 
 impl Absences {
+    /// `null` when `null`, and `undefined` when `undefined`.
+    #[must_use]
+    pub const fn new(null: bool, undefined: bool) -> Self {
+        Self { null, undefined }
+    }
+
     /// Whether neither can arrive.
     #[must_use]
     pub const fn is_empty(self) -> bool {
@@ -225,10 +236,7 @@ impl TsTypeFacts {
     /// Adds the parameters unchecked absent values reach (see
     /// [`Self::unchecked_absences`]).
     #[must_use]
-    pub fn with_unchecked_parameters(
-        mut self,
-        parameters: HashMap<(String, u32), Absences>,
-    ) -> Self {
+    pub fn with_unchecked_parameters(mut self, parameters: ParameterAbsences) -> Self {
         self.unchecked_parameters = parameters;
         self
     }

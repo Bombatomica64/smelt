@@ -42,12 +42,12 @@ use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
 pub use smelt_ts_model::{
-    Absences, FileTypes, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType, TsTypeFacts,
-    TsTypeId, TsTypeKind, TsTypeTable, model,
+    Absences, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType,
+    TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
 };
 
 use crate::convert::Converter;
-use crate::unchecked_values::{Binding, UncheckedValues};
+use crate::unchecked_values::UncheckedValues;
 
 /// Stack size of the checker thread; matches the tsrs command line.
 const CHECKER_STACK_BYTES: usize = 512 << 20;
@@ -148,7 +148,7 @@ fn unchecked_parameters(
     converter: &mut Converter<'_>,
     program: &tsrs_compiler::Program,
     inputs: &[SourceInput],
-) -> Result<HashMap<Binding, Absences>, TsTypesError> {
+) -> Result<ParameterAbsences, TsTypesError> {
     let mut paths = HashMap::new();
     let mut unchecked = UncheckedValues::default();
     for input in inputs {
