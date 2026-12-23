@@ -42,12 +42,20 @@
 //! only reads; one whose `b` can run code or throw is lowered as a branch
 //! ([`VolatileLocals::is_branch`]).
 //!
+//! A `for` loop evaluates its iterable once and reads it again before every
+//! turn, so the statements of the loop are its later siblings. An iterable that
+//! is a local the loop itself writes ([`written_by_loop`]) is held in a temporary:
+//! `for (const v of level) { level = next; }` walks the first `level`. The
+//! temporary is another handle on the same list, so a push inside the loop is
+//! still seen. A loop that leaves its iterable alone reads it in place.
+//!
 //! [`LoweringCtx::lower_expr`]: super::context::LoweringCtx
 
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    BinOp, Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, Stmt, Type, TypeInterner,
+    BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, PatternId, Stmt, Type,
+    TypeInterner,
 };
 
 use super::erased_receivers::ErasedReceivers;
@@ -222,13 +230,7 @@ fn expr_type(body: &Body, id: ExprId) -> Option<smelt_hir::TypeId> {
 
 /// The direct child expressions of `kind`, in evaluation order.
 fn children(kind: &ExprKind) -> Vec<ExprId> {
-    let mut found = Vec::new();
-    let mapped = kind.clone().try_map_child_exprs(&mut |child| {
-        found.push(child);
-        Ok::<_, std::convert::Infallible>(child)
-    });
-    drop(mapped);
-    found
+    kind.child_exprs()
 }
 
 /// The expression at `id` of `body`.
@@ -526,7 +528,12 @@ fn closures_of(body: &Body) -> impl Iterator<Item = &ClosureExpr> {
 
 /// The local a statement of `body` assigns as a whole, if it does.
 fn assigned_local(body: &Body, stmt: &Stmt) -> Option<LocalId> {
-    let Stmt::Assign { target, .. } = stmt else {
+    let (Stmt::Assign { target, .. }
+    | Stmt::WhileUpdate {
+        update_target: target,
+        ..
+    }) = stmt
+    else {
         return None;
     };
     let index = usize::try_from(target.0).ok()?;
@@ -534,6 +541,24 @@ fn assigned_local(body: &Body, stmt: &Stmt) -> Option<LocalId> {
         ExprKind::Local(local) => Some(local),
         _ => None,
     }
+}
+
+/// Every local a `for` loop over `pattern` and `block` writes as a whole: the
+/// ones its target binds, and the ones a statement of the loop assigns or binds,
+/// at any depth, the statements inside its expressions included. A write
+/// by a closure is not one of these: it makes the local volatile.
+pub(super) fn written_by_loop(body: &Body, pattern: PatternId, block: BlockId) -> HashSet<LocalId> {
+    let mut written: HashSet<LocalId> = body.pattern_locals(pattern).into_iter().collect();
+    body.visit_statements(vec![block], Vec::new(), |stmt| {
+        if let Stmt::Let { pat, .. } | Stmt::For { pat, .. } = stmt {
+            written.extend(body.pattern_locals(*pat));
+        } else if let Stmt::TryCatch { catch_binding, .. } = stmt {
+            written.extend(*catch_binding);
+        } else {
+            written.extend(assigned_local(body, stmt));
+        }
+    });
+    written
 }
 
 /// Every local `body` assigns as a whole, anywhere.
