@@ -119,3 +119,17 @@ fn a_narrowed_property_path_is_the_arm() -> TestResult {
         format!("a write through a narrowed path went through an erased copy:\n{generated}"),
     )
 }
+
+/// Behaviour, against Node: an instance of a generic union at `never` goes
+/// wherever another instance is expected, and stays the same object.
+///
+/// Type preservation: the arm that requires a `never` is left out, so the
+/// instance is the record of the other arm.
+#[test]
+fn an_arm_without_a_value_is_left_out() -> TestResult {
+    let generated = verified_program("union_arm_without_a_value", &[])?;
+    ensure(
+        generated.contains("SMELT_GLOBAL_NONE_0: ::std::cell::RefCell<SmeltRecord"),
+        format!("`State<never>` is not the record of its one arm:\n{generated}"),
+    )
+}

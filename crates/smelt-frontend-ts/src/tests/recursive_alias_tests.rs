@@ -186,3 +186,26 @@ fn arms_with_the_same_properties_are_not_told_apart_by_type() -> Result<(), Stri
     ensure!(narrowed_reads(&ctx, "slot").is_empty());
     Ok(())
 }
+
+#[test]
+fn an_arm_that_requires_never_is_left_out_of_the_instance() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_ok(
+        ts!(
+            "type State<T> = { on: true; value: T } | { on: false; why: string };
+             type Maybe<T> = { on: true; value?: T } | { on: false; why: string };
+             type Pair<T> = { on: true; pair: [string, T] } | { on: false; items: T[] };
+             type Turn<T> = { on: true; next: Turn<T[]>; value: T } | { on: false; why: string };
+             export function read(
+               a: State<never>, b: Maybe<never>, c: Pair<never>, d: State<string>, e: Turn<never>,
+             ): void {}"
+        ),
+        &mut ctx,
+    )?;
+    ensure!(field(&ctx, param_type(&ctx, "read", 0)?, "why").is_ok());
+    ensure_eq!(arms(&ctx, param_type(&ctx, "read", 1)?)?.len(), 2);
+    ensure!(field(&ctx, param_type(&ctx, "read", 2)?, "items").is_ok());
+    ensure_eq!(arms(&ctx, param_type(&ctx, "read", 3)?)?.len(), 2);
+    ensure!(field(&ctx, param_type(&ctx, "read", 4)?, "why").is_ok());
+    Ok(())
+}
