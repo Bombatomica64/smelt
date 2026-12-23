@@ -79,10 +79,14 @@ declare_needs! {
     PanicRaise,
     /// The `TypeError` of a member read on an absent value (`PresentValue`).
     AbsentRead,
+    /// The `TypeError` of a method an erased receiver lacks (`smelt_check_method`).
+    MethodCheck,
     /// The `TypeError` of a union value in an arm its target type excludes
     /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
     /// an arm ([`EMITTED_NEEDS`]), not by the scan.
     UnionArmExcluded,
+    /// `xs.length = n` on a typed list (`smelt_array_length`).
+    ListLength,
     /// JavaScript `bigint`.
     BigInt,
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
@@ -188,6 +192,10 @@ declare_needs! {
     TypedArrayViewChecked,
     /// A string repeated a count of times JavaScript may reject.
     StringRepeatChecked,
+    /// A number formatted with a digit count JavaScript may reject.
+    NumberFormatChecked,
+    /// A string normalized to a form only known at run time.
+    StringNormalizeTo,
     /// `TextEncoder`.
     TextEncoder,
     /// `TextDecoder`.
@@ -536,7 +544,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
+    (Need::ListLength, &[Need::PanicRaise]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
@@ -580,6 +590,14 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::StringRepeatChecked,
         &[Need::PanicRaise, Need::JsString],
+    ),
+    (
+        Need::NumberFormatChecked,
+        &[Need::PanicRaise, Need::NumberMethods],
+    ),
+    (
+        Need::StringNormalizeTo,
+        &[Need::PanicRaise, Need::DepUnicodeNormalization],
     ),
     (
         Need::DataViewAccess,
@@ -1496,13 +1514,33 @@ impl RuntimeDemand {
         let Some(value) = statement.value() else {
             return;
         };
+        let dest = match statement {
+            Statement::Assign { dest, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                ..
+            } => Some(*dest),
+            Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => None,
+        };
+        self.scan_value(mir, locals, dest, value);
+    }
+
+    /// Records what evaluating `value` demands, whether a statement holds it or
+    /// a call terminator does because it can throw. `dest` is the local it is
+    /// assigned to, if it is one.
+    fn scan_value(
+        &mut self,
+        mir: &Mir,
+        locals: &[LocalDecl],
+        dest: Option<LocalId>,
+        value: &Rvalue,
+    ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
-        if let Statement::Assign {
-            dest,
-            value: Rvalue::Use(operand),
-        } = statement
-            && let Some(dest_ty) = local_type(locals, *dest)
+        if let Rvalue::Use(operand) = value
+            && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
             && host_value_coerces_to_collection(mir, locals, operand, dest_ty)
         {
             self.add(Need::Unknown);
@@ -1529,10 +1567,7 @@ impl RuntimeDemand {
         // A `length` read off a function value may reach it through an adapter
         // built for another signature, so such adapters record the length of
         // the closure they wrap. A program that never reads one pays nothing.
-        if let Statement::Assign {
-            value: Rvalue::Len { operand },
-            ..
-        } = statement
+        if let Rvalue::Len { operand } = value
             && operand
                 .local()
                 .and_then(|local| local_type(locals, local))
@@ -1544,57 +1579,37 @@ impl RuntimeDemand {
         // nested shape is only known at run time (an erased receiver, a list
         // of `unknown`, a union with array arms). A statically shaped flat
         // never calls it; demanding it there only emits an unused function.
-        if let Statement::Assign {
-            value: Rvalue::ListFlat { .. },
-            ..
-        } = statement
-        {
+        if matches!(value, Rvalue::ListFlat { .. }) {
             self.add(Need::ErasedFlat);
         }
         // A Python sort with a key, or over items Python orders only
         // partially (floats), runs `CPython`'s own algorithm (`py_sort.rs`).
-        if let Statement::Assign {
-            dest: sort_dest,
-            value: sort_value,
-        } = statement
-            && python_sort_follows_cpython(mir, locals, *sort_dest, sort_value)
+        if let Some(sort_dest) = dest
+            && python_sort_follows_cpython(mir, locals, sort_dest, value)
         {
             self.add(Need::PySort);
         }
         // A `JSON.stringify` typed `string | undefined` answers through the
         // helper that maps a value with no JSON text to `undefined`.
-        if let Statement::Assign {
-            dest,
-            value: Rvalue::JsonStringify { .. },
-        } = statement
-            && usize::try_from(dest.0)
-                .ok()
-                .and_then(|index| locals.get(index))
-                .is_some_and(|decl| matches!(mir.types.get(decl.ty), Some(Type::Optional(..))))
+        if matches!(value, Rvalue::JsonStringify { .. })
+            && dest
+                .and_then(|local| local_type(locals, local))
+                .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Optional(..))))
         {
             self.add(Need::JsonStringifyValue);
         }
-        if let Statement::Assign {
-            value: Rvalue::DictAssign { target, .. },
-            ..
-        } = statement
+        if let Rvalue::DictAssign { target, .. } = value
             && operand_is_erased_local(mir, locals, target)
         {
             self.add(Need::UnknownAssign);
         }
         // A narrowing read of `T | undefined` at a type parameter that renders
         // erased goes through the same helper as one at `unknown`.
-        if let Statement::Assign {
-            dest,
-            value: Rvalue::Use(read),
-        }
-        | Statement::AssignPlace {
-            place: Place::Local(dest),
-            value: Rvalue::Use(read),
-        } = statement
+        if let Rvalue::Use(read) = value
+            && let Some(narrowed) = dest
             && read
                 .local()
-                .is_some_and(|source| reads_optional_at_type_param(mir, locals, *dest, source))
+                .is_some_and(|source| reads_optional_at_type_param(mir, locals, narrowed, source))
         {
             self.add(Need::OptionalUnknownRead);
         }
@@ -1663,13 +1678,6 @@ impl RuntimeDemand {
         else {
             return;
         };
-        // A sort whose key can raise is a call: it needs `py_sort.rs` as the
-        // statement form does.
-        if let Callee::Op(op, _) = callee
-            && python_sort_follows_cpython(mir, locals, *dest, op)
-        {
-            self.add(Need::PySort);
-        }
         if let Callee::Indirect(operand) = callee
             && operand_may_read_prototype_method(mir, locals, operand)
         {
@@ -1687,8 +1695,7 @@ impl RuntimeDemand {
             self.add(Need::PanicRoute);
         }
         if let Callee::Op(op, _) = callee {
-            self.scan_rvalue(op);
-            self.scan_loose_equality(mir, locals, op);
+            self.scan_value(mir, locals, Some(*dest), op);
         }
         if matches!(
             callee,

@@ -17,12 +17,17 @@
 //!   where a panic is caught.
 //!
 //! A call with an unwind edge needs nothing: its arguments are read under it.
+//!
+//! A write to a member of an erased value throws too, when the value is absent or
+//! a primitive. JavaScript throws after it evaluated the assigned value, so the
+//! check ([`Rvalue::PropertyWriteCheck`]) comes last before the write. A `delete`
+//! of a member is an operation, and gets the edge as one.
 
-use smelt_hir::{Span, Type, TypeInterner};
+use smelt_hir::{OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner};
 
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ExceptionHandler, LocalDecl, LocalId, Mir, Operand,
-    Place, Read, ReadMut, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, ExceptionHandler, LocalDecl, LocalId, Mir,
+    Operand, Place, Read, ReadMut, Rvalue, Statement, Terminator,
 };
 
 use super::super::erased_receivers::ErasedReceivers;
@@ -46,6 +51,8 @@ pub(in crate::lower) fn guard_erased_reads(
         functions,
         closures,
         types,
+        names,
+        symbols,
         ..
     } = mir;
     let bodies = functions
@@ -74,6 +81,7 @@ pub(in crate::lower) fn guard_erased_reads(
         };
         let mut body = GuardedBody {
             erased: &erased,
+            names: Names { names, symbols },
             types,
             locals,
             blocks,
@@ -95,10 +103,29 @@ enum Guard {
     PerRead,
 }
 
+/// The source names of a program's members.
+#[derive(Clone, Copy)]
+struct Names<'a> {
+    /// The names as written.
+    names: &'a OriginalNameTable,
+    /// The names as rendered, for one that is written the same.
+    symbols: &'a SymbolInterner,
+}
+
+impl Names<'_> {
+    /// The key `field` stands for, as a constant.
+    fn key(self, field: Symbol) -> Option<Operand> {
+        let name = self.names.get(field).or_else(|| self.symbols.get(field))?;
+        Some(Operand::Const(Constant::String(name.to_owned())))
+    }
+}
+
 /// One body whose reads are being guarded.
 struct GuardedBody<'a> {
     /// The types held erased.
     erased: &'a ErasedReceivers,
+    /// The source names of its members.
+    names: Names<'a>,
     /// The program's types.
     types: &'a mut TypeInterner,
     /// The body's locals.
@@ -154,6 +181,7 @@ impl GuardedBody<'_> {
                     throws |= self.can_throw(operand);
                 }
             });
+            throws |= self.refusable(statement).is_some() || self.needs_object(statement);
             let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
             return throws.then_some(if whole { Guard::Whole } else { Guard::PerRead });
         }
@@ -177,6 +205,39 @@ impl GuardedBody<'_> {
             }
             Some(Place::Local(_) | Place::Global { .. }) | None => false,
         }
+    }
+
+    /// The member of an erased value `statement` writes, as the local that holds
+    /// the value and the member's key. The write throws when the value is absent
+    /// or a primitive, which hold no member.
+    fn refusable(&self, statement: &Statement) -> Option<(LocalId, Operand)> {
+        let Statement::AssignPlace { place, .. } = statement else {
+            return None;
+        };
+        match place {
+            Place::Field { base, field } if self.is_erased(*base) => {
+                Some((*base, self.names.key(*field)?))
+            }
+            Place::Index { base, index, .. } if self.is_erased(*base) => {
+                Some((*base, index.as_ref().clone()))
+            }
+            Place::Local(_) | Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                None
+            }
+        }
+    }
+
+    /// Whether `statement` is an operation on an erased value that throws when
+    /// the value is absent: a `delete` of a member, or an `Object.assign` to it.
+    fn needs_object(&self, statement: &Statement) -> bool {
+        matches!(
+            statement,
+            Statement::Assign {
+                value: Rvalue::DictRemoveKey { dict: object, .. }
+                    | Rvalue::DictAssign { target: object, .. },
+                ..
+            } if object.local().is_some_and(|local| self.is_erased(local))
+        )
     }
 
     /// Whether `local` holds an erased value.
@@ -208,6 +269,12 @@ impl GuardedBody<'_> {
                     taken = self.take_reads(operand, span, &mut checks);
                 }
             });
+            // The write itself comes last: its value is read before it throws.
+            if taken.is_ok()
+                && let Some((receiver, key)) = self.refusable(&statement)
+            {
+                taken = self.check_write(receiver, key, span, &mut checks);
+            }
             if let Some(slot) = self
                 .blocks
                 .get_mut(block.index())
@@ -229,6 +296,26 @@ impl GuardedBody<'_> {
         let first_new = self.blocks.len();
         let tail = insert_checks(self.blocks, block, position, checks, Some(handler))?;
         self.marks.split(block, position, first_new, tail);
+        Ok(())
+    }
+
+    /// Adds to `checks` the one of a write of member `key` of `receiver`.
+    fn check_write(
+        &mut self,
+        receiver: LocalId,
+        key: Operand,
+        span: Span,
+        checks: &mut Vec<Check>,
+    ) -> Result<(), String> {
+        let none = self.types.intern(Type::UNDEFINED);
+        checks.push(Check {
+            op: Rvalue::PropertyWriteCheck {
+                receiver: Operand::Copy(Place::Local(receiver)),
+                key,
+            },
+            ty: None,
+            dest: push_temp(self.locals, none, span)?,
+        });
         Ok(())
     }
 
