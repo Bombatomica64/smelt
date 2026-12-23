@@ -427,13 +427,12 @@ impl Append {
             if text_ty.is_some_and(|ty| ty != slot_ty) {
                 return None;
             }
-            let left = left?;
-            let reads_place =
-                matches!((&slot, left), (Slot::Place(place), Operand::Copy(read)) if read == place);
+            let old_text = left?;
+            let reads_place = matches!((&slot, old_text), (Slot::Place(place), Operand::Copy(read)) if read == place);
             let snapshot = if reads_place {
                 None
             } else {
-                let old = facts.single_use_read(left)?;
+                let old = facts.single_use_read(old_text)?;
                 if !slot.is_read_by(facts.snapshots.get(&old)?) {
                     return None;
                 }
@@ -502,8 +501,7 @@ fn append_in_body(
             };
             let end = at.saturating_add(append.len);
             // Nothing ran since the old text was read: it is still there.
-            let before = at.checked_sub(1);
-            if let Some(before) = before
+            if let Some(before) = at.checked_sub(1)
                 && let Some(old) = append.snapshot
                 && block
                     .statements
