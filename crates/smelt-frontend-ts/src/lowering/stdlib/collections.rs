@@ -187,15 +187,14 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let (else_expr, result_ty) = absent;
-        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let is_absent = body.push_expr(Expr {
-            kind: ExprKind::UnknownIs {
-                value: receiver,
-                kind: smelt_hir::UnknownKind::Null,
-            },
-            ty: bool_ty,
+        // The loose test: a receiver whose own type can hold `null` or
+        // `undefined` (a `T`) is absent with either, not only when missing.
+        let none = body.push_expr(Expr {
+            kind: ExprKind::Literal(smelt_hir::Literal::None),
+            ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span: self.span(span.start, span.end),
         });
+        let is_absent = self.comparison_expr(smelt_hir::BinOp::Eq, receiver, none, span, body);
         let present = self.unary_bool_expr(smelt_hir::UnaryOp::Not, is_absent, span, body);
         body.push_expr(Expr {
             kind: ExprKind::Conditional {

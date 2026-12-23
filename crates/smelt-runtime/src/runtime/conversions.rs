@@ -19,6 +19,12 @@ pub trait IntoSmeltUnknown {
     //~ where equal keys imply SameValueZero and no other value equals one.
     //~ Opt out by default: discovering keys must never invoke user code.
     fn smelt_integer_key(&self) -> Option<i32> { None }
+// @smelt:if nested_absence
+    //~ Whether this value is `undefined`, the `None` of an `Option` around it.
+    fn smelt_is_undefined(&self) -> bool where Self: Clone + Sized {
+        matches!(self.clone().into_smelt_unknown(), SmeltUnknown::Undefined)
+    }
+// @smelt:end
 // @smelt:if json_typed
     //~ `SerializeJSONProperty` for this value (the `JSON.stringify` text it
     //~ contributes as the property `key`), appended to `out`: `Ok(false)`, with
@@ -395,10 +401,26 @@ impl SmeltIntoF64 for SmeltUnknown {
     }
 }
 
-impl<T: IntoSmeltUnknown/*@if json_typed*/ + Clone/*@end*/> IntoSmeltUnknown for Option<T> {
+impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknown for Option<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+// @smelt:if nested_absence
+    //~ `T | null | undefined` is `Option<Option<T>>`: the outer `None` is
+    //~ `undefined`, the inner one `null`, and a `Set` holds both. Both erase to
+    //~ `undefined` here, so the layers are compared and not the erasures. The
+    //~ hash key stays the erasure's: the two share a bucket, never a slot.
+    fn smelt_same_member(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Some(left), Some(right)) => left.smelt_same_member(right),
+            (None, None) => true,
+            (Some(value), None) | (None, Some(value)) => value.smelt_is_undefined(),
+        }
+    }
+    fn smelt_is_undefined(&self) -> bool {
+        self.as_ref().is_some_and(T::smelt_is_undefined)
+    }
+// @smelt:end
 // @smelt:if json_typed
     //~ `None` is the `undefined` it erases to. A `T | null` position that
     //~ writes `null` instead says so where it knows its type (a record field,
