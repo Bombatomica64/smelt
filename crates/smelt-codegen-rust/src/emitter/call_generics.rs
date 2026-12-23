@@ -47,9 +47,15 @@ impl FunctionEmitter<'_> {
     /// SmeltList<T>>` because `RegExpRouter<T>::add` happens to declare a `T`
     /// (8 `E0308`s in the Hono router slice).
     pub(super) fn callee_parameter_render_scope(&self, function: &MirFunction) -> RenderScope {
+        self.render_scope()
+            .narrowed_to(&self.callee_emitted_type_params(function))
+    }
+
+    /// The type parameters `function`'s own Rust signature spells.
+    pub(super) fn callee_emitted_type_params(&self, function: &MirFunction) -> HashSet<Symbol> {
         let mut emitted = self.callee_class_type_params(function);
         emitted.extend(self.callee_free_function_type_params(function));
-        self.render_scope().narrowed_to(&emitted)
+        emitted
     }
 
     /// Return the generic type parameters declared by a generic free function.
@@ -717,6 +723,7 @@ impl FunctionEmitter<'_> {
         crate::generic_bindings::substituted_type_id_interning(self.mir, declared, bindings)
             .is_some_and(|target| {
                 crate::generic_bindings::injects(self.mir, self.function.language, actual, target)
+                    || self.record_fits(actual, target)
             })
     }
 

@@ -52,15 +52,7 @@ impl FunctionEmitter<'_> {
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
-                    let cell = if self.is_reference_class_type(dict_ty) {
-                        ".0.borrow()"
-                    } else {
-                        ""
-                    };
-                    let storage = receiver.postfix(format!(
-                        "{cell}.{}",
-                        self.context.names().field_text(self.mir, symbol)
-                    ));
+                    let storage = self.presence_storage_place(&receiver, dict_ty, symbol, false)?;
                     return Ok(Self::and_live(
                         crate::presence_storage::is_present_expr(&storage),
                         live,
@@ -687,8 +679,17 @@ impl FunctionEmitter<'_> {
                 && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
                     record
             {
-                let storage =
-                    self.reference_field_write_text(&record_text, *local, record_ty, field.name);
+                let storage = if self.is_view_target_type(record_ty) {
+                    self.presence_storage_place(
+                        &RustExpr::path(record_text),
+                        record_ty,
+                        field.name,
+                        true,
+                    )?
+                    .into_string()
+                } else {
+                    self.reference_field_write_text(&record_text, *local, record_ty, field.name)
+                };
                 return Ok(Some(RustExpr::atom(format!(
                     "{{ {storage} = {}; true }}",
                     crate::presence_storage::ABSENT

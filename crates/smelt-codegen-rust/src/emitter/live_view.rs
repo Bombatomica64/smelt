@@ -92,6 +92,40 @@ pub(crate) fn live_records(
         .collect()
 }
 
+/// The classes some value of which is read as a typed dictionary: passed to a
+/// parameter `o: { v?: number }`, an object type written in place whose
+/// properties have one type.
+///
+/// Such a dictionary shows the instance's own properties and nothing of its
+/// prototype, so the instance is a live view under it exactly as a live record
+/// is, where its erasure to `unknown` keeps the snapshot (the module docs). A
+/// class with an accessor keeps it here too: the view reads stored fields.
+pub(crate) fn map_viewed_classes(
+    mir: &Mir,
+    reference_classes: &std::collections::HashSet<Symbol>,
+    demand: &crate::runtime_demand::RuntimeDemand,
+) -> std::collections::HashSet<Symbol> {
+    use crate::runtime_demand::Need;
+    let mut viewed = std::collections::HashSet::new();
+    if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
+        return viewed;
+    }
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        let payload = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        let Some(Type::Class { name, .. }) = mir.types.get(payload(source)) else {
+            return;
+        };
+        if crate::classify::is_typed_dictionary(mir, payload(slot))
+            && reference_classes.contains(name)
+            && crate::classes::find_class(mir, *name)
+                .is_some_and(|class| class.type_params.is_empty() && class.descriptors.is_empty())
+        {
+            viewed.insert(*name);
+        }
+    });
+    viewed
+}
+
 /// Whether some body hands a typed JavaScript dictionary (`Record<string, V>`
 /// or a property-key record, `V` not `unknown`) to an erased slot: `unknown`
 /// (`any`), an `unknown`-valued dictionary (`Record<PropertyKey, unknown>`),
@@ -230,6 +264,56 @@ fn static_key_entry(key: &str, statement: &str) -> String {
 }
 
 impl FunctionEmitter<'_> {
+    /// The instance `value` of a map-viewed class ([`map_viewed_classes`]), as
+    /// the object a typed dictionary `target` reads and writes. `None` for any
+    /// other source or target.
+    pub(in crate::emitter) fn map_view_of_instance(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let viewed = matches!(
+            self.mir.types.get(source),
+            Some(Type::Class { name, .. }) if self.context.is_map_viewed_class(*name)
+        );
+        if !viewed || !crate::classify::is_typed_dictionary(self.mir, target) {
+            return Ok(None);
+        }
+        Ok(Some(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{{ let smelt_instance = {instance}; SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&smelt_instance.0), smelt_instance)) }}",
+                instance = value.cloned_value().delimited()
+            ),
+        ))))
+    }
+
+    /// Whether a value of type `source` is a view under the typed dictionary
+    /// `target`: a live record or a map-viewed instance each property of which
+    /// is a value of the dictionary's.
+    pub(in crate::emitter) fn map_view_fits(&self, source: TypeId, target: TypeId) -> bool {
+        let (Some(Type::Class { name, .. }), Some(Type::Dict(key, value))) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return false;
+        };
+        self.mir.types.get(*key) == Some(&Type::String)
+            && (self.context.is_live_record(*name) || self.context.is_map_viewed_class(*name))
+            && self
+                .class_or_interface_fields(*name)
+                .iter()
+                .filter(|field| field.visibility.is_own_property())
+                .all(|field| {
+                    crate::generic_bindings::injects(
+                        self.mir,
+                        self.function.language,
+                        field.ty,
+                        *value,
+                    )
+                })
+    }
+
     /// Whether `ty` is a live record type.
     pub(in crate::emitter) fn is_live_record_type(&self, ty: TypeId) -> bool {
         matches!(

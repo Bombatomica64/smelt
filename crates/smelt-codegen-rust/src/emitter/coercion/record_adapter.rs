@@ -63,6 +63,18 @@ impl FunctionEmitter<'_> {
         if let Some(retarget) = self.widened_retarget_expr(value_text, source, target)? {
             return Ok(Some(retarget));
         }
+        // A record seen at other type arguments than its object has is that
+        // object behind a converting view (`crate::view_retarget`).
+        // A parameter of the callee's own is bound from this value instead.
+        let spelled = self.current_function_type_params();
+        let binds = crate::generic_bindings::visit_type_params(self.mir, target, &mut |name| {
+            !spelled.contains(&name)
+        });
+        if !binds
+            && let Some(retarget) = self.view_retarget_expr(value_text, source, target, &spelled)?
+        {
+            return Ok(Some(retarget));
+        }
         // A reference class is a handle newtype over `Rc<RefCell<Inner>>`, not a
         // field-wise struct, so it cannot be rebuilt with a `Name { field: .. }`
         // literal (that fails with E0560). When the source already has the

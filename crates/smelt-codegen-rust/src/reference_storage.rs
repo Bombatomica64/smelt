@@ -6,7 +6,7 @@
 )]
 
 use crate::rust::RustExpr;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_mir::{Mir, MirFunction};
 
@@ -164,6 +164,8 @@ pub(crate) fn emit_reference_record_storage(
     // over whichever record the object was built as
     // (`crate::structural_views`).
     let view_target = layout.is_none() && context.structural_views().is_target(*declared_name);
+    let wrapped_view =
+        view_target && crate::structural_views::wrapped(context, *declared_name, needs_unknown);
     let nested_base_type = layout
         .as_ref()
         .and_then(|found| found.nested_base_type.clone());
@@ -203,7 +205,10 @@ pub(crate) fn emit_reference_record_storage(
                 crate::class_polymorphism::cell_trait_name(name)
             )
         } else if view_target {
-            format!("dyn {}", crate::structural_views::view_trait_name(name))
+            format!(
+                "dyn {}{type_args}",
+                crate::structural_views::view_trait_name(name)
+            )
         } else {
             format!("::std::cell::RefCell<{inner_name}{type_args}>")
         };
@@ -265,7 +270,7 @@ pub(crate) fn emit_reference_record_storage(
         // Any object used as this shape: one shared cell whose concrete type
         // is the record it was built as (`crate::structural_views`).
         writer.line(format!(
-            "struct {name}(::std::rc::Rc<dyn {}>);",
+            "struct {name}{type_params}(::std::rc::Rc<dyn {}{type_args}>);",
             crate::structural_views::view_trait_name(name)
         ));
     } else {
@@ -461,11 +466,12 @@ pub(crate) fn emit_reference_record_storage(
         let field_types = fields
             .iter()
             .map(|field| {
-                FunctionEmitter::type_text_for_with_scoped_type_params(
+                crate::structural_views::accessor_type_text(
                     mir,
                     context,
+                    (*declared_name, field.name),
                     field.ty,
-                    &TypeSubstitution::lexical(&scoped_type_params),
+                    &scoped_type_params,
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -487,6 +493,15 @@ pub(crate) fn emit_reference_record_storage(
                 fields,
                 &field_types,
                 needs_unknown,
+            )?);
+        }
+        if wrapped_view {
+            writer.line(crate::view_retarget::items_text(
+                mir,
+                context,
+                *declared_name,
+                (fields, &field_types),
+                &|field| crate::structural_views::guard_types(context, *declared_name, field),
             )?);
         }
     }
@@ -562,10 +577,10 @@ pub(crate) fn emit_reference_record_storage(
         format!("impl{impl_generics} PartialEq for {name}{type_args}"),
         |impl_writer| {
             impl_writer.block("fn eq(&self, other: &Self) -> bool", |fn_writer| {
-                if context.is_widened_class(*declared_name) {
+                if context.is_widened_class(*declared_name) || wrapped_view {
                     // A widened handle may be a placeholder over a view: the
                     // object is the cell the view roots at
-                    // (`crate::class_widening`).
+                    // (`crate::class_widening`, `crate::view_retarget`).
                     fn_writer.line("::std::ptr::eq(self.smelt_identity(), other.smelt_identity())");
                 } else if polymorphic || view_target {
                     // The address alone: a polymorphic handle's `Rc<dyn ..>`
@@ -598,6 +613,8 @@ pub(crate) fn emit_reference_record_storage(
     {
         let hash = if context.is_widened_class(*declared_name) {
             "None"
+        } else if wrapped_view {
+            "Some(smelt_js_hash_one(&(self.smelt_identity() as usize)))"
         } else {
             "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         };
@@ -686,6 +703,17 @@ pub(crate) fn emit_reference_record_storage(
         );
     }
 
+    if needs_unknown && context.is_map_viewed_class(*declared_name) {
+        let host = mir
+            .functions
+            .first()
+            .ok_or_else(|| EmitError::new("a live record needs a function to render in"))?;
+        writer.line(
+            FunctionEmitter::new(mir, context, host)?
+                .live_object_impl_text(*declared_name, name)?
+                .trim_end(),
+        );
+    }
     if needs_unknown && emitter::live_view::is_live_record(mir, context, *declared_name) {
         // A live record erases to a view of itself and is recovered from one
         // (see `emitter::live_view`).
@@ -706,21 +734,24 @@ pub(crate) fn emit_reference_record_storage(
             // dispatches to the concrete cell, and this shape's own live view
             // is the inherent method its own cell's erasure calls.
             writer.block(
-                format!("impl IntoSmeltUnknown for {name}"),
+                format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
                 |impl_writer| {
                     impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { ::std::rc::Rc::clone(&self.0).into_smelt_unknown_as_concrete() }");
                 },
             );
-            writer.block(format!("impl {name}"), |impl_writer| {
-                impl_writer.line("#[allow(dead_code)]");
-                impl_writer.block(
-                    format!(
-                        "fn {}(self) -> SmeltUnknown",
-                        crate::structural_views::OWN_ERASURE_METHOD
-                    ),
-                    |fn_writer| fn_writer.line(live_view),
-                );
-            });
+            writer.block(
+                format!("impl{impl_generics} {name}{type_args}"),
+                |impl_writer| {
+                    impl_writer.line("#[allow(dead_code)]");
+                    impl_writer.block(
+                        format!(
+                            "fn {}(self) -> SmeltUnknown",
+                            crate::structural_views::OWN_ERASURE_METHOD
+                        ),
+                        |fn_writer| fn_writer.line(live_view),
+                    );
+                },
+            );
         } else {
             writer.block(
                 format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
@@ -756,7 +787,7 @@ pub(crate) fn emit_reference_record_storage(
             }
             // A view target takes back the erased record it was a view of.
             _ if view_target => {
-                crate::structural_views::implementor_origins(context, *declared_name)?
+                crate::structural_views::implementor_origins(mir, context, *declared_name)?
             }
             _ => Vec::new(),
         };
@@ -786,6 +817,8 @@ pub(crate) fn emit_reference_record_storage(
             &scoped_type_params,
         );
     } else if needs_unknown {
+        let view_accessors =
+            view_target.then(|| crate::structural_views::accessor_names(mir, context, fields));
         emit_reference_class_into_smelt_unknown_impl(
             writer,
             mir,
@@ -806,12 +839,16 @@ pub(crate) fn emit_reference_record_storage(
                     fields,
                 ),
             polymorphic,
+            view_accessors.as_ref(),
             &scoped_type_params,
         )?;
         // The inbound half restores the live handle (see `reference_origin`).
         let mut subclass_origins = match (layout, classes::find_class(mir, *declared_name)) {
             (Some(class_layout), Some(class)) if class_layout.polymorphic => {
                 crate::class_polymorphism::subclass_origins(mir, context, class)?
+            }
+            _ if view_target => {
+                crate::structural_views::implementor_origins(mir, context, *declared_name)?
             }
             _ => Vec::new(),
         };
@@ -834,7 +871,7 @@ pub(crate) fn emit_reference_record_storage(
             fields,
             &subclass_origins,
             false,
-            None,
+            view_accessors.as_ref(),
             *declared_name,
             &scoped_type_params,
         );
@@ -950,6 +987,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
     has_field_setter: bool,
     has_live_reads: bool,
     polymorphic: bool,
+    view_accessors: Option<&HashMap<smelt_hir::Symbol, crate::structural_views::AccessorNames>>,
     scoped_type_params: &HashSet<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
     let has_own_methods = classes::find_class(mir, class)
@@ -959,7 +997,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
     // dispatches to the concrete cell, and this class's own projection becomes
     // the inherent method its own cell's `into_smelt_unknown_as_concrete` calls
     // (`crate::class_polymorphism`).
-    let (impl_header, fn_header) = if polymorphic {
+    // A view target's handle may hold another record's cell, which erases as
+    // that record (`crate::structural_views`).
+    let (impl_header, fn_header) = if polymorphic || view_accessors.is_some() {
         writer.block(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
@@ -970,7 +1010,11 @@ fn emit_reference_class_into_smelt_unknown_impl(
             format!("impl{impl_generics} {name}{type_args}"),
             format!(
                 "fn {}(self) -> SmeltUnknown",
-                crate::class_polymorphism::PROJECTED_ERASURE_METHOD
+                if view_accessors.is_some() {
+                    crate::structural_views::OWN_ERASURE_METHOD
+                } else {
+                    crate::class_polymorphism::PROJECTED_ERASURE_METHOD
+                }
             ),
         )
     } else {
@@ -1016,7 +1060,9 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     reference_origin::with_origin_expr("SmeltObject::with_id(__smelt_id, Vec::<(String, SmeltUnknown)>::new())", "self.clone()").delimited()
                 ));
                 fn_writer.line("smelt_begin_reference_view(__smelt_id, &__smelt_view);");
-                fn_writer.line("let __smelt_inner = self.0.borrow();");
+                if view_accessors.is_none() {
+                    fn_writer.line("let __smelt_inner = self.0.borrow();");
+                }
                 fn_writer.line(
                     "let mut __smelt_entries: Vec<(String, SmeltUnknown)> = Vec::from([",
                 );
@@ -1041,14 +1087,17 @@ fn emit_reference_class_into_smelt_unknown_impl(
                         field.name,
                     )
                     .unwrap_or(field.ty);
-                    let place = crate::class_polymorphism::guard_field_place(
-                        mir,
-                        context,
-                        class,
-                        "__smelt_inner",
-                        field.name,
-                        false,
-                    );
+                    let place = match view_accessors.and_then(|names| names.get(&field.name)) {
+                        Some(accessors) => format!("(*self.0.{}())", accessors.get),
+                        None => crate::class_polymorphism::guard_field_place(
+                            mir,
+                            context,
+                            class,
+                            "__smelt_inner",
+                            field.name,
+                            false,
+                        ),
+                    };
                     let presence = declared_record(mir, name).is_some_and(|record| {
                         crate::presence_storage::is_presence_field(mir, record, field.name)
                     });

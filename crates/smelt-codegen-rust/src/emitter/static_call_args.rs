@@ -490,11 +490,21 @@ impl FunctionEmitter<'_> {
             // The target is the CALLEE's declared parameter type, so the
             // render scope is the seam's intersection rather than the
             // caller's own lexical scope (H42).
-            StaticArgumentKind::Coerced { target_ty } => self.value_at_type_in(
-                arg,
-                *target_ty,
-                &self.callee_parameter_render_scope(function),
-            )?,
+            StaticArgumentKind::Coerced { target_ty } => {
+                if let Some(view) = self.erased_callee_view_expr(
+                    &self.operand_expr(arg)?,
+                    self.operand_ty(arg)?,
+                    *target_ty,
+                    &self.callee_emitted_type_params(function),
+                )? {
+                    return Ok(Some(view));
+                }
+                self.value_at_type_in(
+                    arg,
+                    *target_ty,
+                    &self.callee_parameter_render_scope(function),
+                )?
+            }
         }))
     }
 
