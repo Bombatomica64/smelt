@@ -2,6 +2,7 @@
 //! lowered to one local declaration per bound name.
 
 use crate::SmeltError;
+use crate::context::ObjectUse;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_literal};
@@ -25,13 +26,12 @@ impl ModuleBuilder<'_> {
         // Destructuring a missing record entry throws, as any other use of it as
         // an object does.
         let value = match pattern {
-            BindingPattern::ObjectPattern(_) => value.map(|value| {
-                let message = "Cannot destructure 'undefined' as it is undefined.";
-                self.present_value(value, message.to_owned(), body)
-            }),
-            BindingPattern::ArrayPattern(_) => value.map(|value| {
-                self.present_value(value, "undefined is not iterable".to_owned(), body)
-            }),
+            BindingPattern::ObjectPattern(_) => {
+                value.map(|value| self.present_value(value, &ObjectUse::Destructure, body))
+            }
+            BindingPattern::ArrayPattern(_) => {
+                value.map(|value| self.present_value(value, &ObjectUse::Iterate, body))
+            }
             _ => value,
         };
         match pattern {

@@ -165,9 +165,11 @@ impl<'mir> FunctionEmitter<'mir> {
                 });
         let scope = emit_role::ClosureScope {
             enclosing_type_params: self.current_function_type_params(),
+            absence_params: self.absence_params(),
             trial_function: self.trial_generic_function(),
             inherited_type_args: self.role.closure_inherited_type_args().clone(),
             base_initializer,
+            copied_receiver: self.captured_copied_receiver(captures),
         };
         let mut child = FunctionEmitter::new(self.mir, self.context, function)?;
         child.role = emit_role::EmitRole::Closure(scope);
@@ -196,10 +198,27 @@ impl<'mir> FunctionEmitter<'mir> {
         let mut emitter = Self::new(mir, context, function)?;
         emitter.role = emit_role::EmitRole::Closure(emit_role::ClosureScope {
             enclosing_type_params: type_params,
+            absence_params: HashSet::new(),
             trial_function: None,
             inherited_type_args: HashMap::new(),
             base_initializer: None,
+            copied_receiver: None,
         });
+        Ok(emitter)
+    }
+
+    /// An emitter for an absence policy over `type_params`, each of which
+    /// carries one of its own ([`super::absence_policy`]).
+    pub(crate) fn for_policy(
+        mir: &'mir Mir,
+        context: &'mir EmitContext,
+        function: &'mir MirFunction,
+        type_params: HashSet<Symbol>,
+    ) -> Result<Self, EmitError> {
+        let mut emitter = Self::for_generated_item(mir, context, function, type_params.clone())?;
+        if let emit_role::EmitRole::Closure(scope) = &mut emitter.role {
+            scope.absence_params = type_params;
+        }
         Ok(emitter)
     }
 

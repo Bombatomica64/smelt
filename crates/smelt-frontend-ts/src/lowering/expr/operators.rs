@@ -354,11 +354,13 @@ impl ModuleBuilder<'_> {
         if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
-        body.push_expr(Expr {
+        let asserted = body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value },
             ty: non_null_ty,
             span,
-        })
+        });
+        self.note_asserted_present(asserted, body);
+        asserted
     }
 
     /// Fold a `"<key>" in <global-alias>` feature probe to a literal.

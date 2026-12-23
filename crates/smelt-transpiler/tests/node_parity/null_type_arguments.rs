@@ -1,0 +1,104 @@
+//! Generic functions and methods whose `T` holds a `null`: the caller tells the
+//! body which absent value its `None` is (`emitter::absence_policy`).
+
+use crate::common::{TestResult, ensure, ensure_eq};
+use crate::verified_program;
+
+/// The lines of `source` declaring the function `name`.
+fn declarations<'s>(source: &'s str, name: &str) -> Vec<&'s str> {
+    let opening = format!("fn {name}<");
+    source
+        .lines()
+        .filter(|line| line.contains(&opening))
+        .collect()
+}
+
+#[test]
+fn a_generic_function_tells_null_from_undefined() -> TestResult {
+    let program = verified_program("null_type_argument", &[])?;
+    // The value keeps its one layer, and the caller names the absent value.
+    ensure(
+        program.contains("typed::<_, SmeltNullAbsence<SmeltOwnAbsence>>(n.clone())")
+            && program.contains("typed::<_, SmeltOwnAbsence>(u.clone())"),
+        "a call does not say which absent value its argument is",
+    )?;
+    // One type parameter for each `T`, on the functions that ask.
+    let declared = declarations(&program, "typed");
+    ensure_eq(&declared.len(), &1, "declarations of `typed`")?;
+    ensure(
+        declared
+            .iter()
+            .all(|line| line.contains("SmeltAbsenceT: SmeltAbsence<T>>(value: T)")),
+        "`typed` does not take its `T` at its own type with a policy",
+    )
+}
+
+#[test]
+fn a_forwarding_call_hands_the_absent_value_on() -> TestResult {
+    let program = verified_program("null_type_argument_forwarded", &[])?;
+    ensure(
+        program.contains("typed::<_, SmeltAbsenceT>(value)")
+            && program.contains("typed::<_, SmeltUndefinedAbsence<SmeltAbsenceT>>("),
+        "a generic function does not hand its policy on",
+    )
+}
+
+#[test]
+fn callbacks_leave_the_observed_value_generic() -> TestResult {
+    let program = verified_program("null_type_argument_callback", &[])?;
+    // `firstOf` only moves its `T`: it declares nothing more.
+    ensure(
+        declarations(&program, "first_of")
+            .iter()
+            .all(|line| !line.contains("Absence")),
+        "a function that only moves its `T` was given a policy",
+    )
+}
+
+#[test]
+fn optional_callbacks_answer_as_node() -> TestResult {
+    verified_program("null_type_argument_optional_callback", &[]).map(drop)
+}
+
+#[test]
+fn every_operation_reads_the_callers_absent_value() -> TestResult {
+    verified_program("null_type_argument_operations", &[]).map(drop)
+}
+
+#[test]
+fn methods_read_the_callers_absent_value() -> TestResult {
+    verified_program("null_type_argument_methods", &[]).map(drop)
+}
+
+#[test]
+fn overrides_share_the_policies_of_the_method_they_override() -> TestResult {
+    verified_program("null_type_argument_overrides", &[]).map(drop)
+}
+
+#[test]
+fn a_generic_function_read_as_a_value_keeps_the_absent_value() -> TestResult {
+    verified_program("null_type_argument_values", &[]).map(drop)
+}
+
+#[test]
+fn a_union_constructor_parameter_instantiates_its_class() -> TestResult {
+    let program = verified_program("generic_constructor_union_parameter", &[])?;
+    ensure(
+        program.contains(": Holder<f64>"),
+        "the class is not built at the type its arguments give it",
+    )
+}
+
+/// Rule: a class parameter no argument of `new` spells is the built
+/// instance's, and the argument is converted for that instance.
+///
+/// Behaviour, against Node: the subclass handed over is the object the instance
+/// holds. Type preservation: it enters as a `Parser<f64>`, never erased.
+#[test]
+fn a_subclass_argument_enters_the_instance_new_builds() -> TestResult {
+    let program = verified_program("generic_constructor_subclass_argument", &[])?;
+    ensure(
+        program.contains("ForwardingParser::new(Parser::<f64>(inner"),
+        "the argument is not a `Parser<f64>`",
+    )
+}

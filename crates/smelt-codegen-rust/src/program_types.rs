@@ -51,6 +51,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         }
     }
 
+    for line in emitter::absence_policy::emit_absence_policies(mir, context)?.lines() {
+        writer.line(line);
+    }
+
     let union_definitions = emitter::emit_union_definitions(mir, context)?;
     if !union_definitions.is_empty() {
         for line in union_definitions.lines() {
@@ -80,10 +84,12 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
 ///
 /// `inside_nominal` is whether the walk is already under such a type. Such a
 /// field's `Clone`/`Default`/`Debug`/`PartialEq` need the full generated bound
-/// set on the parameter, which a derive does not supply.
+/// set on the parameter, which a derive does not supply. A callback is held by
+/// a shared pointer, which asks nothing of the types it spells.
 fn nests_type_param_in_nominal(mir: &Mir, ty: smelt_hir::TypeId, inside_nominal: bool) -> bool {
     match mir.types.get(ty) {
         Some(smelt_hir::Type::TypeParam { .. }) => inside_nominal,
+        Some(smelt_hir::Type::Function(_)) => false,
         Some(smelt_hir::Type::Class { args, .. }) => args
             .iter()
             .any(|arg| nests_type_param_in_nominal(mir, *arg, true)),
@@ -193,17 +199,21 @@ fn emit_interface_type(
     // bound set. The rule and the hand-written impls are the generic value
     // class's (see `emit_class_type`, H29). A record whose parameters only sit
     // bare or in containers (`{ value: V; rest: string }`) derives as before.
-    let needs_bounded_impls = !has_function_field
-        && !interface_param_idents.is_empty()
+    // One that also holds a callback derives nothing but `Clone`, so only that
+    // one is written out.
+    let needs_bounded_clone = !interface_param_idents.is_empty()
         && !fields
             .iter()
             .any(|field| accessor_prelude::is_accessor_field(mir, interface.name, field.name))
         && fields
             .iter()
             .any(|field| nests_type_param_in_nominal(mir, field.ty, false));
+    let needs_bounded_impls = needs_bounded_clone && !has_function_field;
     let mut serde_derived = false;
     if has_function_field {
-        writer.line("#[derive(Clone)]");
+        if !needs_bounded_clone {
+            writer.line("#[derive(Clone)]");
+        }
         writer.line("#[allow(dead_code)]");
     } else if needs_bounded_impls {
         writer.line("#[allow(dead_code)]");
@@ -315,6 +325,8 @@ fn emit_interface_type(
             function_token,
         )?;
         emit_debug_impl_for_storage_type(writer, &name, &type_params, &type_params);
+    }
+    if needs_bounded_clone {
         let field_names = fields
             .iter()
             .map(|field| context.names().field_text(mir, field.name))
@@ -339,7 +351,7 @@ fn emit_interface_type(
             &field_types,
             true,
         );
-        if interface_supports_partial_eq {
+        if needs_bounded_impls && interface_supports_partial_eq {
             emit_partial_eq_impl_for_value_class(
                 writer,
                 &name,
@@ -500,9 +512,18 @@ fn emit_class_type(
         .carries_class_identity(class.name)
         .then(|| crate::class_identity::identity_literal(mir, class.name));
     let default_derive = if identity.is_some() { "" } else { ", Default" };
+    // A callback class derives its `Clone`, which bounds `T` by `Clone` alone:
+    // not enough for a field that is another generated class of `T`.
+    let derives_clone = !is_generic
+        || has_function_field
+            && !fields
+                .iter()
+                .any(|field| nests_type_param_in_nominal(mir, field.ty, false));
     let mut serde_derived = false;
     if has_function_field {
-        writer.line("#[derive(Clone)]");
+        if derives_clone {
+            writer.line("#[derive(Clone)]");
+        }
         writer.line("#[allow(dead_code)]");
     } else if is_generic {
         writer.line("#[allow(dead_code)]");
@@ -593,9 +614,9 @@ fn emit_class_type(
         }
     }
     // A generic value class also loses its `Clone` and `PartialEq` derives
-    // for the same reason, so those are spelled out too. The callback case
-    // keeps `#[derive(Clone)]` (its `dyn Fn` field is an `Rc`, and it has no
-    // `PartialEq` to begin with), so this is the generic case only.
+    // for the same reason, so those are spelled out too. The callback case has
+    // no `PartialEq` to begin with, and keeps `#[derive(Clone)]` (its `dyn Fn`
+    // field is an `Rc`) unless another field is a generated class of `T`.
     //
     // Both bound their FIELD TYPES in a `where` clause rather than bounding
     // `T`. That is the exact requirement of a field-by-field body, and it is
@@ -605,7 +626,7 @@ fn emit_class_type(
     // `TrieRouter<T> { root: Node<T> }` needs `Node<T>: Clone`, which pulls
     // the whole generated bound set — a requirement of `Node`, not of
     // `TrieRouter`, and one only its own use sites can discharge.
-    if is_generic && !has_function_field {
+    if !derives_clone {
         let mut field_names = fields
             .iter()
             .map(|field| context.names().field_text(mir, field.name))

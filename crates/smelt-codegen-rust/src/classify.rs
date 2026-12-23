@@ -1076,7 +1076,7 @@ fn record_property_type(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_hi
 }
 
 /// `ty` without its optional layers.
-fn strip_optionals(mir: &Mir, mut ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
+pub(crate) fn strip_optionals(mir: &Mir, mut ty: smelt_hir::TypeId) -> smelt_hir::TypeId {
     while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
         ty = *inner;
     }

@@ -409,6 +409,9 @@ impl FunctionEmitter<'_> {
                 let _bound_conversion = self
                     .current_function_has_type_param(*name)
                     .then(|| self.context.bound_conversion());
+                if let Some(erased) = self.erased_by_policy(*name, value_text)? {
+                    return Ok(erased);
+                }
                 // Through `smelt_into_shared_unknown`, not the plain impl: a
                 // `T` bound to a mutable object (a string-keyed record) must
                 // stay that one object behind the erased handle. Every
@@ -591,6 +594,9 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Function(function)) => self.erase_function_value(value_text, function, value),
             Some(Type::Union(_)) if self.concrete_union_members(ty).is_some() => {
+                if let Some(erased) = self.erased_union_by_policy(ty, value_text)? {
+                    return Ok(erased);
+                }
                 Ok(value_text.postfix(self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()"))))
             }
             Some(Type::Union(_)) => Ok(value_text.to_owned()),

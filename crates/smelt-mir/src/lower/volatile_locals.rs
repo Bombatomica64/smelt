@@ -23,7 +23,9 @@
 //! field nothing in the crate can write cannot change, so its read stays a
 //! place; a keyed write with a non-literal key (`o[k] = v`) or an
 //! `Object.assign` can write any field of a receiver of the target's type (of
-//! any receiver when the target is wholly erased).
+//! any receiver when the target is wholly erased). A member read of an erased
+//! value throws when the value is absent, and does so before the sibling runs, so
+//! it is snapshotted whatever its name.
 //! A property read on a string-keyed record of erased values can itself run a
 //! getter, so it counts as running code and is snapshotted ahead of a later
 //! sibling that runs code or reads a module global.
@@ -35,11 +37,20 @@
 //! `log(re.lastIndex, re.test(s))`. The rule is keyed by type, as the field
 //! write rule is, and touches no other read.
 //!
+//! `a && b` and `a || b` between booleans evaluate `b` only when `a` does not
+//! decide. As one operation they evaluate both, which nothing can tell while `b`
+//! only reads; one whose `b` can run code or throw is lowered as a branch
+//! ([`VolatileLocals::is_branch`]).
+//!
 //! [`LoweringCtx::lower_expr`]: super::context::LoweringCtx
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, Stmt, Type, TypeInterner};
+use smelt_hir::{
+    BinOp, Body, BodyId, ClosureExpr, ExprId, ExprKind, LocalId, Stmt, Type, TypeInterner,
+};
+
+use super::erased_receivers::ErasedReceivers;
 
 /// The volatile locals of every HIR body; see the module docs.
 #[derive(Debug, Default)]
@@ -48,6 +59,10 @@ pub(super) struct VolatileLocals {
     by_body: HashMap<BodyId, HashSet<LocalId>>,
     /// Field and element reads a later sibling can invalidate, by owning body.
     early_reads: HashMap<BodyId, HashSet<ExprId>>,
+    /// The `&&` and `||` whose right side must not run needlessly, by body.
+    branches: HashMap<BodyId, HashSet<ExprId>>,
+    /// The types whose members are read off an erased value.
+    erased: ErasedReceivers,
 }
 
 impl VolatileLocals {
@@ -77,15 +92,28 @@ impl VolatileLocals {
         }
         spread_into_captures(&krate.bodies, &mut by_body);
         let assigned_fields = assigned_fields(krate);
+        let erased = ErasedReceivers::of_hir(krate);
         let early_reads = krate
             .bodies
             .iter()
-            .map(|body| (body.id, early_reads(body, krate, &assigned_fields)))
+            .map(|body| (body.id, early_reads(body, krate, &assigned_fields, &erased)))
+            .collect();
+        let branches = krate
+            .bodies
+            .iter()
+            .map(|body| (body.id, branches(body, &krate.types, &erased)))
             .collect();
         Self {
             by_body,
             early_reads,
+            branches,
+            erased,
         }
+    }
+
+    /// The types whose members are read off an erased value.
+    pub(super) const fn erased_receivers(&self) -> &ErasedReceivers {
+        &self.erased
     }
 
     /// Whether `local` of `body` is volatile.
@@ -101,6 +129,95 @@ impl VolatileLocals {
             .get(&body)
             .is_some_and(|reads| reads.contains(&expr))
     }
+
+    /// Whether `expr` of `body` is an `&&` or `||` to lower as a branch.
+    pub(super) fn is_branch(&self, body: BodyId, expr: ExprId) -> bool {
+        self.branches
+            .get(&body)
+            .is_some_and(|branches| branches.contains(&expr))
+    }
+}
+
+/// The `&&` and `||` of `body` whose right side can run code or throw.
+fn branches(body: &Body, types: &TypeInterner, erased: &ErasedReceivers) -> HashSet<ExprId> {
+    let mut runs_code = HashMap::new();
+    let mut throws = HashMap::new();
+    (0..)
+        .map(ExprId)
+        .zip(&body.exprs)
+        .filter_map(|(id, expr)| {
+            let ExprKind::BinOp {
+                op: BinOp::And | BinOp::Or,
+                rhs,
+                ..
+            } = expr.kind
+            else {
+                return None;
+            };
+            Some((id, rhs))
+        })
+        .filter(|(_, rhs)| {
+            can_run_code(body, types, *rhs, &mut runs_code)
+                || can_throw(body, types, erased, *rhs, &mut throws)
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Whether evaluating `id` can throw without running source code: an op of it is
+/// fallible, or is a read that checks its value. `memo` is as in
+/// [`reads_global`].
+fn can_throw(
+    body: &Body,
+    types: &TypeInterner,
+    erased: &ErasedReceivers,
+    id: ExprId,
+    memo: &mut HashMap<ExprId, bool>,
+) -> bool {
+    if let Some(known) = memo.get(&id) {
+        return *known;
+    }
+    let answer = expr_kind(body, id).is_some_and(|kind| {
+        kind.is_fallible()
+            || is_checked_read(body, types, erased, kind)
+            || children(kind)
+                .into_iter()
+                .any(|child| can_throw(body, types, erased, child, memo))
+    });
+    memo.insert(id, answer);
+    answer
+}
+
+/// Whether `kind` reads a value through a check that fails for some: a member of
+/// an erased value, a value that has to be present, or one taken as a narrower
+/// type than it is held at.
+fn is_checked_read(
+    body: &Body,
+    types: &TypeInterner,
+    erased: &ErasedReceivers,
+    kind: &ExprKind,
+) -> bool {
+    if let ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. } = kind {
+        return expr_type(body, *receiver)
+            .is_some_and(|ty| erased.member_read_can_throw(types, ty));
+    }
+    if let ExprKind::TypeAssert { value } = kind {
+        return matches!(
+            expr_type(body, *value).and_then(|ty| types.get(ty)),
+            Some(Type::Optional(..) | Type::Unknown | Type::Union(_))
+        );
+    }
+    matches!(
+        kind,
+        ExprKind::PresentValue { .. } | ExprKind::UnknownCast { .. }
+    )
+}
+
+/// The type of the expression at `id` of `body`.
+fn expr_type(body: &Body, id: ExprId) -> Option<smelt_hir::TypeId> {
+    body.exprs
+        .get(usize::try_from(id.0).ok()?)
+        .map(|expr| expr.ty)
 }
 
 /// The direct child expressions of `kind`, in evaluation order.
@@ -157,9 +274,9 @@ fn can_run_code(
 
 /// Whether `kind` is a property read that can run a getter: a field or element
 /// read on a string-keyed record of erased values, where an object literal
-/// stores its `get` and the read calls it. A read on a wholly erased value is
-/// left lazy, as it was: snapshotting it would add an erased temporary to
-/// every such read for the rare erased object that carries a getter.
+/// stores its `get` and the read calls it. A read of a wholly erased value is
+/// not counted: an erased object rarely carries a getter, and counting it would
+/// add an erased temporary to every read ahead of one.
 fn read_may_run_accessor(body: &Body, types: &TypeInterner, kind: &ExprKind) -> bool {
     let (ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) = kind else {
         return false;
@@ -330,6 +447,7 @@ fn early_reads(
     body: &Body,
     krate: &smelt_hir::Crate,
     assigned_fields: &FieldWrites,
+    erased: &ErasedReceivers,
 ) -> HashSet<ExprId> {
     let types = &krate.types;
     // One memo per question, each keyed by expression within this body and
@@ -364,9 +482,11 @@ fn early_reads(
                         .ok()
                         .and_then(|index| body.exprs.get(index))
                         .map(|receiver_expr| receiver_expr.ty);
-                    krate.symbols.get(*field).is_some_and(|name| {
-                        receiver_ty.is_some_and(|ty| assigned_fields.may_write(types, ty, name))
-                    })
+                    // One that can throw throws before the later sibling runs.
+                    receiver_ty.is_some_and(|ty| erased.member_read_can_throw(types, ty))
+                        || krate.symbols.get(*field).is_some_and(|name| {
+                            receiver_ty.is_some_and(|ty| assigned_fields.may_write(types, ty, name))
+                        })
                 }
                 Some(ExprKind::Index { .. }) => true,
                 _ => false,

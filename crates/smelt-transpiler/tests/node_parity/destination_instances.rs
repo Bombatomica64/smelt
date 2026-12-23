@@ -134,6 +134,96 @@ fn destination_instances() -> TestResult {
     )
 }
 
+/// An argument that may be `null` enters the wider type like any other value.
+///
+/// Rule: `noted(value)` with a `number | null` into a `Box<number | string |
+/// null>` is instantiated at the wider type, and the callee is told that the
+/// absent value of its `T` is `null`. One that only moves its `T` is told
+/// nothing.
+///
+/// Behaviour, against Node: the callee reads `null` where `null` was given and
+/// `undefined` where `undefined` was, and a string written afterwards through a
+/// second name of the box is seen by both. Before, none of these calls compiled
+/// (`E0308`). Type preservation: the result has the destination's type, with
+/// nothing erased.
+#[test]
+fn destination_instances_null() -> TestResult {
+    let program = verified_program("destination_instances_null", &[])?;
+    let null = "SmeltNullAbsence<SmeltOwnAbsence>";
+    for (callee, policy, calls) in [
+        ("noted", null.to_owned(), 1),
+        ("passed", null.to_owned(), 1),
+        ("filled", null.to_owned(), 1),
+        ("noted", "SmeltOwnAbsence".to_owned(), 1),
+        ("passed", format!("SmeltUndefinedAbsence<{null}>"), 2),
+    ] {
+        ensure_eq(
+            &program
+                .matches(&format!(" = {callee}::<_, {policy}>("))
+                .count(),
+            &calls,
+            format!("widened calls of `{callee}` told `{policy}`:\n{program}"),
+        )?;
+    }
+    let report = attribution("destination_instances_null.ts")?;
+    for (owner, callee) in [
+        ("maybe_null", "boxed"),
+        ("noted_null", "noted"),
+        ("passed_null", "passed"),
+        ("filled_null", "filled"),
+        ("noted_undefined", "noted"),
+        ("null_into_both", "passed"),
+        ("undefined_into_both", "passed"),
+    ] {
+        let argument = type_argument(&report, owner, callee, "T")?;
+        let wider = argument
+            .pointer("/destination/taken/rust")
+            .and_then(Value::as_str);
+        ensure(
+            wider.is_some_and(|rust| rust.contains("SmeltUnion")) && entered_at(&argument) == wider,
+            format!("`{callee}` in `{owner}` enters at the union: {argument:#}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// An object that is exactly one arm of the wider union enters it as itself.
+///
+/// Rule: `boxed(xs)` with a `number[]` into a `Box<number[] | string>` is
+/// instantiated at the union, and the arm holds the caller's handle. An object
+/// that would have to be converted keeps the call as it was.
+///
+/// Behaviour, against Node, for a list, a record, a dictionary, a class
+/// instance and a `Map`: a write through the original shows in the box and the
+/// other way round, and the two are `===`. Before, none of these calls compiled
+/// (`E0308`). Type preservation: the box is the destination's, with nothing
+/// erased.
+#[test]
+fn destination_instances_object_arm() -> TestResult {
+    verified_program("destination_instances_object_arm", &[])?;
+    let report = attribution("destination_instances_object_arm.ts")?;
+    for (owner, callee) in [
+        ("lists", "boxed"),
+        ("points", "boxed"),
+        ("dictionaries", "boxed"),
+        ("instances", "noted"),
+        ("maps", "noted"),
+        ("absent", "noted"),
+        ("fallback", "maybe"),
+        ("both", "boxed"),
+    ] {
+        let argument = type_argument(&report, owner, callee, "T")?;
+        let wider = argument
+            .pointer("/destination/taken/rust")
+            .and_then(Value::as_str);
+        ensure(
+            wider.is_some_and(|rust| rust.contains("SmeltUnion")) && entered_at(&argument) == wider,
+            format!("`{callee}` in `{owner}` enters at the union: {argument:#}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A call whose argument would not enter by wrapping keeps its own instance,
 /// and the report says why.
 #[test]
@@ -145,18 +235,13 @@ fn destination_instances_kept() -> TestResult {
         (
             "object",
             "boxed",
-            "an argument is an object, not a value to wrap",
+            "an argument is an object of another type than the wider one holds",
         ),
         ("list", "first", container),
         ("callback", "made", container),
         ("instance", "again", container),
         ("rest", "many", container),
         ("consumer", "seen", container),
-        (
-            "maybe_null",
-            "boxed",
-            "an argument may be null, which its erased value cannot tell",
-        ),
         ("bound_union", "limited", bound),
         ("bound_sized", "sized", bound),
     ] {

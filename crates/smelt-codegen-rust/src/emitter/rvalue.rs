@@ -474,6 +474,9 @@ impl FunctionEmitter<'_> {
             Rvalue::OptionalCoalesce { optional, fallback } => {
                 self.optional_coalesce_expr(optional, fallback, dest_ty)
             }
+            Rvalue::OptionalDefault { optional, fallback } => {
+                self.optional_default_expr(optional, fallback, dest_ty)
+            }
             // A `rebound` check is fallible and emitted as a call terminator
             // (`rebound_instance_of_call`); an assignment holds only the plain one.
             Rvalue::InstanceOf {
@@ -662,7 +665,17 @@ impl FunctionEmitter<'_> {
                 haystack,
                 affix,
             } => self.string_remove_affix_expr(*op, haystack, affix),
-            Rvalue::StringRepeat { operand, count } => self.string_repeat_expr(operand, count),
+            Rvalue::StringRepeat {
+                operand,
+                count,
+                count_checked,
+            } => {
+                if *count_checked {
+                    self.checked_string_repeat_expr(operand, count)
+                } else {
+                    self.string_repeat_expr(operand, count)
+                }
+            }
             Rvalue::StringPad {
                 op,
                 operand,

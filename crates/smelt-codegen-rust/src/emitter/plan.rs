@@ -24,6 +24,7 @@ use smelt_hir::Symbol;
 use smelt_mir::{FuncId, Mir, MirFunction};
 
 use super::EmitContext;
+use super::absence_policy::AbsencePolicies;
 use super::body_analyses::BodyAnalyses;
 use super::call_decision::{self, CallDecisions};
 use super::generic_trial::GenericDemotions;
@@ -50,6 +51,8 @@ pub(crate) struct RepresentationPlan {
     body_analyses: Rc<BodyAnalyses>,
     /// What each call decided under that set.
     calls: Rc<CallDecisions>,
+    /// The type parameters told which absent value their `None` is.
+    absences: Rc<AbsencePolicies>,
 }
 
 impl RepresentationPlan {
@@ -98,20 +101,28 @@ impl RepresentationPlan {
         // arguments a call pins are read from the MIR's types, the emitted
         // signatures and the generic functions decided above
         // (`decide_call_monomorphization`), so the links stay settled.
-        let mut calls = call_decision::decide_calls(mir, &context)?;
-        let list_links = list_links::settle(mir, &context, &calls)?;
+        let mut decided_calls = call_decision::decide_calls(mir, &context)?;
+        let list_links = list_links::settle(mir, &context, &decided_calls)?;
         if list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
             context.linked_functions.clone_from(&list_links.functions);
             let linked = call_decision::decide_calls(mir, &context)?;
             debug_assert!(
-                call_decision::erase_the_same_calls(&calls, &linked),
+                call_decision::erase_the_same_calls(&decided_calls, &linked),
                 "linking the program's lists changes which calls erase"
             );
-            calls = linked;
+            decided_calls = linked;
+        }
+        let calls = Rc::new(decided_calls);
+        context.call_decisions = Some(Rc::clone(&calls));
+        context.absences = Rc::new(AbsencePolicies::decide(mir, &context)?);
+        if !context.absences.is_empty() {
+            let decided = AbsencePolicies::clone(&context.absences);
+            context.absences = Rc::new(decided.with_definitions(mir, &context)?);
         }
         Ok(Self {
-            calls: Rc::new(calls),
+            calls,
+            absences: Rc::clone(&context.absences),
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
             list_links,
@@ -138,6 +149,12 @@ impl RepresentationPlan {
     /// [`GenericsCarrier::Always`] it may not.
     pub(crate) const fn carrier(&self) -> GenericsCarrier {
         self.carrier
+    }
+
+    /// The type parameters told which absent value their `None` is.
+    #[cfg(test)]
+    pub(crate) fn absences(&self) -> &AbsencePolicies {
+        &self.absences
     }
 
     /// The free functions that emit real Rust generics.
@@ -203,6 +220,10 @@ impl PlannedContext {
             .linked_functions
             .clone_from(&plan.list_links.functions);
         context.call_decisions = Some(Rc::clone(&plan.calls));
+        context.absences = Rc::clone(&plan.absences);
+        if !plan.absences.is_empty() {
+            context.demand = context.demand.with_need(Need::Absences);
+        }
         context.set_startup(startup);
         Ok(Self(context))
     }

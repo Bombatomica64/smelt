@@ -11,8 +11,8 @@ use crate::lowering::{ConstCollection, ConstLiteral, EnumFacts, RestParam};
 use crate::module_graph::EarlyReads;
 use crate::module_references::ModuleReferences;
 use smelt_hir::{
-    Crate as HirCrate, ExprKind, Field, FileId, FunctionType, ItemId, Literal, Span, TypeId,
-    TypeParamDef,
+    Absence, Crate as HirCrate, ExprKind, Field, FileId, FunctionType, ItemId, Literal, Span,
+    TypeId, TypeParamDef,
 };
 
 /// Reusable value stored in a static object constant.
@@ -292,15 +292,55 @@ pub struct RecordReadFacts {
     /// captures a local under a new id with the same declaration span, so the
     /// span is what identifies the binding everywhere.
     pub absent_locals: HashSet<SourceSpan>,
+    /// The values a type assertion (`x!`, `x as T`) types as present although
+    /// `x` may be absent. An assertion does nothing at run time.
+    pub asserted_present: HashSet<SourceSpan>,
     /// The expressions used where JavaScript needs an object.
     pub object_positions: HashMap<SourceSpan, ObjectPosition>,
+}
+
+/// What JavaScript does with a value it needs an object for, which decides the
+/// message of the `TypeError` an absent one throws.
+#[derive(Clone, Debug)]
+pub enum ObjectUse {
+    /// `x.name` or `x[key]`, with the name when the source spells it.
+    Read(Option<String>),
+    /// `x.name = v` or `x[key] = v`, likewise.
+    Write(Option<String>),
+    /// `[...x]`, `for (const item of x)`, `const [a] = x`.
+    Iterate,
+    /// `const { name } = x`.
+    Destructure,
+    /// Any other, whose message does not name the value.
+    Other(String),
+}
+
+impl ObjectUse {
+    /// The message of the `TypeError` when the value is `absence`.
+    #[must_use]
+    pub fn message(&self, absence: Absence) -> String {
+        let value = absence.js_text();
+        match self {
+            Self::Read(Some(name)) => {
+                format!("Cannot read properties of {value} (reading '{name}')")
+            }
+            Self::Read(None) => format!("Cannot read properties of {value}"),
+            Self::Write(Some(name)) => {
+                format!("Cannot set properties of {value} (setting '{name}')")
+            }
+            Self::Write(None) => format!("Cannot set properties of {value}"),
+            Self::Iterate => format!("{value} is not iterable"),
+            Self::Destructure => format!("Cannot destructure '{value}' as it is {value}."),
+            Self::Other(message) => message.clone(),
+        }
+    }
 }
 
 /// A use of an expression that needs an object.
 #[derive(Clone, Debug)]
 pub struct ObjectPosition {
-    /// The message of the `TypeError` an absent value throws there.
-    pub message: String,
+    /// What the use does with it.
+    pub object_use: ObjectUse,
     /// The name the use is a function of (`Object` in `Object.keys(x)`), when
     /// it only needs an object if that name is the host's.
     pub host: Option<String>,

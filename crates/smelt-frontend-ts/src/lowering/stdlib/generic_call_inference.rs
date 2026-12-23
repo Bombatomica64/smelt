@@ -492,16 +492,27 @@ impl ModuleBuilder<'_> {
         {
             for name in open {
                 if let Some(bound) = found.get(&name)
-                    && !self.type_mentions_unknown(*bound)
-                    && !self.mentions_type_params(*bound, type_params)
-                    && !self.type_mentions_void(*bound)
-                    && !self.type_mentions_never(*bound)
+                    && self.settles_open_type_param(*bound, type_params)
                 {
                     let bound = self.inferred_tuple_as_list(*bound, false);
                     substitutions.insert(name, bound);
                 }
             }
         }
+    }
+
+    /// Whether `bound`, the checker's answer for a type parameter no argument
+    /// settled, is one to take: it has no part the checker left open, and names
+    /// none of the callee's own `type_params`.
+    pub(in crate::lowering) fn settles_open_type_param(
+        &self,
+        bound: smelt_hir::TypeId,
+        type_params: &[TypeParamDef],
+    ) -> bool {
+        !self.type_mentions_unknown(bound)
+            && !self.mentions_type_params(bound, type_params)
+            && !self.type_mentions_void(bound)
+            && !self.type_mentions_never(bound)
     }
 
     /// Replace bindings with the wider candidates of a call's arguments

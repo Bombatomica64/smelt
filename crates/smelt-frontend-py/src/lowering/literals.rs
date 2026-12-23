@@ -904,7 +904,11 @@ impl ModuleBuilder<'_> {
         let size = self.py_int_as_size(count, body);
         let ty = Self::expr_ty(body, operand);
         Some(body.push_expr(HirExpr {
-            kind: ExprKind::StringRepeat { operand, count: size },
+            kind: ExprKind::StringRepeat {
+                operand,
+                count: size,
+                count_checked: false,
+            },
             ty,
             span,
         }))

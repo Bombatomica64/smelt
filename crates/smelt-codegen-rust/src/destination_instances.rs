@@ -18,11 +18,13 @@
 //! whose result goes to one place:
 //!
 //! - every argument whose parameter spells the widened `T` **enters by
-//!   wrapping**: it is a plain value (a number, a string, an absent value, a
-//!   union or optional of those) put into the union or the optional. The
-//!   callee cannot tell that from the narrower call, since it only knows its
-//!   `T`. An argument that is an object, or a parameter holding `T` inside
-//!   something else (`T[]`, `Box<T>`, a callback), keeps the call as it was;
+//!   wrapping**: it is put into the union or the optional as it is. The callee
+//!   cannot tell that from the narrower call, since it only knows its `T`. A
+//!   number or a string is copied there; an object has the very type of an arm,
+//!   so the arm holds the same handle and a write through either name shows in
+//!   the other. An object that would have to be converted, or a parameter
+//!   holding `T` inside something else (`T[]`, `Box<T>`, a callback), keeps the
+//!   call as it was;
 //! - every use of `T` is widened together, `pair(3, 4)` into `Pair<number |
 //!   string>` passing two unions;
 //! - the wider type satisfies the bound `T` is declared with.
@@ -65,8 +67,8 @@ use crate::generic_bindings::{
 /// Why a call whose destination asks for a wider instance keeps its own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum KeptInstance {
-    /// An argument for a widened type parameter is an object, which would be
-    /// wrapped or rebuilt as something else.
+    /// An argument for a widened type parameter is an object of no arm's own
+    /// type, which would be rebuilt as something else.
     ObjectArgument,
     /// A parameter holds the type parameter inside another type (`T[]`,
     /// `Box<T>`, a callback).
@@ -79,22 +81,20 @@ pub(crate) enum KeptInstance {
     Bound,
     /// The wider type has an erased part.
     Erased,
-    /// The wider type holds `null` and an argument may be `null`: a callee that
-    /// erases its `T` could not tell it from `undefined`.
-    NullArgument,
 }
 
 impl KeptInstance {
     /// The reason in words, for the attribution report.
     pub(crate) const fn reason(self) -> &'static str {
         match self {
-            Self::ObjectArgument => "an argument is an object, not a value to wrap",
+            Self::ObjectArgument => {
+                "an argument is an object of another type than the wider one holds"
+            }
             Self::InsideAnotherType => "a parameter holds it inside another type",
             Self::NoArgument => "a parameter that spells it has no argument of its own",
             Self::DoesNotEnter => "an argument has no place in the wider type",
             Self::Bound => "the wider type does not satisfy its bound",
             Self::Erased => "the wider type has an erased part",
-            Self::NullArgument => "an argument may be null, which its erased value cannot tell",
         }
     }
 }
@@ -172,14 +172,12 @@ pub(crate) fn instance_at_destination(
         if slot == Some(*arg) {
             continue;
         }
-        if !is_plain_value(mir, *arg) {
-            return Err(KeptInstance::ObjectArgument);
-        }
         if !slot.is_some_and(|wanted| injects(mir, call.language, *arg, wanted)) {
-            return Err(KeptInstance::DoesNotEnter);
-        }
-        if mentioned.iter().any(|(_, wide)| holds_null(mir, *wide)) && holds_null(mir, *arg) {
-            return Err(KeptInstance::NullArgument);
+            return Err(if is_plain_value(mir, *arg) {
+                KeptInstance::DoesNotEnter
+            } else {
+                KeptInstance::ObjectArgument
+            });
         }
     }
     Ok(wider)
@@ -321,18 +319,6 @@ fn is_plain_value(mir: &Mir, ty: TypeId) -> bool {
         ) => true,
         Some(Type::Optional(inner, _)) => is_plain_value(mir, *inner),
         Some(Type::Union(arms)) => arms.iter().all(|arm| is_plain_value(mir, *arm)),
-        _ => false,
-    }
-}
-
-/// Whether `null` is a value of `ty` itself.
-fn holds_null(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::None(absence)) => *absence == smelt_hir::Absence::Null,
-        Some(Type::Optional(inner, absence)) => {
-            *absence == smelt_hir::Absence::Null || holds_null(mir, *inner)
-        }
-        Some(Type::Union(arms)) => arms.iter().any(|arm| holds_null(mir, *arm)),
         _ => false,
     }
 }

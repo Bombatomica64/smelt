@@ -630,6 +630,7 @@ fn rewrite_site(
                 binding: Operand::Copy(Place::Local(*local)),
                 unbound: body.unbound_read(*local),
             },
+            ty: None,
             dest: body.unit_temp(*local)?,
         });
     }

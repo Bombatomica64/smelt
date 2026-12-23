@@ -48,7 +48,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `base` is this method's own receiver.
-    fn is_method_receiver(&self, base: LocalId) -> bool {
+    pub(super) fn is_method_receiver(&self, base: LocalId) -> bool {
         matches!(self.function.origin, HirOrigin::ClassMethod { .. })
             && self.function.params.first() == Some(&base)
     }

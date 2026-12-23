@@ -1268,14 +1268,14 @@ function isUndefined(value?: number): boolean {
     ensure!(first_body.exprs.iter().any(|expr| matches!(
         expr.kind,
         ExprKind::UnknownIs {
-            kind: smelt_hir::UnknownKind::Null,
+            kind: smelt_hir::UnknownKind::Number,
             ..
         }
     )));
     ensure!(second_body.exprs.iter().any(|expr| matches!(
         expr.kind,
         ExprKind::UnknownIs {
-            kind: smelt_hir::UnknownKind::Null,
+            kind: smelt_hir::UnknownKind::Undefined,
             ..
         }
     )));

@@ -521,7 +521,13 @@ fn smelt_plain_object_field(own: Option<SmeltUnknown>, field: &str, receiver: im
     match smelt_resolve_accessor(own.unwrap_or(SmeltUnknown::Undefined), receiver) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value }
 }
 
-/// Read a property off any erased value (JS `value.field`).
+/// Throw JavaScript's `TypeError` for reading `field` off an absent value.
+fn smelt_throw_absent_member(value: &SmeltUnknown, field: &str) -> ! {
+    let absent = if smelt_unknown_is_undefined(value) { "undefined" } else { "null" };
+    smelt_throw_builtin_error("TypeError", format!("Cannot read properties of {absent} (reading '{field}')"))
+}
+
+/// Read a property off any erased value (JS `value.field`); an absent value throws.
 fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     /*@if construct*/if let Some(answer) = smelt_proxy_get(value, field) { return answer; }/*@end*/
     match value {
@@ -564,6 +570,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         //~ operation for a promise the static types lost (see
         //~ `smelt_promise_member`).
         SmeltUnknown::Promise(promise) => smelt_promise_member(promise, field),
+        SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_member(value, field),
         _ => SmeltUnknown::Undefined,
     }
 }

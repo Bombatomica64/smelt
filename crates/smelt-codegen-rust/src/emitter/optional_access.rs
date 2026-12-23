@@ -59,9 +59,14 @@ impl FunctionEmitter<'_> {
                 )));
             }
             let mapped = self.rendered_at_type(&value, field_ty, dest_ty, &self.render_scope())?;
+            let absent = if matches!(self.mir.types.get(dest_ty), Some(Type::Unknown)) {
+                self.absent_value()?
+            } else {
+                self.default_value(dest_ty)?
+            };
             Ok(receiver_text.postfix(format!(
                 ".as_ref().map_or({}, |_smelt_value| {mapped})",
-                self.default_value(dest_ty)?.delimited(),
+                absent.delimited(),
                 mapped = mapped.delimited()
             )))
         } else {
@@ -378,12 +383,30 @@ impl FunctionEmitter<'_> {
     ) -> Result<(RustExpr, TypeId, bool), EmitError> {
         let receiver_ty = self.operand_ty(receiver)?;
         let receiver_text = self.operand_expr(receiver)?;
+        // An erased receiver holds its absence as a tag, under any `Option`
+        // around it: `?.` tests the value, and a read off an absent one throws.
+        let (base, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, receiver_ty);
+        if self.renders_erased(base)? {
+            let value = receiver_text.cloned_value();
+            let held = match (undefined, null) {
+                (true, true) => value.postfix(".flatten()"),
+                (false, false) => {
+                    RustExpr::chain(format!("Some({value})", value = value.delimited()))
+                }
+                _ => value,
+            };
+            return Ok((
+                held.postfix(".filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value))"),
+                base,
+                true,
+            ));
+        }
         // `?.` on a `T | null | undefined` (`Option<Option<T>>`) reads `T`
         // when present at both layers: the two absences are one `None` here.
         if let Some(&Type::Optional(inner, _)) = self.mir.types.get(receiver_ty)
             && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
         {
-            let base = smelt_hir::type_normalize::peel_optional(&self.mir.types, receiver_ty).0;
             return Ok((
                 receiver_text.cloned_value().postfix(".flatten()"),
                 base,
@@ -395,6 +418,35 @@ impl FunctionEmitter<'_> {
         } else {
             Ok((receiver_text, receiver_ty, false))
         }
+    }
+
+    /// Emits a parameter default: `optional`, or `fallback` when it is
+    /// `undefined`. A `null` is kept, by the inner type of the optional.
+    pub(super) fn optional_default_expr(
+        &self,
+        optional: &Operand,
+        fallback: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(optional)?) else {
+            return Err(EmitError::new("a parameter default reads an optional"));
+        };
+        let optional_text = self.operand_expr(optional)?;
+        let fallback_text = self.value_at_type(fallback, *inner)?;
+        // `Some` of an erased value can hold `undefined` itself: an argument
+        // that was passed, but erased.
+        let selected = if matches!(self.mir.types.get(*inner), Some(Type::Unknown)) {
+            optional_text.postfix(format!(
+                ".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value)).unwrap_or_else(|| {fallback_text})",
+                fallback_text = fallback_text.delimited()
+            ))
+        } else {
+            optional_text.postfix(format!(
+                ".unwrap_or_else(|| {fallback_text})",
+                fallback_text = fallback_text.delimited()
+            ))
+        };
+        self.rendered_at_type(&selected, *inner, dest_ty, &self.render_scope())
     }
 
     /// Emits TypeScript nullish coalescing for optional operands.

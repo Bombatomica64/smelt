@@ -43,13 +43,13 @@ use crate::list_escape::{
     rvalue_value_uses,
 };
 use crate::{
-    BasicBlock, BlockId, BodyOwner, ExceptionHandler, LocalDecl, LocalId, LocalInit, LocalKind,
-    Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, ExceptionHandler, LocalDecl, LocalId, LocalKind, Mir, Operand,
+    Place, Read, Rvalue, Statement, Terminator,
 };
 
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
-use super::checked_reads::{Check, guard_statement, insert_checks};
+use super::checked_reads::{Check, call_destinations, guard_statement, insert_checks, push_temp};
 
 /// A list as a body names it. A place base is always a local, so a list
 /// further in is read through a temporary of its own.
@@ -869,14 +869,15 @@ fn insert_sites(
 ) -> Result<(), String> {
     // From the last position back, so a split never moves a site still to go.
     sites.sort_by_key(|site| std::cmp::Reverse((site.block.0, site.position)));
+    let call_dests = call_destinations(locals, blocks);
     for site in sites {
         let unwind = Some(site.handler);
         let first_new = blocks.len();
         let lists = match site.need {
             CheckNeed::Settle(lists) => lists,
             CheckNeed::Guard => {
-                let tail = guard_statement(locals, blocks, site.block, site.position, unwind)?;
-                marks.split(site.block, site.position.saturating_add(1), first_new, tail);
+                let at = (site.block, site.position);
+                guard_statement(locals, blocks, marks, &call_dests, at)?;
                 continue;
             }
         };
@@ -887,19 +888,12 @@ fn insert_sites(
                 .get(local.index())
                 .ok_or_else(|| format!("local {} is out of range", local.0))?
                 .span;
-            let dest = LocalId(
-                u32::try_from(locals.len()).map_err(|error| format!("too many locals: {error}"))?,
-            );
-            locals.push(LocalDecl {
-                ty: none_ty,
-                kind: LocalKind::Temp,
-                span,
-                init: LocalInit::Definite,
-            });
+            let dest = push_temp(locals, none_ty, span)?;
             checks.push(Check {
                 op: Rvalue::ListCheck {
                     list: list.operand(),
                 },
+                ty: None,
                 dest,
             });
         }

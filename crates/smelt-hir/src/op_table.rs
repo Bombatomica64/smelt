@@ -622,10 +622,10 @@ macro_rules! op_group_transcribed {
             PresentValue {
                 /// The value that may be absent: an optional, or an erased value.
                 value: one,
-                /// The message of the `TypeError`.
-                message: [String],
+                /// The messages of the `TypeError`.
+                message: [$crate::AbsentMessage],
             }
-                => (format!("present {value} else {message:?}"));
+                => (format!("present {value} else {message}"));
             /// Evaluate a `Symbol(d)` call: a symbol no other evaluation returns.
             ///
             /// `base` is the call site's `symbol` constant. The first
@@ -773,13 +773,19 @@ macro_rules! op_group_transcribed {
             }
                 => (format!("string_{} {haystack}, {affix}", op.remove_text()));
             /// Repeat a string a numeric number of times.
+            ///
+            /// JavaScript throws a `RangeError` for a negative or infinite count
+            /// and for a result past its longest string. The op tests for it
+            /// unless the frontend proved the count is a small constant.
             StringRepeat {
                 /// String value to repeat.
                 operand: one,
                 /// Number of repetitions.
                 count: one,
+                /// Whether the count can be one JavaScript rejects.
+                count_checked: [bool],
             }
-                => (format!("string_repeat {operand}, {count}"));
+                => (format!("string_repeat {operand}, {count}{}", if *count_checked { " checked" } else { "" }));
             /// Pad a string to a target length.
             StringPad {
                 /// Padding side.
@@ -3437,6 +3443,16 @@ macro_rules! op_group_custom {
             }
                 // Both arms may become the result.
                 => (format!("{optional} ?? {fallback}"));
+            /// Return an optional value, or a fallback when it is `undefined`:
+            /// a parameter default, which keeps a `null`.
+            OptionalDefault {
+                /// Optional operand to inspect.
+                optional: one @ALIAS,
+                /// Fallback operand used when the optional is `undefined`.
+                fallback: one @ALIAS,
+            }
+                // Both arms may become the result.
+                => (format!("{optional} default {fallback}"));
             /// Push one item into a list and return the new length.
             ListPush {
                 /// List value to mutate.

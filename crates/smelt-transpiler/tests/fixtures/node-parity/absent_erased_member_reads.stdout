@@ -1,0 +1,213 @@
+name TypeError Cannot read properties of undefined (reading 'name')
+length TypeError Cannot read properties of undefined (reading 'length')
+size TypeError Cannot read properties of undefined (reading 'size')
+index TypeError Cannot read properties of undefined (reading 'k')
+number TypeError Cannot read properties of undefined (reading '0')
+dynamic TypeError Cannot read properties of undefined (reading 'dyn')
+nested TypeError Cannot read properties of undefined (reading 'a')
+call TypeError Cannot read properties of undefined (reading 'call')
+abort TypeError Cannot read properties of undefined (reading 'abort')
+typeof TypeError Cannot read properties of undefined (reading 'zip')
+?.name value undefined
+?.length value undefined
+?.[key] value undefined
+?.[at] value undefined
+?.[dyn] value undefined
+?.a.b value undefined
+?.a?.b value undefined
+?.missing?.x value undefined
+?.missing.x value undefined
+?.call value undefined
+?.valueOf value undefined
+?.abort value undefined
+?.run?.() value undefined
+?.constructor value true
+&& value undefined
+?? value d
+guard value no
+name TypeError Cannot read properties of null (reading 'name')
+length TypeError Cannot read properties of null (reading 'length')
+size TypeError Cannot read properties of null (reading 'size')
+index TypeError Cannot read properties of null (reading 'k')
+number TypeError Cannot read properties of null (reading '0')
+dynamic TypeError Cannot read properties of null (reading 'dyn')
+nested TypeError Cannot read properties of null (reading 'a')
+call TypeError Cannot read properties of null (reading 'call')
+abort TypeError Cannot read properties of null (reading 'abort')
+typeof TypeError Cannot read properties of null (reading 'zip')
+?.name value undefined
+?.length value undefined
+?.[key] value undefined
+?.[at] value undefined
+?.[dyn] value undefined
+?.a.b value undefined
+?.a?.b value undefined
+?.missing?.x value undefined
+?.missing.x value undefined
+?.call value undefined
+?.valueOf value undefined
+?.abort value undefined
+?.run?.() value undefined
+?.constructor value true
+&& value null
+?? value d
+guard value no
+name value undefined
+length value undefined
+size value undefined
+index value undefined
+number value undefined
+dynamic value undefined
+nested TypeError Cannot read properties of undefined (reading 'b')
+call value undefined
+abort value undefined
+typeof value undefined
+?.name value undefined
+?.length value undefined
+?.[key] value undefined
+?.[at] value undefined
+?.[dyn] value undefined
+?.a.b TypeError Cannot read properties of undefined (reading 'b')
+?.a?.b value undefined
+?.missing?.x value undefined
+?.missing.x TypeError Cannot read properties of undefined (reading 'x')
+?.call value undefined
+?.valueOf value function
+?.abort value undefined
+?.run?.() value undefined
+?.constructor value false
+&& value undefined
+?? value undefined
+guard value no
+name value undefined
+length value undefined
+size value undefined
+index value undefined
+number value undefined
+dynamic value undefined
+nested TypeError Cannot read properties of undefined (reading 'b')
+call value undefined
+abort value undefined
+typeof value undefined
+?.name value undefined
+?.length value undefined
+?.[key] value undefined
+?.[at] value undefined
+?.[dyn] value undefined
+?.a.b TypeError Cannot read properties of undefined (reading 'b')
+?.a?.b value undefined
+?.missing?.x value undefined
+?.missing.x TypeError Cannot read properties of undefined (reading 'x')
+?.call value undefined
+?.valueOf value function
+?.abort value undefined
+?.run?.() value undefined
+?.constructor value false
+&& value undefined
+?? value undefined
+guard value no
+name value undefined
+length value 3
+size value undefined
+index value undefined
+number value t
+dynamic value undefined
+nested TypeError Cannot read properties of undefined (reading 'b')
+call value undefined
+abort value undefined
+typeof value undefined
+?.name value undefined
+?.length value 3
+?.[key] value undefined
+?.[at] value t
+?.[dyn] value undefined
+?.a.b TypeError Cannot read properties of undefined (reading 'b')
+?.a?.b value undefined
+?.missing?.x value undefined
+?.missing.x TypeError Cannot read properties of undefined (reading 'x')
+?.call value undefined
+?.valueOf value function
+?.abort value undefined
+?.run?.() value undefined
+?.constructor value false
+&& value undefined
+?? value undefined
+guard value no
+name value undefined
+length value undefined
+size value undefined
+index value undefined
+number value undefined
+dynamic value undefined
+nested value 1
+call value undefined
+abort value undefined
+typeof value undefined
+?.name value undefined
+?.length value undefined
+?.[key] value undefined
+?.[at] value undefined
+?.[dyn] value undefined
+?.a.b value 1
+?.a?.b value 1
+?.missing?.x value undefined
+?.missing.x TypeError Cannot read properties of undefined (reading 'x')
+?.call value undefined
+?.valueOf value function
+?.abort value undefined
+?.run?.() value undefined
+?.constructor value false
+&& value undefined
+?? value undefined
+guard value 1
+name value undefined
+length value 1
+size value undefined
+index value undefined
+number value 7
+dynamic value undefined
+nested TypeError Cannot read properties of undefined (reading 'b')
+call value undefined
+abort value undefined
+typeof value undefined
+?.name value undefined
+?.length value 1
+?.[key] value undefined
+?.[at] value 7
+?.[dyn] value undefined
+?.a.b TypeError Cannot read properties of undefined (reading 'b')
+?.a?.b value undefined
+?.missing?.x value undefined
+?.missing.x TypeError Cannot read properties of undefined (reading 'x')
+?.call value undefined
+?.valueOf value function
+?.abort value undefined
+?.run?.() value undefined
+?.constructor value false
+&& value undefined
+?? value undefined
+guard value no
+t inner value undefined
+t inner.x value undefined
+t inner?.x value undefined
+t list0 value undefined
+t list0.x value undefined
+t list0?.x value undefined
+t inner value undefined
+t inner.x TypeError Cannot read properties of undefined (reading 'x')
+t inner?.x value undefined
+t list0 value undefined
+t list0.x value undefined
+t list0?.x value undefined
+t inner value 1
+t inner.x value undefined
+t inner?.x value undefined
+t list0 value undefined
+t list0.x TypeError Cannot read properties of undefined (reading 'x')
+t list0?.x value undefined
+t inner value [object Object]
+t inner.x value 2
+t inner?.x value 2
+t list0 value [object Object]
+t list0.x value 3
+t list0?.x value 3

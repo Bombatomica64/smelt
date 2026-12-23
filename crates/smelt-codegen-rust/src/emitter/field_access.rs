@@ -245,25 +245,15 @@ impl FunctionEmitter<'_> {
             } else {
                 receiver_text.to_owned().into_string()
             };
-            // `AbortController`/`AbortSignal` methods live on the host prototype,
-            // not as own fields of the erased marker record, so the own-field read
-            // below answers `null` for them and every `signal?.addEventListener(…)`
-            // collapsed to a no-op default callback — the reason an aborted signal
-            // never cancelled a pending `delay`. Bind them to the shared abort
-            // record through the same runtime helper the non-optional receiver
-            // path uses (see `place.rs`); the guard keeps ordinary objects that
-            // happen to own a field of that name on the plain read.
-            if matches!(
-                field_name,
-                "abort"
-                    | "addEventListener"
-                    | "removeEventListener"
-                    | "dispatchEvent"
-                    | "throwIfAborted"
-            ) {
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {scrutinee} {{ SmeltUnknown::Object(smelt_map) if smelt_host_method(&smelt_map, {field_name:?}).is_some() => smelt_host_method(&smelt_map, {field_name:?}).unwrap_or(SmeltUnknown::Undefined), SmeltUnknown::Object(smelt_map) => match smelt_map.get({field_name:?}).unwrap_or(SmeltUnknown::Null) {{ SmeltUnknown::Object(mut smelt_getter) if smelt_getter.contains_key(\"{SMELT_GET}\") => match smelt_getter.remove(\"{SMELT_GET}\") {{ Some(SmeltUnknown::Function(smelt_getter)) => (smelt_getter)(Vec::new()).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)), _ => SmeltUnknown::Null }}, value => value }}, _ => SmeltUnknown::Null }}"
-                ))));
+            // The members no own field answers (a host object's methods, `call`
+            // and `apply`, `valueOf`) are read as the place path reads them.
+            if field_name != "length"
+                && let Some(read) = self.erased_member_field_read_expr(
+                    &RustExpr::chain(scrutinee.clone()).cloned_value(),
+                    field_name,
+                )?
+            {
+                return Ok(read);
             }
             // Every receiver shape through the ONE prelude read chain
             // (`smelt_get_unknown_field`), exactly as the place-expression path
@@ -427,7 +417,11 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&item, unknown_ty, param_ty, &self.render_scope())
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
-        let call = RustExpr::chain(format!("smelt_receiver.{method_name}({})", args.join(", ")));
+        let turbofish = self.absence_turbofish(function, &[])?;
+        let call = RustExpr::chain(format!(
+            "smelt_receiver.{method_name}{turbofish}({})",
+            args.join(", ")
+        ));
         // Rule (as `class_proto::erased_callable_adapter`): an async method's
         // MIR return is what its promise settles with, while the Rust method
         // hands back the `SmeltFuture` of it, so the value crosses as an

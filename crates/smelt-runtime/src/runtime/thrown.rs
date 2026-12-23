@@ -635,6 +635,22 @@ fn smelt_typed_array_view_throwing(kind: SmeltTypedArrayKind, buffer: &SmeltArra
 }
 // @smelt:item-end
 
+// @smelt:item smelt_string_repeat when string_repeat_checked
+/// `text` repeated `count` times. A count JavaScript rejects throws its
+/// `RangeError`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "the count is checked to be a whole number that keeps the length in range")]
+fn smelt_string_repeat(text: &JsString, count: f64) -> JsString {
+    //~ V8's longest string, in code units.
+    const LONGEST: f64 = 536_870_888.0;
+    let range_error = |message: String| -> ! { smelt_panic_raise(SmeltPanic { class: "RangeError".to_owned(), message }) };
+    let times = if count.is_nan() { 0.0 } else { count.trunc() };
+    if times < 0.0 || times.is_infinite() { range_error(format!("Invalid count value: {}", smelt_number_to_string(count))) }
+    if text.is_empty() { return JsString::from(""); }
+    if text.len() as f64 * times > LONGEST { range_error("Invalid string length".to_owned()) }
+    text.repeat(times as usize)
+}
+// @smelt:item-end
+
 // Emits the fallible base64 adapters into the generated prelude.
 //
 // Both directions throw the spec's branded `InvalidCharacterError`

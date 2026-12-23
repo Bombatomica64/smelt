@@ -250,9 +250,10 @@ impl FunctionEmitter<'_> {
     /// at the top, or inside an optional, a list, a set, a map, a record or a
     /// tuple. A class or a generated union draws and erases its own fields and
     /// arms (their impls are emitted per program and read the tag themselves),
-    /// so the walk stops there.
+    /// so the walk stops there, except at a type parameter told by its caller
+    /// which absent value it holds ([`super::absence_policy`]).
     pub(super) fn holds_null_absent(&self, ty: TypeId) -> bool {
-        self.holds_null_absent_in(ty, 0, &|_, _| false)
+        self.holds_null_absent_in(ty, 0, &|nominal, _| self.mentions_absence_param(nominal))
     }
 
     /// Whether [`Self::console_inspector`] draws `ty` itself: it holds a
@@ -293,7 +294,7 @@ impl FunctionEmitter<'_> {
 
     /// [`Self::holds_null_absent`], bounded so a cyclic table terminates.
     /// `nominal` answers for a type parameter, a record type and a union.
-    fn holds_null_absent_in(
+    pub(super) fn holds_null_absent_in(
         &self,
         ty: TypeId,
         depth: usize,

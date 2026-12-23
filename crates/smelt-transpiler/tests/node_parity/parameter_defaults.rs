@@ -1,0 +1,35 @@
+//! Default values of parameters.
+
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::verified_program;
+
+/// Behaviour, against Node: the default of an `any`, `unknown` or generic
+/// parameter, empty or not, for a missing argument, `undefined` and `null`, in
+/// functions, arrows, methods and functions held in a list.
+#[test]
+fn erased_parameter_defaults() -> TestResult {
+    verified_program("erased_parameter_defaults", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an empty string, list, object, `Map` or `Set` as the
+/// default of a union or nullable parameter, and an empty `Map` stored at one.
+#[test]
+fn union_parameter_defaults() -> TestResult {
+    verified_program("union_parameter_defaults", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the default of a parameter whose object type is held
+/// erased, in every form of function, for a missing argument and `undefined`,
+/// evaluated once per call that needs it.
+///
+/// Type preservation, on the same source: such a value already holds
+/// `undefined`, so the parameter gains no `Option` and no second binding.
+#[test]
+fn erased_object_defaults() -> TestResult {
+    let program = verified_program("erased_object_defaults", &[])?;
+    let reassigned = generated_fn(&program, "reassigned")?;
+    ensure(
+        reassigned.contains("mut o: SmeltUnknown") && !reassigned.contains("Option<"),
+        format!("an erased parameter is wrapped for its default:\n{reassigned}"),
+    )
+}

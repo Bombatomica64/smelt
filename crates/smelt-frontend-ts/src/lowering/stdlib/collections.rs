@@ -167,8 +167,26 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let op_ty = Self::expr_ty(body, op);
-        let result_ty = self.optional_chain_result_type(op_ty);
+        let result_ty = self.optional_chain_result_type(Self::expr_ty(body, op));
+        let absent = body.push_expr(Expr {
+            kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
+            ty: self.ctx.krate.types.intern(Type::UNDEFINED),
+            span: self.span(span.start, span.end),
+        });
+        self.where_present(receiver, op, (absent, result_ty), span, body)
+    }
+
+    /// `op` where the typed `receiver` is present, and otherwise the first of
+    /// `absent`, whose second is the type of the whole.
+    pub(in crate::lowering) fn where_present(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        op: smelt_hir::ExprId,
+        absent: (smelt_hir::ExprId, smelt_hir::TypeId),
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let (else_expr, result_ty) = absent;
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let is_absent = body.push_expr(Expr {
             kind: ExprKind::UnknownIs {
@@ -179,17 +197,11 @@ impl ModuleBuilder<'_> {
             span: self.span(span.start, span.end),
         });
         let present = self.unary_bool_expr(smelt_hir::UnaryOp::Not, is_absent, span, body);
-        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let absent = body.push_expr(Expr {
-            kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
-            ty: none_ty,
-            span: self.span(span.start, span.end),
-        });
         body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond: present,
                 then_expr: op,
-                else_expr: absent,
+                else_expr,
             },
             ty: result_ty,
             span: self.span(span.start, span.end),
@@ -1275,8 +1287,10 @@ impl ModuleBuilder<'_> {
 
     /// The arm of a union contextual type a `new Map(..)` builds: its only
     /// map or record arm (`{ input: new Map(..) }` where `input` is
-    /// `string | Map<string, T> | ..`). Any other hint is returned unchanged.
+    /// `string | Map<string, T> | ..`), under any absence the slot admits. Any
+    /// other hint is returned unchanged.
     fn map_arm_of_hint(&self, hint: smelt_hir::TypeId) -> smelt_hir::TypeId {
+        let (hint, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
         let Some(Type::Union(arms)) = self.ctx.krate.types.get(hint) else {
             return hint;
         };
@@ -1316,7 +1330,7 @@ impl ModuleBuilder<'_> {
                     let key_ty = self.ts_type_to_hir(key)?;
                     let value_ty = self.ts_type_to_hir(value)?;
                     self.ctx.krate.types.intern(Type::JsMap(key_ty, value_ty))
-                } else if let Some(hint) = type_hint
+                } else if let Some(hint) = type_hint.map(|hint| self.map_arm_of_hint(hint))
                     && let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
                         self.ctx.krate.types.get(hint)
                 {
