@@ -452,20 +452,23 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        match element {
+        let value = match element {
             ArrayExpressionElement::ArrayExpression(array) => {
-                self.array_expression(array, body, type_hint)
+                self.array_expression(array, body, type_hint)?
             }
             ArrayExpressionElement::ObjectExpression(object) => {
-                self.object_expression(object, body, type_hint)
+                self.object_expression(object, body, type_hint)?
             }
             // `[new Some(1)]` into an `Option<number | string>[]` constructs each
             // instance at the element type's, as a declaration's slot would.
             ArrayExpressionElement::NewExpression(new_expr) => {
-                self.new_expression_with_hint(new_expr, body, type_hint)
+                self.new_expression_with_hint(new_expr, body, type_hint)?
             }
-            _ => self.array_element(element, body),
-        }
+            _ => self.array_element(element, body)?,
+        };
+        let value = self.value_at_slot(value, type_hint, body);
+        self.class_at_object_slot(value, type_hint, body);
+        Ok(value)
     }
 
     /// Lower an array literal that contains one or more spread elements.
@@ -543,7 +546,15 @@ impl ModuleBuilder<'_> {
                         "array elisions are not lowered",
                     ));
                 }
-                _ => pieces.push(SpreadPiece::Item(self.array_element(element, body)?)),
+                _ => {
+                    let value = self.array_element(element, body)?;
+                    let slot = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
+                        Some(Type::List(item)) => Some(*item),
+                        _ => None,
+                    });
+                    self.class_at_object_slot(value, slot, body);
+                    pieces.push(SpreadPiece::Item(value));
+                }
             }
         }
         self.list_from_spread_pieces(&pieces, type_hint, array.span, body)

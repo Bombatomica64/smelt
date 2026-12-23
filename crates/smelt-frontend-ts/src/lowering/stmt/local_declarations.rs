@@ -1196,6 +1196,30 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The value of the module slot `item` where the program uses it: what the
+    /// slot holds, at the type it stands for when it is an assertion view
+    /// (`lowering::assertion_views`).
+    pub(in crate::lowering) fn module_binding_value(
+        &mut self,
+        item: smelt_hir::ItemId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = self.module_global_read(item, ty, span, body);
+        let Some(asserted) = self.ctx.assertion_view_slots.get(&item).copied() else {
+            return value;
+        };
+        body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::UnknownCast {
+                value,
+                target: asserted,
+            },
+            ty: asserted,
+            span,
+        })
+    }
+
     /// A read of the module global `item` (of type `ty`) at `span`.
     ///
     /// A module `var` or uninitialized `let` (`HirCtx::unassigned_module_slots`)

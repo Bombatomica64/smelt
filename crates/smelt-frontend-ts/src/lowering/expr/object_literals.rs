@@ -642,6 +642,7 @@ impl ModuleBuilder<'_> {
                         record_ty = Some(final_source_ty);
                     } else if self.object_spread_source_needs_unknown_record(final_source_ty) {
                         erased_spread_requires_unknown_record = true;
+                        source = self.inspected_value(body, source);
                     }
                     sources.push(source);
                 }
@@ -1315,8 +1316,10 @@ impl ModuleBuilder<'_> {
     /// `hasMany`). HIR stores literal-typed fields as their primitive, so the
     /// literal values come from the interface's recorded
     /// [`smelt_hir::FieldDecodeFacts`]. A hand port builds the matching
-    /// variant directly; anything other than exactly one fitting arm declines
-    /// and keeps the record path.
+    /// variant directly. A literal that is a value of several arms (`{}` for
+    /// `{ width?: W } | { height?: H }`) is built as the arm declaring the most
+    /// properties, the first of them on a tie: every arm describes it. No
+    /// fitting arm declines and keeps the record path.
     fn contextual_union_record_literal_member(
         &mut self,
         members: &[smelt_hir::TypeId],
@@ -1337,7 +1340,7 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
-        let mut fitting = Vec::new();
+        let mut fitting: Option<(usize, smelt_hir::TypeId)> = None;
         for member in &flat {
             if !matches!(self.ctx.krate.types.get(*member), Some(Type::Class { .. })) {
                 continue;
@@ -1346,12 +1349,22 @@ impl ModuleBuilder<'_> {
                 && self.record_literal_keys_declared(*member, entries, body)
                 && let Some(fit) = self.contextual_record_literal_member(*member, entries, body)
             {
-                fitting.push(fit);
+                let declared = self.record_property_count(*member);
+                if fitting.is_none_or(|(most, _)| declared > most) {
+                    fitting = Some((declared, fit));
+                }
             }
         }
-        match fitting.as_slice() {
-            [single] => Some(*single),
-            _ => None,
+        fitting.map(|(_, fit)| fit)
+    }
+
+    /// How many properties the interface `member` declares itself.
+    fn record_property_count(&self, member: smelt_hir::TypeId) -> usize {
+        match self.ctx.krate.types.get(member) {
+            Some(Type::Class { name, .. }) => self
+                .find_interface(*name)
+                .map_or(0, |interface| interface.fields.len()),
+            _ => 0,
         }
     }
 

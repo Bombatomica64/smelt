@@ -7,6 +7,7 @@
 mod absent_callees;
 mod absent_members;
 mod absent_values;
+mod asserted_values;
 mod async_functions;
 mod bracket_keys;
 mod builtin_receivers;
@@ -18,6 +19,7 @@ mod erased_reads;
 mod function_keys;
 mod function_unions;
 mod generic_union_containers;
+mod inline_object_types;
 mod instance_printing;
 mod keyof_records;
 mod list_identity;

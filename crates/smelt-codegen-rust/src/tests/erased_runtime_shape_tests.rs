@@ -78,20 +78,18 @@ export function isThenable(value: unknown): boolean {
 ",
     );
 
-    // One property read off the erased value — which answers a promise's
-    // inherited `then` — instead of a copy of its own entries.
-    assert!(
-        source.contains("smelt_get_unknown_field(&value.clone(), \"then\")")
-            || source.contains("smelt_get_unknown_field(&value, \"then\")"),
-        "the read must go through the erased value: {source}"
-    );
-    assert!(
-        !source.contains("SmeltRecord::with_id_from_entries(values.id"),
-        "the record view must not be materialized for a member read: {source}"
-    );
-    // An absent property is `undefined`, the optional slot's `None`.
-    assert!(
-        source.contains("smelt_unknown_is_undefined(&"),
-        "an undefined read must be absent: {source}"
+    // One property read off the erased value, which answers a promise's
+    // inherited `then`, instead of a copy of its own entries. `?.` answers
+    // `undefined` for a `null` value, and an absent property is the optional
+    // slot's `None`.
+    assert_eq!(
+        rust_items(&source, &["fn is_thenable"]),
+        r#"fn is_thenable(value: SmeltUnknown) -> bool {
+let _smelt_tmp_1: SmeltUnknown = Some(value.clone()).filter(|smelt_value| !smelt_unknown_is_nullish(smelt_value)).as_ref().map_or(SmeltUnknown::Undefined, |_smelt_value| smelt_get_unknown_field(::std::borrow::Borrow::borrow(&_smelt_value), "then"));
+let _smelt_tmp_2: Option<SmeltUnknown> = if smelt_unknown_is_undefined(&_smelt_tmp_1) { None } else { Some(_smelt_tmp_1) };
+let _smelt_tmp_3: bool = !(_smelt_tmp_2.is_some());
+let _smelt_tmp_4: bool = !(_smelt_tmp_3);
+return _smelt_tmp_4;
+}"#
     );
 }

@@ -284,20 +284,22 @@ fn a_demoted_generic_names_the_stage_that_demoted_it() {
 function tag<T>(value: T): string {
   return typeof value === "string" ? "text" : `${value}`;
 }
-function width<T extends { size: number }>(value: T): number {
-  return value.size;
+function total<T extends { [key: string]: number }>(value: T): number {
+  let sum = 0;
+  for (const key of Object.keys(value)) sum += value[key]!;
+  return sum;
 }
 export function use(): string {
   return tag(1);
 }
 export function measure(): number {
-  return width({ size: 3 });
+  return total({ size: 3 });
 }
 "#,
     );
     for (name, stage) in [
         ("tag", CauseStage::BodyTrial),
-        ("width", CauseStage::LiftGate),
+        ("total", CauseStage::LiftGate),
     ] {
         let (call, target) = entered(&calls, name);
         assert_eq!(call.counted, Some(Typedness::Concrete), "{name}");

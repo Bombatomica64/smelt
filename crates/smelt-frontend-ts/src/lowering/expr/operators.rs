@@ -272,7 +272,13 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
-        self.expression(operand, body)
+        let value = self.expression(operand, body)?;
+        let relational = matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
+        Ok(if comparing || relational {
+            self.inspected_value(body, value)
+        } else {
+            value
+        })
     }
 
     /// Peel a narrowing [`ExprKind::UnknownCast`] off a strict-equality operand.
@@ -533,6 +539,7 @@ impl ModuleBuilder<'_> {
         }
 
         let receiver = self.expression(receiver_expr, body)?;
+        let receiver = self.inspected_value(body, receiver);
         let receiver_ty = Self::expr_ty(body, receiver);
         let mut key = self.expression(key_expr, body)?;
         // An iterator result's own properties are fixed by the protocol, so a
@@ -778,6 +785,7 @@ impl ModuleBuilder<'_> {
         }
         let operand = self.expression(&unary.argument, body)?;
         let operand = if matches!(op, UnaryOp::Not) {
+            let operand = self.inspected_value(body, operand);
             let span = self.span(unary.argument.span().start, unary.argument.span().end);
             self.optional_known_date_presence_condition(operand, span, body)
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
@@ -986,6 +994,7 @@ impl ModuleBuilder<'_> {
             }));
         }
         let operand = self.expression(&unary.argument, body)?;
+        let operand = self.inspected_value(body, operand);
         // `typeof null` is `"object"`, where the storage's one absent case
         // reads as `undefined` (`lowering::null_absent`).
         let argument_span = unary.argument.span();

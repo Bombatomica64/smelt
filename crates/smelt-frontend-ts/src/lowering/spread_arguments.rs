@@ -436,8 +436,9 @@ impl ModuleBuilder<'_> {
                 );
                 // An erased parameter (`unknown`, `unknown[]`) is no shape to
                 // lower the argument INTO; see `hint_preserves_argument_shape`.
-                let hint = hint.filter(|hint| self.hint_preserves_argument_shape(*hint));
-                self.argument_with_hint(argument, body, hint)
+                let shape = hint.filter(|hint| self.hint_preserves_argument_shape(*hint));
+                let value = self.argument_with_hint(argument, body, shape)?;
+                Ok(self.value_at_slot(value, hint, body))
             }
             CallArg::Lowered(expr) => Ok(expr),
             // Lower the operand as ONE argument and let the caller's variadic handling

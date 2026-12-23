@@ -1272,6 +1272,12 @@ impl ModuleBuilder<'_> {
             // remain rejected by their declaration and literal checks.
             return self.expression(expression, body);
         }
+        // A literal without a property the type requires is no such record yet
+        // (`lowering::assertion_views`): it stays the object it is, and the
+        // slot it fills decides whether it needs the missing property.
+        if self.is_incomplete_literal(expression, asserted) {
+            return self.expression(peel(expression, Wrappers::Casts), body);
+        }
         // `null as unknown as Options` is still `null` at runtime, and a record
         // struct cannot hold it: the value keeps its absence as `Option`.
         let target = if Self::asserted_operand_is_nullish(expression)

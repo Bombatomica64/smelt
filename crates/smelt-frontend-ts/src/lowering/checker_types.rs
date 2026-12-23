@@ -1194,13 +1194,8 @@ impl ModuleBuilder<'_> {
             &mut self.empty_literal_lowering,
             super::EmptyLiteralLowering::NoFieldRecord,
         );
-        let previous_uniform = std::mem::replace(
-            &mut self.uniform_literal_lowering,
-            super::UniformLiteralLowering::OwnRecord,
-        );
         let lowered = self.lower_respelled_annotation(&text, start, end);
         self.empty_literal_lowering = previous_empty;
-        self.uniform_literal_lowering = previous_uniform;
         let lowered = lowered.filter(|ty| {
             self.ctx.krate.erasures.len() == records_before
                 && !self.type_mentions_never(*ty)
@@ -1496,22 +1491,15 @@ impl ModuleBuilder<'_> {
         checker_type_is_primitive(facts, id, 0)
     }
 
-    /// [`Self::checker_record_type`] with a literal whose values share one
-    /// type lowered as its own record struct, not a dictionary
-    /// (`uniform_literal_lowering`). `None` when it still lowers to something
-    /// else than a record.
+    /// [`Self::checker_record_type`] when it is a record struct; `None` when
+    /// the checker's type lowers to something else.
     pub(in crate::lowering) fn checker_own_record_type(
         &mut self,
         start: u32,
         end: u32,
     ) -> Option<TypeId> {
-        let previous = std::mem::replace(
-            &mut self.uniform_literal_lowering,
-            super::UniformLiteralLowering::OwnRecord,
-        );
-        let record = self.checker_record_type(start, end);
-        self.uniform_literal_lowering = previous;
-        record.filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
+        self.checker_record_type(start, end)
+            .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
     }
 
     /// The checker's type for the binding at `start..end`, lowered with

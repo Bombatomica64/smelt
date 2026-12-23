@@ -1003,6 +1003,7 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let optional = self.expression(&logical.left, body)?;
+        let optional = self.asserted_read_or_absent(optional, body);
         let optional = self.record_entry_with_default(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
         let Some(ty) = self.non_nullish_type(optional_ty) else {

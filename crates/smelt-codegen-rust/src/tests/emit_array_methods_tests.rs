@@ -585,13 +585,13 @@ fn emits_strict_identity_for_optional_records() {
     // The record must be identity-bearing for `toBe` to read an `id`: a
     // string-keyed dict only uses the `SmeltRecord` container (which carries an
     // object id) when the program emits the `SmeltUnknown` prelude, otherwise it
-    // is a plain `HashMap` with no identity to read. The `unknown` field keeps
+    // is a plain `HashMap` with no identity to read. The `unknown` values keep
     // this program on the identity-bearing representation.
     let source = source_for(
         r#"
 import { expect } from "vitest";
 
-function compare(left?: { a: unknown }, right?: { a: unknown }): void {
+function compare(left?: Record<string, unknown>, right?: Record<string, unknown>): void {
   expect(left).toBe(right);
   expect(left).not.toBe(right);
 }

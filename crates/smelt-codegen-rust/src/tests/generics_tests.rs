@@ -1646,10 +1646,12 @@ interface Sink<T> {
   add: (label: string, value: T) => void;
   size: () => number;
 }
-export function fill(raw: unknown): number {
-  const sink = raw as Sink<[string, number]>;
+function store(sink: Sink<[string, number]>): number {
   sink.add('first', ['x', 1]);
   return sink.size();
+}
+export function fill(raw: unknown): number {
+  return store(raw as Sink<[string, number]>);
 }
 ",
     );

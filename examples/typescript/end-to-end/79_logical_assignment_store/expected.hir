@@ -1,11 +1,11 @@
 module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (ModuleId(0))
   body BodyId(1)
   items
-    class Leaf fields [Public tag: String] constructor Some(ItemId(0)) methods [] implements []
+    class Leaf fields [Public tag: String] constructor Some(ItemId(2)) methods [] implements []
   locals
     %0 let local: Float
     %1 const localValue: Float
-    %2 const holder: Dict<String, Float>
+    %2 const holder: SmeltRecordafe31d233aec0610
     %3 const fieldValue: Float
     %4 const numbers: Dict<String, Float>
     %5 const elementValue: Float
@@ -13,7 +13,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     %7 let __smelt_logical_7: Float
     %8 const __smelt_logical_value_8: Float
     %9 const orLocal: Float
-    %10 const falsyHolder: Dict<String, Float>
+    %10 const falsyHolder: SmeltRecordafe31d233aec0610
     %11 let __smelt_logical_11: Float
     %12 const __smelt_logical_value_12: Float
     %13 const orField: Float
@@ -32,7 +32,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     %26 const __smelt_logical_value_26: Float
     %27 let absentLocal: Optional<Float>
     %28 const __smelt_logical_value_28: Float
-    %29 const optional: Dict<String, Optional<Float>>
+    %29 const optional: SmeltRecord4c1fc0a993eec0c2
     %30 const __smelt_logical_value_30: Float
     %31 let truthy: Float
     %32 const __smelt_logical_value_32: Float
@@ -50,12 +50,12 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #10: Float = %0
     #11: String = primitive_cast_string #10
     #12: String = Add #9, #11
-    #13: None = @2(console_log)
+    #13: None = @4(console_log)
     #14: None = call #13(#12)
     #15: String = "field"
     #16: Float = 0.0
-    #17: Dict<String, Float> = {#15: #16}
-    #18: Dict<String, Float> = %2
+    #17: SmeltRecordafe31d233aec0610 = {#15: #16}
+    #18: SmeltRecordafe31d233aec0610 = %2
     #19: Float = #18.field
     #20: Float = 5.0
     #21: Float = block BlockId(2)
@@ -65,11 +65,11 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #25: String = Add #22, #24
     #26: String = " "
     #27: String = Add #25, #26
-    #28: Dict<String, Float> = %2
+    #28: SmeltRecordafe31d233aec0610 = %2
     #29: Float = #28.field
     #30: String = primitive_cast_string #29
     #31: String = Add #27, #30
-    #32: None = @3(console_log)
+    #32: None = @5(console_log)
     #33: None = call #32(#31)
     #34: Dict<String, Float> = {}
     #35: Dict<String, Float> = %4
@@ -95,7 +95,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #55: Optional<Float> = #53[#54]
     #56: String = primitive_cast_string #55
     #57: String = Add #52, #56
-    #58: None = @4(console_log)
+    #58: None = @6(console_log)
     #59: None = call #58(#57)
     #60: Float = 0.0
     #61: Float = %6
@@ -120,12 +120,12 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #80: Float = %6
     #81: String = primitive_cast_string #80
     #82: String = Add #79, #81
-    #83: None = @5(console_log)
+    #83: None = @7(console_log)
     #84: None = call #83(#82)
     #85: String = "field"
     #86: Float = 0.0
-    #87: Dict<String, Float> = {#85: #86}
-    #88: Dict<String, Float> = %10
+    #87: SmeltRecordafe31d233aec0610 = {#85: #86}
+    #88: SmeltRecordafe31d233aec0610 = %10
     #89: Float = #88.field
     #90: Float = 0.0
     #91: Bool = NotEq #89, #90
@@ -145,11 +145,11 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #105: String = Add #102, #104
     #106: String = " "
     #107: String = Add #105, #106
-    #108: Dict<String, Float> = %10
+    #108: SmeltRecordafe31d233aec0610 = %10
     #109: Float = #108.field
     #110: String = primitive_cast_string #109
     #111: String = Add #107, #110
-    #112: None = @6(console_log)
+    #112: None = @8(console_log)
     #113: None = call #112(#111)
     #114: Dict<String, Leaf> = {}
     #115: Dict<String, Leaf> = %14
@@ -176,7 +176,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #136: String = ","
     #137: String = string_join #135, #136
     #138: String = Add #133, #137
-    #139: None = @7(console_log)
+    #139: None = @9(console_log)
     #140: None = call #139(#138)
     #141: Dict<String, Leaf> = %14
     #142: String = "a"
@@ -202,7 +202,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #162: String = ","
     #163: String = string_join #161, #162
     #164: String = Add #159, #163
-    #165: None = @8(console_log)
+    #165: None = @10(console_log)
     #166: None = call #165(#164)
     #167: Dict<String, Float> = {}
     #168: Dict<String, Float> = %21
@@ -226,7 +226,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #186: Optional<Float> = #184[#185]
     #187: String = primitive_cast_string #186
     #188: String = Add #183, #187
-    #189: None = @9(console_log)
+    #189: None = @11(console_log)
     #190: None = call #189(#188)
     #191: Dict<String, Float> = {}
     #192: Dict<String, Float> = %23
@@ -242,7 +242,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #202: Float = len #201
     #203: String = primitive_cast_string #202
     #204: String = Add #199, #203
-    #205: None = @10(console_log)
+    #205: None = @12(console_log)
     #206: None = call #205(#204)
     #207: String = "a"
     #208: Float = 3.0
@@ -260,7 +260,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #220: Optional<Float> = #218[#219]
     #221: String = primitive_cast_string #220
     #222: String = Add #217, #221
-    #223: None = @11(console_log)
+    #223: None = @13(console_log)
     #224: None = call #223(#222)
     #225: None = undefined
     #226: Optional<Float> = %27
@@ -272,21 +272,21 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #232: Optional<Float> = %27
     #233: String = primitive_cast_string #232
     #234: String = Add #231, #233
-    #235: None = @12(console_log)
+    #235: None = @14(console_log)
     #236: None = call #235(#234)
-    #237: Dict<String, Optional<Float>> = {}
-    #238: Dict<String, Optional<Float>> = %29
+    #237: SmeltRecord4c1fc0a993eec0c2 = {}
+    #238: SmeltRecord4c1fc0a993eec0c2 = %29
     #239: Optional<Float> = #238.field
     #240: Optional<Float> = none
     #241: Bool = Eq #239, #240
     #242: Float = 4.0
     #243: Float = %30
     #244: String = "nullish field: "
-    #245: Dict<String, Optional<Float>> = %29
+    #245: SmeltRecord4c1fc0a993eec0c2 = %29
     #246: Optional<Float> = #245.field
     #247: String = primitive_cast_string #246
     #248: String = Add #244, #247
-    #249: None = @13(console_log)
+    #249: None = @15(console_log)
     #250: None = call #249(#248)
     #251: Float = 1.0
     #252: Float = %31
@@ -302,14 +302,14 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #262: Float = %31
     #263: String = primitive_cast_string #262
     #264: String = Add #261, #263
-    #265: None = @14(console_log)
+    #265: None = @16(console_log)
     #266: None = call #265(#264)
   stmts
     s0: let %0: Float = #0
     s1: #1 = #2
     s2: let %1: Float = #3
     s3: #14
-    s4: let %2: Dict<String, Float> = #17
+    s4: let %2: SmeltRecordafe31d233aec0610 = #17
     s5: #19 = #20
     s6: let %3: Float = #21
     s7: #33
@@ -326,7 +326,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s18: if #67 then BlockId(4) else BlockId(5)
     s19: let %9: Float = #73
     s20: #84
-    s21: let %10: Dict<String, Float> = #87
+    s21: let %10: SmeltRecordafe31d233aec0610 = #87
     s22: let %12: Float = #96
     s23: #89 = #97
     s24: #98 = #99
@@ -372,7 +372,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s64: #226 = #230
     s65: if #228 then BlockId(15)
     s66: #236
-    s67: let %29: Dict<String, Optional<Float>> = #237
+    s67: let %29: SmeltRecord4c1fc0a993eec0c2 = #237
     s68: let %30: Float = #242
     s69: #239 = #243
     s70: if #241 then BlockId(16)
@@ -386,16 +386,16 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
 interned types
   t0 = String
   t1 = Float
-  t2 = Dict<String, Float>
-  t3 = List<Float>
-  t4 = Optional<Float>
-  t5 = Bool
-  t6 = Leaf
-  t7 = Dict<String, Leaf>
-  t8 = List<Leaf>
-  t9 = Optional<Leaf>
-  t10 = None
-  t11 = Dict<String, Optional<Float>>
-  t12 = List<Optional<Float>>
+  t2 = SmeltRecordafe31d233aec0610
+  t3 = Dict<String, Float>
+  t4 = List<Float>
+  t5 = Optional<Float>
+  t6 = Bool
+  t7 = Leaf
+  t8 = Dict<String, Leaf>
+  t9 = List<Leaf>
+  t10 = Optional<Leaf>
+  t11 = None
+  t12 = SmeltRecord4c1fc0a993eec0c2
   t13 = Unknown
   t14 = List<String>

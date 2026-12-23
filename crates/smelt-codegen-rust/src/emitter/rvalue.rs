@@ -485,7 +485,7 @@ impl FunctionEmitter<'_> {
                 ..
             } => self.instance_of_expr(operand, *class),
             Rvalue::ClassValue { class, constructor } => {
-                self.class_value(*class, constructor.as_ref())
+                self.class_value_at(*class, constructor.as_ref(), dest_ty)
             }
             Rvalue::StaticDispatch {
                 class,

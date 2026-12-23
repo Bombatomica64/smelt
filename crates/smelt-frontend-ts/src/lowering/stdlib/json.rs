@@ -76,7 +76,10 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(call.span.start, call.span.end);
         let text = body.push_expr(Expr {
-            kind: ExprKind::JsonStringify { value, replacer },
+            kind: ExprKind::JsonStringify {
+                value: self.inspected_value(body, value),
+                replacer,
+            },
             ty,
             span,
         });

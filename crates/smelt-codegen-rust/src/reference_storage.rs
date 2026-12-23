@@ -489,6 +489,21 @@ pub(crate) fn emit_reference_record_storage(
                 needs_unknown,
             )?);
         }
+        for side in context
+            .structural_views()
+            .static_sides_of(mir, *declared_name)
+        {
+            let (statics, erased) = FunctionEmitter::static_side(mir, context, side.0)?;
+            writer.line(crate::structural_views::static_side_text(
+                mir,
+                context,
+                side,
+                *declared_name,
+                (fields, &field_types),
+                &statics,
+                needs_unknown.then_some(erased.as_str()),
+            )?);
+        }
     }
     // A widened class's converting view, per-field adapters and
     // `smelt_retarget` (`crate::class_widening`).

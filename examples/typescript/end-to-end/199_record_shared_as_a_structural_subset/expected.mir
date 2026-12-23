@@ -1,18 +1,19 @@
 interface Point
+interface SmeltRecord4accbc50f2f669fd
 
 fn nudge (FuncId(0)) -> None
   locals
-    %0 param target: Dict<String, Float>
+    %0 param target: SmeltRecord4accbc50f2f669fd
     %1 temp: Float
   bb0:
     %1 = copy %0.field1 + 1.0
     %0.field1 = move %1
     return undefined
 
-fn remember (FuncId(1)) -> Dict<String, Float>
+fn remember (FuncId(1)) -> SmeltRecord4accbc50f2f669fd
   locals
-    %0 param target: Dict<String, Float>
-    %1 temp: Dict<String, Float>
+    %0 param target: SmeltRecord4accbc50f2f669fd
+    %1 temp: SmeltRecord4accbc50f2f669fd
   bb0:
     %1 = global_set #0 = copy %0
     return move %0
@@ -20,22 +21,23 @@ fn remember (FuncId(1)) -> Dict<String, Float>
 fn main_ (FuncId(2)) -> None
   locals
     %0 user point: Point
-    %1 user returned: Dict<String, Float>
+    %1 user returned: SmeltRecord4accbc50f2f669fd
     %2 user other: Point
     %3 temp: Point
     %4 temp: None
     %5 temp: None
     %6 temp: None
-    %7 temp: Dict<String, Float>
-    %8 temp: Dict<String, Float>
+    %7 temp: SmeltRecord4accbc50f2f669fd
+    %8 temp: SmeltRecord4accbc50f2f669fd
     %9 temp: None
-    %10 temp: Dict<String, Float>
+    %10 temp: SmeltRecord4accbc50f2f669fd
     %11 temp: Float
-    %12 temp: None
-    %13 temp: Point
-    %14 temp: None
-    %15 temp: Dict<String, Float>
-    %16 temp: None
+    %12 temp: SmeltRecord4accbc50f2f669fd
+    %13 temp: None
+    %14 temp: Point
+    %15 temp: None
+    %16 temp: SmeltRecord4accbc50f2f669fd
+    %17 temp: None
   bb0:
     %0 = {"x": 1.0, "y": 2.0}
     %4 = call fn0(copy %0) -> bb1
@@ -53,20 +55,21 @@ fn main_ (FuncId(2)) -> None
   bb5:
     %10 = global_get #0
     %11 = copy %10.field1 + 2.0
-    global0.field1 = move %11
-    %12 = call @console_log(copy %0.field1) -> bb6
+    %10.field1 = move %11
+    %12 = global_set #0 = move %10
+    %13 = call @console_log(copy %0.field1) -> bb6
   bb6:
     %2 = {"x": 100.0, "y": 0.0}
-    %14 = call fn0(copy %2) -> bb7
+    %15 = call fn0(copy %2) -> bb7
   bb7:
-    %15 = global_get #0
-    %16 = call @console_log(copy %2.field1, copy %0.field1, copy %15.field1) -> bb8
+    %16 = global_get #0
+    %17 = call @console_log(copy %2.field1, copy %0.field1, copy %16.field1) -> bb8
   bb8:
     return undefined
 
-fn smelt_global_init__last__1 (FuncId(3)) -> Dict<String, Float>
+fn smelt_global_init__last__2 (FuncId(3)) -> SmeltRecord4accbc50f2f669fd
   locals
-    %0 temp: Dict<String, Float>
+    %0 temp: SmeltRecord4accbc50f2f669fd
   bb0:
     %0 = {"x": 0.0}
     return move %0

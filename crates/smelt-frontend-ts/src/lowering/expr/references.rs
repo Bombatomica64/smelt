@@ -260,7 +260,7 @@ impl ModuleBuilder<'_> {
             // which appear in `items` as the same `MutableGlobal` item.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
                 let span = self.span(start, end);
-                return Ok(self.module_global_read(item, ty, span, body));
+                return Ok(self.module_binding_value(item, ty, span, body));
             }
             if let Some(regexp) = self.consts.regexp(name).cloned() {
                 let span = self.span(start, end);
@@ -439,7 +439,7 @@ impl ModuleBuilder<'_> {
             // mutable global: the read still resolves through `GlobalGet`.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
                 let span = self.span(start, end);
-                return Ok(self.module_global_read(item, ty, span, body));
+                return Ok(self.module_binding_value(item, ty, span, body));
             }
             if let Some(value) = self.consts.object(name).cloned() {
                 return self.object_const_value_read(name, &value, start, end, body);
@@ -509,6 +509,10 @@ impl ModuleBuilder<'_> {
                 Some(Type::Unknown | Type::Union(_))
             )
         {
+            // The local itself is still read at the type it is held at.
+            if let Some(read) = body.expr_at_mut(local_expr) {
+                read.ty = base_ty;
+            }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::UnknownCast {
                     value: local_expr,

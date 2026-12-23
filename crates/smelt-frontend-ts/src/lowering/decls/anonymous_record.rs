@@ -1,24 +1,25 @@
-//! Anonymous heterogeneous object types lower to a synthesized struct.
+//! Anonymous object types lower to a synthesized struct.
 //!
 //! An inline object type in a type position (`options: { times?: number;
-//! backoff?: (n: number) => number }`) has no source name. Smelt lowers such a
-//! literal to `Dict<String, V>`, where `V` is the flat union of the field
-//! types. That is a faithful layout only when one value type describes every
-//! field (`{ a: string; b?: string }` is `Dict<String, Optional<String>>`).
-//! When the fields have *different* types the merged `V` is a union that no
-//! field actually has: reading `options.times` yields
-//! `Optional<Float | fn(Float) -> Float>`, so a number field turns into a
-//! number-or-function value and every use of it loses its type.
+//! backoff?: (n: number) => number }`, `value: { length: number }`) has no
+//! source name, but it declares named properties, exactly as the alias
+//! spelling `type O = { … }` and an interface do. A hand-written port gives
+//! it a struct, so that is what it becomes.
 //!
-//! The rule, stated once: a plain-data type literal (named property
-//! signatures only: no index signature, call or construct signature, or
-//! method) whose fields do not share one value type, or that is an arm of a
-//! discriminated union (every object-literal arm has a required literal-typed
-//! field such as `kind: "b"`, whose literal a `Dict` value type cannot carry),
-//! lowers to a synthesized
-//! interface, exactly as the alias spelling `type O = { … }` does. Its name is
-//! derived from the structure, so the same shape written in several places, in
-//! one file or in several, shares one generated struct.
+//! The rule, stated once: a plain-data type literal (one or more named
+//! property signatures only: no index signature, call or construct signature,
+//! or method) lowers to a synthesized interface. Its name is derived from the
+//! structure, so the same shape written in several places, in one file or in
+//! several, shares one generated struct.
+//!
+//! Old requirement: a literal whose fields share one value type stayed a
+//! `Dict<String, V>`, "a faithful layout". It is not: a dictionary is built
+//! by copying the object's entries, so a class instance or another record
+//! passed as `{ length: number }` was a copy and a write through the
+//! parameter was lost, while the interface spelling shared the object
+//! (`crate::structural_views` in the codegen). It also read `slot.option` as
+//! a map lookup that could fail, and needed exceptions for discriminated
+//! union arms and symbol keys.
 //!
 //! A literal that mentions type parameters (`{ value: V; rest: string }`, as
 //! in `type ParseResult<V> = { value: V; rest: string } | null`) lowers to a
@@ -45,14 +46,13 @@ use crate::lowering::ModuleBuilder;
 use super::types_iface::StructuralMembers;
 
 impl ModuleBuilder<'_> {
-    /// Lower a heterogeneous plain-data type literal to its synthesized struct.
+    /// Lower a plain-data type literal to its synthesized struct.
     ///
     /// `fields` are the literal's fields as `type_literal_fields` returned them
     /// (the declared type, not yet wrapped in `Optional` for an optional
-    /// field). Returns `None`, leaving the caller's
-    /// `Dict` lowering in charge, when the fields share one value type and
-    /// the literal is no discriminated union arm, or when
-    /// the literal declares anything other than named property signatures. A
+    /// field). Returns `None`, leaving the caller's `Dict` lowering in charge,
+    /// when the literal declares no property (`{}`, which every non-nullish
+    /// value satisfies) or anything other than named property signatures. A
     /// literal whose fields mention type parameters yields a generic struct
     /// reference (see the module docs).
     pub(in crate::lowering) fn anonymous_record_literal_type(
@@ -60,23 +60,11 @@ impl ModuleBuilder<'_> {
         literal: &TSTypeLiteral<'_>,
         fields: &[Field],
     ) -> Option<smelt_hir::TypeId> {
-        // Optionality is a per-field fact a `Dict` value can still carry
-        // (`Optional<V>`); only differing value types make it lossy.
-        let mut value_tys = Vec::new();
-        for field in fields {
-            let mut ty = field.ty;
-            while let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(ty) {
-                ty = *inner;
-            }
-            if !value_tys.contains(&ty) {
-                value_tys.push(ty);
-            }
-        }
         let plain_properties = literal.members.iter().all(|member| {
             matches!(member, TSSignature::TSPropertySignature(prop)
                 if !prop.computed || self.is_resolvable_property_key(&prop.key))
         });
-        if !plain_properties || fields.len() != literal.members.len() {
+        if fields.is_empty() || !plain_properties || fields.len() != literal.members.len() {
             return None;
         }
         // An interface field of an optional property stores `Optional<T>`, as
@@ -111,32 +99,6 @@ impl ModuleBuilder<'_> {
                 ))
             })
             .collect();
-        // An object-literal arm of a discriminated union (every such arm has
-        // a required literal-typed field, `kind: "b"`) keeps its own struct,
-        // carrying the literal in its decode facts, even when every field
-        // shares one value type: the `Dict` spelling keeps only the field's
-        // primitive, so `e.kind === "b"` could no longer tell the arms of
-        // `{ kind: "a"; n: number } | { kind: "b"; msg: string }` apart and
-        // every narrowed read erased. Outside such a union (an options bag
-        // `{ width?: "narrow" | "wide" }`) a literal field discriminates
-        // nothing. The union decides (`ts_type_to_hir`).
-        let has_discriminant = self.union_arm_literal == Some(literal.span.start);
-        // A member keyed by a symbol (`[Symbol.iterator]: () => Iterator<T>`)
-        // is no entry of a string-keyed map: a `Dict` would store it under a
-        // string and iterate it as one. Such a literal is its own struct
-        // whatever its value types, the member a field of it.
-        let has_symbol_key = literal.members.iter().any(|member| {
-            matches!(member, TSSignature::TSPropertySignature(prop)
-                if prop.computed
-                    && matches!(self.resolve_static_computed_key_name(&prop.key), Some((_, true))))
-        });
-        if value_tys.len() < 2
-            && !has_discriminant
-            && !has_symbol_key
-            && self.uniform_literal_lowering == super::super::UniformLiteralLowering::Dictionary
-        {
-            return None;
-        }
         Some(self.mint_anonymous_record(fields, decode_facts))
     }
 

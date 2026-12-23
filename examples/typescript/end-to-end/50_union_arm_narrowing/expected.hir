@@ -107,13 +107,13 @@ module examples/typescript/end-to-end/50_union_arm_narrowing/input.ts (ModuleId(
     #91: String | File = %5
     #92: Bool = instanceof #91, class15
     #93: String = "file"
-    #94: File = %5
+    #94: String | File = %5
     #95: File = unknown_cast #94 as File
     #96: String = blob_name #95
     #97: None = @14(console_log)
     #98: None = call #97(#93, #96)
     #99: String = "text"
-    #100: String = %5
+    #100: String | File = %5
     #101: String = unknown_cast #100 as String
     #102: None = @15(console_log)
     #103: None = call #102(#99, #101)

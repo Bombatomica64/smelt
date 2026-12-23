@@ -5004,6 +5004,36 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 
 // @smelt:prelude-end — generated program below
 
+#[derive(Clone, Debug, Default, PartialEq)]
+struct SmeltRecord8a82cf4ec258a284 {
+    option: SmeltUnion10,
+}
+impl IntoSmeltUnknown for SmeltRecord8a82cf4ec258a284 {
+    fn into_smelt_unknown(self) -> SmeltUnknown {
+        SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
+        ("option".to_owned(), (self.option).into_smelt_unknown()),
+        ])))
+    }
+}
+impl SmeltFromUnknown for SmeltRecord8a82cf4ec258a284 {
+    const HOLDS_RECORD: bool = true;
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let mut result = Self::default();
+        if let SmeltUnknown::Object(object) = value.clone() {
+            if let Some(smelt_field) = smelt_erased_member(&object, "option") {
+                result.option = { let _smelt_conv_frame = smelt_conv_enter("SmeltRecord8a82cf4ec258a284", "option"); SmeltFromUnknown::smelt_from_unknown(smelt_field) };
+            }
+            else {
+                smelt_throw_missing_record_field("None | Some", "SmeltRecord8a82cf4ec258a284", "option");
+            }
+        }
+        else {
+            smelt_throw_not_a_record("SmeltRecord8a82cf4ec258a284", &value);
+        }
+        result
+    }
+}
+
 #[allow(dead_code)]
 struct Some_<T> {
     value: T,
@@ -5219,7 +5249,7 @@ impl Default for SmeltUnion10 {
 }
 
 fn main() {
-    let slot: SmeltRecord<JsString, SmeltUnion10>;
+    let slot: SmeltRecord8a82cf4ec258a284;
     let mut other: SmeltUnion10;
     let options: SmeltList<SmeltUnion10>;
     let _smelt_tmp_6: JsString;
@@ -5234,9 +5264,9 @@ fn main() {
     let _smelt_tmp_27: JsString;
     let _smelt_tmp_3: SmeltUnion8 = SmeltUnion8::M1(12.0);
     let _smelt_tmp_4: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_3);
-    slot = SmeltRecord::from([(JsString::from("option"), SmeltUnion10::M1(_smelt_tmp_4))]);
-    _smelt_tmp_6 = match slot.get(&JsString::from("option")).expect("missing field").clone() { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
-    let _smelt_tmp_7: JsString = unwrap_or(slot.get(&JsString::from("option")).expect("missing field").clone(), JsString::from("-"));
+    slot = SmeltRecord8a82cf4ec258a284 { option: SmeltUnion10::M1(_smelt_tmp_4) };
+    _smelt_tmp_6 = match slot.option.clone() { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
+    let _smelt_tmp_7: JsString = unwrap_or(slot.option.clone(), JsString::from("-"));
     let _ = { println!("{} {}", _smelt_tmp_6, _smelt_tmp_7); };
     _smelt_tmp_9 = SmeltUnion8::M0(JsString::from("a"));
     let _smelt_tmp_10: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_9);

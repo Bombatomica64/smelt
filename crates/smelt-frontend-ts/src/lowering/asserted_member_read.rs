@@ -1,71 +1,145 @@
-//! A member read through a record-view assertion on an erased value.
+//! A member read through an assertion of an erased value to an object type.
 //!
-//! A type assertion changes nothing at runtime, so `(value as { then?: Function }).then`
-//! is `value.then`: an ordinary JavaScript property lookup that answers the
-//! value's own property or, failing that, whatever its prototype chain holds.
-//! When `value` is erased (`unknown`) and the asserted type is an object type
-//! literal, Smelt represents the asserted type as a string-keyed record
-//! (`Dict<String, V>`). Materializing that record first and reading the key off
-//! it is not the same lookup: the record is a copy of the value's OWN entries,
-//! so every inherited member is lost — a promise's `then`/`catch`/`finally`, a
-//! class instance's prototype methods, `Object.prototype` members. A thenable
-//! probe such as Hono's `!!(next() as { then?: Function })?.then` then answered
-//! `false` for a real promise.
+//! A type assertion changes nothing at run time, so
+//! `(value as { then?: Function }).then` is `value.then`: an ordinary
+//! JavaScript property lookup that answers the value's own property or,
+//! failing that, whatever its prototype chain holds. Converting the whole
+//! value to the asserted struct first and reading its field is not the same
+//! lookup:
 //!
-//! The rule: reading a member through such an assertion reads it off the
-//! erased value itself (`ExprKind::Field` on the `unknown` receiver, the same
-//! read `smelt_get_unknown_field` performs for any erased value) and converts
-//! the result to the member's declared type with a checked `UnknownCast`. This
-//! is also what a hand port would write — one property read, not a copy of the
-//! whole object. The record view stays what it is for every other use
-//! (`Object.keys`, spreading, passing it on), where own entries are exactly
-//! right.
+//! * the struct holds the value's OWN declared properties, so an inherited
+//!   member is lost (a promise's `then`, a class instance's methods);
+//! * the conversion checks every declared property, so
+//!   `(err as { code: string }).code === "ENOENT"` threw for an error without
+//!   a `code`, where JavaScript answers `false`.
 //!
-//! Only a receiver that is a plain read — a binding, a static member chain over
-//! one, or an element at a literal index (`values[0]`) — is taken this way,
+//! # The rule
+//!
+//! Reading a member through such an assertion, or through a `const` that
+//! holds one (`crate::lowering::assertion_views`), reads it off the erased
+//! value itself and converts the result to the member's declared type
+//! ([`smelt_hir::ExprKind::UnknownCast`]). A hand port writes the same: one property
+//! read, not a conversion of the whole object. The asserted type may be any
+//! structural object type (an object type literal, an interface); a class is
+//! nominal and keeps the ordinary assertion.
+//!
+//! A member whose declared type has no absent value may still be missing. The
+//! read is then a `TypeError` where the value is used at that type
+//! ([`smelt_hir::ExprKind::PresentValue`]), never a default. Where the program
+//! only looks at the value (`===`, `<`, `typeof`, a truthiness test,
+//! `String(..)`, a template, printing) nothing needs the declared type and the
+//! erased value is what is looked at ([`ModuleBuilder::inspected_value`]).
+//!
+//! A write through the assertion (`(value as { seen: boolean }).seen = true`)
+//! is a write of the erased value's own property, for the same reason.
+//!
+//! Only a receiver that is a plain read (a binding, a static member chain over
+//! one, or an element at a literal index, `values[0]`) is taken this way,
 //! because its type can be inspected by lowering it without duplicating any
 //! side effect; any other operand keeps the ordinary assertion path.
 
 use crate::lowering::assertion_views::{asserted_operand, is_plain_read};
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
-use oxc::ast::ast::StaticMemberExpression;
+use crate::lowering::peel::{Wrappers, peel};
+use oxc::ast::ast::{Expression, StaticMemberExpression};
 use smelt_hir::{Body, Expr, ExprKind, Type};
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 
 impl ModuleBuilder<'_> {
-    /// Lower `(erased as { .. }).member` as a member read on the erased value.
-    ///
-    /// Returns `None` (the caller then lowers the member expression normally)
-    /// unless the object is an assertion of a binding whose lowered type is
-    /// `unknown` to a string-keyed record type that declares the member.
+    /// Lower `(erased as T).member` as a member read on the erased value (see
+    /// [`Self::asserted_erased_member`] and the module docs).
     pub(in crate::lowering) fn asserted_erased_member_read(
         &mut self,
         member: &StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some((operand, annotation)) = asserted_operand(&member.object) else {
+        let Some((read, field_ty)) = self.asserted_erased_member(member, body)? else {
             return Ok(None);
         };
-        if !is_plain_read(operand) {
-            return Ok(None);
+        let span = self.span(member.span.start, member.span.end);
+        let unknown_ty = Self::expr_ty(body, read);
+        let result_ty = if member.optional {
+            self.optional_chain_result_type(field_ty)
+        } else {
+            field_ty
+        };
+        if result_ty == unknown_ty {
+            return Ok(Some(read));
         }
-        let Ok(target) = self.ts_type_to_hir(annotation) else {
-            return Ok(None);
+        let admits_absence = matches!(
+            self.ctx.krate.types.get(result_ty),
+            Some(Type::Optional(..) | Type::None(_) | Type::Union(_) | Type::TypeParam { .. })
+        );
+        let value = if admits_absence {
+            read
+        } else {
+            let name = member.property.name.as_str();
+            // A member used as an object fails at that use, as in JavaScript.
+            let message = self.object_position(span).map_or_else(
+                || format!("property `{name}` is missing from the asserted object").into(),
+                |object_use| object_use.message(smelt_hir::Absence::Undefined).into(),
+            );
+            body.push_expr(Expr {
+                kind: ExprKind::PresentValue {
+                    value: read,
+                    message,
+                },
+                ty: unknown_ty,
+                span,
+            })
         };
-        let Some(Type::Dict(key, _)) = self.ctx.krate.types.get(target).cloned() else {
-            return Ok(None);
-        };
-        if self.ctx.krate.types.get(key) != Some(&Type::String) {
-            return Ok(None);
-        }
-        let field = self.intern_source_name(member.property.name.as_str());
-        let Ok(field_ty) = self.class_field_type(target, field) else {
-            return Ok(None);
-        };
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value,
+                target: result_ty,
+            },
+            ty: result_ty,
+            span,
+        })))
+    }
+
+    /// Lower `(erased as T).member` as the target of a write: the property of
+    /// the erased value itself. A struct built from the value would take the
+    /// write and be dropped.
+    pub(in crate::lowering) fn asserted_erased_member_target(
+        &mut self,
+        member: &StaticMemberExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        Ok(self
+            .asserted_erased_member(member, body)?
+            .map(|(place, _)| place))
+    }
+
+    /// The member place `erased.member` behind `(erased as T).member`, or
+    /// `view.member` of a `const view = erased as T`, with the type `T`
+    /// declares the member at.
+    ///
+    /// Returns `None` (the caller then lowers the member expression normally)
+    /// unless the value behind the assertion is erased and `T` is a
+    /// structural object type that declares the member.
+    fn asserted_erased_member(
+        &mut self,
+        member: &StaticMemberExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<(smelt_hir::ExprId, smelt_hir::TypeId)>, SmeltError> {
         self.speculate(body, |this, body| {
-            let receiver = this.expression(operand, body)?;
+            let Some((receiver, target)) = this.asserted_erased_object(&member.object, body)?
+            else {
+                return Ok(None);
+            };
+            // An absent `value` in `(value as T | undefined)?.member` is `?.`'s to test.
+            let target = smelt_hir::type_normalize::peel_optional(&this.ctx.krate.types, target).0;
+            if !this.is_structural_object_type(target) {
+                return Ok(None);
+            }
+            let field = this.intern_source_name(member.property.name.as_str());
+            let Ok(field_ty) = this.class_field_type(target, field) else {
+                return Ok(None);
+            };
             // not a new erasure: compared against, and the receiver is already erased
             let unknown_ty = this.unknown_type(NotNewErasure::ErasedUpstream);
             if Self::expr_ty(body, receiver) != unknown_ty {
@@ -74,27 +148,158 @@ impl ModuleBuilder<'_> {
                 return Ok(None);
             }
             let span = this.span(member.span.start, member.span.end);
-            let read = body.push_expr(Expr {
-                kind: ExprKind::Field { receiver, field },
+            let place = body.push_expr(Expr {
+                kind: if member.optional {
+                    ExprKind::OptionalField { receiver, field }
+                } else {
+                    ExprKind::Field { receiver, field }
+                },
                 ty: unknown_ty,
                 span,
             });
-            let result_ty = if member.optional {
-                this.optional_chain_result_type(field_ty)
-            } else {
-                field_ty
-            };
-            if result_ty == unknown_ty {
-                return Ok(Some(read));
+            Ok(Some((place, field_ty)))
+        })
+    }
+
+    /// The value behind `object` and the type an assertion gives it, when
+    /// `object` is an asserted plain read, a `const` holding one, or a member
+    /// of either (`(value as Tree).trunk.left`): a member of an asserted
+    /// object is itself only asserted to have its declared type.
+    fn asserted_erased_object(
+        &mut self,
+        object: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<(smelt_hir::ExprId, smelt_hir::TypeId)>, SmeltError> {
+        if let Some((operand, annotation)) = asserted_operand(object) {
+            let read = peel(operand, Wrappers::Casts);
+            if !is_plain_read(read) {
+                return Ok(None);
             }
-            Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::UnknownCast {
-                    value: read,
-                    target: result_ty,
-                },
-                ty: result_ty,
-                span,
-            })))
+            let Ok(target) = self.ts_type_to_hir(annotation) else {
+                return Ok(None);
+            };
+            let mut value = self.expression(read, body)?;
+            // A property of a function (`(f as unknown as { prototype?: object })
+            // .prototype`) is looked up on the function object.
+            if matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, value)),
+                Some(Type::Function(_))
+            ) {
+                value = self.expression(operand, body)?;
+            }
+            return Ok(Some((value, target)));
+        }
+        match peel(object, Wrappers::Parens) {
+            Expression::Identifier(view) => Ok(self.named_assertion_view(view, body)),
+            Expression::StaticMemberExpression(member) if !member.optional => {
+                self.asserted_erased_member(member, body)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether `ty` is an object type a value satisfies by its members: a
+    /// string-keyed record, or the struct of an interface or object type
+    /// literal. A class is nominal.
+    pub(in crate::lowering) fn is_structural_object_type(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Dict(key, _)) => self.ctx.krate.types.get(*key) == Some(&Type::String),
+            Some(Type::Class { name, .. }) => {
+                self.class_by_symbol(*name).is_none() && self.find_interface(*name).is_some()
+            }
+            _ => false,
+        }
+    }
+
+    /// `expr` as an operation that only looks at the value sees it: the erased
+    /// member behind an asserted read that would throw when absent, the erased
+    /// value behind an assertion to an object type, any other expression as it
+    /// is.
+    pub(in crate::lowering) fn inspected_value(
+        &self,
+        body: &Body,
+        expr: smelt_hir::ExprId,
+    ) -> smelt_hir::ExprId {
+        let kind_of = |id| body.expr_at(id).map(|found| &found.kind);
+        let Some(ExprKind::UnknownCast { value, target }) = kind_of(expr) else {
+            return expr;
+        };
+        let read = match kind_of(*value) {
+            Some(ExprKind::PresentValue { value: read, .. }) => *read,
+            _ if self.is_structural_object_type(*target) => *value,
+            _ => return expr,
+        };
+        let erased = self.ctx.krate.types.get(Self::expr_ty(body, read)) == Some(&Type::Unknown);
+        if erased { read } else { expr }
+    }
+
+    /// `value` where a slot of type `slot` takes it: an erased slot takes the
+    /// erased value an assertion was made about, not a copy converted to the
+    /// asserted type and erased again.
+    pub(in crate::lowering) fn value_at_slot(
+        &self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        if slot.is_some_and(|ty| self.ctx.krate.types.get(ty) == Some(&Type::Unknown)) {
+            self.inspected_value(body, value)
+        } else {
+            value
+        }
+    }
+
+    /// A class name in a slot of an object type (`const o: { version: number }
+    /// = Config`) is read at that type: the object the slot takes is the class
+    /// itself, whose properties are its statics.
+    pub(in crate::lowering) fn class_at_object_slot(
+        &self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) {
+        let Some(slot) = slot else {
+            return;
+        };
+        let object = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, slot).0;
+        if matches!(self.ctx.krate.types.get(object), Some(Type::Class { .. }))
+            && self.is_structural_object_type(object)
+            && let Some(read) = body.expr_at_mut(value)
+            && matches!(read.kind, ExprKind::ClassValue { .. })
+        {
+            read.ty = object;
+        }
+    }
+
+    /// The left operand of `??`: an asserted read that would throw when the
+    /// member is missing answers an optional of its declared type instead, so
+    /// the fallback is taken. Any other expression is returned as it is.
+    pub(in crate::lowering) fn asserted_read_or_absent(
+        &mut self,
+        expr: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let read = self.inspected_value(body, expr);
+        if read == expr {
+            return expr;
+        }
+        let declared = Self::expr_ty(body, expr);
+        let ty = smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            declared,
+            true,
+            true,
+        );
+        let Some(span) = body.expr_at(expr).map(|found| found.span) else {
+            return expr;
+        };
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: read,
+                target: ty,
+            },
+            ty,
+            span,
         })
     }
 }
