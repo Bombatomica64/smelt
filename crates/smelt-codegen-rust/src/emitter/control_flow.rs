@@ -653,24 +653,20 @@ impl FunctionEmitter<'_> {
         self.flow.record(Flow::FallsThrough);
         match terminator {
             Terminator::Goto(target) => {
-                // A lower block id is only a hint of a back edge: lowering
-                // allocates a statement's join block before the blocks inside
-                // it, so the edge out of a `try` handler to the code after the
-                // `try` also points backwards by id. It is a back edge only
-                // when the target can come back to this block.
-                //
                 // An edge to an open generated loop's header, latch or exit is
                 // that loop's `continue`/`break` (labelled when it is not the
-                // innermost). Any other back edge is a cycle no loop was
-                // opened for: re-emitting a tail that terminates is fine, but a
-                // cycle that does not is an error, since a default `return` would
-                // silently replace the rest of the function.
+                // innermost). Any other edge to a block that dominates this one
+                // is a back edge no loop was opened for: re-emitting a tail that
+                // terminates is fine, but a cycle that does not is an error,
+                // since a default `return` would silently replace the rest of
+                // the function. Dominance is what tells a back edge: a lower
+                // block id does not (lowering allocates a statement's join
+                // before the blocks inside it), nor does the target reaching
+                // this block (it does by going round an enclosing loop).
                 if let Some(jump) = self.flow.open_loop_jump(*target) {
                     return self.emit_loop_jump(jump, out);
                 }
-                if target.0 <= current.0
-                    && self.block_can_reach(*target, current, &mut BlockIdSet::default())
-                {
+                if self.dominates(*target, current) {
                     if self.block_eventually_terminates(*target, &mut BlockIdSet::default())? {
                         return self.emit_block(self.block(*target)?, out);
                     }

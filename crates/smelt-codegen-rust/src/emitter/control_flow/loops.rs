@@ -1808,34 +1808,19 @@ impl FunctionEmitter<'_> {
         Ok(false)
     }
 
-    /// Whether `block` heads a loop: some path from it returns to it without
-    /// passing through one of its strict dominators.
+    /// Whether `block` heads a loop no generated loop is open for: an edge
+    /// returns to it from a block it dominates.
     ///
     /// This is the definition of a natural loop, whatever ends the header and
     /// whatever its condition looks like. A graph lowered from source without
     /// `goto` is reducible, so every cycle has such a header, and
     /// [`Self::emit_natural_loop`] can write it (Ramsey, "Beyond Relooper",
     /// 2022). The recognizers before it only choose a shorter spelling
-    /// (`while cond`) for a loop this rule also finds.
+    /// (`while cond`) for a loop this rule also finds. A cycle with two entries
+    /// has no such header and stays an error.
     pub(super) fn heads_natural_loop(&self, block: &BasicBlock) -> bool {
-        // A block on no cycle heads no loop, and need not walk what follows it.
-        if !self.on_cycle(block.id) || self.flow.open_loop_boundaries().contains(&block.id) {
-            return false;
-        }
-        let Some(terminator) = &block.terminator else {
-            return false;
-        };
-        let dominators = self.strict_dominators(block.id);
-        self.continuing_successors(terminator)
-            .into_iter()
-            .any(|successor| {
-                self.block_reaches_target_avoiding(
-                    successor,
-                    block.id,
-                    &dominators,
-                    &mut BlockIdSet::default(),
-                )
-            })
+        self.dominates_a_predecessor(block.id)
+            && !self.flow.open_loop_boundaries().contains(&block.id)
     }
 
     /// Emits the loop headed by `block` as `loop { <block and the rest> }` and

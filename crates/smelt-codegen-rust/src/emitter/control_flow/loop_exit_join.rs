@@ -46,6 +46,21 @@ struct LoopShape {
     last: Option<smelt_mir::BlockId>,
 }
 
+impl LoopShape {
+    /// Whether an edge out of the loop leads to `target`.
+    fn leaves_to(&self, target: smelt_mir::BlockId, emitter: &FunctionEmitter<'_>) -> bool {
+        self.body.iter().any(|block_id| {
+            emitter
+                .block(*block_id)
+                .ok()
+                .and_then(|block| block.terminator.as_ref())
+                .is_some_and(|terminator| {
+                    emitter.continuing_successors(terminator).contains(&target)
+                })
+        })
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// The natural loop headed by `header`: the blocks that `header` reaches
     /// and that reach `header` again without passing through it.
@@ -170,16 +185,15 @@ impl FunctionEmitter<'_> {
     /// The exit most of the others rejoin soonest is the one whose code comes
     /// after the loop. A `return` or `throw` among several exits is written
     /// where it is reached, as in the source, so it is chosen only when it is
-    /// the only exit. `None` when no edge leaves the loop but such ones.
+    /// the only exit. A loop that otherwise only leaves for the region's own end
+    /// (the enclosing loop's next iteration) breaks to that. `None` when no edge
+    /// leaves the loop but several `return`s and `throw`s.
     pub(super) fn natural_loop_exit(
         &self,
         header: smelt_mir::BlockId,
         region: Option<(smelt_mir::BlockId, RegionExit)>,
     ) -> (Option<smelt_mir::BlockId>, Option<smelt_mir::BlockId>) {
         let shape = self.loop_shape(header, region);
-        if let [only] = shape.exits[..] {
-            return (Some(only), None);
-        }
         let continuing = shape
             .exits
             .iter()
@@ -204,7 +218,22 @@ impl FunctionEmitter<'_> {
             Some((exit, join, index, _)) => {
                 (Some(exit), self.exit_join_past(header, join, index, &shape))
             }
-            None => (continuing.first().copied(), None),
+            None => {
+                let only = match shape.exits[..] {
+                    [only] => Some(only),
+                    _ => None,
+                };
+                let exit = continuing
+                    .first()
+                    .copied()
+                    .or_else(|| {
+                        region
+                            .map(|(stop, _)| stop)
+                            .filter(|stop| shape.leaves_to(*stop, self))
+                    })
+                    .or(only);
+                (exit, None)
+            }
         }
     }
 

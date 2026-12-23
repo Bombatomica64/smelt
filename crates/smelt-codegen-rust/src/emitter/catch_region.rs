@@ -651,6 +651,27 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether an edge enters `block` from a block it dominates, itself
+    /// included: a back edge, which makes `block` the header of a natural loop.
+    pub(super) fn dominates_a_predecessor(&self, block: smelt_mir::BlockId) -> bool {
+        usize::try_from(block.0)
+            .ok()
+            .and_then(|index| self.predecessors().get(index))
+            .is_some_and(|sources| sources.iter().any(|source| self.dominates(block, *source)))
+    }
+
+    /// Whether every path from the entry to `block` passes `dominator` (a block
+    /// dominates itself).
+    pub(super) fn dominates(
+        &self,
+        dominator: smelt_mir::BlockId,
+        block: smelt_mir::BlockId,
+    ) -> bool {
+        let position = |id: smelt_mir::BlockId| usize::try_from(id.0).unwrap_or(usize::MAX);
+        self.dominator_tree()
+            .dominates(position(dominator), position(block))
+    }
+
     /// The successors of `block`.
     fn successors_of(&self, block: smelt_mir::BlockId) -> Vec<smelt_mir::BlockId> {
         self.block(block)

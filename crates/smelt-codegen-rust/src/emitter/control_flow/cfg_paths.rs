@@ -100,8 +100,7 @@ impl FunctionEmitter<'_> {
     /// Returns the blocks that strictly dominate `header`.
     ///
     /// A block `d` strictly dominates `header` when `d != header` and every path
-    /// from the function entry to `header` passes through `d`; equivalently, the
-    /// entry cannot reach `header` while avoiding `d`. Used by
+    /// from the function entry to `header` passes through `d`. Used by
     /// [`Self::compound_while`] to distinguish a real loop back-edge (which
     /// re-enters the header from inside the loop, avoiding every strict
     /// dominator) from an enclosing loop's edge that merely flows forward into
@@ -111,15 +110,7 @@ impl FunctionEmitter<'_> {
             .blocks
             .iter()
             .map(|candidate| candidate.id)
-            .filter(|&candidate| {
-                candidate != header
-                    && !self.block_reaches_target_avoiding(
-                        self.function.entry,
-                        header,
-                        &[candidate],
-                        &mut BlockIdSet::default(),
-                    )
-            })
+            .filter(|&candidate| candidate != header && self.dominates(candidate, header))
             .collect()
     }
 
