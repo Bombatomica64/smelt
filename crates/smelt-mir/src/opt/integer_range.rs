@@ -2991,6 +2991,10 @@ mod tests {
             format!("export default {private}\n{call}\n"),
             format!("{private}\n{call}\nexport const held = {{ f }};\n"),
             format!("{private}\n{call}\nexport const held = f;\n"),
+            format!("{private}\n{call}\nexport const held = {{ f, count: 1 }};\n"),
+            format!(
+                "{private}\n{call}\nexport function outer(): number {{ return 1; }}\nouter.helper = f;\n"
+            ),
             format!("{private}\n{call}\nconsole.log([0.5].map((at) => f(at, [1])));\n"),
             format!(
                 "{private}\n{call}\nfunction run(g: typeof f): number {{ return g(0.5, [1]); }}\nconsole.log(run(f));\n"
