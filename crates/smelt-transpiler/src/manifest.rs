@@ -4,6 +4,7 @@
 //! dependency-first ordering for multi-file lowering.
 
 use std::{
+    borrow::Borrow,
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
@@ -15,9 +16,7 @@ use oxc_resolver::{ResolveOptions, ResolverGeneric};
 use crate::{
     sound::SoundSettings,
     sound_overlay::{SoundOverlay, TypedVersionOrigin},
-    source_files::{
-        RESOLVER_EXTENSIONS, SourceLang, exclusion_base, manifest_relative_path, path_matches_glob,
-    },
+    source_files::{RESOLVER_EXTENSIONS, SourceLang, exclusion_base, path_matches_glob},
 };
 
 /// The TypeScript resolver the dependency collector uses: `oxc_resolver` over
@@ -29,6 +28,11 @@ type TypeScriptResolver = ResolverGeneric<SoundOverlay>;
 pub(crate) struct ManifestSource {
     /// Original manifest entry resolved against the manifest directory.
     pub(crate) path: PathBuf,
+    /// Which file this is, however [`Self::path`] spells it: the canonical path,
+    /// resolved once when the source is read. Every dependency path is
+    /// canonical too, so an edge names the source whose `canonical` it equals.
+    /// The path as given for a file only the typed-version layer has.
+    pub(crate) canonical: PathBuf,
     /// Whether this source is a program entry (a `[sources] entries` file, or
     /// the file a single-file command names) rather than a module reached only
     /// by import or test discovery. Python runs an entry as `__main__`.
@@ -41,7 +45,7 @@ pub(crate) struct ManifestSource {
     pub(crate) lang: SourceLang,
     /// Import specifiers found before lowering.
     imports: Vec<ManifestImport>,
-    /// Resolved local dependency paths: every edge the dependency closure follows.
+    /// Resolved local dependency paths, canonical: every edge the dependency closure follows.
     pub(crate) dependencies: Vec<PathBuf>,
     /// Each import specifier the closure resolved, with the module it names
     /// (the first target; a barrel's re-exported files follow it in
@@ -89,7 +93,7 @@ pub(crate) struct ManifestSource {
 pub(crate) struct ResolvedImport {
     /// The specifier as written (`./math`, `geom`, `utility/sub`).
     pub(crate) specifier: String,
-    /// The module it names.
+    /// The canonical path of the module it names.
     pub(crate) target: PathBuf,
 }
 
@@ -122,8 +126,8 @@ enum Mark {
 struct ManifestGraphVisit<'a> {
     /// Manifest sources being ordered.
     sources: &'a [ManifestSource],
-    /// Lookup from normalized path keys to source indexes.
-    index: &'a HashMap<PathBuf, usize>,
+    /// The position of each source, by canonical path.
+    index: &'a HashMap<&'a Path, usize>,
     /// Dependency-first output order.
     ordered: Vec<usize>,
     /// DFS colour of every source reached so far.
@@ -134,30 +138,9 @@ struct ManifestGraphVisit<'a> {
 pub(crate) fn read_manifest_source(
     path: PathBuf,
 ) -> Result<ManifestSource, Box<dyn std::error::Error>> {
-    let file_string = path.display().to_string();
-    let lang = SourceLang::from_path(&file_string)?;
+    let lang = SourceLang::from_path(&path.display().to_string())?;
     let source = fs::read_to_string(&path)?;
-    let imports = scan_imports(&source, lang).map_err(|message| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("failed to scan imports in {}: {message}", path.display()),
-        )
-    })?;
-    Ok(ManifestSource {
-        path,
-        is_entry: false,
-        is_test: false,
-        source,
-        lang,
-        imports,
-        dependencies: Vec::new(),
-        resolved_imports: Vec::new(),
-        excluded_targets: Vec::new(),
-        value_dependencies: Vec::new(),
-        excluded_imports: Vec::new(),
-        unresolved_packages: Vec::new(),
-        typed_version: None,
-    })
+    scanned_source(path, source, lang, None)
 }
 
 /// Reads a collected dependency, through the typed-version layer.
@@ -177,6 +160,17 @@ fn read_collected_source(
         Ok(SourceLang::TypeScriptDeclaration) => SourceLang::TypeScriptDeclaration,
         _ => SourceLang::TypeScript,
     };
+    scanned_source(path, source, lang, Some(origin))
+}
+
+/// The source at `path` with the text `source`, its imports scanned and none
+/// of them resolved yet.
+fn scanned_source(
+    path: PathBuf,
+    source: String,
+    lang: SourceLang,
+    typed_version: Option<Arc<TypedVersionOrigin>>,
+) -> Result<ManifestSource, Box<dyn std::error::Error>> {
     let imports = scan_imports(&source, lang).map_err(|message| {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -184,6 +178,7 @@ fn read_collected_source(
         )
     })?;
     Ok(ManifestSource {
+        canonical: canonical_path(&path),
         path,
         is_entry: false,
         is_test: false,
@@ -196,8 +191,17 @@ fn read_collected_source(
         value_dependencies: Vec::new(),
         excluded_imports: Vec::new(),
         unresolved_packages: Vec::new(),
-        typed_version: Some(origin),
+        typed_version,
     })
+}
+
+/// `path` canonicalized when it exists, so every spelling that reaches one file
+/// agrees: an entry joined onto a relative manifest directory (`src/types.ts`),
+/// an import resolved to an absolute path, a path through a symlinked
+/// directory. Kept apart, the file was lowered once per spelling with its own
+/// copy of every type.
+pub(crate) fn canonical_path(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Expands root manifest entries with local imports discovered from each source.
@@ -223,12 +227,8 @@ pub(crate) fn dependency_closure(
     packages: &[crate::package_sources::ResolvedPackage],
     sound: Option<SoundSettings>,
 ) -> Result<Vec<ManifestSource>, Box<dyn std::error::Error>> {
-    let mut collector = DependencyCollector::new(
-        excludes.to_vec(),
-        manifest_dir.to_path_buf(),
-        packages.to_vec(),
-        sound,
-    );
+    let mut collector =
+        DependencyCollector::new(excludes.to_vec(), manifest_dir, packages.to_vec(), sound);
     for root in roots {
         collector.collect_source(root)?;
     }
@@ -255,7 +255,7 @@ pub(crate) fn dependency_closure(
 /// symbols cannot be resolved in that order. Every source is emitted exactly
 /// once, in a stable order.
 pub(crate) fn order_manifest_sources(sources: &[ManifestSource]) -> Vec<usize> {
-    let index = manifest_source_index(sources);
+    let index = source_index(sources);
     let mut visit = ManifestGraphVisit {
         sources,
         index: &index,
@@ -270,53 +270,37 @@ pub(crate) fn order_manifest_sources(sources: &[ManifestSource]) -> Vec<usize> {
     visit.ordered
 }
 
-/// Builds lookup keys that import specifiers can resolve against.
-fn manifest_source_index(sources: &[ManifestSource]) -> HashMap<PathBuf, usize> {
-    let mut index = HashMap::new();
-    for (idx, source) in sources.iter().enumerate() {
-        add_manifest_key(&mut index, &source.path, idx);
-        if source
-            .path
-            .file_name()
-            .is_some_and(|name| name == "__init__.py")
-            && let Some(package_root) = source.path.parent()
-        {
-            add_manifest_key(&mut index, package_root, idx);
-            if let Some(package_name) = package_root.file_name() {
-                index.insert(PathBuf::from(package_name), idx);
-            }
-        }
-        if let Some(stem) = source.path.file_stem() {
-            index.insert(PathBuf::from(stem), idx);
-        }
-    }
-    index
+/// Each source's position in `sources`, by [`ManifestSource::canonical`], which
+/// is what a dependency path equals.
+pub(crate) fn source_index<S: Borrow<ManifestSource>>(sources: &[S]) -> HashMap<&Path, usize> {
+    sources
+        .iter()
+        .enumerate()
+        .map(|(position, source)| (source.borrow().canonical.as_path(), position))
+        .collect()
 }
 
 /// Stateful dependency collector for one manifest expansion.
 struct DependencyCollector {
     /// Sources discovered so far in traversal order.
     sources: Vec<ManifestSource>,
-    /// Normalized source paths that have already been collected.
+    /// Canonical paths of the sources that have already been collected.
     seen: HashSet<PathBuf>,
     /// TypeScript resolver reused across all import edges.
     ts_resolver: TypeScriptResolver,
     /// The typed-version layer `ts_resolver` reads through.
     overlay: SoundOverlay,
-    /// Parsed TypeScript barrel export maps keyed by normalized path.
+    /// Parsed TypeScript barrel export maps keyed by canonical path.
     barrel_exports: HashMap<PathBuf, HashMap<String, String>>,
     /// Bare package import targets discovered from workspace package metadata.
     workspace_packages: HashMap<String, Option<PathBuf>>,
     /// `[sources] exclude` globs applied to every resolved dependency.
     excludes: Vec<String>,
-    /// Manifest directory the exclude globs are relative to.
-    ///
-    /// Stored as the caller gave it (the manifest path's raw parent, possibly
-    /// `""` or relative). Each comparison passes it through [`exclusion_base`],
-    /// which canonicalizes it best-effort: the paths it is stripped from are
-    /// canonicalized by the resolver, so a non-canonical base would make the
-    /// strip a no-op and silently disable every exclude.
-    manifest_dir: PathBuf,
+    /// The directory the exclude globs are relative to: the manifest's, through
+    /// [`exclusion_base`]. The paths it is stripped from are canonical, so a
+    /// base that is not would make the strip a no-op and silently disable
+    /// every exclude.
+    exclusion_base: PathBuf,
     /// `[packages.<name>]` source trees, consulted before workspace packages.
     packages: Vec<crate::package_sources::ResolvedPackage>,
 }
@@ -326,7 +310,7 @@ impl DependencyCollector {
     /// resolves bare specifiers through `packages` first.
     fn new(
         excludes: Vec<String>,
-        manifest_dir: PathBuf,
+        manifest_dir: &Path,
         packages: Vec<crate::package_sources::ResolvedPackage>,
         sound: Option<SoundSettings>,
     ) -> Self {
@@ -339,15 +323,14 @@ impl DependencyCollector {
             barrel_exports: HashMap::new(),
             workspace_packages: HashMap::new(),
             excludes,
-            manifest_dir,
+            exclusion_base: exclusion_base(manifest_dir),
             packages,
         }
     }
 
     /// Returns whether a resolved dependency path is excluded by the manifest.
     ///
-    /// Resolved paths are canonicalized, and `manifest_dir` is canonicalized
-    /// best-effort here at each comparison ([`exclusion_base`]), so the exclude
+    /// Resolved paths and [`Self::exclusion_base`] are canonical, so the exclude
     /// globs — which are written
     /// relative to the manifest directory — are matched against the path the
     /// manifest's author wrote. A manifest reached through a symlink, or named
@@ -365,7 +348,7 @@ impl DependencyCollector {
         if self.excludes.is_empty() {
             return false;
         }
-        let relative = manifest_relative_path(path, &exclusion_base(&self.manifest_dir));
+        let relative = path.strip_prefix(&self.exclusion_base).unwrap_or(path);
         self.excludes
             .iter()
             .any(|pattern| path_matches_glob(&relative, pattern))
@@ -387,21 +370,17 @@ impl DependencyCollector {
         &mut self,
         mut source: ManifestSource,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let key = normalize_path_key(&source.path);
-        if !self.seen.insert(key) {
+        if !self.seen.insert(source.canonical.clone()) {
             return Ok(());
         }
-        let imports = source.imports.clone();
-        let source_path = source.path.clone();
-        let lang = source.lang;
         let mut dependencies = Vec::new();
         let mut resolved_imports = Vec::new();
         let mut excluded_targets = Vec::new();
         let mut value_dependencies = Vec::new();
         let mut excluded_imports = Vec::new();
         let mut unresolved_packages = Vec::new();
-        for import in &imports {
-            let resolved = self.resolve_import_to_existing_sources(&source_path, lang, import)?;
+        for import in &source.imports {
+            let resolved = self.resolve_import_to_existing_sources(&source, import)?;
 
             let (included, excluded): (Vec<PathBuf>, Vec<PathBuf>) = resolved
                 .into_iter()
@@ -425,10 +404,10 @@ impl DependencyCollector {
                     specifier: import.module.clone(),
                     target: target.clone(),
                 });
-            } else if lang.is_typescript()
+            } else if source.lang.is_typescript()
                 && is_bare_package_specifier(&import.module)
                 && !smelt_stdlib::is_host_module(&import.module)
-                && !is_installed_package(&source_path, &import.module)
+                && !is_installed_package(&source.path, &import.module)
                 && !unresolved_packages.contains(&import.module)
             {
                 unresolved_packages.push(import.module.clone());
@@ -443,7 +422,7 @@ impl DependencyCollector {
         source.unresolved_packages = unresolved_packages;
         self.sources.push(source);
         for path in dependencies {
-            if self.seen.contains(&normalize_path_key(&path)) {
+            if self.seen.contains(&path) {
                 continue;
             }
             let dep = read_collected_source(path, &self.overlay)?;
@@ -455,12 +434,11 @@ impl DependencyCollector {
     /// Resolves a local import specifier to existing source files.
     fn resolve_import_to_existing_sources(
         &mut self,
-        importer_path: &Path,
-        importer_lang: SourceLang,
+        importer: &ManifestSource,
         import: &ManifestImport,
     ) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
-        if importer_lang.is_typescript() {
-            return self.resolve_typescript_import_to_existing_sources(importer_path, import);
+        if importer.lang.is_typescript() {
+            return self.resolve_typescript_import_to_existing_sources(importer, import);
         }
 
         // `import math` is the interpreter's `math`, whatever the project holds.
@@ -469,7 +447,7 @@ impl DependencyCollector {
         {
             return Ok(Vec::new());
         }
-        let base = python_import_base(importer_path, import);
+        let base = python_import_base(&importer.path, import);
         for candidate in manifest_import_candidates(&base) {
             if candidate.is_file() {
                 return Ok(vec![stub_source(&candidate).canonicalize()?]);
@@ -481,24 +459,25 @@ impl DependencyCollector {
     /// Resolves a TypeScript import specifier with the shared resolver.
     fn resolve_typescript_import_to_existing_sources(
         &mut self,
-        importer_path: &Path,
+        importer: &ManifestSource,
         import: &ManifestImport,
     ) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
         // A bare specifier's package gets its typed version looked up (and
         // laid, when it fits) before the resolver reads anything inside it.
-        self.overlay.activate(importer_path, &import.module);
+        self.overlay.activate(&importer.path, &import.module);
         let Some(candidate) = resolve_typescript_path(
             &self.ts_resolver,
             &self.overlay,
-            importer_path,
+            &importer.canonical,
             &import.module,
-        )?
-        else {
-            return self.resolve_workspace_package_import(importer_path, import);
+        ) else {
+            return self.resolve_workspace_package_import(&importer.path, import);
         };
         let source_candidate = stub_source(&candidate);
         let canonical_candidate = self.overlay.canonical_path(&source_candidate)?;
-        if let Some(mut targets) = self.resolve_barrel_import_targets(&source_candidate, import) {
+        if let Some(mut targets) =
+            self.resolve_barrel_import_targets(&source_candidate, &canonical_candidate, import)
+        {
             prepend_unique_dependency(&mut targets, canonical_candidate);
             return Ok(targets);
         }
@@ -543,7 +522,9 @@ impl DependencyCollector {
             type_only: false,
         };
         let canonical_entry = entry.canonicalize()?;
-        if let Some(mut targets) = self.resolve_barrel_import_targets(&entry, &workspace_import) {
+        if let Some(mut targets) =
+            self.resolve_barrel_import_targets(&entry, &canonical_entry, &workspace_import)
+        {
             prepend_unique_dependency(&mut targets, canonical_entry);
             return Ok(targets);
         }
@@ -576,14 +557,17 @@ impl DependencyCollector {
             type_only: false,
         };
         let canonical_entry = entry.canonicalize()?;
-        if let Some(mut targets) = self.resolve_barrel_import_targets(&entry, &package_import) {
+        if let Some(mut targets) =
+            self.resolve_barrel_import_targets(&entry, &canonical_entry, &package_import)
+        {
             prepend_unique_dependency(&mut targets, canonical_entry);
             return Ok(targets);
         }
         Ok(vec![canonical_entry])
     }
 
-    /// Resolves named imports from an `index.ts` barrel to their source files.
+    /// Resolves named imports from an `index.ts` barrel, `candidate`, to their
+    /// source files. `canonical` is the barrel's canonical path.
     ///
     /// The named targets are returned alongside the barrel, which callers still
     /// prepend to the dependency list. The barrel is kept because renamed
@@ -593,6 +577,7 @@ impl DependencyCollector {
     fn resolve_barrel_import_targets(
         &mut self,
         candidate: &Path,
+        canonical: &Path,
         import: &ManifestImport,
     ) -> Option<Vec<PathBuf>> {
         if candidate.file_name().is_none_or(|name| name != "index.ts") {
@@ -602,19 +587,19 @@ impl DependencyCollector {
         if names.is_empty() {
             return None;
         }
-        let key = normalize_path_key(candidate);
-        if !self.barrel_exports.contains_key(&key) {
+        if !self.barrel_exports.contains_key(canonical) {
             let source = self.overlay.read_text(candidate).ok()?;
-            self.barrel_exports
-                .insert(key.clone(), scan_typescript_barrel_exports(&source));
+            self.barrel_exports.insert(
+                canonical.to_path_buf(),
+                scan_typescript_barrel_exports(&source),
+            );
         }
-        let export_map = self.barrel_exports.get(&key)?;
+        let export_map = self.barrel_exports.get(canonical)?;
         let mut targets = Vec::new();
         for name in names {
             let module = export_map.get(name)?;
             let target =
-                resolve_typescript_path(&self.ts_resolver, &self.overlay, candidate, module)
-                    .ok()??;
+                resolve_typescript_path(&self.ts_resolver, &self.overlay, canonical, module)?;
             targets.push(self.overlay.canonical_path(&target).ok()?);
         }
         Some(targets)
@@ -628,14 +613,9 @@ impl DependencyCollector {
 /// re-exports, such as `export { enUS as defaultLocale }`, define the public
 /// alias that importers reference.
 fn prepend_unique_dependency(dependencies: &mut Vec<PathBuf>, dependency: PathBuf) {
-    let dependency_key = normalize_path_key(&dependency);
-    if dependencies
-        .iter()
-        .any(|existing| normalize_path_key(existing) == dependency_key)
-    {
-        return;
+    if !dependencies.contains(&dependency) {
+        dependencies.insert(0, dependency);
     }
-    dependencies.insert(0, dependency);
 }
 
 /// Builds the filesystem base path for a Python import using AST relative levels.
@@ -676,7 +656,8 @@ fn typescript_resolver(overlay: SoundOverlay) -> TypeScriptResolver {
     )
 }
 
-/// Resolves one TypeScript module specifier and returns supported Smelt sources.
+/// Resolves one TypeScript module specifier, written in the module whose
+/// canonical path is `importer`, to a source Smelt supports.
 ///
 /// Resolution reads through the typed-version layer: a laid file is a
 /// supported source whatever its extension (format 2 lays TypeScript text at a
@@ -685,14 +666,13 @@ fn typescript_resolver(overlay: SoundOverlay) -> TypeScriptResolver {
 fn resolve_typescript_path(
     resolver: &TypeScriptResolver,
     overlay: &SoundOverlay,
-    importer_path: &Path,
+    importer: &Path,
     module: &str,
-) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
-    let importer = overlay.canonical_path(importer_path)?;
-    if let Ok(resolution) = resolver.resolve_file(importer.clone(), module) {
+) -> Option<PathBuf> {
+    if let Ok(resolution) = resolver.resolve_file(importer.to_path_buf(), module) {
         let path = overlay.redirect(resolution.into_path_buf());
         if overlay.is_laid(&path) || SourceLang::from_path(&path.display().to_string()).is_ok() {
-            return Ok(Some(path));
+            return Some(path);
         }
     }
     if module.starts_with('.') || module.starts_with('/') {
@@ -709,19 +689,11 @@ fn resolve_typescript_path(
                 || candidate.is_file()
                     && SourceLang::from_path(&candidate.display().to_string()).is_ok()
             {
-                return Ok(Some(overlay.canonical_path(&candidate)?));
+                return overlay.canonical_path(&candidate).ok();
             }
         }
     }
-    Ok(None)
-}
-
-/// Adds canonical and extensionless keys for one manifest path.
-fn add_manifest_key(index: &mut HashMap<PathBuf, usize>, path: &Path, idx: usize) {
-    index.insert(normalize_path_key(path), idx);
-    if let Some(without_extension) = path.with_extension("").to_str() {
-        index.insert(normalize_path_key(Path::new(without_extension)), idx);
-    }
+    None
 }
 
 /// Visits a manifest source and all known local dependencies.
@@ -738,7 +710,7 @@ fn visit_manifest_source(idx: usize, visit: &mut ManifestGraphVisit<'_>) {
     };
     visit.marks.insert(idx, Mark::InProgress);
     for dependency in &source.value_dependencies {
-        if let Some(dep) = visit.index.get(&normalize_path_key(dependency)).copied()
+        if let Some(dep) = visit.index.get(dependency.as_path()).copied()
             && dep != idx
         {
             visit_manifest_source(dep, visit);
@@ -979,38 +951,6 @@ fn barrel_export_name_from_module(module: &str) -> Option<String> {
         Some("index" | "index.ts") => Some(name.to_owned()),
         Some(_) => None,
     }
-}
-
-/// Normalizes a path key without requiring the path to already exist.
-fn normalize_path_key(path: &Path) -> PathBuf {
-    // An existing file is keyed by its canonical path, so the spellings that
-    // reach the closure for ONE file agree: an entry joined onto a relative
-    // manifest directory (`src/types.ts`), an import resolved to an absolute
-    // path, a path through a symlinked directory. Lexical normalization alone
-    // keyed them apart, the file was lowered once per spelling with its own
-    // copy of every type, and which copy a reader got depended on the working
-    // directory `smelt` ran in.
-    if let Ok(canonical) = path.canonicalize() {
-        return canonical;
-    }
-    let absolute = if path.is_relative() {
-        std::env::current_dir().map_or_else(|_| path.to_path_buf(), |dir| dir.join(path))
-    } else {
-        path.to_path_buf()
-    };
-    let mut normalized = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                normalized.pop();
-            }
-            std::path::Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            std::path::Component::RootDir => normalized.push(component.as_os_str()),
-            std::path::Component::Normal(normal) => normalized.push(normal),
-        }
-    }
-    normalized
 }
 
 /// Scans TypeScript and Python source text for import module specifiers.
@@ -1353,16 +1293,16 @@ mod tests {
             dependency_closure(roots, &[], Path::new("."), &[], None).expect("collect closure");
         let ordered = order_manifest_sources(&sources)
             .into_iter()
-            .map(|index| normalize_path_key(&sources[index].path))
+            .map(|index| sources[index].canonical.clone())
             .collect::<Vec<_>>();
         fs::remove_dir_all(&root).expect("remove cycle dir");
 
         assert_eq!(
             ordered,
             vec![
-                normalize_path_key(&third),
-                normalize_path_key(&second),
-                normalize_path_key(&first)
+                canonical_path(&third),
+                canonical_path(&second),
+                canonical_path(&first)
             ],
             "a -> b -> c -> a is cut at c -> a, so c lowers first and each module once"
         );
@@ -1406,10 +1346,10 @@ mod tests {
         assert!(
             ordered_paths
                 .iter()
-                .position(|path| normalize_path_key(path) == normalize_path_key(&helper))
+                .position(|path| canonical_path(path) == canonical_path(&helper))
                 < ordered_paths
                     .iter()
-                    .position(|path| normalize_path_key(path) == normalize_path_key(&importer))
+                    .position(|path| canonical_path(path) == canonical_path(&importer))
         );
 
         drop(fs::remove_dir_all(root));
@@ -1459,7 +1399,7 @@ mod tests {
         assert!(
             sources
                 .iter()
-                .any(|source| normalize_path_key(&source.path) == normalize_path_key(&dependency)),
+                .any(|source| source.canonical == canonical_path(&dependency)),
             "`./app.js` should resolve to app.ts, got {:?}",
             sources
                 .iter()

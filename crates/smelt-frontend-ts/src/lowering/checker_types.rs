@@ -56,6 +56,7 @@ use smelt_ts_model::model::{
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
+use crate::context::ModuleKey;
 
 pub(in crate::lowering) mod iterator_shape;
 use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotUse};
@@ -1782,7 +1783,7 @@ impl ModuleBuilder<'_> {
             return !self.types.module_declares_type_name(name)
                 && self.imports.import_source(name).is_none();
         }
-        if same_file(&declaration.file, &self.path) {
+        if same_file(&declaration.file, &self.module_key) {
             return self.types.module_declares_type_name(name) || self.source_declares_type(name);
         }
         let Some(specifier) = self.imports.import_source(name) else {
@@ -1791,7 +1792,7 @@ impl ModuleBuilder<'_> {
         self.imports
             .imported_name(name)
             .is_none_or(|imported| imported == name)
-            && specifier_resolves_to(&self.path, specifier, &declaration.file)
+            && specifier_resolves_to(&self.module_key, specifier, &declaration.file)
     }
 }
 
@@ -1858,7 +1859,7 @@ impl Respeller<'_, '_> {
     fn declares(&self, symbol: &TsSymbolRef) -> bool {
         let (start, end) = self.annotation;
         symbol.declaration.as_ref().is_some_and(|declaration| {
-            same_file(&declaration.file, &self.builder.path)
+            same_file(&declaration.file, &self.builder.module_key)
                 && declaration.start <= start
                 && end <= declaration.end
         })
@@ -2702,32 +2703,29 @@ fn program_relative(path: &str) -> String {
     )
 }
 
-/// `module_path` as the bridge places it: canonical (the transpiler locates
-/// program files at the canonical path of their source, so a file reached
-/// through a symlink is the one file it names), normalized. A path that does
-/// not exist (an in-memory source) is made absolute instead, as the bridge does.
-fn module_program_relative(module_path: &str) -> String {
-    let located = std::fs::canonicalize(module_path)
-        .or_else(|_| std::path::absolute(module_path))
-        .map_or_else(
-            |_| module_path.to_owned(),
-            |path| path.display().to_string(),
-        );
+/// `module` as the bridge places it: canonical (the transpiler locates program
+/// files at the canonical path of their source, so a file reached through a
+/// symlink is the one file it names), normalized. A path that does not exist
+/// (an in-memory source) is made absolute instead, as the bridge does.
+fn module_program_relative(module: &ModuleKey) -> String {
+    let path = module.as_str();
+    let located = std::path::absolute(path)
+        .map_or_else(|_| path.to_owned(), |path| path.display().to_string());
     program_relative(&located)
 }
 
-/// Whether the checker's program `file` is the module at `module_path`.
-pub(in crate::lowering) fn same_file(file: &str, module_path: &str) -> bool {
-    program_relative(file) == module_program_relative(module_path)
+/// Whether the checker's program `file` is `module`.
+pub(in crate::lowering) fn same_file(file: &str, module: &ModuleKey) -> bool {
+    program_relative(file) == module_program_relative(module)
 }
 
-/// Whether the relative import `specifier`, written in `module_path`, names `file`.
-fn specifier_resolves_to(module_path: &str, specifier: &str, file: &str) -> bool {
+/// Whether the relative import `specifier`, written in `module`, names `file`.
+fn specifier_resolves_to(module: &ModuleKey, specifier: &str, file: &str) -> bool {
     if !specifier.starts_with('.') {
         return false;
     }
-    let module = module_program_relative(module_path);
-    let directory = module
+    let importer = module_program_relative(module);
+    let directory = importer
         .rsplit_once('/')
         .map_or("", |(directory, _)| directory);
     let joined = normalize(&format!("{directory}/{specifier}"));
