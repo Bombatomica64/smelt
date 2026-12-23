@@ -33,6 +33,9 @@ impl SmeltJsKeyEq for String { fn same_js_key(&self, other: &Self) -> bool { sel
 impl SmeltJsKeyEq for JsString { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
 impl SmeltJsKeyEq for bool { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+// @smelt:if int32_values
+impl SmeltJsKeyEq for i32 { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+// @smelt:end
 impl SmeltJsKeyEq for i64 { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsKeyEq for f64 { /*@if unknown*/fn js_integer_key(&self) -> Option<i32> { self.smelt_integer_key() } /*@end*/fn same_js_key(&self, other: &Self) -> bool { (self.is_nan() && other.is_nan()) || self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) } }
 //~ A record/object used as a collection key compares by JavaScript
@@ -68,6 +71,9 @@ impl SmeltJsStrictEq for SmeltUnknown {
 impl SmeltJsStrictEq for String { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 impl SmeltJsStrictEq for JsString { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 impl SmeltJsStrictEq for bool { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+// @smelt:if int32_values
+impl SmeltJsStrictEq for i32 { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+// @smelt:end
 impl SmeltJsStrictEq for i64 { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 impl SmeltJsStrictEq for f64 { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 

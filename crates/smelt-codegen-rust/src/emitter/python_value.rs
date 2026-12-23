@@ -136,6 +136,14 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether a value of type `ty` is, or holds, one of a type parameter.
+    pub(in crate::emitter) fn holds_type_param(&self, ty: TypeId) -> bool {
+        self.find_component(ty, |found| {
+            matches!(found, Type::TypeParam { .. }).then_some(())
+        })
+        .is_some()
+    }
+
     /// The first answer `ask` gives for `ty` or a type inside it.
     fn find_component<T>(&self, ty: TypeId, ask: impl Fn(&Type) -> Option<T>) -> Option<T> {
         let mut pending = vec![ty];
@@ -555,10 +563,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty` is a type parameter, or an optional of one.
-    fn holds_type_param(&self, ty: TypeId) -> bool {
+    fn is_type_param_value(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { .. }) => true,
-            Some(Type::Optional(inner, _)) => self.holds_type_param(*inner),
+            Some(Type::Optional(inner, _)) => self.is_type_param_value(*inner),
             _ => false,
         }
     }
@@ -572,7 +580,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let target_text = self.rendered_type(target)?;
-        if self.holds_type_param(source) {
+        if self.is_type_param_value(source) {
             // Naming the source type takes a value held by reference too.
             let source_text = self.rendered_type(source)?;
             return Ok(RustExpr::chain(format!(

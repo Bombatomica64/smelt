@@ -364,6 +364,13 @@ trait SmeltPyTyped: Clone + 'static {
     fn class_names(&self) -> &'static [&'static str] { &[] }
     //~ `isinstance` with a class of the program.
     fn is_instance(&self, classes: &[&str]) -> bool { self.class_names().iter().any(|name| classes.contains(name)) }
+    //~ `str(self)` and `repr(self)`, for a body that knows the value only as
+    //~ one of a type parameter. A type whose text needs no look at the value's
+    //~ own class writes it from the value in place.
+    fn smelt_str(&self) -> String { self.clone().into_py_value().py_str() }
+    fn smelt_repr(&self) -> String { self.clone().into_py_value().py_repr() }
+    //~ The value as a constructor argument an exception keeps.
+    fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr() } }
 }
 
 /// The value of a dynamic slot at a declared type, or a raised `TypeError`.
@@ -385,6 +392,8 @@ fn smelt_py_tested_read<T: SmeltPyTyped, U: SmeltPyTyped>(value: &T) -> Result<U
 }
 
 impl SmeltPyTyped for SmeltPyValue {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { Self::is_builtin(self, builtin) }
     fn class_names(&self) -> &'static [&'static str] { match self { Self::Object(object) => object.class_names(), _ => &[] } }
     fn py_type_name() -> &'static str { "object" }
@@ -392,11 +401,15 @@ impl SmeltPyTyped for SmeltPyValue {
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.clone()) }
 }
 impl SmeltPyTyped for () {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn py_type_name() -> &'static str { "None" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::None }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { matches!(value, SmeltPyValue::None).then_some(()) }
 }
 impl SmeltPyTyped for bool {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Bool | SmeltPyBuiltin::Int) }
     fn py_type_name() -> &'static str { "bool" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Bool(self) }
@@ -405,6 +418,8 @@ impl SmeltPyTyped for bool {
 }
 //~ A `bool` is an `int`, and an `int` stands where a `float` is declared.
 impl SmeltPyTyped for SmeltPyInt {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
     fn py_type_name() -> &'static str { "int" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(self) }
@@ -412,6 +427,8 @@ impl SmeltPyTyped for SmeltPyInt {
     fn from_py_key(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Float(number) => Self::from_f64(*number).ok(), _ => Self::from_py_value(value) } }
 }
 impl SmeltPyTyped for i64 {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
     fn py_type_name() -> &'static str { "int" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(SmeltPyInt::from(self)) }
@@ -419,18 +436,24 @@ impl SmeltPyTyped for i64 {
     fn from_py_key(value: &SmeltPyValue) -> Option<Self> { SmeltPyInt::from_py_key(value).and_then(|int| int.as_small()) }
 }
 impl SmeltPyTyped for f64 {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Float) }
     fn py_type_name() -> &'static str { "float" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Float(self) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Float(number) => Some(*number), _ => SmeltPyInt::from_py_value(value).and_then(|int| int.to_f64().ok()) } }
 }
 impl SmeltPyTyped for String {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Str) }
     fn py_type_name() -> &'static str { "str" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Str(self) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Str(text) => Some(text.clone()), _ => None } }
 }
 impl<T: SmeltPyTyped> SmeltPyTyped for Option<T> {
+    fn smelt_str(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyTyped::smelt_str) }
+    fn smelt_repr(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyTyped::smelt_repr) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { self.as_ref().is_some_and(|value| value.is_builtin(builtin)) }
     fn class_names(&self) -> &'static [&'static str] { self.as_ref().map_or(&[], SmeltPyTyped::class_names) }
     fn py_type_name() -> &'static str { T::py_type_name() }
