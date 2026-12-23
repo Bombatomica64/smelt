@@ -1342,7 +1342,6 @@ impl ModuleBuilder<'_> {
                 (Vec::new(), ty)
             }
             [Argument::ArrayExpression(array)] => {
-                let entries = self.map_constructor_entries(array, body)?;
                 // Explicit `new Map<K, V>([..])` type arguments state the entry
                 // types the way an annotation does; inference from the entries
                 // is only the fallback.
@@ -1377,6 +1376,15 @@ impl ModuleBuilder<'_> {
                         )
                     })
                     .or(explicit);
+                let entry_types = type_hint.and_then(|hint| {
+                    match self.ctx.krate.types.get(hint) {
+                        Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
+                            Some((*key_ty, *value_ty))
+                        }
+                        _ => None,
+                    }
+                });
+                let entries = self.map_constructor_entries(array, entry_types, body)?;
                 let ty = if let Some(hint) = type_hint {
                     let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
                         self.ctx.krate.types.get(hint)
@@ -1622,11 +1630,16 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower the entry array passed to `new Map([[key, value], ...])`.
+    ///
+    /// `entry_types` are the declared key and value types, when the map has them:
+    /// a literal entry is lowered at them, as a literal in a typed slot is.
     pub(in crate::lowering) fn map_constructor_entries(
         &mut self,
         array: &oxc::ast::ast::ArrayExpression<'_>,
+        entry_types: Option<(smelt_hir::TypeId, smelt_hir::TypeId)>,
         body: &mut Body,
     ) -> Result<Vec<(smelt_hir::ExprId, smelt_hir::ExprId)>, SmeltError> {
+        let (key_hint, value_hint) = entry_types.unzip();
         let mut entries = Vec::new();
         for element in &array.elements {
             let ArrayExpressionElement::ArrayExpression(pair) = element else {
@@ -1641,8 +1654,8 @@ impl ModuleBuilder<'_> {
                     "new Map entries must contain exactly key and value",
                 ));
             };
-            let key = self.array_element(key_element, body)?;
-            let value = self.array_element(value_element, body)?;
+            let key = self.array_element_with_hint(key_element, body, key_hint)?;
+            let value = self.array_element_with_hint(value_element, body, value_hint)?;
             entries.push((key, value));
         }
         Ok(entries)
