@@ -131,8 +131,8 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
 5. Add cases, negative ones too, then plant a defect in the model and see the check fail.
 6. A new file needs a `pub mod` line in `proofs/src/Lib.antt`. The check fails without it.
 
-AnTT's guide for agents is `skills/antt/SKILL.md` in its repository, and the language is described in
-`antt/docs/primer.md`. Write no `axiom`; the check refuses one even if the project file allows it.
+AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/skills/antt/SKILL.md) and a
+[primer](https://github.com/anthropics/rattle/blob/main/antt/docs/primer.md) on the language. Write no `axiom`; the check refuses one even if the project file allows it.
 
 ## CI
 
