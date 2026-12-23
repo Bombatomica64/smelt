@@ -150,8 +150,14 @@ impl FunctionEmitter<'_> {
     /// fixed cap would refuse any long straight-line body. The stack grows on
     /// demand so a long body cannot overflow it instead.
     pub(super) fn emit_block(&self, block: &BasicBlock, out: &mut String) -> Result<(), EmitError> {
-        if self.emit_enclosing_loop_jump(block.id, out)? {
+        // The innermost loop's own header, latch and exit are jumps here too: a
+        // walker that ends an iteration itself never asks for the block, and
+        // emitting it would write the loop again inside its own body.
+        if self.emit_open_catch_jump(block.id, out) {
             return Ok(());
+        }
+        if let Some(jump) = self.flow.open_loop_jump(block.id) {
+            return self.emit_loop_jump(jump, out);
         }
         let limit = self.function.blocks.len().saturating_mul(2).max(16);
         // Past this structural bound emission is re-entering a cycle it did

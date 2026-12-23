@@ -196,6 +196,9 @@ impl FunctionEmitter<'_> {
     /// every path) places no constraint, so `if (b) return; rest` joins at
     /// `rest`. `stop` itself is always a candidate — the region ends there.
     ///
+    /// An edge to an open loop's header, latch or exit is a jump out of the
+    /// region: it diverges, and no path goes on through it.
+    ///
     /// `None` when both arms diverge (there is nothing to rejoin, the plain
     /// switch emission is right) or when an arm can cycle back to the switch
     /// block itself: that is a loop edge this forward-region rule does not
@@ -206,12 +209,16 @@ impl FunctionEmitter<'_> {
         arms: &[smelt_mir::BlockId],
         stop: smelt_mir::BlockId,
     ) -> Result<Option<smelt_mir::BlockId>, EmitError> {
+        let mut jumps = self.flow.open_loop_boundaries();
+        jumps.retain(|block| *block != stop);
+        let mut leaves = jumps.clone();
+        leaves.push(stop);
         let mut continuing = Vec::new();
         for arm in arms.iter().copied() {
             if self.block_reaches_target_avoiding(
                 arm,
                 switch_block,
-                &[stop],
+                &leaves,
                 &mut BlockIdSet::default(),
             ) {
                 return Ok(None);
@@ -229,7 +236,7 @@ impl FunctionEmitter<'_> {
         let mut seen = BlockIdSet::default();
         let mut work = continuing.clone();
         while let Some(block_id) = work.pop() {
-            if block_id == stop || !seen.insert(block_id) {
+            if leaves.contains(&block_id) || !seen.insert(block_id) {
                 continue;
             }
             candidates.push(block_id);
@@ -237,18 +244,23 @@ impl FunctionEmitter<'_> {
                 work.extend(self.continuing_successors(terminator));
             }
         }
+        let past = |candidate: smelt_mir::BlockId| {
+            let mut avoid = jumps.clone();
+            avoid.push(candidate);
+            avoid
+        };
         let post_dominates = |candidate: smelt_mir::BlockId| {
             candidate == stop
                 || continuing.iter().all(|arm| {
                     self.block_reaches_target_avoiding(
                         *arm,
                         candidate,
-                        &[stop],
+                        &leaves,
                         &mut BlockIdSet::default(),
                     ) && !self.block_reaches_target_avoiding(
                         *arm,
                         stop,
-                        &[candidate],
+                        &past(candidate),
                         &mut BlockIdSet::default(),
                     )
                 })
@@ -263,15 +275,15 @@ impl FunctionEmitter<'_> {
                     || self.block_reaches_target_avoiding(
                         *candidate,
                         *other,
-                        &[],
+                        &jumps,
                         &mut BlockIdSet::default(),
                     )
             })
         }))
     }
 
-    /// Return whether every path from `block_id` returns, throws or is
-    /// unreachable WITHOUT first reaching `stop`.
+    /// Return whether every path from `block_id` returns, throws, jumps to an
+    /// open loop or is unreachable WITHOUT first reaching `stop`.
     ///
     /// [`Self::block_eventually_terminates`] asks the same question of the
     /// whole remaining function, so an arm that merely continues to a join
@@ -286,6 +298,9 @@ impl FunctionEmitter<'_> {
         visiting: &mut BlockIdSet,
     ) -> Result<bool, EmitError> {
         if self.flow.catch_is_open(block_id) {
+            return Ok(true);
+        }
+        if block_id != stop && self.flow.open_loop_boundaries().contains(&block_id) {
             return Ok(true);
         }
         if block_id == stop || !visiting.insert(block_id) {
