@@ -88,3 +88,17 @@ fn a_union_constructor_parameter_instantiates_its_class() -> TestResult {
         "the class is not built at the type its arguments give it",
     )
 }
+
+/// Rule: a class parameter no argument of `new` spells is the built
+/// instance's, and the argument is converted for that instance.
+///
+/// Behaviour, against Node: the subclass handed over is the object the instance
+/// holds. Type preservation: it enters as a `Parser<f64>`, never erased.
+#[test]
+fn a_subclass_argument_enters_the_instance_new_builds() -> TestResult {
+    let program = verified_program("generic_constructor_subclass_argument", &[])?;
+    ensure(
+        program.contains("ForwardingParser::new(Parser::<f64>(inner"),
+        "the argument is not a `Parser<f64>`",
+    )
+}

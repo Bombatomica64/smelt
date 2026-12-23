@@ -763,6 +763,7 @@ impl FunctionEmitter<'_> {
             target_ty,
             class_type_params,
             (&[target_ty], &[Some(self.operand_ty(arg)?)]),
+            &HashMap::new(),
         )
     }
 
@@ -777,12 +778,18 @@ impl FunctionEmitter<'_> {
     /// value) carries no evidence of its own. Bound from that argument alone,
     /// the callback slot kept the callee's unbound `Value` and its adapter
     /// took `&SmeltUnknown` against the instantiated `&Value` (E0308).
+    ///
+    /// A parameter no argument binds is what `instance`, the one the call
+    /// builds, has for it: a `YearParser extends Parser<number>` handed to
+    /// `new Forwarding(inner)`, whose parameter is a `Parser<T>`, does not
+    /// spell `T`, and enters the `Forwarding<number>` as a `Parser<number>`.
     fn class_argument_kind_with(
         &self,
         arg: &Operand,
         target_ty: TypeId,
         class_type_params: &HashSet<Symbol>,
         (declared_evidence, actual_evidence): (&[TypeId], &[Option<TypeId>]),
+        instance: &HashMap<Symbol, Option<TypeId>>,
     ) -> Result<StaticArgumentKind, EmitError> {
         if let Some(Type::TypeParam { name }) = self.mir.types.get(target_ty)
             && class_type_params.contains(name)
@@ -806,15 +813,14 @@ impl FunctionEmitter<'_> {
         //
         // The argument's own type is the evidence Rust's inference would use,
         // so bind the callee's parameters from the declared/actual pair and
-        // coerce to the SUBSTITUTED parameter type. Where nothing is bound, or
-        // the substituted type was never interned, `substituted_type_id` fails
-        // closed and the declared type stays in charge exactly as before.
+        // coerce to the SUBSTITUTED parameter type. Where nothing is bound, the
+        // declared type stays in charge.
         if !class_type_params.is_empty() {
             let declared_names = class_type_params.iter().copied().collect::<Vec<_>>();
             // A parameter bound to one of the CALLER's own generics is that
             // generic (`new Holder<Value>(.., this.validate)` inside
             // `Parser<Value>` binds `Holder`'s `Value` to `Parser`'s).
-            let bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
+            let mut bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
                 self.mir,
                 &declared_names,
                 declared_evidence,
@@ -822,6 +828,16 @@ impl FunctionEmitter<'_> {
                 &self.current_function_type_params(),
                 &|name| self.is_union_arm_param(name),
             );
+            for (name, built) in instance {
+                if let Some(ty) = built
+                    && !matches!(
+                        bindings.get(*name),
+                        Some(crate::generic_bindings::TypeParamBinding::Concrete(_))
+                    )
+                {
+                    bindings.state(*name, *ty);
+                }
+            }
             // A callback is adapted at this site, and the adapter DECLARES the
             // callee's parameter types: they are rendered through the bindings
             // (in the caller's scope), so they need no interned substituted
@@ -843,8 +859,9 @@ impl FunctionEmitter<'_> {
                     bindings,
                 });
             }
-            if let Some(substituted) = substituted_type_id(self.mir, target_ty, &bindings)
-                && substituted != target_ty
+            if let Some(substituted) = crate::generic_bindings::substituted_type_id_interning(
+                self.mir, target_ty, &bindings,
+            ) && substituted != target_ty
             {
                 return Ok(StaticArgumentKind::AtType(substituted));
             }
@@ -947,6 +964,7 @@ impl FunctionEmitter<'_> {
                         *target_ty,
                         &class_type_params,
                         (&declared, &actual),
+                        &instance,
                     ),
                 },
                 None => Ok(StaticArgumentKind::AsIs),
