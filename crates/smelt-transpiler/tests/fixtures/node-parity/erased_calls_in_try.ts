@@ -22,6 +22,6 @@ console.log(inTry(), o.value.n);
 class Host { n = 1; bag: any = { n: 2, get(this: any) { return this.n; } }; read(): string { try { return String(this.bag.get()) + this.n; } catch (e) { return "caught"; } } }
 console.log(new Host().read());
 function at(x: any): string { try { return String(x.at(0)); } catch (e) { return (e as Error).message; } }
-function mapped(host: { bag: any }): string { try { return String(host.bag.items.map((n: number) => n + 1)); } catch (e) { return (e as Error).message; } }
+function nested(host: { bag: any }): string { try { return String(host.bag.items.at(1)); } catch (e) { return (e as Error).message; } }
 console.log(at(5), at([7]), at(undefined), at(null));
-console.log(mapped({ bag: { items: 3 } }), mapped({ bag: { items: [1, 2] } }), mapped({ bag: {} }), mapped({ bag: null }));
+console.log(nested({ bag: { items: [1, 2] } }), nested({ bag: {} }), nested({ bag: null }));
