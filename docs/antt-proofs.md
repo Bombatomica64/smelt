@@ -32,8 +32,8 @@ in it, a negative one included.
 
 ## What is proved
 
-Everything below is about the **model** in `proofs/src`, over exact integers, for any number of
-variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` is `x - zero <= c`.
+Everything below is about the **model** in `proofs/src`. For the bounds prover it is over exact
+integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` is `x - zero <= c`.
 
 | Module | Rust it models | Theorems |
 | --- | --- | --- |
@@ -46,6 +46,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
+| `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -71,6 +72,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   integer at all, that a length variable is the `Vec`'s length;
 - **the kill rules**: that every statement that can change a value or a length forgets it;
 - the control-flow graph, and that the facts are asked for at the right place;
+- **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
+  their types, and that an edge called early is only ever made while nothing points to its source
+  (`cycle_collection/late_writes.rs`). A mistake there leaks memory; it never frees a live value;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -119,6 +123,22 @@ Bounds reach the ends of `i64`. A sum that does not fit has to give no fact.
 An interval is `[lo, hi]`, and `null` is no bound on that side. `widen` widens `left` by `right`, and
 has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
 
+### `cycles.json`
+
+```json
+{"name": "field_written_later", "components": [["node", "child"]],
+ "edges": [["node", "child", "late"], ["child", "node", "early"]], "type": "node", "answer": "traced"}
+```
+
+- An edge `[a, b, when]` says that a value of type `a` can own one of type `b`. `"early"` means the
+  reference is only made while nothing points to its `a` yet; `"late"` is every other one.
+- `components` are the strongly connected components, each after the ones it leads to. A type is
+  named in exactly one.
+- `answer` for `type`: `"plain"`, no value of it can be on a cycle; `"traced"`, one may be; or
+  `"malformed"`, the components are not in that order, so they decide nothing. The Rust
+  test takes the components from the case; that the compiler computes the right ones is not checked
+  here, but a wrong order gives `malformed`, and then every type is traced.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -153,3 +173,6 @@ Planted defects (2026-12-23, each restored after):
 | `forget` that clears only the row | refused at `forget_column` |
 | a case with the wrong answer | refused at that case |
 | a file that no `mod` line names | refused by name |
+| an early reference that need not be fresh; one from an object to itself | refused at `ages`, both |
+| `collection` that ignores late edges; one that does not check the order | cases fail, both |
+| a wrong component lookup | refused at `plain_sound`'s lemma `split`, and a case fails |
