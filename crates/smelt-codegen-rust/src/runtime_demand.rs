@@ -202,6 +202,9 @@ declare_needs! {
     TextDecoder,
     /// The byte-array family: typed arrays, `ArrayBuffer`, `DataView`.
     ByteArray,
+    /// The integer conversion of an element store, shared by the concrete
+    /// views and the erased byte records.
+    ElementStore,
     /// The `DataView` class.
     DataView,
     /// A fallible `DataView` accessor.
@@ -457,6 +460,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::JsString,
             // An erased number answers its `Number.prototype` members.
             Need::NumberMethods,
+            // An erased typed array stores through its element codec.
+            Need::ElementStore,
         ],
     ),
     (Need::SmeltList, &[Need::ObjectIds]),
@@ -651,7 +656,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::TextDecoder,
         &[Need::ByteArray, Need::ObjectIds, Need::HostOrigins],
     ),
-    (Need::ByteArray, &[Need::ObjectIds, Need::HostOrigins]),
+    (
+        Need::ByteArray,
+        &[Need::ObjectIds, Need::HostOrigins, Need::ElementStore],
+    ),
     (Need::CryptoRandomValues, &[Need::ByteArray]),
     (Need::CryptoDigest, &[Need::ByteArray, Need::DepSha]),
     (

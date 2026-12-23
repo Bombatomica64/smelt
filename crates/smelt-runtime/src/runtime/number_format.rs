@@ -23,12 +23,14 @@
 // that is, the shortest decimal digit string that round-trips — and then lays
 // those digits out by comparing `n` against 21 and -6.
 //
-// Rust's `{:e}` already produces exactly that digit string: `LowerExp` uses
-// the same shortest-round-trip algorithm as `Display`, printed as
-// `d[.ddd]e<exp>`. So the helper reads `s` and `k` off the mantissa and `n`
-// off the exponent (`n = exp + 1`, since the mantissa carries one digit before
-// the point) rather than reimplementing digit generation, which is the part
-// that would be easy to get subtly wrong.
+// Rust's `{:e}` produces that digit string, printed as `d[.ddd]e<exp>`, with
+// one difference: of two shortest strings equally close to the value it takes
+// the larger, where the spec (and CPython's `repr`) takes the even one.
+// `562949953421312.25` is `562949953421312.2`, not `.3`.
+// `smelt_shortest_exponential` settles that tie, and the helper reads `s` and
+// `k` off its mantissa and `n` off the exponent (`n = exp + 1`, since the
+// mantissa carries one digit before the point) rather than reimplementing
+// digit generation, which is the part that would be easy to get subtly wrong.
 
 // Emit `smelt_number_to_string(f64) -> String`.
 //
@@ -75,11 +77,31 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
+/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
+/// of two equally close candidates, the even one.
+//~
+//~ A tie means `value` lies halfway between two decimals of `fraction` places,
+//~ so it is an odd multiple of `2^-(fraction + 1)`, and both decimals can only
+//~ read back as `value` from sixteen digits on. `{:.*e}` rounds the exact
+//~ value half to even. Its answer still has to read back: below a power of two
+//~ the doubles are twice as dense, so there one of the pair may not.
+#[allow(dead_code)]
+fn smelt_shortest_exponential(value: f64) -> String {
+    let text = format!("{value:e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
+    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
+    if digits < 16 { return text; }
+    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
+    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
+    if halfway.total_cmp(&1.0).is_ne() { return text; }
+    let even = format!("{value:.*e}", digits - 1);
+    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
+}
+
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 //~
 //~ Exponential notation at `n > 21` and `n <= -6`, where `n` is the
-//~ decimal exponent of the shortest round-trip digit string — which is
-//~ what Rust's `{:e}` already produces.
+//~ decimal exponent of the shortest round-trip digit string.
 //~ `Borrow<f64>` rather than `f64`, so the one helper serves both call
 //~ shapes the emitter produces: a by-value number, and the `&f64` a
 //~ `match` over a BORROWED erased value binds (an erased list's items are
@@ -95,7 +117,7 @@ fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     if value == 0.0 { return "0".to_owned(); }
     if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
     if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = format!("{value:e}");
+    let exponential = smelt_shortest_exponential(value);
     let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
@@ -279,11 +301,19 @@ fn smelt_py_float_repr<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if value.is_nan() { return "nan".to_owned(); }
     if value.is_infinite() { return if value > 0.0 { "inf" } else { "-inf" }.to_owned(); }
-    let text = format!("{value:?}");
-    match text.split_once('e') {
-        Some((mantissa, exponent)) => { let (sign, digits) = exponent.strip_prefix('-').map_or(("+", exponent), |digits| ("-", digits)); format!("{mantissa}e{sign}{digits:0>2}") }
-        None => text,
-    }
+    if value == 0.0 { return if value.is_sign_negative() { "-0.0" } else { "0.0" }.to_owned(); }
+    let text = smelt_shortest_exponential(value.abs());
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
+    let exponent = exponent.parse::<i32>().unwrap_or(0);
+    let digits = mantissa.replace('.', "");
+    let before_point = usize::try_from(exponent + 1).unwrap_or(0);
+    let magnitude = match exponent {
+        -4..=-1 => format!("0.{}{digits}", "0".repeat(usize::try_from(-1 - exponent).unwrap_or(0))),
+        0..=15 if digits.len() > before_point => format!("{}.{}", &digits[..before_point], &digits[before_point..]),
+        0..=15 => format!("{digits:0<before_point$}.0"),
+        _ => format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.unsigned_abs()),
+    };
+    if value < 0.0 { format!("-{magnitude}") } else { magnitude }
 }
 
 // @smelt:item-end
@@ -368,7 +398,7 @@ fn smelt_number_to_exponential(value: f64, digits: Option<usize>) -> String {
     } else if let Some(digits) = digits {
         smelt_number_round_significant(magnitude, digits + 1)
     } else {
-        let text = format!("{magnitude:e}");
+        let text = smelt_shortest_exponential(magnitude);
         let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
         (mantissa.bytes().filter(u8::is_ascii_digit).collect(), exponent.parse().unwrap_or(0))
     };

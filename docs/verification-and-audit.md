@@ -61,6 +61,7 @@ still pass.
 
 Report exactly what the evidence establishes and what remains unchecked. Tests cover their
 exercised cases; proofs cover their stated properties under their assumptions. Neither a
-clean audit round nor successful compilation establishes complete correctness. Any future
-formal verification must review the specification and proof statements themselves,
-including assumptions about compilation and runtime behavior.
+clean audit round nor successful compilation establishes complete correctness. Formal
+verification must review the specification and proof statements themselves,
+including assumptions about compilation and runtime behavior. `docs/antt-proofs.md` says what is
+proved today, what stays trusted, and which changes come with a proof.
