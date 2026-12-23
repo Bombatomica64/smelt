@@ -66,12 +66,18 @@ impl NameSpace {
     /// runtime's `smelt_*`/`Smelt*` items and the emitter's `smelt_*`
     /// template temporaries, and a struct's fields share it with the fields
     /// the emitter adds (`_smelt_phantom`) and the slots lowerings mint
-    /// (`__smelt_call`). Generic parameters and module files live in a
-    /// namespace of their own.
+    /// (`__smelt_call`). An item's generic parameters share its list with the
+    /// ones the emitter adds (`SmeltThis`, `SmeltAbsenceT`). Module files live
+    /// in a namespace of their own.
     const fn reserves_emitter_prefixes(self) -> bool {
         matches!(
             self,
-            Self::Types | Self::Values | Self::Members | Self::Locals | Self::Fields
+            Self::Types
+                | Self::Values
+                | Self::Members
+                | Self::Locals
+                | Self::Fields
+                | Self::TypeParams
         )
     }
 }
@@ -375,7 +381,7 @@ fn escape(spelling: Spelling<'_>, space: NameSpace) -> String {
         // The leading underscores go: `src_` already marks the name, and a
         // leading `_` would read as "unused" to a Rust reader.
         let stem = out.trim_start_matches('_');
-        out = if space == NameSpace::Types {
+        out = if matches!(space, NameSpace::Types | NameSpace::TypeParams) {
             format!("Src{stem}")
         } else {
             format!("src_{stem}")

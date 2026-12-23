@@ -1,0 +1,694 @@
+//! Which absent value the `None` of a generic function's `T` is.
+//!
+//! `number | null` and `number | undefined` are both `Option<f64>`
+//! (`docs/null-and-undefined.md`), so a generic body that asks its `T` which
+//! one it holds has no answer in the Rust type:
+//!
+//! ```ts
+//! function kind<T>(value: T): string { return value === null ? "n" : typeof value }
+//! kind<number | null>(null)
+//! ```
+//!
+//! The caller knows, and a hand port has it say so with a type, as a
+//! `HashMap<K, V, S>` is told its hasher:
+//!
+//! ```rust,ignore
+//! fn kind<T: .., SmeltAbsenceT: SmeltAbsence<T>>(value: T) -> JsString
+//! kind::<_, SmeltNullAbsence<SmeltOwnAbsence>>(value)
+//! ```
+//!
+//! # The rule
+//!
+//! [`AbsencePolicies::decide`] gives a lifted type parameter `T` of a function
+//! such a companion when both hold:
+//!
+//! - some body of the function **observes** `T`: a value whose type mentions it
+//!   reaches an erased slot or an operation other than a move, or is handed to
+//!   a function that observes it in turn;
+//! - some call **instantiates** `T` at a type holding a `null` its Rust type
+//!   would call `undefined`, directly or by passing on such a `T` of its own.
+//!
+//! The decision is part of the representation plan. It reads MIR and what the
+//! plan's calls pinned, never a rendering.
+//!
+//! # Requirements
+//!
+//! Behavior: a generic body tells `null` from `undefined` as Node does,
+//! wherever it asks and however many generic functions pass the value on. Type
+//! preservation: the value keeps its one-layer `Option<T>`; nothing is erased
+//! that was not. A program with no such instantiation keeps its exact emission.
+
+use std::collections::BTreeSet;
+
+use super::call_decision::for_each_emitted_body;
+use super::*;
+use crate::classify::for_each_operand_flow;
+use crate::generic_bindings::{TypeParamBinding, type_param_occurs};
+
+/// The policy for a value whose Rust type reads its absence right.
+const OWN_ABSENCE: &str = "SmeltOwnAbsence";
+
+/// The type parameters that carry a policy, and the policies the program
+/// defines for them.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AbsencePolicies {
+    /// The type parameters of each function that have one, in the order the
+    /// function declares them.
+    carried: HashMap<FuncId, Vec<Symbol>>,
+    /// The types a call hands a policy of the program's own for
+    /// (`SmeltAbsence<n>`): those no runtime policy reads.
+    defined: BTreeSet<u32>,
+    /// The type parameters given a `null` by some call that no body of their
+    /// function was found to observe. Erasing one is a defect of this analysis.
+    unobserved: HashSet<(FuncId, Symbol)>,
+}
+
+/// A type parameter of a function.
+type Param = (FuncId, Symbol);
+
+/// What the bodies of a program do with its type parameters.
+#[derive(Default)]
+struct Uses {
+    /// The parameters a body observes itself.
+    observed: HashSet<Param>,
+    /// The parameters some call gives a type with a `null` of its own.
+    given_null: HashSet<Param>,
+    /// `(caller's, callee's)`: a call gives the callee's a type that mentions
+    /// the caller's.
+    handed: Vec<(Param, Param)>,
+}
+
+/// Every parameter `from` reaches along `edges`.
+fn reached(mut from: HashSet<Param>, edges: &[(Param, Param)]) -> HashSet<Param> {
+    let mut next: HashMap<Param, Vec<Param>> = HashMap::new();
+    for (start, end) in edges {
+        next.entry(*start).or_default().push(*end);
+    }
+    let mut pending: Vec<Param> = from.iter().copied().collect();
+    while let Some(param) = pending.pop() {
+        for end in next.get(&param).into_iter().flatten() {
+            if from.insert(*end) {
+                pending.push(*end);
+            }
+        }
+    }
+    from
+}
+
+/// The type parameters an override shares with the method it overrides, both
+/// ways: a call of one may enter the other, so they declare the same policies.
+fn shared_with_overrides(mir: &Mir) -> Vec<(Param, Param)> {
+    let mut shared = Vec::new();
+    for class in &mir.classes {
+        for own_id in class.methods.iter().chain(&class.static_methods) {
+            let Some(own) = mir.function(*own_id) else {
+                continue;
+            };
+            for ancestor in mir.class_mro(class.name).into_iter().skip(1) {
+                let Some(base) = crate::classes::find_class(mir, ancestor) else {
+                    continue;
+                };
+                for overridden_id in base.methods.iter().chain(&base.static_methods) {
+                    let Some(overridden) = mir.function(*overridden_id) else {
+                        continue;
+                    };
+                    if !overrides(own, overridden) {
+                        continue;
+                    }
+                    for (left, right) in own.type_params.iter().zip(&overridden.type_params) {
+                        let pair = ((own.id, left.name), (overridden.id, right.name));
+                        shared.extend([pair, (pair.1, pair.0)]);
+                    }
+                }
+            }
+        }
+    }
+    shared
+}
+
+/// Whether `own`, a method of a subclass, has the key of `base`, one of its
+/// base's, on the same side of the class.
+fn overrides(own: &MirFunction, base: &MirFunction) -> bool {
+    match (&own.origin, &base.origin) {
+        (HirOrigin::ClassMethod { method: key, .. }, HirOrigin::ClassMethod { method, .. })
+        | (
+            HirOrigin::ClassStaticMethod { method: key, .. },
+            HirOrigin::ClassStaticMethod { method, .. },
+        ) => key == method,
+        _ => false,
+    }
+}
+
+impl AbsencePolicies {
+    /// Decide the policies of `mir`, whose calls `context` has decided.
+    pub(super) fn decide(mir: &Mir, context: &EmitContext) -> Result<Self, EmitError> {
+        let mut uses = Uses::default();
+        for_each_emitted_body(mir, context, |emitter, owner| {
+            emitter.collect_uses(owner, &mut uses)
+        })?;
+        let shared = shared_with_overrides(mir);
+        let given: Vec<_> = uses.handed.iter().chain(&shared).copied().collect();
+        let asked: Vec<_> = uses
+            .handed
+            .iter()
+            .map(|(caller, callee)| (*callee, *caller))
+            .chain(shared.iter().copied())
+            .collect();
+        let nullable = reached(uses.given_null, &given);
+        let observed = reached(uses.observed, &asked);
+        let mut carried: HashMap<FuncId, Vec<Symbol>> = HashMap::new();
+        for function in &mir.functions {
+            let lifted = FunctionEmitter::new(mir, context, function)?
+                .callee_free_function_type_params(function);
+            let names: Vec<Symbol> = function
+                .type_params
+                .iter()
+                .map(|param| param.name)
+                .filter(|name| {
+                    let key = (function.id, *name);
+                    lifted.contains(name) && nullable.contains(&key) && observed.contains(&key)
+                })
+                .collect();
+            if !names.is_empty() {
+                carried.insert(function.id, names);
+            }
+        }
+        Ok(Self {
+            carried,
+            defined: BTreeSet::new(),
+            unobserved: nullable.difference(&observed).copied().collect(),
+        })
+    }
+
+    /// Whether the program has any.
+    pub(super) fn is_empty(&self) -> bool {
+        self.carried.is_empty()
+    }
+
+    /// The type parameters of `function` that carry one.
+    pub(crate) fn carried_by(&self, function: FuncId) -> &[Symbol] {
+        self.carried.get(&function).map_or(&[], Vec::as_slice)
+    }
+
+    /// These policies with the ones the program itself defines, found by
+    /// spelling what every call hands on. `context` holds `self`.
+    pub(super) fn with_definitions(
+        mut self,
+        mir: &Mir,
+        context: &EmitContext,
+    ) -> Result<Self, EmitError> {
+        let mut defined = BTreeSet::new();
+        for_each_emitted_body(mir, context, |emitter, _| {
+            for call in emitter.static_calls()? {
+                let pinned = emitter.call_monomorphization(call)?;
+                for name in context.absences.carried_by(call.function.id) {
+                    if let Some(TypeParamBinding::Concrete(ty)) =
+                        pinned.as_ref().and_then(|pins| pins.bindings.get(*name))
+                    {
+                        emitter.absence_policy(ty, &mut defined)?;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        self.defined = defined;
+        Ok(self)
+    }
+}
+
+/// Whether `ty` has an erased part.
+fn holds_unknown(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.get(ty).is_none_or(|kind| {
+        matches!(kind, Type::Unknown) || kind.children().any(|child| holds_unknown(mir, child))
+    })
+}
+
+/// Whether a slot typed `slot` takes a value at a type parameter: it spells one
+/// and has no erased part.
+fn keeps_type_param(mir: &Mir, slot: TypeId) -> bool {
+    let mut names = HashSet::new();
+    crate::generic_bindings::collect_type_param_occurrences(mir, slot, &mut names);
+    !names.is_empty() && !holds_unknown(mir, slot)
+}
+
+/// The Rust name of the policy of the type parameter `name`. The emitter's
+/// prefix keeps it apart from every source name.
+fn policy_param(mir: &Mir, name: Symbol) -> Result<String, EmitError> {
+    mir.symbols
+        .get(name)
+        .map(|text| format!("SmeltAbsence{}", crate::names::type_param(text)))
+        .ok_or_else(|| EmitError::new("type parameter has unknown symbol"))
+}
+
+/// The Rust name of the policy the program defines for `ty`.
+fn defined_policy(ty: TypeId) -> String {
+    format!("SmeltAbsence{}", ty.0)
+}
+
+impl FunctionEmitter<'_> {
+    /// The type parameters in scope here that carry a policy.
+    pub(super) fn absence_params(&self) -> HashSet<Symbol> {
+        if self.context.absences.is_empty() || self.hoisted_module_item.get() {
+            return HashSet::new();
+        }
+        if let emit_role::EmitRole::Closure(scope) = &self.role {
+            return scope.absence_params.clone();
+        }
+        self.context
+            .absences
+            .carried_by(self.function.id)
+            .iter()
+            .copied()
+            .collect()
+    }
+
+    /// Whether `ty` mentions a type parameter that carries a policy here.
+    pub(super) fn mentions_absence_param(&self, ty: TypeId) -> bool {
+        self.absence_params()
+            .into_iter()
+            .any(|name| type_param_occurs(self.mir, ty, name))
+    }
+
+    /// The erasure of `value`, a `name`, through the policy it carries here.
+    pub(super) fn erased_by_policy(
+        &self,
+        name: Symbol,
+        value: &RustExpr,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.absence_params().contains(&name) {
+            // A closure or a generated item has no parameters of its function's.
+            let own_body = !matches!(self.role, emit_role::EmitRole::Closure(_));
+            debug_assert!(
+                !(own_body
+                    && self
+                        .context
+                        .absences
+                        .unobserved
+                        .contains(&(self.function.id, name))),
+                "a generic body erases a type parameter it was not found to observe"
+            );
+            return Ok(None);
+        }
+        Ok(Some(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{}::erase({value})",
+                policy_param(self.mir, name)?,
+                value = value.delimited()
+            ),
+        ))))
+    }
+
+    /// The erasure of `value`, a union with an arm of a type parameter that
+    /// carries a policy here: arm by arm, since the enum's own conversion reads
+    /// its `T` by the Rust type. `None` for any other union.
+    pub(super) fn erased_union_by_policy(
+        &self,
+        ty: TypeId,
+        value: &RustExpr,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.mentions_absence_param(ty) {
+            return Ok(None);
+        }
+        let Some(members) = self.concrete_union_members(ty) else {
+            return Ok(None);
+        };
+        let name = union::union_name(ty);
+        let arms = members
+            .iter()
+            .enumerate()
+            .map(|(index, member)| {
+                let erased = self.erase_rendered(&RustExpr::path("smelt_arm"), *member)?;
+                Ok(format!(
+                    "{name}::M{index}(smelt_arm) => {}",
+                    erased.delimited()
+                ))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?
+            .join(", ");
+        Ok(Some(RustExpr::atom(format!(
+            "match {} {{ {arms} }}",
+            value.delimited()
+        ))))
+    }
+
+    /// The `<..>` entries this function declares for its policies.
+    pub(super) fn absence_generics(&self) -> Result<Vec<String>, EmitError> {
+        self.context
+            .absences
+            .carried_by(self.function.id)
+            .iter()
+            .map(|name| {
+                let param = self
+                    .mir
+                    .symbols
+                    .get(*name)
+                    .map(crate::names::type_param)
+                    .ok_or_else(|| EmitError::new("type parameter has unknown symbol"))?;
+                Ok(format!(
+                    "{}: SmeltAbsence<{param}>",
+                    policy_param(self.mir, *name)?
+                ))
+            })
+            .collect()
+    }
+
+    /// The policies a call that enters `function` hands it, in the order it
+    /// declares them, given `given` for each of its type parameters; empty when
+    /// it declares none.
+    pub(super) fn absence_arguments(
+        &self,
+        function: &MirFunction,
+        given: &[Option<TypeId>],
+    ) -> Result<Vec<String>, EmitError> {
+        let carried = self.context.absences.carried_by(function.id);
+        function
+            .type_params
+            .iter()
+            .enumerate()
+            .filter(|(_, param)| carried.contains(&param.name))
+            .map(|(index, _)| match given.get(index) {
+                Some(Some(ty)) => self.absence_policy(*ty, &mut BTreeSet::new()),
+                _ => Ok(OWN_ABSENCE.to_owned()),
+            })
+            .collect()
+    }
+
+    /// The type arguments a method call spells to hand on its policies, or `""`
+    /// when the method entered declares none.
+    pub(super) fn absence_turbofish(
+        &self,
+        entered: &MirFunction,
+        given: &[Option<TypeId>],
+    ) -> Result<String, EmitError> {
+        let absences = self.absence_arguments(entered, given)?;
+        if absences.is_empty() {
+            return Ok(String::new());
+        }
+        self.turbofish(entered, given, absences)
+    }
+
+    /// The policy that reads a `ty` as its source type says. A type no runtime
+    /// policy reads is added to `defined`.
+    fn absence_policy(&self, ty: TypeId, defined: &mut BTreeSet<u32>) -> Result<String, EmitError> {
+        if !self.own_reading_differs(ty, 0) {
+            return Ok(OWN_ABSENCE.to_owned());
+        }
+        match self.mir.types.get(ty) {
+            Some(Type::TypeParam { name }) => {
+                match self.role.closure_inherited_type_args().get(name) {
+                    Some(given) => self.absence_policy(*given, defined),
+                    None => policy_param(self.mir, *name),
+                }
+            }
+            Some(&Type::Mapped(base)) => self.absence_policy(base, defined),
+            Some(&Type::Optional(inner, absence)) => {
+                let policy = match absence {
+                    smelt_hir::Absence::Null => "SmeltNullAbsence",
+                    smelt_hir::Absence::Undefined => "SmeltUndefinedAbsence",
+                };
+                Ok(format!(
+                    "{policy}<{}>",
+                    self.absence_policy(inner, defined)?
+                ))
+            }
+            _ => {
+                defined.insert(ty.0);
+                let handed = self
+                    .params_of(ty)
+                    .into_iter()
+                    .map(|name| {
+                        if self.absence_params().contains(&name) {
+                            policy_param(self.mir, name)
+                        } else {
+                            Ok(OWN_ABSENCE.to_owned())
+                        }
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let policy = defined_policy(ty);
+                Ok(if handed.is_empty() {
+                    policy
+                } else {
+                    format!("{policy}<{}>", handed.join(", "))
+                })
+            }
+        }
+    }
+
+    /// The type parameters `ty` mentions, in a fixed order.
+    fn params_of(&self, ty: TypeId) -> Vec<Symbol> {
+        let mut names = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, ty, &mut names);
+        let mut ordered: Vec<Symbol> = names.into_iter().collect();
+        ordered.sort_unstable_by_key(|name| name.0);
+        ordered
+    }
+
+    /// Whether the conversions of the Rust type of a `ty` read an absent value
+    /// in it as another than the source type says: it holds a `T | null`, or a
+    /// type parameter that carries a policy here.
+    fn own_reading_differs(&self, ty: TypeId, depth: usize) -> bool {
+        self.holds_null_absent_in(ty, depth, &|nominal, level| {
+            if let Some(Type::TypeParam { name }) = self.mir.types.get(nominal) {
+                return match self.role.closure_inherited_type_args().get(name) {
+                    Some(given) => self.own_reading_differs(*given, level.saturating_add(1)),
+                    None => self.absence_params().contains(name),
+                };
+            }
+            self.mentions_absence_param(nominal)
+                || self
+                    .carried_type_args(nominal)
+                    .into_iter()
+                    .any(|arg| self.own_reading_differs(arg, level.saturating_add(1)))
+        })
+    }
+
+    /// Whether `call`, which pins `pinned`, takes the argument of a parameter
+    /// typed `slot` at its own type: each type parameter `slot` spells is given
+    /// a type with no erased part, by the call or, for one of the class, by the
+    /// instance.
+    fn call_keeps(
+        &self,
+        call: StaticCall<'_>,
+        pinned: Option<&call_generics::CallMonomorphization>,
+        slot: TypeId,
+    ) -> bool {
+        let settled = |ty: Option<TypeId>| ty.is_some_and(|known| !holds_unknown(self.mir, known));
+        if !keeps_type_param(self.mir, slot) {
+            return false;
+        }
+        // A constructor takes its class's parameters from the instance it builds.
+        if matches!(call.function.origin, HirOrigin::ClassConstructor { .. }) {
+            return settled(call.dest);
+        }
+        self.params_of(slot).into_iter().all(|name| {
+            match pinned.and_then(|pins| pins.bindings.get(name)) {
+                Some(TypeParamBinding::Concrete(ty)) => settled(Some(ty)),
+                Some(_) => false,
+                None => {
+                    let own = &call.function.type_params;
+                    !own.iter().any(|param| param.name == name)
+                        && settled(call.args.first().and_then(|arg| self.operand_ty(arg).ok()))
+                }
+            }
+        })
+    }
+
+    /// Whether `value` is the truth of an object that may be absent: true for
+    /// any object, so nothing it holds is read.
+    fn asks_whether_an_object_is_there(&self, value: &Rvalue) -> bool {
+        let Rvalue::Unary {
+            op: smelt_hir::UnaryOp::Not,
+            operand,
+        } = value
+        else {
+            return false;
+        };
+        self.operand_ty(operand).is_ok_and(|ty| {
+            matches!(
+                self.mir
+                    .types
+                    .get(crate::classify::strip_optionals(self.mir, ty)),
+                Some(Type::Class { .. } | Type::List(_) | Type::Set(_) | Type::Dict(..))
+            )
+        })
+    }
+
+    /// Record what this body, part of `owner`, does with the type parameters of
+    /// `owner`: what its calls hand on, and the ones it observes itself.
+    fn collect_uses(&self, owner: FuncId, uses: &mut Uses) -> Result<(), EmitError> {
+        let Uses {
+            observed,
+            given_null,
+            handed,
+        } = uses;
+        let own: Vec<Symbol> = self
+            .mir
+            .function(owner)
+            .map_or_default(|function| function.type_params.iter())
+            .map(|param| param.name)
+            .collect();
+        let mentions = |ty: TypeId| -> Vec<Symbol> {
+            own.iter()
+                .copied()
+                .filter(|name| type_param_occurs(self.mir, ty, *name))
+                .collect()
+        };
+        let mut observe = |ty: Option<TypeId>| {
+            for name in ty.map_or_default(&mentions) {
+                observed.insert((owner, name));
+            }
+        };
+        for call in self.static_calls()? {
+            let pinned = self.call_monomorphization(call)?;
+            let lifted = self.callee_free_function_type_params(call.function);
+            for name in &lifted {
+                if let Some(TypeParamBinding::Concrete(ty)) =
+                    pinned.as_ref().and_then(|pins| pins.bindings.get(*name))
+                {
+                    let target = (call.function.id, *name);
+                    if self.own_reading_differs(ty, 0) {
+                        given_null.insert(target);
+                    }
+                    handed.extend(
+                        mentions(ty)
+                            .into_iter()
+                            .map(|given| ((owner, given), target)),
+                    );
+                }
+            }
+            for (index, arg) in call.args.iter().enumerate() {
+                let slot = call
+                    .function
+                    .params
+                    .get(index)
+                    .and_then(|param| self.function_local_decl(call.function, *param).ok());
+                if !slot.is_some_and(|decl| self.call_keeps(call, pinned.as_ref(), decl.ty)) {
+                    observe(self.operand_ty(arg).ok());
+                }
+            }
+        }
+        if own.is_empty() {
+            return Ok(());
+        }
+        for_each_operand_flow(
+            self.mir,
+            (&self.function.locals, &self.function.blocks),
+            self.function.return_ty,
+            true,
+            |operand, slot, _| {
+                if !keeps_type_param(self.mir, slot) {
+                    observe(self.operand_ty(operand).ok());
+                }
+            },
+        );
+        for block in &self.function.blocks {
+            let mut operation = |value: &Rvalue, dest: Option<TypeId>| {
+                if matches!(value, Rvalue::Use(_) | Rvalue::Closure { .. })
+                    || self.asks_whether_an_object_is_there(value)
+                {
+                    return;
+                }
+                let mut read = Vec::new();
+                value.reads(|operand| read.extend(self.operand_ty(operand).ok()));
+                let moves = if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
+                    // Each part takes the type the container has for it.
+                    dest.is_some_and(|ty| !holds_unknown(self.mir, ty))
+                } else if crate::generic_lifting::rvalue_preserves_opacity(value) {
+                    !read
+                        .iter()
+                        .chain(&dest)
+                        .any(|ty| holds_unknown(self.mir, *ty))
+                } else {
+                    dest.is_some_and(|ty| keeps_type_param(self.mir, ty))
+                };
+                if !moves {
+                    for ty in read {
+                        observe(Some(ty));
+                    }
+                }
+            };
+            for statement in &block.statements {
+                if let Some(value) = statement.value() {
+                    let dest = statement
+                        .defs()
+                        .and_then(|local| self.local_decl(local).ok())
+                        .map(|decl| decl.ty);
+                    operation(value, dest);
+                }
+            }
+            match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    dest,
+                    ..
+                }) => operation(value, Some(self.local_decl(*dest)?.ty)),
+                Some(Terminator::Call {
+                    callee: Callee::Builtin(_),
+                    args,
+                    ..
+                }) => {
+                    for arg in args {
+                        observe(self.operand_ty(arg).ok());
+                    }
+                }
+                Some(
+                    Terminator::Switch { cond: read, .. }
+                    | Terminator::Match {
+                        scrutinee: read, ..
+                    }
+                    | Terminator::Throw(read),
+                ) => observe(self.operand_ty(read).ok()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The policies the program defines (`SmeltAbsence<n>`): how a type no runtime
+/// policy reads is erased, written by the same adapters that erase it where its
+/// type is known.
+pub(crate) fn emit_absence_policies(mir: &Mir, context: &EmitContext) -> Result<String, EmitError> {
+    let mut output = String::new();
+    let Some(host) = mir.functions.first() else {
+        return Ok(output);
+    };
+    for ty in context.absences.defined.iter().copied().map(TypeId) {
+        let params = FunctionEmitter::new(mir, context, host)?.params_of(ty);
+        let scope: HashSet<Symbol> = params.iter().copied().collect();
+        let emitter = FunctionEmitter::for_policy(mir, context, host, scope)?;
+        let bounds = crate::classes::generated_type_param_bounds(context.demand());
+        let mut policies = Vec::new();
+        let mut generics = Vec::new();
+        for name in &params {
+            let param = emitter.union_type_param_name(*name)?;
+            let policy = policy_param(mir, *name)?;
+            generics.push(format!(
+                "{param}: {bounds}, {policy}: SmeltAbsence<{param}>"
+            ));
+            policies.push(policy);
+        }
+        let name = defined_policy(ty);
+        let (arguments, marker, header) = if policies.is_empty() {
+            (String::new(), String::new(), String::new())
+        } else {
+            let list = policies.join(", ");
+            (
+                format!("<{list}>"),
+                format!("(::std::marker::PhantomData<({list},)>)"),
+                format!("<{}>", generics.join(", ")),
+            )
+        };
+        let target = emitter.rendered_type(ty)?;
+        let erased = emitter.erase_rendered(&RustExpr::path("value"), ty)?;
+        output.push_str(&format!(
+            "/// How a `{target}` is read where a generic function erases it.\n\
+             pub struct {name}{arguments}{marker};\n\
+             impl{header} SmeltAbsence<{target}> for {name}{arguments} {{\n    \
+             fn erase(value: {target}) -> SmeltUnknown {{ {erased} }}\n}}\n\n",
+            erased = erased.delimited()
+        ));
+    }
+    Ok(output)
+}

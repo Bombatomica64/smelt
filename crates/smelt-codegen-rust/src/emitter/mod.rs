@@ -99,6 +99,7 @@ impl Drop for HoistedModuleItemScope<'_, '_> {
 /// in a couple of instructions and removes that cost without changing behavior.
 pub(crate) type BlockIdSet = rustc_hash::FxHashSet<smelt_mir::BlockId>;
 
+pub(crate) mod absence_policy;
 mod absent_value;
 mod aggregate_literal;
 mod async_op;
@@ -419,6 +420,9 @@ pub(crate) struct EmitContext {
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
+    /// The type parameters told which absent value their `None` is
+    /// ([`absence_policy`]); empty until the representation plan is made.
+    absences: std::rc::Rc<absence_policy::AbsencePolicies>,
     /// Class symbols emitted as reference classes (handle newtype over
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.
@@ -689,6 +693,7 @@ impl EmitContext {
             generic_reads: RefCell::new(HashSet::new()),
             body_analyses: std::rc::Rc::default(),
             call_decisions: None,
+            absences: std::rc::Rc::default(),
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
             identity_classes: crate::class_identity::identity_classes(mir)

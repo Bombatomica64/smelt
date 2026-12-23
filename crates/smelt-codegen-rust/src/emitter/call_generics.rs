@@ -763,6 +763,7 @@ impl FunctionEmitter<'_> {
             target_ty,
             class_type_params,
             (&[target_ty], &[Some(self.operand_ty(arg)?)]),
+            &HashMap::new(),
         )
     }
 
@@ -777,12 +778,18 @@ impl FunctionEmitter<'_> {
     /// value) carries no evidence of its own. Bound from that argument alone,
     /// the callback slot kept the callee's unbound `Value` and its adapter
     /// took `&SmeltUnknown` against the instantiated `&Value` (E0308).
+    ///
+    /// A parameter no argument binds is what `instance`, the one the call
+    /// builds, has for it: a `YearParser extends Parser<number>` handed to
+    /// `new Forwarding(inner)`, whose parameter is a `Parser<T>`, does not
+    /// spell `T`, and enters the `Forwarding<number>` as a `Parser<number>`.
     fn class_argument_kind_with(
         &self,
         arg: &Operand,
         target_ty: TypeId,
         class_type_params: &HashSet<Symbol>,
         (declared_evidence, actual_evidence): (&[TypeId], &[Option<TypeId>]),
+        instance: &HashMap<Symbol, Option<TypeId>>,
     ) -> Result<StaticArgumentKind, EmitError> {
         if let Some(Type::TypeParam { name }) = self.mir.types.get(target_ty)
             && class_type_params.contains(name)
@@ -806,15 +813,14 @@ impl FunctionEmitter<'_> {
         //
         // The argument's own type is the evidence Rust's inference would use,
         // so bind the callee's parameters from the declared/actual pair and
-        // coerce to the SUBSTITUTED parameter type. Where nothing is bound, or
-        // the substituted type was never interned, `substituted_type_id` fails
-        // closed and the declared type stays in charge exactly as before.
+        // coerce to the SUBSTITUTED parameter type. Where nothing is bound, the
+        // declared type stays in charge.
         if !class_type_params.is_empty() {
             let declared_names = class_type_params.iter().copied().collect::<Vec<_>>();
             // A parameter bound to one of the CALLER's own generics is that
             // generic (`new Holder<Value>(.., this.validate)` inside
             // `Parser<Value>` binds `Holder`'s `Value` to `Parser`'s).
-            let bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
+            let mut bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
                 self.mir,
                 &declared_names,
                 declared_evidence,
@@ -822,6 +828,16 @@ impl FunctionEmitter<'_> {
                 &self.current_function_type_params(),
                 &|name| self.is_union_arm_param(name),
             );
+            for (name, built) in instance {
+                if let Some(ty) = built
+                    && !matches!(
+                        bindings.get(*name),
+                        Some(crate::generic_bindings::TypeParamBinding::Concrete(_))
+                    )
+                {
+                    bindings.state(*name, *ty);
+                }
+            }
             // A callback is adapted at this site, and the adapter DECLARES the
             // callee's parameter types: they are rendered through the bindings
             // (in the caller's scope), so they need no interned substituted
@@ -843,8 +859,9 @@ impl FunctionEmitter<'_> {
                     bindings,
                 });
             }
-            if let Some(substituted) = substituted_type_id(self.mir, target_ty, &bindings)
-                && substituted != target_ty
+            if let Some(substituted) = crate::generic_bindings::substituted_type_id_interning(
+                self.mir, target_ty, &bindings,
+            ) && substituted != target_ty
             {
                 return Ok(StaticArgumentKind::AtType(substituted));
             }
@@ -947,6 +964,7 @@ impl FunctionEmitter<'_> {
                         *target_ty,
                         &class_type_params,
                         (&declared, &actual),
+                        &instance,
                     ),
                 },
                 None => Ok(StaticArgumentKind::AsIs),
@@ -1260,32 +1278,48 @@ impl FunctionEmitter<'_> {
     /// call states it (`take::<f64>(2.0)`). Every other generic stays `_`,
     /// inferred from its argument as it would be without the turbofish. Empty
     /// for any other call.
-    pub(super) fn return_only_turbofish(
+    pub(super) fn call_turbofish(
         &self,
         function: &MirFunction,
         monomorphization: Option<&CallMonomorphization>,
     ) -> Result<String, EmitError> {
-        let Some(pinned) = monomorphization else {
-            return Ok(String::new());
-        };
+        let given = CallMonomorphization::given(monomorphization, function);
+        let absences = self.absence_arguments(function, &given)?;
+        if absences.is_empty() {
+            if monomorphization.is_none() {
+                return Ok(String::new());
+            }
+            let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
+            let liftable = self.context.liftable_type_params(self.mir, function);
+            if !return_only.iter().any(|name| liftable.contains(name)) {
+                return Ok(String::new());
+            }
+        }
+        self.turbofish(function, &given, absences)
+    }
+
+    /// The type arguments of a call that enters `function`, given `given` for
+    /// each type parameter in declaration order: `_` for one the arguments
+    /// decide, the type itself for one only the return spells, then `absences`.
+    pub(super) fn turbofish(
+        &self,
+        function: &MirFunction,
+        given: &[Option<TypeId>],
+        absences: Vec<String>,
+    ) -> Result<String, EmitError> {
         let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
         let liftable = self.context.liftable_type_params(self.mir, function);
-        if !return_only.iter().any(|name| liftable.contains(name)) {
-            return Ok(String::new());
-        }
         let mut parts = Vec::new();
-        for type_param in &function.type_params {
+        for (index, type_param) in function.type_params.iter().enumerate() {
             if !liftable.contains(&type_param.name) {
                 continue;
             }
-            match pinned.bindings.get(type_param.name) {
-                Some(crate::generic_bindings::TypeParamBinding::Concrete(ty))
-                    if return_only.contains(&type_param.name) =>
-                {
-                    parts.push(self.rendered_type(ty)?.into_string());
+            parts.push(match given.get(index) {
+                Some(Some(ty)) if return_only.contains(&type_param.name) => {
+                    self.rendered_type(*ty)?.into_string()
                 }
-                _ => parts.push("_".to_owned()),
-            }
+                _ => "_".to_owned(),
+            });
         }
         parts.extend(
             self.context
@@ -1293,6 +1327,7 @@ impl FunctionEmitter<'_> {
                 .into_iter()
                 .map(|_| "_".to_owned()),
         );
+        parts.extend(absences);
         Ok(format!("::<{}>", parts.join(", ")))
     }
 
@@ -1412,6 +1447,23 @@ pub(super) struct CallMonomorphization {
     /// undefined` called on a `number[][]` produces `Option<SmeltList<f64>>`
     /// into a `SmeltList<f64>` destination).
     pub(super) return_ty: TypeId,
+}
+
+impl CallMonomorphization {
+    /// The type `pinned` gives each type parameter of `function`, in
+    /// declaration order.
+    pub(super) fn given(pinned: Option<&Self>, function: &MirFunction) -> Vec<Option<TypeId>> {
+        function
+            .type_params
+            .iter()
+            .map(
+                |param| match pinned.and_then(|call| call.bindings.get(param.name)) {
+                    Some(crate::generic_bindings::TypeParamBinding::Concrete(ty)) => Some(ty),
+                    _ => None,
+                },
+            )
+            .collect()
+    }
 }
 
 /// The call [`FunctionEmitter::pin_call`] instantiates.

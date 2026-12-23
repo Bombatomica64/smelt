@@ -162,6 +162,7 @@ impl FunctionEmitter<'_> {
                 .context
                 .function_impl_generics_list(self.mir, self.function)?;
             parts.extend(self.callback_generic_bounds_text()?);
+            parts.extend(self.absence_generics()?);
             if parts.is_empty() {
                 String::new()
             } else {
@@ -725,6 +726,7 @@ impl FunctionEmitter<'_> {
             .context
             .function_impl_generics_list(self.mir, self.function)?;
         parts.extend(self.callback_generic_bounds_text()?);
+        parts.extend(self.absence_generics()?);
         Ok(if parts.is_empty() {
             String::new()
         } else {
@@ -756,6 +758,7 @@ impl FunctionEmitter<'_> {
                 .into_iter()
                 .map(|_| "_".to_owned()),
         );
+        parts.extend(self.absence_arguments(self.function, &[])?);
         Ok(format!("::<{}>", parts.join(", ")))
     }
 
