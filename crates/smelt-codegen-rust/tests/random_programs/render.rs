@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 use crate::program::{
     Cond, Field, Head, Helper, Index, Item, List, Maybe, Num, Pick, Program, Stmt, Text, Value,
-    Writers,
+    Writers, continues,
 };
 
 /// What every generated file starts with: the `Item` type and the printers.
@@ -932,8 +932,13 @@ impl Renderer {
                 return true;
             }
             Stmt::Try(body, handler, last) => {
-                let before = self.clone();
                 self.line("try {");
+                // See `crate::known::CATCH_THROWS_FOR_NOTHING`.
+                if self.frame.nested {
+                    self.indent = self.indent.saturating_add(1);
+                    self.line("console.log(\"try\");");
+                    self.indent = self.indent.saturating_sub(1);
+                }
                 let mut left = self.block(body);
                 self.line("} catch (error) {");
                 self.indent = self.indent.saturating_add(1);
@@ -942,14 +947,7 @@ impl Renderer {
                 left &= self.block(handler);
                 if let Some(last) = last {
                     self.line("} finally {");
-                    let last_left = self.block(last);
-                    // See `crate::known::FINALLY_RETURNS`.
-                    if last_left && self.frame.nested {
-                        *self = before;
-                        let without = Stmt::Try(body.clone(), handler.clone(), None);
-                        return self.statement(&without);
-                    }
-                    left |= last_left;
+                    left |= self.block(last);
                 }
                 self.line("}");
                 return left;
@@ -1090,9 +1088,6 @@ impl Renderer {
         if self.frame.loops.len() >= most {
             return self.bare_block(body);
         }
-        // Rendered again as a `while` when its body never reaches the test: see
-        // `crate::known::DO_TEST_NOT_REACHED`.
-        let before = matches!(head, Head::Do(..)).then(|| self.clone());
         let depth = self.vars.len();
         let label = labelled.then(|| self.fresh("l"));
         let prefix = label
@@ -1139,9 +1134,12 @@ impl Renderer {
                 let test = self.cond(test);
                 let fuel = (fuel & 3).saturating_add(1);
                 self.line(&format!("let {counter}: number = 0;"));
-                // See `crate::known::LOOP_TEST_BRANCHES`.
-                let branches =
-                    calls != self.calls || test.contains("&&") || test.contains(['|', '?']);
+                // See `crate::known::LOOP_TEST_BRANCHES`, `LOOP_TEST_CALLS` and
+                // `DO_CONTINUES`.
+                let branches = matches!(head, Head::Do(..)) && continues(body)
+                    || calls != self.calls
+                    || test.contains("&&")
+                    || test.contains(['|', '?']);
                 let mut step = Some(format!("{counter}++;"));
                 let test = if branches {
                     step = Some(format!("{counter}++; if (!{test}) {{ break; }}"));
@@ -1171,11 +1169,7 @@ impl Renderer {
         self.frame.frozen = frozen;
         self.vars.truncate(depth);
         self.line(&close);
-        if left && let (Some(before), Head::Do(test, fuel)) = (before, head) {
-            *self = before;
-            return self.looped(labelled, &Head::While(test.clone(), *fuel), body);
-        }
-        false
+        left && matches!(head, Head::Do(..))
     }
 
     /// A closure bound to a `const`.

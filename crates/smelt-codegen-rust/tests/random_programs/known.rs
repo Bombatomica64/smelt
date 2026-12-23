@@ -13,28 +13,21 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 9] = [
-    &DO_TEST_NOT_REACHED,
-    &DO_LEAVES,
+pub(crate) const FAULTS: [&Fault; 8] = [
+    &DO_CONTINUES,
     &LIST_PARAMETER_ASSIGNED,
     &CALLBACK_WRITES_LIST,
     &ARGUMENT_READS_CELL,
     &ARM_LEAVES_BEFORE_LOOP,
     &LOOP_TEST_BRANCHES,
     &LOOP_TEST_CALLS,
-    &FINALLY_RETURNS,
+    &CATCH_THROWS_FOR_NOTHING,
 ];
 
-/// The same shape as [`DO_LEAVES`], ending in `continue`.
-pub(crate) const DO_TEST_NOT_REACHED: Fault = Fault {
-    what: "`continue` at the end of a `do` body skips the test, so the loop never ends",
+/// A `continue` in a `do` whose test has two operands.
+pub(crate) const DO_CONTINUES: Fault = Fault {
+    what: "`continue` in a `do` whose test is `a && b` skips the test, so the loop never ends",
     program: "let i: number = 0; do { i++; continue; } while (i < 2 && i < 3); console.log(i);",
-};
-
-/// See [`DO_TEST_NOT_REACHED`].
-pub(crate) const DO_LEAVES: Fault = Fault {
-    what: "a `do` body that always leaves makes Rust that reads an unassigned variable",
-    program: "let i: number = 0; do { i++; break; } while (i < 2 && i < 3); console.log(i);",
 };
 
 /// Assigning a list parameter that is also changed in place.
@@ -54,10 +47,13 @@ pub(crate) const CALLBACK_WRITES_LIST: Fault = Fault {
 
 /// Passing a closure a value it changes.
 pub(crate) const ARGUMENT_READS_CELL: Fault = Fault {
-    what: "an argument that reads a variable the callee writes stops with a borrow error",
-    program: "let v: number = 1;\n\
-              const f = (a: number): number => { v = 7; return a; };\n\
-              console.log(f(v));",
+    what: "an argument that reads what the callee writes stops with a borrow error",
+    program: "function g(): void {\n\
+              const v: { n: number } = { n: 1 };\n\
+              const f = (a: number): number => { v.n = 5; return a; };\n\
+              console.log(f(v.n));\n\
+              }\n\
+              g();",
 };
 
 /// Code after an `if` one arm of which leaves.
@@ -94,11 +90,15 @@ pub(crate) const LOOP_TEST_CALLS: Fault = Fault {
               f();",
 };
 
-/// A closure whose `finally` returns.
-pub(crate) const FINALLY_RETURNS: Fault = Fault {
-    what: "a closure whose `catch` throws and `finally` returns makes Rust of the wrong type",
-    program: "const f = (): number => {\n\
-              try { } catch (e) { throw new Error(\"x\"); } finally { return 1; }\n\
+/// A closure that throws from a `catch` nothing reaches.
+pub(crate) const CATCH_THROWS_FOR_NOTHING: Fault = Fault {
+    what: "a closure whose empty `try` has a `catch` that throws makes Rust of the wrong type",
+    program: "function g(): void {\n\
+              const f = (): number => {\n\
+              try { } catch (e) { throw new Error(\"x\"); }\n\
+              return 1;\n\
               };\n\
-              console.log(f());",
+              console.log(f());\n\
+              }\n\
+              g();",
 };
