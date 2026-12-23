@@ -73,6 +73,20 @@ def numbers_are_one_key() -> None:
     print(len(mixed), (1, 0) in mixed)
 
 
+def bools_in_int_slots() -> None:
+    flag: bool = len("ab") == 2
+    seen: set[tuple[int, str]] = {(1, "a"), (0, "b")}
+    seen.add((flag, "a"))
+    seen.add((flag, "c"))
+    print(len(seen), sorted(seen), (1, "c") in seen, (flag, "a") in seen, (not flag, "b") in seen)
+    seen.discard((flag, "a"))
+    print(sorted(seen))
+    numbers: set[int] = {5}
+    numbers.add(flag)
+    numbers.add(1)
+    print(sorted(numbers), 1 in numbers, flag in numbers)
+
+
 def dict_keys() -> None:
     cells: dict[tuple[int, int], str] = {(1, 2): "a"}
     cells[(1, 2)] = "b"
@@ -92,6 +106,7 @@ def main() -> None:
     other_items()
     floats()
     numbers_are_one_key()
+    bools_in_int_slots()
     dict_keys()
 
 

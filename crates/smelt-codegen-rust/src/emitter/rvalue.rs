@@ -168,7 +168,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         match value {
-            Rvalue::Use(operand) => self.use_expr(operand, dest_ty),
+            Rvalue::Use(operand) | Rvalue::StoreBack(operand) => self.use_expr(operand, dest_ty),
             // `this` is dynamically scoped: the receiver is whatever the
             // innermost active call installed, so the read is a runtime channel
             // read rather than a local. See `Rvalue::BindThis` for the install.
@@ -355,6 +355,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
+            | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }

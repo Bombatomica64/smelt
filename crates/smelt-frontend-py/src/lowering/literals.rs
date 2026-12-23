@@ -39,12 +39,15 @@ impl ModuleBuilder<'_> {
         if ty == slot || self.holds_free_type_param(slot) {
             return value;
         }
-        let tested = self.tested_read_for(value, slot, body);
+        let read = self.tested_read_for(value, slot, body);
+        let tested = self.bool_at_int(read, slot, body);
         if tested != value {
             return tested;
         }
         let span = Self::expr_span(body, value);
-        let kind = if self.holds_python_value(slot) {
+        // `pair: tuple[int, int] = flags()`: the conversion of the parts is the
+        // code generator's, and says here that a `bool` goes into an `int`.
+        let kind = if self.holds_python_value(slot) || smelt_hir::bools_at_ints(&self.ctx.krate.types, ty, slot) {
             ExprKind::TypeAssert { value }
         } else if self.holds_python_value(ty) {
             ExprKind::PyValueRead { value, target: slot }
@@ -52,6 +55,47 @@ impl ModuleBuilder<'_> {
             return value;
         };
         body.push_expr(HirExpr { kind, ty: slot, span })
+    }
+
+    /// Whether `value` is written as a literal: an `int` that is one holds no
+    /// `bool`.
+    pub(crate) fn is_literal(value: smelt_hir::ExprId, body: &Body) -> bool {
+        body.exprs
+            .get(usize::try_from(value.0).unwrap_or(usize::MAX))
+            .is_some_and(|expr| matches!(expr.kind, ExprKind::Literal(_)))
+    }
+
+    /// `int(n)` and `+n` of an `int`: the number, also where `n` holds a `bool`.
+    pub(crate) fn plain_int(operand: smelt_hir::ExprId, int: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        if Self::is_literal(operand, body) {
+            return operand;
+        }
+        let kind = ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToInt, operand };
+        body.push_expr(HirExpr { kind, ty: int, span })
+    }
+
+    /// `value`, or the `int` it is held as when it is a `bool` that a slot of
+    /// type `slot` takes as one ([`Self::int_part`]).
+    pub(crate) fn bool_at_int(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let Some(int) = self.int_part(slot).filter(|_| self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Bool)) else {
+            return value;
+        };
+        let span = Self::expr_span(body, value);
+        let kind = ExprKind::PrimitiveCast { op: PrimitiveCastOp::BoolAtInt, operand: value };
+        body.push_expr(HirExpr { kind, ty: int, span })
+    }
+
+    /// The `int` a `bool` stored in a slot of type `slot` is held as: a `bool`
+    /// is an `int`. `None` where the slot takes the `bool` itself.
+    fn int_part(&self, slot: TypeId) -> Option<TypeId> {
+        match self.ctx.krate.types.get(slot)? {
+            Type::PyInt => Some(slot),
+            Type::Optional(inner, _) => self.int_part(*inner),
+            Type::Union(arms) if !arms.iter().any(|arm| self.ctx.krate.types.get(*arm) == Some(&Type::Bool)) => {
+                arms.iter().find_map(|arm| self.int_part(*arm))
+            }
+            _ => None,
+        }
     }
 
     /// Whether a value of type `ty` holds a value of no static type.
@@ -298,7 +342,16 @@ impl ModuleBuilder<'_> {
                     }));
                 }
                 let index_ty = self.index_type(receiver_ty)?;
-                let index = self.expression(&sub.slice, body)?;
+                let mut index = self.expression(&sub.slice, body)?;
+                index = match self.ctx.krate.types.get(receiver_ty) {
+                    // The key a store adds is the object given.
+                    Some(&Type::Dict(key_ty, _)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => self.bool_at_int(index, key_ty, body),
+                    Some(&Type::Dict(key_ty, _)) => self.number_beside(index, key_ty, body),
+                    _ => {
+                        let int = self.intern_type(Type::PyInt);
+                        self.number_beside(index, int, body)
+                    }
+                };
                 let index_is_int =
                     matches!(self.ctx.krate.types.get(Self::expr_ty(body, index)), Some(Type::PyInt));
                 // A sequence position is a machine index: an `int` past one is
@@ -530,7 +583,10 @@ impl ModuleBuilder<'_> {
         );
         let value = if displays { self.callable_operand(item, body, slot)? } else { self.expression(item, body)? };
         Ok(match slot {
-            Some(slot) if !self.holds_free_type_param(slot) => self.tested_read_for(value, slot, body),
+            Some(slot) if !self.holds_free_type_param(slot) => {
+                let read = self.tested_read_for(value, slot, body);
+                self.bool_at_int(read, slot, body)
+            }
             _ => value,
         })
     }
@@ -935,7 +991,7 @@ impl ModuleBuilder<'_> {
             }
             Some(Type::Bool) => {
                 let ty = self.intern_type(Type::PyInt);
-                body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span })
+                self.number_beside(value, ty, body)
             }
             _ => {
                 return Err(SmeltError::unsupported(
@@ -1011,6 +1067,7 @@ impl ModuleBuilder<'_> {
                 let ty = self.intern_type(Type::PyValue);
                 self.at_dynamic_slot(value, ty, body)
             }
+            // An empty spec prints `True`, any other the number.
             Some(Type::Bool) => {
                 let ty = self.intern_type(Type::PyInt);
                 body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span })
@@ -1151,6 +1208,7 @@ impl ModuleBuilder<'_> {
         let none_ty = self.intern_type(Type::UNDEFINED);
         match op {
             Operator::Add => {
+                let other = self.bools_at_int_slots(other, target_ty, body);
                 if Self::expr_ty(body, other) != target_ty {
                     return Err(SmeltError::unsupported(span, "list += needs a list of the same element type"));
                 }
@@ -1239,6 +1297,39 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The operands of an arithmetic operator, a `bool` among them as the `int`
+    /// it is. `&`, `|` and `^` of two `bool`s answer a `bool`, so those stay,
+    /// and beside an `int`, which may hold one, the `bool` goes in as itself.
+    fn bool_operands(
+        &mut self,
+        op: PythonArithmetic,
+        lhs: smelt_hir::ExprId,
+        rhs: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, smelt_hir::ExprId) {
+        let types = &self.ctx.krate.types;
+        let is_bool = |value: smelt_hir::ExprId| types.get(Self::expr_ty(body, value)) == Some(&Type::Bool);
+        let (left, right) = (is_bool(lhs), is_bool(rhs));
+        let bitwise = matches!(op, PythonArithmetic::Bitwise(_));
+        if left == right && (bitwise || !left) {
+            return (lhs, rhs);
+        }
+        let int = self.intern_type(Type::PyInt);
+        [(lhs, left), (rhs, right)]
+            .map(|(value, converts)| {
+                if !converts {
+                    return value;
+                }
+                if !bitwise {
+                    return self.number_beside(value, int, body);
+                }
+                let span = Self::expr_span(body, value);
+                let kind = ExprKind::PrimitiveCast { op: PrimitiveCastOp::BoolBesideInt, operand: value };
+                body.push_expr(HirExpr { kind, ty: int, span })
+            })
+            .into()
+    }
+
     /// Apply Python's numeric tower to two lowered operands.
     ///
     /// Arithmetic mixing `int` and `float` promotes the `int` (`1 + 2.5 == 3.5`)
@@ -1265,6 +1356,7 @@ impl ModuleBuilder<'_> {
         if let Some(dynamic) = self.dynamic_arithmetic(op, false, lhs, rhs, span, body) {
             return Ok(dynamic);
         }
+        let (lhs, rhs) = self.bool_operands(op, lhs, rhs, body);
         let operand_kinds = (
             self.ctx.krate.types.get(Self::expr_ty(body, lhs)).cloned(),
             self.ctx.krate.types.get(Self::expr_ty(body, rhs)).cloned(),
@@ -1369,7 +1461,7 @@ impl ModuleBuilder<'_> {
             PythonArithmetic::Shift(shift) if both_int => {
                 Ok(self.py_numeric_call(shift, vec![left, right], span, body))
             }
-            PythonArithmetic::Bitwise(bitwise_op) if both_int => Ok(body.push_expr(HirExpr {
+            PythonArithmetic::Bitwise(bitwise_op) if both_int || matches!(operand_kinds, (Some(Type::Bool), Some(Type::Bool))) => Ok(body.push_expr(HirExpr {
                 kind: ExprKind::BinOp { op: bitwise_op, lhs: left, rhs: right },
                 ty: lhs_ty,
                 span,
@@ -2017,22 +2109,7 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         };
-        // A local or literal operand is read twice as is; any other is
-        // bound once to a temporary the block reads twice.
-        let index = usize::try_from(lhs.0).unwrap_or(usize::MAX);
-        let pure = matches!(body.exprs[index].kind, ExprKind::Local(_) | ExprKind::Literal(_));
-        let (block, tested, mut lhs_value) = if pure {
-            (None, lhs, lhs)
-        } else {
-            let block = body.push_block(span);
-            let name = self.intern_synthesized_name("__smelt_bool_operand");
-            let local = body.push_local(LocalDecl { name: Some(name), ty: lhs_ty, mutable: false, span });
-            let pat = body.push_pattern(HirPattern::Binding(local));
-            body.push_stmt_to_block(block, HirStmt::Let { pat, ty: lhs_ty, value: Some(lhs) });
-            let tested = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: lhs_ty, span });
-            let value = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: lhs_ty, span });
-            (Some(block), tested, value)
-        };
+        let (block, tested, mut lhs_value) = self.read_twice(lhs, span, body);
         let cond = self.python_truth(tested, span, body)?;
         if let Some(inner) = payload_or {
             // The result read of a present `opt` is its payload.
@@ -2044,12 +2121,65 @@ impl ModuleBuilder<'_> {
         }
         let (then_expr, else_expr) = if op == BoolOp::Or { (lhs_value, rhs) } else { (rhs, lhs_value) };
         let conditional = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr, else_expr }, ty, span });
-        let Some(bound_block) = block else {
-            return Ok(Some(conditional));
+        Self::block_result(block, conditional, body).map(Some)
+    }
+
+    /// `operand` as two reads of one evaluation. A local or a literal is read
+    /// twice as it is; anything else is bound once to a temporary, in the block
+    /// whose value reads it ([`Self::block_result`]).
+    fn read_twice(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> (Option<smelt_hir::BlockId>, smelt_hir::ExprId, smelt_hir::ExprId) {
+        let index = usize::try_from(operand.0).unwrap_or(usize::MAX);
+        if matches!(body.exprs[index].kind, ExprKind::Local(_) | ExprKind::Literal(_)) {
+            return (None, operand, operand);
+        }
+        let ty = Self::expr_ty(body, operand);
+        let block = body.push_block(span);
+        let name = self.intern_synthesized_name("__smelt_bool_operand");
+        let local = body.push_local(LocalDecl { name: Some(name), ty, mutable: false, span });
+        let pat = body.push_pattern(HirPattern::Binding(local));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(operand) });
+        let first = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
+        let second = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
+        (Some(block), first, second)
+    }
+
+    /// `value`, as the value of `block` when [`Self::read_twice`] made one.
+    fn block_result(block: Option<smelt_hir::BlockId>, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(bound) = block else {
+            return Ok(value);
         };
-        let block_index = usize::try_from(bound_block.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
-        body.blocks[block_index].tail = Some(conditional);
-        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Block(bound_block), ty, span })))
+        let (ty, span) = (Self::expr_ty(body, value), Self::expr_span(body, value));
+        let index = usize::try_from(bound.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
+        body.blocks[index].tail = Some(value);
+        Ok(body.push_expr(HirExpr { kind: ExprKind::Block(bound), ty, span }))
+    }
+
+    /// `n is flag` of an `int` and a `bool`: `n` is that object when it holds a
+    /// `bool`, and the same one. `None` for any other pair of types.
+    fn int_is_bool(&mut self, lhs: smelt_hir::ExprId, rhs: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let types = &self.ctx.krate.types;
+        let (int, flag) = match (types.get(Self::expr_ty(body, lhs)), types.get(Self::expr_ty(body, rhs))) {
+            (Some(Type::PyInt), Some(Type::Bool)) => (lhs, rhs),
+            (Some(Type::Bool), Some(Type::PyInt)) => (rhs, lhs),
+            _ => return Ok(None),
+        };
+        let int_ty = Self::expr_ty(body, int);
+        let bool_ty = self.intern_type(Type::Bool);
+        let (block, tested, compared) = self.read_twice(int, span, body);
+        let holds_bool = body.push_expr(HirExpr {
+            kind: ExprKind::PyValueInstance { value: tested, targets: vec![PyInstanceTarget::Bool] },
+            ty: bool_ty,
+            span,
+        });
+        let number = body.push_expr(HirExpr { kind: ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToInt, operand: flag }, ty: int_ty, span });
+        let equal = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Eq, lhs: compared, rhs: number }, ty: bool_ty, span });
+        let same = self.short_circuit(BinOp::And, holds_bool, equal, span, body);
+        Self::block_result(block, same, body).map(Some)
     }
 
     /// Resolve the HIR result type for value-returning Python `or` / `and`.
@@ -2134,6 +2264,19 @@ impl ModuleBuilder<'_> {
             CmpOp::Is => BinOp::Eq,
             CmpOp::IsNot => BinOp::NotEq,
         };
+        if matches!(op, CmpOp::Is | CmpOp::IsNot)
+            && let Some(same) = self.int_is_bool(lhs, rhs, span, body)?
+        {
+            if op == CmpOp::Is {
+                return Ok(same);
+            }
+            let ty = self.intern_type(Type::Bool);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: same }, ty, span }));
+        }
+        let (lhs, rhs) = (
+            self.number_beside(lhs, Self::expr_ty(body, rhs), body),
+            self.number_beside(rhs, Self::expr_ty(body, lhs), body),
+        );
         // Two operands of one type compare as that type does, whatever is in
         // them; only an order can raise. Any other pair compares as the Python
         // values the two are.
@@ -2247,8 +2390,12 @@ impl ModuleBuilder<'_> {
             }
             return Ok(contains);
         }
-        let needle_ty = Self::expr_ty(body, needle);
         let haystack_ty = Self::expr_ty(body, haystack);
+        let needle = match self.ctx.krate.types.get(haystack_ty) {
+            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.number_beside(needle, item, body),
+            _ => needle,
+        };
+        let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);
         let contains_kind = match self.ctx.krate.types.get(haystack_ty) {
             Some(Type::PyStr) if self.ctx.krate.types.get(needle_ty) == Some(&Type::PyStr) => {
@@ -2305,6 +2452,44 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The operand of a unary `+`, `-` or `~`: a `bool` is the number it stands
+    /// for.
+    fn arithmetic_operand(&mut self, expr: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let operand = self.expression(expr, body)?;
+        let ty = self.intern_type(Type::PyInt);
+        Ok(self.number_beside(operand, ty, body))
+    }
+
+    /// `value`, as its number when it is a `bool` compared with (or looked up
+    /// among) values of type `other`, an `int`: `True == 1`, `True in [1]`,
+    /// `names[True]`. Nothing keeps the object, so the number is enough.
+    pub(crate) fn number_beside(&self, value: smelt_hir::ExprId, other: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        if types.get(other) != Some(&Type::PyInt) || types.get(Self::expr_ty(body, value)) != Some(&Type::Bool) {
+            return value;
+        }
+        let span = Self::expr_span(body, value);
+        let kind = ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToInt, operand: value };
+        body.push_expr(HirExpr { kind, ty: other, span })
+    }
+
+    /// `expr` as an item looked up among items of type `item`
+    /// ([`Self::number_beside`]).
+    pub(crate) fn compared_item(&mut self, expr: &Expr, item: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression(expr, body)?;
+        Ok(self.number_beside(value, item, body))
+    }
+
+    /// `value` converted to `slot` when that only stores `bool`s of it where
+    /// `int`s are declared (`numbers += flags`).
+    pub(crate) fn bools_at_int_slots(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        if !smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, value), slot) {
+            return value;
+        }
+        let span = Self::expr_span(body, value);
+        body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span })
+    }
+
     /// Lower a unary expression.
     fn unary_expression(
         &mut self,
@@ -2316,11 +2501,12 @@ impl ModuleBuilder<'_> {
             RuffUnaryOp::Not => (UnaryOp::Not, true),
             RuffUnaryOp::USub => (UnaryOp::Neg, false),
             RuffUnaryOp::Invert | RuffUnaryOp::UAdd => {
-                let operand = self.expression(&u.operand, body)?;
+                let operand = self.arithmetic_operand(&u.operand, body)?;
                 let operand_ty = Self::expr_ty(body, operand);
                 return match (u.op, self.ctx.krate.types.get(operand_ty)) {
                     // `+x` of a number is the number itself.
-                    (RuffUnaryOp::UAdd, Some(Type::PyInt | Type::Float)) => Ok(operand),
+                    (RuffUnaryOp::UAdd, Some(Type::Float)) => Ok(operand),
+                    (RuffUnaryOp::UAdd, Some(Type::PyInt)) => Ok(Self::plain_int(operand, operand_ty, span, body)),
                     // `~x` is `-x - 1`, which is `x ^ -1` in infinite two's
                     // complement, the `int` operator `^` already is.
                     (RuffUnaryOp::Invert, Some(Type::PyInt)) => {
@@ -2342,7 +2528,7 @@ impl ModuleBuilder<'_> {
                 };
             }
         };
-        let operand = self.expression(&u.operand, body)?;
+        let operand = if result_is_bool { self.expression(&u.operand, body)? } else { self.arithmetic_operand(&u.operand, body)? };
         // `-5` is the constant `-5`, not a negation evaluated at run time; a
         // `-9223372036854775808` reads its magnitude as wide digits first.
         if op == UnaryOp::Neg

@@ -21,6 +21,9 @@ True [(0.0, 1.0), (1.0, 2.0), (3.5, 4.0)]
 4 True
 1 True
 2 True
+3 [(0, 'b'), (1, 'a'), (True, 'c')] True True True
+[(0, 'b'), (True, 'c')]
+[True, 5] True True
 {(1, 2): 'b'} True False
 2 2 3 False
 c 2 True False

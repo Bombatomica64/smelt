@@ -334,7 +334,10 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ItemId, SmeltError> {
         let span = self.span(binding.span.start, binding.span.end);
         let mut body = Body::new(None, span);
-        let expr = self.expression(init, &mut body)?;
+        // A list of object literals takes the type TypeScript inferred for the
+        // binding, as one lifted to a slot does (`checker_literal_binding_type`).
+        let literal = self.checker_literal_binding_type(binding.span.start, binding.span.end);
+        let expr = self.expression_with_hint(init, &mut body, literal)?;
         let ty = Self::expr_ty(&body, expr);
         let body_id = self.ctx.krate.push_body(body);
         let name_text = binding.name.as_str();

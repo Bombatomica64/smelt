@@ -26,7 +26,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let element_ty = *list_element_ty;
-        let item = self.expression(&call.arguments.args[0], body)?;
+        let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
         if Self::expr_ty(body, item) != element_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -160,7 +160,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression(&call.arguments.args[0], body)?;
+        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -236,7 +236,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression(&call.arguments.args[0], body)?;
+        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -286,7 +286,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression(&call.arguments.args[0], body)?;
+        let key = self.expression_with_hint(&call.arguments.args[0], body, Some(key_ty))?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -518,7 +518,7 @@ impl ModuleBuilder<'_> {
             let stored = self.stored_value(item_arg, element_ty, mismatch, body)?;
             self.at_dynamic_slot(stored, element_ty, body)
         } else {
-            let found = self.expression(item_arg, body)?;
+            let found = self.compared_item(item_arg, element_ty, body)?;
             if !self.is_value_of(Self::expr_ty(body, found), element_ty) {
                 return Err(SmeltError::unsupported(self.span(item_arg.range()), mismatch));
             }
