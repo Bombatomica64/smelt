@@ -1324,7 +1324,7 @@ impl FunctionEmitter<'_> {
             None => "0".to_owned(),
         };
         Ok(self
-            .operand_expr(collection)?
+            .operand_borrow_expr(collection)?
             .postfix(format!(".smelt_next_position({from})")))
     }
 
@@ -1339,7 +1339,7 @@ impl FunctionEmitter<'_> {
         seen: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let next = self.collection_next_expr(collection, Some(after))?;
-        let source = self.operand_expr(collection)?;
+        let source = self.operand_borrow_expr(collection)?;
         let size_text = self.operand_expr(size)?;
         let seen_text = self.operand_expr(seen)?;
         Ok(RustExpr::chain(format!(
@@ -1364,7 +1364,7 @@ impl FunctionEmitter<'_> {
         index: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let accessor = collection_accessor(op, set);
-        let collection_text = self.operand_expr(collection)?;
+        let collection_text = self.operand_borrow_expr(collection)?;
         let index_text = self.operand_expr(index)?;
         Ok(RustExpr::chain(format!(
             "{collection}.{accessor}({index}).expect(\"a loop reads a position that holds an entry\")",

@@ -1007,7 +1007,9 @@ impl FunctionEmitter<'_> {
             } => self.collection_iterator_expr(*op, *set, *checked, collection),
             Rvalue::ListIterator { list } => self.list_iterator_expr(list),
             Rvalue::CollectionEnd { collection, .. } => {
-                Ok(self.operand_expr(collection)?.postfix(".smelt_end()"))
+                Ok(self
+                .operand_borrow_expr(collection)?
+                .postfix(".smelt_end()"))
             }
             Rvalue::CollectionNext {
                 collection, after, ..
