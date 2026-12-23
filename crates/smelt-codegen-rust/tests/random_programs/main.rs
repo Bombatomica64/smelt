@@ -7,7 +7,7 @@
 //! ([`search`]): Smelt rejects the program (counted by diagnostic), the
 //! generated Rust does not compile, or it prints something else than Node.
 //!
-//! A failing program is shrunk, then compiled at every limit on how many
+//! A failing program is made smaller ([`reduce`]), then compiled at every limit on how many
 //! changes the optional MIR passes may make
 //! ([`smelt_mir::opt::try_optimize_limited`]): the change after the last right
 //! state names the guilty pass.
@@ -22,6 +22,7 @@
 
 #![expect(
     clippy::expect_used,
+    clippy::panic,
     clippy::print_stderr,
     reason = "test setup fails fast, and a run reports what it covered"
 )]
@@ -35,6 +36,7 @@ mod harness;
 
 mod pipeline;
 mod program;
+mod reduce;
 mod render;
 mod search;
 mod strategy;
@@ -68,12 +70,14 @@ fn run(test: &str, first: u64, programs: u64) -> Result<(), String> {
     let report = findings.report();
     eprintln!("{report}");
     if !findings.is_clean() {
-        return Err(report);
+        return Err("Smelt gets some programs wrong; see the report above".to_owned());
     }
     // A generator Smelt mostly rejects tests nothing.
     if findings.rejections().saturating_mul(10) > findings.generated() {
         return Err(format!(
-            "Smelt rejects more than a tenth of the programs\n{report}"
+            "Smelt rejects {} of {} programs, more than a tenth",
+            findings.rejections(),
+            findings.generated()
         ));
     }
     Ok(())

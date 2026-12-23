@@ -164,6 +164,10 @@ pub(crate) struct Rendered {
     entry: String,
 }
 
+/// The environment variable that names the one program of a file to run; unset,
+/// all of them do.
+pub(crate) const ONLY: &str = "SMELT_ONLY";
+
 /// The printed line that starts the output of the program named `entry`.
 pub(crate) fn marker(entry: &str) -> String {
     format!("#{entry}")
@@ -176,12 +180,17 @@ pub(crate) fn file(programs: &[&Rendered]) -> String {
     for program in programs {
         out.push_str(&program.declarations);
     }
+    drop(writeln!(
+        out,
+        "const only: string = process.env.{ONLY} ?? \"\";"
+    ));
     for Rendered { entry, .. } in programs {
         let marker = marker(entry);
         drop(writeln!(
             out,
-            "console.log(\"{marker}\");\n\
-             try {{ {entry}(); }} catch (error) {{ console.log(\"uncaught \" + reason(error)); }}"
+            "if (only === \"\" || only === \"{entry}\") {{\n  \
+             console.log(\"{marker}\");\n  \
+             try {{ {entry}(); }} catch (error) {{ console.log(\"uncaught \" + reason(error)); }}\n}}"
         ));
     }
     out.push_str("console.log(\"#end\");\n");
@@ -232,13 +241,17 @@ fn constant<'pool>(pool: &[&'pool str], pick: Pick) -> &'pool str {
     choose(pool, pick).copied().unwrap_or_default()
 }
 
-/// Whether TypeScript gives `number` a literal type.
-fn is_literal_number(number: &Num) -> bool {
-    match number {
-        Num::Const(_) => true,
-        Num::Unary(_, operand) => is_literal_number(operand),
-        Num::Choose(_, then, other) => is_literal_number(then) && is_literal_number(other),
-        _ => false,
+/// `text`, a `number` expression, at type `number`: TypeScript refuses `===`
+/// between constants it knows to differ. Zero changes no comparison.
+fn widened(text: &str) -> String {
+    let is_place = text.starts_with(|ch: char| ch.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '.');
+    if is_place {
+        text.to_owned()
+    } else {
+        format!("({text} + 0)")
     }
 }
 
@@ -483,11 +496,13 @@ impl Renderer {
         match cond {
             Cond::Compare(op, left, right) => {
                 const OPS: [&str; 6] = ["<", "<=", ">", ">=", "===", "!=="];
-                let known = is_literal_number(left) && is_literal_number(right);
-                let ops = OPS.get(..if known { 4 } else { 6 }).unwrap_or(&OPS);
-                let left = self.num(left);
+                let op = constant(&OPS, *op);
+                let mut left = self.num(left);
                 let right = self.num(right);
-                format!("({left} {} {right})", constant(ops, *op))
+                if op.ends_with("==") {
+                    left = widened(&left);
+                }
+                format!("({left} {op} {right})")
             }
             Cond::Var(pick) => choose(&self.names(Ty::Cond), *pick)
                 .cloned()
@@ -681,13 +696,22 @@ impl Renderer {
         statements.iter().any(|statement| self.statement(statement))
     }
 
-    /// An indented block and its scope.
-    fn block(&mut self, statements: &[Stmt]) {
+    /// An indented block and its scope; `true` when nothing after it can run.
+    fn block(&mut self, statements: &[Stmt]) -> bool {
         let depth = self.vars.len();
         self.indent = self.indent.saturating_add(1);
-        self.statements(statements);
+        let left = self.statements(statements);
         self.indent = self.indent.saturating_sub(1);
         self.vars.truncate(depth);
+        left
+    }
+
+    /// [`Self::block`] in braces of its own.
+    fn bare_block(&mut self, statements: &[Stmt]) -> bool {
+        self.line("{");
+        let left = self.block(statements);
+        self.line("}");
+        left
     }
 
     /// A top-level function.
@@ -714,7 +738,10 @@ impl Renderer {
     /// The statements of a function returning `result`.
     fn function_body(&mut self, body: &[Stmt], result: &Num) {
         self.indent = self.indent.saturating_add(1);
-        if !self.statements(body) {
+        self.statements(body);
+        // Also after a statement that always leaves: `statement` says so of
+        // some that TypeScript wants a `return` after.
+        if !matches!(body.last(), Some(Stmt::Return(_))) {
             let result = self.num(result);
             self.line(&format!("return {result};"));
         }
@@ -742,7 +769,9 @@ impl Renderer {
         })
     }
 
-    /// A statement; `true` when nothing after it in the block can run.
+    /// A statement; `true` when nothing after it in the block can run, or may
+    /// not: TypeScript narrows nothing in unreachable code, so what follows is
+    /// left out.
     fn statement(&mut self, statement: &Stmt) -> bool {
         match statement {
             Stmt::Log(value) => {
@@ -821,15 +850,18 @@ impl Renderer {
             Stmt::If(test, then, other) => {
                 let test = self.cond(test);
                 self.line(&format!("if ({test}) {{"));
-                self.block(then);
-                if !other.is_empty() {
+                let mut left = self.block(then);
+                if other.is_empty() {
+                    left = false;
+                } else {
                     self.line("} else {");
-                    self.block(other);
+                    left &= self.block(other);
                 }
                 self.line("}");
+                return left;
             }
-            Stmt::IfPresent(pick, body) => self.if_present(*pick, body),
-            Stmt::Loop(labelled, head, body) => self.looped(*labelled, head, body),
+            Stmt::IfPresent(pick, body) => return self.if_present(*pick, body),
+            Stmt::Loop(labelled, head, body) => return self.looped(*labelled, head, body),
             Stmt::Break(outer) => return self.jump("break", *outer),
             Stmt::Continue(outer) => return self.jump("continue", *outer),
             Stmt::Return(value) => {
@@ -848,17 +880,18 @@ impl Renderer {
             }
             Stmt::Try(body, handler, last) => {
                 self.line("try {");
-                self.block(body);
+                let mut left = self.block(body);
                 self.line("} catch (error) {");
                 self.indent = self.indent.saturating_add(1);
                 self.line("console.log(\"caught \" + reason(error));");
                 self.indent = self.indent.saturating_sub(1);
-                self.block(handler);
+                left &= self.block(handler);
                 if let Some(last) = last {
                     self.line("} finally {");
-                    self.block(last);
+                    left |= self.block(last);
                 }
                 self.line("}");
+                return left;
             }
             Stmt::Closure(parameter, body, result) => self.closure(*parameter, body, result),
             Stmt::Run(pick, argument) => {
@@ -932,7 +965,7 @@ impl Renderer {
     /// A test that an optional is present, around a block that reads it as a
     /// number. An optional a closure writes stays as it is: TypeScript trusts
     /// the test across a call that undoes it.
-    fn if_present(&mut self, pick: Pick, body: &[Stmt]) {
+    fn if_present(&mut self, pick: Pick, body: &[Stmt]) -> bool {
         let candidates: Vec<usize> = self
             .vars
             .iter()
@@ -943,10 +976,7 @@ impl Renderer {
         let Some((index, var)) = choose(&candidates, pick)
             .and_then(|index| Some((*index, self.vars.get(*index)?.clone())))
         else {
-            self.line("{");
-            self.block(body);
-            self.line("}");
-            return;
+            return self.bare_block(body);
         };
         self.line(&format!("if ({} !== undefined) {{", var.name));
         if let Some(slot) = self.vars.get_mut(index) {
@@ -962,16 +992,14 @@ impl Renderer {
             *slot = var;
         }
         self.line("}");
+        false
     }
 
     /// A loop, or its body as a plain block when loops are nested enough.
-    fn looped(&mut self, labelled: bool, head: &Head, body: &[Stmt]) {
+    fn looped(&mut self, labelled: bool, head: &Head, body: &[Stmt]) -> bool {
         let most = if self.frame.nested { 1 } else { 2 };
         if self.frame.loops.len() >= most {
-            self.line("{");
-            self.block(body);
-            self.line("}");
-            return;
+            return self.bare_block(body);
         }
         let depth = self.vars.len();
         let label = labelled.then(|| self.fresh("l"));
@@ -1037,11 +1065,12 @@ impl Renderer {
         let frozen = self.frame.frozen;
         self.frame.frozen |= walks;
         self.frame.loops.push(label);
-        self.block(body);
+        let left = self.block(body);
         self.frame.loops.pop();
         self.frame.frozen = frozen;
         self.vars.truncate(depth);
         self.line(&close);
+        left && matches!(head, Head::Do(..))
     }
 
     /// A closure bound to a `const`.

@@ -5,6 +5,7 @@ use std::{
     fmt::Write as _,
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
 
 use smelt_codegen_rust::{CrateKind, EmitOptions, emit_crate};
@@ -13,10 +14,16 @@ use smelt_hir::FileId;
 use smelt_mir::{Mir, opt};
 use smelt_ts_types::{SourceInput, TsDiagnosticCategory, TsTypeFacts, analyze};
 
-use crate::harness::{SharedTarget, generated_run_limit, nested_rustc, output_within};
+use crate::{
+    harness::{SharedTarget, nested_rustc, output_until},
+    render::ONLY,
+};
 
 /// The package every generated binary is built in.
 const PACKAGE: &str = "smelt-random-programs";
+
+/// How long the programs of one binary may run. They end within milliseconds.
+const RUN_LIMIT: Duration = Duration::from_secs(5);
 
 /// A TypeScript file: its path in the checked program, and its text.
 #[derive(Debug, Clone)]
@@ -37,11 +44,12 @@ impl Source {
     }
 }
 
-/// The TypeScript checker's facts about `sources`, and what it rejects in them.
+/// The TypeScript checker's facts about `sources`, and what it rejects in them:
+/// the path of a file and an error in it.
 ///
 /// Every file is made a module, so files that declare the same names do not
 /// meet.
-pub(crate) fn check(sources: &[Source]) -> (TsTypeFacts, Vec<String>) {
+pub(crate) fn check(sources: &[Source]) -> (TsTypeFacts, Vec<(String, String)>) {
     let inputs = sources
         .iter()
         .map(|source| SourceInput::new(&source.path, format!("{}export {{}};\n", source.text)))
@@ -56,18 +64,18 @@ pub(crate) fn check(sources: &[Source]) -> (TsTypeFacts, Vec<String>) {
             let start = diagnostic
                 .start
                 .map_or(0, |start| usize::try_from(start).unwrap_or_default());
-            let line = sources
+            let source = sources
                 .iter()
-                .find(|source| file.ends_with(&source.path))
+                .find(|source| file.ends_with(&format!("/{}", source.path)));
+            let line = source
                 .and_then(|source| {
                     let number = source.text.get(..start)?.lines().count();
                     source.text.lines().nth(number.saturating_sub(1))
                 })
                 .unwrap_or_default();
-            format!(
-                "{file}: TS{} {}: {line}",
-                diagnostic.code, diagnostic.message
-            )
+            let path = source.map_or(file, |source| source.path.as_str());
+            let message = format!("TS{} {}: {line}", diagnostic.code, diagnostic.message);
+            (path.to_owned(), message)
         })
         .collect();
     (facts, errors)
@@ -193,11 +201,11 @@ impl Built {
         self.sources.get(name).map_or("", String::as_str)
     }
 
-    /// What each program of the binary `name` printed.
-    pub(crate) fn run(&self, name: &str) -> Transcript {
+    /// What the program `only` of the binary `name` printed, or each of them.
+    pub(crate) fn run(&self, name: &str, only: Option<&str>) -> Transcript {
         let executable = self.target.dir().join("debug").join(name);
         let mut command = Command::new(executable);
-        command.env("TZ", "UTC");
+        command.env("TZ", "UTC").env(ONLY, only.unwrap_or_default());
         Transcript::of(&mut command)
     }
 }
@@ -272,15 +280,10 @@ pub(crate) struct Transcript {
 impl Transcript {
     /// Runs `command` and splits what it prints.
     fn of(command: &mut Command) -> Self {
-        let Some(output) = output_within(command, generated_run_limit()) else {
-            return Self {
-                sections: Vec::new(),
-                stopped: Some("did not finish in time".to_owned()),
-            };
-        };
+        let (status, stdout, stderr) = output_until(command, RUN_LIMIT);
         let mut transcript = Self::default();
         let mut ended = false;
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
+        for line in String::from_utf8_lossy(&stdout).lines() {
             if line == "#end" {
                 ended = true;
             } else if let Some(entry) = line.strip_prefix('#') {
@@ -291,8 +294,12 @@ impl Transcript {
             }
         }
         if !ended {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            transcript.stopped = Some(format!("{}: {}", output.status, stderr.trim()));
+            let how = status.map_or_else(
+                || format!("killed after {}s", RUN_LIMIT.as_secs()),
+                |status| status.to_string(),
+            );
+            let stderr = String::from_utf8_lossy(&stderr);
+            transcript.stopped = Some(format!("{how}: {}", stderr.trim()));
         }
         transcript
     }
@@ -325,6 +332,7 @@ pub(crate) fn run_in_node(text: &str) -> Transcript {
         .args(["--experimental-transform-types", "--no-warnings"])
         .arg(&file)
         .env("TZ", "UTC")
+        .env_remove(ONLY)
         .env_remove("NODE_OPTIONS");
     let transcript = Transcript::of(&mut command);
     assert!(

@@ -1,14 +1,14 @@
 //! Finding programs Smelt gets wrong, making them small, and naming the pass.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     fmt::Write as _,
     panic::{AssertUnwindSafe, catch_unwind},
     time::{Duration, Instant},
 };
 
 use proptest::{
-    strategy::{Strategy, ValueTree},
+    strategy::{Strategy as _, ValueTree},
     test_runner::{Config, RngAlgorithm, TestRng, TestRunner},
 };
 use smelt_mir::Mir;
@@ -19,7 +19,9 @@ use crate::{
         Built, RustError, Source, Transcript, check, lower, optimized, optimized_up_to, run_in_node,
     },
     program::Program,
+    reduce::variants,
     render::{Rendered, file, render},
+    setting,
     strategy::{Profile, programs},
 };
 
@@ -36,8 +38,17 @@ const LOWERING_STACK_BYTES: usize = 256 << 20;
 /// How many failures one search shrinks and bisects; the others are listed.
 const INVESTIGATED: usize = 3;
 
-/// How long shrinking one failure may take.
-const SHRINK_LIMIT: Duration = Duration::from_secs(180);
+/// How long shrinking one failure may take; `SMELT_RANDOM_SHRINK_SECS`
+/// overrides it.
+fn shrink_limit() -> Duration {
+    Duration::from_secs(setting("SMELT_RANDOM_SHRINK_SECS").unwrap_or(120))
+}
+
+/// How many smaller variants of a failing program are judged at once.
+const VARIANTS_PER_ROUND: usize = 64;
+
+/// How many programs run at once when each runs alone.
+const RUNS_AT_ONCE: usize = 8;
 
 /// The entry function's name in a file that holds one program.
 const ALONE: &str = "p0";
@@ -127,8 +138,8 @@ impl Findings {
             out,
             "generated Rust does not compile: {uncompiled}"
         ));
-        let differing = self.failures.len().saturating_sub(uncompiled);
-        drop(writeln!(out, "output differs from Node: {differing}"));
+        let wrong = self.failures.len().saturating_sub(uncompiled);
+        drop(writeln!(out, "output differs from Node: {wrong}"));
         for (seed, failure) in &self.failures {
             let summary = match failure {
                 Failure::DoesNotCompile(error) => {
@@ -138,11 +149,27 @@ impl Findings {
             };
             drop(writeln!(out, "  seed {seed}: {summary}"));
         }
-        for (seed, _) in self.failures.iter().take(INVESTIGATED) {
+        // Wrong output first: nothing else would have caught it.
+        let (compiling, differing): (Vec<_>, Vec<_>) = self
+            .failures
+            .iter()
+            .partition(|(_, failure)| compile(failure));
+        for (seed, _) in differing.iter().chain(&compiling).take(INVESTIGATED) {
             out.push_str(&investigate(*seed));
         }
         out
     }
+}
+
+/// The first lines of an output.
+fn excerpt(output: &str) -> String {
+    const LINES: usize = 30;
+    let mut lines: Vec<&str> = output.lines().take(LINES).collect();
+    if output.lines().nth(LINES).is_some() {
+        lines.push("...");
+        lines.extend(output.lines().last());
+    }
+    lines.join("\n")
 }
 
 /// The first line two outputs disagree on.
@@ -240,11 +267,13 @@ pub(crate) fn search(seeds: std::ops::Range<u64>) -> Findings {
         .map(|case| Source::new(&case.entry, file(&[&case.rendered])))
         .collect();
     let (facts, errors) = check(&sources);
-    assert!(
-        errors.is_empty(),
-        "the generator wrote programs that do not type-check:\n{}",
-        errors.join("\n")
-    );
+    if let Some((path, _)) = errors.first() {
+        let text = sources
+            .iter()
+            .find(|source| source.path == *path)
+            .map_or("", |source| source.text.as_str());
+        panic!("the generator wrote programs that do not type-check: {errors:#?}\n{text}");
+    }
     let mut accepted = Vec::new();
     for (case, verdict) in cases.into_iter().zip(accept_all(&sources, &facts)) {
         let counts = findings
@@ -265,7 +294,7 @@ pub(crate) fn search(seeds: std::ops::Range<u64>) -> Findings {
     }
     let rendered: Vec<&Rendered> = accepted.iter().map(|case| &case.rendered).collect();
     let node = run_in_node(&file(&rendered));
-    for (case, outcome) in run_together(accepted, &node) {
+    for (case, outcome) in run_together(accepted, &node, optimized) {
         match outcome {
             Ok(()) => {
                 let name = Profile::of_seed(case.seed).name();
@@ -281,9 +310,13 @@ pub(crate) fn search(seeds: std::ops::Range<u64>) -> Findings {
 
 /// Compiles and runs `cases`, many to a binary, and compares each with `node`.
 ///
-/// A program that breaks its binary (rustc rejects it, or it ends the process)
-/// is reported and left out, and what it kept from running goes again.
-fn run_together(cases: Vec<Case>, node: &Transcript) -> Vec<(Case, Result<(), Failure>)> {
+/// `passes` optimizes each file. A program rustc rejects is reported, and the
+/// others of its binary are compiled again without it.
+fn run_together(
+    cases: Vec<Case>,
+    node: &Transcript,
+    passes: fn(&Mir) -> Result<Mir, String>,
+) -> Vec<(Case, Result<(), Failure>)> {
     let mut settled = Vec::new();
     let mut waiting = cases;
     while !waiting.is_empty() {
@@ -307,7 +340,7 @@ fn run_together(cases: Vec<Case>, node: &Transcript) -> Vec<(Case, Result<(), Fa
             .iter()
             .enumerate()
             .map(|(index, source)| {
-                let mir = lower(source, &facts).and_then(|mir| optimized(&mir));
+                let mir = lower(source, &facts).and_then(|mir| passes(&mir));
                 let mir = mir.expect("programs accepted alone are accepted together");
                 (format!("group{index}"), mir)
             })
@@ -315,15 +348,14 @@ fn run_together(cases: Vec<Case>, node: &Transcript) -> Vec<(Case, Result<(), Fa
         let built = Built::new(&programs).expect("programs emitted alone are emitted together");
         for ((name, _), group) in programs.iter().zip(groups) {
             let outcomes = if built.errors(name).is_empty() {
-                outputs(&built.run(name), &group, node)
+                outputs(&built, name, &group, node)
             } else {
                 compile_failures(built.source(name), built.errors(name), &group)
             };
             assert!(
                 outcomes.iter().any(Option::is_some),
-                "no program of {name} explains why it failed:\n{:?}\n{:?}",
-                built.errors(name).first(),
-                built.run(name).stopped()
+                "no program of {name} holds its error: {:?}",
+                built.errors(name).first()
             );
             for (case, outcome) in group.into_iter().zip(outcomes) {
                 match outcome {
@@ -336,24 +368,46 @@ fn run_together(cases: Vec<Case>, node: &Transcript) -> Vec<(Case, Result<(), Fa
     settled
 }
 
-/// Each program's outcome in a run; `None` for one the run never reached.
+/// The outcome of each program of the binary `name`. When one stops the
+/// process, the ones after it run alone.
 fn outputs(
-    run: &Transcript,
+    built: &Built,
+    name: &str,
     group: &[Case],
     node: &Transcript,
 ) -> Vec<Option<Result<(), Failure>>> {
-    group
-        .iter()
-        .map(|case| {
-            let smelt = run.section(&case.entry)?;
-            let node = node.section(&case.entry).unwrap_or_default();
-            Some(if node == smelt {
-                Ok(())
-            } else {
-                Err(Failure::Differs { node, smelt })
-            })
+    let together = built.run(name, None);
+    let compare = |case: &Case, smelt: String| {
+        let node = node.section(&case.entry).unwrap_or_default();
+        Some(if node == smelt {
+            Ok(())
+        } else {
+            Err(Failure::Differs { node, smelt })
         })
-        .collect()
+    };
+    let mut outcomes = Vec::new();
+    for cases in group.chunks(RUNS_AT_ONCE) {
+        outcomes.extend(std::thread::scope(|scope| {
+            let together = &together;
+            let compare = &compare;
+            let runs: Vec<_> = cases
+                .iter()
+                .map(|case| {
+                    scope.spawn(move || {
+                        let smelt = together.section(&case.entry).unwrap_or_else(|| {
+                            let alone = built.run(name, Some(&case.entry));
+                            alone.section(&case.entry).unwrap_or_default()
+                        });
+                        compare(case, smelt)
+                    })
+                })
+                .collect();
+            runs.into_iter()
+                .map(|run| run.join().expect("a run ends"))
+                .collect::<Vec<_>>()
+        }));
+    }
+    outcomes
 }
 
 /// The programs of a binary rustc rejects that hold an error; `None` for the
@@ -388,100 +442,165 @@ fn compile_failures(
 }
 
 /// What is wrong with one program, as far as shrinking must preserve it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Symptom {
-    /// Whether the generated Rust compiles.
-    compiles: bool,
+    /// The code of rustc's error, how the process stopped, or `output`.
+    kind: String,
     /// Whether the program is right when no optional pass runs.
     needs_a_pass: bool,
 }
 
-/// Compares the binary `name` with what Node printed; `None` when it is right.
+/// The [`Symptom::kind`] of a failure.
+fn kind(failure: &Failure) -> String {
+    let (text, open, close) = match failure {
+        Failure::DoesNotCompile(error) => (error, '[', ']'),
+        Failure::Differs { smelt, .. } => (smelt, '[', ':'),
+    };
+    let end = match failure {
+        Failure::DoesNotCompile(_) => text.find(open),
+        Failure::Differs { .. } => text.find("[stopped: ").map(|start| start.saturating_add(9)),
+    };
+    end.and_then(|start| text.get(start..)?.split_once(close))
+        .map_or_else(|| "output".to_owned(), |(kind, _)| kind.to_owned())
+}
+
+/// [`optimized_up_to`] no change at all.
+fn unoptimized(mir: &Mir) -> Result<Mir, String> {
+    optimized_up_to(mir, 0).map(|(mir, _)| mir)
+}
+
+/// The symptom of each program, in one round of compilation; `None` for one
+/// that is right, or that Smelt rejects.
+fn symptoms(programs: &[Program]) -> Vec<Option<Symptom>> {
+    let cases = |wanted: &dyn Fn(usize) -> bool| -> Vec<Case> {
+        programs
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| wanted(*index))
+            .map(|(index, program)| {
+                let entry = format!("p{index}");
+                Case {
+                    seed: u64::try_from(index).unwrap_or_default(),
+                    rendered: render(program, &entry),
+                    entry,
+                }
+            })
+            .collect()
+    };
+    let index = |case: &Case| usize::try_from(case.seed).unwrap_or_default();
+    let all = cases(&|_| true);
+    let sources: Vec<Source> = all
+        .iter()
+        .map(|case| Source::new(&case.entry, file(&[&case.rendered])))
+        .collect();
+    let (facts, errors) = check(&sources);
+    let accepted: Vec<bool> = accept_all(&sources, &facts)
+        .iter()
+        .zip(&sources)
+        .map(|(verdict, source)| {
+            verdict.is_ok() && !errors.iter().any(|(path, _)| *path == source.path)
+        })
+        .collect();
+    let kept = cases(&|index| accepted.get(index).copied().unwrap_or(false));
+    let rendered: Vec<&Rendered> = kept.iter().map(|case| &case.rendered).collect();
+    let node = run_in_node(&file(&rendered));
+    let failing: HashMap<usize, String> = run_together(kept, &node, optimized)
+        .iter()
+        .filter_map(|(case, outcome)| Some((index(case), kind(outcome.as_ref().err()?))))
+        .collect();
+    let bare = cases(&|index| failing.contains_key(&index));
+    let wrong_bare: HashSet<usize> = run_together(bare, &node, unoptimized)
+        .iter()
+        .filter(|(_, outcome)| outcome.is_err())
+        .map(|(case, _)| index(case))
+        .collect();
+    (0..programs.len())
+        .map(|index| {
+            Some(Symptom {
+                kind: failing.get(&index)?.clone(),
+                needs_a_pass: !wrong_bare.contains(&index),
+            })
+        })
+        .collect()
+}
+
+/// Makes the program of `seed` smaller while it keeps its symptom, then names
+/// the pass that causes it.
+fn investigate(seed: u64) -> String {
+    let text_of = |program: &Program| file(&[&render(program, ALONE)]);
+    let mut smallest = tree(seed).current();
+    let Some(Some(wanted)) = symptoms(std::slice::from_ref(&smallest)).pop() else {
+        return format!("\nseed {seed} fails only beside other programs of its binary\n");
+    };
+    let started = Instant::now();
+    let limit = shrink_limit();
+    let mut seen = HashSet::from([text_of(&smallest)]);
+    let mut waiting: VecDeque<Program> = variants(&smallest).into();
+    while !waiting.is_empty() && started.elapsed() < limit {
+        let mut round = Vec::new();
+        while round.len() < VARIANTS_PER_ROUND
+            && let Some(variant) = waiting.pop_front()
+        {
+            // Many trees render to a text already tried.
+            if seen.insert(text_of(&variant)) {
+                round.push(variant);
+            }
+        }
+        let verdicts = symptoms(&round);
+        let shortest = round
+            .into_iter()
+            .zip(verdicts)
+            .filter(|(_, symptom)| symptom.as_ref() == Some(&wanted))
+            .map(|(variant, _)| variant)
+            .min_by_key(|variant| text_of(variant).len());
+        if let Some(variant) = shortest {
+            waiting = variants(&variant).into();
+            smallest = variant;
+        }
+    }
+    let text = text_of(&smallest);
+    format!(
+        "\n==== seed {seed} ({}, {} variants tried in {}s{})\n\
+         replay: SMELT_RANDOM_SEED={seed} SMELT_RANDOM_PROGRAMS=1\n{}\n{}",
+        wanted.kind,
+        seen.len(),
+        started.elapsed().as_secs(),
+        if waiting.is_empty() {
+            ""
+        } else {
+            ", not the smallest"
+        },
+        bisect(&text),
+        without_unused_prelude(&text)
+    )
+}
+
+/// Compares the binary `name`, one program, with what Node printed; `None` when
+/// it is right.
 fn judge(built: &Built, name: &str, node: &str) -> Option<Failure> {
     if let Some(error) = built.errors(name).first() {
         return Some(Failure::DoesNotCompile(error.text.clone()));
     }
-    let smelt = built.run(name).section(ALONE).unwrap_or_default();
+    let smelt = built.run(name, None).section(ALONE).unwrap_or_default();
     (smelt != node).then(|| Failure::Differs {
         node: node.to_owned(),
         smelt,
     })
 }
 
-/// `text` as MIR no pass has run on, when it type-checks and Smelt accepts it.
-fn lowered_alone(text: &str) -> Option<Mir> {
-    let source = Source::new(ALONE, text.to_owned());
-    let (facts, errors) = check(std::slice::from_ref(&source));
-    errors
-        .is_empty()
-        .then(|| accepted(&source, &facts).ok())
-        .flatten()
-}
-
-/// The symptom of the program in `text`; `None` when nothing is wrong with it.
-fn symptom(text: &str) -> Option<Symptom> {
-    let mir = lowered_alone(text)?;
-    let (bare, _) = optimized_up_to(&mir, 0).ok()?;
-    let programs = [
-        ("full".to_owned(), optimized(&mir).ok()?),
-        ("bare".to_owned(), bare),
-    ];
-    let built = Built::new(&programs).ok()?;
-    let node = run_in_node(text).section(ALONE).unwrap_or_default();
-    let failure = judge(&built, "full", &node)?;
-    Some(Symptom {
-        compiles: matches!(failure, Failure::Differs { .. }),
-        needs_a_pass: judge(&built, "bare", &node).is_none(),
-    })
-}
-
-/// Shrinks the program of `seed` while it keeps its symptom, then names the
-/// pass that causes it.
-fn investigate(seed: u64) -> String {
-    let mut tree = tree(seed);
-    let text_of = |program: &Program| file(&[&render(program, ALONE)]);
-    let mut smallest = text_of(&tree.current());
-    let Some(wanted) = symptom(&smallest) else {
-        return format!("\nseed {seed} fails only beside other programs of its binary\n");
-    };
-    let started = Instant::now();
-    let mut seen: HashMap<String, bool> = HashMap::new();
-    let mut moved = tree.simplify();
-    while moved && started.elapsed() < SHRINK_LIMIT {
-        let text = text_of(&tree.current());
-        // Many smaller trees render to a text already tried.
-        let same = text == smallest
-            || *seen
-                .entry(text.clone())
-                .or_insert_with_key(|text| symptom(text) == Some(wanted));
-        moved = if same {
-            smallest = text;
-            tree.simplify()
-        } else {
-            tree.complicate()
-        };
-    }
-    let cause = bisect(&smallest);
-    format!(
-        "\n==== seed {seed} ({} programs tried in {}s)\n\
-         replay: SMELT_RANDOM_SEED={seed} SMELT_RANDOM_PROGRAMS=1\n{cause}\n{}",
-        seen.len(),
-        started.elapsed().as_secs(),
-        without_unused_prelude(&smallest)
-    )
-}
-
 /// The program itself, without the printers every file starts with.
 fn without_unused_prelude(text: &str) -> &str {
-    text.find(&format!("function {ALONE}"))
-        .and_then(|start| text.get(start..))
-        .unwrap_or(text)
+    let start = text.find(&format!("function {ALONE}")).unwrap_or(0);
+    let end = text.find("const only").unwrap_or(text.len());
+    text.get(start..end).unwrap_or(text)
 }
 
 /// Runs the program in `text` at every pass limit and names the pass that
 /// breaks it.
 fn bisect(text: &str) -> String {
-    let mir = lowered_alone(text).expect("a failing program is accepted");
+    let source = Source::new(ALONE, text.to_owned());
+    let (facts, _) = check(std::slice::from_ref(&source));
+    let mir = lower(&source, &facts).expect("a failing program is accepted");
     let (_, applied) = optimized_up_to(&mir, usize::MAX).expect("the passes settle");
     let programs: Vec<(String, Mir)> = (0..=applied.len())
         .map(|limit| {
@@ -511,7 +630,11 @@ fn bisect(text: &str) -> String {
     let detail = match failures.last() {
         Some(Some(Failure::DoesNotCompile(error))) => format!("does not compile: {error}"),
         Some(Some(Failure::Differs { node, smelt })) => {
-            format!("-- Node\n{node}-- Smelt\n{smelt}--")
+            format!(
+                "-- Node\n{}\n-- Smelt\n{}\n--",
+                excerpt(node),
+                excerpt(smelt)
+            )
         }
         _ => "right with every pass".to_owned(),
     };
