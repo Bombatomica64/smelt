@@ -919,7 +919,12 @@ fn writes_typed_dictionaries(mir: &Mir) -> bool {
     mir.bodies().any(|body| {
         let typed = |base: LocalId| {
             body.local_decl(base)
-                .is_some_and(|decl| is_typed_dictionary(mir, decl.ty))
+                .is_some_and(|decl| match mir.types.get(decl.ty) {
+                    Some(Type::Union(arms)) => {
+                        arms.iter().any(|arm| is_typed_dictionary(mir, *arm))
+                    }
+                    _ => is_typed_dictionary(mir, decl.ty),
+                })
         };
         body.blocks
             .iter()

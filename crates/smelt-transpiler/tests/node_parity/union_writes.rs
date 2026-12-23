@@ -48,3 +48,24 @@ fn each_kind_of_write_goes_to_the_arm_held() -> TestResult {
         format!("no write rebuilds the value from an erased copy:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: `=`, `+=`, a key only the run knows and `delete`
+/// reach the caller's object with a dictionary held and with a record held,
+/// where the union has an arm of each; a dictionary's property written after a
+/// `delete` comes last. A dictionary that is a view of a record writes the
+/// record.
+///
+/// Type preservation: the generic record stores its `T`, and no write goes
+/// through the erased carrier.
+#[test]
+fn a_write_through_a_union_reaches_a_dictionary() -> TestResult {
+    let program = verified_program("union_writes_with_a_dictionary", &[])?;
+    ensure(
+        program.contains("struct Box_Inner<T> {\n    v: T,"),
+        format!("the record keeps its type parameter:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("smelt_index_assign(&mut smelt_erased"),
+        format!("no write rebuilds the value from an erased copy:\n{program}"),
+    )
+}
