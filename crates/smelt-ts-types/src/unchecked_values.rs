@@ -10,33 +10,37 @@
 //!   and may be `null` or `undefined`. Assertions are looked through, so
 //!   `null as any` is one and `{ a: 1 } as any` is not;
 //! - **steps**: an argument that names a parameter passes on what it holds, so
-//!   a parameter reached only through another function is found too.
+//!   a parameter reached only through another function is found too;
+//! - **overrides**: a call of a method may run any override of it, so the
+//!   parameters of a method and of the one it overrides are reached together.
 //!
-//! The answer covers calls the checker resolves to one declaration with a
-//! body. A call through a function value names no declaration here.
+//! The answer covers calls the checker resolves to a function or a class
+//! method. A call through a function value or an interface names no declaration
+//! with a body here.
 
 use std::collections::{HashMap, HashSet};
 
-use tsrs_ast::{Kind, Node, SourceFile};
+use tsrs_ast::{Kind, ModifierFlags, Node, SourceFile};
 use tsrs_checker::{Type, TypeFlags};
 use tsrs_core::P;
 
 use crate::convert::{Converter, location_of};
 
-/// A parameter: its file's program path, and where its name starts.
-type Parameter = (String, u32);
+/// A parameter or variable: its file's program path, and where its name starts.
+type Binding = (String, u32);
 
 /// The arguments seen so far, as the values they bring to parameters.
 #[derive(Default)]
 pub(crate) struct UncheckedValues {
     /// Parameters given an unchecked value that may be absent.
-    sources: HashSet<Parameter>,
+    sources: HashSet<Binding>,
     /// For each parameter, those it is passed on to.
-    passed_to: HashMap<Parameter, Vec<Parameter>>,
+    passed_to: HashMap<Binding, Vec<Binding>>,
 }
 
 impl UncheckedValues {
-    /// Records the arguments of every call and `new` in `file`.
+    /// Records the arguments of every call and `new` in `file`, and what its
+    /// classes override.
     pub(crate) fn collect(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
         let mut work: Vec<P<Node>> = vec![file.as_node()];
         while let Some(node) = work.pop() {
@@ -47,7 +51,76 @@ impl UncheckedValues {
             if matches!(node.kind(), Kind::CallExpression | Kind::NewExpression) {
                 self.collect_call(converter, node);
             }
+            match node.kind() {
+                Kind::ClassDeclaration | Kind::ClassExpression => {
+                    self.collect_overrides(converter, node);
+                }
+                Kind::VariableDeclaration => {
+                    let declaration = node.as_variable_declaration();
+                    if let (Some(local), Some(value)) =
+                        (named_binding(declaration.name()), declaration.initializer())
+                    {
+                        self.collect_value(converter, value, &local);
+                    }
+                }
+                Kind::BinaryExpression => {
+                    let assignment = node.as_binary_expression();
+                    if assignment.operator_token().kind() == Kind::EqualsToken
+                        && let Some(binding) = binding_read(converter, assignment.left())
+                    {
+                        self.collect_value(converter, assignment.right(), &binding);
+                    }
+                }
+                _ => {}
+            }
         }
+    }
+
+    /// Records that each method of `class` and the one it overrides run for the
+    /// same calls.
+    fn collect_overrides(&mut self, converter: &mut Converter<'_>, class: P<Node>) {
+        let Some(symbol) = class.symbol() else {
+            return;
+        };
+        let instance = converter
+            .checker()
+            .get_declared_type_of_symbol_exported(symbol);
+        let bases = converter.checker().get_base_types_exported(instance);
+        for &base in bases {
+            for &method in class.members() {
+                let Some(name) = method.name() else {
+                    continue;
+                };
+                if method.kind() != Kind::MethodDeclaration
+                    || method.body().is_none()
+                    || method.modifier_flags().intersects(ModifierFlags::Static)
+                    || name.kind() != Kind::Identifier
+                {
+                    continue;
+                }
+                let Some(overridden) = converter
+                    .checker()
+                    .get_property_of_type_exported(base, name.text())
+                    .and_then(|property| property.value_declaration())
+                    .and_then(callee_declaration)
+                else {
+                    continue;
+                };
+                for (own, inherited) in arguments_order(method).zip(arguments_order(overridden)) {
+                    if let (Some(own), Some(inherited)) =
+                        (named_parameter(own), named_parameter(inherited))
+                    {
+                        self.pass(own.clone(), inherited.clone());
+                        self.pass(inherited, own);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Records that what the parameter `from` holds also reaches `to`.
+    fn pass(&mut self, from: Binding, to: Binding) {
+        self.passed_to.entry(from).or_default().push(to);
     }
 
     /// Records the arguments of one call, up to the first spread.
@@ -59,16 +132,11 @@ impl UncheckedValues {
             .checker()
             .get_resolved_signature_exported(call)
             .declaration()
-            .and_then(implementation)
+            .and_then(callee_declaration)
         else {
             return;
         };
-        let parameters = declaration.parameters().iter().filter(|parameter| {
-            // A `this` parameter takes no argument.
-            let name = parameter.as_parameter_declaration().name();
-            name.kind() != Kind::Identifier || name.text() != "this"
-        });
-        for (&argument, &parameter) in call.arguments().iter().zip(parameters) {
+        for (&argument, parameter) in call.arguments().iter().zip(arguments_order(declaration)) {
             if argument.kind() == Kind::SpreadElement
                 || parameter
                     .as_parameter_declaration()
@@ -88,7 +156,7 @@ impl UncheckedValues {
         &mut self,
         converter: &mut Converter<'_>,
         value: P<Node>,
-        parameter: &Parameter,
+        parameter: &Binding,
     ) {
         // Each expression whose value may be the argument's, with whether an
         // assertion around it already let anything through.
@@ -125,13 +193,10 @@ impl UncheckedValues {
                     }
                 }
                 _ => {
-                    if unchecked && may_be_absent(ty) {
+                    if unchecked && may_be_absent(ty) && !builds_an_object(node) {
                         self.sources.insert(parameter.clone());
-                    } else if let Some(holder) = parameter_read(converter, node) {
-                        self.passed_to
-                            .entry(holder)
-                            .or_default()
-                            .push(parameter.clone());
+                    } else if let Some(holder) = binding_read(converter, node) {
+                        self.pass(holder, parameter.clone());
                     }
                 }
             }
@@ -139,8 +204,8 @@ impl UncheckedValues {
     }
 
     /// Every parameter such a value reaches, directly or passed on.
-    pub(crate) fn reached(self) -> HashSet<Parameter> {
-        let mut work: Vec<Parameter> = self.sources.into_iter().collect();
+    pub(crate) fn reached(self) -> HashSet<Binding> {
+        let mut work: Vec<Binding> = self.sources.into_iter().collect();
         let mut reached = HashSet::new();
         while let Some(parameter) = work.pop() {
             if let Some(next) = self.passed_to.get(&parameter) {
@@ -152,23 +217,42 @@ impl UncheckedValues {
     }
 }
 
-/// The declaration whose body a call of `declaration` runs: itself, or the
-/// implementation behind an overload.
-fn implementation(declaration: P<Node>) -> Option<P<Node>> {
+/// The declaration whose parameters a call of `declaration` fills: itself, or
+/// the implementation behind an overload. An abstract method has no body, and
+/// stands for its overrides.
+fn callee_declaration(declaration: P<Node>) -> Option<P<Node>> {
     if declaration.body().is_some() {
         return Some(declaration);
     }
-    declaration
+    let implementation = declaration
         .symbol()?
         .declarations()
         .iter()
         .copied()
-        .find(|other| other.kind() == declaration.kind() && other.body().is_some())
+        .find(|other| other.kind() == declaration.kind() && other.body().is_some());
+    implementation.or_else(|| (declaration.kind() == Kind::MethodDeclaration).then_some(declaration))
+}
+
+/// The parameters of `declaration` that take arguments, in order: a `this`
+/// parameter takes none.
+fn arguments_order(declaration: P<Node>) -> impl Iterator<Item = P<Node>> {
+    declaration
+        .parameters()
+        .iter()
+        .copied()
+        .filter(|parameter| {
+            let name = parameter.as_parameter_declaration().name();
+            name.kind() != Kind::Identifier || name.text() != "this"
+        })
 }
 
 /// `parameter`, when it declares one name.
-fn named_parameter(parameter: P<Node>) -> Option<Parameter> {
-    let name = parameter.as_parameter_declaration().name();
+fn named_parameter(parameter: P<Node>) -> Option<Binding> {
+    named_binding(parameter.as_parameter_declaration().name())
+}
+
+/// The binding `name` declares, when it is one name.
+fn named_binding(name: P<Node>) -> Option<Binding> {
     if name.kind() != Kind::Identifier {
         return None;
     }
@@ -176,8 +260,8 @@ fn named_parameter(parameter: P<Node>) -> Option<Parameter> {
     Some((location.file, location.start))
 }
 
-/// The parameter whose value `node` reads.
-fn parameter_read(converter: &mut Converter<'_>, node: P<Node>) -> Option<Parameter> {
+/// The parameter or variable whose value `node` reads.
+fn binding_read(converter: &mut Converter<'_>, node: P<Node>) -> Option<Binding> {
     if node.kind() != Kind::Identifier {
         return None;
     }
@@ -185,9 +269,28 @@ fn parameter_read(converter: &mut Converter<'_>, node: P<Node>) -> Option<Parame
         .checker()
         .get_symbol_at_location_exported(node)?
         .value_declaration()?;
-    (declaration.kind() == Kind::Parameter)
-        .then(|| named_parameter(declaration))
-        .flatten()
+    match declaration.kind() {
+        Kind::Parameter => named_parameter(declaration),
+        Kind::VariableDeclaration => named_binding(declaration.as_variable_declaration().name()),
+        _ => None,
+    }
+}
+
+/// Whether `node` calls one of the `Object` functions that TypeScript types
+/// `any` although each returns an object.
+fn builds_an_object(node: P<Node>) -> bool {
+    if node.kind() != Kind::CallExpression {
+        return false;
+    }
+    node.expression().is_some_and(|callee| {
+        callee.kind() == Kind::PropertyAccessExpression
+            && callee.expression().is_some_and(|host| {
+                host.kind() == Kind::Identifier && host.text() == "Object"
+            })
+            && callee
+                .name()
+                .is_some_and(|name| matches!(name.text(), "assign" | "create" | "fromEntries"))
+    })
 }
 
 /// Whether a value of type `ty` can be `null` or `undefined`.

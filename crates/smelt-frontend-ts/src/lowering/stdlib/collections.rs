@@ -271,6 +271,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let item = self.argument(argument, body)?;
+        let item = self.present_at_slot(item, Some(element_ty), body);
         let types = &self.ctx.krate.types;
         if types.get(element_ty) != Some(&Type::Float)
             || types.get(Self::expr_ty(body, item)) != Some(&Type::Int)
@@ -507,7 +508,8 @@ impl ModuleBuilder<'_> {
                         "Map.set requires key and value arguments",
                     ));
                 };
-                let mut key = self.argument(key_argument, body)?;
+                let key = self.argument(key_argument, body)?;
+                let mut key = self.present_at_slot(key, Some(key_ty), body);
                 // Contextually type a fresh record at its Map value slot, just
                 // as a typed local would. Without this hint a mixed-field
                 // literal is first built as a dynamic dictionary and then
@@ -519,6 +521,7 @@ impl ModuleBuilder<'_> {
                 } else {
                     self.argument(value_argument, body)?
                 };
+                value = self.present_at_slot(value, Some(value_ty), body);
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },
@@ -554,7 +557,8 @@ impl ModuleBuilder<'_> {
                         "Map.delete requires exactly one key argument",
                     ));
                 };
-                let mut key = self.argument(key_argument, body)?;
+                let key = self.argument(key_argument, body)?;
+                let mut key = self.present_at_slot(key, Some(key_ty), body);
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },

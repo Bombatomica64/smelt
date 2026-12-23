@@ -20,7 +20,7 @@
 
 use oxc::ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentOperator,
-    AssignmentTarget, CallExpression, ComputedMemberExpression, Expression, ForOfStatement,
+    AssignmentTarget, BinaryExpression, BinaryOperator, CallExpression, ComputedMemberExpression, Expression, ForOfStatement,
     Program, StaticMemberExpression,
 };
 use oxc::ast_visit::{Visit, walk};
@@ -124,6 +124,16 @@ impl ModuleBuilder<'_> {
             ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
                 let key = self.ctx.krate.symbols.get(*field);
                 key.is_some() && self.record_lookup_may_miss(body, *receiver, key, None)
+            }
+            // `identity(p)`: an instance of a generic return takes the type of
+            // the argument that binds it, absent case included.
+            ExprKind::Call { args, .. }
+                if matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) =>
+            {
+                args.iter().any(|argument| {
+                    Self::expr_ty(body, *argument) == expr.ty
+                        && self.record_read_may_miss(body, *argument)
+                })
             }
             // A conversion that keeps the absent case.
             ExprKind::UnknownCast { value: inner, .. } | ExprKind::TypeAssert { value: inner }
@@ -662,20 +672,28 @@ fn spelled_key(key: &Expression<'_>) -> Option<String> {
     }
 }
 
-/// The namespace name of a `callee` spelled like one of the `Object` functions
-/// that convert their first argument to an object, which throws for `undefined`.
-fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<&'a str> {
+/// Whether `callee` is spelled like one of the `Object` functions that convert
+/// their first argument to an object, which throws for `undefined`: the name of
+/// the namespace it must be read from, `None` for a method of
+/// `Object.prototype` run through `call`, whatever it is read from.
+fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<Option<&'a str>> {
     let Expression::StaticMemberExpression(member) = callee else {
         return None;
     };
-    let Expression::Identifier(namespace) = &member.object else {
-        return None;
-    };
-    matches!(
-        member.property.name.as_str(),
-        "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
-    )
-    .then(|| namespace.name.as_str())
+    match &member.object {
+        Expression::Identifier(namespace) => matches!(
+            member.property.name.as_str(),
+            "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
+        )
+        .then(|| Some(namespace.name.as_str())),
+        Expression::StaticMemberExpression(method) => (member.property.name == "call"
+            && matches!(
+                method.property.name.as_str(),
+                "hasOwnProperty" | "propertyIsEnumerable"
+            ))
+        .then_some(None),
+        _ => None,
+    }
 }
 
 impl<'a> Visit<'a> for ObjectPositions<'_> {
@@ -697,6 +715,14 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
             ),
             _ => {}
         }
+    }
+
+    /// The object of `key in object`.
+    fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
+        if binary.operator == BinaryOperator::In {
+            self.record(&binary.right, ObjectUse::Contains(spelled_key(&binary.left)));
+        }
+        walk::walk_binary_expression(self, binary);
     }
 
     /// The object of `object.name`.
@@ -736,7 +762,7 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
                 object_use: ObjectUse::Other(
                     "Cannot convert undefined or null to object".to_owned(),
                 ),
-                host: Some(host.to_owned()),
+                host: host.map(str::to_owned),
             };
             self.positions.push((source.span(), position));
         }

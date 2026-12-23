@@ -2693,7 +2693,7 @@ fn lib_iterator_arguments<'a>(
 }
 
 /// Whether `file` is one of the TypeScript lib declaration files.
-fn is_lib_file(file: &str) -> bool {
+pub(in crate::lowering) fn is_lib_file(file: &str) -> bool {
     file.rsplit('/')
         .next()
         .is_some_and(|base| base.starts_with("lib.") && base.ends_with(".d.ts"))

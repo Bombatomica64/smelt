@@ -1085,12 +1085,13 @@ impl ModuleBuilder<'_> {
         {
             return annotated_ty;
         }
-        Some(
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(declared, smelt_hir::Absence::Undefined)),
-        )
+        let (_, _, null) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            declared,
+            true,
+            null,
+        ))
     }
 
     /// `value` converted for a slot of type `slot` that cannot hold
@@ -1134,11 +1135,7 @@ impl ModuleBuilder<'_> {
         else {
             return Ok(value);
         };
-        let admits_absent = self.is_nullishable_type(slot)
-            || matches!(
-                self.ctx.krate.types.get(slot),
-                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown | Type::None(_))
-            );
+        let admits_absent = self.admits_absent(slot);
         // An unproven read of a module `var` or uninitialized `let`: kept, as
         // `undefined`, only at a slot whose own type admits it (a type
         // parameter, or a mapped type over one, may stand for a type that does
@@ -1194,6 +1191,52 @@ impl ModuleBuilder<'_> {
             ty: present,
             span,
         }))
+    }
+
+    /// Whether a slot of type `slot` can hold an absent value.
+    fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
+        self.is_nullishable_type(slot)
+            || matches!(
+                self.ctx.krate.types.get(slot),
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown | Type::None(_))
+            )
+    }
+
+    /// `expression` lowered for a slot of type `slot` typed by its own
+    /// declaration: a list element, an object literal's property, a closure's
+    /// result, a parameter property.
+    ///
+    /// JavaScript stores an absent value there and throws at a later use. A
+    /// record slot has no room for it, so storing it is what throws.
+    pub(in crate::lowering) fn expression_at_slot(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+        slot: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression_with_hint(expression, body, slot)?;
+        Ok(self.present_at_slot(value, slot, body))
+    }
+
+    /// [`Self::expression_at_slot`] for an expression already lowered.
+    pub(in crate::lowering) fn present_at_slot(
+        &self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let record = slot.is_some_and(|slot| {
+            !self.admits_absent(slot)
+                && matches!(
+                    self.ctx.krate.types.get(slot),
+                    Some(Type::Class { .. } | Type::Dict(..))
+                )
+        });
+        if record {
+            self.present_value(value, &crate::context::ObjectUse::Read(None), body)
+        } else {
+            value
+        }
     }
 
     /// A read of the module global `item` (of type `ty`) at `span`.
