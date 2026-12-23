@@ -744,8 +744,7 @@ impl FunctionEmitter<'_> {
                 ))), number_text = number_text.delimited(), fallback = fallback.delimited()
             ))));
         }
-        // A NUMBER receiver lowers to `Rvalue::NumericFormat` (its radix can
-        // throw a `RangeError`, which only that op's call form can carry).
+        // A NUMBER receiver lowers to `Rvalue::NumericFormat`.
         Err(EmitError::new(
             "internal: a number's toString(radix) lowers to NumericFormat",
         ))
@@ -816,9 +815,9 @@ impl FunctionEmitter<'_> {
     }
 
     /// Renders a `Number.prototype` formatting method whose argument may fall
-    /// outside the method's range: the checked formatter, propagating the
-    /// `RangeError` it raises.
-    pub(super) fn numeric_format_call(
+    /// outside the method's range: the checked formatter, which throws the
+    /// `RangeError`.
+    pub(super) fn checked_numeric_format_expr(
         &self,
         method: NumericFormatMethod,
         operand: &Operand,
@@ -833,7 +832,7 @@ impl FunctionEmitter<'_> {
             None => "None".to_owned(),
         };
         Ok(RustExpr::chain(format!(
-            "smelt_number_format_checked(\"{}\", {}, {argument}).map_err(smelt_number_range_error)",
+            "smelt_number_format(\"{}\", {}, {argument})",
             method.js_name(),
             value_text.delimited()
         )))

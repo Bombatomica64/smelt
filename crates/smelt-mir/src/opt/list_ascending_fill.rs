@@ -202,10 +202,17 @@ fn rewrite(
         else {
             continue;
         };
-        let Rvalue::ListFromLength { length } = alloc.clone() else {
+        let Rvalue::ListFromLength {
+            length,
+            length_checked,
+        } = alloc.clone()
+        else {
             continue;
         };
-        *alloc = Rvalue::ListWithCapacity { capacity: length };
+        *alloc = Rvalue::ListWithCapacity {
+            capacity: length,
+            capacity_checked: length_checked,
+        };
         let dest = LocalId(u32::try_from(locals.len()).unwrap_or(u32::MAX));
         locals.push(LocalDecl {
             ty: none_ty,
@@ -256,7 +263,7 @@ fn find_fills(
         for (statement_index, statement) in block.statements.iter().enumerate() {
             if let Statement::Assign {
                 dest,
-                value: Rvalue::ListFromLength { length },
+                value: Rvalue::ListFromLength { length, .. },
             } = statement
                 && let Some(store) = graph.prove((block_index, statement_index), *dest, length)
             {

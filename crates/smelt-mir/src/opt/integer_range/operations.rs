@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use smelt_hir::{BinOp, NumericRoundOp};
 
 use super::arithmetic::Range;
-use super::{Candidates, Value, integral_constant, is_integer_operand};
+use super::{Candidates, LocalSet, Value, integral_constant, is_integer_operand};
 use crate::{BasicBlock, Constant, LocalDecl, LocalId, LocalKind, Operand, Rvalue, Statement};
 
 /// The integer code of one definition.
@@ -298,11 +298,14 @@ pub(super) fn rounded_quotient<'body>(
     quotients.get(&operand.local()?)
 }
 
-/// Whether `value` defines an integer whenever its operands' ranges prove it.
+/// Whether `value` defines an integer whenever its operands' ranges prove it. A
+/// function keeps its parameter count as an `f64`, so the length of one of
+/// `functions` is none.
 pub(super) fn is_integer_definition(
     value: &Rvalue,
     candidates: &Candidates,
     quotients: &Quotients,
+    functions: &LocalSet,
 ) -> bool {
     match value {
         Rvalue::Use(operand) => is_integer_operand(operand, candidates),
@@ -316,7 +319,9 @@ pub(super) fn is_integer_definition(
             is_integer_operand(&quotient.lhs, candidates)
                 && is_integer_operand(&quotient.rhs, candidates)
         }),
-        Rvalue::Len { .. } => true,
+        Rvalue::Len { operand } => operand
+            .local()
+            .is_none_or(|local| !functions.contains(&local)),
         _ => false,
     }
 }

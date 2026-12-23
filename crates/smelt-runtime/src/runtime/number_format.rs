@@ -525,6 +525,14 @@ fn smelt_number_format_checked(method: &str, value: f64, argument: Option<f64>) 
 
 // @smelt:item-end
 
+// @smelt:item smelt_number_format when number_format_checked
+/// [`smelt_number_format_checked`], throwing the `RangeError`.
+//~ The class and message ride the panic payload, so a program with no erased
+//~ value stays one.
+fn smelt_number_format(method: &str, value: f64, argument: Option<f64>) -> String { smelt_number_format_checked(method, value, argument).unwrap_or_else(|message| smelt_panic_raise(SmeltPanic { class: "RangeError".to_owned(), message })) }
+
+// @smelt:item-end
+
 // @smelt:item smelt_number_range_error when number_methods & unknown
 /// A JavaScript `RangeError` from a `Number.prototype` formatting method.
 fn smelt_number_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }

@@ -51,6 +51,8 @@ pub(in crate::lowering) struct ConstRegistry {
     regexps: HashMap<String, ConstRegexp>,
     /// Object literal constants this module declares or imports.
     objects: Published<HashMap<String, ObjectConst>>,
+    /// What the object constants lifted to a module slot were declared with.
+    lifted_objects: HashMap<String, ObjectConst>,
     /// Array/set constants visible from nested function bodies.
     collections: Published<HashMap<String, ConstCollection>>,
     /// Object constants whose values can be projected by `Object.values`.
@@ -155,10 +157,21 @@ impl ConstRegistry {
     /// projection, returning whether one existed.
     ///
     /// A binding lifted to a module slot is read through the slot; a folded
-    /// copy of its initializer would be a second object.
+    /// copy of its initializer would be a second object. Its declaration is
+    /// kept apart ([`Self::lifted_object`]).
     pub(in crate::lowering) fn forget_object(&mut self, name: &str) -> bool {
         self.object_value_collections.write().remove(name);
-        self.objects.write().remove(name).is_some()
+        let Some(object) = self.objects.write().remove(name) else {
+            return false;
+        };
+        self.lifted_objects.insert(name.to_owned(), object);
+        true
+    }
+
+    /// The literal the slot `name` was declared with. Only a member no code
+    /// can change may be read off it instead of the slot.
+    pub(in crate::lowering) fn lifted_object(&self, name: &str) -> Option<&ObjectConst> {
+        self.lifted_objects.get(name)
     }
 
     /// Return the `Object.values` projection of the object constant `name`.

@@ -1268,8 +1268,8 @@ class Registry {
         // --- MIR-lowering gates cleared for the es-toolkit transpile ----------
         Case {
             // Assigning to an array's `length` resizes it. The shrink case
-            // (`arr.length = n` with `n <= arr.length`) lowers to an in-place
-            // truncating splice; before that it aborted MIR lowering with
+            // (`arr.length = n` with `n <= arr.length`) is an in-place
+            // `resize_with`; before that it aborted MIR lowering with
             // "only local, field, and index expressions can be assigned".
             name: "array_length_assignment_truncates",
             area: "assignment_targets",

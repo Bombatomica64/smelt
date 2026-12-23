@@ -219,39 +219,47 @@ pub(super) fn mark(blocks: &mut [BasicBlock], vars: &Vars, states: &States) -> b
 /// [`mark`] for one block, replaying it from its entry state.
 fn mark_block(block: &mut BasicBlock, vars: &Vars, mut facts: Facts) -> bool {
     let mut marked = false;
-    let mut mark_read = |operand: &mut Operand, known: &Facts| {
-        if let Operand::Copy(Place::Index {
-            base,
-            index,
-            bounds,
-            ..
-        })
-        | Operand::Move(Place::Index {
-            base,
-            index,
-            bounds,
-            ..
-        }) = operand
-            && vars.proves(known, *base, index)
-        {
-            *bounds = IndexBounds::ProvenInBounds;
-            marked = true;
-        }
-    };
+    let mut mark = |operand: &mut Operand, known: &Facts| marked |= mark_read(operand, vars, known);
     for statement in &mut block.statements {
         // Reads inside a fused dictionary update run while its entry is held,
         // after its own key evaluation: left unmarked.
         if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement {
-            value.reads_mut(|operand| mark_read(operand, &facts));
+            value.reads_mut(|operand| mark(operand, &facts));
         }
         if vars.apply(statement, &mut facts).is_err() {
             return marked;
         }
     }
     if let Some(terminator) = &mut block.terminator {
-        terminator.reads_mut(|operand| mark_read(operand, &facts));
+        terminator.reads_mut(|operand| mark(operand, &facts));
     }
     marked
+}
+
+/// Marks the read `operand`, and one that computes its index (`xs[ys[i]]`),
+/// when `facts` prove it in bounds. Answers whether it marked any.
+fn mark_read(operand: &mut Operand, vars: &Vars, facts: &Facts) -> bool {
+    let (Operand::Copy(Place::Index {
+        base,
+        index,
+        bounds,
+        ..
+    })
+    | Operand::Move(Place::Index {
+        base,
+        index,
+        bounds,
+        ..
+    })) = operand
+    else {
+        return false;
+    };
+    let nested = mark_read(index, vars, facts);
+    if !vars.proves(facts, *base, index) {
+        return nested;
+    }
+    *bounds = IndexBounds::ProvenInBounds;
+    true
 }
 
 /// Reverse post-order of the blocks reachable from `entry`.
