@@ -1299,7 +1299,44 @@ fn manifest_module_names(
 mod tests {
     //! Unit tests for panic silencing.
 
-    use super::{QuietPanics, panics_are_quiet};
+    use super::{QuietPanics, module_run_order, panics_are_quiet};
+    use crate::manifest::{dependency_closure, read_manifest_source};
+
+    /// One file is one source however it is spelled (`..`, a symlinked
+    /// directory), and the run order finds an entry and an import by either
+    /// spelling. The paths are resolved when a source is read: the links are
+    /// gone by the time the order is computed.
+    #[cfg(unix)]
+    #[test]
+    fn every_spelling_of_a_file_is_one_source() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let real = directory.path().join("real");
+        std::fs::create_dir_all(real.join("lib"))?;
+        std::fs::write(real.join("main.ts"), "import { b } from './lib/b';\nb;\n")?;
+        std::fs::write(real.join("lib/b.ts"), "export const b = 1;\n")?;
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&real, &link)?;
+
+        let roots = [
+            link.join("main.ts"),
+            real.join("lib/../lib/b.ts"),
+            link.join("lib/b.ts"),
+        ]
+        .map(read_manifest_source)
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+        let sources = dependency_closure(roots, &[], &link, &[], None)?;
+        std::fs::remove_file(&link)?;
+
+        let names = sources
+            .iter()
+            .map(|source| source.path.file_name().and_then(|name| name.to_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(names, [Some("main.ts"), Some("b.ts")]);
+        let order = module_run_order(&sources, &[real.join("lib/../main.ts")]);
+        assert_eq!(order, [Some(1), Some(0)], "b runs before main imports it");
+        Ok(())
+    }
 
     #[test]
     fn quiet_panics_nest_and_stay_on_their_thread() {
