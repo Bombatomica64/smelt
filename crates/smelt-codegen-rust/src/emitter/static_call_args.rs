@@ -508,18 +508,21 @@ impl FunctionEmitter<'_> {
                 && function
                     .required_params
                     .is_some_and(|required| index >= required);
-            let zero_defaulted = match kind {
-                StaticArgumentKind::AtType(ty)
-                | StaticArgumentKind::Coerced { target_ty: ty }
-                | StaticArgumentKind::MutableReference {
-                    substituted_target_ty: ty,
-                    ..
-                } if omittable => self.zero_defaulted_operand(
+            let zero_defaulted = if let StaticArgumentKind::AtType(ty)
+            | StaticArgumentKind::Coerced { target_ty: ty }
+            | StaticArgumentKind::MutableReference {
+                substituted_target_ty: ty,
+                ..
+            } = kind
+                && omittable
+            {
+                self.zero_defaulted_operand(
                     arg,
                     (*ty, omittable),
                     &self.callee_parameter_render_scope(function),
-                )?,
-                _ => None,
+                )?
+            } else {
+                None
             };
             match zero_defaulted {
                 Some(value) if matches!(kind, StaticArgumentKind::MutableReference { .. }) => {

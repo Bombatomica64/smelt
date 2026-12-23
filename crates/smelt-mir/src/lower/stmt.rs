@@ -511,6 +511,10 @@ impl LoweringCtx<'_> {
     /// (`signal?.addEventListener(..);` runs the call where the receiver is
     /// present): its arms join no value, so none is converted to their common
     /// type or stored.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "two kinds have a statement form; every other expression is lowered as a value"
+    )]
     fn lower_discarded(&mut self, expr: ExprId) -> Result<(), LowerError> {
         if self.exprs.contains_key(&expr) {
             return Ok(());

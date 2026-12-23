@@ -106,9 +106,9 @@ impl FunctionEmitter<'_> {
             ));
             return self.rendered_at_type(&erased, payload, target, scope);
         }
-        let mapped =
+        let present =
             self.rendered_at_type(&RustExpr::path("smelt_value"), payload, target, scope)?;
-        let mapped = mapped.delimited();
+        let mapped = present.delimited();
         Ok(match absent {
             Some(absent) => owned.postfix(format!(
                 ".map_or({}, |smelt_value| {mapped})",

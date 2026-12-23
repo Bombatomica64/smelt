@@ -72,11 +72,11 @@ fn plan(mir: &Mir, body: MirBody<'_>, shared: &SharedLocals) -> Vec<Unwrap> {
         return Vec::new();
     }
     let counts = body.view().assignment_counts();
-    let mut dominators = None;
+    let mut tree = None;
     reads
         .into_iter()
-        .filter_map(|(optional, reads)| {
-            let temps: Vec<(LocalId, BlockId)> = reads
+        .filter_map(|(optional, proven)| {
+            let temps: Vec<(LocalId, BlockId)> = proven
                 .at
                 .iter()
                 .filter_map(|&(block, position)| {
@@ -93,9 +93,9 @@ fn plan(mir: &Mir, body: MirBody<'_>, shared: &SharedLocals) -> Vec<Unwrap> {
             if temps.len() < 2 {
                 return None;
             }
-            let dominators = dominators.get_or_insert_with(|| Dominators::of(body));
-            let block = dominators.closest(temps.iter().map(|(_, block)| *block), |block| {
-                reads.present_in.contains(&block)
+            let dominators = tree.get_or_insert_with(|| Dominators::of(body));
+            let block = dominators.closest(temps.iter().map(|(_, block)| *block), |above| {
+                proven.present_in.contains(&above)
             })?;
             let stale = writes(body.view(), optional)
                 .into_iter()
@@ -233,8 +233,8 @@ impl Dominators {
     }
 
     /// The closest block dominating both `left` and `right`.
-    fn common(&self, left: BlockId, right: BlockId) -> BlockId {
-        let (mut left, mut right) = (left, right);
+    fn common(&self, one: BlockId, other: BlockId) -> BlockId {
+        let (mut left, mut right) = (one, other);
         while left != right {
             let later = if self.order.get(&left) > self.order.get(&right) {
                 &mut left
