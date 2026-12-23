@@ -313,17 +313,13 @@ impl FunctionEmitter<'_> {
         #[cfg(not(debug_assertions))]
         let _ = index;
         // Rung 4: a `&mut` value parameter, rendered against the SUBSTITUTED
-        // target so a monomorphizing site does not erase its elements.
+        // target so a monomorphizing site does not erase its elements. The
+        // instance is interned here when the program writes it nowhere else
+        // (`Record<string, number>` of a call that infers its argument).
         if param.is_some_and(|target_param| {
             self.parameter_needs_mutable_reference_in(function, target_param)
         }) {
-            let substituted = callee_bindings.and_then(|bindings| {
-                crate::generic_bindings::substituted_type_id(self.mir, target_ty, bindings)
-            });
-            return Ok(StaticArgumentKind::MutableReference {
-                substituted_target_ty: substituted.unwrap_or(target_ty),
-                caller_side: substituted.is_some(),
-            });
+            return Ok(self.mutable_reference_kind(target_ty, callee_bindings));
         }
         // Rung 4b: an owned callback carrying the callee's own generics.
         if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
@@ -386,6 +382,22 @@ impl FunctionEmitter<'_> {
             return Ok(StaticArgumentKind::ErasedFunctionDefault { target_ty });
         }
         Ok(StaticArgumentKind::Coerced { target_ty })
+    }
+
+    /// How an argument crosses into a `&mut` parameter of type `target_ty`, at
+    /// a call that pins the callee's type parameters to `callee_bindings`.
+    pub(super) fn mutable_reference_kind(
+        &self,
+        target_ty: TypeId,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+    ) -> StaticArgumentKind {
+        let substituted = callee_bindings.and_then(|bindings| {
+            crate::generic_bindings::substituted_type_id_interning(self.mir, target_ty, bindings)
+        });
+        StaticArgumentKind::MutableReference {
+            substituted_target_ty: substituted.unwrap_or(target_ty),
+            caller_side: substituted.is_some(),
+        }
     }
 
     /// Render one classified argument; `None` for one the call does not pass.
@@ -490,11 +502,29 @@ impl FunctionEmitter<'_> {
             // The target is the CALLEE's declared parameter type, so the
             // render scope is the seam's intersection rather than the
             // caller's own lexical scope (H42).
-            StaticArgumentKind::Coerced { target_ty } => self.value_at_type_in(
-                arg,
-                *target_ty,
-                &self.callee_parameter_render_scope(function),
-            )?,
+            StaticArgumentKind::Coerced { target_ty } => {
+                // A call that binds none of the callee's own parameters hands
+                // it the erased value at each of them.
+                let mut kept = self.callee_emitted_type_params(function);
+                if callee_bindings.is_none() {
+                    for param in self.mir.own_type_params(function) {
+                        kept.remove(&param.name);
+                    }
+                }
+                if let Some(view) = self.erased_callee_view_expr(
+                    &self.operand_expr(arg)?,
+                    self.operand_ty(arg)?,
+                    *target_ty,
+                    &kept,
+                )? {
+                    return Ok(Some(view));
+                }
+                self.value_at_type_in(
+                    arg,
+                    *target_ty,
+                    &self.callee_parameter_render_scope(function),
+                )?
+            }
         }))
     }
 

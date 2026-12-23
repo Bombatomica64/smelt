@@ -1,0 +1,14 @@
+assign 9 9
+plus 6 7
+inc 2 3
+destr 40 40
+maybe 12 12
+alias 13 13
+field 14 14
+item 15 15
+each 2 3
+value 16 16
+closure 17 17
+ruled 1 10
+left 11 2
+key 18 18

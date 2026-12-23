@@ -26,7 +26,9 @@
 //! A type the rule cannot copy faithfully is refused at the call with a
 //! blocker naming it, rather than aliased: a generic record, a class with a
 //! base or a subclass (their layout nests), a class with virtual method
-//! slots, a structural-view target, and any type below one. A live record
+//! slots, and any type below one. A structural-view target
+//! (`crate::structural_views`) is copied as the record its object was built as,
+//! so each of those must be copyable. A live record
 //! (`emitter::live_view`) copies its declared fields: a property one of its
 //! erased views added beyond them is not copied.
 //! A class instance copies to an instance of its class, where the platform
@@ -56,6 +58,11 @@ pub(crate) struct CloneRecord {
     /// Where the record keeps a typed JSON decode's undeclared properties
     /// (`crate::json_extras`), which the copy owns too.
     json_extras: Option<crate::json_extras::ExtrasStorage>,
+    /// For a structural-view target, the other records its handle may hold.
+    viewed: Vec<Symbol>,
+    /// Whether a view may leave a property holding a value its field cannot
+    /// (`crate::stray_storage`), which the copy holds too.
+    strays: bool,
 }
 
 /// The records whose struct layout the per-program impl can copy (module
@@ -64,9 +71,6 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
     let mut records = HashMap::new();
     for decl in crate::names::type_claim_order(mir) {
         let symbol = decl.name();
-        if context.structural_views().is_target(symbol) {
-            continue;
-        }
         let Ok(planned) = context.names().type_name(symbol) else {
             continue;
         };
@@ -97,6 +101,8 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
                 fields,
                 reference: context.is_reference_class(symbol),
                 json_extras: crate::json_extras::storage(mir, context, symbol),
+                viewed: context.structural_views().implementors(symbol).to_vec(),
+                strays: context.strays().stores_any(symbol),
             },
         );
     }
@@ -133,7 +139,7 @@ pub(crate) fn emit_structured_clone_support(
             continue;
         }
         text.push('\n');
-        text.push_str(&record_impl_text(mir, context, record));
+        text.push_str(&record_impl_text(mir, context, *symbol, record)?);
     }
     for index in 0..mir.types.all().len() {
         let ty = TypeId(crate::error::compact_index(
@@ -159,7 +165,15 @@ pub(crate) fn emit_structured_clone_support(
 /// its deep copy. A shared cell is a new cell holding its `Default`, recorded
 /// in the memo BEFORE its fields are copied (a cycle back to the source finds
 /// the copy), then filled field by field.
-fn record_impl_text(mir: &Mir, context: &EmitContext, record: &CloneRecord) -> String {
+///
+/// A structural-view target asks its object for the record it was built as and
+/// is that record's copy, seen the same way.
+fn record_impl_text(
+    mir: &Mir,
+    context: &EmitContext,
+    symbol: Symbol,
+    record: &CloneRecord,
+) -> Result<String, EmitError> {
     let name = &record.rust_name;
     let mut text = format!(
         "impl SmeltStructuredClone for {name} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n"
@@ -169,18 +183,55 @@ fn record_impl_text(mir: &Mir, context: &EmitContext, record: &CloneRecord) -> S
         .iter()
         .map(|field| context.names().field(mir, field.name).into_string())
         .collect();
+    let view_target = context.structural_views().is_target(symbol);
+    if view_target {
+        text.push_str("        let smelt_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n");
+        for concrete in &record.viewed {
+            let cell = context.names().type_name(*concrete)?.as_str().to_owned();
+            let seen = crate::structural_views::upcast_handle_expr(
+                context,
+                *concrete,
+                symbol,
+                "",
+                "smelt_copy",
+            )?;
+            text.push_str(&format!(
+                "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_any).downcast::<::std::cell::RefCell<{cell}Inner>>() {{ let smelt_copy = {cell}(smelt_cell).smelt_clone_in(memo)?; return Ok({seen}); }}\n"
+            ));
+        }
+        text.push_str(&format!(
+            "        let smelt_own = smelt_any.downcast::<::std::cell::RefCell<{name}Inner>>().expect(\"a view holds one of its records\");\n"
+        ));
+    }
+    let (source, copied) = if view_target {
+        ("smelt_own", "smelt_cell")
+    } else {
+        ("self.0", "smelt_copy.0")
+    };
     if record.reference {
         text.push_str(
             "        let smelt_key = ::std::rc::Rc::as_ptr(&self.0) as *const () as usize;\n",
         );
         text.push_str("        if let Some(smelt_done) = memo.get::<Self>(smelt_key) { return Ok(smelt_done); }\n");
-        text.push_str(&format!(
-            "        let smelt_copy = {name}(::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default())));\n"
-        ));
+        if view_target {
+            text.push_str(&format!(
+                "        let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n        let smelt_copy = {name}(::std::rc::Rc::<::std::cell::RefCell<{name}Inner>>::clone(&smelt_cell));\n"
+            ));
+        } else {
+            text.push_str(&format!(
+                "        let smelt_copy = {name}(::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default())));\n"
+            ));
+        }
         text.push_str("        memo.insert(smelt_key, &smelt_copy);\n");
         for field in &field_names {
             text.push_str(&format!(
-                "        let smelt_field = self.0.borrow().{field}.smelt_clone_in(memo)?; smelt_copy.0.borrow_mut().{field} = smelt_field;\n"
+                "        let smelt_field = {source}.borrow().{field}.smelt_clone_in(memo)?; {copied}.borrow_mut().{field} = smelt_field;\n"
+            ));
+        }
+        if record.strays {
+            // The type is named so that the clone is of the cell, not of the `dyn`.
+            text.push_str(&format!(
+                "        let smelt_kept: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::<::std::cell::RefCell<_>>::clone(&{copied}); smelt_stray_clone(smelt_key, &smelt_kept);\n"
             ));
         }
         if record.json_extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {
@@ -204,7 +255,7 @@ fn record_impl_text(mir: &Mir, context: &EmitContext, record: &CloneRecord) -> S
         }
     }
     text.push_str("        Ok(smelt_copy)\n    }\n}\n");
-    text
+    Ok(text)
 }
 
 /// `impl SmeltStructuredClone` for one concrete union enum: each member is
@@ -329,8 +380,14 @@ impl FunctionEmitter<'_> {
                 if !visiting.insert(ty) {
                     return Ok(true);
                 }
-                let field_tys: Vec<TypeId> = record.fields.iter().map(|field| field.ty).collect();
-                self.all_cloneable(&field_tys, records, visiting)?
+                let mut held: Vec<TypeId> = record.fields.iter().map(|field| field.ty).collect();
+                for concrete in &record.viewed {
+                    held.push(self.type_id(Type::Class {
+                        name: *concrete,
+                        args: Vec::new(),
+                    })?);
+                }
+                self.all_cloneable(&held, records, visiting)?
             }
             _ => false,
         })
