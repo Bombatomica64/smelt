@@ -25,7 +25,7 @@ fn push (FuncId(1)) -> Chain<T>
   bb0:
     %2 = copy %0.field5
     %3 = list_push copy %2, copy %1
-    %0.field5 = move %2
+    %0.field5 = store_back move %2
     %0.field4 = move %1
     return move %0
 

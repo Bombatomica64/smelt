@@ -438,7 +438,7 @@ impl ModuleBuilder<'_> {
                     "`del receiver[key]` requires a dict or list receiver",
                 ));
             };
-            let key = self.expression(&sub.slice, body)?;
+            let key = self.compared_item(&sub.slice, key_ty, body)?;
             if Self::expr_ty(body, key) != key_ty {
                 return Err(SmeltError::unsupported(
                     self.span(sub.range),

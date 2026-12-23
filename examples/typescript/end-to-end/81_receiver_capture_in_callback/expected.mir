@@ -8,7 +8,6 @@ fn add (FuncId(0)) -> None
   bb0:
     %2 = copy %0.field7
     %2[copy %1] = true
-    %0.field7 = move %2
     return undefined
 
 fn keep (FuncId(1)) -> List<String>

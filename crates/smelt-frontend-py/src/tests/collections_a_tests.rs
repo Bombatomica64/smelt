@@ -210,7 +210,7 @@ text: str = json.dumps(values, sort_keys=True)
     let unsupported_key = lower_errors(
         py!(r#"
 import json
-values: dict[int, str] = {1: "a"}
+values: dict[float, str] = {1.5: "a"}
 text: str = json.dumps(values)
 "#),
         &mut ctx,
