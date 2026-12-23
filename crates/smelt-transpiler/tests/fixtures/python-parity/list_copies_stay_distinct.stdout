@@ -1,0 +1,6 @@
+alias True [1, 2, 9, 8] [1, 2, 9, 8]
+slice False [1, 2, 8] [1, 2, 9]
+list False [1, 2, 8] [1, 2, 9]
+copy False [1, 2, 8] [1, 2, 9]
+chosen itself True [1, 2, 9, 8] [1, 2, 9, 8]
+chosen copy False [1, 2, 8] [1, 2, 9]
