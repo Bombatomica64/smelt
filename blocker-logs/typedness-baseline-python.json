@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14574,
+      "concrete": 14572,
       "generic": 169,
       "erased": 294
     },
@@ -1194,7 +1194,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/numeric_unions.py": {
       "values": {
-        "concrete": 345,
+        "concrete": 343,
         "generic": 0,
         "erased": 0
       },
