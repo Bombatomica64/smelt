@@ -76,12 +76,21 @@ for (const n of [1, 2]) {
   last = [n];
   note(`loop ${n}`);
 }
+// Statements whose own result nothing reads.
+let stage = "loading";
+function currentStage(): string {
+  return stage;
+}
+stage = "loaded";
+log.push("top");
+log.length > 100 || log.unshift("start");
+
 // One branch writes it from a call.
 let chosen = "start";
 if (log.length > 0) {
   chosen = note("chosen");
 }
 
-console.log(total());
+console.log(total(), currentStage());
 console.log(describe("a<foo"), describe("42"), isMark(Symbol("mark")));
 console.log(log.join(","));

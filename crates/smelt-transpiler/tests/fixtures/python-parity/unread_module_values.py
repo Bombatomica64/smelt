@@ -46,6 +46,10 @@ for number in [1, 2]:
     last = [number]
     note("loop " + str(number))
 
+# A statement whose own result nothing reads.
+log.append("top")
+ESCAPES["ab"] = "AB"
+
 if __name__ == "__main__":
     print(describe("&"), describe("ab"))
     print(",".join(log))
