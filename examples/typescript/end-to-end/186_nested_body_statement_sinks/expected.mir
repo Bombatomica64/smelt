@@ -137,25 +137,21 @@ fn get (FuncId(6)) -> Float
     %7 temp: Float
     %8 temp: Float
     %9 temp: Float
-    %10 temp: Float
-    %11 temp: Float
-    %12 temp: Float
   bb0:
     %5 = copy %2 == none
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = move %1
-    %1 = move %8 + 1.0
+    %1 = move %1 + 1.0
     %4 = move %3
     goto bb3
   bb2:
     %4 = move %2
     goto bb3
   bb3:
-    %11 = move %1 + move %4
-    %12 = move %11 + copy %0.field7
-    return move %12
+    %8 = move %1 + move %4
+    %9 = move %8 + copy %0.field7
+    return move %9
 
 fn new (FuncId(7)) -> Counter
   locals
@@ -183,25 +179,21 @@ fn get (FuncId(8)) -> Float
     %7 temp: Float
     %8 temp: Float
     %9 temp: Float
-    %10 temp: Float
-    %11 temp: Float
-    %12 temp: Float
   bb0:
     %5 = copy %2 == none
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = move %1
-    %1 = move %8 + 1.0
+    %1 = move %1 + 1.0
     %4 = move %3
     goto bb3
   bb2:
     %4 = move %2
     goto bb3
   bb3:
-    %11 = move %1 * 10.0
-    %12 = move %11 + move %4
-    return move %12
+    %8 = move %1 * 10.0
+    %9 = move %8 + move %4
+    return move %9
 
 fn new (FuncId(9)) -> Scaled
   locals
@@ -222,25 +214,21 @@ fn m (FuncId(10)) -> Float
     %7 temp: Float
     %8 temp: Float
     %9 temp: Float
-    %10 temp: Float
-    %11 temp: Float
-    %12 temp: Float
   bb0:
     %5 = copy %2 == none
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = move %1
-    %1 = move %8 + 1.0
+    %1 = move %1 + 1.0
     %4 = move %3
     goto bb3
   bb2:
     %4 = move %2
     goto bb3
   bb3:
-    %11 = move %1 * 10.0
-    %12 = move %11 + move %4
-    return move %12
+    %8 = move %1 * 10.0
+    %9 = move %8 + move %4
+    return move %9
 
 fn new (FuncId(11)) -> C
   locals
@@ -261,26 +249,22 @@ fn new (FuncId(12)) -> Pair
     %7 temp: Float
     %8 temp: Float
     %9 temp: Float
-    %10 temp: Float
-    %11 temp: Float
-    %12 temp: Float
   bb0:
     %0 = struct24 {}
     %5 = copy %2 == none
     switch move %5 ? bb1 : bb2
   bb1:
     %3 = copy %1
-    %8 = move %1
-    %1 = move %8 + 1.0
+    %1 = move %1 + 1.0
     %4 = move %3
     goto bb3
   bb2:
     %4 = move %2
     goto bb3
   bb3:
-    %11 = move %1 * 10.0
-    %12 = move %11 + move %4
-    %0.field7 = move %12
+    %8 = move %1 * 10.0
+    %9 = move %8 + move %4
+    %0.field7 = move %9
     return move %0
 
 fn main (FuncId(13)) -> None

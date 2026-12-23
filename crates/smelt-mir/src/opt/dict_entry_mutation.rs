@@ -1,23 +1,18 @@
 //! In-place mutation of a dictionary entry.
 //!
 //! Lowering a source statement like `groups[key].push(item)` produces a
-//! read-modify-write-back triple, because HIR has no notion of "borrow the
-//! value stored at this place":
+//! read and a mutation of what was read, because HIR has no notion of "borrow
+//! the value stored at this place":
 //!
 //! ```text
-//! %tmp = copy %dict[copy %key]     // copy the whole entry OUT of the dict
-//! %len = list_push copy %tmp, ..   // mutate the copy
-//! %dict[copy %key] = move %tmp     // copy the whole entry BACK IN
+//! %tmp = copy %dict[copy %key]     // another handle on the entry's list
+//! %len = list_push copy %tmp, ..   // mutate it through that handle
 //! ```
 //!
-//! Both edges of that triple copy the entire value. For a list-valued dict that
-//! is a full `Vec` clone per mutation, so growing `n` groups costs O(n^2)
-//! element copies — the shape every `groupBy`-style function has.
-//!
-//! A team hand-writing the same code in Rust would not copy at all; they would
+//! A team hand-writing the same code in Rust would not take a handle; they would
 //! write `groups.entry(key).or_default().push(item)`, mutating the stored value
 //! through a borrow. This pass performs exactly that rewrite: it retargets the
-//! mutation at the *place* and deletes both copies.
+//! mutation at the *place* and deletes the copy.
 //!
 //! ```text
 //! %len = dict_entry_push copy %dict[copy %key], ..
@@ -38,17 +33,15 @@
 //!
 //! # Correctness
 //!
-//! The rewrite only fires on the exact copy-out/mutate/copy-back triple the
-//! lowering emits, under guards that make the two deletions provably dead:
+//! The rewrite only fires on the exact copy-out/mutate pair the lowering emits,
+//! under guards that make the deleted copy provably dead:
 //!
-//! * The three statements are **consecutive in one basic block**. Nothing can
+//! * The two statements are **consecutive in one basic block**. Nothing can
 //!   therefore run between the copy-out and the mutation, so evaluating the
 //!   index at the mutation site instead of at the copy-out site cannot observe a
 //!   different container or key.
-//! * The copy-back writes **the same place** (same base local, structurally
-//!   equal index operand) that the copy-out read.
 //! * The aliased local is a **compiler temporary** assigned exactly once and
-//!   read exactly twice — once as the mutation receiver, once by the copy-back.
+//!   read exactly once, as the mutation receiver.
 //!   Any other reader would observe the copy that no longer exists, so those
 //!   shapes keep the copying form; a closure capture counts as such a read
 //!   because [`Rvalue::Closure`] carries its captures as operands. A user
@@ -67,7 +60,7 @@ use crate::{LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
 
 use super::Pass;
 
-/// Rewrites a dict-entry copy-out/mutate/copy-back triple into one in-place mutation.
+/// Rewrites a dict-entry copy-out/mutate pair into one in-place mutation.
 #[derive(Debug, Default)]
 pub struct DictEntryInPlaceMutation;
 
@@ -82,15 +75,15 @@ impl Pass for DictEntryInPlaceMutation {
     }
 }
 
-/// A triple found in one basic block, identified by its first statement.
+/// A pair found in one basic block, identified by its first statement.
 struct Fusion {
-    /// Index of the block holding the triple.
+    /// Index of the block holding the pair.
     block: usize,
     /// Index of the copy-out statement inside that block.
     start: usize,
 }
 
-/// Fuse every eligible triple in one function. Returns true if it was modified.
+/// Fuse every eligible pair in one function. Returns true if it was modified.
 fn run_function(function: &mut MirFunction, types: &TypeInterner) -> bool {
     let fusions = collect_fusions(function, types);
     if fusions.is_empty() {
@@ -102,19 +95,18 @@ fn run_function(function: &mut MirFunction, types: &TypeInterner) -> bool {
     true
 }
 
-/// Find the triples that may be fused, in program order.
+/// Find the pairs that may be fused, in program order.
 ///
 /// The order inside one block is by statement, so that fusing from the last one
 /// back leaves the earlier positions valid.
 ///
-/// Overlapping candidates cannot occur: a triple's middle statement is a
-/// mutation and its outer statements are the copies of one single-assignment
-/// temporary, so no statement can belong to two triples.
+/// Overlapping candidates cannot occur: a pair is a copy and a mutation, so no
+/// statement can belong to two pairs.
 fn collect_fusions(function: &MirFunction, types: &TypeInterner) -> Vec<Fusion> {
     let mut fusions = Vec::new();
     for (block_index, block) in function.blocks.iter().enumerate() {
-        for (start, window) in block.statements.windows(3).enumerate() {
-            if triple_is_fusable(function, types, window) {
+        for (start, window) in block.statements.windows(2).enumerate() {
+            if pair_is_fusable(function, types, window) {
                 fusions.push(Fusion {
                     block: block_index,
                     start,
@@ -125,12 +117,8 @@ fn collect_fusions(function: &MirFunction, types: &TypeInterner) -> Vec<Fusion> 
     fusions
 }
 
-/// Whether three consecutive statements are a fusable dict-entry mutation triple.
-fn triple_is_fusable(
-    function: &MirFunction,
-    types: &TypeInterner,
-    statements: &[Statement],
-) -> bool {
+/// Whether two consecutive statements are a fusable dict-entry mutation pair.
+fn pair_is_fusable(function: &MirFunction, types: &TypeInterner, statements: &[Statement]) -> bool {
     let [
         Statement::Assign {
             dest: alias,
@@ -141,42 +129,24 @@ fn triple_is_fusable(
                 },
         },
         mutation,
-        write_back,
     ] = statements
     else {
         return false;
     };
-    mutation_is_fusable(
-        function,
-        types,
-        (*alias, read_source),
-        [mutation, write_back],
-    )
+    mutation_is_fusable(function, types, (*alias, read_source), mutation)
 }
 
-/// Whether `statements` mutate and copy back the alias copied out of
-/// `read_source`, under the guards of the module docs.
+/// Whether `mutation` mutates the alias copied out of `read_source`, under the guards of the module docs.
 fn mutation_is_fusable(
     function: &MirFunction,
     types: &TypeInterner,
     (alias, read_source): (LocalId, &Operand),
-    statements: [&Statement; 2],
+    mutation: &Statement,
 ) -> bool {
-    let [
-        Statement::Assign {
-            value: Rvalue::ListPush { list, item },
-            ..
-        },
-        Statement::AssignPlace {
-            place:
-                Place::Index {
-                    base: write_base,
-                    index: write_index,
-                    ..
-                },
-            value: Rvalue::Use(write_source),
-        },
-    ] = statements
+    let Statement::Assign {
+        value: Rvalue::ListPush { list, item },
+        ..
+    } = mutation
     else {
         return false;
     };
@@ -188,10 +158,7 @@ fn mutation_is_fusable(
     else {
         return false;
     };
-    if read_base != write_base || read_index != write_index {
-        return false;
-    }
-    if list.local() != Some(alias) || write_source.local() != Some(alias) {
+    if list.local() != Some(alias) {
         return false;
     }
     if !function.is_temp(alias) {
@@ -206,7 +173,7 @@ fn mutation_is_fusable(
     if read_index.reads_local(alias) {
         return false;
     }
-    if function.assignment_count(alias) != 1 || function.read_count(alias) != 2 {
+    if function.assignment_count(alias) != 1 || function.read_count(alias) != 1 {
         return false;
     }
     dict_entry_types_match(function, types, *read_base, alias)
@@ -231,14 +198,13 @@ fn dict_entry_types_match(
     matches!(types.get(base_decl.ty), Some(Type::Dict(_, value)) if *value == alias_decl.ty)
 }
 
-/// Delete the copy-out (with its presence check) and the copy-back, retargeting
-/// the mutation at the place.
+/// Delete the copy-out (with its presence check), retargeting the mutation at the
+/// place.
 fn apply_fusion(function: &mut MirFunction, fusion: &Fusion) {
     let Some(block) = function.blocks.get_mut(fusion.block) else {
         return;
     };
     let push_index = fusion.start.saturating_add(1);
-    let write_back_index = push_index.saturating_add(1);
     let (entry, absent) = match block.statements.get(fusion.start) {
         Some(Statement::Assign {
             value: Rvalue::Use(source),
@@ -262,6 +228,5 @@ fn apply_fusion(function: &mut MirFunction, fusion: &Fusion) {
         item,
         absent,
     };
-    block.statements.remove(write_back_index);
     block.statements.remove(fusion.start);
 }
