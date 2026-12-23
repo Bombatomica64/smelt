@@ -61,13 +61,16 @@ function hop(n: number): void {
 }
 hop(97);
 hop(65535);
-let caught = "";
-const catchUnit = (n: number): void => {
-  caught += String.fromCharCode(n);
-  caught = String.fromCharCode(n + 1) + caught;
-};
-catchUnit(98);
-catchUnit(0xddff);
+function catches(): string {
+  let caught = "";
+  const catchUnit = (n: number): void => {
+    caught += String.fromCharCode(n);
+    caught = String.fromCharCode(n + 1) + caught;
+  };
+  catchUnit(98);
+  catchUnit(0xddff);
+  return caught;
+}
 let both = "";
 for (let i = 0; i < 3; i++) both = String.fromCharCode(48 + i) + both + String.fromCharCode(65 + i) + String.fromCharCode(97 + i);
-console.log(units(trail), units(caught), both);
+console.log(units(trail), units(catches()), both);
