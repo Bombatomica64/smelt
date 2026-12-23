@@ -775,7 +775,7 @@ impl ModuleBuilder<'_> {
         };
         // A length of zero only removes, and is the splice a program that
         // empties its list writes.
-        let (kind, ty) = if literal == Some(0.0) {
+        let (kind, ty) = if literal == Some(0.0_f64) {
             let splice = ExprKind::ListSplice {
                 list,
                 start: value,
@@ -789,7 +789,7 @@ impl ModuleBuilder<'_> {
                 list,
                 length: value,
                 length_checked: !literal.is_some_and(|length| {
-                    length.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&length)
+                    length.fract() == 0.0_f64 && (0.0_f64..=f64::from(u32::MAX)).contains(&length)
                 }),
             };
             (resize, self.ctx.krate.types.intern(Type::UNDEFINED))

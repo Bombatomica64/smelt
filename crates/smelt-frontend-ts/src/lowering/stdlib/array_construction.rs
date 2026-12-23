@@ -501,7 +501,7 @@ impl ModuleBuilder<'_> {
                 let length_checked = !match body.expr_at(length).map(|expr| &expr.kind) {
                     Some(ExprKind::Len { .. }) => true,
                     Some(ExprKind::Literal(smelt_hir::Literal::Float(value))) => {
-                        (0.0..=f64::from(u32::MAX)).contains(value) && value.fract() == 0.0
+                        (0.0_f64..=f64::from(u32::MAX)).contains(value) && value.fract() == 0.0_f64
                     }
                     Some(ExprKind::Literal(smelt_hir::Literal::Int(value))) => {
                         u32::try_from(*value).is_ok()

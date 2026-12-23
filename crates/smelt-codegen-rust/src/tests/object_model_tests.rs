@@ -477,7 +477,7 @@ export function doubled(): number[] {
 #[test]
 fn an_erased_callee_is_named_in_its_type_error() {
     let source = source_for(
-        r#"
+        r"
 export function viaField(o: any): unknown { return o.handler(1); }
 export function viaMethod(o: any): unknown { return o.at(1); }
 export function viaBinding(callback: any): unknown { return callback(1); }
@@ -487,7 +487,7 @@ export class Host {
   #run: any = 1;
   start(): unknown { return this.#run(1); }
 }
-"#,
+",
     );
     for (function, callee) in [
         ("fn via_field(", "o.handler"),
