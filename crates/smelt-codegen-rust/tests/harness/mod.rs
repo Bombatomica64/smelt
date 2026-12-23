@@ -257,12 +257,12 @@ fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
     })
 }
 
-/// [`output_within`], with what a killed command had printed: no exit status,
-/// then its stdout and stderr.
-pub(crate) fn output_until(
-    command: &mut Command,
-    limit: Duration,
-) -> (Option<ExitStatus>, Vec<u8>, Vec<u8>) {
+/// What a command printed: its exit status, `None` when it was killed, then its
+/// stdout and stderr.
+pub(crate) type PartialOutput = (Option<ExitStatus>, Vec<u8>, Vec<u8>);
+
+/// [`output_within`], with what a killed command had printed.
+pub(crate) fn output_until(command: &mut Command, limit: Duration) -> PartialOutput {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

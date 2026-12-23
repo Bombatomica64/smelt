@@ -33,7 +33,7 @@ impl Profile {
     pub(crate) const fn of_seed(seed: u64) -> Self {
         let features = match seed % 16 {
             0 => 0,
-            slot @ 1..=8 => (1_u8 << slot.saturating_sub(1)),
+            slot @ 1..=8 => 1_u8 << slot.saturating_sub(1),
             // Any fixed mixing will do; this is the 64-bit golden ratio.
             _ => seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).to_be_bytes()[0],
         };
