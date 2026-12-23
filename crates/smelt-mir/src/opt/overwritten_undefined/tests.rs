@@ -171,3 +171,28 @@ fn a_store_overwritten_before_the_closure_is_built_is_removed() {
     )]);
     assert_eq!(remaining(LocalInit::Definite, &[], blocks), 0);
 }
+
+#[test]
+fn the_assignments_left_define_the_local() {
+    let assign = |value| Statement::AssignPlace {
+        place: Place::Local(X),
+        value: Rvalue::Use(Operand::Const(Constant::Float(value))),
+    };
+    let mut blocks = declared_then_branch(vec![assign(2.0)]);
+    blocks[1].statements = vec![assign(1.0)];
+    assert!(run_body(
+        &locals(LocalInit::Definite),
+        &mut blocks,
+        &HashSet::new()
+    ));
+    for arm in &blocks[1..=2] {
+        assert!(
+            matches!(
+                arm.statements.as_slice(),
+                [Statement::Assign { dest: X, .. }]
+            ),
+            "{:?}",
+            arm.statements
+        );
+    }
+}

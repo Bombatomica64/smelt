@@ -24,13 +24,22 @@
 //! ends the binding's dead zone.
 //!
 //! The value stored is a constant, so removing the store removes no effect.
+//!
+//! # The definitions left
+//!
+//! The store was the binding's [`Statement::Assign`], the statement that brings
+//! a local into being; the source's assignments to it are
+//! [`Statement::AssignPlace`]s, writes to a local that exists. With the store
+//! gone they are its definitions, so they become `Assign`s: the same write to
+//! the same local, in the form that says so.
 
 use std::collections::HashSet;
 
 use super::Pass;
 use super::move_on_last_use::LivePoints;
 use crate::{
-    BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalInit, Mir, Operand, Rvalue, Statement,
+    BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalInit, Mir, Operand, Place, Rvalue,
+    Statement,
 };
 
 /// Removes `x = undefined` where `x` is assigned again before any read.
@@ -86,14 +95,14 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
     let live = LivePoints::of(blocks);
     // Read off the unmodified body. Removing a store of a dead local makes no
     // other local live, so the verdicts stay true as the stores go.
-    let dead: HashSet<(usize, usize)> = stores
+    let (dead, undeclared): (HashSet<(usize, usize)>, HashSet<LocalId>) = stores
         .into_iter()
         .filter(|&(position, index, local)| {
             !live.is_live_after(position, index, local)
                 && !capture_reaches(blocks, local, position, index)
         })
-        .map(|(position, index, _)| (position, index))
-        .collect();
+        .map(|(position, index, local)| ((position, index), local))
+        .unzip();
     for (position, block) in blocks.iter_mut().enumerate() {
         let mut index = 0_usize;
         block.statements.retain(|_| {
@@ -101,6 +110,19 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
             index = index.saturating_add(1);
             kept
         });
+        for statement in &mut block.statements {
+            if let Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            } = statement
+                && undeclared.contains(dest)
+            {
+                *statement = Statement::Assign {
+                    dest: *dest,
+                    value: value.clone(),
+                };
+            }
+        }
     }
     !dead.is_empty()
 }
