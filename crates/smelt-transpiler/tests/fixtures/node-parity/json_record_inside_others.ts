@@ -65,4 +65,5 @@ const level: Level = {
 };
 const gauge: Gauge = { level, unit: "bar" };
 console.log(JSON.stringify(gauge));
-console.log(gauge.level.value, reads);
+const value = gauge.level.value;
+console.log(value, reads);
