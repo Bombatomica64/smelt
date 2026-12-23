@@ -375,6 +375,9 @@ declare_needs! {
     /// A value a view left in a property whose field cannot hold it
     /// (`crate::stray_storage`).
     Strays,
+    /// The conversions of an `i32` that is a type argument
+    /// ([`converts_int32_values`]).
+    Int32Values,
     /// Python's number formatting.
     PythonNumberFormat,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
@@ -442,7 +445,7 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
-    (Need::Strays, &[Need::Unknown, Need::JsString]),
+    (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
         Need::Unknown,
@@ -799,6 +802,31 @@ pub(crate) struct RuntimeDemand {
     needs: [u128; DEMAND_WORDS],
 }
 
+/// Whether the program converts an `int32` where only a trait can say how: as
+/// the type argument of a record (`Cell<int32>`), written or because a generic
+/// record sees an `int32` property, or as a value kept beside such a property.
+fn converts_int32_values(
+    mir: &Mir,
+    views: &crate::structural_views::StructuralViews,
+    demand: &RuntimeDemand,
+) -> bool {
+    let Some(int32) = mir.types.lookup(&Type::FixedInt(smelt_hir::IntWidth::I32)) else {
+        return false;
+    };
+    demand.has(Need::Strays)
+        || mir
+            .types
+            .all()
+            .iter()
+            .any(|ty| matches!(ty, Type::Class { args, .. } if args.contains(&int32)))
+        || views.participants().any(|source| {
+            views.targets(source).iter().any(|target| {
+                crate::structural_views::instance_args(mir, source, *target)
+                    .is_some_and(|args| args.contains(&int32))
+            })
+        })
+}
+
 impl RuntimeDemand {
     /// Scans `mir` once and closes what it found over the `requires` graph.
     #[must_use]
@@ -821,11 +849,17 @@ impl RuntimeDemand {
         // object's field cannot hold through the erased carrier's checked
         // extraction (`smelt_view_store`).
         let views = crate::structural_views::StructuralViews::plan(mir);
-        if views.has_converted_fields() {
+        let unnamed = views
+            .participants()
+            .any(|name| views.holds_unnamed_cells(mir, name));
+        if views.has_converted_fields() || unnamed {
             demand.add(Need::Unknown);
         }
         if !crate::stray_storage::StrayPlan::of(mir, &views).is_empty() {
             demand.add(Need::Strays);
+        }
+        if converts_int32_values(mir, &views, &demand) {
+            demand.add(Need::Int32Values);
         }
         // A typed list handed to an `unknown[]` slot shares its elements
         // through a link (`crate::list_links`), which reads and writes them

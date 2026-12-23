@@ -10,3 +10,6 @@ true {"v":1,"w":"w","extra":true} {"v":2,"w":"s"} {"v":1,"w":"w","extra":true}
 1 true 2,1
 full s 2
 1 new w
+1 7 base true 8
+1 7 sub true 8
+11 5 true 11 12

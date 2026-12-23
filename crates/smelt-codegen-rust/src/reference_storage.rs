@@ -708,8 +708,9 @@ pub(crate) fn emit_reference_record_storage(
             .functions
             .first()
             .ok_or_else(|| EmitError::new("a live record needs a function to render in"))?;
+        let params = crate::structural_views::record_type_params(mir, *declared_name);
         writer.line(
-            FunctionEmitter::new(mir, context, host)?
+            FunctionEmitter::for_generated_item(mir, context, host, params.into_iter().collect())?
                 .live_object_impl_text(*declared_name, name)?
                 .trim_end(),
         );

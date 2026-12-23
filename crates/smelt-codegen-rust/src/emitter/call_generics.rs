@@ -418,7 +418,29 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Some(pinned));
         }
+        if self.may_hold_beyond(call, &declared) {
+            return Ok(None);
+        }
         self.pin_call(&site, from_arguments)
+    }
+
+    /// Whether `call` states a type argument no Rust generic can be instantiated
+    /// at (`number | null`) for a record whose properties may hold more than the
+    /// argument's own type says (`crate::stray_storage`): the types of the
+    /// arguments alone would be too narrow, so the callee takes the erased value.
+    fn may_hold_beyond(&self, call: StaticCall<'_>, declared: &[TypeId]) -> bool {
+        let holds = declared.iter().any(|ty| {
+            matches!(self.mir.types.get(*ty), Some(Type::Class { name, .. })
+                if self.context.strays().leaves_any(*name))
+        });
+        let own = self.mir.own_type_params(call.function);
+        let resolved = own.iter().filter(|param| {
+            matches!(
+                call.stated.of(param.name),
+                Some(TypeArgumentValue::Resolved(_))
+            )
+        });
+        holds && resolved.count() > self.stated_type_arguments(call).len()
     }
 
     /// The type parameters of `call`'s callee its destination has at a wider

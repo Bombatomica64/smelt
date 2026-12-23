@@ -9,9 +9,13 @@
 //!
 //! TypeScript accepts the write, and `n.v` is then the string `"s"` in
 //! JavaScript. The record's own field is an `f64`. A property is *stray-capable*
-//! when a view declares it wider than its record stores it
-//! (`crate::structural_views`) and the program writes it through that type:
-//! only then can the object hold such a value.
+//! when a view declares it wider than its record stores it and the program writes
+//! it through that type: only then can the object hold such a value. A view is a
+//! record type (`crate::structural_views`) or a typed dictionary, which is what
+//! an object type written in place is (`emitter::live_view`).
+//!
+//! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
+//! its `i32` does not have, and is not cut to fit.
 //!
 //! # The representation
 //!
@@ -35,8 +39,8 @@
 //! - an assignment at the record's own type puts `v` back in its field;
 //! - a deleted property is missing, not `undefined` and not `null`.
 //!
-//! A view that narrows a stray to a type that does not admit it converts it, as
-//! any erased value is.
+//! A view whose type does not admit what is kept throws as the record's own type
+//! does.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the plan is shared by classification, the storage emitters and the function emitter"
@@ -45,7 +49,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
-use smelt_mir::{Callee, Constant, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
+use smelt_mir::{
+    Callee, Constant, LocalId, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 use crate::{
     generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning, visit_type_params},
@@ -91,6 +97,147 @@ fn written_properties(mir: &Mir) -> HashSet<(Symbol, Symbol)> {
     written
 }
 
+/// The properties the program writes or deletes through typed dictionaries.
+#[derive(Default)]
+struct WrittenKeys {
+    /// Those named in the source.
+    named: HashSet<String>,
+    /// The dictionary types written at a key computed at run time.
+    computed: HashSet<TypeId>,
+}
+
+impl WrittenKeys {
+    /// Those `mir` writes.
+    fn of(mir: &Mir) -> Self {
+        let mut written = Self::default();
+        for body in mir.bodies() {
+            for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+                if let Statement::AssignPlace {
+                    place: Place::Field { base, field },
+                    ..
+                } = statement
+                {
+                    let key = mir.names.get(*field).or_else(|| mir.symbols.get(*field));
+                    if body
+                        .local_decl(*base)
+                        .is_some_and(|decl| crate::classify::is_typed_dictionary(mir, decl.ty))
+                    {
+                        written.named.extend(key.map(str::to_owned));
+                    }
+                    continue;
+                }
+                let Some((base, key)) = written_entry(statement) else {
+                    continue;
+                };
+                let dictionary = body
+                    .local_decl(base)
+                    .filter(|decl| crate::classify::is_typed_dictionary(mir, decl.ty));
+                match (dictionary, key) {
+                    (Some(_), Operand::Const(Constant::String(name))) => {
+                        written.named.insert(name.clone());
+                    }
+                    (Some(decl), _) => {
+                        written.computed.insert(decl.ty);
+                    }
+                    (None, _) => {}
+                }
+            }
+        }
+        written
+    }
+
+    /// Whether the property `key` may be written through a dictionary of type
+    /// `dictionary`.
+    fn reaches(&self, dictionary: TypeId, key: &str) -> bool {
+        self.named.contains(key) || self.computed.contains(&dictionary)
+    }
+}
+
+/// Call `flow(record, declared, value)` for every record handed to a typed
+/// dictionary: the slot's `declared` type, and the type of its values where the
+/// record is handed over.
+fn for_each_dictionary_view(mir: &Mir, mut flow: impl FnMut(Symbol, TypeId, TypeId)) {
+    let payload = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    let mut see = |source: TypeId, declared: TypeId, at: TypeId| {
+        let slot = payload(declared);
+        if let (Some(Type::Class { name, .. }), Some(Type::Dict(_, value))) =
+            (mir.types.get(payload(source)), mir.types.get(payload(at)))
+            && crate::classify::is_typed_dictionary(mir, slot)
+        {
+            flow(*name, slot, *value);
+        }
+    };
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| see(source, slot, slot));
+    for body in mir.bodies() {
+        for block in body.blocks {
+            let Some(Terminator::Call { callee, args, .. }) = &block.terminator else {
+                continue;
+            };
+            for (index, declared, at) in stated_parameters(mir, callee) {
+                if let Some(Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) =
+                    args.get(index)
+                    && let Some(decl) = body.local_decl(*local)
+                {
+                    see(decl.ty, declared, at);
+                }
+            }
+        }
+    }
+}
+
+/// The dictionary and the key whose entry `statement` writes or removes.
+fn written_entry(statement: &Statement) -> Option<(LocalId, &Operand)> {
+    if let Statement::DictEntryUpdate { base, index, .. } = statement {
+        Some((*base, index))
+    } else if let Statement::AssignPlace {
+        place: Place::Index { base, index, .. },
+        ..
+    } = statement
+    {
+        Some((*base, index.as_ref()))
+    } else if let Statement::Assign {
+        value:
+            Rvalue::DictRemoveKey {
+                dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
+                key,
+            },
+        ..
+    } = statement
+    {
+        Some((*base, key))
+    } else {
+        None
+    }
+}
+
+/// The parameters of the function `callee` names: index, declared type, and the
+/// type the call's own type arguments give it.
+fn stated_parameters(mir: &Mir, callee: &Callee) -> Vec<(usize, TypeId, TypeId)> {
+    let Callee::Static(function, stated) = callee else {
+        return Vec::new();
+    };
+    let Some(target) = mir.function(*function) else {
+        return Vec::new();
+    };
+    let names = target.type_params.iter().map(|param| param.name);
+    let mut bindings = CalleeTypeParamBindings::unbound(names.clone());
+    for name in names {
+        if let Some(TypeArgumentValue::Resolved(ty)) = stated.of(name) {
+            bindings.state(name, ty);
+        }
+    }
+    target
+        .params
+        .iter()
+        .enumerate()
+        .filter_map(|(index, param)| {
+            let declared = target.locals.get(usize::try_from(param.0).ok()?)?.ty;
+            let at = substituted_type_id_interning(mir, declared, &bindings)?;
+            Some((index, declared, at))
+        })
+        .collect()
+}
+
 /// Each generic record with the concrete type arguments the program sees it at:
 /// those a type names, and those a call's type arguments give a parameter of
 /// its callee.
@@ -117,35 +264,23 @@ fn instances(mir: &Mir) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
     }
     for body in mir.bodies() {
         for block in body.blocks {
-            let Some(Terminator::Call {
-                callee: Callee::Static(function, stated),
-                ..
-            }) = &block.terminator
-            else {
-                continue;
-            };
-            let Some(target) = mir.function(*function) else {
-                continue;
-            };
-            let names = target.type_params.iter().map(|param| param.name);
-            let mut bindings = CalleeTypeParamBindings::unbound(names.clone());
-            for name in names {
-                if let Some(TypeArgumentValue::Resolved(ty)) = stated.of(name) {
-                    bindings.state(name, ty);
-                }
-            }
-            for param in &target.params {
-                if let Some(decl) = usize::try_from(param.0)
-                    .ok()
-                    .and_then(|index| target.locals.get(index))
-                    && let Some(at_call) = substituted_type_id_interning(mir, decl.ty, &bindings)
-                {
-                    see(at_call);
+            if let Some(Terminator::Call { callee, .. }) = &block.terminator {
+                for (_, _, at) in stated_parameters(mir, callee) {
+                    see(at);
                 }
             }
         }
     }
     found
+}
+
+/// `ty` with the type parameters `params` replaced by `args`.
+fn at_arguments(mir: &Mir, ty: TypeId, params: &[Symbol], args: &[TypeId]) -> Option<TypeId> {
+    let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
+    for (param, arg) in params.iter().zip(args) {
+        bindings.state(*param, *arg);
+    }
+    substituted_type_id_interning(mir, ty, &bindings)
 }
 
 /// The stray-capable properties of a program.
@@ -167,15 +302,15 @@ impl StrayPlan {
             .filter(|name| views.is_target(*name))
             .map(|name| name.0)
             .collect();
-        if targets.is_empty() || !views.has_converted_fields() {
-            return plan;
+        if !targets.is_empty() && views.has_converted_fields() {
+            let written = written_properties(mir);
+            let named = instances(mir);
+            for target in targets.into_iter().map(Symbol) {
+                let at = named.get(&target).map_or(&[][..], Vec::as_slice);
+                plan.find(mir, views, target, &written, (at, &named));
+            }
         }
-        let written = written_properties(mir);
-        let named = instances(mir);
-        for target in targets.into_iter().map(Symbol) {
-            let at = named.get(&target).map_or(&[][..], Vec::as_slice);
-            plan.find(mir, views, target, &written, at);
-        }
+        plan.find_in_dictionaries(mir, views);
         let stored: Vec<(u32, u32)> = plan.stored.iter().copied().collect();
         for (record, field) in stored {
             plan.stored.extend(
@@ -187,14 +322,15 @@ impl StrayPlan {
         plan
     }
 
-    /// Add those `target` leaves, being seen at the type arguments `seen_at`.
+    /// Add those `target` leaves, being seen at the type arguments `seen_at`;
+    /// `named` answers those of its sources.
     fn find(
         &mut self,
         mir: &Mir,
         views: &StructuralViews,
         target: Symbol,
         written: &HashSet<(Symbol, Symbol)>,
-        seen_at: &[Vec<TypeId>],
+        (seen_at, named): (&[Vec<TypeId>], &HashMap<Symbol, Vec<Vec<TypeId>>>),
     ) {
         let Some(shape) = structural_views::is_viewable_shape(mir, target) else {
             return;
@@ -216,13 +352,7 @@ impl StrayPlan {
             }
             let elsewhere: Vec<TypeId> = seen_at
                 .iter()
-                .filter_map(|args| {
-                    let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
-                    for (param, arg) in params.iter().zip(args) {
-                        bindings.state(*param, *arg);
-                    }
-                    substituted_type_id_interning(mir, own.ty, &bindings)
-                })
+                .filter_map(|args| at_arguments(mir, own.ty, &params, args))
                 .collect();
             let wider = |held: TypeId, wanted: TypeId| {
                 structural_views::field_access(mir, held, wanted) == Some(FieldAccess::Converted)
@@ -234,8 +364,18 @@ impl StrayPlan {
                         .fields
                         .iter()
                         .find(|found| found.name == own.name)?;
+                    // A generic source stores the property at each of its own
+                    // type arguments.
+                    let own_params = structural_views::record_type_params(mir, *source);
+                    let held = named
+                        .get(source)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|args| at_arguments(mir, field.held, &own_params, args));
                     (wider(field.held, field.wanted)
-                        || elsewhere.iter().any(|wanted| wider(field.held, *wanted)))
+                        || std::iter::once(field.held)
+                            .chain(held)
+                            .any(|stored| elsewhere.iter().any(|wanted| wider(stored, *wanted))))
                     .then_some(*source)
                 })
                 .collect();
@@ -255,6 +395,34 @@ impl StrayPlan {
         }
     }
 
+    /// Add those a typed dictionary view of a record leaves.
+    fn find_in_dictionaries(&mut self, mir: &Mir, views: &StructuralViews) {
+        let written = WrittenKeys::of(mir);
+        if written.named.is_empty() && written.computed.is_empty() {
+            return;
+        }
+        for_each_dictionary_view(mir, |record, dictionary, value| {
+            // The object may have been built as any record seen as this one.
+            for own in views.implementors(record).iter().copied().chain([record]) {
+                for field in structural_views::view_source_fields(mir, own)
+                    .into_iter()
+                    .flatten()
+                {
+                    let key = mir
+                        .names
+                        .get(field.name)
+                        .or_else(|| mir.symbols.get(field.name));
+                    if key.is_some_and(|name| written.reaches(dictionary, name))
+                        && structural_views::field_access(mir, field.ty, value)
+                            == Some(FieldAccess::Converted)
+                    {
+                        self.stored.insert((own.0, field.name.0));
+                    }
+                }
+            }
+        });
+    }
+
     /// Whether the program has none.
     pub(crate) fn is_empty(&self) -> bool {
         self.stored.is_empty()
@@ -269,6 +437,15 @@ impl StrayPlan {
     pub(crate) fn stores_any(&self, owner: Symbol) -> bool {
         self.stored
             .range((owner.0, 0)..=(owner.0, u32::MAX))
+            .next()
+            .is_some()
+    }
+
+    /// Whether a write through the view target `target` may leave some property
+    /// so.
+    pub(crate) fn leaves_any(&self, target: Symbol) -> bool {
+        self.seen
+            .range((target.0, 0)..=(target.0, u32::MAX))
             .next()
             .is_some()
     }
@@ -329,6 +506,9 @@ pub(crate) fn typed_cell(mir: &Mir, cell: &str, field: &MirField, write: bool) -
 /// The address of a record's cell, where `self` is that cell.
 const OWN_ADDRESS: &str = "::std::ptr::from_ref(self).cast::<()>() as usize";
 
+/// The name of the erased value a [`store_method`] tests.
+const ERASED: &str = "smelt_erased";
+
 /// The parameter an accessor of a property a view may leave stray takes, and
 /// the method storing an erased value there.
 pub(crate) const CELL_PARAM: &str = "smelt_cell: ::std::rc::Rc<dyn ::std::any::Any>";
@@ -347,17 +527,49 @@ pub(crate) fn store_signature(get_mut: &str) -> String {
     )
 }
 
-/// `smelt_stray`, what the runtime keeps for a property (`None` when deleted),
-/// as an accessor answering its presence when `keyed`.
-pub(crate) fn seen_text(keyed: bool) -> String {
+/// `smelt_stray`, what the runtime keeps for the property `field` (`None` when
+/// deleted), as an accessor answers it at type `wanted`: its presence too when
+/// `keyed`. `take` makes a `wanted` of the erased `smelt_present`; a value
+/// `wanted` does not have throws.
+pub(crate) fn seen_text(
+    mir: &Mir,
+    field: Symbol,
+    wanted: TypeId,
+    take: &str,
+    keyed: bool,
+) -> String {
+    let seen = |value: &str| {
+        format!(
+            "smelt_stray_seen({}, {value}, {}, {}, |smelt_present| {take})",
+            key_text(mir, field),
+            admits(mir, wanted, Absence::Null),
+            admits(mir, wanted, Absence::Undefined)
+        )
+    };
     if keyed {
         format!(
-            "smelt_stray.map_or({}, |smelt_kept| {}::Present(smelt_view_store(smelt_kept)))",
+            "smelt_stray.map_or({}, |smelt_kept| {}::Present({}))",
             presence_storage::ABSENT,
-            presence_storage::PRESENCE_TYPE
+            presence_storage::PRESENCE_TYPE,
+            seen("smelt_kept")
         )
     } else {
-        "smelt_view_store(smelt_stray.unwrap_or(SmeltUnknown::Undefined))".to_owned()
+        seen("smelt_stray.unwrap_or(SmeltUnknown::Undefined)")
+    }
+}
+
+/// Whether `absence` may be a value of type `ty`. Only an optional says no: the
+/// Rust `None` of `T | undefined` would take a `null` for `undefined`.
+fn admits(mir: &Mir, ty: TypeId, absence: Absence) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Optional(inner, own)) => {
+            *own == absence
+                || matches!(
+                    mir.types.get(*inner),
+                    Some(Type::Optional(..) | Type::Unknown | Type::TypeParam { .. })
+                ) && admits(mir, *inner, absence)
+        }
+        _ => true,
     }
 }
 
@@ -369,12 +581,16 @@ pub(crate) struct StrayField<'text> {
     pub(crate) name: Symbol,
     /// The type the record stores it at, and as Rust.
     pub(crate) held: (TypeId, &'text str),
+    /// The type the view answers it at, and as Rust.
+    pub(crate) wanted: (TypeId, &'text str),
     /// The Rust field.
     pub(crate) stored: &'text str,
     /// Whether the record stores its presence (`crate::presence_storage`).
     pub(crate) source_keyed: bool,
     /// Whether the view answers its presence.
     pub(crate) target_keyed: bool,
+    /// The view's trait, which names the method when a record has several views.
+    pub(crate) view_trait: &'text str,
 }
 
 impl StrayField<'_> {
@@ -396,19 +612,25 @@ impl StrayField<'_> {
         format!(
             "match smelt_stray_get({OWN_ADDRESS}, {}) {{ Some(smelt_stray) => {}, None => {seen} }}",
             key_text(self.mir, self.name),
-            seen_text(self.target_keyed)
+            seen_text(
+                self.mir,
+                self.name,
+                self.wanted.0,
+                &taken_text(self.mir, self.wanted, "smelt_present"),
+                self.target_keyed
+            )
         )
     }
 
     /// The assignment of `value`, a value of the stored type.
     fn assign(&self, value: &str) -> String {
-        let value = if self.source_keyed {
+        let present = if self.source_keyed {
             format!("{}::Present({value})", presence_storage::PRESENCE_TYPE)
         } else {
             value.to_owned()
         };
         format!(
-            "smelt_stray_clear({OWN_ADDRESS}, {}); ::std::cell::RefCell::borrow_mut(self).{} = {value};",
+            "smelt_stray_clear({OWN_ADDRESS}, {}); ::std::cell::RefCell::borrow_mut(self).{} = {present};",
             key_text(self.mir, self.name),
             self.stored
         )
@@ -418,15 +640,15 @@ impl StrayField<'_> {
     /// `fit` answers it as a `Result`, the stored type's value or the erased
     /// one its field cannot take as it is.
     pub(crate) fn written(&self, get_mut: &str, value: &str, fit: &str) -> String {
-        let store = store_method(get_mut);
+        let store = format!("{}::{}", self.view_trait, store_method(get_mut));
         let stored = format!(
-            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => self.{store}(smelt_cell, Some(smelt_other)) }}",
+            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => {store}(self, smelt_cell, Some(smelt_other)) }}",
             self.held.1,
             self.assign("smelt_stored")
         );
         if self.target_keyed {
             format!(
-                "match smelt_value {{ {} => self.{store}(smelt_cell, None), {}::Present({value}) => {{ {stored} }} }}",
+                "match smelt_value {{ {} => {store}(self, smelt_cell, None), {}::Present({value}) => {{ {stored} }} }}",
                 presence_storage::ABSENT,
                 presence_storage::PRESENCE_TYPE
             )
@@ -440,7 +662,7 @@ impl StrayField<'_> {
     pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> String {
         let key = key_text(self.mir, self.name);
         let (held, held_text) = self.held;
-        let kept = stored_erased(self.mir, held, held_text);
+        let kept = taken_text(self.mir, self.held, ERASED);
         let removed = if self.source_keyed {
             format!(
                 "smelt_stray_clear({OWN_ADDRESS}, {key}); ::std::cell::RefCell::borrow_mut(self).{} = {};",
@@ -452,33 +674,39 @@ impl StrayField<'_> {
         } else {
             format!("smelt_stray_remove(&smelt_cell, || {order}, {key});")
         };
-        let fits =
-            crate::emitter::live_view::erased_value_is(self.mir, held).unwrap_or_else(|| {
+        let fits = crate::emitter::live_view::erased_value_is(self.mir, ERASED, held)
+            .unwrap_or_else(|| {
                 match (self.mir.types.get(held), held_text.strip_prefix("Option<")) {
                     (Some(Type::Optional(_, absence)), Some(payload)) => format!(
-                        "(matches!(value, {}) || smelt_stray_fits::<{payload}(&value))",
+                        "(matches!({ERASED}, {}) || smelt_stray_fits::<{payload}(&{ERASED}))",
                         absent_text(*absence)
                     ),
-                    _ => format!("smelt_stray_fits::<{held_text}>(&value)"),
+                    _ => format!("smelt_stray_fits::<{held_text}>(&{ERASED})"),
                 }
             });
         format!(
-            "{} {{ match smelt_value {{ Some(value) if {fits} => {{ let smelt_stored: {held_text} = {kept}; {} }}, Some(value) => smelt_stray_put(&smelt_cell, || {order}, {key}, value), None => {{ {removed} }} }} }}",
+            "{} {{ match smelt_value {{ Some({ERASED}) if {fits} => {{ let smelt_stored: {held_text} = {kept}; {} }}, Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => {{ {removed} }} }} }}",
             store_signature(get_mut),
             self.assign("smelt_stored")
         )
     }
 }
 
-/// `value`, an erased value of the stored type `held`, as that type: the one
-/// value that is an optional's absence is `None`, the other one is not.
-fn stored_erased(mir: &Mir, held: TypeId, held_text: &str) -> String {
-    match (mir.types.get(held), held_text.strip_prefix("Option<")) {
-        (Some(Type::Optional(_, absence)), Some(_)) => format!(
-            "match value {{ {} => None, smelt_present => Some(smelt_view_store(smelt_present)) }}",
-            absent_text(*absence)
+/// `value`, an erased value of the type `ty` (`text` as Rust), as that type: in
+/// each optional layer the one value that is its absence is `None`, the other
+/// one is not.
+fn taken_text(mir: &Mir, (ty, text): (TypeId, &str), value: &str) -> String {
+    match (mir.types.get(ty), text.strip_prefix("Option<")) {
+        (Some(Type::Optional(inner, absence)), Some(payload)) => format!(
+            "match {value} {{ {} => None, smelt_present => Some({}) }}",
+            absent_text(*absence),
+            taken_text(
+                mir,
+                (*inner, payload.strip_suffix('>').unwrap_or(payload)),
+                "smelt_present"
+            )
         ),
-        _ => "smelt_view_store(value)".to_owned(),
+        _ => format!("smelt_view_store({value})"),
     }
 }
 

@@ -510,6 +510,7 @@ pub(crate) fn emit_console_inspect_support(
             let mut implementors = Vec::new();
             for implementor in context.structural_views().implementors(*symbol) {
                 let inspectable = records.contains_key(implementor)
+                    && crate::structural_views::record_type_params(mir, *implementor).is_empty()
                     && emitter
                         .type_id(Type::Class {
                             name: *implementor,
@@ -523,8 +524,12 @@ pub(crate) fn emit_console_inspect_support(
                 }
             }
             let accessors = crate::structural_views::accessor_names(mir, context, &record.fields);
+            let views = context.structural_views();
+            let unnamed = views.holds_unnamed_cells(mir, *symbol)
+                || (views.retargets(*symbol) && context.strays().stores_any(*symbol));
             Some(console_inspect_prelude::ViewInspect {
                 records: implementors,
+                other_cells: unnamed.then(|| record.rust_name.clone()),
                 getters: record
                     .fields
                     .iter()

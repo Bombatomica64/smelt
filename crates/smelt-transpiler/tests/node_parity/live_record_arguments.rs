@@ -44,7 +44,19 @@ fn a_wider_view_may_store_a_value_of_another_type() -> TestResult {
     ensure(
         program.contains("struct NumInner {\n    v: f64,"),
         "the record's own property keeps its type",
+    )?;
+    ensure(
+        program.contains("put(Slot::<SmeltUnion"),
+        "a call stating `number | string` keeps it for a record seen in place",
     )
+}
+
+/// A record of a generic type is the same object too, where its property is a
+/// bare `T` and the view's an optional or `unknown` one, and keeps a value its
+/// own type argument does not have.
+#[test]
+fn a_generic_record_is_seen_in_place() -> TestResult {
+    verify_node_parity("live_record_generic_sources")
 }
 
 /// The one place this differs from Node: a read at the property's own type
@@ -60,5 +72,38 @@ fn a_typed_read_of_another_value_throws() -> TestResult {
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &format!("s\n{message}\n3 2\n{message}\n4\n"),
+    )
+}
+
+/// The same for an `int32` property seen as a `number`, for each way a record
+/// reaches the wider type: an argument, a variable, a property, a result and a
+/// list's item. `1.5` is kept as it is and never cut to the `i32`.
+#[test]
+fn a_number_an_int32_does_not_have_is_not_cut() -> TestResult {
+    let name = "whole_numbers_seen_as_numbers";
+    let (_, project) = build_fixture(name, &[])?;
+    let refused = |held: &str| {
+        format!("true property 'x' holds {held}, which its declared type does not allow")
+    };
+    let lines = [
+        "7 {\"x\":7}".to_owned(),
+        format!("{} {{\"x\":1.5}}", refused("1.5")),
+        "3 {\"x\":3}".to_owned(),
+        format!("{} {{\"x\":1.5}}", refused("1.5")),
+        format!("{} {{\"x\":2.5}}", refused("2.5")),
+        format!("{} {{\"x\":3.5}}", refused("3.5")),
+        "9".to_owned(),
+        format!("{} 4.5", refused("4.5")),
+        format!("{} true", refused("-0")),
+        format!("{} 5.5", refused("5.5")),
+        refused("6.5"),
+        format!("{} 8.5", refused("8.5")),
+        refused("2147483648"),
+    ];
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &format!("{}\n", lines.join("\n")),
     )
 }

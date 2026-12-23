@@ -168,6 +168,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltFieldRead"),
     Entry::Item("SmeltFieldWrite"),
     Entry::Item("smelt_view_store"),
+    Entry::Item("SmeltCodec"),
     Entry::Item("smelt_stray"),
     Entry::Item("smelt_stray_clone"),
     Entry::Item("smelt_widened_view_storage"),

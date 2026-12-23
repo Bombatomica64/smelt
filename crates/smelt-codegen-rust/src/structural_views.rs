@@ -289,7 +289,9 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
             TypeParamBinding::Concrete(bound) => Some(bound),
             // The source stores `unknown` there.
             TypeParamBinding::Erased => mir.types.lookup(&Type::Unknown),
-            _ => None,
+            TypeParamBinding::Unbound
+            | TypeParamBinding::Conflict { .. }
+            | TypeParamBinding::Unsupported(_) => None,
         })
         .collect::<Option<Vec<_>>>()?;
     let mut at_args = crate::generic_bindings::CalleeTypeParamBindings::unbound(params.clone());
@@ -516,10 +518,11 @@ fn lends_as_base(mir: &Mir, cell: Symbol, base: Symbol, target: Symbol) -> bool 
 /// object: to `unknown` (the erased carrier, which every stored value
 /// erases into), to an optional of the stored type (`n?: number` over
 /// `n: number`), and to a concrete union that has the stored type as an arm
-/// (`number | string` over `number`). An optional widens in what it holds when
+/// (`number | string` over `number`). An `int32` widens to `number`. An optional widens in what it holds when
 /// both sides have the same absence (`n?: number | string` over `n?: number`).
 /// Otherwise the stored type is a plain value type: a union `held` keeps the
-/// copying conversion.
+/// copying conversion, and so does a type parameter seen as a union's arm, which
+/// is another Rust enum at each instance.
 pub(crate) fn widens(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
     if let (Some(Type::Optional(stored, own)), Some(Type::Optional(seen, asked))) =
         (mir.types.get(held), mir.types.get(wanted))
@@ -529,8 +532,7 @@ pub(crate) fn widens(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
     if held == wanted
         || matches!(
             mir.types.get(held),
-            Some(Type::Optional(..) | Type::Union(_) | Type::Unknown | Type::TypeParam { .. })
-                | None
+            Some(Type::Optional(..) | Type::Union(_) | Type::Unknown) | None
         )
     {
         return false;
@@ -538,9 +540,37 @@ pub(crate) fn widens(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
     match mir.types.get(wanted) {
         Some(Type::Unknown) => true,
         Some(Type::Optional(inner, _)) => *inner == held || widens(mir, held, *inner),
-        Some(Type::Union(items)) => items.contains(&held),
-        _ => false,
+        Some(Type::Union(_)) if matches!(mir.types.get(held), Some(Type::TypeParam { .. })) => {
+            false
+        }
+        Some(Type::Union(items)) => arm_for(mir, items, held).is_some(),
+        _ => counts_as_number(mir, held, wanted),
     }
+}
+
+/// Whether `held` is an integer width seen as TypeScript's `number`.
+fn counts_as_number(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
+    matches!(
+        (mir.types.get(held), mir.types.get(wanted)),
+        (Some(Type::FixedInt(_)), Some(Type::Float))
+    )
+}
+
+/// The arm of the union `items` a value stored at `held` enters: its own type,
+/// else the `number` an integer is.
+fn arm_for(mir: &Mir, items: &[TypeId], held: TypeId) -> Option<usize> {
+    items.iter().position(|item| *item == held).or_else(|| {
+        items
+            .iter()
+            .position(|item| counts_as_number(mir, held, *item))
+    })
+}
+
+/// Whether the `f64` named `number` is one of the integer type's: `-0`, `NaN`,
+/// a fraction and a number out of its range are not.
+pub(crate) fn whole_number_text(number: &str, width: smelt_hir::IntWidth) -> String {
+    let rust = width.rust_name();
+    format!("(({number} as {rust}) as f64).to_bits() == {number}.to_bits()")
 }
 
 /// How a view of the target property `wanted` reaches a concrete record's
@@ -858,6 +888,17 @@ impl StructuralViews {
         self.implementors.get(&target).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether a handle of the generic view target `target` may hold a cell its
+    /// own type arguments do not name: another generic record's, or its own at
+    /// the arguments it was built at.
+    pub(crate) fn holds_unnamed_cells(&self, mir: &Mir, target: Symbol) -> bool {
+        self.retargets(target)
+            && self
+                .implementors(target)
+                .iter()
+                .any(|source| !record_type_params(mir, *source).is_empty())
+    }
+
     /// Every view target `source` converts to, in declaration order.
     pub(crate) fn targets(&self, source: Symbol) -> &[Symbol] {
         self.targets.get(&source).map_or(&[], Vec::as_slice)
@@ -1143,6 +1184,7 @@ pub(crate) fn view_impl_text(
     let scope: HashSet<Symbol> = record_type_params(mir, concrete).into_iter().collect();
     let instance = view_instance(mir, concrete, target);
     let names = accessor_names(mir, context, fields);
+    let view_trait = view_trait_name(&target_type);
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
         let Some(accessors) = names.get(&field.name) else {
@@ -1176,7 +1218,7 @@ pub(crate) fn view_impl_text(
                     )
                 })?
         };
-        let field_type = if concrete == target {
+        let answered = if concrete == target {
             field_type.clone()
         } else {
             accessor_type_text(mir, context, (target, field.name), wanted, &scope)?
@@ -1190,13 +1232,16 @@ pub(crate) fn view_impl_text(
             }
         });
         let held_text = scoped_type_text(mir, context, held, &scope)?;
+        let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
         let stray = crate::stray_storage::StrayField {
             mir,
             name: field.name,
             held: (held, &held_text),
+            wanted: (wanted, &wanted_text),
             stored: &stored,
             source_keyed: slot.source_keyed,
             target_keyed: slot.target_keyed,
+            view_trait: &view_trait,
         };
         let leaves = context.strays().leaves(target, field.name);
         let strays = context.strays().stores(concrete, field.name);
@@ -1206,22 +1251,31 @@ pub(crate) fn view_impl_text(
                 format!("SmeltFieldRead::Cell({lend_read})"),
                 format!("SmeltFieldWrite::Cell({lend_write})"),
             ),
-            Some(FieldAccess::Converted) if strays && leaves => {
-                let current = stray.current(&slot.seen(&|value| {
-                    widened_value_text(mir, context, value, held, wanted, &scope)
-                })?);
-                let fit = fitting_value_text(mir, context, "smelt_held", wanted, held)?;
+            Some(FieldAccess::Converted) if strays => {
+                let current =
+                    stray
+                        .current(&slot.seen(&|value| {
+                            widened_value_text(mir, context, value, held, wanted)
+                        })?);
+                let on_write = if leaves {
+                    let fit = fitting_value_text(mir, context, "smelt_held", wanted, held)?;
+                    stray.written(&accessors.get_mut, "smelt_held", &fit)
+                } else {
+                    // Nothing in the program writes it through this view.
+                    slot.kept(&|value| {
+                        narrowed_value_text(mir, context, value, wanted, held, &scope)
+                    })?
+                };
                 (
                     format!("SmeltFieldRead::Owned({current})"),
                     format!(
-                        "SmeltFieldWrite::converted({current}, move |smelt_value| {{ {} }})",
-                        stray.written(&accessors.get_mut, "smelt_held", &fit)
+                        "SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }})"
                     ),
                 )
             }
             Some(FieldAccess::Converted) => {
-                let seen = slot
-                    .seen(&|value| widened_value_text(mir, context, value, held, wanted, &scope))?;
+                let seen =
+                    slot.seen(&|value| widened_value_text(mir, context, value, held, wanted))?;
                 let kept = slot.kept(&|value| {
                     narrowed_value_text(mir, context, value, wanted, held, &scope)
                 })?;
@@ -1236,25 +1290,30 @@ pub(crate) fn view_impl_text(
                 ));
             }
         };
-        let (read_body, write_body) = if strays && access == Some(FieldAccess::Lent) {
+        let (before_read, before_write) = if strays && access == Some(FieldAccess::Lent) {
             (
-                format!("{} {read_body}", stray.before_lent(false)),
-                format!("{} {write_body}", stray.before_lent(true)),
+                format!("{} ", stray.before_lent(false)),
+                format!("{} ", stray.before_lent(true)),
             )
         } else {
-            (read_body, write_body)
+            (String::new(), String::new())
         };
         methods.push(format!(
-            "fn {}(&self) -> {read}<'_, {field_type}> {{ {read_body} }}",
+            "fn {}(&self) -> {read}<'_, {answered}> {{ {before_read}{read_body} }}",
             accessors.get
         ));
         methods.push(format!(
-            "fn {}(&self{}) -> {write}<'_, {field_type}> {{ {write_body} }}",
+            "fn {}(&self{}) -> {write}<'_, {answered}> {{ {before_write}{write_body} }}",
             accessors.get_mut,
             cell_param(leaves)
         ));
         if leaves {
-            let order = own_keys_text(context, concrete, &concrete_type);
+            let order = own_keys_text(
+                context,
+                concrete,
+                &concrete_type,
+                &own_generics_text(mir, context, concrete)?,
+            );
             methods.push(stray.store_text(&accessors.get_mut, &order));
         }
     }
@@ -1380,11 +1439,11 @@ impl ViewedSlot<'_> {
             (false, true) => narrow("smelt_value.into_value()")?,
             (true | false, false) => narrow("smelt_value")?,
         };
-        let place = format!("::std::cell::RefCell::borrow_mut(self).{}", self.stored);
+        let stored = format!("::std::cell::RefCell::borrow_mut(self).{}", self.stored);
         let place = if self.source_keyed && !self.target_keyed {
-            format!("*{place}.value_mut()")
+            format!("*{stored}.value_mut()")
         } else {
-            place
+            stored
         };
         Ok(format!(
             "let smelt_stored = {value}; {place} = smelt_stored;"
@@ -1439,7 +1498,6 @@ fn widened_value_text(
     value: &str,
     held: TypeId,
     wanted: TypeId,
-    scope: &HashSet<Symbol>,
 ) -> Result<String, crate::EmitError> {
     Ok(match mir.types.get(wanted) {
         _ if held == wanted => value.to_owned(),
@@ -1448,24 +1506,29 @@ fn widened_value_text(
         {
             format!(
                 "{value}.map(|smelt_present| {})",
-                widened_value_text(mir, context, "smelt_present", *stored, *inner, scope)?
+                widened_value_text(mir, context, "smelt_present", *stored, *inner)?
             )
         }
         Some(Type::Optional(inner, _)) => {
             format!(
                 "Some({})",
-                widened_value_text(mir, context, value, held, *inner, scope)?
+                widened_value_text(mir, context, value, held, *inner)?
             )
         }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = items.iter().position(|item| *item == held).ok_or_else(|| {
+            let arm = arm_for(mir, items, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             format!(
-                "{}::M{arm}({value})",
-                crate::emitter::union::union_name(wanted)
+                "{}::M{arm}({})",
+                crate::emitter::union::union_name(wanted),
+                match items.get(arm) {
+                    Some(own) if counts_as_number(mir, held, *own) => format!("{value} as f64"),
+                    _ => value.to_owned(),
+                }
             )
         }
+        Some(Type::Float) if counts_as_number(mir, held, wanted) => format!("({value} as f64)"),
         // `unknown`, or a union the generated crate stores erased.
         _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),
     })
@@ -1503,13 +1566,18 @@ fn narrowed_value_text(
             narrowed_value_text(mir, context, "smelt_present", *inner, held, scope)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = items.iter().position(|item| *item == held).ok_or_else(|| {
+            let arm = arm_for(mir, items, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
+            let own = items.get(arm).copied().unwrap_or(held);
+            let kept = narrowed_value_text(mir, context, "smelt_present", own, held, scope)?;
             format!(
-                "match {value} {{ {}::M{arm}(smelt_present) => smelt_present, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
+                "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
                 crate::emitter::union::union_name(wanted)
             )
+        }
+        Some(Type::Float) => {
+            format!("smelt_view_store::<{held_text}>(SmeltUnknown::Number({value}))")
         }
         _ => format!("smelt_view_store::<{held_text}>({value})"),
     })
@@ -1543,29 +1611,37 @@ fn fitting_value_text(
             fitting_value_text(mir, context, "smelt_present", *inner, held)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = items.iter().position(|item| *item == held).ok_or_else(|| {
+            let arm = arm_for(mir, items, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
+            let own = items.get(arm).copied().unwrap_or(held);
+            let fits = fitting_value_text(mir, context, "smelt_present", own, held)?;
             format!(
-                "match {value} {{ {}::M{arm}(smelt_present) => Ok(smelt_present), smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
+                "match {value} {{ {}::M{arm}(smelt_present) => {fits}, smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
                 crate::emitter::union::union_name(wanted)
             )
         }
+        Some(Type::Float) if let Some(Type::FixedInt(width)) = mir.types.get(held) => format!(
+            "{{ let smelt_number: f64 = {value}; if {} {{ Ok(smelt_number as {}) }} else {{ Err(SmeltUnknown::Number(smelt_number)) }} }}",
+            whole_number_text("smelt_number", *width),
+            width.rust_name()
+        ),
         _ => format!("Err(IntoSmeltUnknown::into_smelt_unknown({value}))"),
     })
 }
 
 /// The own keys, in order, of the object whose cell is `smelt_cell`, a record
-/// `concrete` named `type_name` in Rust. Only a record its erased views read live
+/// `concrete` named `type_name` with `generics` in Rust. Only a record its erased views read live
 /// lists its keys from there (`emitter::live_view`).
 fn own_keys_text(
     context: &crate::emitter::EmitContext,
     concrete: Symbol,
     type_name: &str,
+    generics: &str,
 ) -> String {
     if context.is_live_record(concrete) || context.is_map_viewed_class(concrete) {
         format!(
-            "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}(smelt_own)))"
+            "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner{generics}>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}(smelt_own)))"
         )
     } else {
         "Vec::new()".to_owned()

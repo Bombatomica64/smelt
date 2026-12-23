@@ -19,7 +19,7 @@ console.log(n.v, JSON.stringify(n));
 // A deleted property is missing, and comes back last.
 function drop(o: Loose): void { delete o.v; }
 drop(n);
-console.log("v" in held, held.v === undefined, JSON.stringify(n), Object.keys(n).join());
+console.log("v" in held, "v" in n, JSON.stringify(n), Object.keys(n).join());
 n.v = 2;
 console.log(n.v, Object.keys(n).join());
 

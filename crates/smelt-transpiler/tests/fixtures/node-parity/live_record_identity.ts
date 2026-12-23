@@ -31,3 +31,13 @@ const kept = new Map<Two<number>, string>([[own, "s"], [view, "full"]]);
 console.log(kept.get(view), kept.get(own), new Set([view, own, view]).size);
 const spread = { ...view, w: "new" };
 console.log(spread.v, spread.w, full.w);
+
+// A class with a subclass, seen as a generic record: every instance is itself.
+interface Held<T> { v: T }
+class Base { v: number = 1; name(): string { return "base"; } }
+class Sub extends Base { extra: number = 5; name(): string { return "sub"; } }
+function swap<T>(o: Held<T>, next: T): T { const old = o.v; o.v = next; return old; }
+function each(b: Base): void { console.log(swap(b, 7), b.v, b.name(), put(b, 8) === b, b.v); }
+const sub = new Sub(); each(new Base()); each(sub);
+const base: Base = sub; const held: Held<number> = base; held.v = 11;
+console.log(sub.v, sub.extra, held === base, swap(sub, 12), held.v);

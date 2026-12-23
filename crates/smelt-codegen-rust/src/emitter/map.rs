@@ -679,6 +679,15 @@ impl FunctionEmitter<'_> {
             // The handle may be a structural view or a widened class's view:
             // the write goes through the same place a field assignment uses.
             let record_text = self.operand_expr(record)?.delimited().to_owned();
+            // A view of a record whose field cannot be empty deletes it from the
+            // object (`crate::stray_storage`).
+            if self.context.strays().leaves(*name, field.name) {
+                let accessors = self.view_accessors(*name, field.name)?;
+                return Ok(Some(RustExpr::atom(format!(
+                    "{{ let smelt_deleted = &{record_text}; smelt_deleted.0.{}(::std::rc::Rc::clone(&smelt_deleted.0).smelt_any(), None); true }}",
+                    crate::stray_storage::store_method(&accessors.get_mut)
+                ))));
+            }
             // `delete` leaves a field stored with its presence absent.
             if crate::presence_storage::is_presence_field(self.mir, *name, field.name)
                 && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =

@@ -771,11 +771,7 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
     // which a write through the dictionary can tell from a copy.
     let writes_maps = writes_typed_dictionaries(mir);
     let map_viewed = |name: Symbol, slot: smelt_hir::TypeId| {
-        writes_maps
-            && is_typed_dictionary(mir, slot)
-            && mir
-                .class_named(name)
-                .is_some_and(|class| class.type_params.is_empty() && class.descriptors.is_empty())
+        writes_maps && is_typed_dictionary(mir, slot) && is_map_viewable(mir, name)
     };
     let mut viewed = Vec::new();
     for_each_record_flow(mir, |name, slot| {
@@ -826,6 +822,25 @@ pub(crate) fn is_typed_dictionary(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
         Some(Type::Dict(key, value))
             if mir.types.get(*key) == Some(&Type::String)
                 && mir.types.get(*value) != Some(&Type::Unknown)
+    )
+}
+
+/// Whether a value of the record type `name`, not itself a live record, can be
+/// read and written as a typed dictionary (`emitter::live_view`): an instance of
+/// a class that is not generic and has no accessor, or a generic object shape.
+/// A class value (`MirClass::statics_of`) is not one: it has its own live view,
+/// which answers the statics as its hooks do (`emitter::statics_frame`).
+pub(crate) fn is_map_viewable(mir: &Mir, name: Symbol) -> bool {
+    mir.class_named(name).map_or_else(
+        || {
+            crate::structural_views::is_viewable_shape(mir, name)
+                .is_some_and(|shape| !shape.type_params.is_empty())
+        },
+        |class| {
+            class.type_params.is_empty()
+                && class.descriptors.is_empty()
+                && class.statics_of.is_none()
+        },
     )
 }
 

@@ -18,7 +18,9 @@
 //! Requirements. Behaviour: a read through the wrapper is the source's present
 //! value and a write is stored there before the statement ends, with a missing
 //! property still missing and a `null` still `null`; identity, erasure, checked
-//! casts and further views are the source's. Going back to the arguments the
+//! casts and further views are the source's. Generic code cannot tell whether the
+//! `None` of an `Option<f64>` is a `null`, so the place that makes the wrapper
+//! hands it each argument's conversions (`SmeltCodec`) where its type says so. Going back to the arguments the
 //! object has gives the handle it was wrapped from, not a wrapper of a wrapper.
 //! Types: the object keeps the type of its properties; only the accesses through
 //! the wrapper convert. Lifetime: the wrapper owns its source and nothing owns
@@ -159,20 +161,44 @@ impl Spelling {
     }
 }
 
-/// `value`, an owned property value, moved from the type parameters `from` to
+/// The two conversions (`SmeltCodec`) of a wrapper's converted property: its
+/// type parameter's own and the source's for it.
+struct Codecs {
+    /// The wrapper's.
+    own: String,
+    /// The source's.
+    source: String,
+}
+
+impl Codecs {
+    /// Those of the type parameter `param`, one of `idents`.
+    fn of(param: &str, idents: &[String]) -> Self {
+        idents.iter().position(|ident| ident == param).map_or_else(
+            || Self {
+                own: DEFAULT_CODEC.to_owned(),
+                source: DEFAULT_CODEC.to_owned(),
+            },
+            |index| Self {
+                own: format!("self.codecs.{index}"),
+                source: format!("self.source_codecs.{index}"),
+            },
+        )
+    }
+}
+
+/// The conversions a type argument has by itself.
+pub(crate) const DEFAULT_CODEC: &str = "SmeltCodec::default()";
+
+/// `value`, an owned property value, moved from the conversions `from` to
 /// `into` through the erased carrier.
-fn moved_value(value: &str, access: Access, into: &str) -> String {
-    let store = format!("smelt_view_store::<{into}>");
+fn moved_value(value: &str, access: Access, (from, into): (&str, &str)) -> String {
     match access {
         Access::Kept => value.to_owned(),
-        Access::Param => format!("{store}(IntoSmeltUnknown::into_smelt_unknown({value}))"),
+        Access::Param => format!("({into}.take)(({from}.erase)({value}))"),
         Access::OptionalParam(absence) => {
-            let absent = match absence {
-                Absence::Null => "SmeltUnknown::Null",
-                Absence::Undefined => "SmeltUnknown::Undefined",
-            };
             format!(
-                "{value}.and_then(|smelt_held| match IntoSmeltUnknown::into_smelt_unknown(smelt_held) {{ {absent} => None, smelt_present => Some({store}(smelt_present)) }})"
+                "{value}.and_then(|smelt_held| match ({from}.erase)(smelt_held) {{ {} => None, smelt_present => Some(({into}.take)(smelt_present)) }})",
+                stray_storage::absent_text(absence)
             )
         }
     }
@@ -203,24 +229,28 @@ fn accessor_methods(
             .unwrap_or(field_type)
             .trim_start_matches("Option")
             .trim_matches(['<', '>']);
-        let moved = |value: &str, into: &str| {
+        let codecs = Codecs::of(param, &spelling.idents);
+        let moved = |value: &str, between: (&str, &str)| {
             if keyed.is_some() {
-                presence_storage::mapped_text(value, &moved_value("smelt_held", kind, into))
+                presence_storage::mapped_text(value, &moved_value("smelt_held", kind, between))
             } else {
-                moved_value(value, kind, into)
+                moved_value(value, kind, between)
             }
         };
-        let current = moved(&format!("(*self.source.0.{get}()).clone()"), param);
+        let current = moved(
+            &format!("(*self.source.0.{get}()).clone()"),
+            (&codecs.source, &codecs.own),
+        );
         if leaves {
             return Some(stray_methods(
                 mir,
                 field,
                 (names, field_type),
-                kind,
+                (kind, &codecs.own),
                 &current,
             ));
         }
-        let stored = moved("smelt_value", &source_side(param, &spelling.idents));
+        let stored = moved("smelt_value", (&codecs.own, &codecs.source));
         (
             format!("SmeltFieldRead::Owned({current})"),
             format!(
@@ -258,7 +288,7 @@ fn stray_methods(
     mir: &Mir,
     field: &MirField,
     (names, field_type): (&AccessorNames, &str),
-    kind: Access,
+    (kind, codec): (Access, &str),
     seen: &str,
 ) -> Vec<String> {
     let (get, get_mut) = (&names.get, &names.get_mut);
@@ -268,17 +298,24 @@ fn stray_methods(
         .get(field.name)
         .or_else(|| mir.symbols.get(field.name))
         .unwrap_or("field");
+    let taken = match kind {
+        Access::OptionalParam(absence) => format!(
+            "match smelt_present {{ {} => None, smelt_other => Some(({codec}.take)(smelt_other)) }}",
+            stray_storage::absent_text(absence)
+        ),
+        Access::Kept | Access::Param => format!("({codec}.take)(smelt_present)"),
+    };
     let current = format!(
         "match smelt_stray_get(self.source.0.smelt_identity() as usize, {key:?}) {{ Some(smelt_stray) => {}, None => {seen} }}",
-        stray_storage::seen_text(keyed)
+        stray_storage::seen_text(mir, field.name, field.ty, &taken, keyed)
     );
     let erased = |value: &str| match kind {
         Access::OptionalParam(absence) => format!(
-            "match {value} {{ Some(smelt_present) => IntoSmeltUnknown::into_smelt_unknown(smelt_present), None => {} }}",
+            "match {value} {{ Some(smelt_present) => ({codec}.erase)(smelt_present), None => {} }}",
             stray_storage::absent_text(absence)
         ),
         Access::Kept | Access::Param => {
-            format!("IntoSmeltUnknown::into_smelt_unknown({value})")
+            format!("({codec}.erase)({value})")
         }
     };
     let written = if keyed {
@@ -304,6 +341,42 @@ fn stray_methods(
     ])
 }
 
+/// The [`Codecs`], as two tuples, of the view target `further` of a wrapper of
+/// `target`: a type argument that is one of the wrapper's own is converted as
+/// the wrapper converts it.
+fn further_codecs(
+    mir: &Mir,
+    context: &EmitContext,
+    (target, further): (Symbol, Symbol),
+    idents: &[String],
+) -> Codecs {
+    let args = structural_views::instance_args(mir, target, further).unwrap_or_default();
+    let codecs = |side: &dyn Fn(Codecs) -> String| {
+        let each = args.iter().map(|arg| {
+            let param = match mir.types.get(*arg) {
+                Some(Type::TypeParam { name }) => mir.symbols.get(*name).unwrap_or_default(),
+                _ => "",
+            };
+            side(Codecs::of(
+                &crate::names::type_param(param).into_string(),
+                idents,
+            ))
+        });
+        codec_tuple(context, further, each.collect())
+    };
+    Codecs {
+        own: codecs(&|found| found.own),
+        source: codecs(&|found| found.source),
+    }
+}
+
+/// `codecs`, one for each type parameter of `target`, as the tuple of those it
+/// carries.
+pub(crate) fn codec_tuple(context: &EmitContext, target: Symbol, codecs: Vec<String>) -> String {
+    let carried = context.type_param_elision().retain_carried(target, codecs);
+    format!("({},)", carried.join(", "))
+}
+
 /// The view of a wrapper as each further target of its source.
 fn further_views(
     mir: &Mir,
@@ -321,9 +394,12 @@ fn further_views(
             let args = structural_views::instance_args_text(mir, context, target, *further)?;
             let source = format!("::std::rc::Rc::clone(&self.source.0).{method}()");
             let body = if views.retargets(*further) {
+                let codecs = further_codecs(mir, context, (target, *further), &spelling.idents);
                 format!(
-                    "{name}::{args}::smelt_retarget({name}::{}({source})).0",
-                    source_side(&args, &spelling.idents)
+                    "{name}::{args}::smelt_retarget_as({name}::{}({source}), {}, {}).0",
+                    source_side(&args, &spelling.idents),
+                    codecs.source,
+                    codecs.own
                 )
             } else {
                 source
@@ -387,19 +463,33 @@ pub(crate) fn items_text(
         methods.extend(pair.into_iter().flatten());
     }
     methods.extend(further_views(mir, context, target, &spelling)?);
-    let methods = methods.join(" ");
-    let phantom = format!("({},)", idents.join(", "));
+    let method_text = methods.join(" ");
+    let codec_types = |carried: &[String]| {
+        let each: Vec<String> = carried
+            .iter()
+            .map(|param| format!("SmeltCodec<{param}>"))
+            .collect();
+        format!("({},)", each.join(", "))
+    };
+    let sources: Vec<String> = idents
+        .iter()
+        .map(|ident| source_side(ident, idents))
+        .collect();
+    let (own_codecs, source_codecs) = (codec_types(idents), codec_types(&sources));
+    let defaults = format!("({},)", vec![DEFAULT_CODEC; idents.len()].join(", "));
     Ok(format!(
         "#[allow(dead_code)]\n\
-         struct {view}At{params} {{ source: {name}{source_args}, root: ::std::rc::Rc<dyn ::std::any::Any>, _smelt_phantom: ::std::marker::PhantomData<{phantom}> }}\n\
+         struct {view}At{params} {{ source: {name}{source_args}, root: ::std::rc::Rc<dyn ::std::any::Any>, codecs: {own_codecs}, source_codecs: {source_codecs} }}\n\
          #[allow(non_snake_case)]\n\
-         impl{impl_params} {view}{args} for {view}At{params} {{ {methods} fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> {{ ::std::rc::Rc::clone(&self.source.0).smelt_any() }} fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ self.source.0.smelt_debug(formatter) }} fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ ::std::rc::Rc::clone(&self.source.0).into_smelt_unknown_as_concrete() }} fn smelt_identity(&self) -> *const () {{ self.source.0.smelt_identity() }} fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>> {{ Some(::std::rc::Rc::clone(&self.root)) }} }}\n\
+         impl{impl_params} {view}{args} for {view}At{params} {{ {method_text} fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> {{ ::std::rc::Rc::clone(&self.source.0).smelt_any() }} fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ self.source.0.smelt_debug(formatter) }} fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ ::std::rc::Rc::clone(&self.source.0).into_smelt_unknown_as_concrete() }} fn smelt_identity(&self) -> *const () {{ self.source.0.smelt_identity() }} fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>> {{ Some(::std::rc::Rc::clone(&self.root)) }} }}\n\
          #[allow(dead_code)]\n\
          impl{bounds} {name}{args} {{\n\
          \x20   /// The address of the object behind the handle.\n\
          \x20   fn smelt_identity(&self) -> *const () {{ self.0.smelt_identity() }}\n\
          \x20   /// `source` at these type arguments: itself, the handle it wraps, or a wrapper of it.\n\
-         \x20   fn smelt_retarget{source_bounds}(source: {name}{source_args}) -> Self {{ let smelt_root = source.0.smelt_root().unwrap_or_else(|| ::std::rc::Rc::new(source.clone())); let smelt_same: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_found) = smelt_same.downcast_ref::<Self>().or_else(|| smelt_root.downcast_ref::<Self>()) {{ return smelt_found.clone(); }} {name}(::std::rc::Rc::new({view}At {{ source, root: smelt_root, _smelt_phantom: ::std::marker::PhantomData }})) }}\n\
+         \x20   fn smelt_retarget{source_bounds}(source: {name}{source_args}) -> Self {{ Self::smelt_retarget_as(source, {defaults}, {defaults}) }}\n\
+         \x20   /// [`Self::smelt_retarget`] where the types alone do not say how an argument is erased.\n\
+         \x20   fn smelt_retarget_as{source_bounds}(source: {name}{source_args}, source_codecs: {source_codecs}, codecs: {own_codecs}) -> Self {{ let smelt_root = source.0.smelt_root().unwrap_or_else(|| ::std::rc::Rc::new(source.clone())); let smelt_same: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_found) = smelt_same.downcast_ref::<Self>().or_else(|| smelt_root.downcast_ref::<Self>()) {{ return smelt_found.clone(); }} {name}(::std::rc::Rc::new({view}At {{ source, root: smelt_root, codecs, source_codecs }})) }}\n\
          }}"
     ))
 }

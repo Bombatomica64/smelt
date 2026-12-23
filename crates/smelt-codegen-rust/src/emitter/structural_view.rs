@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::Absence;
 
 impl FunctionEmitter<'_> {
     /// The shape name of `ty` when it is a view target: its handle holds
@@ -59,7 +60,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The accessor names of the property `field` of the view target `owner`.
-    fn view_accessors(
+    pub(super) fn view_accessors(
         &self,
         owner: Symbol,
         field: Symbol,
@@ -136,7 +137,7 @@ impl FunctionEmitter<'_> {
 
     /// The property `field` of a record of type `ty`, when a view may leave it
     /// holding what its field cannot.
-    fn stray_field(&self, ty: TypeId, field: Symbol) -> Option<smelt_mir::MirField> {
+    fn stray_field(&self, ty: TypeId, field: Symbol) -> Option<MirField> {
         let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
         let Some(Type::Class { name, .. }) = self.mir.types.get(payload) else {
             return None;
@@ -416,8 +417,7 @@ impl FunctionEmitter<'_> {
         if params.len() != held.len() {
             return None;
         }
-        let mut bindings =
-            crate::generic_bindings::CalleeTypeParamBindings::unbound(params.iter().copied());
+        let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
         for (param, arg) in params.iter().zip(held) {
             bindings.state(*param, *arg);
         }
@@ -468,7 +468,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         spelled: &HashSet<Symbol>,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
             (self.mir.types.get(source), self.mir.types.get(target))
         else {
             return Ok(None);
@@ -477,12 +477,12 @@ impl FunctionEmitter<'_> {
         if !views.retargets(*to) || !(from == to || views.converts(*from, *to)) {
             return Ok(None);
         }
-        let Some(natural) = self.natural_arguments(source, *to) else {
+        let Some(own_args) = self.natural_arguments(source, *to) else {
             return Ok(None);
         };
         let natural = self.rendered_type(self.type_id(Type::Class {
             name: *to,
-            args: natural,
+            args: own_args.clone(),
         })?)?;
         let wanted = Self::type_text_for_with_scoped_type_params(
             self.mir,
@@ -512,15 +512,55 @@ impl FunctionEmitter<'_> {
                 &value.tight(),
             )?
         };
+        let handle = wanted.replacen('<', "::<", 1);
+        if !own_args
+            .iter()
+            .chain(args)
+            .any(|arg| mentions_null(self.mir, *arg))
+        {
+            return Ok(Some(RustExpr::atom(format!(
+                "{handle}::smelt_retarget({own})"
+            ))));
+        }
+        let scope = RenderScope::lexical(spelled.clone());
+        let codecs = |of: &[TypeId]| -> Result<String, EmitError> {
+            let each = of
+                .iter()
+                .map(|arg| self.codec_text(*arg, &scope))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(crate::view_retarget::codec_tuple(self.context, *to, each))
+        };
         Ok(Some(RustExpr::atom(format!(
-            "{}::smelt_retarget({own})",
-            wanted.replacen('<', "::<", 1)
+            "{handle}::smelt_retarget_as({own}, {}, {})",
+            codecs(&own_args)?,
+            codecs(args)?
         ))))
+    }
+
+    /// The conversions (`SmeltCodec`) of the type argument `ty`: its own, unless
+    /// a `null` in it is a `None` those would take for `undefined`.
+    fn codec_text(&self, ty: TypeId, scope: &RenderScope) -> Result<String, EmitError> {
+        if !mentions_null(self.mir, ty) {
+            return Ok(crate::view_retarget::DEFAULT_CODEC.to_owned());
+        }
+        let value = RustExpr::path("smelt_value");
+        Ok(format!(
+            "SmeltCodec {{ erase: |smelt_value| {}, take: |smelt_value| {} }}",
+            self.erase_rendered(&value, ty)?.delimited(),
+            self.extract_rendered(&value, ty, scope)?.delimited()
+        ))
     }
 
     /// Whether a record of type `source` is seen in place as one of type
     /// `target`, at `target`'s type arguments or behind a converting view.
     pub(super) fn sees_in_place(&self, source: TypeId, target: TypeId) -> bool {
+        // One record at two lists of type arguments.
+        if let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+            && from == to
+        {
+            return self.context.structural_views().retargets(*to);
+        }
         self.shape_pair(source, target).is_some_and(|(from, to)| {
             let views = self.context.structural_views();
             views.converts(from, to)
@@ -535,6 +575,7 @@ impl FunctionEmitter<'_> {
     /// ([`Self::structural_view_expr`]).
     pub(super) fn record_fits(&self, source: TypeId, target: TypeId) -> bool {
         self.map_view_fits(source, target)
+            || self.sees_in_place(source, target)
             || self.shape_pair(source, target).is_some_and(|(from, to)| {
                 let views = self.context.structural_views();
                 (views.converts(from, to) || views.copies(from, to))
@@ -717,4 +758,14 @@ impl FunctionEmitter<'_> {
             "{{ let smelt_view_any = ::std::rc::Rc::clone(&smelt_struct_value.0).smelt_any(); {text} }}"
         )))
     }
+}
+
+/// Whether `null` is part of the type `ty`.
+fn mentions_null(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.get(ty).is_some_and(|kind| {
+        matches!(
+            kind,
+            Type::Optional(_, Absence::Null) | Type::None(Absence::Null)
+        ) || kind.children().any(|child| mentions_null(mir, child))
+    })
 }

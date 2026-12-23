@@ -27,7 +27,7 @@ console.log(named(c, 3), c.show());
 const words = new Words();
 console.log(write(words, "b"), words.v);
 const empty: Num = {};
-console.log(write(empty, 4), empty.v, "v" in empty);
+console.log(named(empty, 4), empty.v, "v" in empty);
 
 // A required property seen as an optional one.
 const pt: Pt = { v: 1, tag: "t" };
@@ -44,6 +44,34 @@ console.log(erased(text, "s"), text.v);
 console.log(erased(pt, 6), pt.v);
 loose(a);
 console.log(a.v);
+
+// A record of a generic function, handed on as a dictionary, whether its type is
+// written in place, named or an interface.
+interface Box<T> { v: T }
+type Named<T> = { v: T };
+function put<T>(items: Record<string, T>, value: T): void { items.v = value; }
+function hold<T>(first: T, second: T): T { const it: { v: T } = { v: first }; put(it, second); return it.v; }
+function holdNamed<T>(first: T, second: T): T { const it: Named<T> = { v: first }; put(it, second); return it.v; }
+function holdBox<T>(first: T, second: T): T { const it: Box<T> = { v: first }; set(it, second); return it.v; }
+console.log(hold(1, 2), hold("a", "b"), holdNamed(1, 2), holdNamed("a", "b"), holdBox(1, 2));
+const other: Slot<number> = { v: 1 };
+console.log(write(other, 2), other.v);
+
+// Records and dictionaries of two lists, joined in one: each element is still
+// the caller's object.
+function join<T>(left: { v: T }[], right: Record<string, T>[]) { return [...left, ...right]; }
+function joinBoxes<T>(left: Box<T>[], right: Record<string, T>[]): (Box<T> | Record<string, T>)[] { return [...left, ...right]; }
+const leftItem = { v: 1 };
+const leftBox: Box<number> = { v: 1 };
+const rightItem: Record<string, number> = { v: 2 };
+const joined = join([leftItem], [rightItem]);
+joined[0].v = 5;
+joined[1].v = 6;
+console.log(leftItem.v, rightItem.v);
+const joinedBoxes = joinBoxes([leftBox], [rightItem]);
+joinedBoxes[0].v = 7;
+joinedBoxes[1].v = 8;
+console.log(leftBox.v, rightItem.v);
 
 // A parameter kept after the call.
 let held: { v?: number } | undefined;
