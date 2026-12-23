@@ -493,12 +493,13 @@ fn retype_body(
     }
     let (indexed, reassigned) = useful_locals(blocks, locals, types, &definitions);
     let stepped = stepped_locals(blocks, &definitions);
+    let lengths = compared_lengths(blocks, &candidates, &definitions, &accepted);
     let widths = choose_widths(
         blocks,
         &candidates,
         &accepted,
         &hulls,
-        [&indexed, &reassigned, &stepped],
+        [&indexed, &reassigned, &stepped, &lengths],
     );
     if widths.is_empty() {
         return false;
@@ -624,6 +625,65 @@ fn useful_locals(
         }
     }
     (useful, reassigned)
+}
+
+/// Accepted locals that only hold a `.length`, and are only read by
+/// comparisons between integers: `xs.length === 0` is `xs.len() == 0`, and no
+/// use needs a conversion.
+fn compared_lengths(
+    blocks: &[BasicBlock],
+    candidates: &Candidates,
+    definitions: &Definitions,
+    accepted: &LocalSet,
+) -> LocalSet {
+    let mut lengths: LocalSet = definitions
+        .iter()
+        .filter(|(local, sites)| {
+            accepted.contains(local)
+                && sites.iter().all(|site| {
+                    matches!(
+                        &blocks[site.block].statements[site.statement],
+                        Statement::Assign {
+                            value: Rvalue::Len { .. },
+                            ..
+                        } | Statement::AssignPlace {
+                            value: Rvalue::Len { .. },
+                            ..
+                        }
+                    )
+                })
+        })
+        .map(|(local, _)| *local)
+        .collect();
+    for block in blocks {
+        for statement in &block.statements {
+            if let Statement::Assign { value, .. } = statement
+                && accepted_comparison(value, candidates, accepted).is_some()
+            {
+                continue;
+            }
+            statement.read_locals(|local| {
+                lengths.remove(&local);
+            });
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.reads(|operand| {
+                operand.read_locals(&mut |local| {
+                    lengths.remove(&local);
+                });
+            });
+            if let Terminator::Call {
+                callee: crate::Callee::Op(op, _),
+                ..
+            } = terminator
+            {
+                op.read_locals(|local| {
+                    lengths.remove(&local);
+                });
+            }
+        }
+    }
+    lengths
 }
 
 /// Candidates defined at least once as `a + b` or `a - b`.
@@ -1408,13 +1468,14 @@ fn union(parents: &mut HashMap<LocalId, LocalId>, left: LocalId, right: LocalId)
 /// one width so every integer-closed operation is between equal Rust types. The
 /// group is `usize` when every value of every member is non-negative and no
 /// member is compared with a negative constant, else `i64`. Groups that are
-/// neither list-indexed nor counters (see [`useful_locals`]) are left out.
+/// neither list-indexed, counters (see [`useful_locals`]) nor made of
+/// [`compared_lengths`] are left out.
 fn choose_widths(
     blocks: &[BasicBlock],
     candidates: &Candidates,
     accepted: &HashSet<LocalId>,
     hulls: &HashMap<LocalId, Interval>,
-    [indexed, reassigned, stepped]: [&HashSet<LocalId>; 3],
+    [indexed, reassigned, stepped, lengths]: [&HashSet<LocalId>; 4],
 ) -> HashMap<LocalId, IntWidth> {
     let mut parents: HashMap<LocalId, LocalId> = HashMap::new();
     let mut signed_roots: HashSet<LocalId> = HashSet::new();
@@ -1488,6 +1549,17 @@ fn choose_widths(
         .iter()
         .map(|local| (*local, find(&mut parents, *local)))
         .collect();
+    let mixed_roots: HashSet<LocalId> = members
+        .iter()
+        .filter(|(local, _)| !lengths.contains(local))
+        .map(|(_, root)| *root)
+        .collect();
+    useful_roots.extend(
+        members
+            .iter()
+            .map(|(_, root)| *root)
+            .filter(|root| !mixed_roots.contains(root)),
+    );
     members
         .into_iter()
         .filter(|(_, root)| useful_roots.contains(root))
@@ -1812,7 +1884,8 @@ mod tests {
     /// (`proofs/cases/intervals.json`, format in `docs/antt-proofs.md`).
     #[test]
     fn intervals_answer_the_shared_cases() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../proofs/cases/intervals.json");
+        // Tests run in the package folder.
+        let path = "../../proofs/cases/intervals.json";
         let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
         let file: serde_json::Value =
             serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -2030,6 +2103,20 @@ mod tests {
              return (xs[k] ?? 100) + k; }\nconsole.log(f([1]));\n",
         );
         assert_eq!(binding_type(&output, "f", "k"), "i64", "{output}");
+    }
+
+    /// A length that is only compared is compared as the integer it is; one that
+    /// is also printed keeps its `number` type.
+    #[test]
+    fn length_that_is_only_compared_is_usize() {
+        let output = optimized(
+            "function empty(xs: number[]): boolean { return xs.length === 0; }\n\
+             function told(xs: number[]): number { const n = xs.length; \
+             if (n > 2) { return n; } return 0; }\n\
+             console.log(empty([1]), told([1]));\n",
+        );
+        assert!(output.contains(" temp: usize"), "{output}");
+        assert_eq!(binding_type(&output, "told", "n"), "Float", "{output}");
     }
 
     #[test]

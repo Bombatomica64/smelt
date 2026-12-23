@@ -139,10 +139,10 @@ fn assert_closed(zone: &Zone, context: &Value) {
 
 #[test]
 fn zones_answer_the_shared_cases() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../proofs/cases/zones.json");
+    // Tests run in the package folder.
+    let path = "../../proofs/cases/zones.json";
     let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
-    let file: Value =
-        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let file: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}: {error}"));
     let cases = items(&file["cases"]);
     assert!(!cases.is_empty(), "zones.json has no cases");
     for case in cases {
