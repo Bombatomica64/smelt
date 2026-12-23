@@ -48,16 +48,16 @@ function describe(name: string, original: number[], result: number[]): void {
   console.log(name, original === result, seen, original.join(), result.join());
 }
 
-describe("alias", ...pair(same));
-describe("spread", ...pair(spread));
-describe("slice", ...pair(sliced));
-describe("from", ...pair(from));
-describe("concat", ...pair(joined));
-
-function pair(make: (xs: number[]) => number[]): [number[], number[]] {
-  const original = [1, 2, 3];
-  return [original, make(original)];
-}
+const a = [1, 2, 3];
+describe("alias", a, same(a));
+const b = [1, 2, 3];
+describe("spread", b, spread(b));
+const c = [1, 2, 3];
+describe("slice", c, sliced(c));
+const d = [1, 2, 3];
+describe("from", d, from(d));
+const e = [1, 2, 3];
+describe("concat", e, joined(e));
 
 const left = [1];
 const right = [2];
