@@ -56,6 +56,12 @@ pub trait Pass {
     fn name(&self) -> &'static str {
         std::any::type_name::<Self>()
     }
+
+    /// Whether codegen needs this pass's rewrite to emit Rust that compiles,
+    /// so [`try_optimize_limited`] never leaves it out.
+    fn is_required(&self) -> bool {
+        false
+    }
 }
 
 /// Upper bound on [`optimize`]'s fixpoint rounds.
@@ -167,12 +173,14 @@ pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
     run_pipeline(mir, &mut PassBudget::unlimited())
 }
 
-/// [`try_optimize`] stopped after `limit` changes: a pass run that leaves the
-/// MIR as it was costs nothing. Returns the pass behind each change, in order.
+/// [`try_optimize`] stopped after `limit` changes made by optional passes: a
+/// pass run that leaves the MIR as it was costs nothing. Returns the pass behind
+/// each counted change, in order.
 ///
 /// A test hook, for bisecting wrong output to the pass that introduced it
-/// (`smelt-codegen-rust`'s `random_programs` test): every prefix of the
-/// pipeline is a valid program, because no pass is required for correctness.
+/// (`smelt-codegen-rust`'s `random_programs` test). Any prefix of the pipeline
+/// must give a program that compiles and behaves as the source does; the passes
+/// that does not hold without ([`Pass::is_required`]) run whatever the limit.
 ///
 /// # Errors
 ///
@@ -212,8 +220,8 @@ impl PassBudget {
         self.limit.is_some_and(|limit| self.applied.len() >= limit)
     }
 
-    /// Runs one pass, unless the budget is spent, and re-establishes and checks
-    /// the MIR's invariants after it. Returns whether the pass changed the MIR.
+    /// Runs one optional pass, unless the budget is spent. Returns whether it
+    /// changed the MIR.
     fn run(
         &mut self,
         mir: &mut Mir,
@@ -223,14 +231,25 @@ impl PassBudget {
         if self.is_spent() {
             return Ok(false);
         }
-        let changed = pass(mir);
+        let changed = run_checked(mir, name, pass)?;
         if changed {
             self.applied.push(name);
         }
-        after_pass(mir);
-        check_after(mir, name)?;
         Ok(changed)
     }
+}
+
+/// Runs one pass, then re-establishes and checks the MIR's invariants. Returns
+/// whether the pass changed the MIR.
+fn run_checked(
+    mir: &mut Mir,
+    name: &'static str,
+    pass: impl FnOnce(&mut Mir) -> bool,
+) -> Result<bool, OptimizeError> {
+    let changed = pass(mir);
+    after_pass(mir);
+    check_after(mir, name)?;
+    Ok(changed)
 }
 
 /// The whole pipeline, as far as `budget` allows.
@@ -253,7 +272,13 @@ fn run_fixpoint(
     for _ in 0..MAX_OPTIMIZE_ROUNDS {
         changing.clear();
         for pass in passes {
-            if budget.run(mir, pass.name(), |mir| pass.run(mir))? {
+            let run = |mir: &mut Mir| pass.run(mir);
+            let changed = if pass.is_required() {
+                run_checked(mir, pass.name(), run)?
+            } else {
+                budget.run(mir, pass.name(), run)?
+            };
+            if changed {
                 changing.push(pass.name());
             }
         }

@@ -44,6 +44,7 @@ percent-encoding = { version = "2" }
 phf = { version = "0.14", features = ["macros"] }
 phf_shared = { version = "0.14" }
 potential_utf = { version = "0.1", default-features = false, features = ["alloc", "zerovec"] }
+rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "sys_rng"] }
 regex = { version = "1" }
 regex-automata = { version = "0.4", default-features = false, features = ["dfa", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
 regex-syntax = { version = "0.8" }
@@ -83,6 +84,7 @@ phf = { version = "0.14", features = ["macros"] }
 phf_shared = { version = "0.14" }
 proc-macro2 = { version = "1" }
 quote = { version = "1" }
+rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "sys_rng"] }
 regex = { version = "1" }
 regex-automata = { version = "0.4", default-features = false, features = ["dfa", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
 regex-syntax = { version = "0.8" }
@@ -97,6 +99,7 @@ unicode-normalization = { version = "0.1" }
 
 [target.x86_64-unknown-linux-gnu.dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
+getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
 libc = { version = "0.2" }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "ioctl", "no_std", "prctl"] }
 rustix = { version = "1", features = ["event", "fs", "process"] }
@@ -104,6 +107,7 @@ simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
 zeroize = { version = "1", features = ["derive"] }
 
 [target.x86_64-unknown-linux-gnu.build-dependencies]
+getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
 libc = { version = "0.2" }
 zeroize = { version = "1", features = ["derive"] }
 

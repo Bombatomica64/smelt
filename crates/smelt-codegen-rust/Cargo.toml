@@ -49,6 +49,9 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 insta = "1.49"
+# Draws and shrinks the programs of `tests/random_programs`.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+serde_json = { workspace = true }
 smelt-frontend-py = { path = "../smelt-frontend-py" }
 smelt-frontend-ts = { path = "../smelt-frontend-ts" }
 smelt-specialize = { path = "../smelt-specialize" }

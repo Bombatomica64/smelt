@@ -45,7 +45,7 @@ pub(crate) fn emit_program(source: &str, crate_name: &str, crate_dir: &Path) {
 /// They finish in well under a second; the bound turns a defect that makes a
 /// generated program loop into a failure naming it, instead of a hung suite.
 /// `SMELT_TEST_RUN_TIMEOUT_SECS` overrides it for a slow machine.
-fn generated_run_limit() -> Duration {
+pub(crate) fn generated_run_limit() -> Duration {
     let secs = std::env::var("SMELT_TEST_RUN_TIMEOUT_SECS")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
@@ -95,7 +95,7 @@ pub(crate) fn generated_targets_root() -> PathBuf {
 /// `cargo test`) or by the working directory (a generated crate in the temp
 /// directory: the default toolchain), so the same tier built its dependencies
 /// with two compilers depending on how it was started.
-fn nested_rustc() -> std::ffi::OsString {
+pub(crate) fn nested_rustc() -> std::ffi::OsString {
     std::env::var_os("RUSTC").unwrap_or_else(|| {
         let beside = Path::new(env!("CARGO")).with_file_name("rustc");
         if beside.exists() {
@@ -243,7 +243,7 @@ fn drain<R: io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHand
 
 /// Runs `command` to completion, or kills it after `limit` and returns `None`.
 /// Both pipes are drained on their own threads so a full pipe cannot stall it.
-fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
+pub(crate) fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -455,7 +455,7 @@ pub(crate) struct NodeVerdict {
 
 /// Whether a `node` that runs TypeScript (`--experimental-transform-types`,
 /// Node 22.7 or later) is on `PATH`.
-fn node_runs_typescript() -> bool {
+pub(crate) fn node_runs_typescript() -> bool {
     static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *PROBE.get_or_init(|| {
         let Ok(output) = Command::new("node").arg("--version").output() else {
