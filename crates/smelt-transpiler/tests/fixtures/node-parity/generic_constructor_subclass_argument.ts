@@ -31,3 +31,8 @@ class Noted<T> {
   read(input: string): string { return this.note(this.parser.parse(input).value); }
 }
 console.log(new Noted(inner, (value) => value.toFixed(3)).read("ab"));
+type Named<T> = { parser: Parser<T>; label: (value: T) => string };
+function named<T>(parser: Parser<T>, label: (value: T) => string): Named<T> { return { parser, label }; }
+const one = named<number>(inner, (value) => "n" + value.toFixed(1));
+const same = one;
+console.log(same.label(same.parser.parse("abc").value), same.parser === inner);
