@@ -1011,7 +1011,7 @@ fn manifest_type_renames(
     let mut seen = HashMap::<&str, usize>::new();
     let mut renames = HashMap::<ModuleKey, HashMap<String, String>>::new();
     for (source, names) in sources.iter().zip(declared) {
-        let mut renamed = HashMap::new();
+        let mut spellings = HashMap::new();
         for name in names {
             let total = totals.get(name.as_str()).copied().unwrap_or(1);
             if total == 1 {
@@ -1033,11 +1033,11 @@ fn manifest_type_renames(
             } else {
                 format!("{name}_{ordinal}")
             };
-            renamed.insert(name.clone(), rendered);
+            spellings.insert(name.clone(), rendered);
         }
-        if !renamed.is_empty() {
+        if !spellings.is_empty() {
             let module = ModuleKey::of_path(&source.path.display().to_string());
-            renames.insert(module, renamed);
+            renames.insert(module, spellings);
         }
     }
     if std::env::var_os("SMELT_DEBUG_TYPE_RENAMES").is_some() {

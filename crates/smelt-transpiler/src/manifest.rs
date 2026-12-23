@@ -351,7 +351,7 @@ impl DependencyCollector {
         let relative = path.strip_prefix(&self.exclusion_base).unwrap_or(path);
         self.excludes
             .iter()
-            .any(|pattern| path_matches_glob(&relative, pattern))
+            .any(|pattern| path_matches_glob(relative, pattern))
     }
 }
 
@@ -669,7 +669,7 @@ fn resolve_typescript_path(
     importer: &Path,
     module: &str,
 ) -> Option<PathBuf> {
-    if let Ok(resolution) = resolver.resolve_file(importer.to_path_buf(), module) {
+    if let Ok(resolution) = resolver.resolve_file(importer, module) {
         let path = overlay.redirect(resolution.into_path_buf());
         if overlay.is_laid(&path) || SourceLang::from_path(&path.display().to_string()).is_ok() {
             return Some(path);
