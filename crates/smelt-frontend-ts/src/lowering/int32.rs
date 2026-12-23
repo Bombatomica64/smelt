@@ -475,6 +475,98 @@ impl Int32Prover<'_> {
             _ => Err(Unproven::Number),
         }
     }
+
+    /// Ranges a test `cond == sense` gives to the int32 locals it compares.
+    ///
+    /// Understands `<`, `<=`, `>`, `>=` between an int32 local and an
+    /// expression with a proven range, `&&` when `sense` is true and `||` when
+    /// it is false.
+    fn refine_from(&self, cond: ExprId, sense: bool, refined: &mut HashMap<LocalId, (i128, i128)>) {
+        // `a && b` is `a ? b : false`, and `a || b` is `a ? true : b`: the
+        // constant arm is not the one taken when the test comes out otherwise.
+        if let ExprKind::Conditional {
+            cond: test,
+            then_expr,
+            else_expr,
+        } = self.expr(cond).kind
+        {
+            let constant = |id: ExprId| match self.expr(id).kind {
+                ExprKind::Literal(Literal::Bool(value)) => Some(value),
+                _ => None,
+            };
+            if constant(else_expr) == Some(!sense) {
+                self.refine_from(test, true, refined);
+                self.refine_from(then_expr, sense, refined);
+            } else if constant(then_expr) == Some(!sense) {
+                self.refine_from(test, false, refined);
+                self.refine_from(else_expr, sense, refined);
+            }
+            return;
+        }
+        let ExprKind::BinOp { op, lhs, rhs } = self.expr(cond).kind else {
+            if let ExprKind::UnaryOp {
+                op: UnaryOp::Not,
+                operand,
+            } = self.expr(cond).kind
+            {
+                self.refine_from(operand, !sense, refined);
+            }
+            return;
+        };
+        if (op == BinOp::And && sense) || (op == BinOp::Or && !sense) {
+            self.refine_from(lhs, sense, refined);
+            self.refine_from(rhs, sense, refined);
+            return;
+        }
+        let op = if sense {
+            op
+        } else {
+            match op {
+                BinOp::Lt => BinOp::Gte,
+                BinOp::Lte => BinOp::Gt,
+                BinOp::Gt => BinOp::Lte,
+                BinOp::Gte => BinOp::Lt,
+                _ => return,
+            }
+        };
+        let local_of = |side: ExprId| match &self.expr(side).kind {
+            ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToFloat,
+                operand,
+            } => match self.expr(*operand).kind {
+                ExprKind::Local(local)
+                    if int32_slot(self.types, self.expr(*operand).ty) == Some(false) =>
+                {
+                    Some(local)
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut narrow = |local: LocalId, lo: i128, hi: i128| {
+            let entry = refined.entry(local).or_insert((INT32_MIN, INT32_MAX));
+            entry.0 = entry.0.max(lo);
+            entry.1 = entry.1.min(hi);
+        };
+        if let (Some(local), Ok(bound)) = (local_of(lhs), self.interval(rhs)) {
+            match op {
+                BinOp::Lt => narrow(local, INT32_MIN, bound.1 - 1),
+                BinOp::Lte => narrow(local, INT32_MIN, bound.1),
+                BinOp::Gt => narrow(local, bound.0 + 1, INT32_MAX),
+                BinOp::Gte => narrow(local, bound.0, INT32_MAX),
+                _ => {}
+            }
+        }
+        if let (Some(local), Ok(bound)) = (local_of(rhs), self.interval(lhs)) {
+            match op {
+                BinOp::Gt => narrow(local, INT32_MIN, bound.1 - 1),
+                BinOp::Gte => narrow(local, INT32_MIN, bound.1),
+                BinOp::Lt => narrow(local, bound.0 + 1, INT32_MAX),
+                BinOp::Lte => narrow(local, bound.0, INT32_MAX),
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Whether an expression reads a slot (so an int32 type on it is a proven
@@ -1549,9 +1641,15 @@ impl ModuleBuilder<'_> {
     /// captures it: then the local still holds the value the test saw.
     fn refinements(&self, body: &Body, walk: &StoreWalk<'_>) -> HashMap<LocalId, (i128, i128)> {
         let mut refined = walk.constants.clone();
+        let nothing_known = HashMap::new();
+        let tests = Int32Prover {
+            body,
+            types: &self.ctx.krate.types,
+            refined: &nothing_known,
+        };
         for guard in &walk.guards {
             let mut candidate = HashMap::new();
-            self.refine_from(body, guard.cond, guard.sense, &mut candidate);
+            tests.refine_from(guard.cond, guard.sense, &mut candidate);
             #[expect(
                 clippy::iter_over_hash_type,
                 reason = "intersecting ranges per local commutes"
@@ -1576,111 +1674,6 @@ impl ModuleBuilder<'_> {
             }
         }
         refined
-    }
-
-    /// Ranges a test `cond == sense` gives to the int32 locals it compares.
-    ///
-    /// Understands `<`, `<=`, `>`, `>=` between an int32 local and an
-    /// expression with a proven range, `&&` when `sense` is true and `||` when
-    /// it is false.
-    fn refine_from(
-        &self,
-        body: &Body,
-        cond: ExprId,
-        sense: bool,
-        refined: &mut HashMap<LocalId, (i128, i128)>,
-    ) {
-        // `a && b` is `a ? b : false`, and `a || b` is `a ? true : b`: the
-        // constant arm is not the one taken when the test comes out otherwise.
-        if let ExprKind::Conditional {
-            cond: test,
-            then_expr,
-            else_expr,
-        } = body.exprs[cond.0 as usize].kind
-        {
-            let constant = |id: ExprId| match body.exprs[id.0 as usize].kind {
-                ExprKind::Literal(Literal::Bool(value)) => Some(value),
-                _ => None,
-            };
-            if constant(else_expr) == Some(!sense) {
-                self.refine_from(body, test, true, refined);
-                self.refine_from(body, then_expr, sense, refined);
-            } else if constant(then_expr) == Some(!sense) {
-                self.refine_from(body, test, false, refined);
-                self.refine_from(body, else_expr, sense, refined);
-            }
-            return;
-        }
-        let ExprKind::BinOp { op, lhs, rhs } = body.exprs[cond.0 as usize].kind else {
-            if let ExprKind::UnaryOp {
-                op: UnaryOp::Not,
-                operand,
-            } = body.exprs[cond.0 as usize].kind
-            {
-                self.refine_from(body, operand, !sense, refined);
-            }
-            return;
-        };
-        if (op == BinOp::And && sense) || (op == BinOp::Or && !sense) {
-            self.refine_from(body, lhs, sense, refined);
-            self.refine_from(body, rhs, sense, refined);
-            return;
-        }
-        let op = if sense {
-            op
-        } else {
-            match op {
-                BinOp::Lt => BinOp::Gte,
-                BinOp::Lte => BinOp::Gt,
-                BinOp::Gt => BinOp::Lte,
-                BinOp::Gte => BinOp::Lt,
-                _ => return,
-            }
-        };
-        let empty = HashMap::new();
-        let prover = Int32Prover {
-            body,
-            types: &self.ctx.krate.types,
-            refined: &empty,
-        };
-        let local_of = |side: ExprId| match &body.exprs[side.0 as usize].kind {
-            ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToFloat,
-                operand,
-            } => match body.exprs[operand.0 as usize].kind {
-                ExprKind::Local(local)
-                    if int32_slot(&self.ctx.krate.types, body.exprs[operand.0 as usize].ty)
-                        == Some(false) =>
-                {
-                    Some(local)
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        let mut narrow = |local: LocalId, lo: i128, hi: i128| {
-            let entry = refined.entry(local).or_insert((INT32_MIN, INT32_MAX));
-            entry.0 = entry.0.max(lo);
-            entry.1 = entry.1.min(hi);
-        };
-        if let (Some(local), Ok(bound)) = (local_of(lhs), prover.interval(rhs)) {
-            match op {
-                BinOp::Lt => narrow(local, INT32_MIN, bound.1 - 1),
-                BinOp::Lte => narrow(local, INT32_MIN, bound.1),
-                BinOp::Gt => narrow(local, bound.0 + 1, INT32_MAX),
-                BinOp::Gte => narrow(local, bound.0, INT32_MAX),
-                _ => {}
-            }
-        }
-        if let (Some(local), Ok(bound)) = (local_of(rhs), prover.interval(lhs)) {
-            match op {
-                BinOp::Gt => narrow(local, INT32_MIN, bound.1 - 1),
-                BinOp::Gte => narrow(local, INT32_MIN, bound.1),
-                BinOp::Lt => narrow(local, bound.0 + 1, INT32_MAX),
-                BinOp::Lte => narrow(local, bound.0, INT32_MAX),
-                _ => {}
-            }
-        }
     }
 
     /// Whether `stmt` itself assigns `local`.
