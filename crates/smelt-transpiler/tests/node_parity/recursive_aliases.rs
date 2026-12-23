@@ -103,3 +103,14 @@ fn an_imported_alias_is_the_declared_type() -> TestResult {
 fn a_non_regular_alias_terminates() -> TestResult {
     verified_program("recursive_alias_non_regular", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a type parameter that is an arm by itself or the
+/// value of a dictionary arm, in a recursive alias and in the fields of a
+/// generic record.
+///
+/// Such a union has no enum of its own, so the record stores it erased at every
+/// instantiation, and each write and read of the field agrees on that.
+#[test]
+fn a_type_parameter_may_be_an_arm() -> TestResult {
+    verified_program("recursive_alias_parameter_arm", &[]).map(drop)
+}

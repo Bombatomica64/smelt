@@ -330,27 +330,42 @@ impl FunctionEmitter<'_> {
         fields
             .into_iter()
             .map(|mut field| {
-                // A union with a type-parameter member has no Rust generic to
-                // carry it, so the struct declares the field erased whatever the
-                // record is instantiated at: every read and adapter sees that.
-                let stored_erased = self.union_member_is_type_param(field.ty);
-                field.ty = match self.existing_type_id(Type::Unknown) {
-                    Some(unknown) if stored_erased => unknown,
-                    _ => substitute_existing_type(self.mir, field.ty, &substitutions),
-                };
+                // A declared union without an enum of its own is stored erased
+                // whatever the record is instantiated at: every write, read and
+                // adapter sees the declared storage, not the instance's enum.
+                if !self.is_stored_as_declared(field.ty) {
+                    field.ty = substitute_existing_type(self.mir, field.ty, &substitutions);
+                } else if self.is_erased_union(field.ty)
+                    && let Some(unknown) = self.existing_type_id(Type::Unknown)
+                {
+                    field.ty = unknown;
+                }
                 field
             })
             .collect()
     }
 
-    /// Whether `ty` is a union one of whose members is a type parameter.
-    fn union_member_is_type_param(&self, ty: TypeId) -> bool {
-        matches!(
-            self.mir.types.get(ty),
-            Some(Type::Union(members)) if members.iter().any(|member| {
-                matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. }))
-            })
-        )
+    /// Whether the field type `ty` of a generic record is stored the same at
+    /// every instantiation: the type parameters it mentions all stand inside a
+    /// union that is stored erased (`T | string`, `(E<T> | { leaf: T })[]`).
+    fn is_stored_as_declared(&self, ty: TypeId) -> bool {
+        if !crate::deep_equality::mentions_type_param(self.mir, ty, 0) {
+            return false;
+        }
+        match self.mir.types.get(ty) {
+            Some(Type::Union(_)) => self.is_erased_union(ty),
+            Some(Type::TypeParam { .. }) | None => false,
+            Some(container) => container.children().all(|child| {
+                !crate::deep_equality::mentions_type_param(self.mir, child, 0)
+                    || self.is_stored_as_declared(child)
+            }),
+        }
+    }
+
+    /// Whether `ty` is a union without a generated enum.
+    fn is_erased_union(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Union(_)))
+            && !self.context.is_stored_union(self.mir, ty)
     }
 
     /// Returns whether a generated storage type is an interface-shaped record.
