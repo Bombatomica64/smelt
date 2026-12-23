@@ -57,3 +57,43 @@ fn a_union_of_classes_enters_a_base_slot() -> TestResult {
         format!("no arm of the union is excluded at `A`:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: an instance of a subclass that adds no field prints
+/// its own class's name through a slot of the class above: by itself, inside an
+/// array, an object, a `Map` and a generic class, through a type parameter and
+/// an `unknown`.
+///
+/// Type preservation: the slots stay typed at the base class, by value.
+///
+/// Planted defect (2026-12-23, restored after): what is printed ignored.
+#[test]
+fn a_subclass_prints_its_name_in_a_base_slot() -> TestResult {
+    let program = verified_program("subclass_name_in_a_base_slot", &[])?;
+    ensure(
+        program.contains("SmeltList<Animal>"),
+        format!("expected a list typed at the base class:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: `constructor` of such an instance is its own class,
+/// read for its name and compared. Nothing is printed here, so this is the only
+/// operation that asks.
+///
+/// Planted defect (2026-12-23, restored after): `constructor` reads ignored.
+#[test]
+fn a_subclass_keeps_its_constructor_in_a_base_slot() -> TestResult {
+    verified_program("subclass_constructor_in_a_base_slot", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: the fields a stored subclass adds print with the
+/// class of the instances they hold; also when the subclass reaches the slot in
+/// two steps, and when the slot is an interface its class conforms to.
+///
+/// Planted defect (2026-12-23, restored after): the stored classes' fields
+/// ignored.
+#[test]
+fn a_stored_subclass_prints_the_names_in_its_fields() -> TestResult {
+    verified_program("subclass_field_in_a_base_slot", &[])?;
+    Ok(())
+}

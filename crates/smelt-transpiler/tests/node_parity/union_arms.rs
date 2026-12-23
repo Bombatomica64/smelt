@@ -1,0 +1,66 @@
+//! A value of one union in a slot of another.
+
+use crate::common::{TestResult, ensure};
+use crate::{build_fixture, run_in_zone, verified_program};
+
+/// Behaviour, against Node: an object enters the arm of another union that
+/// TypeScript assigns it to. By the discriminant alone when two arms have the
+/// same fields, by the fields when there is none, by the run-time value when
+/// one type names several arms; and with the optional field absent where the
+/// whole union converts through its run-time value.
+///
+/// Type preservation: each conversion goes arm by arm between the generated
+/// structs, never through the erased carrier, and an arm that
+/// enters one of the target's does not throw.
+#[test]
+fn a_value_enters_the_arm_typescript_assigns_it_to() -> TestResult {
+    let program = verified_program("union_arm_by_discriminant", &[])?;
+    // Each names an arm that enters one of the target's, as the excluded arm.
+    for excluded in [
+        r#", "Named")"#,
+        r#", "Switch")"#,
+        r#", "Half")"#,
+        r#", "Metre")"#,
+        r#", "Foot")"#,
+        r#", "InPx")"#,
+        r#", "InEm")"#,
+    ] {
+        ensure(
+            !program.contains(excluded),
+            format!("an arm that fits throws, `{excluded}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: the object an arm of another union holds is the
+/// one that entered it, so a write through the slot reaches the caller, `===`
+/// holds, and the object keeps the keys the slot does not declare.
+///
+/// Type preservation: the two unions' structs share one cell
+/// (`structural_views`), so no arm is copied field by field.
+#[test]
+fn an_object_in_another_unions_arm_is_the_same_object() -> TestResult {
+    let program = verified_program("union_arm_keeps_the_object", &[])?;
+    ensure(
+        !program.contains("RoundInner { kind: smelt_struct_value")
+            && !program.contains("BlockInner { kind: smelt_struct_value"),
+        format!("no arm is copied:\n{program}"),
+    )
+}
+
+/// An object that TypeScript assigns to an arm, but whose storage has no place
+/// for a property that arm declares, stops with an error that says so: entering
+/// as a copy, it would lose `b.extra = 4` without a word. NOT what Node does
+/// (it prints `{"k":"s","w":"a!","extra":4}`). Making the two types share the
+/// object removes this error and this test.
+#[test]
+fn an_object_that_would_be_copied_says_so() -> TestResult {
+    let (_, project) = build_fixture("union_arm_would_copy", &[])?;
+    run_in_zone(
+        &project,
+        "union_arm_would_copy",
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        "{\"k\":\"n\",\"v\":1}\nTypeError Smelt union cast: S1 would have to be copied to become N | S2: S1 has no property extra\n",
+    )
+}
