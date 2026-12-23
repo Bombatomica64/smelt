@@ -925,6 +925,7 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 /// An empty list with room for `items` elements, at most 64 KiB of them.
 #[allow(dead_code)]
 fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }

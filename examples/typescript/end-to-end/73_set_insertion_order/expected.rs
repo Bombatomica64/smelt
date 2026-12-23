@@ -914,6 +914,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5222,14 +5226,16 @@ fn main() {
     let mut _smelt_tmp_62: SmeltList<JsString>;
     let mut _smelt_tmp_63: SmeltPrimSet<JsString>;
     let mut _smelt_tmp_64: bool;
+    let _smelt_tmp_66: usize;
     let _smelt_tmp_11: SmeltList<JsString> = Into::<SmeltList<_>>::into(JsString::from("hello").code_point_strings());
     let letters: SmeltPrimSet<JsString> = _smelt_tmp_11.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
     let _smelt_tmp_13: SmeltList<JsString> = Into::<SmeltList<_>>::into(letters.iter().collect::<Vec<_>>());
     let _smelt_tmp_14: JsString = JsString::join(_smelt_tmp_13.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_14); };
-    seen = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_17 = Into::<Vec<_>>::into(letters.iter().collect::<Vec<_>>());
     _smelt_tmp_18 = 0;
+    _smelt_tmp_66 = _smelt_tmp_17.len();
+    seen = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_66));
     loop {
     _smelt_tmp_19 = _smelt_tmp_17.len();
     _smelt_tmp_20 = _smelt_tmp_18 < _smelt_tmp_19;

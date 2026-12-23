@@ -952,6 +952,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -6336,6 +6340,7 @@ fn main() {
     let mut _smelt_tmp_96: JsString;
     let mut _smelt_tmp_100: Todo;
     let mut _smelt_tmp_105: f64;
+    let _smelt_tmp_110: usize;
     SMELT_GLOBAL_PLAIN_0.with(|_| ());
     let _smelt_tmp_19: Todo = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_20: JsString = JsString::from(smelt_json_text(&_smelt_tmp_19).expect("JSON serialization failed"));
@@ -6370,7 +6375,8 @@ fn main() {
     numbers = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![0.0, _smelt_tmp_38, 1.0, _smelt_tmp_39, 1.5, _smelt_tmp_40, _smelt_tmp_41, f64::NAN, f64::INFINITY, _smelt_tmp_42, 1000000000000000000000.0, 0.0000001, 0.000001, 123456789012345683968.0, _smelt_tmp_43, _smelt_tmp_45, 9007199254740992.0, 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0, _smelt_tmp_46, 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005]; smelt_list_items }));
     _smelt_tmp_48 = JsString::from(smelt_json_text(&numbers.clone()).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_48); };
-    weights = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![]; smelt_list_items }));
+    _smelt_tmp_110 = numbers.len();
+    weights = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_110));
     _smelt_tmp_51 = 0;
     loop {
     _smelt_tmp_52 = numbers.len();

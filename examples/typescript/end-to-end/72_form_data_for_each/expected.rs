@@ -914,6 +914,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5879,13 +5883,16 @@ fn main() {
     let mut _smelt_tmp_80: usize;
     let mut _smelt_tmp_81: usize;
     let mut _smelt_tmp_82: bool;
+    let mut _smelt_tmp_88: usize;
+    let mut _smelt_tmp_89: usize;
     let form: SmeltFormData = SmeltFormData::new();
     let _smelt_tmp_25: () = form.clone().append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("1")).to_string()));
     let _smelt_tmp_26: () = form.clone().append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("2")).to_string()));
     let _smelt_tmp_27: () = form.clone().append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("3")).to_string()));
-    let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     let _smelt_tmp_29: SmeltList<(JsString, SmeltUnion7)> = Into::<SmeltList<_>>::into(SmeltList::new(form.clone().entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion7::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion7::M1(smelt_file) })).collect::<Vec<_>>()));
     let mut _smelt_tmp_30: usize = 0;
+    let _smelt_tmp_87: usize = _smelt_tmp_29.len();
+    let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_87));
     loop {
     _smelt_tmp_31 = _smelt_tmp_29.len();
     _smelt_tmp_32 = _smelt_tmp_30 < _smelt_tmp_31;
@@ -5907,9 +5914,10 @@ fn main() {
     }
     _smelt_tmp_45 = JsString::join(seen.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_45); };
-    values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_48 = Into::<SmeltList<_>>::into(SmeltList::new(form.clone().values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion7::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion7::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_49 = 0;
+    _smelt_tmp_88 = _smelt_tmp_48.len();
+    values = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_88));
     loop {
     _smelt_tmp_50 = _smelt_tmp_48.len();
     _smelt_tmp_51 = _smelt_tmp_49 < _smelt_tmp_50;
@@ -5943,9 +5951,10 @@ fn main() {
     }
     let _ = { println!("{}", smelt_console_number(present)); };
     map = SmeltJsMap::from([(JsString::from("x"), 1.0), (JsString::from("y"), 2.0)]);
-    pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_67 = Into::<Vec<_>>::into(map.clone().iter().filter(|(smelt_key, _)| !smelt_key.starts_with("__smelt_symbol") && !smelt_key.starts_with("__smelt_proto:") && !smelt_key.starts_with("__smelt_method:") && smelt_key != "__smelt_class").collect::<Vec<_>>());
     _smelt_tmp_68 = 0;
+    _smelt_tmp_89 = _smelt_tmp_67.len();
+    pairs = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_89));
     loop {
     _smelt_tmp_69 = _smelt_tmp_67.len();
     _smelt_tmp_70 = _smelt_tmp_68 < _smelt_tmp_69;

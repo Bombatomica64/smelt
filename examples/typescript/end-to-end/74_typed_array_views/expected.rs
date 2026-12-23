@@ -914,6 +914,10 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -6006,6 +6010,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_152: JsString;
     let mut _smelt_tmp_154: SmeltTypedArray;
     let mut _smelt_tmp_155: f64;
+    let _smelt_tmp_157: usize;
     let _smelt_tmp_14: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 250.0]; smelt_list_items }));
     let mut from_elements: SmeltTypedArray = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_14.to_vec());
     let from_length: SmeltTypedArray = SmeltTypedArray::with_length(SmeltTypedArrayKind::Uint8, ((3.0) as f64).max(0.0) as usize);
@@ -6078,9 +6083,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{}", _smelt_tmp_77); };
     _smelt_tmp_79 = JsString::new() + &JsString::from(wide.clone().to_js_string());
     let _ = { println!("{}", _smelt_tmp_79); };
-    collected = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
     _smelt_tmp_82 = Into::<SmeltList<_>>::into(SmeltList::new(wide.clone().to_elements()));
     _smelt_tmp_83 = 0;
+    _smelt_tmp_157 = _smelt_tmp_82.len();
+    collected = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_157));
     loop {
     _smelt_tmp_84 = _smelt_tmp_82.len();
     _smelt_tmp_85 = _smelt_tmp_83 < _smelt_tmp_84;
