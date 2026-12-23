@@ -98,13 +98,16 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
     let live = LivePoints::of(blocks);
     // Read off the unmodified body. Removing a store of a dead local makes no
     // other local live, so the verdicts stay true as the stores go.
-    let (dead, undeclared): (HashSet<Site>, HashSet<LocalId>) = stores
-        .into_iter()
-        .filter(|&((position, index), local)| {
-            !live.is_live_after(position, index, local)
-                && !capture_reaches(blocks, local, position, index)
-        })
-        .unzip();
+    let mut dead: HashSet<Site> = HashSet::new();
+    let mut undeclared: HashSet<LocalId> = HashSet::new();
+    for ((position, index), local) in stores {
+        if !live.is_live_after(position, index, local)
+            && !capture_reaches(blocks, local, position, index)
+        {
+            dead.insert((position, index));
+            undeclared.insert(local);
+        }
+    }
     for (position, block) in blocks.iter_mut().enumerate() {
         let mut index = 0_usize;
         block.statements.retain(|_| {

@@ -54,8 +54,11 @@ fn read() -> Operand {
     Operand::Copy(Place::Local(X))
 }
 
+/// What a test block runs, and how it ends.
+type BlockText = (Vec<Statement>, Terminator);
+
 /// The body whose block `n` holds the `n`th statements and terminator.
-fn body(blocks: Vec<(Vec<Statement>, Terminator)>) -> Vec<BasicBlock> {
+fn body(blocks: Vec<BlockText>) -> Vec<BasicBlock> {
     (0_u32..)
         .zip(blocks)
         .map(|(id, (statements, terminator))| BasicBlock {
@@ -178,8 +181,8 @@ fn the_assignments_left_define_the_local() {
         place: Place::Local(X),
         value: Rvalue::Use(Operand::Const(Constant::Float(value))),
     };
-    let mut blocks = declared_then_branch(vec![assign(2.0)]);
-    blocks[1].statements = vec![assign(1.0)];
+    let mut blocks = declared_then_branch(vec![assign(2.0_f64)]);
+    blocks[1].statements = vec![assign(1.0_f64)];
     assert!(run_body(
         &locals(LocalInit::Definite),
         &mut blocks,
