@@ -161,28 +161,93 @@ impl ModuleBuilder<'_> {
             return read;
         }
         let records_before = self.ctx.krate.erasures.len();
-        let narrowed = self.respell_and_lower(facts, id, span.start, span.end);
-        if self.ctx.krate.erasures.len() != records_before {
-            self.ctx.krate.erasures.truncate(records_before);
-            return read;
-        }
-        let Some(narrowed) = narrowed else {
+        let lowered = self.respell_and_lower(facts, id, span.start, span.end);
+        let is_clean = self.ctx.krate.erasures.len() == records_before;
+        self.ctx.krate.erasures.truncate(records_before);
+        let within = lowered.filter(|narrowed| {
+            is_clean
+                && *narrowed != declared
+                && match self.ctx.krate.types.get(*narrowed) {
+                    Some(Type::Union(kept)) => kept.iter().all(|arm| arms.contains(arm)),
+                    Some(_) => arms.contains(narrowed),
+                    None => false,
+                }
+        });
+        let Some(narrowed) = within.or_else(|| self.object_arms_left(facts, id, &arms)) else {
             return read;
         };
-        let within = match self.ctx.krate.types.get(narrowed) {
-            _ if narrowed == declared => false,
-            Some(Type::Union(kept)) => kept.iter().all(|arm| arms.contains(arm)),
-            Some(_) => arms.contains(&narrowed),
-            None => false,
-        };
-        if !within {
-            return read;
-        }
         body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::TypeAssert { value: read },
             ty: narrowed,
             span: self.span(span.start, span.end),
         })
+    }
+
+    /// The arms of a union that checker type `id` leaves, when it is an object
+    /// type or a union of them, or `None` when it leaves every arm or one of its
+    /// object types is not told apart from the others.
+    ///
+    /// An arm written in place (`{ k: "g"; o: E<T> }`) has no name the checker
+    /// could give back, and inside a generic alias its fields are spelled in the
+    /// alias's parameters. `id` is known to be some of the arms, so the
+    /// properties an arm declares and the literals they admit say which one.
+    fn object_arms_left(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        arms: &[TypeId],
+    ) -> Option<TypeId> {
+        let left = match &facts.types.get(id)?.kind {
+            TsTypeKind::Union { members, .. } => members.clone(),
+            _ => vec![id],
+        };
+        let kept = left
+            .into_iter()
+            .map(|member| {
+                let TsTypeKind::Object(object) = &facts.types.get(member)?.kind else {
+                    return None;
+                };
+                let mut found = arms
+                    .iter()
+                    .filter(|arm| self.record_declares(**arm, facts, object));
+                found.next().filter(|_| found.next().is_none()).copied()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let retained: Vec<TypeId> = arms
+            .iter()
+            .filter(|arm| kept.contains(arm))
+            .copied()
+            .collect();
+        if retained.len() == arms.len() {
+            return None;
+        }
+        self.intern_filtered_union(retained)
+    }
+
+    /// Whether the record type `record` declares exactly the properties of
+    /// `object`, each admitting the literals it has there.
+    fn record_declares(&self, record: TypeId, facts: &TsTypeFacts, object: &TsObjectType) -> bool {
+        let (Some(fields), Some(ty)) = (
+            self.contextual_record_literal_fields(record),
+            self.ctx.krate.types.get(record),
+        ) else {
+            return false;
+        };
+        object.call_signatures.is_empty()
+            && object.construct_signatures.is_empty()
+            && object.index_signatures.is_empty()
+            && fields.len() == object.properties.len()
+            && object.properties.iter().all(|property| {
+                fields.iter().any(|field| {
+                    self.ctx.krate.symbols.source(field.name) == Some(property.name.as_str())
+                }) && self
+                    .arm_field_literals(ty, &property.name)
+                    .is_none_or(|admitted| {
+                        checker_literals(facts, property.ty).is_some_and(|literals| {
+                            literals.iter().all(|literal| admitted.contains(literal))
+                        })
+                    })
+            })
     }
 
     /// The checker's type of the value spelled at `span` when it has no
@@ -2640,6 +2705,23 @@ const fn keyword(kind: &TsTypeKind) -> Option<&'static str> {
         | TsTypeKind::Deferred(_)
         | TsTypeKind::Truncated => return None,
     })
+}
+
+/// The literals checker type `id` is, or `None` when it admits anything else.
+/// The absence an optional property adds is no value of it.
+fn checker_literals(facts: &TsTypeFacts, id: TsTypeId) -> Option<Vec<smelt_hir::Literal>> {
+    match &facts.types.get(id)?.kind {
+        TsTypeKind::StringLiteral(text) => Some(vec![smelt_hir::Literal::String(text.clone())]),
+        TsTypeKind::NumberLiteral(value) => Some(vec![smelt_hir::Literal::Float(*value)]),
+        TsTypeKind::BooleanLiteral(value) => Some(vec![smelt_hir::Literal::Bool(*value)]),
+        TsTypeKind::Undefined | TsTypeKind::Null => Some(Vec::new()),
+        TsTypeKind::Union { members, .. } => members
+            .iter()
+            .map(|member| checker_literals(facts, *member))
+            .collect::<Option<Vec<_>>>()
+            .map(|literals| literals.concat()),
+        _ => None,
+    }
 }
 
 /// Whether `name` is a plain identifier (checker-internal names like `__type` are not spelled).

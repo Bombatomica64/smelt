@@ -471,7 +471,11 @@ impl ModuleBuilder<'_> {
     /// The literals union arm `member` records for its `field` (`kind:
     /// "circle"` gives `["circle"]`), or `None` when nothing pins the field's
     /// value: no interface arm, no such field, or a field of a non-literal type.
-    fn arm_field_literals(&self, member: &Type, field: &str) -> Option<&[Literal]> {
+    pub(in crate::lowering) fn arm_field_literals(
+        &self,
+        member: &Type,
+        field: &str,
+    ) -> Option<&[Literal]> {
         let Type::Class { name, .. } = member else {
             return None;
         };

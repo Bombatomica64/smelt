@@ -124,3 +124,59 @@ fn partial_and_required_map_each_arm() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The type every read of the property `name` is asserted to, in source order.
+fn narrowed_reads(ctx: &HirCtx, name: &str) -> Vec<smelt_hir::TypeId> {
+    let is_read = |body: &smelt_hir::Body, id: smelt_hir::ExprId| {
+        usize::try_from(id.0)
+            .ok()
+            .and_then(|index| body.exprs.get(index))
+            .is_some_and(|expr| {
+                matches!(&expr.kind, ExprKind::Field { field, .. }
+                    if ctx.krate.symbols.get(*field) == Some(name))
+            })
+    };
+    ctx.krate
+        .bodies
+        .iter()
+        .flat_map(|body| {
+            body.exprs.iter().filter_map(move |expr| match &expr.kind {
+                ExprKind::TypeAssert { value } if is_read(body, *value) => Some(expr.ty),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_narrowed_path_is_the_arm_its_properties_name() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_checked_ok(
+        ts!("type E<T> = { k: \"n\"; v: T } | { k: \"g\"; o: E<T> };
+             export function read(e: Extract<E<number>, { k: \"g\" }>, whole: E<number>): void {
+               if (e.o.k === \"g\") { const held = e.o; held.o = whole; }
+             }"),
+        &mut ctx,
+    )?;
+    let group = param_type(&ctx, "read", 0)?;
+    assert!(arms(&ctx, param_type(&ctx, "read", 1)?)?.contains(&group));
+    assert_eq!(narrowed_reads(&ctx, "o"), [group]);
+    Ok(())
+}
+
+#[test]
+fn arms_with_the_same_properties_are_not_told_apart_by_type() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_checked_ok(
+        ts!(
+            "type Slot = { a: string; b: number } | { a: number; b: string };
+             export function read(box: { slot: Slot }): unknown {
+               if (typeof box.slot.a === \"string\") { const held = box.slot; return held; }
+               return null;
+             }"
+        ),
+        &mut ctx,
+    )?;
+    assert_eq!(narrowed_reads(&ctx, "slot"), []);
+    Ok(())
+}

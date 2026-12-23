@@ -114,3 +114,15 @@ fn a_non_regular_alias_terminates() -> TestResult {
 fn a_type_parameter_may_be_an_arm() -> TestResult {
     verified_program("recursive_alias_parameter_arm", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a property path narrowed to some arms of a union
+/// written in place is read as those arms, generic aliases included, and what
+/// is written through the value read reaches the object that holds it.
+#[test]
+fn a_narrowed_property_path_is_the_arm() -> TestResult {
+    let generated = verified_program("recursive_alias_paths", &[])?;
+    ensure(
+        !generated.contains("smelt_index_assign(&mut smelt_erased"),
+        format!("a write through a narrowed path went through an erased copy:\n{generated}"),
+    )
+}
