@@ -88,6 +88,9 @@ pub const WIDENED_VIEW_MARKERS: [&str; 4] = [
 /// calls a type that spells it erased.
 pub const PYTHON_VALUE_TYPE: &str = "SmeltPyValue";
 
+/// The read of a type parameter's value at the type `isinstance` found in it.
+pub const PYTHON_TESTED_READ_FN: &str = "smelt_py_tested_read";
+
 /// The conversion that stores a typed value as a [`PYTHON_VALUE_TYPE`]. The
 /// report counts each as the erased value it makes.
 pub const PYTHON_VALUE_STORE_FN: &str = "SmeltPyTyped::into_py_value";

@@ -431,6 +431,10 @@ impl FunctionEmitter<'_> {
             Some(Type::PyValue) => {
                 self.python_value_crossing(value_text, python_value::PythonCrossing::IntoErased)
             }
+            Some(Type::PyInt) if self.keeps_python_kind() => self.python_value_crossing(
+                &Self::owned_python_value(&smelt_owned_value),
+                python_value::PythonCrossing::IntoErased,
+            ),
             Some(Type::PyInt) => Ok(smelt_owned_value.postfix(self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")))),
             Some(Type::Int | Type::FixedInt(_) | Type::Float) => {
                 // Cast operand: a loose top-level operator must be parenthesized

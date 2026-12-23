@@ -283,7 +283,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 60] = [
+const BOUNDARY_MARKERS: [&str; 61] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -775,6 +775,7 @@ const BOUNDARY_MARKERS: [&str; 60] = [
     // made, as a `SmeltUnknown::Number(..)` is. Proven in
     // `python_values_are_counted_as_erased`.
     smelt_codegen_rust::PYTHON_VALUE_READ_FN,
+    smelt_codegen_rust::PYTHON_TESTED_READ_FN,
     // The named crossings between a Python value and the erased runtime, each
     // rendered by one function that records its reason
     // (`codegen::python_value::python_value_crossing`).

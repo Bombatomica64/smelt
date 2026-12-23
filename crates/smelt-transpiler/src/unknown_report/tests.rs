@@ -1563,6 +1563,7 @@ fn python_values_are_counted_as_erased() {
     );
     for boundary in [
         "    let n: SmeltPyInt = smelt_py_value_read::<SmeltPyInt>(&a)?;",
+        "    let n: SmeltPyInt = smelt_py_tested_read::<_, SmeltPyInt>(&x)?;",
         "    keep(smelt_py_value_into_erased(a.clone()));",
         "    b = smelt_py_value_from_erased(kept);",
         "    call(smelt_py_value_into_js(a.clone()));",

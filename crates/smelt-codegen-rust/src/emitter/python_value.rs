@@ -25,8 +25,8 @@ use super::call::RenderedCall;
 use super::render_scope::RenderScope;
 use super::{EmitContext, EmitError, FunctionEmitter, Need};
 use crate::contract::{
-    PYTHON_VALUE_FROM_ERASED_FN, PYTHON_VALUE_INTO_ERASED_FN, PYTHON_VALUE_INTO_JS_FN,
-    PYTHON_VALUE_READ_FN, PYTHON_VALUE_STORE_FN,
+    PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN, PYTHON_VALUE_INTO_ERASED_FN,
+    PYTHON_VALUE_INTO_JS_FN, PYTHON_VALUE_READ_FN, PYTHON_VALUE_STORE_FN,
 };
 use crate::rust::RustExpr;
 
@@ -82,6 +82,12 @@ impl FunctionEmitter<'_> {
             && self
                 .find_component(ty, |found| matches!(found, Type::PyValue).then_some(()))
                 .is_some()
+    }
+
+    /// Whether a value of type `ty` holds a Python `int` anywhere.
+    fn holds_python_int(&self, ty: TypeId) -> bool {
+        self.find_component(ty, |found| matches!(found, Type::PyInt).then_some(()))
+            .is_some()
     }
 
     /// The first answer `ask` gives for `ty` or a type inside it.
@@ -178,6 +184,10 @@ impl FunctionEmitter<'_> {
             reason_in(target)
         } else if self.holds_python_value(target) {
             reason_in(source)
+        } else if self.context.demand().has(Need::PyTypedParams) && self.holds_python_int(source) {
+            // Stays an `int` where an erased generic body asks for its class
+            // (`keeps_python_kind`).
+            return reason_in(target).map(|found| self.python_crossing_because(found));
         } else {
             return None;
         };
@@ -342,30 +352,39 @@ impl FunctionEmitter<'_> {
     }
 
     /// `isinstance(value, targets)` of a Python value of no static type
-    /// (`Rvalue::PyValueInstance`).
+    /// (`Rvalue::PyValueInstance`), or of a type parameter, whose type argument
+    /// answers it (`SmeltPyTyped::is_builtin`) without converting the value. A
+    /// method call, since a closure may hold the value by reference.
     pub(in crate::emitter) fn python_value_instance(
         &self,
         value: &Operand,
         targets: &[PyInstanceTarget],
     ) -> Result<RustExpr, EmitError> {
-        let value_text = self.python_operand(value)?;
+        let value_text = self.operand_borrow_expr(value)?;
         let mut tests = Vec::new();
         for target in targets {
-            let test = match target {
-                PyInstanceTarget::Int => ".is_builtin(SmeltPyBuiltin::Int)".to_owned(),
-                PyInstanceTarget::Float => ".is_builtin(SmeltPyBuiltin::Float)".to_owned(),
-                PyInstanceTarget::Str => ".is_builtin(SmeltPyBuiltin::Str)".to_owned(),
-                PyInstanceTarget::Bool => ".is_builtin(SmeltPyBuiltin::Bool)".to_owned(),
-                PyInstanceTarget::List => ".is_builtin(SmeltPyBuiltin::List)".to_owned(),
-                PyInstanceTarget::Dict => ".is_builtin(SmeltPyBuiltin::Dict)".to_owned(),
-                PyInstanceTarget::Set => ".is_builtin(SmeltPyBuiltin::Set)".to_owned(),
-                PyInstanceTarget::Tuple => ".is_builtin(SmeltPyBuiltin::Tuple)".to_owned(),
-                PyInstanceTarget::Class(class) => {
-                    let name = self.py_class_names_literal(&[*class])?;
-                    format!(".is_instance({name})")
-                }
+            let builtin = match target {
+                PyInstanceTarget::Int => "Int",
+                PyInstanceTarget::Float => "Float",
+                PyInstanceTarget::Str => "Str",
+                PyInstanceTarget::Bool => "Bool",
+                PyInstanceTarget::List => "List",
+                PyInstanceTarget::Dict => "Dict",
+                PyInstanceTarget::Set => "Set",
+                PyInstanceTarget::Tuple => "Tuple",
+                PyInstanceTarget::Class(_) => "",
             };
-            tests.push(value_text.postfix(test).tight().to_string());
+            let (method, argument) = if let PyInstanceTarget::Class(class) = target {
+                ("is_instance", self.py_class_names_literal(&[*class])?)
+            } else {
+                ("is_builtin", format!("SmeltPyBuiltin::{builtin}"))
+            };
+            tests.push(
+                value_text
+                    .postfix(format!(".{method}({argument})"))
+                    .tight()
+                    .to_string(),
+            );
         }
         Ok(if let [only] = tests.as_slice() {
             RustExpr::chain(only.clone())
@@ -417,6 +436,34 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// `type(value).__name__` of a dynamic value, or of a type parameter's.
+    pub(in crate::emitter) fn python_type_name(
+        &self,
+        value: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(self
+            .python_operand(value)?
+            .postfix(".type_name().to_owned()"))
+    }
+
+    /// Whether the value being erased is the argument of an erased type
+    /// parameter in a program that asks such values what class they are: an
+    /// `int` then stays one, where a JavaScript number would answer `float`.
+    pub(in crate::emitter) fn keeps_python_kind(&self) -> bool {
+        self.context.demand().has(Need::PyTypedParams)
+            && self.context.python_crossing.get()
+                == PythonCrossingState::Because(ErasureReason::ErasedGeneric)
+    }
+
+    /// Whether `ty` is a type parameter, or an optional of one.
+    fn holds_type_param(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::TypeParam { .. }) => true,
+            Some(Type::Optional(inner, _)) => self.holds_type_param(*inner),
+            _ => false,
+        }
+    }
+
     /// The checked read of `value_text` at `target`: a `Result` whose error is
     /// the raised `TypeError`.
     pub(in crate::emitter) fn python_value_read_text(
@@ -426,6 +473,14 @@ impl FunctionEmitter<'_> {
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let target_text = self.rendered_type(target)?;
+        if self.holds_type_param(source) {
+            // Naming the source type takes a value held by reference too.
+            let source_text = self.rendered_type(source)?;
+            return Ok(RustExpr::chain(format!(
+                "{PYTHON_TESTED_READ_FN}::<{source_text}, {target_text}>(&{})",
+                value_text.tight()
+            )));
+        }
         let value = if matches!(self.mir.types.get(source), Some(Type::PyValue)) {
             value_text.clone()
         } else {
@@ -535,8 +590,14 @@ pub(crate) fn python_typed_class_impl_text(
     if context.demand().has(Need::Unknown) {
         fields.push_str(", js: |value| value.clone().into_smelt_unknown()");
     }
+    // An instance of a class with subclasses answers with its own class.
+    let class_names = if context.is_polymorphic_class(class.name) {
+        "SmeltPyTyped::class_names(&self.clone().into_py_value())".to_owned()
+    } else {
+        emitter.py_class_names_literal(&class_and_bases(mir, class))?
+    };
     Ok(format!(
-        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: |left, right| left == right, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n}}\n"
+        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: |left, right| left == right, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n}}\n"
     ))
 }
 
@@ -636,9 +697,17 @@ pub(crate) fn python_typed_union_impl_text(
     let mut ordered: Vec<(usize, TypeId)> = members.iter().copied().enumerate().collect();
     ordered.sort_by_key(|(_, member)| rank(*member));
     let mut into = String::new();
+    let mut builtin = String::new();
+    let mut classes = String::new();
     for index in 0..members.len() {
         into.push_str(&format!(
             "            Self::M{index}(value) => SmeltPyTyped::into_py_value(value),\n"
+        ));
+        builtin.push_str(&format!(
+            "            Self::M{index}(value) => SmeltPyTyped::is_builtin(value, builtin),\n"
+        ));
+        classes.push_str(&format!(
+            "            Self::M{index}(value) => SmeltPyTyped::class_names(value),\n"
         ));
     }
     let from = ordered
@@ -656,6 +725,6 @@ pub(crate) fn python_typed_union_impl_text(
         format!(" where {}", bounds.join(", "))
     };
     format!(
-        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n}}\n"
+        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
     )
 }

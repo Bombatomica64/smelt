@@ -44,6 +44,8 @@
 //!   shares its properties (see `crate::structural_views`), or
 //! - its instances are THROWN (see [`collect_thrown_class_triggers`]), or it
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
+//! - it is a subclass a test asks a value of no static type, or of a type
+//!   parameter, about (see [`collect_dynamic_class_triggers`]), or
 //! - it contains itself by value, directly or through other shapes (see
 //!   [`collect_by_value_cycle_triggers`]), or
 //! - it is an object shape a typed dictionary is converted to, which then
@@ -70,7 +72,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, Type};
+use smelt_hir::{PyInstanceTarget, Symbol, Type};
 use smelt_mir::{HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
 
 /// Compute the set of class symbols that must be emitted as reference classes.
@@ -114,6 +116,7 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
             .map(|class| class.name),
     );
     collect_thrown_class_triggers(mir, &mut references);
+    collect_dynamic_class_triggers(mir, &mut references);
     // A Python exception instance travels inside the raised
     // `SmeltPyException` and is recovered by a downcast of its shared cell
     // (`docs/design/python-exceptions.md`), so the caught name and the raised
@@ -149,6 +152,43 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
     // regression from prior behavior.
     references.retain(|name| !class_has_index_store(mir, *name));
     references
+}
+
+/// The subclasses Python's `isinstance` or `type(x).__name__` can find in a
+/// value of no static type or of a type parameter.
+///
+/// The value may have come from a slot of a base class. By value that slot
+/// holds a base struct, which knows neither the subclass nor its fields; a
+/// handle holds the object itself, whatever its slots declare.
+fn collect_dynamic_class_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
+    let programs: HashSet<Symbol> = mir.classes.iter().map(|class| class.name).collect();
+    let subclasses: HashSet<Symbol> = mir
+        .classes
+        .iter()
+        .filter(|class| class.base.is_some_and(|base| programs.contains(&base)))
+        .map(|class| class.name)
+        .collect();
+    let bodies = mir.functions.iter().map(|function| &function.blocks);
+    let statements = bodies
+        .chain(mir.closures.iter().map(|closure| &closure.blocks))
+        .flatten()
+        .flat_map(|block| &block.statements);
+    for statement in statements {
+        let Statement::Assign { value, .. } = statement else {
+            continue;
+        };
+        if let Rvalue::PyValueInstance { targets, .. } = value {
+            for target in targets {
+                if let PyInstanceTarget::Class(name) = target
+                    && subclasses.contains(name)
+                {
+                    references.insert(*name);
+                }
+            }
+        } else if matches!(value, Rvalue::PyValueTypeName { .. }) {
+            references.extend(&subclasses);
+        }
+    }
 }
 
 /// A class storing a virtual method slot: a function-typed field named like

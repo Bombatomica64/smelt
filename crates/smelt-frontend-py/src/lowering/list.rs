@@ -15,6 +15,17 @@ enum ComprehensionSource<'a> {
     },
 }
 
+/// A comprehension as written, and the type its context asks of it.
+#[derive(Clone, Copy)]
+struct ComprehensionShape<'a> {
+    /// The `for .. in .. if ..` clauses, outermost first.
+    generators: &'a [ruff_python_ast::Comprehension],
+    /// What each iteration produces.
+    source: ComprehensionSource<'a>,
+    /// The type of the slot the collection goes into, where it has one.
+    type_hint: Option<TypeId>,
+}
+
 /// A bound comprehension generator clause: the loop pattern, the normalized
 /// iterable expression, and the `if` guards (kept as source AST so they lower
 /// while the loop target is in scope).
@@ -471,9 +482,11 @@ impl ModuleBuilder<'_> {
         &mut self,
         comp: &ruff_python_ast::ExprListComp,
         body: &mut Body,
+        type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(comp.range);
-        self.comprehension(&comp.generators, ComprehensionSource::List(&comp.elt), span, body)
+        let source = ComprehensionSource::List(&comp.elt);
+        self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint }, span, body)
     }
 
     /// Lower a Python set comprehension `{elt for t in it if cond ...}`.
@@ -481,9 +494,11 @@ impl ModuleBuilder<'_> {
         &mut self,
         comp: &ruff_python_ast::ExprSetComp,
         body: &mut Body,
+        type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(comp.range);
-        self.comprehension(&comp.generators, ComprehensionSource::Set(&comp.elt), span, body)
+        let source = ComprehensionSource::Set(&comp.elt);
+        self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint }, span, body)
     }
 
     /// Lower a Python dict comprehension `{key: value for t in it if cond ...}`.
@@ -491,6 +506,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         comp: &ruff_python_ast::ExprDictComp,
         body: &mut Body,
+        type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(comp.range);
         let Some(key) = comp.key.as_deref() else {
@@ -499,15 +515,8 @@ impl ModuleBuilder<'_> {
                 "dict comprehension requires an explicit key expression",
             ));
         };
-        self.comprehension(
-            &comp.generators,
-            ComprehensionSource::Dict {
-                key,
-                value: &comp.value,
-            },
-            span,
-            body,
-        )
+        let source = ComprehensionSource::Dict { key, value: &comp.value };
+        self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint }, span, body)
     }
 
     /// The value of `arg`, the iterable argument of a sink that drains it
@@ -530,7 +539,8 @@ impl ModuleBuilder<'_> {
     pub(crate) fn drained_iterable(&mut self, arg: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Expr::Generator(comp) = arg {
             let span = self.span(comp.range);
-            return self.comprehension(&comp.generators, ComprehensionSource::List(&comp.elt), span, body);
+            let source = ComprehensionSource::List(&comp.elt);
+            return self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint: None }, span, body);
         }
         self.expression(arg, body)
     }
@@ -545,23 +555,26 @@ impl ModuleBuilder<'_> {
     /// so the loop variables do not leak into the enclosing scope.
     fn comprehension(
         &mut self,
-        generators: &[ruff_python_ast::Comprehension],
-        source: ComprehensionSource<'_>,
+        shape: ComprehensionShape<'_>,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        self.with_block_scope(|this| this.comprehension_impl(generators, source, span, body))
+        let enclosing = self.scope.single_binding.clone();
+        self.scope.single_binding.extend(Self::comprehension_targets(shape.generators));
+        let lowered = self.with_block_scope(|this| this.comprehension_impl(shape, span, body));
+        self.scope.single_binding = enclosing;
+        lowered
     }
 
     /// Inner comprehension lowering; see [`Self::comprehension`] for the
     /// surrounding scope save/restore.
     fn comprehension_impl(
         &mut self,
-        generators: &[ruff_python_ast::Comprehension],
-        source: ComprehensionSource<'_>,
+        shape: ComprehensionShape<'_>,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let ComprehensionShape { generators, source, type_hint } = shape;
         if generators.is_empty() {
             return Err(SmeltError::unsupported(
                 span,
@@ -578,33 +591,36 @@ impl ModuleBuilder<'_> {
 
         // Lower the element/key/value while all loop targets are in scope and
         // derive the accumulator's collection type from them.
-        let (acc_ty, append) = match source {
-            ComprehensionSource::List(elt) => {
-                let item = self.expression(elt, body)?;
-                let acc_ty = self.intern_type(Type::List(Self::expr_ty(body, item)));
-                (acc_ty, ComprehensionAppend::List { item })
-            }
-            ComprehensionSource::Set(elt) => {
-                let item = self.expression(elt, body)?;
-                let acc_ty = self.intern_type(Type::Set(Self::expr_ty(body, item)));
-                (acc_ty, ComprehensionAppend::Set { item })
-            }
-            ComprehensionSource::Dict { key, value } => {
-                let key_expr = self.expression(key, body)?;
-                let value_expr = self.expression(value, body)?;
-                let acc_ty = self.intern_type(Type::Dict(
-                    Self::expr_ty(body, key_expr),
-                    Self::expr_ty(body, value_expr),
-                ));
-                (
-                    acc_ty,
-                    ComprehensionAppend::Dict {
-                        key: key_expr,
-                        value: value_expr,
-                    },
-                )
-            }
-        };
+        let facts = self.comprehension_facts(generators, body);
+        let (acc_ty, append) = self.with_narrowings(&facts, |this| -> Result<_, SmeltError> {
+            Ok(match source {
+                ComprehensionSource::List(elt) => {
+                    let item = this.display_item(elt, this.display_slot(type_hint, 0), body)?;
+                    let acc_ty = this.intern_type(Type::List(Self::expr_ty(body, item)));
+                    (acc_ty, ComprehensionAppend::List { item })
+                }
+                ComprehensionSource::Set(elt) => {
+                    let item = this.display_item(elt, this.display_slot(type_hint, 0), body)?;
+                    let acc_ty = this.intern_type(Type::Set(Self::expr_ty(body, item)));
+                    (acc_ty, ComprehensionAppend::Set { item })
+                }
+                ComprehensionSource::Dict { key, value } => {
+                    let key_expr = this.display_item(key, this.display_slot(type_hint, 0), body)?;
+                    let value_expr = this.display_item(value, this.display_slot(type_hint, 1), body)?;
+                    let acc_ty = this.intern_type(Type::Dict(
+                        Self::expr_ty(body, key_expr),
+                        Self::expr_ty(body, value_expr),
+                    ));
+                    (
+                        acc_ty,
+                        ComprehensionAppend::Dict {
+                            key: key_expr,
+                            value: value_expr,
+                        },
+                    )
+                }
+            })
+        })?;
 
         // Declare the mutable accumulator and seed it with an empty collection.
         let acc_name = self.intern_synthesized_name("__smelt_comp_acc");
@@ -738,8 +754,10 @@ impl ModuleBuilder<'_> {
             false
         };
         let mut innermost = loop_body;
+        let mut proven = Vec::new();
         for condition in level.ifs {
-            let cond = self.python_condition(condition, body)?;
+            let cond = self.with_narrowings(&proven, |this| this.python_condition(condition, body))?;
+            proven.extend(self.narrowing_facts(condition, body).then_facts);
             let then_block = body.push_block(build.span);
             body.push_stmt_to_block(
                 innermost,

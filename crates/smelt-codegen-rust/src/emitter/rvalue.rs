@@ -286,9 +286,7 @@ impl FunctionEmitter<'_> {
             Rvalue::PythonDivision { op, lhs, rhs, .. } => self.python_division_expr(*op, lhs, rhs),
             Rvalue::PyExceptionNew { classes, args } => self.py_exception_new_expr(classes, args),
             Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, "py_str"),
-            Rvalue::PyValueTypeName { value: named } => Ok(self
-                .python_operand(named)?
-                .postfix(".type_name().to_owned()")),
+            Rvalue::PyValueTypeName { value: named } => self.python_type_name(named),
             Rvalue::PyValueInstance {
                 value: tested,
                 targets,
@@ -302,6 +300,9 @@ impl FunctionEmitter<'_> {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".args()"))
             }
+            Rvalue::PyExceptionTypeName { exception } => Ok(self
+                .operand_expr(exception)?
+                .postfix(".type_name().to_owned()")),
             Rvalue::PyWrite { text, stderr } => {
                 let written = self.operand_expr(text)?;
                 let writer = if *stderr { "eprint" } else { "print" };

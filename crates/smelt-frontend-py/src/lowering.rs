@@ -177,6 +177,10 @@ pub(crate) struct ModuleBuilder<'ctx> {
     module_namespaces: HashMap<String, HashMap<String, ItemId>>,
     /// What each imported local name is bound to, as a fully qualified name.
     import_aliases: HashMap<String, String>,
+    /// The names lowered so far where the type a test proved is needed: the
+    /// operand of an operator, a receiver, the argument of a builtin that
+    /// reads one type (see [`NarrowKey::Tested`]).
+    operand_names: HashSet<TextRange>,
     /// Module-level definitions (functions, classes) whose lowering failed.
     /// Their diagnostic is already reported; a later statement that fails
     /// only because it uses one is a cascade, not a second problem.
@@ -504,6 +508,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             type_param_names: Vec::new(),
             module_namespaces,
             import_aliases: HashMap::new(),
+            operand_names: HashSet::new(),
             failed_definitions: HashSet::new(),
             loop_break_flags: Vec::new(),
             pytest_fixtures: IndexMap::new(),
