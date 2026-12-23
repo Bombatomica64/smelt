@@ -2873,6 +2873,17 @@ mod tests {
         assert_eq!(binding_type(&output, "f", "k"), "i64", "{output}");
     }
 
+    /// `i === i + 2` never holds, and `i < i + 2` always does. The second check
+    /// once took the two sides for unrelated values, and refused the body.
+    #[test]
+    fn guard_on_a_local_and_its_own_sum_is_no_contradiction() {
+        let output = body(
+            "let s = 0; for (let i = 0; i < 9; i++) { let k = 0; if (i === i + 2) { k = k - 1; } if (i + 1 >= i + 3) { k = k - 1; } if (i < 2 + i) { k = k + 1; } s += xs[k]; } return s;",
+        );
+        assert_eq!(binding_type(&output, "f", "i"), "usize", "{output}");
+        assert_eq!(binding_type(&output, "f", "k"), "usize", "{output}");
+    }
+
     /// `x - x` of an overflowing `x` is `NaN`: neither `n < 5` nor `n >= 5`
     /// holds, so the inner definition runs.
     #[test]

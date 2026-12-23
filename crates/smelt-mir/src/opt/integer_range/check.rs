@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use smelt_hir::{BinOp, IntWidth};
 
 use super::operations::{self, Form};
-use super::{Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Interval, State, Value};
+use super::{Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Guard, Interval, State, Value};
 use crate::{LocalId, Operand, Rvalue, Statement};
 
 /// The conclusions about one body.
@@ -229,12 +229,28 @@ fn guard_keeps_corners(analysis: &Analysis<'_>, block: usize, entry: &State) -> 
         };
         left.iter().all(|a| {
             right.iter().all(|b| {
-                compares(guard.op, *a, *b) != (sense != guard.negated)
-                    || (guard.lhs.local().is_some() && guard.lhs.local() == guard.rhs.local())
+                !can_meet(&guard, *a, *b)
+                    || compares(guard.op, *a, *b) != (sense != guard.negated)
                     || (kept(&guard.lhs, *a) && kept(&guard.rhs, *b))
             })
         })
     })
+}
+
+/// Whether the sides of `guard` can be `a` and `b` in one run. Two sides that
+/// are the same local, each plus a constant, differ by those constants.
+fn can_meet(guard: &Guard, a: i128, b: i128) -> bool {
+    let origin = |operand: &Operand, value: i128| {
+        let local = operand.local()?;
+        let found = guard.offsets.iter().find(|(sum, ..)| *sum == local);
+        Some(found.map_or((local, value), |(_, base, offset)| {
+            (*base, value.saturating_sub(*offset))
+        }))
+    };
+    match (origin(&guard.lhs, a), origin(&guard.rhs, b)) {
+        (Some((left, x)), Some((right, y))) => left != right || x == y,
+        _ => true,
+    }
 }
 
 /// Whether `a op b` holds.
