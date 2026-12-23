@@ -99,3 +99,10 @@ fn typeof_two_absences() -> TestResult {
         format!("a typed operand of `typeof` is erased:\n{both}"),
     )
 }
+
+/// Behaviour, against Node: a member call on an erased value inside a `try`
+/// keeps its receiver, and one without such a method names the callee.
+#[test]
+fn erased_calls_in_try() -> TestResult {
+    verified_program("erased_calls_in_try", &[]).map(drop)
+}
