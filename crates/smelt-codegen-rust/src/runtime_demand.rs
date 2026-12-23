@@ -222,6 +222,14 @@ declare_needs! {
     NodePath,
     /// `node:crypto` hashing.
     NodeHash,
+    /// The bytes of a string under a Node encoding name.
+    TextEncoding,
+    /// Text written to standard output or error as it is.
+    StreamWrite,
+    /// `process.stdout` and `process.stderr` as values.
+    ProcessStream,
+    /// The global `console` as a value.
+    ConsoleObject,
     /// `node:events`.
     EventEmitter,
     /// `node:http`.
@@ -682,8 +690,15 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::HostOrigins,
             Need::DepSha,
             Need::DepMd5,
+            Need::TextEncoding,
         ],
     ),
+    (Need::TextEncoding, &[Need::Unknown, Need::ByteArray]),
+    (
+        Need::ProcessStream,
+        &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
+    ),
+    (Need::ConsoleObject, &[Need::Unknown]),
     (
         Need::Sqlite,
         &[Need::Unknown, Need::ByteArray, Need::HostOrigins],

@@ -527,6 +527,11 @@ pub(crate) fn cargo_run_manifest(manifest: &Path) -> TestResult<String> {
     run_generated_crate(&mut Command::new("cargo"), manifest)
 }
 
+/// Like [`cargo_run_manifest`], returning stdout and stderr.
+pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String, String)> {
+    run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
+}
+
 /// Like [`cargo_run_manifest`], with the generated crate built in its
 /// `release` profile: for a program whose run time is part of what the test
 /// pins, which an unoptimized build would measure instead of the generated
@@ -755,6 +760,15 @@ fn run_generated_crate_with(
     manifest: &Path,
     configure: impl FnOnce(&mut Command),
 ) -> TestResult<String> {
+    run_generated_crate_streams(command, manifest, configure).map(|(stdout, _)| stdout)
+}
+
+/// [`run_generated_crate_with`], returning stdout and stderr.
+fn run_generated_crate_streams(
+    command: &mut Command,
+    manifest: &Path,
+    configure: impl FnOnce(&mut Command),
+) -> TestResult<(String, String)> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
     let mut run = Command::new(&binary);
@@ -769,7 +783,10 @@ fn run_generated_crate_with(
         .into());
     }
 
-    Ok(String::from_utf8(output.stdout)?)
+    Ok((
+        String::from_utf8(output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ))
 }
 
 /// Builds a generated crate through `command` (a `cargo` command, possibly
@@ -881,6 +898,15 @@ pub(crate) fn node_typescript_stdout_in_zone(
     entry: &str,
     zone: &str,
 ) -> TestResult<String> {
+    node_typescript_streams_in_zone(files, entry, zone).map(|(stdout, _)| stdout)
+}
+
+/// [`node_typescript_stdout_in_zone`], returning stdout and stderr.
+pub(crate) fn node_typescript_streams_in_zone(
+    files: &[(&str, &str)],
+    entry: &str,
+    zone: &str,
+) -> TestResult<(String, String)> {
     let project = TempProject::new()?;
     let root = project.path().join("node-oracle");
     for (relative, source) in files {
@@ -937,7 +963,10 @@ pub(crate) fn node_typescript_stdout_in_zone(
         ))
         .into());
     }
-    Ok(String::from_utf8(output.stdout)?)
+    Ok((
+        String::from_utf8(output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ))
 }
 
 /// Asserts a golden stdout is what real Node prints for the same program.

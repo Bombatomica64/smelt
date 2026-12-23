@@ -497,7 +497,10 @@ impl<'builder> ModuleBuilder<'builder> {
         if let Expression::StaticMemberExpression(member) = &call.callee
             && let Expression::Identifier(object) = &member.object
             && self.names_host(object.name.as_str(), "console")
-            && matches!(member.property.name.as_str(), "log" | "info" | "debug" | "warn" | "error")
+            && matches!(
+                member.property.name.as_str(),
+                "log" | "info" | "debug" | "warn" | "error"
+            )
         {
             return self.console_output_call(call, member, body);
         }

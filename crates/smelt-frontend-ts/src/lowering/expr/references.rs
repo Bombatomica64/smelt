@@ -1398,8 +1398,22 @@ impl ModuleBuilder<'_> {
         });
         let version_entry =
             string_entry("version", smelt_stdlib::NODE_PROFILE_VERSION_STRING, body);
+        let mut entries = vec![version_entry, (versions_key, versions)];
+        for (field, stderr) in [("stdout", false), ("stderr", true)] {
+            let key = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(field.to_owned())),
+                ty: string_ty,
+                span,
+            });
+            let stream = body.push_expr(Expr {
+                kind: ExprKind::ProcessStream { stderr },
+                ty: unknown_ty,
+                span,
+            });
+            entries.push((key, stream));
+        }
         let object = body.push_expr(Expr {
-            kind: ExprKind::DictLit(vec![version_entry, (versions_key, versions)]),
+            kind: ExprKind::DictLit(entries),
             ty: dict_ty,
             span,
         });

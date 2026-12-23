@@ -402,6 +402,15 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
+            Rvalue::ConsoleValue => {
+                self.context.mark_console_inspect_used();
+                Ok("smelt_console()".to_owned())
+            }
+            Rvalue::ProcessStream { stderr } => Ok(format!("smelt_process_stream({stderr})")),
+            Rvalue::StreamWrite { text, stderr } => Ok(format!(
+                "smelt_stream_write(&{}, {stderr})",
+                self.operand_expr(text)?
+            )),
             Rvalue::EventEmitterNew => Ok(RustExpr::atom("SmeltEventEmitter::new()")),
             Rvalue::SqliteOpen { path } => self.sqlite_open_expr(path),
             Rvalue::SqliteOp { op, receiver, args } => {
