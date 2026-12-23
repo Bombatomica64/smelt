@@ -662,8 +662,8 @@ fn reached(source: &str) -> Result<Vec<String>, String> {
     let facts = facts(source)?;
     Ok(source
         .match_indices("p_")
-        .filter(|(start, _)| {
-            u32::try_from(*start).is_ok_and(|start| facts.receives_unchecked_absence(FILE, start))
+        .filter(|(offset, _)| {
+            u32::try_from(*offset).is_ok_and(|start| facts.receives_unchecked_absence(FILE, start))
         })
         .map(|(start, _)| {
             source[start..]

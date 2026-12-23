@@ -18,6 +18,11 @@
 //! method. A call through a function value or an interface names no declaration
 //! with a body here.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
+)]
+
 use std::collections::{HashMap, HashSet};
 
 use tsrs_ast::{Kind, ModifierFlags, Node, SourceFile};
@@ -28,11 +33,11 @@ use crate::convert::{Converter, location_of};
 
 /// A parameter or variable: its file's program path, and where its name (or a
 /// parameter's pattern) starts.
-type Binding = (String, u32);
+pub(crate) type Binding = (String, u32);
 
 /// The arguments seen so far, as the values they bring to parameters.
 #[derive(Default)]
-pub(super) struct UncheckedValues {
+pub(crate) struct UncheckedValues {
     /// Parameters given an unchecked value that may be absent.
     sources: HashSet<Binding>,
     /// For each parameter, those it is passed on to.
@@ -42,7 +47,11 @@ pub(super) struct UncheckedValues {
 impl UncheckedValues {
     /// Records the arguments of every call and `new` in `file`, and what its
     /// classes override.
-    pub(super) fn collect(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only the listed nodes give a binding a value"
+    )]
+    pub(crate) fn collect(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
         let mut work: Vec<P<Node>> = vec![file.as_node()];
         while let Some(node) = work.pop() {
             node.for_each_child(&mut |child| {
@@ -107,9 +116,11 @@ impl UncheckedValues {
                 else {
                     continue;
                 };
-                for (own, inherited) in arguments_order(method).zip(arguments_order(overridden)) {
+                for (parameter, base_parameter) in
+                    arguments_order(method).zip(arguments_order(overridden))
+                {
                     if let (Some(own), Some(inherited)) =
-                        (named_parameter(own), named_parameter(inherited))
+                        (named_parameter(parameter), named_parameter(base_parameter))
                     {
                         self.pass(own.clone(), inherited.clone());
                         self.pass(inherited, own);
@@ -146,13 +157,17 @@ impl UncheckedValues {
             {
                 return;
             }
-            if let Some(parameter) = named_parameter(parameter) {
-                self.collect_value(converter, argument, &parameter);
+            if let Some(binding) = named_parameter(parameter) {
+                self.collect_value(converter, argument, &binding);
             }
         }
     }
 
     /// Records what `value` brings to `parameter`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is a value of its own"
+    )]
     fn collect_value(
         &mut self,
         converter: &mut Converter<'_>,
@@ -205,7 +220,7 @@ impl UncheckedValues {
     }
 
     /// Every parameter such a value reaches, directly or passed on.
-    pub(super) fn reached(self) -> HashSet<Binding> {
+    pub(crate) fn reached(self) -> HashSet<Binding> {
         let mut work: Vec<Binding> = self.sources.into_iter().collect();
         let mut reached = HashSet::new();
         while let Some(parameter) = work.pop() {
@@ -276,10 +291,12 @@ fn binding_read(converter: &mut Converter<'_>, node: P<Node>) -> Option<Binding>
         .checker()
         .get_symbol_at_location_exported(node)?
         .value_declaration()?;
-    match declaration.kind() {
-        Kind::Parameter => named_parameter(declaration),
-        Kind::VariableDeclaration => named_binding(declaration.as_variable_declaration().name()),
-        _ => None,
+    if declaration.kind() == Kind::Parameter {
+        named_parameter(declaration)
+    } else if declaration.kind() == Kind::VariableDeclaration {
+        named_binding(declaration.as_variable_declaration().name())
+    } else {
+        None
     }
 }
 

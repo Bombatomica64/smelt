@@ -830,7 +830,7 @@ impl ModuleBuilder<'_> {
                 let node = annotation.type_annotation.span();
                 facts.type_node_at(&self.path, node.start, node.end)
             });
-            match annotated.map(|ty| &ty.kind) {
+            match annotated.map(|fact| &fact.kind) {
                 Some(TsTypeKind::Named { symbol, .. }) => symbol
                     .declaration
                     .as_ref()

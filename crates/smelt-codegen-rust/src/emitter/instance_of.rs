@@ -178,19 +178,19 @@ impl FunctionEmitter<'_> {
         if !(undefined || null) || (!nested && self.mir.has_class(class)) {
             return Ok(None);
         }
-        let present = self.operand_expr(value)?.cloned_value();
-        let present = if nested {
-            present.postfix(".flatten()")
-        } else {
-            present
-        };
+        let mut present = self.operand_expr(value)?.cloned_value();
+        if nested {
+            present = present.postfix(".flatten()");
+        }
         Ok(Some(match own {
-            Some(own) => match self.tagged_instance_check(own, class) {
+            Some(declared) => match self.tagged_instance_check(declared, class) {
                 Some(check) => present.postfix(format!(
                     ".is_some_and(|smelt_value| {})",
                     check("smelt_value")
                 )),
-                None if self.class_extends_or_equals(own, class) => present.postfix(".is_some()"),
+                None if self.class_extends_or_equals(declared, class) => {
+                    present.postfix(".is_some()")
+                }
                 None => RustExpr::path("false"),
             },
             None => RustExpr::path("false"),

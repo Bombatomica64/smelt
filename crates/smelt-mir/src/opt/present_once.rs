@@ -132,11 +132,10 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
                         dominators.dominates(earlier.block, check.block)
                     }
             });
-            match earlier {
-                Some(earlier) => {
-                    aliases.insert(check.temp, earlier.temp);
-                }
-                None => first.push(check),
+            if let Some(kept) = earlier {
+                aliases.insert(check.temp, kept.temp);
+            } else {
+                first.push(check);
             }
         }
     }
@@ -170,6 +169,10 @@ fn apply(blocks: &mut [crate::BasicBlock], mut aliases: HashMap<LocalId, LocalId
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::panic,
+    reason = "a test source that does not lower is a broken test"
+)]
 mod tests {
     //! A repeated check is dropped only where the first one is sure to have
     //! passed. Each negative test is a shape that must keep both.
