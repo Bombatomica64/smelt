@@ -656,6 +656,89 @@ export function area(shapes: readonly Shape[], scale = 2): number {
     Ok(())
 }
 
+/// The parameters named `p_*` of `source` that an unchecked absent value
+/// reaches, in source order.
+fn reached(source: &str) -> Result<Vec<String>, String> {
+    let facts = facts(source)?;
+    Ok(source
+        .match_indices("p_")
+        .filter(|(start, _)| {
+            u32::try_from(*start).is_ok_and(|start| facts.receives_unchecked_absence(FILE, start))
+        })
+        .map(|(start, _)| {
+            source[start..]
+                .chars()
+                .take_while(|letter| letter.is_alphanumeric() || *letter == '_')
+                .collect()
+        })
+        .collect())
+}
+
+/// An unchecked value reaches the parameter it is passed to, whatever hides its
+/// type, and one built on the spot or checked does not.
+#[test]
+fn an_unchecked_argument_reaches_its_parameter() -> Result<(), String> {
+    let source = r"
+interface Part { name: string }
+declare const loose: any
+declare const checked: Part
+function direct(p_direct: Part): void {}
+function asserted(p_asserted: Part): void {}
+function literal(p_literal: Part): void {}
+function second(first: number, p_second: Part): void {}
+function built(p_built: Part): void {}
+function typed(p_typed: Part): void {}
+function uncalled(p_uncalled: Part): void {}
+class Box { constructor(p_new: Part) {} take(p_method: Part): void {} }
+direct(loose)
+asserted(loose as Part)
+literal(null as any)
+second(1, loose)
+built({ name: 'b' } as any)
+typed(checked)
+new Box(loose).take(loose)
+";
+    assert_eq!(
+        reached(source)?,
+        [
+            "p_direct",
+            "p_asserted",
+            "p_literal",
+            "p_second",
+            "p_new",
+            "p_method"
+        ]
+    );
+    Ok(())
+}
+
+/// A parameter is reached through the functions, locals and assignments that
+/// pass the value on, and through every override of the method called.
+#[test]
+fn an_unchecked_value_is_followed_to_every_parameter() -> Result<(), String> {
+    let source = r"
+interface Part { name: string }
+declare const loose: any
+declare const checked: Part
+function last(p_last: Part): void {}
+function middle(p_middle: Part): void { const held = p_middle; last(held) }
+function outer(p_outer: Part): void { middle(p_outer) }
+outer(loose)
+function other(p_other: Part): void {}
+other(checked)
+class Base { read(p_base: Part): void {} }
+class Derived extends Base { read(p_derived: Part): void {} }
+new Base().read(loose)
+";
+    // A use of a reached parameter is not a declaration of one, so each name is
+    // listed once.
+    assert_eq!(
+        reached(source)?,
+        ["p_last", "p_middle", "p_outer", "p_base", "p_derived"]
+    );
+    Ok(())
+}
+
 #[test]
 fn type_nodes_are_evaluated_and_keep_their_alias() -> Result<(), String> {
     let source = r"

@@ -1085,7 +1085,8 @@ impl ModuleBuilder<'_> {
         {
             return annotated_ty;
         }
-        let (_, _, null) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
+        let (_, _, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
         Some(smelt_hir::type_normalize::rebuild_optional(
             &mut self.ctx.krate.types,
             declared,

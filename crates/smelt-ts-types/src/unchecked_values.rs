@@ -231,7 +231,8 @@ fn callee_declaration(declaration: P<Node>) -> Option<P<Node>> {
         .iter()
         .copied()
         .find(|other| other.kind() == declaration.kind() && other.body().is_some());
-    implementation.or_else(|| (declaration.kind() == Kind::MethodDeclaration).then_some(declaration))
+    implementation
+        .or_else(|| (declaration.kind() == Kind::MethodDeclaration).then_some(declaration))
 }
 
 /// The parameters of `declaration` that take arguments, in order: a `this`
@@ -290,9 +291,9 @@ fn builds_an_object(node: P<Node>) -> bool {
     }
     node.expression().is_some_and(|callee| {
         callee.kind() == Kind::PropertyAccessExpression
-            && callee.expression().is_some_and(|host| {
-                host.kind() == Kind::Identifier && host.text() == "Object"
-            })
+            && callee
+                .expression()
+                .is_some_and(|host| host.kind() == Kind::Identifier && host.text() == "Object")
             && callee
                 .name()
                 .is_some_and(|name| matches!(name.text(), "assign" | "create" | "fromEntries"))

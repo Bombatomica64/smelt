@@ -134,3 +134,28 @@ fn match_array_joins() -> TestResult {
         format!("the match and the lists do not share a typed list:\n{get}"),
     )
 }
+
+/// Behaviour, against Node: a `typeof` test on a union that may be `null`,
+/// `undefined` or both, in each order with the absence tests, and a ternary
+/// over an optional object and a string or a number.
+///
+/// Type preservation, on the same source: every narrowed read is a field of the
+/// struct.
+#[test]
+fn narrowed_optional_unions() -> TestResult {
+    let program = verified_program("narrowed_optional_unions", &[])?;
+    for name in [
+        "by_kind",
+        "both_absences",
+        "each_kind",
+        "join_both",
+        "unchecked",
+    ] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("smelt_get_unknown_field"),
+            format!("a narrowed read is erased:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

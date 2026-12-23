@@ -20,8 +20,8 @@
 
 use oxc::ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentOperator,
-    AssignmentTarget, BinaryExpression, BinaryOperator, CallExpression, ComputedMemberExpression, Expression, ForOfStatement,
-    Program, StaticMemberExpression, UnaryExpression, UnaryOperator,
+    AssignmentTarget, BinaryExpression, BinaryOperator, CallExpression, ComputedMemberExpression,
+    Expression, ForOfStatement, Program, StaticMemberExpression, UnaryExpression, UnaryOperator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -587,12 +587,7 @@ impl ModuleBuilder<'_> {
         let types = &self.ctx.krate.types;
         let (record, undefined, null) =
             smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
-        undefined
-            && null
-            && matches!(
-                types.get(record),
-                Some(Type::Class { .. } | Type::Dict(..))
-            )
+        undefined && null && matches!(types.get(record), Some(Type::Class { .. } | Type::Dict(..)))
     }
 
     /// `value` without its absent cases, which throw the `TypeError` of
@@ -692,7 +687,13 @@ fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<Option<&'a s
     match &member.object {
         Expression::Identifier(namespace) => matches!(
             member.property.name.as_str(),
-            "assign" | "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
+            "assign"
+                | "entries"
+                | "getOwnPropertyNames"
+                | "getPrototypeOf"
+                | "hasOwn"
+                | "keys"
+                | "values"
         )
         .then(|| Some(namespace.name.as_str())),
         Expression::StaticMemberExpression(method) => (member.property.name == "call"
@@ -742,7 +743,10 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
     /// The object of `key in object`.
     fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
         if binary.operator == BinaryOperator::In {
-            self.record(&binary.right, ObjectUse::Contains(spelled_key(&binary.left)));
+            self.record(
+                &binary.right,
+                ObjectUse::Contains(spelled_key(&binary.left)),
+            );
         }
         walk::walk_binary_expression(self, binary);
     }

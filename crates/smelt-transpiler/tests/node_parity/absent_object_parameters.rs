@@ -1,0 +1,33 @@
+//! `null` and `undefined` that an unchecked value brings to a parameter typed as
+//! an object.
+
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::verified_program;
+
+/// Behaviour, against Node: the body runs until its first use of the parameter
+/// as an object, which throws what Node throws. The value arrives directly,
+/// through a chain of functions, through a class hierarchy and from a module
+/// that imports only the type; it is tested, defaulted, destructured, operated
+/// on, stored, captured and caught.
+///
+/// Type preservation, on the same source: the parameter keeps its struct, in an
+/// option per absence, and past its first use the body reads the struct. A
+/// parameter no unchecked value reaches keeps the bare struct.
+#[test]
+fn absent_object_parameters() -> TestResult {
+    let program = verified_program("absent_object_parameters", &["caller.ts", "types.ts"])?;
+    let twice = generated_fn(&program, "twice")?;
+    ensure(
+        twice.contains("p: Option<Option<Part>>") && !twice.contains("SmeltUnknown"),
+        format!("the parameter does not keep its struct:\n{twice}"),
+    )?;
+    ensure(
+        twice.matches("smelt_throw_absent").count() == 2,
+        format!("the parameter is checked at more than its first use:\n{twice}"),
+    )?;
+    let checked = generated_fn(&program, "only_checked")?;
+    ensure(
+        checked.contains("p: Part"),
+        format!("a parameter only checked values reach is optional:\n{checked}"),
+    )
+}

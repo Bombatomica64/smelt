@@ -41,11 +41,31 @@ impl ModuleBuilder<'_> {
                     _ => Some(self.ctx.krate.types.intern(Type::Union(remaining))),
                 }
             }
+            Some(Type::Optional(..)) if self.is_optional_union(resolved_ty) => {
+                // `undefined` and `null` answer kinds of their own, so the
+                // test removes an arm of the value and the absence it names.
+                let (union, undefined, null) =
+                    smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, resolved_ty);
+                let remaining = self.remove_typeof_member(union, kind)?;
+                Some(smelt_hir::type_normalize::rebuild_optional(
+                    &mut self.ctx.krate.types,
+                    remaining,
+                    undefined && kind != "undefined",
+                    null && kind != "object",
+                ))
+            }
             Some(Type::Optional(item, _)) if kind == "undefined" => Some(item),
             Some(_) if self.type_matches_typeof(resolved_ty, kind) => None,
             Some(_) => Some(resolved_ty),
             None => None,
         }
+    }
+
+    /// Whether `ty` is a union that may be absent.
+    fn is_optional_union(&self, ty: smelt_hir::TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        let (base, _, _) = smelt_hir::type_normalize::peel_optional(types, ty);
+        base != ty && matches!(types.get(base), Some(Type::Union(_)))
     }
 
     /// Return whether a value of HIR type `ty` can answer the JavaScript

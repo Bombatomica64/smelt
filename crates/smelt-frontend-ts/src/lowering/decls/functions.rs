@@ -12,10 +12,10 @@ use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use oxc::span::GetSpan;
-use smelt_ts_model::TsTypeKind;
 use smelt_hir::{
     Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl, Param, Type,
 };
+use smelt_ts_model::TsTypeKind;
 
 /// A function declaration lowered by
 /// [`ModuleBuilder::lower_function_declaration`], before it is registered.

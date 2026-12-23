@@ -153,7 +153,7 @@ fn reaches_around(
 }
 
 /// The blocks control can enter from `id`.
-pub(super) fn successors(blocks: &[BasicBlock], id: BlockId) -> Vec<BlockId> {
+fn successors(blocks: &[BasicBlock], id: BlockId) -> Vec<BlockId> {
     let Some(block) = blocks.get(id.index()) else {
         return Vec::new();
     };

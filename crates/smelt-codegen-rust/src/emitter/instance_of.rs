@@ -162,13 +162,13 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
         let types = &self.mir.types;
-        let (payload, undefined, null) =
-            smelt_hir::type_normalize::peel_optional(types, value_ty);
+        let (payload, undefined, null) = smelt_hir::type_normalize::peel_optional(types, value_ty);
         let nested = undefined && null;
         let own = match types.get(payload) {
             Some(Type::Class { name, .. })
                 if !self.is_erased_class_type(payload)
-                    && smelt_stdlib::typescript_stdlib_class(self.symbol_name(*name)?).is_none() =>
+                    && smelt_stdlib::typescript_stdlib_class(self.symbol_name(*name)?)
+                        .is_none() =>
             {
                 Some(*name)
             }

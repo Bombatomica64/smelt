@@ -16,17 +16,16 @@
 //! Requirements. Behaviour: the local holds one value for as long as it is
 //! read (a parameter nothing assigns, or a local with one assignment, that no
 //! closure writes), so both checks find the same value; and the earlier check
-//! completed, so a check it cannot vouch for, behind a `catch` that runs when it
-//! throws, stays. Types: both temporaries have one type.
+//! passed. A check inside a `try` is a call with an edge to its handler, not a
+//! statement, so it is never the earlier one, and a statement that throws leaves
+//! the function. Types: both temporaries have one type.
 
 use std::collections::{HashMap, HashSet};
 
 use super::Pass;
-use super::proven_unwrap::{Dominators, rename_reads, successors};
+use super::proven_unwrap::{Dominators, rename_reads};
 use super::shared_locals::SharedLocals;
-use crate::{
-    BlockId, LocalId, LocalInit, LocalKind, Mir, MirBody, Rvalue, Statement, Terminator,
-};
+use crate::{BlockId, LocalId, LocalInit, LocalKind, Mir, MirBody, Rvalue, Statement};
 
 /// See the module docs. Runs once, before the fixpoint passes.
 #[derive(Debug, Default)]
@@ -106,13 +105,17 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
         return HashMap::new();
     }
     let counts = view.assignment_counts();
-    let once = |local: LocalId, declared: usize| counts.get(&local).copied().unwrap_or(0) == declared;
+    let once =
+        |local: LocalId, declared: usize| counts.get(&local).copied().unwrap_or(0) == declared;
     let dominators = Dominators::of(body);
     let mut aliases = HashMap::new();
     for (local, mut found) in checks {
         let steady = view.local_decl(local).is_some_and(|decl| {
             decl.init == LocalInit::Definite
-                && once(local, usize::from(!matches!(decl.kind, LocalKind::Param { .. })))
+                && once(
+                    local,
+                    usize::from(!matches!(decl.kind, LocalKind::Param { .. })),
+                )
         });
         if !steady {
             continue;
@@ -127,7 +130,6 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
                         earlier.at < check.at
                     } else {
                         dominators.dominates(earlier.block, check.block)
-                            && !behind_a_catch(body, earlier.block, check.block)
                     }
             });
             match earlier {
@@ -145,36 +147,6 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
 fn same_type(body: MirBody<'_>, one: LocalId, other: LocalId) -> bool {
     let ty = |local| body.view().local_decl(local).map(|decl| decl.ty);
     ty(one) == ty(other)
-}
-
-/// Whether control can reach `to` through a `catch` that `from` can reach: such
-/// a handler may run because the check in `from` threw.
-fn behind_a_catch(body: MirBody<'_>, from: BlockId, to: BlockId) -> bool {
-    let handlers = reachable(body, vec![from])
-        .into_iter()
-        .filter_map(|id| body.blocks.get(id.index())?.terminator.as_ref())
-        .filter_map(|terminator| match terminator {
-            Terminator::Call { unwind, .. } | Terminator::Await { unwind, .. } => {
-                unwind.as_ref().map(|handler| handler.catch_block)
-            }
-            _ => None,
-        })
-        .collect();
-    reachable(body, handlers).contains(&to)
-}
-
-/// The blocks control can enter from `starts`, themselves included.
-fn reachable(body: MirBody<'_>, starts: Vec<BlockId>) -> HashSet<BlockId> {
-    let mut seen: HashSet<BlockId> = starts.iter().copied().collect();
-    let mut pending = starts;
-    while let Some(id) = pending.pop() {
-        for next in successors(body.blocks, id) {
-            if seen.insert(next) {
-                pending.push(next);
-            }
-        }
-    }
-    seen
 }
 
 /// Removes the repeated checks and reads the earlier temporaries instead; true
@@ -195,4 +167,81 @@ fn apply(blocks: &mut [crate::BasicBlock], mut aliases: HashMap<LocalId, LocalId
     aliases.extend(kept.into_iter().map(|temp| (temp, temp)));
     rename_reads(blocks, &aliases);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    //! A repeated check is dropped only where the first one is sure to have
+    //! passed. Each negative test is a shape that must keep both.
+
+    use crate::{format_compact, lower_hir, opt, validate};
+    use smelt_frontend_ts::{HirCtx, to_hir};
+    use smelt_hir::FileId;
+
+    /// How many checks the optimized body of `f` keeps.
+    fn checks(body: &str) -> usize {
+        let source = format!(
+            "interface Part {{ a: number; b: number }}\n\
+             function f(p: Part | null | undefined, c: boolean): number {{ {body} }}"
+        );
+        let mut ctx = HirCtx::new();
+        to_hir(&source, FileId(0), &mut ctx)
+            .unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
+        let mut mir =
+            lower_hir(&ctx.krate).unwrap_or_else(|error| panic!("MIR lowering failed: {error:?}"));
+        opt::optimize(&mut mir);
+        let errors = validate(&mir);
+        assert!(errors.is_empty(), "invalid MIR: {errors:?}");
+        let text = format_compact(&mir);
+        text.matches(" = present ").count()
+    }
+
+    /// Two uses in one block, and one in a branch after the first.
+    #[test]
+    fn a_later_use_reads_the_checked_value() {
+        assert_eq!(checks("return p!.a * p!.b;"), 1);
+        assert_eq!(
+            checks("const a = p!.a; if (c) { return p!.b; } return a;"),
+            1
+        );
+    }
+
+    /// The first check is in a branch the second does not go through.
+    #[test]
+    fn a_use_the_first_does_not_lead_to_is_checked() {
+        assert_eq!(
+            checks("let a = 0; if (c) { a = p!.a; } return a + p!.b;"),
+            2
+        );
+    }
+
+    /// The parameter may be another value by the second use.
+    #[test]
+    fn an_assigned_parameter_is_checked_again() {
+        assert_eq!(
+            checks("const a = p!.a; if (c) { p = null; } return a + p!.b;"),
+            2
+        );
+    }
+
+    /// The second use runs because the first one, a call inside the `try`,
+    /// threw.
+    #[test]
+    fn a_use_behind_a_catch_is_checked_again() {
+        assert_eq!(
+            checks("let a = 0; try { a = p!.a; } catch { a = 1; } return a + p!.b;"),
+            1
+        );
+    }
+
+    /// A `try` between the two that the first is not in changes nothing.
+    #[test]
+    fn a_use_after_a_try_reads_the_checked_value() {
+        assert_eq!(
+            checks(
+                "let a = p!.a; try { a = JSON.parse('1').x; } catch { a = 1; } return a + p!.b;"
+            ),
+            1
+        );
+    }
 }
