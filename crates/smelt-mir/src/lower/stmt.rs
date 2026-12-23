@@ -804,7 +804,7 @@ impl LoweringCtx<'_> {
                 (self.push_temp(item_ty, iter_span), Some(item_ty))
             }
         };
-        let iter_operand = self.lower_expr(iter)?;
+        let evaluated = self.lower_expr(iter)?;
         // The loop indexes its iterable by place, so the iterable needs a base
         // it can index. A source `for (const x of a.b)` — or of a call result,
         // or of `m[k]` — hands back a projection or a value, not a local, and
@@ -815,12 +815,12 @@ impl LoweringCtx<'_> {
         // iterates that value, so one temporary is both what the semantics ask
         // for and what the emitter needs. An operand that is a local already
         // serves as it is, unless the loop writes that local.
-        let iter_operand = match iter_operand.local() {
+        let iter_operand = match evaluated.local() {
             Some(local) if self.loop_writes(pat, body_hir, local) => {
                 let held_ty = self.mir_local(local)?.ty;
-                self.assign_temp(held_ty, iter_span, Rvalue::Use(iter_operand))?
+                self.assign_temp(held_ty, iter_span, Rvalue::Use(evaluated))?
             }
-            _ => iter_operand,
+            _ => evaluated,
         };
         let iter_local = self.materialize_operand_local(iter_operand, iter_ty, iter_span)?;
         // The counter is synthesized here and read only as the iterable's

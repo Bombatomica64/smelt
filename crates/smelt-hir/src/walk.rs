@@ -26,12 +26,22 @@ impl ExprKind {
     }
 }
 
+/// What a statement evaluates and runs.
+#[derive(Debug, Default)]
+pub struct StmtParts {
+    /// The expressions the statement itself evaluates, assignment targets
+    /// included.
+    pub exprs: Vec<ExprId>,
+    /// The blocks it runs.
+    pub blocks: Vec<BlockId>,
+}
+
 impl Stmt {
     /// The expressions the statement itself evaluates, assignment targets
     /// included, and the blocks it runs.
     #[must_use]
-    pub fn parts(&self) -> (Vec<ExprId>, Vec<BlockId>) {
-        match self {
+    pub fn parts(&self) -> StmtParts {
+        let (exprs, blocks) = match self {
             Self::Let { value, .. } | Self::Return(value) => {
                 (value.iter().copied().collect(), Vec::new())
             }
@@ -80,7 +90,8 @@ impl Stmt {
             | Self::LabelEnd(_)
             | Self::BreakLabel(_)
             | Self::ContinueLabel(_) => (Vec::new(), Vec::new()),
-        }
+        };
+        StmtParts { exprs, blocks }
     }
 }
 
@@ -91,7 +102,7 @@ impl Body {
         &self,
         mut blocks: Vec<BlockId>,
         mut exprs: Vec<ExprId>,
-        visit: &mut dyn FnMut(&Stmt),
+        mut visit: impl FnMut(&Stmt),
     ) {
         let mut seen_blocks = HashSet::new();
         let mut seen_exprs = HashSet::new();
@@ -100,9 +111,11 @@ impl Body {
                 if !seen_exprs.insert(id) {
                     continue;
                 }
-                match &self.exprs[id.0 as usize].kind {
-                    ExprKind::Block(block) => blocks.push(*block),
-                    kind => exprs.extend(kind.child_exprs()),
+                let kind = &self.exprs[id.0 as usize].kind;
+                if let ExprKind::Block(block) = kind {
+                    blocks.push(*block);
+                } else {
+                    exprs.extend(kind.child_exprs());
                 }
             } else if let Some(id) = blocks.pop() {
                 if !seen_blocks.insert(id) {
@@ -113,9 +126,9 @@ impl Body {
                 for stmt in &block.stmts {
                     let stmt = &self.stmts[stmt.0 as usize];
                     visit(stmt);
-                    let (own_exprs, own_blocks) = stmt.parts();
-                    exprs.extend(own_exprs);
-                    blocks.extend(own_blocks);
+                    let parts = stmt.parts();
+                    exprs.extend(parts.exprs);
+                    blocks.extend(parts.blocks);
                 }
             } else {
                 return;

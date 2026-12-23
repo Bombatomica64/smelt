@@ -127,3 +127,4 @@ pub use symbol::{OriginalNameTable, SymbolInterner, SymbolOrigin, SynthesizedNam
 pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, Type, TypeInterner};
 pub use type_args::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};
 pub use validate::{ValidationError, validate};
+pub use walk::StmtParts;

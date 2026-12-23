@@ -549,12 +549,14 @@ fn assigned_local(body: &Body, stmt: &Stmt) -> Option<LocalId> {
 /// by a closure is not one of these: it makes the local volatile.
 pub(super) fn written_by_loop(body: &Body, pattern: PatternId, block: BlockId) -> HashSet<LocalId> {
     let mut written: HashSet<LocalId> = body.pattern_locals(pattern).into_iter().collect();
-    body.visit_statements(vec![block], Vec::new(), &mut |stmt| match stmt {
-        Stmt::Let { pat, .. } | Stmt::For { pat, .. } => {
+    body.visit_statements(vec![block], Vec::new(), |stmt| {
+        if let Stmt::Let { pat, .. } | Stmt::For { pat, .. } = stmt {
             written.extend(body.pattern_locals(*pat));
+        } else if let Stmt::TryCatch { catch_binding, .. } = stmt {
+            written.extend(*catch_binding);
+        } else {
+            written.extend(assigned_local(body, stmt));
         }
-        Stmt::TryCatch { catch_binding, .. } => written.extend(*catch_binding),
-        _ => written.extend(assigned_local(body, stmt)),
     });
     written
 }
