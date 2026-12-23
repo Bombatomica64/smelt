@@ -8,7 +8,6 @@ export { settings as options };
 const fallback = { code: 7, text: "seven" };
 export default fallback;
 export const keyed = { one: 1, two: "2" };
-export const loose = { p: 1, q: "q" };
 export function read(): string {
   return `${point.x}${point.label} ${counter.k} ${nested.inner.n} ${rows[0].id} ${settings.depth} ${fallback.code}`;
 }

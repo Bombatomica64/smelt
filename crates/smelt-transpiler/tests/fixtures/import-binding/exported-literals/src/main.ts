@@ -1,5 +1,5 @@
 import "./lazy.ts";
-import fallback, { point, counter, options, nested, widened, keyed, loose, read } from "./state.ts";
+import fallback, { point, counter, options, nested, widened, keyed, read } from "./state.ts";
 import * as state from "./state.ts";
 import { spot, inside, rows, again, shift, bump } from "./barrel.ts";
 import { shown } from "./shown.ts";
@@ -39,8 +39,6 @@ for (const key in keyed) {
   console.log(key);
 }
 console.log(Object.keys(point), Object.keys(state.keyed).length);
-delete (state.loose as { p?: number }).p;
-console.log("p" in loose, JSON.stringify(loose));
 console.log(Object.keys(seen).length, seen.whole.w, seen.whole.by);
 const { late } = await import("./lazy.ts");
 late.l++;

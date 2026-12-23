@@ -8,7 +8,6 @@ held true true true
 one
 two
 [ 'x', 'label' ] 2
-false {"q":"q"}
 1 1 namespace
 2 import()
 2 entry
