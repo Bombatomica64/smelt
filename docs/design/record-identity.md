@@ -69,6 +69,32 @@ The rule is the one `classify::reference_classes` already applies, extended to e
 Erased values (`SmeltUnknown::Object`, `SmeltUnknown::Array`) are already handles; an erasure of a reference
 record is a live view keyed by the cell address (`smelt_reference_object_identity`), so `erase(a) === erase(a)`.
 
+### Objects a program compares
+
+`===`, `!==`, `Object.is`, a `switch` on objects, `indexOf`, `lastIndexOf`, `includes` and a `Map` or `Set` key ask
+WHICH object a value is. The record types that reach one of them are reference records
+(`crate::record_identity`), decided by the type of the operand: it may be read from a local, a field or an element,
+sit behind an optional or in a union arm, or have the type of a type parameter, which is followed to what the uses
+of the generic item bind it to. Comparing with `null`, `undefined` or a primitive asks for presence or kind, and
+lifts nothing.
+
+### Objects inside a module constant
+
+`const de: Locale = { options: { week: 1 } }` declares two objects. The frontend folds such a constant into its
+readers while they only take literals out of it, and gives it one typed slot, initialized at its declaration, as
+soon as a read reaches an object inside it (`module_init::inner_objects`): `de.options`, `const { options } = de`,
+`[...de.days]`, `table[key]`. A literal beside that object (`de.code`) is still folded if the module graph shows
+that nothing can change it: no write, `delete` or `Object.assign`, no alias, no call that receives the object.
+
+The slot of a constant without an annotation has the type TypeScript infers for it. Where that type cannot be
+spelled without erasure, an object inside it is read as before: a typed reader takes a copy out of an erased value.
+The same holds where that type cannot store what the literal holds (`module_init::slot_types`): a getter is a
+`number` to TypeScript, but what is stored is its function.
+
+A nested write (`tree.rows[0].n = 1`) reads each container out of the slot and writes through it. A tuple is not a
+shared handle, so a write to an element of a tuple inside the literal of a module binding (`conf.pair[0] = 1`,
+`conf.pair.reverse()`) is refused (`module_init::tuple_writes`): another name for the tuple would not see it.
+
 ## 3. Conversions share storage
 
 | from \ to | record type `T` | `unknown` / erased |

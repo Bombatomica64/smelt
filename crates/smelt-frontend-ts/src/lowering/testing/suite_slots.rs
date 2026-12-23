@@ -75,9 +75,6 @@ pub(in crate::lowering) struct ScopeBody<'a> {
     statements: &'a [Statement<'a>],
     /// The names whose sharing a test can observe (see the module docs).
     shared: HashSet<String>,
-    /// The names written through a nested projection, which a non-`Copy`
-    /// slot cannot take (`collect_mutable_globals`).
-    nested_writes: HashSet<String>,
     /// The statements the scope's collection step runs, in source order.
     collected: Vec<&'a Statement<'a>>,
 }
@@ -85,7 +82,7 @@ pub(in crate::lowering) struct ScopeBody<'a> {
 impl<'a> ScopeBody<'a> {
     /// The scope analysis of the `describe` body `statements`.
     pub(in crate::lowering) fn new(statements: &'a [Statement<'a>]) -> Self {
-        let (mut shared, nested_writes) = ModuleBuilder::statements_written_names(statements);
+        let mut shared = ModuleBuilder::statements_written_names(statements);
         let mut hook_reads = RunnerHookReads::default();
         for statement in statements {
             hook_reads.visit_statement(statement);
@@ -94,7 +91,6 @@ impl<'a> ScopeBody<'a> {
         Self {
             statements,
             shared,
-            nested_writes,
             collected: Vec::new(),
         }
     }
@@ -150,7 +146,9 @@ impl ModuleBuilder<'_> {
                     return None;
                 }
                 let mut reached = Self::expression_free_names(&expr_stmt.expression);
-                reached.extend(Self::statements_written_names(std::slice::from_ref(statement)).0);
+                reached.extend(Self::statements_written_names(std::slice::from_ref(
+                    statement,
+                )));
                 Some((statement, reached))
             })
             .collect();
@@ -193,7 +191,7 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let (name, init) = slot_candidate(variable)?;
-        if !scope.shared.contains(name) || scope.nested_writes.contains(name) {
+        if !scope.shared.contains(name) {
             return None;
         }
         let mut per_test = self.per_test_names(setup, table_bindings);
