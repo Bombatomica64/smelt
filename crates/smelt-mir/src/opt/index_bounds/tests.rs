@@ -148,7 +148,7 @@ fn static_call_between_guard_and_read_stays_total() {
 #[test]
 fn store_past_the_end_stays_total() {
     assert_proven(
-        "function grow(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs[n + 1] = 7; for (let i = 0; i < xs.length; i++) { s += ys[i] ?? 100; } } return s; }\nconsole.log(grow([1], [2, 3]));\n",
+        "function grow(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs[n + 1] = 7; for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(grow([1], [2, 3]));\n",
         "grow",
         0,
     );
@@ -159,7 +159,7 @@ fn store_past_the_end_stays_total() {
 #[test]
 fn guard_between_two_lengths_proves_the_other_list() {
     assert_proven(
-        "function both(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { for (let i = 0; i < xs.length; i++) { s += ys[i] ?? 100; } } return s; }\nconsole.log(both([1], [2, 3]));\n",
+        "function both(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(both([1], [2, 3]));\n",
         "both",
         1,
     );
@@ -170,12 +170,12 @@ fn guard_between_two_lengths_proves_the_other_list() {
 #[test]
 fn growing_length_assignment_stays_total() {
     assert_proven(
-        "function longer(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs.length = n + 2; for (let i = 0; i < xs.length; i++) { s += ys[i] ?? 100; } } return s; }\nfunction told(xs: number[]): number { let s = 0; xs.length = 4; for (let i = 0; i < 4; i++) { s += xs[i] ?? 100; } return s; }\nconsole.log(longer([1], [2, 3]), told([1]));\n",
+        "function longer(xs: number[], ys: number[]): number { let s = 0; const n = ys.length; if (xs.length <= n) { xs.length = n + 2; for (let i = 0; i < xs.length; i++) { s += ys[i]; } } return s; }\nconsole.log(longer([1], [2, 3]));\n",
         "longer",
         0,
     );
     assert_proven(
-        "function told(xs: number[]): number { let s = 0; xs.length = 4; for (let i = 0; i < 4; i++) { s += xs[i] ?? 100; } return s; }\nconsole.log(told([1]));\n",
+        "function told(xs: number[]): number { let s = 0; xs.length = 4; for (let i = 0; i < 4; i++) { s += xs[i]; } return s; }\nconsole.log(told([1]));\n",
         "told",
         0,
     );
@@ -195,7 +195,7 @@ fn difference_of_two_variables_keeps_the_bound() {
 #[test]
 fn sum_of_two_variables_stays_total() {
     assert_proven(
-        "function past(xs: number[], ys: number[]): number { let s = 0; const n = xs.length; const k = ys.length; const end = n + k; for (let i = 0; i < end; i++) { s += xs[i] ?? 100; } return s; }\nconsole.log(past([1, 2, 3], [1]));\n",
+        "function past(xs: number[], ys: number[]): number { let s = 0; const n = xs.length; const k = ys.length; const end = n + k; for (let i = 0; i < end; i++) { s += xs[i]; } return s; }\nconsole.log(past([1, 2, 3], [1]));\n",
         "past",
         0,
     );
