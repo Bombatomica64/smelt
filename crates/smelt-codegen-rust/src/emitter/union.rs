@@ -2686,10 +2686,11 @@ impl FunctionEmitter<'_> {
         // Asked before anything renders: a value rendered for a statement that
         // is then given up would leave its erasures on record.
         let is_written = |member: &TypeId| {
-            self.descriptor_for_field(*member, field).map_or_else(
-                || self.class_named_field_ty(*member, field).is_some(),
-                |(_, descriptor)| descriptor.setter.is_some(),
-            )
+            self.shared_dictionary_arm(*member).is_some()
+                || self.descriptor_for_field(*member, field).map_or_else(
+                    || self.class_named_field_ty(*member, field).is_some(),
+                    |(_, descriptor)| descriptor.setter.is_some(),
+                )
         };
         if !members.iter().all(is_written) {
             return Ok(None);
@@ -2698,9 +2699,14 @@ impl FunctionEmitter<'_> {
         let arm = RustExpr::path("smelt_union_arm");
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
-            let write = if let Some(write) = self.descriptor_write(&arm, *member, field, value)? {
+            let write = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
+                let key_text = self.dict_field_key_expr(key_ty, field)?;
+                let stored = self.rvalue_expr_for_dest(value, item_ty)?;
+                let store = self.dict_store_text(&arm, *member, key_ty, &key_text, &stored);
+                format!("{store};")
+            } else if let Some(write) = self.descriptor_write(&arm, *member, field, value)? {
                 write
-            } else if let Some(field_ty) = self.class_named_field_ty(*member, field) {
+            } else if let Some(field_ty) = self.union_arm_field_ty(*member, field) {
                 format!(
                     "{} = {};",
                     self.union_arm_write_place(*member, field)?,
@@ -2718,6 +2724,29 @@ impl FunctionEmitter<'_> {
             self.union_written_receiver(base, members)?,
             arms.join(", ")
         ))))
+    }
+
+    /// The key and value types of the union arm `member` when it is a
+    /// dictionary with text keys behind a shared handle: a property written
+    /// through the arm is an entry of the caller's dictionary.
+    fn shared_dictionary_arm(&self, member: TypeId) -> Option<(TypeId, TypeId)> {
+        match self.mir.types.get(member) {
+            Some(Type::Dict(key, item))
+                if self.mir.types.get(*key) == Some(&Type::String)
+                    && self.map_op_uses_smelt_record(member, *key) =>
+            {
+                Some((*key, *item))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type of the property `field` of the union arm `member` at the arm's
+    /// own type arguments: `f64` for the `v: T` of a `Box<number>`.
+    fn union_arm_field_ty(&self, member: TypeId, field: Symbol) -> Option<TypeId> {
+        self.structural_record_field(member, field)
+            .map(|found| found.ty)
+            .or_else(|| self.class_named_field_ty(member, field))
     }
 
     /// The property `field` of the arm bound as `smelt_union_arm`, an object of
@@ -2742,10 +2771,10 @@ impl FunctionEmitter<'_> {
         members: &[TypeId],
     ) -> Result<String, EmitError> {
         Ok(
-            if members
-                .iter()
-                .all(|member| self.is_reference_class_type(*member))
-            {
+            if members.iter().all(|member| {
+                self.is_reference_class_type(*member)
+                    || self.shared_dictionary_arm(*member).is_some()
+            }) {
                 format!("&{}", self.local_value(base)?.tight())
             } else {
                 format!("&mut {}", self.local_mut_value(base)?.tight())
@@ -2773,10 +2802,14 @@ impl FunctionEmitter<'_> {
             if self.class_index_store_types(*member).is_some() {
                 return Ok(None);
             }
-            let Some(write) = self.keyed_field_write_match(*member, written, |field| {
-                self.union_arm_write_place(*member, field)
-            })?
-            else {
+            let keyed = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
+                self.keyed_entry_write(*member, (key_ty, item_ty), written)?
+            } else {
+                self.keyed_field_write_match(*member, written, |field| {
+                    self.union_arm_write_place(*member, field)
+                })?
+            };
+            let Some(write) = keyed else {
                 return Ok(None);
             };
             arms.push(format!(
@@ -2793,8 +2826,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// `delete value.key` where every arm of the union `base` is an object:
-    /// each arm that declares the property as an optional one loses it, and the
-    /// others have none to lose. `None` when an arm is another kind of value.
+    /// each arm that declares the property as an optional one loses it, a
+    /// dictionary loses the entry, and the others have none to lose. `None` when an arm is another kind of value.
     pub(super) fn concrete_union_delete_expr(
         &self,
         base: LocalId,
@@ -2807,6 +2840,19 @@ impl FunctionEmitter<'_> {
         let union_enum_name = union_name(base_ty);
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
+            if let Some((key_ty, _)) = self.shared_dictionary_arm(*member) {
+                let key_text = self.rendered_at_type(
+                    &RustExpr::js_string_literal(key),
+                    self.type_id(Type::String)?,
+                    key_ty,
+                    &self.render_scope(),
+                )?;
+                arms.push(format!(
+                    "{union_enum_name}::M{index}(smelt_union_arm) => {{ smelt_union_arm.remove(&{}); }}",
+                    key_text.tight()
+                ));
+                continue;
+            }
             let Some(Type::Class { name, .. }) = self.mir.types.get(*member) else {
                 return Ok(None);
             };
@@ -2817,20 +2863,7 @@ impl FunctionEmitter<'_> {
                 Some(_) if !self.is_reference_class_type(*member) => return Ok(None),
                 Some(field) => {
                     let removed =
-                        if crate::presence_storage::is_presence_field(self.mir, *name, field) {
-                            format!(
-                                "smelt_union_arm.0.borrow_mut().{} = {}",
-                                self.context.names().field_text(self.mir, field),
-                                crate::presence_storage::ABSENT
-                            )
-                        } else {
-                            let place = self.reference_field_write_place(
-                                "smelt_union_arm",
-                                *member,
-                                field,
-                            )?;
-                            format!("{place} = None")
-                        };
+                        self.record_property_removal("smelt_union_arm", None, *member, field)?;
                     format!("{union_enum_name}::M{index}(smelt_union_arm) => {{ {removed}; }}")
                 }
                 None => format!("{union_enum_name}::M{index}(_) => {{}}"),
