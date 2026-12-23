@@ -1,6 +1,8 @@
 -- Closure is complete: it finds every contradiction, and the entry of two variables is the best bound
 -- on their difference. So a query that the closed table does not answer has a counterexample.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.Int use linear, ℤ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ℤ◌
 from smelt.Bound use
     Bound, Within, detour, meet, meet-⊑_left, meet-⊑_right, plus, plus_assoc, plus_mono,
     ⊑-plus-meet, ⊑_refl, ⊑_trans, ◌⊑◌
@@ -8,18 +10,20 @@ from smelt.Closure use
     Consistent, Holds, State, Through, close, close_to, consistent, consistent-Consistent,
     entry-relax, relax, relax-⊑, relax_through_pivot
 from smelt.Forget use
-    Tight, forget, forget_column, forget_exact, forget_other, forget_row, forget_tight,
-    same_or_not, set, set_other, set_same
+    Tight, forget, forget_column, forget_exact, forget_other, forget_row, forget_tight, same_or_not,
+    set, set_other, set_same
 from smelt.Table use Table, entry
-from native.Bool use eqb, eqb-eq-true_iff
-from native.Int use linear, ℤ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ℤ◌
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- a pivot does not undo what an earlier one did
-relax_through : (n k p : ℕ) (z : Table) → k < n → p < n → Consistent n z → Through n z p
+relax_through : (n k p : ℕ) (z : Table)
+    → k < n
+    → p < n
+    → Consistent n z
+    → Through n z p
     → Through n (relax n k z) p
 relax_through n k p z l m c t i j a b =
     let ij = entry z i j in
@@ -52,17 +56,21 @@ relax_consistent : (n k : ℕ) (z : Table) → Consistent n (relax n k z) → Co
 relax_consistent n k z c i p =
     ⊑_trans (some 𝟘) (entry (relax n k z) i i) (entry z i i) (c i p) (relax-⊑ n k z i i p p)
 
-close_to_through : (n k : ℕ) (z : Table) → k ≤ n → Consistent n (close_to n k z)
-    → (p : ℕ) → p < k → Through n (close_to n k z) p
+close_to_through : (n k : ℕ) (z : Table)
+    → k ≤ n
+    → Consistent n (close_to n k z)
+    → (p : ℕ) → p < k
+    → Through n (close_to n k z) p
 unfolding close_to
 close_to_through n zero z l c p m = absurd omega
 close_to_through n (suc k) z l c p m =
     let y = close_to n k z in
     let d : Consistent n y = relax_consistent n k y c in
     elim (same_or_not p k) [
-      inl e ↦ subst (Through n (relax n k y)) (sym e) (relax_through_pivot n k y l d)
-    | inr e ↦
-      relax_through n k p y l (omega (l, m)) d (close_to_through n k z (omega l) d p (grind)) ]
+      | inl e ↦ subst (Through n (relax n k y)) (sym e) (relax_through_pivot n k y l d)
+      | inr e ↦
+          relax_through n k p y l (omega (l, m)) d (close_to_through n k z (omega l) d p grind)
+    ]
 
 -- a closed table without a negative diagonal is closed under every path
 pub close_tight : (n : ℕ) (z : Table) → consistent n (close n z) ≡ true → Tight n (close n z)
@@ -76,12 +84,14 @@ unfoldable reduce : ℕ → (ℕ → Bool) → ℕ → Table → Table
 reduce n keep zero z = z
 reduce n keep (suc k) z = cond (keep k) (reduce n keep k z) (forget n k (reduce n keep k z))
 
-reduce_tight : (n : ℕ) (keep : ℕ → Bool) (k : ℕ) (z : Table) → Tight n z → Tight n (reduce n keep k z)
+reduce_tight :
+    (n : ℕ) (keep : ℕ → Bool) (k : ℕ) (z : Table) → Tight n z → Tight n (reduce n keep k z)
 unfolding reduce
 reduce_tight n keep zero z t = t
 reduce_tight n keep (suc k) z t = go (keep k) (reduce_tight n keep k z t)
   where
-    go : (b : Bool) → Tight n (reduce n keep k z)
+    go : (b : Bool)
+        → Tight n (reduce n keep k z)
         → Tight n (cond b (reduce n keep k z) (forget n k (reduce n keep k z)))
     go true r = r
     go false r = forget_tight n k (reduce n keep k z) r
@@ -90,25 +100,29 @@ abbrev Extension : ℕ → (ℕ → Bool) → Table → State → Type 0
 Extension n keep z σ = (τ : State) × Holds n z τ × ((i : ℕ) → keep i ≡ true → τ i ≡ σ i)
 
 -- a state of the reduced table extends to the whole one, and keeps the kept variables
-extend : (n : ℕ) (keep : ℕ → Bool) (k : ℕ) (z : Table) (σ : State) → k ≤ n → Tight n z
-    → Holds n (reduce n keep k z) σ → Extension n keep z σ
+extend : (n : ℕ) (keep : ℕ → Bool) (k : ℕ) (z : Table) (σ : State)
+    → k ≤ n
+    → Tight n z
+    → Holds n (reduce n keep k z) σ
+    → Extension n keep z σ
 unfolding reduce
 extend n keep zero z σ l t h = (σ, h, λ i e. refl)
-extend n keep (suc k) z σ l t h =
-    go (λ τ g. extend n keep k z τ (omega l) t g) (keep k) refl h
+extend n keep (suc k) z σ l t h = go (λ τ g. extend n keep k z τ (omega l) t g) (keep k) refl h
   where
-    go : ((τ : State) → Holds n (reduce n keep k z) τ → Extension n keep z τ)
+    go :
+        ((τ : State) → Holds n (reduce n keep k z) τ → Extension n keep z τ)
         → (b : Bool) → keep k ≡ b
         → Holds n (cond b (reduce n keep k z) (forget n k (reduce n keep k z))) σ
         → Extension n keep z σ
     go rest true e g = rest σ g
-    go rest false e g = back (forget_exact n k (reduce n keep k z) σ l (reduce_tight n keep k z t) g)
+    go rest false e g =
+        back (forget_exact n k (reduce n keep k z) σ l (reduce_tight n keep k z t) g)
       where
         back : (v : ℤ) × Holds n (reduce n keep k z) (set σ k v) → Extension n keep z σ
         back (v, g) = last (rest (set σ k v) g)
           where
             last : Extension n keep z (set σ k v) → Extension n keep z σ
-            last (τ, a, b) = (τ, a, λ i m. b i m ∙ set_other σ k v i (λ q. cc (e, m, ap keep q)))
+            last (τ, a, b) = (τ, a, λ i m. b i m ∙ set_other σ k v i λ q. cc (e, m, ap keep q))
 
 abbrev Kept : (ℕ → Bool) → ℕ → Table → Table → ℕ → ℕ → Type 0
 Kept keep k z y i j =
@@ -116,30 +130,39 @@ Kept keep k z y i j =
     ⊎ ((entry y i j ≡ entry z i j) × (i < k → keep i ≡ true) × (j < k → keep j ≡ true))
 
 -- what the reduced table still says is said of kept variables
-reduce_kept : (n : ℕ) (keep : ℕ → Bool) (k : ℕ) (z : Table) (i j : ℕ) → i < n → j < n
+reduce_kept : (n : ℕ) (keep : ℕ → Bool) (k : ℕ) (z : Table) (i j : ℕ)
+    → i < n
+    → j < n
     → Kept keep k z (reduce n keep k z) i j
 unfolding reduce
-reduce_kept n keep zero z i j p q = inr (refl, (λ l. absurd omega), λ l. absurd omega)
+reduce_kept n keep zero z i j p q = inr (refl, λ l. absurd omega, λ l. absurd omega)
 reduce_kept n keep (suc k) z i j p q = go (keep k) refl (reduce_kept n keep k z i j p q)
   where
     r : Table
     r = reduce n keep k z
+
     grow : keep k ≡ true → (a : ℕ) → (a < k → keep a ≡ true) → a < suc k → keep a ≡ true
-    grow e a f l = elim (same_or_not a k) [ inl m ↦ ap keep m ∙ e | inr m ↦ f (grind) ]
+    grow e a f l = elim (same_or_not a k) [ inl m ↦ ap keep m ∙ e | inr m ↦ f grind ]
+
     skip : (a : ℕ) → a ≢ k → (a < k → keep a ≡ true) → a < suc k → keep a ≡ true
-    skip a m f l = f (grind)
-    go : (b : Bool) → keep k ≡ b → Kept keep k z (reduce n keep k z) i j
+    skip a m f l = f grind
+
+    go : (b : Bool)
+        → keep k ≡ b
+        → Kept keep k z (reduce n keep k z) i j
         → Kept keep (suc k) z (cond b (reduce n keep k z) (forget n k (reduce n keep k z))) i j
     go true e (inl m) = inl m
     go true e (inr (m, f, g)) = inr (m, grow e i f, grow e j g)
     go false e m = drop (same_or_not i k) (same_or_not j k) m
       where
-        drop : (i ≡ k) ⊎ (i ≢ k) → (j ≡ k) ⊎ (j ≢ k) → Kept keep k z (reduce n keep k z) i j
+        drop :
+            (i ≡ k) ⊎ (i ≢ k)
+            → (j ≡ k) ⊎ (j ≢ k)
+            → Kept keep k z (reduce n keep k z) i j
             → Kept keep (suc k) z (forget n k (reduce n keep k z)) i j
         drop (inl a) b m = inl (forget_row n k (reduce n keep k z) i j p q a)
         drop (inr a) (inl b) m = inl (forget_column n k (reduce n keep k z) i j p q b)
-        drop (inr a) (inr b) (inl m) =
-            inl (forget_other n k (reduce n keep k z) i j p q a b ∙ m)
+        drop (inr a) (inr b) (inl m) = inl (forget_other n k (reduce n keep k z) i j p q a b ∙ m)
         drop (inr a) (inr b) (inr (m, f, g)) =
             inr (forget_other n k (reduce n keep k z) i j p q a b ∙ m, skip i a f, skip j b g)
 
@@ -147,19 +170,24 @@ reduce_kept n keep (suc k) z i j p q = go (keep k) refl (reduce_kept n keep k z 
 pub nonempty : (n : ℕ) (z : Table) → Tight n z → (τ : State) × Holds n z τ
 nonempty n z t = go (extend n (λ i. false) n z (λ i. 𝟘) omega t base)
   where
-    base : Holds n (reduce n (λ i. false) n z) (λ i. 𝟘)
+    base : Holds n (reduce n (λ i. false) n z) λ i. 𝟘
     base i j p q = elim (reduce_kept n (λ i. false) n z i j p q) [
-        inl e ↦ subst (Within 𝟘 𝟘) (sym e) tt
-      | inr m ↦ absurd (grind_qf (m.1 p)) ]
+      | inl e ↦ subst (Within 𝟘 𝟘) (sym e) tt
+      | inr m ↦ absurd (grind_qf (m.1 p))
+    ]
+
     go : Extension n (λ i. false) z (λ i. 𝟘) → (τ : State) × Holds n z τ
     go (τ, h, e) = (τ, h)
 
 -- a difference above c that both bounds allow
-gap : (c : ℤ) (a b : Bound) → some 𝟘 ⊑ plus a b → ¬ (a ⊑ some c)
+gap : (c : ℤ) (a b : Bound)
+    → some 𝟘 ⊑ plus a b
+    → ¬ (a ⊑ some c)
     → (v : ℤ) × Within v 𝟘 a × Within 𝟘 v b × (c <ℤ v)
 unfolding plus
 gap c none none h k = (c + 𝟙, tt, tt, omega linear)
-gap c none (some b) h k = (native.Int.max (c + 𝟙) (native.Int.neg b), tt, omega linear, omega linear)
+gap c none (some b) h k =
+    (native.Int.max (c + 𝟙) (native.Int.neg b), tt, omega linear, omega linear)
 gap c (some a) none h k = (a, omega linear, tt, omega (linear, k))
 gap c (some a) (some b) h k = (a, omega linear, omega linear, omega (linear, k))
 
@@ -168,51 +196,74 @@ or-true_of true b e = refl
 or-true_of false b e = e
 
 -- if the entry of x and y does not give `x - y ≤ c`, some state breaks it
-pub counterexample : (n : ℕ) (z : Table) (x y : ℕ) (c : ℤ) → Tight n z → x < n → y < n → x ≢ y
+pub counterexample : (n : ℕ) (z : Table) (x y : ℕ) (c : ℤ)
+    → Tight n z
+    → x < n
+    → y < n
+    → x ≢ y
     → ¬ (entry z x y ⊑ some c)
     → (τ : State) × Holds n z τ × (c <ℤ τ x - τ y)
-counterexample n z x y c t p q ne k =
-    go (gap c (entry z x y) (entry z y x)
-      (⊑_trans (some 𝟘) (entry z x x) (plus (entry z x y) (entry z y x)) (t.0 x p) (t.1 y q x x p p)) k)
+counterexample n z x y c t p q ne k = go (
+    gap c (entry z x y) (entry z y x)
+      (⊑_trans (some 𝟘) (entry z x x) (plus (entry z x y) (entry z y x)) (t.0 x p)
+        (t.1 y q x x p p))
+      k)
   where
     keep : ℕ → Bool
     keep i = eqb i x || eqb i y
+
     split : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
     split true b e = inl refl
     split false b e = inr e
+
     kept : (i : ℕ) → keep i ≡ true → (i ≡ x) ⊎ (i ≡ y)
     kept i e = elim (split (eqb i x) (eqb i y) e) [
-        inl f ↦ inl ((eqb-eq-true_iff i x).0 f)
-      | inr f ↦ inr ((eqb-eq-true_iff i y).0 f) ]
+      | inl f ↦ inl ((eqb-eq-true_iff i x).0 f)
+      | inr f ↦ inr ((eqb-eq-true_iff i y).0 f)
+    ]
+
     keep-x : keep x ≡ true
     keep-x = rw ((eqb-eq-true_iff x x).1 refl) refl
+
     keep-y : keep y ≡ true
     keep-y = or-true_of (eqb y x) (eqb y y) ((eqb-eq-true_iff y y).1 refl)
-    go : (v : ℤ) × Within v 𝟘 (entry z x y) × Within 𝟘 v (entry z y x) × (c <ℤ v)
+
+    go :
+        (v : ℤ) × Within v 𝟘 (entry z x y) × Within 𝟘 v (entry z y x) × (c <ℤ v)
         → (τ : State) × Holds n z τ × (c <ℤ τ x - τ y)
     go (v, a, b, l) = finish (extend n keep n z σ omega t base)
       where
         σ : State
         σ = set (λ i. 𝟘) x v
+
         at_x : (i : ℕ) → i ≡ x → set (λ i. 𝟘) x v i ≡ v
         at_x i e = set_same (λ i. 𝟘) x v i e
+
         at_y : (i : ℕ) → i ≡ y → set (λ i. 𝟘) x v i ≡ 𝟘
-        at_y i e = set_other (λ i. 𝟘) x v i (λ f. ne (sym f ∙ e))
+        at_y i e = set_other (λ i. 𝟘) x v i λ f. ne (sym f ∙ e)
+
         same : (u : ℤ) (d : Bound) → some 𝟘 ⊑ d → Within u u d
         same u none h = tt
         same u (some d) h = omega linear
-        cell : (i j : ℕ) → (i ≡ x) ⊎ (i ≡ y) → (j ≡ x) ⊎ (j ≡ y)
+
+        cell : (i j : ℕ)
+            → (i ≡ x) ⊎ (i ≡ y)
+            → (j ≡ x) ⊎ (j ≡ y)
             → Within (set (λ i. 𝟘) x v i) (set (λ i. 𝟘) x v j) (entry z i j)
         cell i j (inl e) (inl f) = rw (at_x i e, at_x j f, e, f) (same v (entry z x x) (t.0 x p))
         cell i j (inl e) (inr f) = rw (at_x i e, at_y j f, e, f) a
         cell i j (inr e) (inl f) = rw (at_y i e, at_x j f, e, f) b
         cell i j (inr e) (inr f) = rw (at_y i e, at_y j f, e, f) (same 𝟘 (entry z y y) (t.0 y q))
+
         base : Holds n (reduce n keep n z) (set (λ i. 𝟘) x v)
         base i j m o = elim (reduce_kept n keep n z i j m o) [
-            inl e ↦ subst (Within (set (λ i. 𝟘) x v i) (set (λ i. 𝟘) x v j)) (sym e) tt
-          | inr r ↦ subst (Within (set (λ i. 𝟘) x v i) (set (λ i. 𝟘) x v j)) (sym r.0)
-              (cell i j (kept i (r.1 m)) (kept j (r.2 o))) ]
-        finish : Extension n keep z (set (λ i. 𝟘) x v)
-            → (τ : State) × Holds n z τ × (c <ℤ τ x - τ y)
+          | inl e ↦ subst (Within (set (λ i. 𝟘) x v i) (set (λ i. 𝟘) x v j)) (sym e) tt
+          | inr r ↦
+              subst (Within (set (λ i. 𝟘) x v i) (set (λ i. 𝟘) x v j)) (sym r.0)
+                (cell i j (kept i (r.1 m)) (kept j (r.2 o)))
+        ]
+
+        finish :
+            Extension n keep z (set (λ i. 𝟘) x v) → (τ : State) × Holds n z τ × (c <ℤ τ x - τ y)
         finish (τ, h, e) =
             (τ, h, rw (e x keep-x ∙ at_x x refl, e y keep-y ∙ at_y y refl) (omega (linear, l)))

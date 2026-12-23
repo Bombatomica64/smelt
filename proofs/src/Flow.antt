@@ -2,26 +2,28 @@
 -- that every edge preserves holds in every state that a run reaches. How the map was found does not
 -- matter, so candidate selection, widening and the iteration order are not trusted.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
-from smelt.Bound use Bound, Within, at_most
-from smelt.Closure use Holds, State
-from smelt.Point use At, Point, Runs, Step, implies, implies_sound, run, run_sound
-from smelt.Table use Table, entry
 from native.Bool use all_below, of_all_below
 from native.Int use ℤ, ◌-◌, ◌≤◌
+from smelt.Bound use Bound, Within
+from smelt.Closure use State
+from smelt.Point use At, Point, Runs, Step, implies, implies_sound, run, run_sound
+from smelt.Table use entry
 from std.Bool use Bool, false, true
 from std.List use List
 from std.Option use none, some
-from std.Path use refl, ◌≡◌
+from std.Path use ◌≡◌
 
-mod _ {Place : Type 0} {S : Type 0} (Entry : Place → S → Type 0) (Edge : Place → Place → S → S → Type 0) where
+mod _ {Place S : Type 0} (Entry : Place → S → Type 0) (Edge : Place → Place → S → S → Type 0) where
   -- the states that runs have at each place
   pub data Reached : Place → S → Type 0 where
     enter : {a : Place} {σ : S} → Entry a σ → Reached a σ
     follow : {a b : Place} {σ τ : S} → Reached a σ → Edge a b σ τ → Reached b τ
 
-  pub invariant : (Inv : Place → S → Type 0) → ((a : Place) (σ : S) → Entry a σ → Inv a σ)
+  pub invariant : (Inv : Place → S → Type 0)
+      → ((a : Place) (σ : S) → Entry a σ → Inv a σ)
       → ((a b : Place) (σ τ : S) → Edge a b σ τ → Inv a σ → Inv b τ)
-      → (a : Place) (σ : S) → Reached a σ → Inv a σ
+      → (a : Place) (σ : S) → Reached a σ
+      → Inv a σ
   invariant Inv start keep a σ (enter e) = start a σ e
   invariant Inv start keep b τ (follow {a = a} {σ = σ} r e) =
       keep a b σ τ e (invariant Inv start keep a σ r)
@@ -34,18 +36,18 @@ cell p i j (some c) = implies p i j c
 unfoldable pub covers : ℕ → Point → Point → Bool
 covers n none q = true
 covers n (some z) none = false
-covers n (some z) (some w) = all_below n (λ i. all_below n (λ j. cell (some z) i j (entry w i j)))
+covers n (some z) (some w) = all_below n λ i. all_below n λ j. cell (some z) i j (entry w i j)
 
 pub covers_sound : (n : ℕ) (p q : Point) (σ : State) → covers n p q ≡ true → At n p σ → At n q σ
 unfolding covers cell
 covers_sound n none q σ e h = absurd h
 covers_sound n (some z) none σ e h = absurd (grind_qf e)
-covers_sound n (some z) (some w) σ e h = λ i j p q.
-    one i j p q (entry w i j)
-      (of_all_below n (λ j. cell (some z) i j (entry w i j))
-        (of_all_below n (λ i. all_below n (λ j. cell (some z) i j (entry w i j))) e i p) j q)
+covers_sound n (some z) (some w) σ e h = λ i j p q. one i j p q (entry w i j) (
+    of_all_below n (λ j. cell (some z) i j (entry w i j))
+      (of_all_below n (λ i. all_below n λ j. cell (some z) i j (entry w i j)) e i p) j q)
   where
-    one : (i j : ℕ) → i < n → j < n → (b : Bound) → cell (some z) i j b ≡ true → Within (σ i) (σ j) b
+    one :
+        (i j : ℕ) → i < n → j < n → (b : Bound) → cell (some z) i j b ≡ true → Within (σ i) (σ j) b
     one i j p q none e = tt
     one i j p q (some c) e = implies_sound n (some z) i j c σ p q e h
 
@@ -55,9 +57,12 @@ pub data Iteration (body : List Step) (σ : State) : State → Type 0 where
   again : {ρ τ : State} → Iteration body σ ρ → Runs body ρ τ → Iteration body σ τ
 
 -- facts true on entry that the body preserves are true at every iteration
-pub loop_head : (n : ℕ) (body : List Step) (entry head : Point) → covers n entry head ≡ true
+pub loop_head : (n : ℕ) (body : List Step) (entry head : Point)
+    → covers n entry head ≡ true
     → covers n (run n body head) head ≡ true
-    → (σ τ : State) → At n entry σ → Iteration body σ τ → At n head τ
+    → (σ τ : State) → At n entry σ
+    → Iteration body σ τ
+    → At n head τ
 loop_head n body entry head e b σ τ h first = covers_sound n entry head σ e h
 loop_head n body entry head e b σ τ h (again {ρ = ρ} r m) =
     covers_sound n (run n body head) head τ b

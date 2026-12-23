@@ -1,15 +1,17 @@
 -- Forgetting a variable. It is sound for any table, and exact after closure: a state of the
 -- remaining facts extends to a state of all of them.
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
-from smelt.Bound use Bound, Within, Within-plus, Within-⊑, negative, plus, plus-none_left, plus-none_right, ⊑_refl, ⊑_trans, ◌⊑◌
-from smelt.Closure use Consistent, Holds, State, Through
-from smelt.Table use Table, entry, entry-table, table
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.Int use linear, max, min, ℤ, 𝟘, ◌+◌, ◌-◌
+from smelt.Bound use
+    Bound, Within, Within-plus, Within-⊑, negative, plus, plus-none_left, plus-none_right, ⊑_refl,
+    ◌⊑◌
+from smelt.Closure use Consistent, Holds, State, Through
+from smelt.Table use Table, entry, entry-table, table
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- the state after the variable x takes the value v
 unfoldable pub set : State → ℕ → ℤ → State
@@ -32,27 +34,30 @@ same_or_not i x = go (eqb i x) refl
 
 -- drops every fact that names x
 unfoldable pub forget : ℕ → ℕ → Table → Table
-forget n x z = table n (λ i j. cond (eqb i x || eqb j x) none (entry z i j))
+forget n x z = table n λ i j. cond (eqb i x || eqb j x) none (entry z i j)
 
-pub forget_row : (n x : ℕ) (z : Table) (i j : ℕ) → i < n → j < n → i ≡ x
-    → entry (forget n x z) i j ≡ none
+pub forget_row :
+    (n x : ℕ) (z : Table) (i j : ℕ) → i < n → j < n → i ≡ x → entry (forget n x z) i j ≡ none
 unfolding forget
 forget_row n x z i j p q e =
     entry-table n (λ i j. cond (eqb i x || eqb j x) none (entry z i j)) i j p q
     ∙ rw ((eqb-eq-true_iff i x).1 e) refl
 
-pub forget_column : (n x : ℕ) (z : Table) (i j : ℕ) → i < n → j < n → j ≡ x
-    → entry (forget n x z) i j ≡ none
+pub forget_column :
+    (n x : ℕ) (z : Table) (i j : ℕ) → i < n → j < n → j ≡ x → entry (forget n x z) i j ≡ none
 unfolding forget
 forget_column n x z i j p q e =
-    entry-table n (λ i j. cond (eqb i x || eqb j x) none (entry z i j)) i j p q
-    ∙ go (eqb i x)
+    entry-table n (λ i j. cond (eqb i x || eqb j x) none (entry z i j)) i j p q ∙ go (eqb i x)
   where
     go : (b : Bool) → cond (b || eqb j x) none (entry z i j) ≡ none
     go true = refl
     go false = rw ((eqb-eq-true_iff j x).1 e) refl
 
-pub forget_other : (n x : ℕ) (z : Table) (i j : ℕ) → i < n → j < n → i ≢ x → j ≢ x
+pub forget_other : (n x : ℕ) (z : Table) (i j : ℕ)
+    → i < n
+    → j < n
+    → i ≢ x
+    → j ≢ x
     → entry (forget n x z) i j ≡ entry z i j
 unfolding forget
 forget_other n x z i j p q e f =
@@ -60,13 +65,17 @@ forget_other n x z i j p q e f =
     ∙ rw ((eqb-eq-false_iff i x).1 e, (eqb-eq-false_iff j x).1 f) refl
 
 -- what is left is true whatever x becomes
-pub forget_sound : (n x : ℕ) (z : Table) (σ : State) (v : ℤ) → Holds n z σ
-    → Holds n (forget n x z) (set σ x v)
+pub forget_sound :
+    (n x : ℕ) (z : Table) (σ : State) (v : ℤ) → Holds n z σ → Holds n (forget n x z) (set σ x v)
 forget_sound n x z σ v h i j p q = go (same_or_not i x) (same_or_not j x)
   where
     τ : State
     τ = set σ x v
-    go : (i ≡ x) ⊎ (i ≢ x) → (j ≡ x) ⊎ (j ≢ x) → Within (set σ x v i) (set σ x v j) (entry (forget n x z) i j)
+
+    go :
+        (i ≡ x) ⊎ (i ≢ x)
+        → (j ≡ x) ⊎ (j ≢ x)
+        → Within (set σ x v i) (set σ x v j) (entry (forget n x z) i j)
     go (inl e) f = subst (Within (set σ x v i) (set σ x v j)) (sym (forget_row n x z i j p q e)) tt
     go (inr e) (inl f) =
         subst (Within (set σ x v i) (set σ x v j)) (sym (forget_column n x z i j p q f)) tt
@@ -89,17 +98,23 @@ forget_tight n x z t = (diagonal, through)
         go : (i ≡ x) ⊎ (i ≢ x) → some 𝟘 ⊑ entry (forget n x z) i i
         go (inl e) = subst (λ b. some 𝟘 ⊑ b) (sym (forget_row n x z i i p p e)) tt
         go (inr e) = subst (λ b. some 𝟘 ⊑ b) (sym (forget_other n x z i i p p e e)) (t.0 i p)
+
     through : (k : ℕ) → k < n → Through n (forget n x z) k
     through k l i j p q = go (same_or_not i x) (same_or_not j x) (same_or_not k x)
       where
         w : ℕ → ℕ → Bound
         w a b = entry (forget n x z) a b
+
         open_end : plus (w i k) (w k j) ≡ none → w i j ⊑ plus (w i k) (w k j)
         open_end e = subst (λ b. w i j ⊑ b) (sym e) tt
-        go : (i ≡ x) ⊎ (i ≢ x) → (j ≡ x) ⊎ (j ≢ x) → (k ≡ x) ⊎ (k ≢ x) → w i j ⊑ plus (w i k) (w k j)
+
+        go :
+            (i ≡ x) ⊎ (i ≢ x) → (j ≡ x) ⊎ (j ≢ x) → (k ≡ x) ⊎ (k ≢ x) → w i j ⊑ plus (w i k) (w k j)
         go (inl e) f g = open_end (plus-none_left (w i k) (w k j) (forget_row n x z i k p l e))
-        go (inr e) (inl f) g = open_end (plus-none_right (w i k) (w k j) (forget_column n x z k j l q f))
-        go (inr e) (inr f) (inl g) = open_end (plus-none_right (w i k) (w k j) (forget_row n x z k j l q g))
+        go (inr e) (inl f) g =
+            open_end (plus-none_right (w i k) (w k j) (forget_column n x z k j l q f))
+        go (inr e) (inr f) (inl g) =
+            open_end (plus-none_right (w i k) (w k j) (forget_row n x z k j l q g))
         go (inr e) (inr f) (inr g) =
             rw (forget_other n x z i j p q e f, forget_other n x z i k p l e g,
                 forget_other n x z k j l q g f)
@@ -136,15 +151,15 @@ lower_keeps_high v s r none c h = h
 lower_keeps_high v s r (some b) none h = tt
 lower_keeps_high v s r (some b) (some c) h = omega linear
 
-raise_keeps_high : (v s r : ℤ) (a c : Bound) → Within v r c → Within s r (plus a c)
-    → Within (raise v s a) r c
+raise_keeps_high :
+    (v s r : ℤ) (a c : Bound) → Within v r c → Within s r (plus a c) → Within (raise v s a) r c
 unfolding raise plus
 raise_keeps_high v s r none c h k = h
 raise_keeps_high v s r (some a) none h k = tt
 raise_keeps_high v s r (some a) (some c) h k = omega linear
 
-lower_keeps_low : (v s r : ℤ) (b c : Bound) → Within r v c → Within r s (plus c b)
-    → Within r (lower v s b) c
+lower_keeps_low :
+    (v s r : ℤ) (b c : Bound) → Within r v c → Within r s (plus c b) → Within r (lower v s b) c
 unfolding lower plus
 lower_keeps_low v s r none c h k = h
 lower_keeps_low v s r (some b) none h k = tt
@@ -154,72 +169,104 @@ lower_keeps_low v s r (some b) (some c) h k = omega linear
 between : (n : ℕ) (s : State) (a b : ℕ → Bound)
     → ((i j : ℕ) → i < n → j < n → Within (s i) (s j) (plus (a i) (b j)))
     → (v : ℤ) × ((i : ℕ) → i < n → Within (s i) v (a i)) × ((j : ℕ) → j < n → Within v (s j) (b j))
-between zero s a b h = (𝟘, (λ i p. absurd omega), λ j p. absurd omega)
+between zero s a b h = (𝟘, λ i p. absurd omega, λ j p. absurd omega)
 between (suc n) s a b h = go (between n s a b λ i j p q. h i j omega omega)
   where
-    go : (v : ℤ) × ((i : ℕ) → i < n → Within (s i) v (a i)) × ((j : ℕ) → j < n → Within v (s j) (b j))
+    go :
+        (v : ℤ) × ((i : ℕ) → i < n → Within (s i) v (a i))
+          × ((j : ℕ) → j < n → Within v (s j) (b j))
         → (v : ℤ) × ((i : ℕ) → i < suc n → Within (s i) v (a i))
           × ((j : ℕ) → j < suc n → Within v (s j) (b j))
     go (v, lo, hi) = (w, low, high)
       where
         u : ℤ
         u = raise v (s n) (a n)
+
         w : ℤ
         w = lower (raise v (s n) (a n)) (s n) (b n)
+
         up : (i : ℕ) → i < suc n → Within (s i) (raise v (s n) (a n)) (a i)
         up i p = elim (same_or_not i n) [
-            inl e ↦ subst (λ i. Within (s i) (raise v (s n) (a n)) (a i)) (sym e) (raise_meets v (s n) (a n))
-          | inr e ↦ raise_keeps_low v (s n) (s i) (a n) (a i) (lo i (grind)) ]
+          | inl e ↦
+              subst (λ i. Within (s i) (raise v (s n) (a n)) (a i)) (sym e)
+                (raise_meets v (s n) (a n))
+          | inr e ↦ raise_keeps_low v (s n) (s i) (a n) (a i) (lo i grind)
+        ]
+
         low : (i : ℕ) → i < suc n → Within (s i) (lower (raise v (s n) (a n)) (s n) (b n)) (a i)
         low i p =
             lower_keeps_low (raise v (s n) (a n)) (s n) (s i) (b n) (a i) (up i p) (h i n p omega)
+
         high : (j : ℕ) → j < suc n → Within (lower (raise v (s n) (a n)) (s n) (b n)) (s j) (b j)
         high j p = elim (same_or_not j n) [
-            inl e ↦ subst (λ j. Within (lower (raise v (s n) (a n)) (s n) (b n)) (s j) (b j)) (sym e)
-              (lower_meets (raise v (s n) (a n)) (s n) (b n))
-          | inr e ↦ lower_keeps_high (raise v (s n) (a n)) (s n) (s j) (b n) (b j)
-              (raise_keeps_high v (s n) (s j) (a n) (b j) (hi j (grind)) (h n j omega p)) ]
+          | inl e ↦
+              subst (λ j. Within (lower (raise v (s n) (a n)) (s n) (b n)) (s j) (b j)) (sym e)
+                (lower_meets (raise v (s n) (a n)) (s n) (b n))
+          | inr e ↦
+              lower_keeps_high (raise v (s n) (a n)) (s n) (s j) (b n) (b j)
+                (raise_keeps_high v (s n) (s j) (a n) (b j) (hi j grind) (h n j omega p))
+        ]
 
 -- a state of what is left is a state of the whole table, for some value of x
-pub forget_exact : (n x : ℕ) (z : Table) (σ : State) → x < n → Tight n z
-    → Holds n (forget n x z) σ → (v : ℤ) × Holds n z (set σ x v)
+pub forget_exact : (n x : ℕ) (z : Table) (σ : State)
+    → x < n
+    → Tight n z
+    → Holds n (forget n x z) σ
+    → (v : ℤ) × Holds n z (set σ x v)
 forget_exact n x z σ l t h = go (between n σ a b compatible)
   where
     a : ℕ → Bound
     a i = cond (eqb i x) none (entry z i x)
+
     b : ℕ → Bound
     b j = cond (eqb j x) none (entry z x j)
+
     a-eq : (i : ℕ) → i ≢ x → cond (eqb i x) none (entry z i x) ≡ entry z i x
     a-eq i e = rw ((eqb-eq-false_iff i x).1 e) refl
+
     b-eq : (j : ℕ) → j ≢ x → cond (eqb j x) none (entry z x j) ≡ entry z x j
     b-eq j e = rw ((eqb-eq-false_iff j x).1 e) refl
+
     compatible : (i j : ℕ) → i < n → j < n → Within (σ i) (σ j) (plus (a i) (b j))
     compatible i j p q = pick (same_or_not i x) (same_or_not j x)
       where
         open_end : plus (a i) (b j) ≡ none → Within (σ i) (σ j) (plus (a i) (b j))
         open_end e = subst (Within (σ i) (σ j)) (sym e) tt
+
         pick : (i ≡ x) ⊎ (i ≢ x) → (j ≡ x) ⊎ (j ≢ x) → Within (σ i) (σ j) (plus (a i) (b j))
         pick (inl e) f = open_end (plus-none_left (a i) (b j) (rw ((eqb-eq-true_iff i x).1 e) refl))
-        pick (inr e) (inl f) = open_end (plus-none_right (a i) (b j) (rw ((eqb-eq-true_iff j x).1 f) refl))
+        pick (inr e) (inl f) =
+            open_end (plus-none_right (a i) (b j) (rw ((eqb-eq-true_iff j x).1 f) refl))
         pick (inr e) (inr f) =
             rw (a-eq i e, b-eq j f)
-              (Within-⊑ (σ i) (σ j) (entry z i j) (plus (entry z i x) (entry z x j)) (t.1 x l i j p q)
+              (Within-⊑ (σ i) (σ j) (entry z i j) (plus (entry z i x) (entry z x j))
+                (t.1 x l i j p q)
                 (subst (Within (σ i) (σ j)) (forget_other n x z i j p q e f) (h i j p q)))
-    go : (v : ℤ) × ((i : ℕ) → i < n → Within (σ i) v (a i)) × ((j : ℕ) → j < n → Within v (σ j) (b j))
+
+    go :
+        (v : ℤ) × ((i : ℕ) → i < n → Within (σ i) v (a i))
+          × ((j : ℕ) → j < n → Within v (σ j) (b j))
         → (v : ℤ) × Holds n z (set σ x v)
     go (v, lo, hi) = (v, λ i j p q. pick i j p q (same_or_not i x) (same_or_not j x))
       where
         cycle : (c : Bound) → some 𝟘 ⊑ c → Within v v c
         cycle none k = tt
         cycle (some c) k = omega linear
-        pick : (i j : ℕ) → i < n → j < n → (i ≡ x) ⊎ (i ≢ x) → (j ≡ x) ⊎ (j ≢ x)
+
+        pick : (i j : ℕ)
+            → i < n
+            → j < n
+            → (i ≡ x) ⊎ (i ≢ x)
+            → (j ≡ x) ⊎ (j ≢ x)
             → Within (set σ x v i) (set σ x v j) (entry z i j)
         pick i j p q (inl e) (inl f) =
             rw (set_same σ x v i e, set_same σ x v j f, e, f) (cycle (entry z x x) (t.0 x l))
         pick i j p q (inl e) (inr f) =
-            rw (set_same σ x v i e, set_other σ x v j f, e) (subst (Within v (σ j)) (b-eq j f) (hi j q))
+            rw (set_same σ x v i e, set_other σ x v j f, e)
+              (subst (Within v (σ j)) (b-eq j f) (hi j q))
         pick i j p q (inr e) (inl f) =
-            rw (set_other σ x v i e, set_same σ x v j f, f) (subst (Within (σ i) v) (a-eq i e) (lo i p))
+            rw (set_other σ x v i e, set_same σ x v j f, f)
+              (subst (Within (σ i) v) (a-eq i e) (lo i p))
         pick i j p q (inr e) (inr f) =
             rw (set_other σ x v i e, set_other σ x v j f)
               (subst (Within (σ i) (σ j)) (forget_other n x z i j p q e f) (h i j p q))

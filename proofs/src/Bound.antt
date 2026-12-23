@@ -1,6 +1,6 @@
 -- An upper bound: an integer, or none for "no bound", which stands above every integer.
 from native.Int use
-    leb, leb-eq-true_iff, linear, ltb, ltb-eq-false_iff, max, min, ℤ, ≤_refl, 𝟘, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+    leb, leb-eq-true_iff, linear, ltb, ltb-eq-false_iff, max, min, ℤ, ≤_refl, 𝟘, ◌+◌, ◌-◌, ◌≤◌
 from std.Bool use Bool, false, true
 from std.Option use Option, none, some
 from std.Path use ap, refl, ◌≡◌
@@ -20,7 +20,6 @@ none ⊑ some b = ⊥
 some a ⊑ some b = a ≤ b
 
 infix 50 ◌⊑◌
-
 unfoldable pub plus : Bound → Bound → Bound
 plus none b = none
 plus (some a) none = none
@@ -60,8 +59,7 @@ pub ⊑_trans : (a b c : Bound) → a ⊑ b → b ⊑ c → a ⊑ c
 pub path : (x y z a b : ℤ) → x - y ≤ a → y - z ≤ b → x - z ≤ a + b
 path x y z a b h k = omega linear
 
-pub Within-plus :
-    (x y z : ℤ) (a b : Bound) → Within x y a → Within y z b → Within x z (plus a b)
+pub Within-plus : (x y z : ℤ) (a b : Bound) → Within x y a → Within y z b → Within x z (plus a b)
 unfolding plus
 Within-plus x y z none b h k = tt
 Within-plus x y z (some a) none h k = tt
@@ -118,7 +116,9 @@ plus_mono (some a) none (some c) (some d) h k = absurd k
 plus_mono (some a) (some b) (some c) (some d) h k = omega linear
 
 -- a detour through a pivot whose own cycle is not negative is no shortcut
-pub detour : (ik kj kk kp pk : Bound) → some 𝟘 ⊑ kk → kk ⊑ plus kp pk
+pub detour : (ik kj kk kp pk : Bound)
+    → some 𝟘 ⊑ kk
+    → kk ⊑ plus kp pk
     → plus ik kj ⊑ plus (plus ik kp) (plus pk kj)
 unfolding plus
 detour none kj kk kp pk z h = tt
@@ -148,7 +148,11 @@ unfolding plus
 ⊑-plus_left (some a) (some k) h = omega linear
 
 -- a path that takes the stronger of two bounds at each step is one of four paths
-pub ⊑-plus-meet : (x a b c d : Bound) → x ⊑ plus a c → x ⊑ plus a d → x ⊑ plus b c → x ⊑ plus b d
+pub ⊑-plus-meet : (x a b c d : Bound)
+    → x ⊑ plus a c
+    → x ⊑ plus a d
+    → x ⊑ plus b c
+    → x ⊑ plus b d
     → x ⊑ plus (meet a b) (meet c d)
 unfolding plus meet
 ⊑-plus-meet x none b none d h k l m = m

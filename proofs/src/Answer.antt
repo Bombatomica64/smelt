@@ -2,34 +2,33 @@
 -- the ends, and ask for `x - y ≤ c`. The three theorems give the answer its meaning, and no two of them
 -- can hold together, so the expected answer of a case is fixed by the case alone, not by this algorithm.
 from Prim.Native.Nat use ℕ, ◌<◌
-from smelt.Closure use State
-from smelt.Fact use Fact
-from smelt.Point use
-    AllFit, At, Fits, Good, Point, Runs, Step, anything, anything_sound, assign, assume, centre,
-    empty_yes, havoc,
-    implies, implies_complete, implies_sound, merge, merge_best, merge_good, merge_none, merge_sound, run,
-    run_exact, run_good, run_sound, settle_good, zero_kept
-from smelt.Complete use nonempty
-from smelt.Table use table
-use smelt.Bound
-use smelt.Closure
-use smelt.Fact
-use smelt.Forget
-use smelt.Point
-use smelt.Table
 from native.Bool use ltb, ltb-eq-true_iff
 from native.Int use linear, ℤ, 𝟘, ◌-◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+use smelt.Bound
+use smelt.Closure
+from smelt.Closure use State
+from smelt.Complete use nonempty
+use smelt.Fact
+from smelt.Fact use Fact
+use smelt.Forget
+use smelt.Point
+from smelt.Point use
+    AllFit, At, Fits, Good, Point, Runs, Step, anything, anything_sound, assign, assume, centre,
+    empty_yes, havoc, implies, implies_complete, implies_sound, merge, merge_best, merge_good,
+    merge_none, merge_sound, run, run_exact, run_good, run_sound, settle_good, zero_kept
+use smelt.Table
+from smelt.Table use table
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], map, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, subst, sym, ◌≡◌
 
 pub data Answer : Type 0 where
-  unreachable : Answer   -- no run gets here
-  proved : Answer        -- the fact holds in every run
-  unproved : Answer      -- the facts do not give it
-  malformed : Answer     -- a step names a variable outside the table, or writes to zero
+  unreachable : Answer  -- no run gets here
+  proved : Answer  -- the fact holds in every run
+  unproved : Answer  -- the facts do not give it
+  malformed : Answer  -- a step names a variable outside the table, or writes to zero
 
 -- facts taken as steps
 abbrev pub given : List Fact → List Step
@@ -41,7 +40,7 @@ Ends [] τ = ⊥
 Ends (p ∷ ps) τ = ((σ : State) × (σ 0 ≡ 𝟘) × Runs p σ τ) ⊎ Ends ps τ
 
 unfoldable pub fits : ℕ → Step → Bool
-fits n (assume f) = ltb (f.left) n && ltb (f.right) n
+fits n (assume f) = ltb f.left n && ltb f.right n
 fits n (assign x y c) = ltb 0 x && (ltb x n && ltb y n)
 fits n (havoc x) = ltb 0 x && ltb x n
 
@@ -75,26 +74,21 @@ below x n = (ltb-eq-true_iff x n).0
 fits-Fits : (n : ℕ) (s : Step) → fits n s ≡ true → Fits n s
 unfolding fits
 fits-Fits n (assume f) e =
-    let b = both (ltb (f.left) n) (ltb (f.right) n) e in
-    (below (f.left) n b.0, below (f.right) n b.1)
+    let b = both (ltb f.left n) (ltb f.right n) e in (below f.left n b.0, below f.right n b.1)
 fits-Fits n (assign x y c) e =
     let b = both (ltb 0 x) (ltb x n && ltb y n) e in
-    let d = both (ltb x n) (ltb y n) b.1 in
-    (below 0 x b.0, below x n d.0, below y n d.1)
-fits-Fits n (havoc x) e =
-    let b = both (ltb 0 x) (ltb x n) e in
-    (below 0 x b.0, below x n b.1)
+    let d = both (ltb x n) (ltb y n) b.1 in (below 0 x b.0, below x n d.0, below y n d.1)
+fits-Fits n (havoc x) e = let b = both (ltb 0 x) (ltb x n) e in (below 0 x b.0, below x n b.1)
 
 all_fit-AllFit : (n : ℕ) (ss : List Step) → all_fit n ss ≡ true → AllFit n ss
 unfolding all_fit
 all_fit-AllFit n [] e = tt
 all_fit-AllFit n (s ∷ ss) e =
-    let b = both (fits n s) (all_fit n ss) e in
-    (fits-Fits n s b.0, all_fit-AllFit n ss b.1)
+    let b = both (fits n s) (all_fit n ss) e in (fits-Fits n s b.0, all_fit-AllFit n ss b.1)
 
 anything_good : (n : ℕ) → Good n (anything n)
 unfolding anything
-anything_good n = settle_good n (table n (λ i j. none))
+anything_good n = settle_good n (table n λ i j. none)
 
 ends_good : (n : ℕ) (ps : List (List Step)) → Good n (ends n ps)
 unfolding ends
@@ -113,21 +107,26 @@ ends_sound n (p ∷ ps) τ (inr h) =
     merge_sound n (run n p (anything n)) (ends n ps) τ (inr (ends_sound n ps τ h))
 
 -- a state at the end of a path, moved so that zero is 0, comes from a start where zero is 0
-path_end : (n : ℕ) (p : List Step) (τ : State) → AllFit n p → At n (run n p (anything n)) τ
-    → (σ : State) × (σ 0 ≡ 𝟘) × Runs p σ (λ i. τ i - τ 0)
-path_end n p τ f h =
-    go (run_exact n p (anything n) (λ i. τ i - τ 0) f (anything_good n)
+path_end : (n : ℕ) (p : List Step) (τ : State)
+    → AllFit n p
+    → At n (run n p (anything n)) τ
+    → (σ : State) × (σ 0 ≡ 𝟘) × Runs p σ λ i. τ i - τ 0
+path_end n p τ f h = go (
+    run_exact n p (anything n) (λ i. τ i - τ 0) f (anything_good n)
       (centre n (run n p (anything n)) τ h))
   where
-    go : (σ : State) × At n (anything n) σ × Runs p σ (λ i. τ i - τ 0)
-        → (σ : State) × (σ 0 ≡ 𝟘) × Runs p σ (λ i. τ i - τ 0)
+    go :
+        (σ : State) × At n (anything n) σ × Runs p σ (λ i. τ i - τ 0)
+        → (σ : State) × (σ 0 ≡ 𝟘) × Runs p σ λ i. τ i - τ 0
     go (σ, a, r) =
-        let e : τ 0 - τ 0 ≡ σ 0 = zero_kept n p σ (λ i. τ i - τ 0) f r in
-        (σ, omega linear, r)
+        let e : τ 0 - τ 0 ≡ σ 0 = zero_kept n p σ (λ i. τ i - τ 0) f r in (σ, omega linear, r)
 
 -- what the join does not give, some path does not give
-broken : (n : ℕ) (ps : List (List Step)) (x y : ℕ) (c : ℤ) → x < n → y < n
-    → paths_fit n ps ≡ true → implies (ends n ps) x y c ≡ false
+broken : (n : ℕ) (ps : List (List Step)) (x y : ℕ) (c : ℤ)
+    → x < n
+    → y < n
+    → paths_fit n ps ≡ true
+    → implies (ends n ps) x y c ≡ false
     → (τ : State) × Ends ps τ × (c <ℤ τ x - τ y)
 unfolding ends paths_fit
 broken n [] x y c l m f e = absurd (cc (e, empty_yes x y c))
@@ -138,25 +137,29 @@ broken n (p ∷ ps) x y c l m f e =
       (merge_best n q (ends n ps) x y c l m (run_good n p (anything n) (anything_good n))
         (ends_good n ps) e)
   where
-    go : AllFit n p
+    go :
+        AllFit n p
         → (implies (ends n ps) x y c ≡ false → (τ : State) × Ends ps τ × (c <ℤ τ x - τ y))
         → (implies (run n p (anything n)) x y c ≡ false) ⊎ (implies (ends n ps) x y c ≡ false)
         → (τ : State) × Ends (p ∷ ps) τ × (c <ℤ τ x - τ y)
-    go f r (inl a) =
-        pack (implies_complete n (run n p (anything n)) x y c l m
+    go f r (inl a) = pack (
+        implies_complete n (run n p (anything n)) x y c l m
           (run_good n p (anything n) (anything_good n)) a)
       where
-        pack : (τ : State) × At n (run n p (anything n)) τ × (c <ℤ τ x - τ y)
+        pack :
+            (τ : State) × At n (run n p (anything n)) τ × (c <ℤ τ x - τ y)
             → (τ : State) × Ends (p ∷ ps) τ × (c <ℤ τ x - τ y)
-        pack (τ, h, d) = ((λ i. τ i - τ 0), inl (path_end n p τ f h), omega (linear, d))
+        pack (τ, h, d) = (λ i. τ i - τ 0, inl (path_end n p τ f h), omega (linear, d))
     go f r (inr a) = pack (r a)
       where
-        pack : (τ : State) × Ends ps τ × (c <ℤ τ x - τ y)
+        pack :
+            (τ : State) × Ends ps τ × (c <ℤ τ x - τ y)
             → (τ : State) × Ends (p ∷ ps) τ × (c <ℤ τ x - τ y)
         pack (τ, h, d) = (τ, inr h, d)
 
 -- a table at the end means that some path gets there
-reached : (n : ℕ) (ps : List (List Step)) → paths_fit n ps ≡ true
+reached : (n : ℕ) (ps : List (List Step))
+    → paths_fit n ps ≡ true
     → (ends n ps ≡ none) ⊎ ((τ : State) × Ends ps τ)
 unfolding ends paths_fit
 reached n [] f = inl refl
@@ -165,29 +168,34 @@ reached n (p ∷ ps) f =
     go (all_fit-AllFit n p b.0) (run n p (anything n)) refl
       (run_good n p (anything n) (anything_good n)) (reached n ps b.1)
   where
-    go : AllFit n p → (q : Point) → run n p (anything n) ≡ q → Good n (run n p (anything n))
+    go :
+        AllFit n p
+        → (q : Point) → run n p (anything n) ≡ q
+        → Good n (run n p (anything n))
         → (ends n ps ≡ none) ⊎ ((τ : State) × Ends ps τ)
         → (merge n (run n p (anything n)) (ends n ps) ≡ none) ⊎ ((τ : State) × Ends (p ∷ ps) τ)
     go f q e g (inr (τ, h)) = inr (τ, inr h)
     go f none e g (inl k) = inl (rw (e, k) (merge_none n))
     go f (some z) e g (inl k) =
         let s : (τ : State) × At n (some z) τ = nonempty n z (subst (Good n) e g) in
-        inr ((λ i. s.0 i - s.0 0), inl (path_end n p s.0 f (subst (λ q. At n q s.0) (sym e) s.1)))
+        inr (λ i. s.0 i - s.0 0, inl (path_end n p s.0 f (subst (λ q. At n q s.0) (sym e) s.1)))
 
 -- what an answer other than `malformed` says of the call
-opened : (n : ℕ) (ps : List (List Step)) (x y : ℕ) (c : ℤ) (a : Answer) → answer n ps x y c ≡ a
+opened : (n : ℕ) (ps : List (List Step)) (x y : ℕ) (c : ℤ) (a : Answer)
+    → answer n ps x y c ≡ a
     → ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ a)) ⊎ (malformed ≡ a)
 unfolding answer
 opened n ps x y c a = go (paths_fit n ps && (ltb 0 n && (ltb x n && ltb y n))) refl
   where
-    go : (b : Bool) → (paths_fit n ps && (ltb 0 n && (ltb x n && ltb y n))) ≡ b
+    go : (b : Bool)
+        → (paths_fit n ps && (ltb 0 n && (ltb x n && ltb y n))) ≡ b
         → cond b (ask (ends n ps) x y c) malformed ≡ a
-        → ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ a)) ⊎ (malformed ≡ a)
+        → ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ a))
+          ⊎ (malformed ≡ a)
     go true e h =
         let b = both (paths_fit n ps) (ltb 0 n && (ltb x n && ltb y n)) e in
         let d = both (ltb 0 n) (ltb x n && ltb y n) b.1 in
-        let g = both (ltb x n) (ltb y n) d.1 in
-        inl (b.0, below x n g.0, below y n g.1, h)
+        let g = both (ltb x n) (ltb y n) d.1 in inl (b.0, below x n g.0, below y n g.1, h)
     go false e h = inr h
 
 asked : (p : Point) (x y : ℕ) (c : ℤ) → ask p x y c ≡ unproved → implies p x y c ≡ false
@@ -199,11 +207,11 @@ asked (some z) x y c e = go (implies (some z) x y c) e
     go true e = absurd (cc e)
     go false e = refl
 
-agreed : (p : Point) (x y : ℕ) (c : ℤ) → ask p x y c ≡ proved
-    → (p ≢ none) × (implies p x y c ≡ true)
+agreed :
+    (p : Point) (x y : ℕ) (c : ℤ) → ask p x y c ≡ proved → (p ≢ none) × (implies p x y c ≡ true)
 unfolding ask
 agreed none x y c e = absurd (cc e)
-agreed (some z) x y c e = ((λ q. cc q), go (implies (some z) x y c) e)
+agreed (some z) x y c e = (λ q. cc q, go (implies (some z) x y c) e)
   where
     go : (b : Bool) → cond b proved unproved ≡ proved → b ≡ true
     go true e = refl
@@ -224,8 +232,10 @@ pub answer_unreachable : (n : ℕ) (ps : List (List Step)) (x y : ℕ) (c : ℤ)
     → (τ : State) → ¬ Ends ps τ
 answer_unreachable n ps x y c e τ h = go (opened n ps x y c unreachable e)
   where
-    go : ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ unreachable))
-        ⊎ (malformed ≡ unreachable) → ⊥
+    go :
+        ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ unreachable))
+          ⊎ (malformed ≡ unreachable)
+        → ⊥
     go (inr q) = cc q
     go (inl (f, l, m, a)) =
         subst (λ p. At n p τ) (emptied (ends n ps) x y c a) (ends_sound n ps τ h)
@@ -236,8 +246,9 @@ pub answer_proved : (n : ℕ) (ps : List (List Step)) (x y : ℕ) (c : ℤ)
     → ((τ : State) × Ends ps τ) × ((τ : State) → Ends ps τ → τ x - τ y ≤ c)
 answer_proved n ps x y c e = go (opened n ps x y c proved e)
   where
-    go : ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ proved))
-        ⊎ (malformed ≡ proved)
+    go :
+        ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ proved))
+          ⊎ (malformed ≡ proved)
         → ((τ : State) × Ends ps τ) × ((τ : State) → Ends ps τ → τ x - τ y ≤ c)
     go (inr q) = absurd (cc q)
     go (inl (f, l, m, a)) =
@@ -251,15 +262,15 @@ pub answer_unproved : (n : ℕ) (ps : List (List Step)) (x y : ℕ) (c : ℤ)
     → (τ : State) × Ends ps τ × (c <ℤ τ x - τ y)
 answer_unproved n ps x y c e = go (opened n ps x y c unproved e)
   where
-    go : ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ unproved))
-        ⊎ (malformed ≡ unproved)
+    go :
+        ((paths_fit n ps ≡ true) × (x < n) × (y < n) × (ask (ends n ps) x y c ≡ unproved))
+          ⊎ (malformed ≡ unproved)
         → (τ : State) × Ends ps τ × (c <ℤ τ x - τ y)
     go (inr q) = absurd (cc q)
     go (inl (f, l, m, a)) = broken n ps x y c l m f (asked (ends n ps) x y c a)
 
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
-unfolding
-    Bound.runs Table.runs Closure.runs Fact.runs Forget.runs Point.runs fits all_fit paths_fit ends ask
-    answer
+unfolding Bound.runs Table.runs Closure.runs Fact.runs Forget.runs Point.runs fits all_fit paths_fit
+    ends ask answer
 runs = tt

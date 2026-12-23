@@ -1,10 +1,10 @@
 -- Facts `x - y ≤ c`, how a table takes one in, and the facts that a comparison gives.
 from Prim.Native.Nat use ℕ, ◌<◌
-from smelt.Bound use Bound, Within, Within-meet, Within-⊑, meet, meet-⊑_left, meet-⊑_right
-from smelt.Closure use Holds, State
-from smelt.Table use Table, entry, entry-table, table
 from native.Bool use eqb, eqb-eq-true_iff
 from native.Int use linear, ℤ, ℤ_discrete, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+from smelt.Bound use Within, Within-meet, Within-⊑, meet, meet-⊑_left, meet-⊑_right
+from smelt.Closure use Holds, State
+from smelt.Table use Table, entry, entry-table, table
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌≢◌
@@ -21,7 +21,7 @@ abbrev pub fact : ℕ → ℕ → ℤ → Fact
 fact x y c = record { left = x; right = y; bound = c }
 
 abbrev pub True : Fact → State → Type 0
-True f σ = σ (f.left) - σ (f.right) ≤ f.bound
+True f σ = σ f.left - σ f.right ≤ f.bound
 
 abbrev pub AllTrue : List Fact → State → Type 0
 AllTrue [] σ = Unit
@@ -29,57 +29,71 @@ AllTrue (f ∷ fs) σ = True f σ × AllTrue fs σ
 
 unfoldable pub insert : ℕ → Fact → Table → Table
 insert n f z =
-    table n λ i j.
-      cond (eqb i (f.left) && eqb j (f.right)) (meet (entry z i j) (some (f.bound))) (entry z i j)
+    table n
+      λ i j. cond (eqb i f.left && eqb j f.right) (meet (entry z i j) (some f.bound)) (entry z i j)
 
-entry-insert : (n : ℕ) (f : Fact) (z : Table) (i j : ℕ) → i < n → j < n
+entry-insert : (n : ℕ) (f : Fact) (z : Table) (i j : ℕ)
+    → i < n
+    → j < n
     → entry (insert n f z) i j
-      ≡ cond (eqb i (f.left) && eqb j (f.right)) (meet (entry z i j) (some (f.bound))) (entry z i j)
+      ≡ cond (eqb i f.left && eqb j f.right) (meet (entry z i j) (some f.bound)) (entry z i j)
 unfolding insert
 entry-insert n f z i j p q =
     entry-table n
-      (λ i j. cond (eqb i (f.left) && eqb j (f.right)) (meet (entry z i j) (some (f.bound))) (entry z i j))
+      (λ i j.
+        cond (eqb i f.left && eqb j f.right) (meet (entry z i j) (some f.bound)) (entry z i j))
       i j p q
 
-pub insert_sound : (n : ℕ) (f : Fact) (z : Table) (σ : State) → Holds n z σ → True f σ
-    → Holds n (insert n f z) σ
+pub insert_sound :
+    (n : ℕ) (f : Fact) (z : Table) (σ : State) → Holds n z σ → True f σ → Holds n (insert n f z) σ
 insert_sound n f z σ h t i j p q =
     subst (Within (σ i) (σ j)) (sym (entry-insert n f z i j p q))
-      (go (eqb i (f.left)) (eqb j (f.right)) refl refl)
+      (go (eqb i f.left) (eqb j f.right) refl refl)
   where
-    go : (a b : Bool) → eqb i (f.left) ≡ a → eqb j (f.right) ≡ b
-        → Within (σ i) (σ j) (cond (a && b) (meet (entry z i j) (some (f.bound))) (entry z i j))
+    go : (a b : Bool)
+        → eqb i f.left ≡ a
+        → eqb j f.right ≡ b
+        → Within (σ i) (σ j) (cond (a && b) (meet (entry z i j) (some f.bound)) (entry z i j))
     go true true a b =
-        Within-meet (σ i) (σ j) (entry z i j) (some (f.bound)) (h i j p q)
-          (rw ((eqb-eq-true_iff i (f.left)).0 a, (eqb-eq-true_iff j (f.right)).0 b) t)
+        Within-meet (σ i) (σ j) (entry z i j) (some f.bound) (h i j p q)
+          (rw ((eqb-eq-true_iff i f.left).0 a, (eqb-eq-true_iff j f.right).0 b) t)
     go true false a b = h i j p q
     go false b a c = h i j p q
 
-pub insert_back : (n : ℕ) (f : Fact) (z : Table) (σ : State) → f.left < n → f.right < n
-    → Holds n (insert n f z) σ → Holds n z σ × True f σ
+pub insert_back : (n : ℕ) (f : Fact) (z : Table) (σ : State)
+    → f.left < n
+    → f.right < n
+    → Holds n (insert n f z) σ
+    → Holds n z σ × True f σ
 insert_back n f z σ l m h = (old, new)
   where
     old : Holds n z σ
     old i j p q =
-        go (eqb i (f.left) && eqb j (f.right))
+        go (eqb i f.left && eqb j f.right)
           (subst (Within (σ i) (σ j)) (entry-insert n f z i j p q) (h i j p q))
       where
-        go : (b : Bool) → Within (σ i) (σ j) (cond b (meet (entry z i j) (some (f.bound))) (entry z i j))
+        go : (b : Bool)
+            → Within (σ i) (σ j) (cond b (meet (entry z i j) (some f.bound)) (entry z i j))
             → Within (σ i) (σ j) (entry z i j)
         go true w =
-            Within-⊑ (σ i) (σ j) (meet (entry z i j) (some (f.bound))) (entry z i j)
-              (meet-⊑_left (entry z i j) (some (f.bound))) w
+            Within-⊑ (σ i) (σ j) (meet (entry z i j) (some f.bound)) (entry z i j)
+              (meet-⊑_left (entry z i j) (some f.bound)) w
         go false w = w
-    hit : (eqb (f.left) (f.left) && eqb (f.right) (f.right)) ≡ true
-    hit = rw ((eqb-eq-true_iff (f.left) (f.left)).1 refl, (eqb-eq-true_iff (f.right) (f.right)).1 refl) refl
+
+    hit : (eqb f.left f.left && eqb f.right f.right) ≡ true
+    hit = rw ((eqb-eq-true_iff f.left f.left).1 refl, (eqb-eq-true_iff f.right f.right).1 refl) refl
+
     new : True f σ
     new =
-        Within-⊑ (σ (f.left)) (σ (f.right)) (meet (entry z (f.left) (f.right)) (some (f.bound)))
-          (some (f.bound)) (meet-⊑_right (entry z (f.left) (f.right)) (some (f.bound)))
-          (subst (λ b. Within (σ (f.left)) (σ (f.right))
-              (cond b (meet (entry z (f.left) (f.right)) (some (f.bound))) (entry z (f.left) (f.right)))) hit
-            (subst (Within (σ (f.left)) (σ (f.right))) (entry-insert n f z (f.left) (f.right) l m)
-              (h (f.left) (f.right) l m)))
+        Within-⊑ (σ f.left) (σ f.right) (meet (entry z f.left f.right) (some f.bound))
+          (some f.bound) (meet-⊑_right (entry z f.left f.right) (some f.bound))
+          (subst
+            (λ b.
+              Within (σ f.left) (σ f.right)
+                (cond b (meet (entry z f.left f.right) (some f.bound)) (entry z f.left f.right)))
+            hit
+            (subst (Within (σ f.left) (σ f.right)) (entry-insert n f z f.left f.right l m)
+              (h f.left f.right l m)))
 
 -- a length is not negative: variable 0 is zero
 pub nonnegative_fact : (σ : State) (len : ℕ) → σ 0 ≡ 𝟘 → 𝟘 ≤ σ len → True (fact 0 len 𝟘) σ
@@ -130,7 +144,8 @@ unfoldable pub guard : Comparison → Operand → Operand → Bool → List Fact
 guard o a b taken = comparison_facts (cond taken o (negated o)) a b
 
 pub comparison_sound : (o : Comparison) (a b : Operand) (σ : State)
-    → Means o (value σ a) (value σ b) → AllTrue (comparison_facts o a b) σ
+    → Means o (value σ a) (value σ b)
+    → AllTrue (comparison_facts o a b) σ
 unfolding comparison_facts
 comparison_sound lt (x, c) (y, d) σ h = (omega linear, tt)
 comparison_sound le (x, c) (y, d) σ h = (omega linear, tt)
@@ -140,8 +155,10 @@ comparison_sound eq (x, c) (y, d) σ h = (omega linear, (omega linear, tt))
 comparison_sound ne (x, c) (y, d) σ h = tt
 
 -- and they say no less than the comparison
-pub comparison_exact : (o : Comparison) (a b : Operand) (σ : State) → o ≢ ne
-    → AllTrue (comparison_facts o a b) σ → Means o (value σ a) (value σ b)
+pub comparison_exact : (o : Comparison) (a b : Operand) (σ : State)
+    → o ≢ ne
+    → AllTrue (comparison_facts o a b) σ
+    → Means o (value σ a) (value σ b)
 unfolding comparison_facts
 comparison_exact lt (x, c) (y, d) σ n (h, u) = omega linear
 comparison_exact le (x, c) (y, d) σ n (h, u) = omega linear
@@ -160,12 +177,14 @@ negated_means eq a b h = h
 negated_means ne a b h = elim (ℤ_discrete a b) [ yes e ↦ e | no n ↦ absurd (h n) ]
 
 pub guard_taken : (o : Comparison) (a b : Operand) (σ : State)
-    → Means o (value σ a) (value σ b) → AllTrue (guard o a b true) σ
+    → Means o (value σ a) (value σ b)
+    → AllTrue (guard o a b true) σ
 unfolding guard
 guard_taken o a b σ h = comparison_sound o a b σ h
 
 pub guard_not_taken : (o : Comparison) (a b : Operand) (σ : State)
-    → ¬ Means o (value σ a) (value σ b) → AllTrue (guard o a b false) σ
+    → ¬ Means o (value σ a) (value σ b)
+    → AllTrue (guard o a b false) σ
 unfolding guard
 guard_not_taken o a b σ h =
     comparison_sound (negated o) a b σ (negated_means o (value σ a) (value σ b) h)
