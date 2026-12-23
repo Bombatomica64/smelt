@@ -75,7 +75,16 @@ fn a_typed_read_of_another_value_throws() -> TestResult {
     )
 }
 
-/// The same for an `int32` property seen as a `number`, for each way a record
+/// An `int32` record used under types that say `number` and only read there is
+/// seen in place: no write in the program asks for the conversions the view's
+/// write needs, which have to be there all the same.
+#[test]
+fn an_int32_record_is_read_as_numbers() -> TestResult {
+    verify_node_parity("whole_numbers_read_as_numbers")
+}
+
+/// The rule of [`a_typed_read_of_another_value_throws`] for an `int32` property
+/// seen as a `number`, for each way a record
 /// reaches the wider type: an argument, a variable, a property, a result and a
 /// list's item. `1.5` is kept as it is and never cut to the `i32`.
 #[test]

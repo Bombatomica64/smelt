@@ -830,7 +830,8 @@ pub(crate) struct RuntimeDemand {
 
 /// Whether the program converts an `int32` where only a trait can say how: as
 /// the type argument of a record (`Cell<int32>`), written or because a generic
-/// record sees an `int32` property, or as a value kept beside such a property.
+/// record sees an `int32` property, as a value kept beside such a property, or
+/// because a view declares the property as another type and may write it.
 fn converts_int32_values(
     mir: &Mir,
     views: &crate::structural_views::StructuralViews,
@@ -849,8 +850,28 @@ fn converts_int32_values(
             views.targets(source).iter().any(|target| {
                 crate::structural_views::instance_args(mir, source, *target)
                     .is_some_and(|args| args.contains(&int32))
+                    || views_at_another_type(mir, source, *target, int32)
             })
         })
+}
+
+/// Whether the record `target` declares a property that `source` stores as
+/// `held`, optional or not, at another type.
+fn views_at_another_type(
+    mir: &Mir,
+    source: smelt_hir::Symbol,
+    target: smelt_hir::Symbol,
+    held: smelt_hir::TypeId,
+) -> bool {
+    let properties =
+        |record| crate::structural_views::view_source_fields(mir, record).unwrap_or_default();
+    let wanted = properties(target);
+    properties(source).iter().any(|field| {
+        smelt_hir::type_normalize::peel_optional(&mir.types, field.ty).0 == held
+            && wanted
+                .iter()
+                .any(|seen| seen.name == field.name && seen.ty != field.ty)
+    })
 }
 
 impl RuntimeDemand {
