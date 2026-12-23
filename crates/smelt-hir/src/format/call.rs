@@ -103,6 +103,11 @@ macro_rules! define_expr_text {
                     format!("{}[{}]", expr_ref(*receiver), expr_ref(*index))
                 }
                 ExprKind::TypeAssert { value } => format!("assert_type {}", expr_ref(*value)),
+                ExprKind::MethodReceiver {
+                    receiver, method, ..
+                } => {
+                    format!("method_receiver {}.{method}", expr_ref(*receiver))
+                }
                 ExprKind::BinOp { op, lhs, rhs } => {
                     format!("{op:?} {}, {}", expr_ref(*lhs), expr_ref(*rhs))
                 }

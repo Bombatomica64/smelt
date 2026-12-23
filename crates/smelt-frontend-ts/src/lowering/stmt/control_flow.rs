@@ -52,7 +52,8 @@ impl ModuleBuilder<'_> {
                         body.push_stmt_to_block(block, Stmt::Expr(set));
                     } else {
                         let (target, value) = self.assignment_parts(assign, body)?;
-                        body.push_stmt_to_block(block, Stmt::Assign { target, value });
+                        let store = self.store_statement(target, value, body);
+                        body.push_stmt_to_block(block, store);
                     }
                 }
                 _ => {
@@ -292,7 +293,8 @@ impl ModuleBuilder<'_> {
                     return Ok(());
                 }
                 let (target, value) = self.assignment_parts(assign, body)?;
-                body.push_stmt_to_block(loop_body, Stmt::Assign { target, value });
+                let store = self.store_statement(target, value, body);
+                body.push_stmt_to_block(loop_body, store);
                 Ok(())
             }
             Expression::UpdateExpression(update_expr) => {
@@ -301,7 +303,8 @@ impl ModuleBuilder<'_> {
                     return Ok(());
                 }
                 let (target, value) = self.update_parts(update_expr, body)?;
-                body.push_stmt_to_block(loop_body, Stmt::Assign { target, value });
+                let store = self.store_statement(target, value, body);
+                body.push_stmt_to_block(loop_body, store);
                 Ok(())
             }
             _ => Err(SmeltError::unsupported(

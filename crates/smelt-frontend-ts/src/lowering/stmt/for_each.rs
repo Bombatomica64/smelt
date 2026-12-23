@@ -529,9 +529,6 @@ impl ModuleBuilder<'_> {
         if self.try_lower_negative_bracket_write_statement(assign, body, block)? {
             return Ok(());
         }
-        if self.try_lower_list_length_assignment_statement(assign, body, block)? {
-            return Ok(());
-        }
         if self.array_destructuring_assignment_statement(assign, body, block)? {
             return Ok(());
         }
@@ -546,7 +543,8 @@ impl ModuleBuilder<'_> {
                 "callback assignment to captured const local is not supported",
             ));
         }
-        body.push_stmt_to_block(block, Stmt::Assign { target, value });
+        let store = self.store_statement(target, value, body);
+        body.push_stmt_to_block(block, store);
         Ok(())
     }
 

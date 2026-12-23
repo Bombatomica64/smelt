@@ -804,6 +804,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_from_length_expr(
         &self,
         length: &Operand,
+        length_checked: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let Some(&Type::List(item_ty)) = self.mir.types.get(dest_ty) else {
@@ -817,7 +818,7 @@ impl FunctionEmitter<'_> {
         ) {
             return Err(EmitError::new("Array.from length must be numeric"));
         }
-        let length_text = self.operand_expr(length)?;
+        let length_text = self.array_length_expr(length, length_checked)?;
         let hole_text = self.element_missing_value(item_ty)?;
         // Each slot evaluates the hole expression ONCE, rather than cloning one
         // hole `n` times with `vec![hole; n]`.
@@ -836,8 +837,8 @@ impl FunctionEmitter<'_> {
         // a `Range` is `TrustedLen`, so it pre-allocates and fills in a tight
         // loop, and a primitive hole costs nothing extra for the uniformity.
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_array_from_length = ({length_text} as f64).max(0.0).floor() as usize; (0..smelt_array_from_length).map(|_| {hole_text}).collect::<Vec<_>>() }}",
-            length_text = length_text.as_cast_operand(),
+            "{{ let smelt_array_from_length = {length_text}; (0..smelt_array_from_length).map(|_| {hole_text}).collect::<Vec<_>>() }}",
+            length_text = length_text.delimited(),
             hole_text = hole_text.delimited()
         )))
     }
@@ -849,6 +850,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_with_capacity_expr(
         &self,
         capacity: &Operand,
+        capacity_checked: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if !matches!(self.mir.types.get(dest_ty), Some(Type::List(_))) {
@@ -862,10 +864,30 @@ impl FunctionEmitter<'_> {
         ) {
             return Err(EmitError::new("list capacity must be numeric"));
         }
-        let capacity_text = self.operand_expr(capacity)?;
+        let capacity_text = self.array_length_expr(capacity, capacity_checked)?;
         Ok(RustExpr::atom(format!(
-            "Vec::with_capacity(({capacity_text} as f64).max(0.0).floor() as usize)",
-            capacity_text = capacity_text.as_cast_operand()
+            "Vec::with_capacity({})",
+            capacity_text.delimited()
+        )))
+    }
+
+    /// The number of elements an array of `length` has, as a `usize`: `length`
+    /// rounded into range, or, where JavaScript throws for one that is no array
+    /// length, checked to be one.
+    pub(super) fn array_length_expr(
+        &self,
+        length: &Operand,
+        checked: bool,
+    ) -> Result<RustExpr, EmitError> {
+        if checked {
+            return Ok(RustExpr::cast(format!(
+                "smelt_array_length({}) as usize",
+                self.float_operand_expr(length)?.delimited()
+            )));
+        }
+        Ok(RustExpr::cast(format!(
+            "({} as f64).max(0.0).floor() as usize",
+            self.operand_expr(length)?.as_cast_operand()
         )))
     }
 
