@@ -11,5 +11,7 @@ mod generic_union_containers;
 mod instance_tests;
 mod list_fill_capacity;
 mod literal_types;
+mod loops;
+mod subclass_slots;
 mod union_type_arguments;
 mod value_positions;

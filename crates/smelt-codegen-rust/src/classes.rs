@@ -9,7 +9,8 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
-    FuncId, LocalId, Mir, MirClass, MirField, MirFunction, MirInterface, Operand, Place, Terminator,
+    Callee, FuncId, LocalId, Mir, MirClass, MirField, MirFunction, MirInterface, Operand, Place,
+    Terminator,
 };
 
 use crate::{EmitError, emitter::EmitContext, generic_bindings};
@@ -617,9 +618,15 @@ pub(crate) fn inherited_type_substitution(
         .unwrap_or_default()
 }
 
-/// The declaring class of a method or constructor copied into `owner`'s
-/// `impl`, when it is a generic ancestor whose parameters `owner` binds.
-fn inherited_member_declaring_class(function: &MirFunction, owner: Symbol) -> Option<Symbol> {
+/// The class whose body `function` is, when it is an ancestor of `owner` and
+/// the body is copied into `owner`'s `impl`. A copy a frontend files under
+/// `owner` itself (Python's `super()` aliases) still has a receiver of the
+/// class that wrote it.
+fn inherited_member_declaring_class(
+    mir: &Mir,
+    function: &MirFunction,
+    owner: Symbol,
+) -> Option<Symbol> {
     match function.origin {
         smelt_mir::HirOrigin::ClassMethod { class, .. }
         | smelt_mir::HirOrigin::ClassConstructor { class, .. }
@@ -627,10 +634,20 @@ fn inherited_member_declaring_class(function: &MirFunction, owner: Symbol) -> Op
         {
             Some(class)
         }
-        // The owner's own members, static methods (never copied into an
-        // instance `impl`) and free bodies declare no generic ancestor.
-        smelt_mir::HirOrigin::ClassMethod { .. }
-        | smelt_mir::HirOrigin::ClassConstructor { .. }
+        smelt_mir::HirOrigin::ClassMethod { .. } => {
+            let receiver = function.locals.first()?;
+            match mir.types.get(receiver.ty) {
+                Some(Type::Class { name, .. })
+                    if *name != owner && is_self_or_ancestor(mir, *name, owner) =>
+                {
+                    Some(*name)
+                }
+                _ => None,
+            }
+        }
+        // The owner's own constructor, static methods (never copied into an
+        // instance `impl`) and free bodies declare no ancestor.
+        smelt_mir::HirOrigin::ClassConstructor { .. }
         | smelt_mir::HirOrigin::ClassStaticMethod { .. }
         | smelt_mir::HirOrigin::Body(_) => None,
     }
@@ -643,7 +660,7 @@ pub(crate) fn inherited_member_substitution(
     function: &MirFunction,
     owner: Symbol,
 ) -> HashMap<Symbol, TypeId> {
-    inherited_member_declaring_class(function, owner)
+    inherited_member_declaring_class(mir, function, owner)
         .map_or_default(|declaring| inherited_type_substitution(mir, owner, declaring))
 }
 
@@ -660,8 +677,11 @@ pub(crate) fn substituted_inherited_member(
     function: &MirFunction,
     owner: Symbol,
 ) -> Option<MirFunction> {
+    let declaring = inherited_member_declaring_class(mir, function, owner)?;
     let substitutions = inherited_member_substitution(mir, function, owner);
-    if substitutions.is_empty() {
+    // Without a type to rewrite, the copy differs only where it hands its
+    // receiver on, which is an `owner` here and not a value of the base.
+    if substitutions.is_empty() && !hands_its_receiver_on(mir, function) {
         return None;
     }
     let mut copy = function.clone();
@@ -693,9 +713,7 @@ pub(crate) fn substituted_inherited_member(
     // the base instantiation.
     // A method that answers its receiver (`route(..): Hono<..> { return this }`,
     // JavaScript's polymorphic `this`) answers the receiving class as well.
-    if let smelt_mir::HirOrigin::ClassMethod {
-        class: declaring, ..
-    } = function.origin
+    if matches!(function.origin, smelt_mir::HirOrigin::ClassMethod { .. })
         && let Some(owner_ty) = class_self_type(mir, owner)
     {
         if returns_the_receiver_at_its_own_class(mir, function) {
@@ -711,6 +729,42 @@ pub(crate) fn substituted_inherited_member(
         }
     }
     Some(copy)
+}
+
+/// Whether a method uses its receiver (local 0) as a value: it returns, stores
+/// or passes it (`registry.push(this)`), and does more than read its fields and
+/// call its methods.
+fn hands_its_receiver_on(mir: &Mir, function: &MirFunction) -> bool {
+    if !matches!(function.origin, smelt_mir::HirOrigin::ClassMethod { .. }) {
+        return false;
+    }
+    let is_receiver = |operand: &Operand| operand.local() == Some(LocalId(0));
+    let on_an_instance = |callee: &Callee| {
+        matches!(callee, Callee::Static(id, _) if mir.function(*id).is_some_and(|called| {
+            matches!(called.origin, smelt_mir::HirOrigin::ClassMethod { .. })
+        }))
+    };
+    function.blocks.iter().any(|block| {
+        let mut found = false;
+        for statement in &block.statements {
+            // A closure spells the `this` it captures itself.
+            if matches!(statement.value(), Some(smelt_mir::Rvalue::Closure { .. })) {
+                continue;
+            }
+            statement.reads(|read| {
+                found |= matches!(read, smelt_mir::Read::Operand(operand) if is_receiver(operand));
+            });
+        }
+        if let Some(Terminator::Call { callee, args, .. }) = &block.terminator
+            && on_an_instance(callee)
+        {
+            return found || args.iter().skip(1).any(is_receiver);
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.reads(|operand| found |= is_receiver(operand));
+        }
+        found
+    })
 }
 
 /// Whether a method's declared return type is its own declaring class and
