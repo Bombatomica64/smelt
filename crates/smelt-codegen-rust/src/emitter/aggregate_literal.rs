@@ -294,6 +294,9 @@ impl FunctionEmitter<'_> {
         if let Rvalue::List(items) = value {
             return self.vec_list_literal_expr(items, list_ty);
         }
+        if let Rvalue::ListWithCapacity { capacity } = value {
+            return self.list_with_capacity_expr(capacity, list_ty);
+        }
         if let Rvalue::Use(Operand::Move(Place::Local(source))) = value
             && self.local_is_vec_list(*source)
         {

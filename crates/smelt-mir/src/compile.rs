@@ -113,6 +113,11 @@ pub fn compile_observed(
         report
     });
 
+    // Last: it takes apart the list literals whose length the analyses read.
+    let start = Instant::now();
+    opt::ListFillCapacity.run(&mut mir);
+    observe("mir.list_fill_capacity", start.elapsed());
+
     let start = Instant::now();
     let errors = validate(&mir);
     observe("mir.validate", start.elapsed());

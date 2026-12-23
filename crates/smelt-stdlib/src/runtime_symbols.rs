@@ -379,6 +379,13 @@ pub mod function_name {
     pub const READ_TYPED_OR: &str = "smelt_callable_name_or";
 }
 
+/// List runtime helpers.
+pub mod list {
+    /// An empty `Vec` with room for a number of elements, up to a limit in
+    /// bytes: the number is a hint a program can make as large as it likes.
+    pub const WITH_ROOM: &str = "smelt_list_with_room";
+}
+
 /// JavaScript numeric-semantics runtime helpers.
 ///
 /// Rust's `f64` inherent methods and JavaScript's `Math` functions agree almost

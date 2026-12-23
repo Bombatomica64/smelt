@@ -780,6 +780,8 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
         // `T`-typed destination and no `T`-typed operand, which the general rule
         // would otherwise read as filling a `T` slot from nothing.
         Rvalue::List(_)
+            // An empty list with room, which a `[]` a loop fills becomes.
+            | Rvalue::ListWithCapacity { .. }
             | Rvalue::Tuple(_)
             | Rvalue::ListPush { .. }
             | Rvalue::DictEntryPush { .. }

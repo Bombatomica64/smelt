@@ -127,6 +127,8 @@ declare_needs! {
     DateLocalString,
     /// The `Date` host class.
     Date,
+    /// A list made with room for what a loop pushes (`smelt_list_with_room`).
+    ListRoom,
     /// JavaScript `Math.round`.
     MathRound,
     /// JavaScript `Math.max`/`Math.min` of two numbers.

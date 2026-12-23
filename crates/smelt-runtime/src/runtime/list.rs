@@ -146,6 +146,16 @@ impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Se
 
 // @smelt:item-end
 
+// @smelt:item smelt_list_with_room when list_room
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+//~ `items` is how often a loop will push, computed before it runs, so it can be
+//~ any number: `i < 1e12` in a loop that throws on its third turn. The limit is
+//~ in bytes because the element can be a large struct. Beyond it, growing costs
+//~ next to nothing per element.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
+// @smelt:item-end
+
 #[cfg(test)]
 mod list_tests {
     use super::SmeltList;

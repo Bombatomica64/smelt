@@ -1136,6 +1136,19 @@ mod number_family {
         assert!(smelt_parse_float("-").is_nan(), "a lone sign has no digits");
     }
 
+    /// The room a list is made with is what was asked, up to a limit in bytes.
+    #[test]
+    fn list_room_is_limited_in_bytes() {
+        assert!(smelt_list_with_room::<f64>(100).capacity() >= 100, "a small count is honoured");
+        assert_eq!(smelt_list_with_room::<f64>(0).capacity(), 0, "nothing for nothing");
+        assert_eq!(smelt_list_with_room::<f64>(usize::MAX).capacity(), 8192, "64 KiB of numbers");
+        assert_eq!(smelt_list_with_room::<[f64; 64]>(usize::MAX).capacity(), 128, "64 KiB of large elements");
+        assert_eq!(smelt_list_with_room::<[u8; 100_000]>(5).capacity(), 0, "an element over the limit");
+        for odd in [f64::NAN, -3.0, f64::NEG_INFINITY] {
+            assert_eq!(smelt_list_with_room::<f64>(odd as usize).capacity(), 0, "{odd} counts nothing");
+        }
+    }
+
     /// `Math.round` rounds a tie toward +∞ and keeps `-0`.
     #[test]
     fn math_round_ties_toward_positive_infinity() {

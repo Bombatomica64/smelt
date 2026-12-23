@@ -522,6 +522,10 @@ fn lowers_bare_array_call_like_new_array() {
     // requirement: a `SmeltList` pushed through `borrow_mut`; new
     // requirement: the same elements, one owner, no shared buffer until the
     // list escapes). See the `list_vec_lowering` node parity fixture.
+    //
+    // Expectation changed again with `ListFillCapacity`: the reserved count is
+    // a hint, so it goes through the helper that limits it (old requirement:
+    // `Vec::with_capacity` of any `total`, which aborts for a huge one).
     let source = source_for(
         r"
 export function build(total: number): number[] {
@@ -539,7 +543,7 @@ export function build(total: number): number[] {
         r"fn build(total: f64) -> SmeltList<f64> {
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_6: ();
-let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity((total as f64).max(0.0).floor() as usize));
+let mut result: Vec<f64> = smelt_list_with_room(total as usize);
 let mut i: f64 = 0.0;
 loop {
 _smelt_tmp_4 = i < total;

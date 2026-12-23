@@ -843,9 +843,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// An empty list with room for `capacity` elements: the
-    /// [`Rvalue::ListWithCapacity`] MIR substitutes for a length allocation
-    /// whose every slot is written in order before it is read. The capacity is
-    /// the length the allocation would have had, computed the same way.
+    /// [`Rvalue::ListWithCapacity`] MIR makes of a list a loop then fills. The
+    /// capacity is a hint. A `number` that counts nothing (`NaN`, a negative)
+    /// reserves nothing, since a cast from `f64` saturates, and the helper
+    /// limits what a huge one reserves.
     pub(super) fn list_with_capacity_expr(
         &self,
         capacity: &Operand,
@@ -856,17 +857,18 @@ impl FunctionEmitter<'_> {
                 "reserved list allocation destination must be a list",
             ));
         }
-        if !matches!(
-            self.mir.types.get(self.operand_ty(capacity)?),
-            Some(Type::Int | Type::Float)
-        ) {
-            return Err(EmitError::new("list capacity must be numeric"));
+        let helper = smelt_stdlib::runtime_symbols::list::WITH_ROOM;
+        if let Operand::Const(Constant::Int(count)) = capacity {
+            return Ok(RustExpr::atom(format!("{helper}({})", count.max(&0))));
         }
-        let capacity_text = self.operand_expr(capacity)?;
-        Ok(RustExpr::atom(format!(
-            "Vec::with_capacity(({capacity_text} as f64).max(0.0).floor() as usize)",
-            capacity_text = capacity_text.as_cast_operand()
-        )))
+        let text = self.operand_expr(capacity)?;
+        let count = match self.mir.types.get(self.operand_ty(capacity)?) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => text.delimited().to_string(),
+            Some(Type::Float) => format!("{} as usize", text.as_cast_operand()),
+            Some(Type::Int | Type::FixedInt(_)) => format!("{}.max(0) as usize", text.tight()),
+            _ => return Err(EmitError::new("list capacity must be numeric")),
+        };
+        Ok(RustExpr::atom(format!("{helper}({count})")))
     }
 
     /// Converts an array reduce callback into Rust `fold` text.

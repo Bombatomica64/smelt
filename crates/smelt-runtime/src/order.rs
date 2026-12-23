@@ -66,6 +66,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_virtual_advance_to"),
     Entry::Item("smelt_math_max"),
     Entry::Item("smelt_math_round"),
+    Entry::Item("smelt_list_with_room"),
     Entry::Item("smelt_py_floor_div_int"),
     Entry::Item("smelt_py_list_read"),
     Entry::Item("smelt_py_key_error"),

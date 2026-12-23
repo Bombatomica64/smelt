@@ -50,6 +50,9 @@ impl RuntimeDemand {
                     self.add(Need::MathRound);
                 }
             }
+            Rvalue::ListWithCapacity { .. } => {
+                self.add(Need::ListRoom);
+            }
             // `Math.max`/`Math.min` on numbers (`smelt_math_max`).
             Rvalue::NumericExtrema { .. } => {
                 self.add(Need::MathExtrema);
@@ -647,7 +650,6 @@ impl RuntimeDemand {
             | Rvalue::ListSearch { .. }
             | Rvalue::ListCallback { .. }
             | Rvalue::ListFromLength { .. }
-            | Rvalue::ListWithCapacity { .. }
             | Rvalue::ListFromLengthMap { .. }
             | Rvalue::ListReduce { .. }
             | Rvalue::ListSlice { .. }

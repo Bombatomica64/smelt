@@ -4326,7 +4326,7 @@ fn list_ascending_fill() -> TestResult {
     for filled in ["chunk", "squares", "grid"] {
         let body = body_of(filled)?;
         ensure(
-            body.contains("Vec::with_capacity(") && !body.contains("smelt_array_from_length"),
+            body.contains("smelt_list_with_room(") && !body.contains("smelt_array_from_length"),
             format!("`{filled}` still materialises the holes it overwrites:\n{body}"),
         )?;
     }
@@ -4339,7 +4339,7 @@ fn list_ascending_fill() -> TestResult {
     ] {
         let body = body_of(observed)?;
         ensure(
-            body.contains("smelt_array_from_length") && !body.contains("Vec::with_capacity("),
+            body.contains("smelt_array_from_length") && !body.contains("smelt_list_with_room("),
             format!("`{observed}` lost holes a read can see:\n{body}"),
         )?;
     }
