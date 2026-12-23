@@ -513,6 +513,20 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// Whether `object` is a dictionary of `RegExp` values, whose every
+    /// property is one: `patterns.zone.test(text)`, `patterns[key].test(text)`.
+    fn dictionary_holds_regexps(&mut self, object: &Expression<'_>, body: &Body) -> bool {
+        self.static_receiver_type(object, body)
+            .and_then(|owner| match self.ctx.krate.types.get(owner) {
+                Some(Type::Dict(_, value)) => Some(*value),
+                _ => None,
+            })
+            .is_some_and(|value| {
+                let value = self.optional_receiver_inner_type(value);
+                self.is_regexp_class_type(value)
+            })
+    }
+
     /// Return whether an untagged `.test(...)` receiver is plausibly a `RegExp` value.
     ///
     /// Many validation libraries expose their own `.test(...)` APIs. Smelt only
@@ -539,18 +553,30 @@ impl ModuleBuilder<'_> {
                 .or_else(|| self.module_globals.get(identifier.name.as_str()).copied())
                 .is_some_and(|ty| self.regexp_receiver_type(ty)),
             Expression::StaticMemberExpression(member) => {
-                let Expression::Identifier(object) = &member.object else {
-                    return false;
+                let declared = if let Expression::Identifier(object) = &member.object {
+                    self.consts
+                        .object(object.name.as_str())
+                        .and_then(|object_const| {
+                            object_const
+                                .entries
+                                .iter()
+                                .find(|entry| entry.key == member.property.name.as_str())
+                        })
+                        .map(|entry| entry.value_ty)
+                } else {
+                    None
                 };
-                self.consts
-                    .object(object.name.as_str())
-                    .and_then(|object_const| {
-                        object_const
-                            .entries
-                            .iter()
-                            .find(|entry| entry.key == member.property.name.as_str())
-                    })
-                    .is_some_and(|entry| self.regexp_receiver_type(entry.value_ty))
+                declared.is_some_and(|ty| self.regexp_receiver_type(ty))
+                    || self.dictionary_holds_regexps(&member.object, body)
+            }
+            Expression::ComputedMemberExpression(member) => {
+                self.dictionary_holds_regexps(&member.object, body)
+            }
+            Expression::TSNonNullExpression(non_null) => {
+                self.could_be_regexp_test_receiver(&non_null.expression, body)
+            }
+            Expression::ParenthesizedExpression(parenthesized) => {
+                self.could_be_regexp_test_receiver(&parenthesized.expression, body)
             }
             _ => false,
         };

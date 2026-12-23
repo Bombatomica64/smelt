@@ -215,6 +215,7 @@ impl<'builder> ModuleBuilder<'builder> {
         }
         // A frozen array refuses `push`/`pop`/`sort`.. (`object_integrity`).
         self.guard_list_mutator_call(call, body)?;
+        self.refuse_tuple_mutator_call(call, body)?;
         let receiver = match &call.callee {
             Expression::StaticMemberExpression(member) => Some(&member.object),
             _ => None,

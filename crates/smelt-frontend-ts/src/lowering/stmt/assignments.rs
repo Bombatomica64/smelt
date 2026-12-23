@@ -1579,6 +1579,8 @@ impl ModuleBuilder<'_> {
             ),
             AssignmentTarget::ComputedMemberExpression(member) => {
                 let read = self.computed_member(member, body)?;
+                let span = self.span(member.span.start, member.span.end);
+                self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
             }
             AssignmentTarget::ArrayAssignmentTarget(array) => {
@@ -1676,6 +1678,8 @@ impl ModuleBuilder<'_> {
             ),
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
                 let read = self.computed_member(member, body)?;
+                let span = self.span(member.span.start, member.span.end);
+                self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
             }
             _ => Err(SmeltError::unsupported(
