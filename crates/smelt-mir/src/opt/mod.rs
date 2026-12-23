@@ -578,13 +578,13 @@ mod fixpoint_tests {
         mir.push_function(function);
         assert!(CopyPropagation.run(&mut mir));
         let Some(Statement::Assign {
-            value: Rvalue::List(items),
+            value: Rvalue::List(propagated),
             ..
         }) = mir.functions[0].blocks[0].statements.get(1)
         else {
             panic!("the list statement survives");
         };
-        items.clone()
+        propagated.clone()
     }
 
     /// `copy %n`.
