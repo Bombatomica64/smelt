@@ -922,6 +922,9 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -5359,7 +5362,8 @@ pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
     let mut _smelt_tmp_7: JsString;
     let mut _smelt_tmp_8: f64;
     let mut _smelt_tmp_9: JsString;
-    let mut kinds: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let _smelt_tmp_10: usize = items.len();
+    let mut kinds: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_10));
     for (_smelt_tmp_4, item) in items.borrow().iter().enumerate() {
     _smelt_tmp_7 = JsString::from(smelt_typeof(&(((*item)).clone()).smelt_into_shared_unknown()));
     _smelt_tmp_8 = { let smelt_push_item = _smelt_tmp_7; kinds.borrow_mut().push(smelt_push_item); kinds.len() as f64 };

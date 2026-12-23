@@ -157,6 +157,7 @@ fn main (FuncId(0)) -> None throws
     %154 temp: Uint8Array
     %155 temp: Float
     %156 temp: None
+    %157 temp: usize
   bb0:
     %14 = [1.0, 2.0, 3.0, 250.0]
     %0 = typed_array_new Uint8Array move %14
@@ -251,9 +252,10 @@ fn main (FuncId(0)) -> None throws
     %79 = "" + copy %6
     %80 = call @console_log(move %79) -> bb21
   bb21:
-    %10 = []
     %82 = byte_array_elements copy %6
     %83 = 0
+    %157 = len copy %82
+    %10 = list_with_capacity copy %157
     goto bb22
   bb22:
     %84 = len copy %82

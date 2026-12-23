@@ -23,7 +23,7 @@ fn cluster (FuncId(0)) -> List<List<Float>>
     %7 = len copy %0
     %8 = move %7 / copy %2
     %3 = numeric_ceil move %8
-    %4 = []
+    %4 = list_with_capacity copy %3
     %5 = 0.0
     goto bb1
   bb1:

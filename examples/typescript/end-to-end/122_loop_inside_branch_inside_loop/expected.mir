@@ -66,9 +66,9 @@ fn main (FuncId(0)) -> None
     %63 temp: Float
     %64 temp: Float
   bb0:
-    %0 = []
     %1 = 0
     %2 = 3
+    %0 = list_with_capacity copy %2
     goto bb1
   bb1:
     %18 = copy %1 < copy %2

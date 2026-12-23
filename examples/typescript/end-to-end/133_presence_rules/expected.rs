@@ -922,6 +922,9 @@ fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_p
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
 fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.downcast_ref::<SmeltPanic>().map_or_else(|| "Error".to_owned(), |payload| payload.class.clone()) }
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -6069,7 +6072,8 @@ pub(crate) fn segments(path: JsString) -> SmeltList<JsString> {
     let mut _smelt_tmp_16: JsString;
     let mut _smelt_tmp_18: f64;
     let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
-    let mut out: Vec<JsString> = Vec::new();
+    let _smelt_tmp_19: usize = parts.len();
+    let mut out: Vec<JsString> = smelt_list_with_room(_smelt_tmp_19);
     let mut i: f64 = 0.0;
     let mut _smelt_tmp_9: usize = 0;
     loop {

@@ -87,14 +87,18 @@ fn main (FuncId(0)) -> None
     %84 temp: String
     %85 temp: Float
     %86 temp: None
+    %87 temp: usize
+    %88 temp: usize
+    %89 temp: usize
   bb0:
     %0 = form_data_new
     %25 = form_data_append copy %0, "a", "1"
     %26 = form_data_append copy %0, "b[]", "2"
     %27 = form_data_append copy %0, "b[]", "3"
-    %1 = []
     %29 = form_data_entries copy %0
     %30 = 0
+    %87 = len copy %29
+    %1 = list_with_capacity copy %87
     goto bb1
   bb1:
     %31 = len copy %29
@@ -122,9 +126,10 @@ fn main (FuncId(0)) -> None
     %45 = string_join move %1, ","
     %46 = call @console_log(move %45) -> bb5
   bb5:
-    %5 = []
     %48 = form_data_values copy %0
     %49 = 0
+    %88 = len copy %48
+    %5 = list_with_capacity copy %88
     goto bb6
   bb6:
     %50 = len copy %48
@@ -170,9 +175,10 @@ fn main (FuncId(0)) -> None
     goto bb13
   bb17:
     %13 = {"x": 1.0, "y": 2.0}
-    %14 = []
     %67 = dict_entries copy %13
     %68 = 0
+    %89 = len copy %67
+    %14 = list_with_capacity copy %89
     goto bb18
   bb18:
     %69 = len copy %67

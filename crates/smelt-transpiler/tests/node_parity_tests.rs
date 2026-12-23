@@ -3885,7 +3885,7 @@ fn list_vec_lowering() -> TestResult {
         ("chunk_by", "let mut out: Vec<SmeltList<f64>> = Vec::new();"),
         ("chunk_by", "let mut cur: Vec<f64> = Vec::new();"),
         ("chunk_by", "SmeltList::from(cur)"),
-        ("sum_squares", "let mut sq: Vec<f64> = Vec::new();"),
+        ("sum_squares", "let mut sq: Vec<f64> = smelt_list_with_room("),
         ("make_fresh", "return SmeltList::from(xs);"),
         ("use_fresh", "let mut f: Vec<f64>;"),
         ("sliced", "let mut head: Vec<f64> ="),
@@ -4310,6 +4310,10 @@ fn list_reuse_last_use() -> TestResult {
 /// whose loop skips (`continue`) or leaves (`break`) a slot, keeps its holes,
 /// which Node prints as `undefined`. Also covers list stores that overwrite,
 /// append at the end and leave a gap.
+///
+/// The functions that keep their holes also fill a second list with what they
+/// read, which `ListFillCapacity` reserves, so the test asks only that the
+/// allocation still materialises its holes (before, that nothing reserved).
 #[test]
 fn list_ascending_fill() -> TestResult {
     let name = "list_ascending_fill";
@@ -4339,7 +4343,7 @@ fn list_ascending_fill() -> TestResult {
     ] {
         let body = body_of(observed)?;
         ensure(
-            body.contains("smelt_array_from_length") && !body.contains("smelt_list_with_room("),
+            body.contains("smelt_array_from_length"),
             format!("`{observed}` lost holes a read can see:\n{body}"),
         )?;
     }

@@ -21,9 +21,11 @@ fn segments (FuncId(0)) -> List<String>
     %16 temp: String
     %17 temp: String
     %18 temp: Float
+    %19 temp: usize
   bb0:
     %1 = string_split move %0, "/", _
-    %2 = []
+    %19 = len copy %1
+    %2 = list_with_capacity copy %19
     %3 = 0.0
     %9 = 0
     goto bb1

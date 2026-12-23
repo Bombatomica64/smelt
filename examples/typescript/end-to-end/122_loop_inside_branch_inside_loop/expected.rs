@@ -731,6 +731,9 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -872,9 +875,9 @@ fn main() {
     let mut _smelt_tmp_62: f64;
     let mut _smelt_tmp_63: f64;
     let mut _smelt_tmp_64: f64;
-    let mut out: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     let mut i: usize = 0;
     let len: usize = 3;
+    let mut out: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_list_with_room(len));
     loop {
     _smelt_tmp_18 = i < len;
     if !(_smelt_tmp_18) { break; }

@@ -736,6 +736,9 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -892,7 +895,7 @@ pub(crate) fn cluster(list: SmeltList<f64>, size: Option<f64>) -> SmeltList<Smel
     let _smelt_tmp_7: f64 = list.len() as f64;
     let _smelt_tmp_8: f64 = _smelt_tmp_7 / size_1;
     let count: f64 = _smelt_tmp_8.ceil();
-    let mut out: Vec<SmeltList<f64>> = Vec::new();
+    let mut out: Vec<SmeltList<f64>> = smelt_list_with_room(count as usize);
     let mut i: f64 = 0.0;
     loop {
     _smelt_tmp_11 = i < count;

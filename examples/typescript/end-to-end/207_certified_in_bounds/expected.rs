@@ -736,6 +736,9 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// An empty list with room for `items` elements, at most 64 KiB of them.
+#[allow(dead_code)]
+fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
     static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
@@ -960,10 +963,10 @@ pub(crate) fn labels() -> SmeltList<JsString> {
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: JsString;
     let mut _smelt_tmp_9: f64;
-    let mut out: Vec<JsString> = Vec::new();
     let row: Vec<f64> = vec![10.0, 20.0, 30.0];
     let mut i: usize = 0;
     let len: usize = row.len();
+    let mut out: Vec<JsString> = smelt_list_with_room(len);
     loop {
     _smelt_tmp_7 = i < len;
     if !(_smelt_tmp_7) { break; }
@@ -1007,7 +1010,8 @@ pub(crate) fn with_callback(xs: SmeltList<f64>, f: &dyn Fn() -> ()) -> JsString 
     let mut _smelt_tmp_8: JsString;
     let mut _smelt_tmp_9: f64;
     let mut _smelt_tmp_11: JsString;
-    let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let _smelt_tmp_12: usize = xs.len();
+    let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_12));
     let mut i: usize = 0;
     loop {
     _smelt_tmp_5 = xs.len();
@@ -1031,7 +1035,8 @@ pub(crate) fn via_alias(mut xs: &mut SmeltList<f64>) -> JsString {
     let mut _smelt_tmp_10: f64;
     let mut _smelt_tmp_12: JsString;
     let ys: SmeltList<f64> = Into::<SmeltList<_>>::into(xs.clone());
-    let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let _smelt_tmp_13: usize = xs.len();
+    let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_list_with_room(_smelt_tmp_13));
     let mut i: usize = 0;
     loop {
     _smelt_tmp_5 = xs.len();

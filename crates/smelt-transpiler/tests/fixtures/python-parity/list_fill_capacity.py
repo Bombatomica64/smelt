@@ -27,13 +27,14 @@ def stepped(n: int) -> list[int]:
     return [i for i in range(10, n, -3)]
 
 
-def noted(xs: list[int], seen: list[str]) -> list[int]:
-    def source() -> list[int]:
-        seen.append("source")
-        return xs
+def source(xs: list[int], seen: list[str]) -> list[int]:
+    seen.append("source")
+    return xs
 
+
+def noted(xs: list[int], seen: list[str]) -> list[int]:
     out: list[int] = []
-    for x in source():
+    for x in source(xs, seen):
         out.append(x)
     return out
 

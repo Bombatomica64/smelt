@@ -154,6 +154,7 @@ impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Se
 //~ next to nothing per element.
 #[allow(dead_code)]
 fn smelt_list_with_room<T>(items: usize) -> Vec<T> { Vec::with_capacity(items.min(65_536 / ::std::mem::size_of::<T>().max(1))) }
+
 // @smelt:item-end
 
 #[cfg(test)]

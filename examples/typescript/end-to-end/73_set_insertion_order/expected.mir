@@ -66,6 +66,7 @@ fn main (FuncId(0)) -> None
     %63 temp: Set<String>
     %64 temp: Bool
     %65 temp: None
+    %66 temp: usize
   bb0:
     %11 = string_chars "hello"
     %0 = list_to_set move %11
@@ -73,9 +74,10 @@ fn main (FuncId(0)) -> None
     %14 = string_join move %13, "|"
     %15 = call @console_log(move %14) -> bb1
   bb1:
-    %1 = []
     %17 = set_values copy %0
     %18 = 0
+    %66 = len copy %17
+    %1 = list_with_capacity copy %66
     goto bb2
   bb2:
     %19 = len copy %17

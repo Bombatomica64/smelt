@@ -155,8 +155,10 @@ fn tally (FuncId(9)) -> String
     %7 temp: String
     %8 temp: Float
     %9 temp: String
+    %10 temp: usize
   bb0:
-    %1 = []
+    %10 = len copy %0
+    %1 = list_with_capacity copy %10
     %4 = 0
     goto bb1
   bb1:
