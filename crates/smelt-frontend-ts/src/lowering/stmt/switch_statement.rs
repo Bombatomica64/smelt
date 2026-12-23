@@ -130,7 +130,7 @@ impl ModuleBuilder<'_> {
                 self.with_narrowing(case_narrowing, |this| -> Result<bool, SmeltError> {
                     let mut case_ends = false;
                     let statements = case.consequent.iter().flat_map(|statement| match statement {
-                        Statement::BlockStatement(block) => block.body.as_slice(),
+                        Statement::BlockStatement(block_stmt) => block_stmt.body.as_slice(),
                         other => std::slice::from_ref(other),
                     });
                     for case_statement in statements {

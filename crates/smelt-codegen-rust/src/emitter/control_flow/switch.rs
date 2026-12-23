@@ -450,8 +450,8 @@ impl FunctionEmitter<'_> {
         let then_ends = self.block_eventually_terminates(then.id, &mut BlockIdSet::default())?;
         let else_ends = self.block_eventually_terminates(else_.id, &mut BlockIdSet::default())?;
         if then_ends != else_ends {
-            let condition = self.truthy_operand_expr(cond)?;
-            let condition = condition.delimited();
+            let truthy = self.truthy_operand_expr(cond)?;
+            let condition = truthy.delimited();
             let branch_declared = self.declared_scope();
             let (ending, following) = if then_ends {
                 out.push_str(&format!("    if {condition} {{\n"));

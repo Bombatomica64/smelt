@@ -1540,11 +1540,11 @@ impl FunctionEmitter<'_> {
         out.push_str("    }\n");
         let used_join = open_loop.close(out);
         loop_declared.close();
-        let Some(exit) = exit else {
+        let Some(after) = exit else {
             self.flow.record(Flow::Diverges);
             return Ok(None);
         };
-        self.emit_loop_exit_region(used_join, exit, out).map(Some)
+        self.emit_loop_exit_region(used_join, after, out).map(Some)
     }
 
     /// The block a nested loop's body `break`s to, or `None` when the loop
