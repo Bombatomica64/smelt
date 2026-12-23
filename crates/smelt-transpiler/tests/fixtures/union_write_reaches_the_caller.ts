@@ -34,7 +34,7 @@ const writeItem = (l: UItem[]): void => { l[0].size = 15; };
 interface AEach { kind: "a"; size: number }
 interface BEach { kind: "b"; size: number }
 type UEach = AEach | BEach;
-const writeEach = (l: UEach[]): void => { for (const s of l) s.size += 1; };
+function writeEach(l: UEach[]): void { for (const s of l) s.size += 1; }
 interface AValue { kind: "a"; size: number }
 interface BValue { kind: "b"; size: number }
 type UValue = AValue | BValue;
