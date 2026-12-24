@@ -45,10 +45,11 @@ export function describeChoice<T>(items: readonly T[], choice: T | [number] | st
     return 'name ' + choice;
   }
   const rest = choice;
+  const kind = typeof rest;
   if (Array.isArray(rest)) {
     return 'index ' + String(items[rest[0]]);
   }
-  return 'item ' + typeof rest;
+  return 'item ' + kind;
 }
 ";
 

@@ -159,5 +159,5 @@ interned types
   t13 = File
   t14 = String | File
   t15 = Nullable<String | File>
-  t16 = Optional<String>
+  t16 = Nullable<String>
   t17 = List<String | File>
