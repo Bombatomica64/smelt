@@ -220,30 +220,32 @@ pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
     Ok(())
 }
 
-/// Run `passes` in order until a whole round changes nothing, at most
-/// [`MAX_OPTIMIZE_ROUNDS`] rounds.
+/// Run `passes` in order, over and over, until each has run without a change
+/// since the last change, for at most [`MAX_OPTIMIZE_ROUNDS`] rounds.
 fn run_fixpoint(mir: &mut Mir, passes: &[Box<dyn Pass>]) -> Result<(), OptimizeError> {
-    let mut converged = false;
     let mut changing = Vec::new();
+    let mut unchanged = 0;
+    after_pass(mir);
     for _ in 0..MAX_OPTIMIZE_ROUNDS {
         changing.clear();
         for pass in passes {
             if pass.run(mir) {
                 changing.push(pass.name());
+                unchanged = 0;
+                after_pass(mir);
+            } else {
+                unchanged += 1;
             }
-            after_pass(mir);
             check_after(mir, pass.name())?;
+            if unchanged == passes.len() {
+                return Ok(());
+            }
         }
         if changing.is_empty() {
-            converged = true;
-            break;
+            return Ok(());
         }
     }
-    if converged {
-        Ok(())
-    } else {
-        Err(OptimizeError::DidNotConverge { changing })
-    }
+    Err(OptimizeError::DidNotConverge { changing })
 }
 
 /// [`try_optimize`] for callers that treat a failure as a bug: the test

@@ -56,8 +56,8 @@ use super::Pass;
 use super::liveness::{Liveness, private_locals};
 use super::shared_locals::SharedLocals;
 use crate::{
-    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place, Rvalue,
-    Statement,
+    BasicBlock, Body, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
+    Rvalue, Statement,
 };
 
 /// See the module docs.
@@ -66,12 +66,39 @@ pub struct UnreadValue;
 
 impl Pass for UnreadValue {
     fn run(&self, mir: &mut Mir) -> bool {
+        let fields = StoredFields::of(mir);
+        // Most bodies hold nothing to drop, and most runs find none that do.
+        let holds_candidate = |body: Body<'_>, language: Language| {
+            let effects = Effects {
+                types: &mir.types,
+                fields: &fields,
+                locals: body.locals,
+                language,
+            };
+            Uses::of(body.blocks, &effects).may_be_unread(body.blocks, &effects)
+        };
+        let functions: Vec<bool> = mir
+            .functions
+            .iter()
+            .map(|function| holds_candidate(function.body(), function.language))
+            .collect();
+        let closures: Vec<bool> = mir
+            .closures
+            .iter()
+            .map(|closure| holds_candidate(closure.body(), closure.language))
+            .collect();
+        if !functions.iter().chain(&closures).any(|holds| *holds) {
+            return false;
+        }
+
         let shared = SharedLocals::of(mir);
         let empty = HashSet::new();
-        let fields = StoredFields::of(mir);
         let types = &mir.types;
         let mut changed = false;
         for (index, function) in mir.functions.iter_mut().enumerate() {
+            if functions.get(index) != Some(&true) {
+                continue;
+            }
             let effects = Effects {
                 types,
                 fields: &fields,
@@ -82,6 +109,9 @@ impl Pass for UnreadValue {
             changed |= run_body(&mut function.blocks, &effects, outside);
         }
         for (index, closure) in mir.closures.iter_mut().enumerate() {
+            if closures.get(index) != Some(&true) {
+                continue;
+            }
             let effects = Effects {
                 types,
                 fields: &fields,
@@ -101,7 +131,7 @@ fn run_body(blocks: &mut [BasicBlock], effects: &Effects<'_>, shared: &HashSet<L
     let mut changed = false;
     loop {
         let uses = Uses::of(blocks, effects);
-        if !uses.may_be_unread() {
+        if !uses.may_be_unread(blocks, effects) {
             return changed;
         }
         let private = private_locals(effects.locals, blocks, shared);
@@ -134,8 +164,8 @@ struct Uses {
     read: HashSet<LocalId>,
     /// The locals something writes.
     written: HashSet<LocalId>,
-    /// Whether some local is written more than once.
-    rewritten: bool,
+    /// The locals something writes more than once.
+    rewritten: HashSet<LocalId>,
     /// The locals something other than a [`Statement::Assign`] writes, which
     /// does not declare them.
     reassigned: HashSet<LocalId>,
@@ -158,7 +188,9 @@ impl Uses {
                 let Some(dest) = statement.defs() else {
                     continue;
                 };
-                uses.rewritten |= !uses.written.insert(dest);
+                if !uses.written.insert(dest) {
+                    uses.rewritten.insert(dest);
+                }
                 if !matches!(statement, Statement::Assign { .. }) {
                     uses.reassigned.insert(dest);
                 }
@@ -178,7 +210,9 @@ impl Uses {
                     uses.read.insert(local);
                 });
                 if let Some(dest) = terminator.defs() {
-                    uses.rewritten |= !uses.written.insert(dest);
+                    if !uses.written.insert(dest) {
+                        uses.rewritten.insert(dest);
+                    }
                     uses.reassigned.insert(dest);
                     uses.computed.insert(dest);
                 }
@@ -197,10 +231,18 @@ impl Uses {
         uses
     }
 
-    /// Whether some write may be unread: a local is never read, or written more
-    /// than once. Every other write is read, so the body needs no liveness.
-    fn may_be_unread(&self) -> bool {
-        self.rewritten || !self.written.is_subset(&self.read)
+    /// Whether some statement of `blocks` may go: it writes a local nothing
+    /// reads, or one written again elsewhere. The only write of a local that is
+    /// read is read, so a body with no such statement needs no liveness.
+    fn may_be_unread(&self, blocks: &[BasicBlock], effects: &Effects<'_>) -> bool {
+        blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .any(|statement| {
+                statement.defs().is_some_and(|dest| {
+                    !self.read.contains(&dest) || self.rewritten.contains(&dest)
+                }) && self.droppable(statement, effects).is_some()
+            })
     }
 
     /// The local `statement` writes, if the statement can go once that local is
