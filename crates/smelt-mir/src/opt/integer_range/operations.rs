@@ -199,25 +199,33 @@ fn shift(op: BinOp, shifted: Option<Range>, by: Option<Range>) -> (Value, Form) 
     (Value::whole(range), form)
 }
 
-/// A division whose only reader rounds it, and what it divides.
+/// An operation whose only reader finds its operands as they were.
 #[derive(Debug, Clone)]
-pub(super) struct Quotient {
-    /// The block of the division.
+pub(in crate::opt) struct Step {
+    /// The block of the operation.
     pub(super) block: usize,
-    /// The statement of the division.
+    /// The statement of the operation.
     pub(super) statement: usize,
-    /// The dividend.
-    pub(super) lhs: Operand,
-    /// The divisor.
-    pub(super) rhs: Operand,
+    /// The left operand; of a division, the dividend.
+    pub(in crate::opt) lhs: Operand,
+    /// The right operand; of a division, the divisor.
+    pub(in crate::opt) rhs: Operand,
 }
 
-/// The [`Quotient`] each temporary holds.
-pub(super) type Quotients = HashMap<LocalId, Quotient>;
+/// The [`Step`] each temporary holds.
+pub(in crate::opt) type Steps = HashMap<LocalId, Step>;
 
-/// The temporaries that hold a division, are read once, in the same block, and
-/// find the divided locals unchanged there. The reader can then divide itself.
-pub(super) fn quotients(blocks: &[BasicBlock], locals: &[LocalDecl]) -> Quotients {
+/// The temporaries that hold a division; the reader can divide itself.
+pub(super) type Quotients = Steps;
+
+/// The temporaries that hold the result of `op`, are read once, in the same
+/// block, and find the operands of `op` unchanged there. A local that a closure
+/// shares can change unseen, and is the caller's to refuse.
+pub(in crate::opt) fn read_beside_operands(
+    blocks: &[BasicBlock],
+    locals: &[LocalDecl],
+    op: BinOp,
+) -> Steps {
     let mut reads: HashMap<LocalId, usize> = HashMap::new();
     let mut writes: HashMap<LocalId, usize> = HashMap::new();
     let mut count = |local| {
@@ -237,14 +245,14 @@ pub(super) fn quotients(blocks: &[BasicBlock], locals: &[LocalDecl]) -> Quotient
         }
     }
     let once = |counts: &HashMap<LocalId, usize>, local| counts.get(&local) == Some(&1);
-    let mut found = Quotients::new();
+    let mut found = Steps::new();
     for (block_index, block) in blocks.iter().enumerate() {
         for (index, statement) in block.statements.iter().enumerate() {
             let Statement::Assign {
                 dest,
                 value:
                     Rvalue::Binary {
-                        op: BinOp::Div,
+                        op: found_op,
                         lhs,
                         rhs,
                     },
@@ -255,15 +263,15 @@ pub(super) fn quotients(blocks: &[BasicBlock], locals: &[LocalDecl]) -> Quotient
             let is_temporary = locals
                 .get(dest.index())
                 .is_some_and(|decl| matches!(decl.kind, LocalKind::Temp));
-            if !is_temporary || !once(&reads, *dest) || !once(&writes, *dest) {
+            if *found_op != op || !is_temporary || !once(&reads, *dest) || !once(&writes, *dest) {
                 continue;
             }
-            let divided = [lhs.local(), rhs.local()];
+            let operands = [lhs.local(), rhs.local()];
             let mut rest = block.statements.iter().skip(index.saturating_add(1));
             let reader = rest.find(|later| {
                 let mut stops = later
                     .defs()
-                    .is_some_and(|written| divided.contains(&Some(written)));
+                    .is_some_and(|written| operands.contains(&Some(written)));
                 later.read_locals(|local| stops |= local == *dest);
                 stops
             });
@@ -274,7 +282,7 @@ pub(super) fn quotients(blocks: &[BasicBlock], locals: &[LocalDecl]) -> Quotient
             if is_read {
                 found.insert(
                     *dest,
-                    Quotient {
+                    Step {
                         block: block_index,
                         statement: index,
                         lhs: lhs.clone(),
@@ -293,7 +301,7 @@ pub(super) fn quotients(blocks: &[BasicBlock], locals: &[LocalDecl]) -> Quotient
 pub(super) fn rounded_quotient<'body>(
     value: &Rvalue,
     quotients: &'body Quotients,
-) -> Option<&'body Quotient> {
+) -> Option<&'body Step> {
     let operand = match value {
         Rvalue::NumericRound {
             op: NumericRoundOp::Floor | NumericRoundOp::Trunc,
@@ -332,7 +340,7 @@ pub(super) fn is_integer_definition(
             is_integer_operand(&quotient.lhs, candidates)
                 && is_integer_operand(&quotient.rhs, candidates)
         }),
-        Rvalue::Len { .. } => true,
+        Rvalue::Len { .. } | Rvalue::ArrayLength { .. } => true,
         _ => false,
     }
 }

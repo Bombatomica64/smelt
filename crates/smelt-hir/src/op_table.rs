@@ -1661,6 +1661,15 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("list_with_capacity {capacity}{}", if *capacity_checked { " checked" } else { "" }));
+            /// The length of `new Array(length)`: `length` itself, or the
+            /// `RangeError` for one that no array has. No frontend produces it:
+            /// MIR's `IntegerRange` splits it from a checked allocation, for the
+            /// loops that count up to it.
+            ArrayLength {
+                /// Numeric length source.
+                length: one @READ,
+            }
+                => (format!("array_length {length}"));
             /// Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
                 /// Numeric length source.

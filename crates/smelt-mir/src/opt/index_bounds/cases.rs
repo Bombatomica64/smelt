@@ -15,7 +15,7 @@ use proptest::test_runner::RngSeed;
 use serde_json::Value;
 use smelt_hir::BinOp;
 
-use super::shrink::{Operation, cut, shrink};
+use super::shrink::{Operation, cut, middle, shrink};
 use super::transfer::assume_comparison;
 use super::zone::{Fact, Reached, Unreachable, Var, ZERO, Zone, fact};
 
@@ -94,6 +94,13 @@ impl Names {
             };
             let (left, right) = (self.operand(&made[1]), self.operand(&made[3]));
             return shrink(zone, self.var(&made[0]), operation, left, right);
+        }
+        if let Some(halved) = step.get("middle") {
+            let var = self.var(&halved[0]);
+            let ends = (self.operand(&halved[1]), self.operand(&halved[2]));
+            let known = middle(zone, var, Operation::Shift, ends.0, ends.1);
+            zone.forget(var);
+            return known.into_iter().try_for_each(|added| zone.assume(added));
         }
         if let Some(copied) = step.get("int32") {
             return cut(zone, self.var(&copied[0]), self.operand(&copied[1]));
@@ -210,6 +217,37 @@ proptest! {
                 break;
             };
             prop_assert_eq!(&closed, &zone);
+        }
+    }
+
+    /// Every fact about a half holds of the half that JavaScript computes, from
+    /// whatever is known of the two numbers: `slack` is how much less that is
+    /// than all there is to know.
+    #[test]
+    fn the_middle_is_where_its_facts_say(
+        (left, right) in (-9..9_i64, -9..9_i64),
+        (above, below) in (-3..4_i64, -3..4_i64),
+        slack in prop::array::uniform4(0..4_i64),
+    ) {
+        let mut zone = Zone::anything(4);
+        for known in [
+            fact(1, 2, Some(left - right + slack[0])),
+            fact(2, 1, Some(right - left + slack[1])),
+            fact(ZERO, 1, Some(slack[2] - left)),
+            fact(ZERO, 2, Some(slack[3] - right)),
+        ] {
+            prop_assert!(zone.assume(known).is_ok());
+        }
+        let sum = left + above + right + below;
+        for (operation, half) in [
+            (Operation::Shift, sum.div_euclid(2)),
+            (Operation::Quotient, sum / 2),
+        ] {
+            let values = [0, left, right, half];
+            for known in middle(&zone, 3, operation, (1, above), (2, below)) {
+                let distance = values[known.left] - values[known.right];
+                prop_assert!(known.bound.is_none_or(|most| distance <= most), "{known:?}");
+            }
         }
     }
 }

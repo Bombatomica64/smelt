@@ -63,8 +63,13 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
-                ..
-            } => return self.emit_index_write(*base, index, *negative, value, out),
+                bounds,
+            } => {
+                if let Some(slot) = self.proven_slot_text(*base, index, *bounds)? {
+                    return self.emit_proven_store(*base, &slot, value, out);
+                }
+                return self.emit_index_write(*base, index, *negative, value, out);
+            }
             Place::Local(_) => {}
         }
 
@@ -476,6 +481,48 @@ impl FunctionEmitter<'_> {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// A write to the element `slot` of a list, which is there: no length
+    /// changes, and no other element.
+    ///
+    /// The value is computed first. It may read the same list, whose borrow has
+    /// to end before the write takes its own.
+    fn emit_proven_store(
+        &self,
+        base: LocalId,
+        slot: &str,
+        value: &Rvalue,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let Some(&Type::List(item)) = self.mir.types.get(self.local_decl(base)?.ty) else {
+            return Err(EmitError::new("only a list element is proven in bounds"));
+        };
+        let list = self.local_value(base)?;
+        let rendered = self.rvalue_expr_for_dest(value, item)?;
+        let rendered = rendered.delimited();
+        if list.is_plain_vec() {
+            out.push_str(&format!("    {}[{slot}] = {rendered};\n", list.tight()));
+            return Ok(());
+        }
+        // A view linked to the list follows the write; the hole is never asked for.
+        let store = if self.context.demand().has(Need::LinkedLists) {
+            let hole = self.element_missing_value(item)?;
+            format!(
+                "{}.set_index({slot}, smelt_assign_value, || {})",
+                list.tight(),
+                hole.delimited()
+            )
+        } else {
+            format!(
+                "{}[{slot}] = smelt_assign_value",
+                list_write_expr(&list).tight()
+            )
+        };
+        out.push_str(&format!(
+            "    {{ let smelt_assign_value = {rendered}; {store}; }}\n"
+        ));
+        Ok(())
     }
 
     /// A write to an index place, by what the base holds.

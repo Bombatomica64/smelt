@@ -963,7 +963,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if !matches!(
             self.mir.types.get(self.operand_ty(length)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("Array.from length must be numeric"));
         }
@@ -1049,7 +1049,7 @@ impl FunctionEmitter<'_> {
         };
         if !matches!(
             self.mir.types.get(self.operand_ty(length)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("Array.from length must be numeric"));
         }
@@ -1095,7 +1095,7 @@ impl FunctionEmitter<'_> {
         }
         if !matches!(
             self.mir.types.get(self.operand_ty(capacity)?),
-            Some(Type::Int | Type::Float)
+            Some(Type::Int | Type::Float | Type::FixedInt(_))
         ) {
             return Err(EmitError::new("list capacity must be numeric"));
         }
@@ -1120,10 +1120,45 @@ impl FunctionEmitter<'_> {
                 self.float_operand_expr(length)?.delimited()
             )));
         }
+        // An integer `IntegerRange` proved to be a length already.
+        match self.mir.types.get(self.operand_ty(length)?) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => return self.operand_expr(length),
+            Some(Type::FixedInt(_)) => {
+                return Ok(RustExpr::cast(format!(
+                    "{} as usize",
+                    self.operand_expr(length)?.as_cast_operand()
+                )));
+            }
+            _ => {}
+        }
         Ok(RustExpr::cast(format!(
             "({} as f64).max(0.0).floor() as usize",
             self.operand_expr(length)?.as_cast_operand()
         )))
+    }
+
+    /// [`Rvalue::ArrayLength`]: `length`, checked to be one an array can have,
+    /// at the type of `dest_ty`.
+    pub(super) fn checked_array_length_expr(
+        &self,
+        length: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let width = match self.mir.types.get(dest_ty) {
+            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
+                return self.array_length_expr(length, true);
+            }
+            Some(Type::FixedInt(width)) => Some(width.rust_name()),
+            _ => None,
+        };
+        let checked = format!(
+            "smelt_array_length({})",
+            self.float_operand_expr(length)?.delimited()
+        );
+        Ok(match width {
+            Some(name) => RustExpr::cast(format!("{checked} as {name}")),
+            None => RustExpr::atom(checked),
+        })
     }
 
     /// Converts an array reduce callback into Rust `fold` text.

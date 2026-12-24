@@ -25,21 +25,22 @@
 //!
 //! A statement is *neutral* when it can neither run source code nor change any
 //! list's length: a copy, a constant, `+ - * / % < ...` and unary operators on
-//! primitive operands, `len`, a primitive cast, a fresh list literal, an element
+//! primitive operands, rounding, `len`, a primitive cast, a fresh list literal, an element
 //! read of a list. Anything else is *opaque*, `xs.length = n` included. A store
 //! `xs[i] = v` does what `v` does, and then writes: in place where the index is
 //! proven in bounds, which changes no length, and otherwise it is opaque, since a
 //! write at the end or past it grows the list. An opaque statement forgets
-//! the length of every list that is not *confined* and of every list it
-//! mentions. A confined list (`list_escape`: one local names its buffer
-//! for its whole lifetime and no handle leaves the frame) can only change
-//! length through a statement that names it, so an opaque statement that does
-//! not name it cannot reach it. Calls, awaits and the unknown-variant default
+//! the length of every list that is not *confined* and of every list it is
+//! given (`xs[i]` gives the element, not `xs`). A confined list (`list_escape`:
+//! one local names its buffer, and no handle leaves the frame before a move of
+//! that local, its last use) can only change length through a statement that
+//! names it, so an opaque statement that does not name it cannot reach it. Calls, awaits and the unknown-variant default
 //! fall in "opaque"; a newly added `Rvalue` variant is opaque until listed.
 //!
 //! Integer definitions: `x = c`, `x = y`, `x = a ± b` and `x = len xs` say what
 //! `x` is. `x = a % b`, `a / b`, `a >> b` and `a & b` between machine integers say
-//! what it is not above ([`shrink`](super::shrink)), and a cast between them that
+//! what it is not above ([`shrink`](super::shrink)); where `a` is a sum and `>> 1`
+//! or `/ 2` halves it, also how far `x` is from what was added. A cast between them says that
 //! `x` is the same number if that fits. A list made by `Array(n)` has the length
 //! `n`. Any other definition of a variable forgets it.
 //!
@@ -50,7 +51,7 @@
 //! `else` edge. `a < b` becomes `a - b <= -1`: both sides are integers, so the
 //! strict inequality and the shifted one agree. `a != b` adds `a < b` where
 //! `a <= b` is known, and the same the other way round. An integer tested by
-//! itself (`!xs.length`) is compared with 0. Unproven `number` operands never
+//! itself (`!xs.length`) is compared with 0. Where a test of `a && b` holds, both do. Unproven `number` operands never
 //! produce a fact.
 //!
 //! `a && b` is computed into a flag that a block of its own tests. An edge into
@@ -61,6 +62,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, IntWidth, PrimitiveCastOp, Type, TypeInterner, UnaryOp};
 
+use super::super::integer_range::{Steps, read_beside_operands};
 use super::Reach;
 use super::shrink::{self, Operation};
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
@@ -74,7 +76,7 @@ const EXACT_LIMIT: i64 = 1 << 53;
 
 /// What is known at a program point: one [`Zone`] per group of variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Facts {
+pub(in crate::opt) struct Facts {
     /// The zones, by group.
     zones: Vec<Zone>,
 }
@@ -132,8 +134,13 @@ pub(super) struct Vars {
     primitive: Vec<bool>,
     /// List locals whose element type is such a primitive.
     primitive_elements: HashSet<LocalId>,
-    /// The width of each `FixedInt` local.
+    /// The width of each `FixedInt` local, and of each `number` taken for one.
     widths: HashMap<LocalId, IntWidth>,
+    /// The temporaries that hold the sum of two locals which still hold what
+    /// was added when the sum is read.
+    sums: Steps,
+    /// Whether there are such `number`s. Their operators are still JavaScript's.
+    has_numbers: bool,
 }
 
 /// `local + offset`, or `offset` alone: an operand of the integer forms.
@@ -152,8 +159,24 @@ enum Definition {
     Sum(Sum),
     /// `x = left op right`, for an operator that makes no number larger.
     Shrunk(Operation, Term, Term),
+    /// `x = left + right >> 1` or `(left + right) / 2`: the operation on the
+    /// sum, and what was added.
+    Middle {
+        /// Which of the two it is.
+        operation: Operation,
+        /// The sum.
+        sum: Term,
+        /// The constant that halves it.
+        by: Term,
+        /// The first number added.
+        left: Term,
+        /// The second number added.
+        right: Term,
+    },
     /// The low 32 bits of a wider integer.
     Cut(Term),
+    /// A length some array can have, which is not negative.
+    Length,
     /// The length of `Array(term)`. Where it is `checked`, a negative one throws,
     /// and otherwise it gives an empty list.
     Allocated {
@@ -207,7 +230,11 @@ impl Definition {
     fn terms(self) -> Vec<Term> {
         match self {
             Self::Sum(Sum { left, right, .. }) | Self::Shrunk(_, left, right) => vec![left, right],
+            Self::Middle {
+                sum, left, right, ..
+            } => vec![sum, left, right],
             Self::Cut(term) | Self::Allocated { term, .. } => vec![term],
+            Self::Length => Vec::new(),
         }
     }
 }
@@ -215,11 +242,13 @@ impl Definition {
 impl Vars {
     /// The variables of a body. `reach` holds the captures the body takes from
     /// the one that made it; those of the closures it makes are added here.
+    /// `integers` are `number` locals to treat as if they were integers.
     pub(super) fn new(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
         types: &TypeInterner,
         reach: Reach,
+        integers: &HashSet<LocalId>,
     ) -> Self {
         let Reach {
             confined,
@@ -243,7 +272,15 @@ impl Vars {
             primitive: Vec::with_capacity(locals.len()),
             primitive_elements: HashSet::new(),
             widths: HashMap::new(),
+            sums: read_beside_operands(blocks, locals, BinOp::Add),
+            has_numbers: !integers.is_empty(),
         };
+        vars.sums.retain(|_, sum| {
+            [&sum.lhs, &sum.rhs]
+                .into_iter()
+                .filter_map(Operand::local)
+                .all(|local| !vars.captured.contains(&local))
+        });
         let is_primitive = |ty: Option<&Type>| {
             matches!(
                 ty,
@@ -276,10 +313,19 @@ impl Vars {
                         vars.primitive_elements.insert(local);
                     }
                 }
+                _ if integers.contains(&local) => {
+                    tracked.push((local, false));
+                    vars.widths.insert(local, IntWidth::I64);
+                }
                 _ => {}
             }
         }
-        tracked.extend(whole_temporaries(locals, blocks, types, &vars));
+        let whole = whole_temporaries(locals, blocks, types, &vars);
+        tracked.extend(
+            whole
+                .into_iter()
+                .filter(|(local, _)| !integers.contains(local)),
+        );
         // While the groups are made, every tracked local is in `columns`, for
         // `term` to know it.
         for (local, _) in &tracked {
@@ -416,6 +462,37 @@ impl Vars {
         })
     }
 
+    /// Adds to `facts` that no integer is outside the ends `known` gives it, as
+    /// the bounds of `-x` and of `x`, and that no list is longer than `longest`.
+    pub(super) fn confine(
+        &self,
+        facts: &mut Facts,
+        longest: i64,
+        known: impl Fn(LocalId) -> (Bound, Bound),
+    ) -> Reached {
+        for (local, Column { group, var }) in &self.columns {
+            let (least, most) = if self.lists.contains(local) {
+                (Some(0), Some(longest))
+            } else {
+                known(*local)
+            };
+            if let Some(zone) = facts.zones.get_mut(*group) {
+                zone.assume(fact(ZERO, *var, least))?;
+                zone.assume(fact(*var, ZERO, most))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The bounds of `-local` and of `local`.
+    pub(super) fn ends(&self, facts: &Facts, local: LocalId) -> (Bound, Bound) {
+        let at = self.columns.get(&local);
+        at.and_then(|at| Some((facts.zones.get(at.group)?, at.var)))
+            .map_or((None, None), |(zone, var)| {
+                (zone.bound(ZERO, var), zone.bound(var, ZERO))
+            })
+    }
+
     /// Whether `operand` reads a value no operator can run source code on.
     fn is_primitive(&self, operand: &Operand) -> bool {
         match operand {
@@ -481,17 +558,42 @@ impl Vars {
                 subtract: *op == BinOp::Sub,
             })),
             Rvalue::Binary { op, lhs, rhs } => {
-                let operation = Operation::of(*op)?;
+                // On `number`s, `/` does not round and a bit operator cuts its
+                // operands to 32 bits.
+                let operation = Operation::of(*op)
+                    .filter(|known| !self.has_numbers || *known == Operation::Remainder)?;
                 let (left, right) = (self.term(lhs)?, self.term(rhs)?);
                 // Between two constants it is still an operator on `number`s.
                 let is_machine = |term: Term| {
                     term.local
                         .is_none_or(|local| self.widths.contains_key(&local))
                 };
-                ((left.local.is_some() || right.local.is_some())
-                    && is_machine(left)
-                    && is_machine(right))
-                .then_some(Definition::Shrunk(operation, left, right))
+                if !is_machine(left)
+                    || !is_machine(right)
+                    || (left.local.is_none() && right.local.is_none())
+                {
+                    return None;
+                }
+                let halves = match operation {
+                    Operation::Shift => right == constant_term(1),
+                    Operation::Quotient => right == constant_term(2),
+                    Operation::Remainder | Operation::Mask => false,
+                };
+                let added = left
+                    .local
+                    .filter(|_| halves)
+                    .and_then(|local| self.sums.get(&local))
+                    .and_then(|sum| Some((self.term(&sum.lhs)?, self.term(&sum.rhs)?)));
+                Some(match added {
+                    Some((first, second)) => Definition::Middle {
+                        operation,
+                        sum: left,
+                        by: right,
+                        left: first,
+                        right: second,
+                    },
+                    None => Definition::Shrunk(operation, left, right),
+                })
             }
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToInt32,
@@ -510,6 +612,7 @@ impl Vars {
             } => self
                 .local_term(operand.local()?, false)
                 .map(Definition::copy),
+            Rvalue::ArrayLength { .. } => Some(Definition::Length),
             Rvalue::ListFromLength {
                 length,
                 length_checked,
@@ -530,13 +633,18 @@ impl Vars {
         match value {
             Rvalue::Use(operand) => self.is_neutral_read(operand),
             Rvalue::Binary { lhs, rhs, .. } => self.is_primitive(lhs) && self.is_primitive(rhs),
-            Rvalue::Unary { operand, .. } | Rvalue::PrimitiveCast { operand, .. } => {
-                self.is_primitive(operand)
-            }
+            Rvalue::Unary { operand, .. }
+            | Rvalue::PrimitiveCast { operand, .. }
+            | Rvalue::NumericAbs { operand }
+            | Rvalue::NumericRound { operand, .. }
+            | Rvalue::NumericPredicate { operand, .. }
+            | Rvalue::NumericUnaryFunc { operand, .. } => self.is_primitive(operand),
             // A fresh list, or an error; no getter runs.
-            Rvalue::ListFromLength { length, .. } => self.is_primitive(length),
+            Rvalue::ListFromLength { length, .. } | Rvalue::ArrayLength { length } => {
+                self.is_primitive(length)
+            }
             // The `Vec` or string length; no getter runs.
-            Rvalue::Len { operand } => operand
+            Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } => operand
                 .local()
                 .is_some_and(|local| self.lists.contains(&local) || self.is_primitive(operand)),
             // A fresh buffer: storing elements resizes nothing that exists.
@@ -618,7 +726,23 @@ impl Vars {
                 (self.var(left), left.offset),
                 (self.var(right), right.offset),
             ),
+            Definition::Middle {
+                operation,
+                sum,
+                by,
+                left,
+                right,
+            } => {
+                let of = |term: Term| (self.var(term), term.offset);
+                let known = shrink::middle(zone, var, operation, of(left), of(right));
+                shrink::shrink(zone, var, operation, of(sum), of(by))?;
+                known.into_iter().try_for_each(|added| zone.assume(added))
+            }
             Definition::Cut(term) => shrink::cut(zone, var, (self.var(term), term.offset)),
+            Definition::Length => {
+                zone.forget(var);
+                zone.assume(fact(ZERO, var, Some(0)))
+            }
             Definition::Allocated { term, checked } => {
                 if checked || zone.implies(ZERO, self.var(term), term.offset) {
                     return self.set(zone, var, Sum::copy(term));
@@ -702,11 +826,9 @@ impl Vars {
         if self.is_neutral(value) {
             return Ok(());
         }
-        let mut mentioned = HashSet::new();
-        value.read_locals(|local| {
-            mentioned.insert(local);
-        });
-        self.forget_lengths(facts, &mentioned)
+        let mut given = HashSet::new();
+        value.reads(|operand| add_given(operand, &mut given));
+        self.forget_lengths(facts, &given)
     }
 
     /// Applies the rest of a statement whose value is computed.
@@ -738,22 +860,16 @@ impl Vars {
     pub(super) fn apply_terminator(&self, terminator: &Terminator, facts: &mut Facts) -> Reached {
         match terminator {
             Terminator::Call { dest, unwind, .. } | Terminator::Await { dest, unwind, .. } => {
-                let mut mentioned = HashSet::new();
-                terminator.reads(|operand| {
-                    operand.read_locals(&mut |local| {
-                        mentioned.insert(local);
-                    });
-                });
+                let mut given = HashSet::new();
+                terminator.reads(|operand| add_given(operand, &mut given));
                 if let Terminator::Call {
                     callee: crate::Callee::Op(op, _),
                     ..
                 } = terminator
                 {
-                    op.read_locals(|local| {
-                        mentioned.insert(local);
-                    });
+                    op.reads(|operand| add_given(operand, &mut given));
                 }
-                self.forget_lengths(facts, &mentioned)?;
+                self.forget_lengths(facts, &given)?;
                 self.forget_local(facts, *dest)?;
                 unwind
                     .and_then(|handler| handler.exception_local)
@@ -840,7 +956,7 @@ impl Vars {
     /// number of `!`) of two integer operands that nothing after the
     /// comparison in the block redefines, and any local on the way to it must
     /// be out of every closure's reach (`ok = i < n; f(); if (ok)`, where `f`
-    /// sets `ok`); otherwise it says nothing.
+    /// sets `ok`); otherwise it says nothing. Where `a && b` holds, both do.
     pub(super) fn apply_guard(
         &self,
         block: &BasicBlock,
@@ -848,88 +964,111 @@ impl Vars {
         sense: bool,
         facts: &mut Facts,
     ) -> Reached {
-        let Some((op, lhs, rhs)) = self.guard(block, cond) else {
-            return Ok(());
-        };
-        let tested = if sense { Some(op) } else { op.negated() };
-        let (Some(tested), Some(left), Some(right)) = (tested, self.term(&lhs), self.term(&rhs))
-        else {
-            return Ok(());
-        };
-        let column = left
-            .local
-            .or(right.local)
-            .and_then(|local| self.columns.get(&local));
-        let Some(zone) = column.and_then(|at| facts.zones.get_mut(at.group)) else {
-            return Ok(());
-        };
-        assume_comparison(
-            zone,
-            tested,
-            (self.var(left), left.offset),
-            (self.var(right), right.offset),
-        )
+        let mut tests = Vec::new();
+        self.guards(block, block.statements.len(), (cond, sense), &mut tests);
+        tests.into_iter().try_for_each(|(tested, lhs, rhs)| {
+            let (Some(left), Some(right)) = (self.term(&lhs), self.term(&rhs)) else {
+                return Ok(());
+            };
+            let column = left
+                .local
+                .or(right.local)
+                .and_then(|local| self.columns.get(&local));
+            let Some(zone) = column.and_then(|at| facts.zones.get_mut(at.group)) else {
+                return Ok(());
+            };
+            assume_comparison(
+                zone,
+                tested,
+                (self.var(left), left.offset),
+                (self.var(right), right.offset),
+            )
+        })
     }
 
-    /// The comparison a `switch` condition tests, normalized so `true` means `lhs op rhs`.
+    /// Adds to `tests` the comparisons that hold where `cond`, as it is after
+    /// the first `cursor` statements of `block`, is `sense`.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "only a copy, `!` and a comparison define a guard; any other or future Rvalue defines none"
+        reason = "only a copy, `!`, `&&` and a comparison define a guard; any other or future Rvalue defines none"
     )]
-    fn guard(&self, block: &BasicBlock, cond: &Operand) -> Option<Comparison> {
+    fn guards(
+        &self,
+        block: &BasicBlock,
+        mut cursor: usize,
+        (cond, mut sense): (&Operand, bool),
+        tests: &mut Vec<Comparison>,
+    ) {
         let statements = &block.statements;
-        let mut target = cond.local()?;
-        let mut negated = false;
-        let mut cursor = statements.len();
-        loop {
-            if self.captured.contains(&target) {
-                return None;
-            }
-            // Whether a statement from `from` on writes one of `compared`.
-            let redefined = |from: usize, compared: &[LocalId]| {
-                statements.iter().skip(from).any(|statement| {
-                    statement
-                        .defs()
-                        .is_some_and(|dest| compared.contains(&dest))
-                })
-            };
+        // Whether a statement from `from` on writes one of `compared`.
+        let redefined = |from: usize, compared: &[LocalId]| {
+            statements.iter().skip(from).any(|statement| {
+                statement
+                    .defs()
+                    .is_some_and(|dest| compared.contains(&dest))
+            })
+        };
+        let mut next = cond.local();
+        while let Some(target) = next.filter(|local| !self.captured.contains(local)) {
             if self.local_term(target, false).is_some() {
                 // An integer is true unless it is 0.
-                if redefined(cursor, &[target]) {
-                    return None;
+                if !redefined(cursor, &[target]) {
+                    let tested = if sense { BinOp::NotEq } else { BinOp::Eq };
+                    let zero = Operand::Const(Constant::Int(0));
+                    tests.push((tested, Operand::Copy(Place::Local(target)), zero));
                 }
-                let tested = if negated { BinOp::Eq } else { BinOp::NotEq };
-                let zero = Operand::Const(Constant::Int(0));
-                return Some((tested, Operand::Copy(Place::Local(target)), zero));
+                return;
             }
-            let (position, value) = last_definition(statements.get(..cursor)?, target)?;
-            match value {
-                Rvalue::Use(operand) => {
-                    target = operand.local()?;
-                    cursor = position;
-                }
+            let Some((position, value)) = statements
+                .get(..cursor)
+                .and_then(|before| last_definition(before, target))
+            else {
+                return;
+            };
+            cursor = position;
+            next = match value {
+                Rvalue::Use(operand) => operand.local(),
                 Rvalue::Unary {
                     op: UnaryOp::Not,
                     operand,
                 } => {
-                    target = operand.local()?;
-                    negated = !negated;
-                    cursor = position;
+                    sense = !sense;
+                    operand.local()
+                }
+                Rvalue::Binary {
+                    op: BinOp::And,
+                    lhs,
+                    rhs,
+                } if sense => {
+                    for joined in [lhs, rhs] {
+                        self.guards(block, position, (joined, true), tests);
+                    }
+                    return;
                 }
                 Rvalue::Binary { op, lhs, rhs } if op.is_comparison() => {
-                    self.term(lhs)?;
-                    self.term(rhs)?;
                     let compared: Vec<LocalId> =
                         [lhs, rhs].into_iter().filter_map(Operand::local).collect();
-                    if redefined(position.saturating_add(1), &compared) {
-                        return None;
+                    let tested = if sense { Some(*op) } else { op.negated() };
+                    if let Some(tested) = tested
+                        && !redefined(position.saturating_add(1), &compared)
+                    {
+                        tests.push((tested, lhs.clone(), rhs.clone()));
                     }
-                    let tested = if negated { op.negated()? } else { *op };
-                    return Some((tested, lhs.clone(), rhs.clone()));
+                    return;
                 }
-                _ => return None,
-            }
+                _ => return,
+            };
         }
+    }
+}
+
+/// Adds to `given` the locals that `operand` hands to an operation. Of `xs[i]` that
+/// is the element, and no operation on it changes the length of `xs`.
+fn add_given(operand: &Operand, given: &mut HashSet<LocalId>) {
+    if !matches!(operand.place(), Some(Place::Index { .. })) {
+        operand.read_locals(&mut |local| {
+            given.insert(local);
+        });
     }
 }
 

@@ -1,0 +1,124 @@
+-- Which locals hold the same number, and what a checked allocation says of one.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Int use eqb-eq-false_iff as eqbℤ-eq-false_iff, linear, neg, of_nat, ℤ, 𝟘, ◌+◌, ◌≤◌
+from smelt.Int32 use Number, Rounding, js_add, js_neg, js_sub, max_exact, negative_zero, other, whole
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Numbers : Type 0
+Numbers = ℕ → Number
+
+unfoldable pub put : Numbers → ℕ → Number → Numbers
+put σ x v i = cond (eqb i x) v (σ i)
+
+-- whether two locals are known to hold the same number
+abbrev pub Known : Type 0
+Known = ℕ → ℕ → Bool
+
+abbrev pub Holds : Known → Numbers → Type 0
+Holds k σ = (i j : ℕ) → k i j ≡ true → σ i ≡ σ j
+
+-- nothing known: each is equal to itself
+unfoldable pub unknown : Known
+unknown i j = eqb i j
+
+-- `x = y`: from here on x is what y was
+unfoldable pub via : ℕ → ℕ → ℕ → ℕ
+via x y i = cond (eqb i x) y i
+
+unfoldable pub copy : ℕ → ℕ → Known → Known
+copy x y k i j = k (via x y i) (via x y j)
+
+-- x gets some number
+unfoldable pub forget : ℕ → Known → Known
+forget x k i j = cond (eqb i x) (eqb j x) (cond (eqb j x) false (k i j))
+
+-- two ways to one point
+unfoldable pub merge : Known → Known → Known
+merge k l i j = k i j && l i j
+
+pub unknown_sound : (σ : Numbers) → Holds unknown σ
+unfolding unknown
+unknown_sound σ i j e = ap σ ((eqb-eq-true_iff i j).0 e)
+
+pub copy_sound : (x y : ℕ) (k : Known) (σ : Numbers) → Holds k σ → Holds (copy x y k) (put σ x (σ y))
+unfolding copy via put
+copy_sound x y k σ h i j e = at i ∙ h (via x y i) (via x y j) e ∙ sym (at j)
+  where
+    at : (i : ℕ) → cond (eqb i x) (σ y) (σ i) ≡ σ (cond (eqb i x) y i)
+    at i = go (eqb i x)
+      where
+        go : (b : Bool) → cond b (σ y) (σ i) ≡ σ (cond b y i)
+        go true = refl
+        go false = refl
+
+pub forget_sound : (x : ℕ) (k : Known) (σ : Numbers) (v : Number)
+    → Holds k σ
+    → Holds (forget x k) (put σ x v)
+unfolding forget put
+forget_sound x k σ v h i j e = go (eqb i x) (eqb j x) e
+  where
+    go : (a b : Bool) → cond a b (cond b false (k i j)) ≡ true → cond a v (σ i) ≡ cond b v (σ j)
+    go true true e = refl
+    go true false e = absurd (grind_qf e)
+    go false true e = absurd (grind_qf e)
+    go false false e = h i j e
+
+pub merge_sound_left : (k l : Known) (σ : Numbers) → Holds k σ → Holds (merge k l) σ
+unfolding merge
+merge_sound_left k l σ h i j e = h i j (left (k i j) (l i j) e)
+  where
+    left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+    left true b e = refl
+    left false b e = absurd (grind_qf e)
+
+pub merge_sound_right : (k l : Known) (σ : Numbers) → Holds l σ → Holds (merge k l) σ
+unfolding merge
+merge_sound_right k l σ h i j e = h i j (right (k i j) (l i j) e)
+  where
+    right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+    right true b e = e
+    right false b e = absurd (grind_qf e)
+
+-- ── The length of an allocation
+-- `new Array(n)` returns only for these, and the list then has z items. As a comparison sees them, n is z:
+-- it takes `-0` for 0.
+abbrev pub Allocates : Number → ℤ → Type 0
+Allocates (whole x) z = (x ≡ z) × (𝟘 ≤ z) × (z ≤ of_nat 4294967295)
+Allocates negative_zero z = z ≡ 𝟘
+Allocates (other b) z = ⊥
+
+-- whatever n was, it is now a whole number between these
+pub allocated_length : (n : Number) (z : ℤ) → Allocates n z → (𝟘 ≤ z) × (z ≤ of_nat 4294967295)
+allocated_length (whole x) z (e, l, h) = (l, h)
+allocated_length negative_zero z e = (omega (linear, e), omega (linear, e))
+allocated_length (other b) z a = absurd a
+
+-- Adding a constant other than 0 gives the same number for n and for its length, `-0` included.
+pub sum_same : (round : ℤ → Number) (n : Number) (z c : ℤ)
+    → Rounding round
+    → neg max_exact ≤ c
+    → c ≤ max_exact
+    → Allocates n z
+    → js_add round n (whole c) ≡ js_add round (whole z) (whole c)
+unfolding js_add
+sum_same round (whole x) z c e l h (q, a, b) = ap (λ x. round (x + c)) q
+sum_same round negative_zero z c e l h q =
+    let s : z + c ≡ c = omega (linear, q) in
+    sym (ap round s ∙ e c l h)
+sum_same round (other b) z c e l h a = absurd a
+
+-- and so does subtracting one. For 0 it does not: `-0 - 0` is `-0`.
+pub difference_same : (round : ℤ → Number) (n : Number) (z c : ℤ)
+    → Rounding round
+    → c ≢ 𝟘
+    → neg max_exact ≤ c
+    → c ≤ max_exact
+    → Allocates n z
+    → js_sub round n (whole c) ≡ js_sub round (whole z) (whole c)
+unfolding js_sub js_neg
+difference_same round n z c e o l h a =
+    rw ((eqbℤ-eq-false_iff c 𝟘).1 o)
+      (sum_same round n z (neg c) e (omega (linear, h)) (omega (linear, l)) a)
