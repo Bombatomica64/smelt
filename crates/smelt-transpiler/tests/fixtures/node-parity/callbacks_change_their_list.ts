@@ -469,3 +469,24 @@ run("getter of a literal", () => {
   };
   return xs.map((x) => x + o.less).join() + ":" + xs.join();
 });
+run("getter of an erased record", () => {
+  const xs = [1, 2, 3, 4];
+  const o: Record<string, unknown> = {
+    get less(): number {
+      xs.pop();
+      return xs.length;
+    },
+  };
+  return xs.map((x) => `${x}${String(o["less"])}`).join() + ":" + xs.join();
+});
+run("getter of an erased record by a computed name", () => {
+  const xs = [1, 2, 3, 4];
+  const o: Record<string, unknown> = {
+    get less(): number {
+      xs.pop();
+      return xs.length;
+    },
+  };
+  const key = ["less"].join();
+  return xs.map((x) => x + Number(o[key])).join() + ":" + xs.join();
+});
