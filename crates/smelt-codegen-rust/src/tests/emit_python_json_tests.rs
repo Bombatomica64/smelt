@@ -12,7 +12,7 @@ function valid(value: boolean): boolean {
 
 export function count(a: boolean, b: boolean): number {
   if (!valid(a) || !valid(b)) return NaN;
-  let result = 0;
+  let result = 0.0;
   while (a) {
     result += 1;
     break;
@@ -22,15 +22,14 @@ export function count(a: boolean, b: boolean): number {
 ",
     );
 
-    // `result` is a counter proven to stay in `0..=1`, so integer range
-    // analysis makes it an integer, and the `number` result is its exact conversion.
+    // The loop runs once, so its `+= 1` is no step of a loop: `result` stays the
+    // `number` that is returned.
     assert_eq!(
         rust_fn(&source, "count"),
         r"fn count(a: bool, b: bool) -> f64 {
-let mut result: usize;
+let mut result: f64;
 let _smelt_tmp_4: bool;
 let mut _smelt_tmp_5: bool;
-let _smelt_tmp_9: f64;
 let _smelt_tmp_3: bool = valid(a);
 _smelt_tmp_4 = !(_smelt_tmp_3);
 if _smelt_tmp_4 {
@@ -44,10 +43,9 @@ return f64::NAN;
 } else {
 result = 0;
 if a {
-result = result + 1;
+result = result + 1.0;
 }
-_smelt_tmp_9 = result as f64;
-return _smelt_tmp_9;
+return result;
 }
 }"
     );
