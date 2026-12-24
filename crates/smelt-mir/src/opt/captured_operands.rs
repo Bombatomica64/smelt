@@ -225,10 +225,16 @@ mod tests {
     use smelt_frontend_ts::{HirCtx, to_hir};
     use smelt_hir::FileId;
 
-    /// The optimized MIR of a function that calls `step` with `body` as
-    /// `call` says, and how many statements still read such a variable in the
-    /// call.
-    fn optimized(body: &str, call: &str) -> Result<(String, usize), String> {
+    /// What the pass made of one program.
+    struct Optimized {
+        /// The optimized MIR.
+        text: String,
+        /// How many statements still read a variable their call writes.
+        left: usize,
+    }
+
+    /// A function that calls `step` with `body` as `call` says, optimized.
+    fn optimized(body: &str, call: &str) -> Result<Optimized, String> {
         let source = format!(
             "export function f(): number {{\n\
              \x20 let n = 1; let other = 2;\n\
@@ -241,17 +247,21 @@ mod tests {
         to_hir(&source, FileId(0), &mut ctx).map_err(|error| format!("{error:?}"))?;
         let mut mir = lower_hir(&ctx.krate).map_err(|errors| format!("{errors:?}"))?;
         opt::optimize(&mut mir);
-        Ok((format_compact(&mir), captured_reads(&mir).len()))
+        Ok(Optimized {
+            text: format_compact(&mir),
+            left: captured_reads(&mir).len(),
+        })
     }
 
     #[test]
     fn a_variable_the_callee_writes_is_read_before_the_call() -> Result<(), String> {
-        let (written, left) = optimized("n = 5; return x;", "step(n)")?;
-        let (read_only, _) = optimized("return x + n;", "step(n)")?;
-        assert_eq!(left, 0, "{written}");
+        let written = optimized("n = 5; return x;", "step(n)")?;
+        let read_only = optimized("return x + n;", "step(n)")?;
         let reads_in_call = |text: &str| text.contains("(copy %1)");
-        assert!(!reads_in_call(&written), "{written}");
-        assert!(reads_in_call(&read_only), "{read_only}");
-        Ok(())
+        if written.left == 0 && !reads_in_call(&written.text) && reads_in_call(&read_only.text) {
+            Ok(())
+        } else {
+            Err(format!("{}\n{}", written.text, read_only.text))
+        }
     }
 }

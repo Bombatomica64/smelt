@@ -18,3 +18,7 @@ map forEach early b
 map forEach expression a1b2
 map forEach rest 1a23c24d2
 set forEach rest 112332442
+forEach order map,callback,1,2,set,callback,x,y,map,callback,1,2,set,callback,x,y,
+forEach any a13c32121112
+forEach union a1b21
+forEach optional a1

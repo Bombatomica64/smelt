@@ -175,7 +175,7 @@ impl ModuleBuilder<'_> {
                 let list = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
                 let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list, item: converted }, ty: none_ty, span });
                 body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
-                body.push_stmt_to_block(block, HirStmt::For { pat: each_pat, iter: value, body: loop_body });
+                body.push_stmt_to_block(block, HirStmt::For { pat: each_pat, iter: value, body: loop_body, walk: smelt_hir::ListWalk::Iterator });
                 let result = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
                 Self::block_result(Some(block), result, body)
             }

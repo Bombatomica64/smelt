@@ -193,3 +193,75 @@ run("set forEach rest", () => {
   });
   return o;
 });
+run("forEach order", () => {
+  let o = "";
+  const m = new Map([["a", 1], ["b", 2]]);
+  const s = new Set(["x", "y"]);
+  const map = (): Map<string, number> => {
+    o += "map,";
+    return m;
+  };
+  const set = (): Set<string> => {
+    o += "set,";
+    return s;
+  };
+  const report = (): ((v: string | number) => void) => {
+    o += "callback,";
+    return (v) => {
+      o += String(v) + ",";
+    };
+  };
+  const erased = (): any => report();
+  map().forEach(report());
+  set().forEach(report());
+  map().forEach(erased());
+  set().forEach(erased());
+  return o;
+});
+run("forEach any", () => {
+  let o = "";
+  const m = new Map([["a", 1], ["b", 2], ["c", 3]]);
+  const cb: any = (v: number, k: string, all: Map<string, number>) => {
+    o += k + String(v) + String(all.size);
+    m.delete("b");
+  };
+  m.forEach(cb);
+  const s = new Set([1, 2]);
+  const add: any = (x: number) => {
+    o += String(x);
+    if (s.size < 4) s.add(x + 10);
+  };
+  s.forEach(add);
+  return o;
+});
+type One = (v: number) => void;
+type Two = (v: number, k: string) => void;
+run("forEach union", () => {
+  let o = "";
+  const m = new Map([["a", 1], ["b", 2]]);
+  const pick = (two: boolean): One | Two =>
+    two
+      ? (v: number, k: string) => {
+          o += k + String(v);
+        }
+      : (v: number) => {
+          o += String(v);
+          m.delete("b");
+        };
+  m.forEach(pick(true));
+  m.forEach(pick(false));
+  return o;
+});
+run("forEach optional", () => {
+  let o = "";
+  const m = new Map([["a", 1], ["b", 2]]);
+  const walk = (cb?: Two): void => {
+    if (cb) m.forEach(cb);
+  };
+  walk();
+  walk((v, k) => {
+    o += k + String(v);
+    m.delete("b");
+  });
+  return o;
+});

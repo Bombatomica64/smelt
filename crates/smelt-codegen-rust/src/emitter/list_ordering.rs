@@ -93,8 +93,8 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The call that sorts what `target` reaches as `CPython`'s `list.sort(key=.., reverse=..)` does, with the
-    /// binding it needs first: `smelt_py_sort` comparing items with Python's
+    /// The call that sorts what `target` reaches as `CPython`'s
+    /// `list.sort(key=.., reverse=..)` does, with the binding it needs first: `smelt_py_sort` comparing items with Python's
     /// `<`, or with a key `smelt_py_sort_by_key`, which calls the key once
     /// per item, in list order, before comparing (`runtime/py_sort.rs`). A
     /// raising key re-raises through the panic route a raising callback of a

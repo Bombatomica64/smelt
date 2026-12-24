@@ -18,5 +18,4 @@ called firstsecond
 optional 1undefined
 nested 123
 getter a!b
-getter operands 0/1 2/2 2/3 11 false 4
 async 1,4

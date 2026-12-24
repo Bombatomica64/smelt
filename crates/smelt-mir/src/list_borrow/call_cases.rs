@@ -1,4 +1,4 @@
-//! The shared cases of `proofs/cases/calls.json`, which AnTT runs on its model
+//! The shared cases of `proofs/cases/calls.json`, which `AnTT` runs on its model
 //! of [`Effect`](super::Effect) (`docs/antt-proofs.md`): what a call may do to
 //! the lists its caller holds.
 //!
@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::{Analysis, tests::lowered};
 use crate::BodyKey;
 
-/// The cases, as AnTT reads them.
+/// The cases, as `AnTT` reads them.
 const CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../proofs/cases/calls.json"
@@ -109,6 +109,9 @@ fn the_shared_call_cases_hold() -> Result<(), String> {
             wrong.push(format!("{}: {found}", case["name"]));
         }
     }
-    assert_eq!(wrong, Vec::<String>::new());
-    Ok(())
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("\n"))
+    }
 }

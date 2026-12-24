@@ -43,3 +43,6 @@ findLast gone undefined32undefined1undefined0
 keys 0123
 values 12
 forEach rest 1222
+forEach arr 32,0
+forEach arr once list,1012,2112,
+forEach arr nested 10022,20122,

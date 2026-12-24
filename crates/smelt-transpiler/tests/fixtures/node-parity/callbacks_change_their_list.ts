@@ -395,3 +395,38 @@ run("forEach rest", () => {
   });
   return s;
 });
+run("forEach arr", () => {
+  let total = 0;
+  [1, 2, 3].forEach((x, i, all) => {
+    total += x * all.length + i;
+    all.pop();
+  });
+  let xs = [4, 5];
+  xs.forEach((x, i, all) => {
+    total += x * all.length + i;
+    all.push(9);
+    xs = [];
+  });
+  return `${total},${xs.length}`;
+});
+run("forEach arr once", () => {
+  let o = "";
+  const list = (): number[] => {
+    o += "list,";
+    return [1, 2];
+  };
+  list().forEach((x, i, [first, second]) => {
+    o += `${x}${i}${first}${second},`;
+  });
+  return o;
+});
+run("forEach arr nested", () => {
+  let o = "";
+  [[1, 2], [3]].forEach((row, i, rows) => {
+    row.forEach((x, j, all) => {
+      o += `${x}${i}${j}${rows.length}${all.length},`;
+    });
+    rows.pop();
+  });
+  return o;
+});

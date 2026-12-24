@@ -51,37 +51,24 @@ impl ModuleBuilder<'_> {
         let undefined_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let param_tys = [value_ty, key_ty, collection_ty];
         self.type_rest_from_fixed_arguments(callback_argument, &param_tys);
-        let callback = self.callback_argument_with_return_hint(
-            callback_argument,
-            &param_tys,
-            undefined_ty,
-            "collection forEach callback",
-            body,
-        )?;
-        let callback_ty = Self::expr_ty(body, callback.expr);
-        let Some(Type::Function(function)) = self.ctx.krate.types.get(callback_ty).cloned() else {
-            return Err(SmeltError::unsupported(
-                span,
-                "forEach needs a function to call",
-            ));
-        };
+        // The receiver is evaluated before the argument, with whatever lowering
+        // the argument has to run first.
         let outer = body.push_block(span);
-        let callback_symbol = self.intern_synthesized_name("__for_each_callback");
-        let callback_local = body.push_local(LocalDecl {
-            name: Some(callback_symbol),
-            ty: callback_ty,
-            mutable: false,
-            span,
-        });
-        let callback_pat = body.push_pattern(Pattern::Binding(callback_local));
-        body.push_stmt_to_block(
-            outer,
-            Stmt::Let {
-                pat: callback_pat,
-                ty: callback_ty,
-                value: Some(callback.expr),
-            },
-        );
+        let source = self.evaluated_once("__smelt_collection", collection, span, body, outer);
+        let callback = self.with_stmt_block(outer, |this| {
+            this.callback_argument_with_return_hint(
+                callback_argument,
+                &param_tys,
+                undefined_ty,
+                "collection forEach callback",
+                body,
+            )
+        })?;
+        let (callback, function) =
+            self.callback_function(callback.expr, &param_tys, undefined_ty, span, body);
+        let callback_ty = Self::expr_ty(body, callback);
+        let callback_local =
+            self.evaluated_once("__for_each_callback", callback, span, body, outer);
         let keyed = !set && (function.params.len() >= 2 || function.rest.is_some());
         let (op, item_ty) = if keyed {
             let entry_ty = self
@@ -94,14 +81,14 @@ impl ModuleBuilder<'_> {
             (DictProjectionOp::Values, value_ty)
         };
         let walk = CollectionWalk {
-            collection,
+            collection: source,
             op,
             set,
             item_ty,
             span,
             body_span: span,
         };
-        self.collection_positional_loop(&walk, body, outer, |this, item, source, arena, inner| {
+        self.collection_positional_loop(&walk, body, outer, |this, item, arena, inner| {
             let item_symbol = this.ctx.krate.symbols.intern("__for_each_entry");
             let item_local = arena.push_local(LocalDecl {
                 name: Some(item_symbol),
@@ -169,6 +156,44 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// `callback` as the function it is called as, with its signature. A value of
+    /// another static type (`any`, a union of functions, an optional one) is
+    /// asserted to be a function of the parameters the method passes, which is
+    /// what calling it asserts.
+    fn callback_function(
+        &mut self,
+        callback: smelt_hir::ExprId,
+        param_tys: &[smelt_hir::TypeId],
+        return_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, smelt_hir::FunctionType) {
+        let (callback, function) = self.present_function_value(callback, span, body);
+        if let Some(function) = function {
+            return (callback, function);
+        }
+        let function = smelt_hir::FunctionType {
+            params: param_tys.to_vec(),
+            rest: None,
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty,
+            is_async: false,
+            may_throw: true,
+        };
+        let ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(function.clone()));
+        let asserted = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: callback },
+            ty,
+            span,
+        });
+        (asserted, function)
+    }
+
     /// Lower `collection.forEach((value, key, collection) => { ... })` over a
     /// `Set`, a `Map` or a record as the live positional loop `for...of` over it
     /// is: JavaScript visits an entry the callback adds and not one it deletes.
@@ -200,8 +225,9 @@ impl ModuleBuilder<'_> {
         } else {
             (DictProjectionOp::Values, value_ty)
         };
+        let source = self.evaluated_once("__smelt_collection", collection, span, body, block);
         let walk = CollectionWalk {
-            collection,
+            collection: source,
             op,
             set,
             item_ty,
@@ -216,7 +242,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|name| (name.clone(), self.scope.lookup(name)))
             .collect::<Vec<_>>();
-        self.collection_positional_loop(&walk, body, block, |this, item, source, arena, inner| {
+        self.collection_positional_loop(&walk, body, block, |this, item, arena, inner| {
             let shared = arrow.params.items.len() >= 2;
             // The item is read once a turn, whatever the callback makes of it.
             let item_local = if shared {
@@ -360,23 +386,7 @@ impl ModuleBuilder<'_> {
             // two more `SmeltUnknown` mentions in the generated crate, which
             // is a ratchet regression for a value that did not change).
             let source_local = if arrow.params.items.len() >= 3 {
-                let source_symbol = self.ctx.krate.symbols.intern("__for_each_source");
-                let source_local = body.push_local(LocalDecl {
-                    name: Some(source_symbol),
-                    ty: iter_ty,
-                    mutable: false,
-                    span,
-                });
-                let source_pat = body.push_pattern(Pattern::Binding(source_local));
-                body.push_stmt_to_block(
-                    block,
-                    Stmt::Let {
-                        pat: source_pat,
-                        ty: iter_ty,
-                        value: Some(iter),
-                    },
-                );
-                Some(source_local)
+                Some(self.evaluated_once("__for_each_source", iter, span, body, block))
             } else {
                 None
             };
@@ -554,6 +564,22 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
+        // The third parameter is the list itself, which the loop then evaluates
+        // once for both.
+        let whole = arrow.params.items.get(2).map(|param| {
+            let span = self.span(member.object.span().start, member.object.span().end);
+            let list_ty = Self::expr_ty(body, iter);
+            let source = self.evaluated_once("__for_each_source", iter, span, body, block);
+            let mut read = || {
+                body.push_expr(Expr {
+                    kind: ExprKind::Local(source),
+                    ty: list_ty,
+                    span,
+                })
+            };
+            iter = read();
+            (param, read(), list_ty)
+        });
         let item_binding = match &item_param.pattern {
             BindingPattern::BindingIdentifier(binding) => Some(binding),
             _ => None,
@@ -680,7 +706,35 @@ impl ModuleBuilder<'_> {
             } else {
                 None
             };
+        let mut whole_names = Vec::new();
+        if let Some((param, ..)) = whole {
+            Self::binding_pattern_names(&param.pattern, &mut whole_names);
+        }
+        let saved_whole = whole_names
+            .into_iter()
+            .map(|name| {
+                let prior = self.scope.lookup(&name);
+                (name, prior)
+            })
+            .collect::<Vec<_>>();
+        if let Some((param, list, list_ty)) = whole {
+            self.binding_declaration(
+                &param.pattern,
+                Some(list),
+                Some(list_ty),
+                false,
+                body,
+                loop_body,
+            )?;
+        }
         self.for_each_callback_body(arrow, body, loop_body)?;
+        for (name, prior) in saved_whole {
+            if let Some(local) = prior {
+                self.scope.bind(name, local);
+            } else {
+                self.scope.unbind(name.as_str());
+            }
+        }
         if let Some(index_binding) = index_binding {
             if let Some(prior) = saved_index_local {
                 self.scope.bind(index_binding.name.to_string(), prior);

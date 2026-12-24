@@ -13,8 +13,8 @@ use smelt_hir::ErasureReason;
 
 /// What a [`ModuleBuilder::collection_positional_loop`] walks.
 pub(in crate::lowering) struct CollectionWalk {
-    /// The collection.
-    pub(in crate::lowering) collection: smelt_hir::ExprId,
+    /// The local holding the collection ([`ModuleBuilder::evaluated_once`]).
+    pub(in crate::lowering) collection: smelt_hir::LocalId,
     /// Which part of an entry each item is.
     pub(in crate::lowering) op: DictProjectionOp,
     /// Whether the collection is a `Set`.
@@ -846,14 +846,14 @@ impl ModuleBuilder<'_> {
         let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
         let span = self.expression_span(&for_stmt.right);
         let walk = CollectionWalk {
-            collection,
+            collection: self.evaluated_once("__smelt_collection", collection, span, body, block),
             op,
             set,
             item_ty,
             span,
             body_span: self.statement_span(&for_stmt.body),
         };
-        self.collection_positional_loop(&walk, body, block, |this, item, _, arena, loop_body| {
+        self.collection_positional_loop(&walk, body, block, |this, item, arena, loop_body| {
             // The body's flow facts stay inside the loop (see `for_binding_and_body`).
             this.with_narrowing(Some(std::collections::HashMap::default()), |scoped| {
                 scoped.binding_declaration(
@@ -877,13 +877,43 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Binds `value` to a new local named `name`, at this point of `block`: what
+    /// runs later reads the local and does not evaluate `value` again.
+    pub(in crate::lowering) fn evaluated_once(
+        &mut self,
+        name: &'static str,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> smelt_hir::LocalId {
+        let ty = Self::expr_ty(body, value);
+        let symbol = self.intern_synthesized_name(name);
+        let local = body.push_local(LocalDecl {
+            name: Some(symbol),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(local));
+        body.push_stmt_to_block(
+            block,
+            Stmt::Let {
+                pat,
+                ty,
+                value: Some(value),
+            },
+        );
+        local
+    }
+
     /// The live positional loop over a `Map` or `Set` that `for...of` and
     /// `forEach` share (see [`Self::lower_collection_for_of`]): both walk the
     /// collection's insertion positions up to its live length, so an entry
     /// added while the loop runs is visited and a deleted one is not.
     ///
     /// `fill` lowers the loop body into its block, given a read of the current
-    /// item and the local holding the collection.
+    /// item.
     pub(in crate::lowering) fn collection_positional_loop(
         &mut self,
         walk: &CollectionWalk,
@@ -892,40 +922,22 @@ impl ModuleBuilder<'_> {
         fill: impl FnOnce(
             &mut Self,
             smelt_hir::ExprId,
-            smelt_hir::LocalId,
             &mut Body,
             smelt_hir::BlockId,
         ) -> Result<(), SmeltError>,
     ) -> Result<(), SmeltError> {
         let &CollectionWalk {
-            collection,
+            collection: collection_local,
             op,
             set,
             item_ty,
             span,
             body_span,
         } = walk;
-        let collection_ty = Self::expr_ty(body, collection);
+        let collection_ty = Self::local_ty(body, collection_local);
         let number_ty = self.ctx.krate.types.intern(Type::Float);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
 
-        // The collection is evaluated once, as the iterable is.
-        let collection_symbol = self.intern_synthesized_name("__smelt_collection");
-        let collection_local = body.push_local(LocalDecl {
-            name: Some(collection_symbol),
-            ty: collection_ty,
-            mutable: false,
-            span,
-        });
-        let collection_pat = body.push_pattern(Pattern::Binding(collection_local));
-        body.push_stmt_to_block(
-            block,
-            Stmt::Let {
-                pat: collection_pat,
-                ty: collection_ty,
-                value: Some(collection),
-            },
-        );
         let index_symbol = self.intern_synthesized_name("__smelt_index");
         let index_local = body.push_local(LocalDecl {
             name: Some(index_symbol),
@@ -965,7 +977,7 @@ impl ModuleBuilder<'_> {
             item_ty,
             body,
         );
-        fill(self, item, collection_local, body, loop_body)?;
+        fill(self, item, body, loop_body)?;
 
         // Condition: the position is below the live length.
         let cond_index = read(ExprKind::Local(index_local), number_ty, body);
