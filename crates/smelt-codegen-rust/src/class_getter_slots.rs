@@ -132,8 +132,9 @@ pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(
 
 /// The `(interface, property)` pairs some class getter answers: an instance
 /// of a class flows into the interface ([`for_each_instance_into_interface`]),
-/// and the interface declares a non-callable property the class answers with
-/// an instance getter ([`instance_getter`]).
+/// and the class answers a member the interface declares with an instance
+/// getter; a declared method is such a member when the getter returns a
+/// function ([`instance_getter`]).
 fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
     let mut found: Vec<(Symbol, Symbol)> = Vec::new();
     for_each_instance_into_interface(mir, |class, record| {
@@ -145,9 +146,6 @@ fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             return;
         };
         for field in crate::classes::effective_interface_fields(mir, interface) {
-            if matches!(mir.types.get(field.ty), Some(Type::Function(_))) {
-                continue;
-            }
             let pair = (record, field.name);
             if !found.contains(&pair)
                 && !mir.accessor_fields.contains(&pair)

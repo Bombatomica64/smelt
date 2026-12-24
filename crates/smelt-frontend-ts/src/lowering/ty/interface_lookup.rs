@@ -599,6 +599,16 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .find(|member| member.name == required.name)
                 else {
+                    // A property of function type is answered by a method too
+                    // (`ask: (by: number) => number` by `ask(by) { .. }`).
+                    let method = self.method_named(&members, required.name);
+                    if let Some(method) = method
+                        && let Some(Type::Function(function)) =
+                            self.ctx.krate.types.get(required.ty)
+                        && self.method_answers(method, &function.params, function.return_ty)
+                    {
+                        continue;
+                    }
                     if required.optional || members.open {
                         continue;
                     }
@@ -663,45 +673,27 @@ impl ModuleBuilder<'_> {
                         continue;
                     }
                 }
-                let Some(actual_item) = members.methods.iter().find(|method_item| {
-                    matches!(self.item_ref(**method_item), Item::Function(function) if function.name == required.name)
-                }) else {
+                let Some(actual) = self.method_named(&members, required.name) else {
                     if members.open {
                         continue;
                     }
-                    let name = self.ctx.krate.symbols.get(required.name).unwrap_or("<unknown>");
-                    return Err(SmeltError::unsupported(required.span, format!("class is missing implemented interface method `{name}`")));
-                };
-                let Item::Function(actual) = self.item_ref(*actual_item) else {
+                    let name = self
+                        .ctx
+                        .krate
+                        .symbols
+                        .get(required.name)
+                        .unwrap_or("<unknown>");
                     return Err(SmeltError::unsupported(
                         required.span,
-                        "implemented interface method has an unexpected item kind",
+                        format!("class is missing implemented interface method `{name}`"),
                     ));
                 };
-                let actual_params = actual
-                    .params
-                    .iter()
-                    .filter(|param| self.ctx.krate.symbols.get(param.name) != Some("this"))
-                    .map(|param| param.ty)
-                    .collect::<Vec<_>>();
                 let required_params = required
                     .params
                     .iter()
                     .map(|param| param.ty)
                     .collect::<Vec<_>>();
-                // A method may declare fewer parameters than the signature it
-                // implements: TypeScript accepts `visit() { .. }` for
-                // `visit(n: number): number`, and the caller's extra arguments
-                // are simply not bound. Each declared parameter must accept
-                // what the signature passes in its position.
-                let parameters_match = actual_params.len() <= required_params.len()
-                    && actual_params.iter().zip(&required_params).all(
-                        |(actual_param, required_param)| {
-                            self.type_assignable_to(*required_param, *actual_param)
-                        },
-                    );
-                let return_matches = self.type_assignable_to(actual.return_ty, required.return_ty);
-                if !parameters_match || !return_matches {
+                if !self.method_answers(actual, &required_params, required.return_ty) {
                     let name = self
                         .ctx
                         .krate
@@ -716,6 +708,50 @@ impl ModuleBuilder<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The method `name` among `members`, nearest declaration first.
+    fn method_named(
+        &self,
+        members: &InstanceMembers,
+        name: smelt_hir::Symbol,
+    ) -> Option<&smelt_hir::Function> {
+        members
+            .methods
+            .iter()
+            .find_map(|method| match self.item_ref(*method) {
+                Item::Function(function) if function.name == name => Some(function),
+                _ => None,
+            })
+    }
+
+    /// Whether the method `actual` answers a member called with
+    /// `required_params` for a `required_return`.
+    ///
+    /// A method may declare fewer parameters than the signature it implements:
+    /// TypeScript accepts `visit() { .. }` for `visit(n: number): number`, and
+    /// the caller's extra arguments are simply not bound. Each declared
+    /// parameter must accept what the signature passes in its position.
+    fn method_answers(
+        &self,
+        actual: &smelt_hir::Function,
+        required_params: &[smelt_hir::TypeId],
+        required_return: smelt_hir::TypeId,
+    ) -> bool {
+        let actual_params = actual
+            .params
+            .iter()
+            .filter(|param| self.ctx.krate.symbols.get(param.name) != Some("this"))
+            .map(|param| param.ty)
+            .collect::<Vec<_>>();
+        actual_params.len() <= required_params.len()
+            && actual_params
+                .iter()
+                .zip(required_params)
+                .all(|(actual_param, required_param)| {
+                    self.type_assignable_to(*required_param, *actual_param)
+                })
+            && self.type_assignable_to(actual.return_ty, required_return)
     }
 
     /// The instance members of `class`, for checking `implements`: its own,

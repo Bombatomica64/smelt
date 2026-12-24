@@ -1876,18 +1876,21 @@ impl FunctionEmitter<'_> {
             // named a field the handle newtype does not have (E0609);
             // it is reached before the general reference-class field arm
             // further down, so the projection has to be repeated here.
-            if self.is_reference_class_type(base_ty) && self.class_has_named_field(base_ty, field) {
-                return Ok(self
-                    .reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
-                    .cloned_value());
-            }
-            return Ok(self
-                .local_value(base)?
-                .postfix(format!(
+            let read = if self.is_reference_class_type(base_ty)
+                && self.class_has_named_field(base_ty, field)
+            {
+                self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
+            } else {
+                self.local_value(base)?.postfix(format!(
                     ".{}",
                     self.context.names().field_text(self.mir, field)
                 ))
-                .cloned_value());
+            };
+            // An accessor field answers the function its getter returns.
+            if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+                return Ok(crate::accessor_prelude::read_expr(&read));
+            }
+            return Ok(read.cloned_value());
         }
         if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
             && let Some(method_text) =
