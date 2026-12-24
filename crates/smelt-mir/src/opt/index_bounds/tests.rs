@@ -607,7 +607,7 @@ fn store_whose_own_value_resizes_the_list_stays_total() {
     let mut mir = optimized(
         "export function run(xs: (number | undefined)[]): void { for (let i = 0; i < xs.length; i++) xs[i] = xs.pop(); }\n",
     );
-    let mut joined = 0;
+    let mut joined = 0_i32;
     for block in mir
         .functions
         .iter_mut()
@@ -632,10 +632,10 @@ fn store_whose_own_value_resizes_the_list_stays_total() {
             && let Some(Statement::AssignPlace { value, .. }) = block.statements.get_mut(position)
         {
             *value = popped;
-            joined += 1;
+            joined += 1_i32;
         }
     }
-    assert_eq!(joined, 1);
+    assert_eq!(joined, 1_i32);
     InBoundsReads.run(&mut mir);
     let text = function_text(&mir, "run");
     assert!(text.contains("] = list_pop"), "{text}");
