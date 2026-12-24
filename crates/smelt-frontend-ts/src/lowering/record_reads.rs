@@ -327,24 +327,28 @@ impl ModuleBuilder<'_> {
         let Some(expr) = body.expr_at(read).cloned() else {
             return read;
         };
-        let (ExprKind::Index { receiver, .. } | ExprKind::Field { receiver, .. }) = expr.kind
+        let (ExprKind::Index { receiver, .. }
+        | ExprKind::Field { receiver, .. }
+        | ExprKind::OptionalField { receiver, .. }) = expr.kind
         else {
             return read;
         };
-        let Some(Type::Dict(key_ty, _)) = self
-            .ctx
-            .krate
-            .types
-            .get(Self::expr_ty(body, receiver))
-            .cloned()
-        else {
+        let receiver_ty = Self::expr_ty(body, receiver);
+        let types = &self.ctx.krate.types;
+        // `record?.key` looks the key up in the record there is.
+        let record_ty = if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+            smelt_hir::type_normalize::peel_optional(types, receiver_ty).0
+        } else {
+            receiver_ty
+        };
+        let Some(&Type::Dict(key_ty, _)) = types.get(record_ty) else {
             return read;
         };
         if !self.record_read_may_miss(body, read) {
             return read;
         }
         let kind = match expr.kind {
-            ExprKind::Field { field, .. } => {
+            ExprKind::Field { field, .. } | ExprKind::OptionalField { field, .. } => {
                 // The key is the name as the source spells it, not the Rust
                 // name it renders as (`fooBar`, never `foo_bar`).
                 let Some(key) = source_spelling(&self.ctx.krate, field).map(str::to_owned) else {
@@ -358,7 +362,15 @@ impl ModuleBuilder<'_> {
                     ty: key_ty,
                     span: expr.span,
                 });
-                ExprKind::Index { receiver, index }
+                if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+                    ExprKind::OptionalIndex {
+                        receiver,
+                        index,
+                        from_end: false,
+                    }
+                } else {
+                    ExprKind::Index { receiver, index }
+                }
             }
             kind => kind,
         };
