@@ -981,7 +981,7 @@ impl ModuleBuilder<'_> {
         let (path, properties) = self
             .ctx
             .exported_literals
-            .plain_interface(&symbol.name, |path| same_file(file, path))?;
+            .plain_interface(&symbol.name, |module| same_file(file, module))?;
         let members = {
             let respeller = Respeller {
                 builder: &*self,
