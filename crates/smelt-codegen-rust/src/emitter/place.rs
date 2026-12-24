@@ -833,17 +833,7 @@ impl<'mir> FunctionEmitter<'mir> {
         if item_is_in_scope_type_param {
             return self.generic_missing_value(item_ty);
         }
-        let is_erased = match self.mir.types.get(item_ty) {
-            Some(Type::Unknown | Type::TypeParam { .. }) => true,
-            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
-            // The crate may still store these as the carrier, whose default
-            // would be `null`.
-            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
-                self.indexes_utf16() && self.renders_erased(item_ty)?
-            }
-            _ => false,
-        };
-        if is_erased {
+        if self.missing_element_is_carried(item_ty)? {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
         // A JavaScript `number` slot JavaScript leaves empty is the number
@@ -855,6 +845,21 @@ impl<'mir> FunctionEmitter<'mir> {
             return Ok(RustExpr::chain("smelt_number_hole()"));
         }
         self.default_value(item_ty)
+    }
+
+    /// Whether the crate stores an element of type `item_ty` as the erased
+    /// carrier, whose `undefined` stands for a missing one.
+    pub(super) fn missing_element_is_carried(&self, item_ty: TypeId) -> Result<bool, EmitError> {
+        Ok(match self.mir.types.get(item_ty) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
+            // The crate may still store these as the carrier, whose default
+            // would be `null`.
+            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
+                self.indexes_utf16() && self.renders_erased(item_ty)?
+            }
+            _ => false,
+        })
     }
 
     /// Converts an element index into a Rust `usize` expression for a READ.
@@ -1536,9 +1541,14 @@ impl FunctionEmitter<'_> {
         {
             let field_name = self.symbol_source_name(field)?;
             let base_text = self.local_value(base)?;
-            // A concrete-union receiver stores a tagged enum; project it
-            // back to `SmeltUnknown` before the erased-object field match.
-            let scrutinee = self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?;
+            // A concrete-union receiver stores a tagged enum, and one of a type
+            // parameter this scope spells as a Rust generic is opaque: the
+            // erased-object field match reads the erased copy of either.
+            let receiver = Operand::Copy(Place::Local(base));
+            let scrutinee = match self.lifted_param_copy(&receiver)? {
+                Some(copy) => copy,
+                None => self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?,
+            };
             if let Some(read) = self.erased_member_field_read_expr(&scrutinee, field_name)? {
                 return Ok(read);
             }

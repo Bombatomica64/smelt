@@ -81,6 +81,7 @@ fn control_stmt_text(body: &Body, stmt: &Stmt) -> String {
             pat,
             iter,
             body: loop_body,
+            walk: _,
         } => {
             format!(
                 "for {} in {} {:?}",

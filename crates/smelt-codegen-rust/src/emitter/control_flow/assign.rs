@@ -327,12 +327,32 @@ impl FunctionEmitter<'_> {
             let unknown_ty = self.type_id(Type::Unknown)?;
             let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
             let field_name = self.symbol_source_name(field)?;
-            let union_text = self.union_rust_type(base_ty)?;
+            let union_text = union::union_name(base_ty);
             let erased = self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
             out.push_str(&format!(
                 "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}\n",
                 self.local_mut_value(base)?.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited()
             ));
+            return Ok(true);
+        }
+        // A receiver of a type parameter this scope spells as a Rust generic
+        // is opaque: the write crosses the same way. An object converts back to
+        // itself, so the write lands on it.
+        if self.is_lifted_type_param(base_ty) {
+            let unknown_ty = self.type_id(Type::Unknown)?;
+            let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
+            let field_name = self.symbol_source_name(field)?;
+            let erased = self.erase(&Operand::Copy(Place::Local(base)))?;
+            let written = self.rendered_at_type(
+                &RustExpr::path("smelt_erased"),
+                unknown_ty,
+                base_ty,
+                &self.render_scope(),
+            )?;
+            out.push_str(&self.carrier_format(self.carrier()?, format_args!(
+                "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {written}; }}\n",
+                self.local_mut_value(base)?.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited(), written = written.delimited()
+            )));
             return Ok(true);
         }
         if matches!(
@@ -583,7 +603,7 @@ impl FunctionEmitter<'_> {
                 // A union with no generated enum still renders as
                 // `SmeltUnknown` and keeps the direct call below.
                 if self.concrete_union_members(base_ty).is_some() {
-                    let union_text = self.union_rust_type(base_ty)?;
+                    let union_text = union::union_name(base_ty);
                     let erased =
                         self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
                     out.push_str(&format!(

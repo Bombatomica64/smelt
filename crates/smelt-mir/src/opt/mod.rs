@@ -10,6 +10,7 @@ use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
 mod checked_element;
+mod captured_operands;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
 mod dict_entry_update;
@@ -20,6 +21,7 @@ pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
+mod method_walk_bound;
 mod move_on_last_use;
 mod present_once;
 mod proven_unwrap;
@@ -29,6 +31,7 @@ mod temp_copy_forwarding;
 mod unobserved_receiver_bind;
 
 pub use checked_element::CheckedElement;
+pub use captured_operands::CapturedOperands;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
@@ -39,6 +42,7 @@ pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
+pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
@@ -146,9 +150,12 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     ]
 }
 
-/// Optimizes the MIR: [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as
-/// the source wrote them, the fixpoint passes until a round changes nothing, then
-/// [`IntegerRange`] once.
+/// Optimizes the MIR.
+///
+/// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
+/// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
+/// them, the fixpoint passes until a round changes nothing, then
+/// [`IntegerRange`] and [`CapturedOperands`] once.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
 /// into the fixpoint is a type error. It reasons about the final shape of every
@@ -174,6 +181,10 @@ pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
         after_pass(mir);
         check_after(mir, "int_bools")?;
     }
+    if MethodWalkBound.run(mir) {
+        after_pass(mir);
+        check_after(mir, MethodWalkBound.name())?;
+    }
     if ProvenUnwrap.run(mir) {
         after_pass(mir);
         check_after(mir, ProvenUnwrap.name())?;
@@ -185,7 +196,12 @@ pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
     run_fixpoint(mir, &fixpoint_passes())?;
     IntegerRange.run(mir);
     after_pass(mir);
-    check_after(mir, "IntegerRange")
+    check_after(mir, "IntegerRange")?;
+    if CapturedOperands.run(mir) {
+        after_pass(mir);
+        check_after(mir, CapturedOperands.name())?;
+    }
+    Ok(())
 }
 
 /// Run `passes` in order until a whole round changes nothing, at most

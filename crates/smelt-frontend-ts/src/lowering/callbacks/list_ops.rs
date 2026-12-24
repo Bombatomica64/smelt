@@ -2,6 +2,7 @@
 //! `reduce`, and the reduce-utility recognizers that carry their semantics
 //! through a callback argument.
 
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::{
     Argument, Body, Expr, ExprKind, Expression, ListCallbackOp, Literal, ModuleBuilder, SmeltError,
@@ -594,6 +595,14 @@ impl ModuleBuilder<'_> {
                 "array callback methods require exactly one callback argument",
             ));
         };
+        if op == ListCallbackOp::ForEach {
+            let span = self.span(call.span.start, call.span.end);
+            if let Some(walked) =
+                self.collection_for_each_call(callback_argument, list, span, body)?
+            {
+                return Ok(Some(walked));
+            }
+        }
         let list_ty = Self::expr_ty(body, list);
         let list_ty = match self.ctx.krate.types.get(list_ty).cloned() {
             Some(Type::List(_)) => list_ty,
@@ -674,31 +683,64 @@ impl ModuleBuilder<'_> {
         };
         let callback_param_tys = [element_ty, index_ty, list_ty];
         self.type_rest_from_fixed_arguments(callback_argument, &callback_param_tys);
-        let callback = if matches!(
-            op,
-            ListCallbackOp::Filter
-                | ListCallbackOp::Find
-                | ListCallbackOp::FindIndex
-                | ListCallbackOp::FindLast
-                | ListCallbackOp::FindLastIndex
-                | ListCallbackOp::Some
-                | ListCallbackOp::Every
-        ) {
-            self.truthy_callback_argument_with_return_hint(
-                callback_argument,
-                &callback_param_tys,
-                "array callback",
-                body,
-            )?
-        } else {
-            self.callback_argument_with_return_hint(
-                callback_argument,
-                &callback_param_tys,
-                fallback_return_ty,
-                "array callback",
-                body,
-            )?
-        };
+        // What lowering the argument has to run first (a factory's result it
+        // binds) runs after the receiver is evaluated.
+        let span = self.span(call.span.start, call.span.end);
+        let before_call = body.push_block(span);
+        let callback = self.with_stmt_block(before_call, |this| {
+            if matches!(
+                op,
+                ListCallbackOp::Filter
+                    | ListCallbackOp::Find
+                    | ListCallbackOp::FindIndex
+                    | ListCallbackOp::FindLast
+                    | ListCallbackOp::FindLastIndex
+                    | ListCallbackOp::Some
+                    | ListCallbackOp::Every
+            ) {
+                this.truthy_callback_argument_with_return_hint(
+                    callback_argument,
+                    &callback_param_tys,
+                    "array callback",
+                    body,
+                )
+            } else {
+                this.callback_argument_with_return_hint(
+                    callback_argument,
+                    &callback_param_tys,
+                    fallback_return_ty,
+                    "array callback",
+                    body,
+                )
+            }
+        })?;
+        let bound = body
+            .block_at_mut(before_call)
+            .map_or_default(|entry| std::mem::take(&mut entry.stmts));
+        // A list in a `const` is the same one afterwards. A parameter counts
+        // as immutable even where the function assigns it.
+        let settled = body.expr_at(list).is_some_and(|expr| {
+            matches!(expr.kind, ExprKind::Local(local)
+                if !body.params.contains(&local)
+                    && body.local_at(local).is_some_and(|decl| !decl.mutable))
+        });
+        if !bound.is_empty() && settled {
+            let sink = self.stmt_sink_block(body);
+            if let Some(entry) = body.block_at_mut(sink) {
+                entry.stmts.extend(bound);
+            }
+        } else if !bound.is_empty() {
+            let sink = self.stmt_sink_block(body);
+            let receiver = self.evaluated_once("__smelt_receiver", list, span, body, sink);
+            list = body.push_expr(Expr {
+                kind: ExprKind::Local(receiver),
+                ty: list_ty,
+                span,
+            });
+            if let Some(entry) = body.block_at_mut(sink) {
+                entry.stmts.extend(bound);
+            }
+        }
         let ty = match op {
             ListCallbackOp::Map => self.ctx.krate.types.intern(Type::List(callback.return_ty)),
             ListCallbackOp::Filter => {
@@ -749,6 +791,7 @@ impl ModuleBuilder<'_> {
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ListCallback {
                 op,
+                walk: smelt_hir::ListWalk::Method,
                 list,
                 callback: callback.expr,
             },

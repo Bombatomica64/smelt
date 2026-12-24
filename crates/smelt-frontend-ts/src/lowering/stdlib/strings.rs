@@ -1249,6 +1249,7 @@ impl ModuleBuilder<'_> {
         body.push_expr(Expr {
             kind: ExprKind::ListCallback {
                 op: smelt_hir::ListCallbackOp::Map,
+                walk: smelt_hir::ListWalk::Method,
                 list: items,
                 callback,
             },

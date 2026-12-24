@@ -3173,6 +3173,7 @@ version = "0.1.1"
 dependencies = [
  "proptest",
  "serde",
+ "serde_json",
  "smelt-frontend-ts",
  "smelt-hir",
  "smelt-optimization",
