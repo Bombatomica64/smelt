@@ -769,8 +769,7 @@ impl Renderer {
             ..Frame::default()
         };
         self.declare(&number, Ty::Num, Writers::Anyone, Effects::default());
-        // Not assigned: see `crate::known::LIST_PARAMETER_ASSIGNED`.
-        self.declare(&list, Ty::List, Writers::Nobody, Effects::default());
+        self.declare(&list, Ty::List, Writers::Anyone, Effects::default());
         self.function_body(&helper.body, &helper.result);
         self.vars.clear();
         let frame = std::mem::take(&mut self.frame);

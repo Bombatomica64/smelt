@@ -13,8 +13,7 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 8] = [
-    &LIST_PARAMETER_ASSIGNED,
+pub(crate) const FAULTS: [&Fault; 7] = [
     &CATCH_THROWS_FOR_NOTHING,
     &FINALLY_RETURNS,
     &PARAMETER_IN_CELL,
@@ -23,13 +22,6 @@ pub(crate) const FAULTS: [&Fault; 8] = [
     &CAPTURED_RECORD_ENTRY,
     &ARGUMENT_FROM_ALIAS,
 ];
-
-/// Assigning a list parameter that is also changed in place.
-pub(crate) const LIST_PARAMETER_ASSIGNED: Fault = Fault {
-    what: "a list parameter that is assigned and changed in place makes Rust of the wrong type",
-    program: "function f(xs: number[]): number { xs = []; xs.push(1); return xs.length; }\n\
-              console.log(f([]));",
-};
 
 /// A closure that throws from a `catch` nothing reaches.
 pub(crate) const CATCH_THROWS_FOR_NOTHING: Fault = Fault {
