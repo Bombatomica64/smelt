@@ -682,8 +682,8 @@ impl ModuleBuilder<'_> {
             Expression::ArrayExpression(array) => {
                 let mut arms = self.flatten_union_member_types(base);
                 arms.retain(|arm| {
-                    !self.is_plain_other_than(*arm, |ty| {
-                        matches!(ty, Type::List(_) | Type::Tuple(_))
+                    !self.is_plain_other_than(*arm, |kind| {
+                        matches!(kind, Type::List(_) | Type::Tuple(_))
                     })
                 });
                 arms.into_iter().any(|arm| {
@@ -751,15 +751,14 @@ impl ModuleBuilder<'_> {
         let types = &self.ctx.krate.types;
         match (types.get(slot).cloned(), types.get(value).cloned()) {
             (Some(Type::List(held)), Some(Type::List(item))) => self.cannot_hold(held, item),
-            (_, Some(Type::Bool)) => self.is_plain_other_than(slot, |ty| *ty == Type::Bool),
-            (_, Some(Type::String)) => self.is_plain_other_than(slot, |ty| *ty == Type::String),
+            (_, Some(Type::Bool)) => self.is_plain_other_than(slot, |kind| *kind == Type::Bool),
+            (_, Some(Type::String)) => self.is_plain_other_than(slot, |kind| *kind == Type::String),
             (_, Some(Type::Int | Type::Float | Type::FixedInt(_))) => self
-                .is_plain_other_than(slot, |ty| {
-                    matches!(ty, Type::Int | Type::Float | Type::FixedInt(_))
+                .is_plain_other_than(slot, |kind| {
+                    matches!(kind, Type::Int | Type::Float | Type::FixedInt(_))
                 }),
-            (_, Some(Type::List(_))) => {
-                self.is_plain_other_than(slot, |ty| matches!(ty, Type::List(_) | Type::Tuple(_)))
-            }
+            (_, Some(Type::List(_))) => self
+                .is_plain_other_than(slot, |kind| matches!(kind, Type::List(_) | Type::Tuple(_))),
             _ => false,
         }
     }

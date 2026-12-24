@@ -413,27 +413,27 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                     object: "smelt_object",
                     adopts,
                 });
-                if let Some(open) = &open {
-                    fn_writer.line(format!("let smelt_open = match {} {{ Err(smelt_met) => return smelt_met, Ok(smelt_open) => smelt_open }};", open.open_text()));
+                if let Some(opened) = &open {
+                    fn_writer.line(format!("let smelt_open = match {} {{ Err(smelt_met) => return smelt_met, Ok(smelt_open) => smelt_open }};", opened.open_text()));
                 }
                 fn_writer.line("let smelt_result = Self::default();");
                 for assign in &assigns {
                     fn_writer.line(assign);
                 }
-                if let Some(open) = &open {
-                    let fill = open.fill_text("smelt_lent", "smelt_cell");
+                if let Some(opened) = &open {
+                    let fill = opened.fill_text("smelt_lent", "smelt_cell");
                     let cell = if lends_opaque_cell(context, class) {
                         format!("if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_result.0).smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>() {{ {fill} }}")
                     } else {
-                        open.fill_text("smelt_lent", "smelt_result.0")
+                        opened.fill_text("smelt_lent", "smelt_result.0")
                     };
                     fn_writer.line(format!("let smelt_result = if let Some(smelt_lent) = smelt_open.lent() {{ {cell} smelt_lent }} else {{ smelt_result }};"));
                 }
                 if let Some(kept) = kept_strays(mir, context, class, "smelt_result", "&smelt_object") {
                     fn_writer.line(kept);
                 }
-                if let Some(open) = &open {
-                    fn_writer.line(open.close_text("smelt_result"));
+                if let Some(opened) = &open {
+                    fn_writer.line(opened.close_text("smelt_result"));
                 } else if adopts {
                     fn_writer.line("smelt_object.smelt_adopt(&smelt_result);");
                 }

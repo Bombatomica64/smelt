@@ -356,8 +356,8 @@ impl ModuleBuilder<'_> {
         };
         let (span, is_whole) = (source.span, is_int32_literal(&source.kind));
         let number = self.ctx.krate.types.intern(Type::Float);
-        let as_number = |operand, body: &mut Body| {
-            body.push_expr(Expr {
+        let as_number = |operand, into: &mut Body| {
+            into.push_expr(Expr {
                 kind: ExprKind::PrimitiveCast {
                     op: smelt_hir::PrimitiveCastOp::ToFloat,
                     operand,
