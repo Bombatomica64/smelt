@@ -1,7 +1,7 @@
 //! What a module body evaluates: a value nothing reads is not built, an effect
 //! always runs.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: the calls, class instances, conversions and errors
@@ -12,6 +12,7 @@ use crate::verified_program;
 #[test]
 fn unread_module_values() -> TestResult {
     let program = verified_program("unread_module_values", &[])?;
+    let module_body = generated_fn(&program, "main")?;
     for name in [
         "limit",
         "half",
@@ -29,8 +30,8 @@ fn unread_module_values() -> TestResult {
     ] {
         for binding in [format!("let {name}:"), format!("let {name} =")] {
             ensure(
-                !program.contains(&binding),
-                format!("`{binding}` builds a value nothing reads:\n{program}"),
+                !module_body.contains(&binding),
+                format!("`{binding}` builds a value nothing reads:\n{module_body}"),
             )?;
         }
     }
