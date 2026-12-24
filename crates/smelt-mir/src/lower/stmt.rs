@@ -1164,7 +1164,7 @@ impl LoweringCtx<'_> {
             return self.lower_collection_walk(pat, iter, &collection_walk, body_hir);
         }
         // The parts of a pair bind straight from the lists they are read in.
-        let target = if self.pairs_lists(iter)? {
+        let bound_item = if self.pairs_lists(iter)? {
             None
         } else {
             let item_ty = match self.krate.types.get(iter_ty) {
@@ -1258,7 +1258,7 @@ impl LoweringCtx<'_> {
                 local: iter_local, ..
             },
             Some(target),
-        ) = (&source, target)
+        ) = (&source, bound_item)
         else {
             self.bind_loop_source(pat, &source, idx, iter_span)?;
             return self.finish_for(body_hir, &source, idx, step, header, update_block, after);
