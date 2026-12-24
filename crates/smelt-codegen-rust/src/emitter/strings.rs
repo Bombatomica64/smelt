@@ -375,29 +375,39 @@ impl FunctionEmitter<'_> {
                 replacement_text = replacement_text.tight()
             )));
         }
-        let pattern_text = self.string_like_operand_expr(pattern, "string replace")?;
+        self.pattern_replace_expr(op, haystack, pattern, replacement)
+    }
+
+    /// `haystack.replace(text, replacement)`, or `replaceAll`, by a text.
+    pub(super) fn text_replace_expr(
+        &self,
+        op: smelt_hir::StringReplaceOp,
+        haystack_text: &RustExpr,
+        pattern_text: &RustExpr,
+        replacement_text: &RustExpr,
+    ) -> RustExpr {
         if self.indexes_utf16() {
             let method_name = match op {
                 smelt_hir::StringReplaceOp::First => "replace_first",
                 smelt_hir::StringReplaceOp::All => "replace_all",
             };
-            return Ok(haystack_text.postfix(format!(
+            return haystack_text.postfix(format!(
                 ".{method_name}(&{pattern_text}, &{replacement_text})",
                 pattern_text = pattern_text.tight(),
                 replacement_text = replacement_text.tight()
-            )));
+            ));
         }
         match op {
-            smelt_hir::StringReplaceOp::First => Ok(haystack_text.postfix(format!(
+            smelt_hir::StringReplaceOp::First => haystack_text.postfix(format!(
                 ".replacen(&{pattern_text}, &{replacement_text}, 1)",
                 pattern_text = pattern_text.tight(),
                 replacement_text = replacement_text.tight()
-            ))),
-            smelt_hir::StringReplaceOp::All => Ok(haystack_text.postfix(format!(
+            )),
+            smelt_hir::StringReplaceOp::All => haystack_text.postfix(format!(
                 ".replace(&{pattern_text}, &{replacement_text})",
                 pattern_text = pattern_text.tight(),
                 replacement_text = replacement_text.tight()
-            ))),
+            )),
         }
     }
 
@@ -1211,6 +1221,9 @@ impl FunctionEmitter<'_> {
                 Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
                     "smelt_union_arm.to_text()".to_owned()
                 }
+                Some(smelt_stdlib::StdlibClass::RegExp) => {
+                    Self::regexp_literal_expr(&RustExpr::path("smelt_union_arm")).into_string()
+                }
                 _ => return Ok(None),
             },
             _ => return Ok(None),
@@ -1906,7 +1919,28 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Converts a list containment operation to Rust text.
+    /// The pieces of `haystack.split(text)`.
+    pub(super) fn text_split_expr(
+        &self,
+        haystack_text: &RustExpr,
+        separator_text: &RustExpr,
+    ) -> RustExpr {
+        let haystack = haystack_text.delimited();
+        let separator = separator_text.delimited();
+        // `JsStr::split` answers JavaScript's cases itself: an empty separator
+        // splits into code units, and only `"".split("")` is empty.
+        RustExpr::atom(if self.indexes_utf16() {
+            format!(
+                "{{ let smelt_haystack = {haystack}; let smelt_separator = {separator}; smelt_haystack.split(&smelt_separator, usize::MAX) }}"
+            )
+        } else {
+            format!(
+                "{{ let smelt_haystack = {haystack}; let smelt_separator = {separator}; if smelt_separator.is_empty() {{ if smelt_haystack.is_empty() {{ Vec::new() }} else {{ {units} }} }} else {{ smelt_haystack.split(&smelt_separator).map(str::to_owned).collect::<Vec<_>>() }} }}",
+                units = self.string_units_text("smelt_haystack")
+            )
+        })
+    }
+
     /// Converts a string split operation to Rust text.
     ///
     /// JavaScript accepts both literal strings and `RegExp` separator values.
@@ -1933,36 +1967,23 @@ impl FunctionEmitter<'_> {
         } else if matches!(
             self.mir.types.get(self.operand_ty(separator)?),
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
-        ) {
+        ) && self
+            .concrete_union_members(self.operand_ty(separator)?)
+            .is_none()
+        {
             let separator_unknown = self.erase_concrete_union_expr(
                 &self.operand_expr(separator)?,
                 self.operand_ty(separator)?,
             )?;
             self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_haystack = {haystack_text}; match {separator_unknown} {{ SmeltUnknown::Object(smelt_object) if smelt_object.contains_key(\"source\") => SmeltRegExp::new(match smelt_object.get(\"source\").cloned() {{ Some(SmeltUnknown::String(source)) => source.to_string(), _ => String::new() }}, match smelt_object.get(\"flags\").cloned() {{ Some(SmeltUnknown::String(flags)) => flags.to_string(), _ => String::new() }}).split_string(&smelt_haystack), smelt_separator_unknown => {{ let smelt_separator = match smelt_separator_unknown {{ SmeltUnknown::Null => String::new(), SmeltUnknown::Undefined => \"undefined\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}; {split} }} }} }}", split = if self.indexes_utf16() {
+                "{{ let smelt_haystack = {haystack_text}; let smelt_pattern = {separator_unknown}; if let Some(smelt_regexp) = smelt_held_regexp(&smelt_pattern) {{ smelt_regexp.split_string(&smelt_haystack) }} else {{ match smelt_pattern {{ SmeltUnknown::Undefined => vec![smelt_haystack], smelt_separator_unknown => {{ let smelt_separator = match smelt_separator_unknown {{ SmeltUnknown::Null => \"null\".to_owned(), SmeltUnknown::Undefined => \"undefined\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}; {split} }} }} }} }}", split = if self.indexes_utf16() {
                     "smelt_haystack.split(&JsString::from(smelt_separator), usize::MAX)".to_owned()
                 } else {
                     format!("if smelt_separator.is_empty() {{ if smelt_haystack.is_empty() {{ Vec::new() }} else {{ {} }} }} else {{ smelt_haystack.split(&smelt_separator).map(str::to_owned).collect::<Vec<_>>() }}", self.string_units_text("smelt_haystack"))
                 }, smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), haystack_text = haystack_text.delimited(), separator_unknown = separator_unknown.delimited()
             ))
-        } else if self.indexes_utf16() {
-            // `JsStr::split` answers JavaScript's cases itself: an empty
-            // separator splits into code units, and only `"".split("")` is
-            // empty.
-            let separator_text = self.string_like_operand_expr(separator, "string split")?;
-            format!(
-                "{{ let smelt_haystack = {haystack_text}; let smelt_separator = {separator_text}; smelt_haystack.split(&smelt_separator, usize::MAX) }}",
-                haystack_text = haystack_text.delimited(),
-                separator_text = separator_text.delimited()
-            )
         } else {
-            let separator_text = self.string_like_operand_expr(separator, "string split")?;
-            format!(
-                "{{ let smelt_haystack = {haystack_text}; let smelt_separator = {separator_text}; if smelt_separator.is_empty() {{ if smelt_haystack.is_empty() {{ Vec::new() }} else {{ {units} }} }} else {{ smelt_haystack.split(&smelt_separator).map(str::to_owned).collect::<Vec<_>>() }} }}",
-                units = self.string_units_text("smelt_haystack"),
-                haystack_text = haystack_text.delimited(),
-                separator_text = separator_text.delimited(),
-            )
+            self.pattern_split_expr(haystack, separator)?.into_string()
         };
         let result = RustExpr::from(if let Some(limit_operand) = limit {
             let limit_text = self.operand_expr(limit_operand)?;
