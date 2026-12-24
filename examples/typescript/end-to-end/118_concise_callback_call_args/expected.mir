@@ -57,7 +57,7 @@ closure ClosureId(2) -> None
     switch move %4 ? bb2 : bb4
   bb2:
     %7 = primitive_cast_float copy %2
-    %5 = closure_call copy %1(copy %0[copy %2], move %7)
+    %5 = closure_call copy %1(copy %0[copy %2]!inb, move %7)
     goto bb3
   bb3:
     %2 = move %2 + 1
