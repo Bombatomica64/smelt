@@ -245,7 +245,7 @@ async fn failing__module_main (FuncId(5)) -> None throws
 fn rethrow_through__module_main (FuncId(6)) -> String
   locals
     %0 param kind: Float
-    %1 user ran: usize
+    %1 user ran: Float
     %2 user smelt_pending_thrown: Unknown
     %3 temp: Bool
     %4 temp: Bool
@@ -253,9 +253,8 @@ fn rethrow_through__module_main (FuncId(6)) -> String
     %6 temp: String
     %7 temp: String
     %8 temp: String
-    %9 temp: Float
   bb0:
-    %1 = 0
+    %1 = 0.0
     goto bb1
   bb1:
     %2 = undefined
@@ -263,14 +262,13 @@ fn rethrow_through__module_main (FuncId(6)) -> String
   bb2:
     %6 = "kind " + move %0
     %7 = move %6 + " caught, finally ran "
-    %9 = primitive_cast_float copy %1
-    %8 = move %7 + move %9
+    %8 = move %7 + move %1
     return move %8
   bb3:
     %4 = copy %0 == 0.0
     switch move %4 ? bb6 : bb7
   bb4:
-    %1 = move %1 + 1
+    %1 = move %1 + 1.0
     goto bb8
   bb5:
     goto bb4

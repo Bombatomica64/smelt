@@ -5543,11 +5543,11 @@ fn main() {
     _smelt_tmp_23 = -0.0;
     _smelt_tmp_24 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_23));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_22, _smelt_tmp_24)); };
-    _smelt_tmp_26 = -f64::INFINITY;
+    _smelt_tmp_26 = f64::NEG_INFINITY;
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(f64::NAN), smelt_console_number(f64::INFINITY), smelt_console_number(_smelt_tmp_26))); };
     _smelt_tmp_28 = JsString::from(smelt_number_to_string(f64::NAN));
     _smelt_tmp_29 = JsString::from(smelt_number_to_string(f64::INFINITY));
-    _smelt_tmp_30 = -f64::INFINITY;
+    _smelt_tmp_30 = f64::NEG_INFINITY;
     _smelt_tmp_31 = JsString::from(smelt_number_to_string(_smelt_tmp_30));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_28, _smelt_tmp_29, _smelt_tmp_31)); };
     _smelt_tmp_33 = JsString::join(values.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(" "));
