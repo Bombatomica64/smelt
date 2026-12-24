@@ -1048,19 +1048,9 @@ impl ModuleBuilder<'_> {
             // Both sides are seen at the joined type first: the generated code
             // gives a fallback the left side's type, which may be an int32 record
             // or have no room for an absence the left side does not have.
-            let left = if self.is_nullable_value_type(joined) {
-                joined
-            } else {
-                smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, joined)
-            };
             let left_span = self.span(logical.left.span().start, logical.left.span().end);
             let right_span = self.span(logical.right.span().start, logical.right.span().end);
-            // Through one absence, so that either absence of the left side is the
-            // outer one, the one a fallback replaces.
-            let present = self.non_nullish_type(left).unwrap_or(left);
-            let absent = smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, present);
-            optional = self.optional_seen_as(optional, absent, left_span, body);
-            optional = self.optional_seen_as(optional, left, left_span, body);
+            optional = self.left_seen_beside(optional, joined, left_span, body);
             fallback = self.optional_seen_as(fallback, joined, right_span, body);
             joined
         } else if self.ctx.krate.types.get(fallback_ty) == Some(&Type::Unknown)
@@ -1269,6 +1259,33 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(arms)) => arms.iter().all(|arm| self.has_type_of_its_own(*arm)),
             _ => self.declared_class_type(ty) || !self.erased_or_union_surface(ty),
         }
+    }
+
+    /// The left side of `optional ?? fallback` seen as what the result `joined`
+    /// holds when present, with room for every absence of the fallback. It keeps
+    /// its own absences, which the fallback replaces either way.
+    fn left_seen_beside(
+        &mut self,
+        optional: smelt_hir::ExprId,
+        joined: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, optional));
+        let (present, both_undefined, both_null) =
+            smelt_hir::type_normalize::peel_optional(types, joined);
+        let types = &mut self.ctx.krate.types;
+        if both_undefined && both_null && undefined != null {
+            // As `undefined` first, the outer absence: a `null` would become a
+            // present `null`, which not every kind of value tells from a value.
+            let absent = smelt_hir::type_normalize::optional_of(types, present);
+            let seen = self.optional_seen_as(optional, absent, span, body);
+            return self.optional_seen_as(seen, joined, span, body);
+        }
+        let own = smelt_hir::type_normalize::rebuild_optional(types, present, undefined, null);
+        self.optional_seen_as(optional, own, span, body)
     }
 
     /// `value` seen as `wanted`, where it has an absence of its own to carry over.
