@@ -1190,6 +1190,14 @@ impl<T> SmeltSlots<T> {
         if slot < count { moved.position(slot) } else { usize::MAX }
     }
     #[inline]
+    fn next_slot(&self, from: usize) -> usize { if from < self.values.len() { from } else if self.values.is_empty() { self.next_holed_slot(from) } else { usize::MAX } }
+    #[cold]
+    fn next_holed_slot(&self, from: usize) -> usize {
+        let Some(moved) = self.holed() else { return usize::MAX };
+        let from = from.max(moved.leading);
+        moved.holed.iter().skip(from).position(Option::is_some).map_or(usize::MAX, |ahead| from + ahead)
+    }
+    #[inline]
     fn at(&self, position: usize) -> Option<&T> {
         match &self.places {
             SmeltSlotPlaces::Plain => self.values.get(position),
@@ -1227,6 +1235,15 @@ impl<T> SmeltPrimSet<T> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(slot).cloned() }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new() })) } }
     fn len(&self) -> usize { self.store.borrow().entries.len() }
@@ -1828,6 +1845,18 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     #[allow(dead_code)]
     #[inline]
     fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|entry| entry.value.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { let store = self.store.borrow(); let mut slot = store.entries.next_slot(from); while store.entries.get(slot).is_some_and(|entry| entry.key.smelt_is_internal_key()) { slot = store.entries.next_slot(slot + 1); } slot }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| (entry.key.clone(), entry.value.clone())) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> { self.store.borrow().entries.get(slot).map(|entry| entry.key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| entry.value.clone()) }
     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::default())) } }
     fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::default())) }; record.extend(iter); smelt_object_prototype_adopt(id, || record.store.borrow_mut().smelt_liveness()); record }
     fn len(&self) -> usize { self.store.borrow().len() }
@@ -1971,6 +2000,18 @@ impl<K, V> SmeltJsMap<K, V> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> where K: Clone { self.store.borrow().entries.get(slot).map(|(key, _)| key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|(_, value)| value.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.get(slot).cloned() }
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     #[allow(dead_code)]
     const fn into_weak(mut self) -> Self { self.weak = true; self }
@@ -2205,6 +2246,15 @@ impl<T> SmeltJsSet<T> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(slot).cloned() }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
     #[allow(dead_code)]
@@ -5617,24 +5667,24 @@ fn main() {
     let _smelt_tmp_13: JsString = JsString::join(_smelt_tmp_12.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     seen = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    _smelt_tmp_16 = letters.smelt_next_position(0);
+    _smelt_tmp_16 = letters.smelt_next_slot(0);
     loop {
     _smelt_tmp_17 = _smelt_tmp_16 != usize::MAX;
     if !(_smelt_tmp_17) { break; }
-    value = letters.smelt_member_at(_smelt_tmp_16).expect("a loop reads a position that holds an entry");
+    value = letters.smelt_member_in(_smelt_tmp_16).expect("a loop reads a position that holds an entry");
     _smelt_tmp_18 = { let smelt_push_item = value; seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
-    _smelt_tmp_16 = letters.smelt_next_position(_smelt_tmp_16 + 1);
+    _smelt_tmp_16 = letters.smelt_next_slot(_smelt_tmp_16 + 1);
     }
     _smelt_tmp_19 = JsString::join(seen.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     iterated = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    _smelt_tmp_22 = letters.smelt_next_position(0);
+    _smelt_tmp_22 = letters.smelt_next_slot(0);
     loop {
     _smelt_tmp_23 = _smelt_tmp_22 != usize::MAX;
     if !(_smelt_tmp_23) { break; }
-    value_1 = letters.smelt_member_at(_smelt_tmp_22).expect("a loop reads a position that holds an entry");
+    value_1 = letters.smelt_member_in(_smelt_tmp_22).expect("a loop reads a position that holds an entry");
     _smelt_tmp_24 = { let smelt_push_item = value_1; iterated.borrow_mut().push(smelt_push_item); iterated.len() as f64 };
-    _smelt_tmp_22 = letters.smelt_next_position(_smelt_tmp_22 + 1);
+    _smelt_tmp_22 = letters.smelt_next_slot(_smelt_tmp_22 + 1);
     }
     _smelt_tmp_25 = JsString::join(iterated.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };

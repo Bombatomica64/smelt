@@ -445,6 +445,11 @@ impl RuntimeDemand {
             Rvalue::CheckedCollectionNext { .. } => {
                 self.add(Need::PyWalk);
             }
+            Rvalue::CollectionNext { unwritten, .. } => {
+                if *unwritten {
+                    self.add(Need::SlotWalk);
+                }
+            }
             Rvalue::DefineProperties { .. } => {
                 self.add(Need::DefineProperties);
             }
@@ -729,7 +734,6 @@ impl RuntimeDemand {
             | Rvalue::RecordSpread { .. }
             | Rvalue::DictProjection { .. }
             | Rvalue::WalkGoesOn { .. }
-            | Rvalue::CollectionNext { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }
             | Rvalue::PyStrByteLen { .. }

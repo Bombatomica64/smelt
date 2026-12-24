@@ -1074,14 +1074,18 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(position)?.as_binary_operand()
             ))),
             Rvalue::CollectionNext {
-                collection, after, ..
-            } => self.collection_next_expr(collection, after.as_ref()),
+                collection,
+                after,
+                unwritten,
+                ..
+            } => self.collection_next_expr(collection, after.as_ref(), *unwritten),
             Rvalue::CollectionAt {
                 op,
                 set,
                 collection,
                 index,
-            } => self.collection_at_expr(*op, *set, collection, index),
+                unwritten,
+            } => self.collection_at_expr(*op, *set, collection, index, *unwritten),
             Rvalue::StringSplit {
                 haystack,
                 separator,

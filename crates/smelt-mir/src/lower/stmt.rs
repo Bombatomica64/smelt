@@ -985,8 +985,8 @@ impl LoweringCtx<'_> {
     /// There is no iterator object and no copy of the entries. Entries added
     /// while the loop runs are reached, and deleted ones are not. A `checked`
     /// walk advances with `CheckedCollectionNext`; the pass
-    /// `passes::walk_checks` drops the check where the loop cannot resize the
-    /// collection.
+    /// `passes::walk_checks` drops the check, and walks the storage itself, where
+    /// the loop cannot write the collection.
     fn lower_collection_walk(
         &mut self,
         pat: smelt_hir::PatternId,
@@ -1033,6 +1033,7 @@ impl LoweringCtx<'_> {
                 set,
                 collection: collection(),
                 after: None,
+                unwritten: false,
             },
         });
 
@@ -1061,6 +1062,7 @@ impl LoweringCtx<'_> {
             set,
             collection: collection(),
             index: Operand::Copy(Place::Local(at)),
+            unwritten: false,
         };
         if let smelt_hir::Pattern::Binding(hir_local) = self.hir_pattern(pat)? {
             self.start_binding(*hir_local, target.local, true)?;
@@ -1132,6 +1134,7 @@ impl LoweringCtx<'_> {
                     set,
                     collection: collection(),
                     after: Some(position),
+                    unwritten: false,
                 },
             });
         }
