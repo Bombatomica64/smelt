@@ -93,7 +93,9 @@ impl FunctionEmitter<'_> {
                 return Ok(None);
             }
             if left_base != right_base || self.present_equality(left_base, false).is_none() {
-                return self.loose_object_equality(lhs, rhs, negated, dest_ty).map(Some);
+                return self
+                    .loose_object_equality(lhs, rhs, negated, dest_ty)
+                    .map(Some);
             }
         }
         // Two values that are erased already compare as they are.
@@ -199,7 +201,10 @@ impl FunctionEmitter<'_> {
             let (_, held) = self.peel_absences(self.operand_ty(operand)?);
             let value = self.operand_value_place_expr(operand)?;
             Ok(if held == BOTH {
-                format!("!matches!({value}, Some(Some(_)))", value = value.delimited())
+                format!(
+                    "!matches!({value}, Some(Some(_)))",
+                    value = value.delimited()
+                )
             } else {
                 format!("{value}.is_none()", value = value.tight())
             })

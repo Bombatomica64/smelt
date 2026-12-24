@@ -326,11 +326,13 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn test_needs_absence(&self, ty: TypeId, test: PresenceTest) -> bool {
         !self.is_nullishable_type(ty)
             && (self.type_is_always_truthy_object_surface(ty)
-                || test == PresenceTest::HandedOver
-                    && matches!(
-                        self.ctx.krate.types.get(ty),
-                        Some(Type::String | Type::Bool)
-                    )
+                || matches!(
+                    test,
+                    PresenceTest::HandedOver | PresenceTest::TestedAndHandedOver
+                ) && matches!(
+                    self.ctx.krate.types.get(ty),
+                    Some(Type::String | Type::Bool)
+                )
                 || test >= PresenceTest::NullishComparison
                     && matches!(
                         self.ctx.krate.types.get(ty),
@@ -345,6 +347,19 @@ impl ModuleBuilder<'_> {
             .observed
             .get(&(span.start, span.end))
             .copied()
+    }
+
+    /// Whether the source tests the optional value it asserts at `span` to be a
+    /// `present`, so that the assertion keeps it optional. A test that reads the
+    /// value directly takes it as it is; through a local, the local's type
+    /// decides ([`Self::test_needs_absence`]).
+    pub(in crate::lowering) fn keeps_tested_absence(&self, span: Span, present: TypeId) -> bool {
+        self.presence_tests
+            .in_place
+            .contains(&(span.start, span.end))
+            || self
+                .presence_test_at(span)
+                .is_some_and(|test| self.test_needs_absence(present, test))
     }
 
     /// `read`, a read of an element of a list, typed `T | undefined` where the
@@ -690,7 +705,128 @@ impl ModuleBuilder<'_> {
         };
         self.check_asserted_present(value, object_use, body);
         self.require_element(value, object_use, body);
+        self.check_converted_present(value, object_use, body);
         self.present_value(value, object_use, body)
+    }
+
+    /// `value` with the absence an assertion (`m.get(k)!`, `xs[i] as T`) or the
+    /// type of a list's elements hides, for a use that gives an absent value an
+    /// answer of its own. A `number` element carries its absence itself (the
+    /// number hole), and one nothing asserts keeps the value its type gives a
+    /// missing element, except where the type is a union: that value is one of
+    /// the first member, which no test may take it for.
+    pub(in crate::lowering) fn absence_kept(
+        &mut self,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        if self.admits_absent(ty) {
+            return value;
+        }
+        let mut read = value;
+        let optional = loop {
+            let Some(expr) = body.expr_at(read) else {
+                return value;
+            };
+            match expr.kind {
+                ExprKind::TypeAssert { value: inner }
+                    if self
+                        .ctx
+                        .record_reads
+                        .asserted_present
+                        .contains(&source_span(expr.span)) =>
+                {
+                    if matches!(
+                        self.ctx.krate.types.get(Self::expr_ty(body, inner)),
+                        Some(Type::Optional(..))
+                    ) {
+                        break inner;
+                    }
+                    read = inner;
+                }
+                ExprKind::TypeAssert { value: inner } => read = inner,
+                ExprKind::Index { receiver, .. } => {
+                    let asserted = self
+                        .ctx
+                        .record_reads
+                        .asserted_reads
+                        .contains(&source_span(expr.span));
+                    let types = &self.ctx.krate.types;
+                    let hides = match types.get(expr.ty) {
+                        // An erased union's missing element is `undefined`.
+                        Some(Type::Union(_)) => self.union_arm_has_concrete_storage(expr.ty),
+                        Some(Type::Float) => false,
+                        _ => asserted,
+                    };
+                    let of_list = matches!(
+                        types.get(Self::expr_ty(body, receiver)),
+                        Some(Type::List(_))
+                    );
+                    if !hides || !of_list || self.admits_absent(expr.ty) {
+                        return value;
+                    }
+                    break self.optionalize_index_receiver(read, body);
+                }
+                _ => return value,
+            }
+        };
+        let optional_ty = Self::expr_ty(body, optional);
+        let (present, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, optional_ty);
+        if self.type_contains_unknown(present) {
+            return value;
+        }
+        if present == ty {
+            return optional;
+        }
+        let ty = smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            ty,
+            undefined,
+            null,
+        );
+        let span = Self::body_expr_span(body, value);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: optional },
+            ty,
+            span,
+        })
+    }
+
+    /// Make `asserted`, an assertion that unwraps an optional, the check of a
+    /// value the program goes on to use at its asserted type. A place with a check
+    /// or an answer of its own for an absent value does not read it through the
+    /// assertion ([`Self::absence_kept`], [`Self::present_at_slot`]).
+    pub(in crate::lowering) fn require_asserted(
+        &self,
+        asserted: smelt_hir::ExprId,
+        body: &mut Body,
+    ) {
+        let Some(expr) = body.expr_at(asserted) else {
+            return;
+        };
+        let ExprKind::TypeAssert { value } = expr.kind else {
+            return;
+        };
+        let types = &self.ctx.krate.types;
+        let (present, undefined, _) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
+        if present == Self::expr_ty(body, value)
+            // A type parameter's own values may be absent ones.
+            || self.admits_absent(present)
+            || self.admits_absent(expr.ty)
+        {
+            return;
+        }
+        let read = Self::under_assertions(value, body);
+        let message = ObjectUse::HandOver(self.source_at(Self::body_expr_span(body, read)))
+            .message(if undefined {
+                Absence::Undefined
+            } else {
+                Absence::Null
+            });
+        body.required_elements.insert(asserted.0, message);
     }
 
     /// What `value` asserts a type of, or `value` itself.
@@ -715,21 +851,88 @@ impl ModuleBuilder<'_> {
     /// it has. An element type that can hold `undefined` is checked as the
     /// optional or erased value it is.
     fn require_element(&self, value: smelt_hir::ExprId, object_use: &ObjectUse, body: &mut Body) {
-        let read = Self::under_assertions(value, body);
+        let mut read = Self::under_assertions(value, body);
+        // The check of its own `null` is around the read already.
+        if let Some(&ExprKind::PresentValue { value: checked, .. }) =
+            body.expr_at(read).map(|expr| &expr.kind)
+        {
+            read = Self::under_assertions(checked, body);
+        }
         let Some(expr) = body.expr_at(read) else {
             return;
         };
-        let ExprKind::Index { receiver, .. } = expr.kind else {
+        let (ExprKind::Index { receiver, index }
+        | ExprKind::OptionalIndex {
+            receiver,
+            index,
+            from_end: false,
+        }) = expr.kind
+        else {
             return;
         };
         let types = &self.ctx.krate.types;
+        // A `(T | null)[]` says which of its elements are `null`, never which
+        // ones are missing.
+        let (present, undefined, _) = smelt_hir::type_normalize::peel_optional(types, expr.ty);
         if matches!(
             types.get(Self::expr_ty(body, receiver)),
             Some(Type::List(_))
-        ) && !self.admits_absent(expr.ty)
+        ) && !undefined
+            && !self.admits_absent(present)
         {
+            if let Some(checked) = body.expr_at_mut(read) {
+                checked.kind = ExprKind::Index { receiver, index };
+            }
             body.required_elements
                 .insert(read.0, object_use.message(Absence::Undefined));
+        }
+    }
+
+    /// Where `value` converts an erased value to the class it is asserted to be
+    /// (`(x as User).name`), make an absent one the `TypeError` of `object_use`,
+    /// not one of the conversion.
+    fn check_converted_present(
+        &self,
+        value: smelt_hir::ExprId,
+        object_use: &ObjectUse,
+        body: &mut Body,
+    ) {
+        let types = &self.ctx.krate.types;
+        let Some(expr) = body.expr_at(value) else {
+            return;
+        };
+        let ExprKind::UnknownCast {
+            value: erased,
+            target,
+        } = expr.kind
+        else {
+            return;
+        };
+        if !matches!(types.get(target), Some(Type::Class { .. }))
+            || types.get(Self::expr_ty(body, erased)) != Some(&Type::Unknown)
+        {
+            return;
+        }
+        let (ty, span) = (
+            Self::expr_ty(body, erased),
+            Self::body_expr_span(body, erased),
+        );
+        let present = body.push_expr(Expr {
+            kind: ExprKind::PresentValue {
+                value: erased,
+                message: AbsentMessage {
+                    message: object_use.message(Absence::Undefined),
+                    null: Some(object_use.message(Absence::Null)),
+                },
+            },
+            ty,
+            span,
+        });
+        if let Some(conversion) = body.expr_at_mut(value) {
+            conversion.kind = ExprKind::UnknownCast {
+                value: present,
+                target,
+            };
         }
     }
 

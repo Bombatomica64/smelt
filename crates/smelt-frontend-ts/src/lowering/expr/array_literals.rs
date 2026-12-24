@@ -90,9 +90,13 @@ impl ModuleBuilder<'_> {
                     None,
                     body,
                 )?;
-                // An `unknown` value is converted where the list takes it.
+                // An `unknown` value is converted where the list takes it, and
+                // `null as any` is the `null` it is.
+                let erased =
+                    self.ctx.krate.types.get(Self::expr_ty(body, asserted)) == Some(&Type::Unknown);
                 Ok(match body.expr_at(asserted).map(|expr| &expr.kind) {
                     Some(&ExprKind::UnknownCast { value, .. }) => value,
+                    Some(&ExprKind::TypeAssert { value }) if erased => value,
                     _ => asserted,
                 })
             }

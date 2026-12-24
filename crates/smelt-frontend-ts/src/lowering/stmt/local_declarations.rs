@@ -1018,7 +1018,12 @@ impl ModuleBuilder<'_> {
         // is one. Only a list element can be missing without its type saying so.
         if let Some(value) = value
             && (matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
-                || matches!(declarator.init, Some(Expression::TSNonNullExpression(_))))
+                || matches!(
+                    declarator.init,
+                    Some(
+                        Expression::TSNonNullExpression(_) | Expression::StaticMemberExpression(_)
+                    )
+                ))
             && !self.is_nullishable_type(Self::expr_ty(body, value))
             && !Self::reads_element(value, body)
         {
@@ -1029,9 +1034,11 @@ impl ModuleBuilder<'_> {
             return annotated_ty;
         };
         let declaration = self.span(binding.span.start, binding.span.end);
-        if !self.test_needs_absence(declared, test) {
-            if test == PresenceTest::HandedOver
-                && self.ctx.krate.types.get(declared) == Some(&Type::Float)
+        if self.is_nullishable_type(declared) || !self.test_needs_absence(declared, test) {
+            if matches!(
+                test,
+                PresenceTest::HandedOver | PresenceTest::TestedAndHandedOver
+            ) && self.ctx.krate.types.get(declared) == Some(&Type::Float)
             {
                 self.note_hole_local(declaration);
             }

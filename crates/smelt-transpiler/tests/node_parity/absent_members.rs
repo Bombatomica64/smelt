@@ -124,3 +124,36 @@ fn absence_asked_of_parameters() -> TestResult {
 fn function_records_that_may_be_absent() -> TestResult {
     verified_program("function_records_that_may_be_absent", &[]).map(drop)
 }
+
+/// `m.get(k)!`, `xs.find(..)!` and `xs[i]!` used where an absent value has an
+/// answer (`typeof`, `===`, a condition, printing, text, arithmetic) give
+/// Node's, and throw nothing. Type preservation: the asserted value stays the
+/// `Option` it is there.
+#[test]
+fn asserted_values_where_read() -> TestResult {
+    let program = verified_program("asserted_values_where_read", &[])?;
+    ensure(
+        !program.contains("absent after narrowing"),
+        format!("an asserted value is unwrapped where it is only read:\n{program}"),
+    )
+}
+
+/// A list that gets shorter after a test found the item has none at the next
+/// read: `typeof d[1]`, `d[1] === undefined` and `d[1] ? a : b` ask again. Type
+/// preservation: the elements stay the union the source declares.
+#[test]
+fn list_shorter_after_a_test() -> TestResult {
+    let program = verified_program("list_shorter_after_a_test", &[])?;
+    ensure(
+        program.contains("fn type_of(d: SmeltList<SmeltUnion"),
+        format!("the list lost its element type:\n{program}"),
+    )
+}
+
+/// An absent value handed on where a present one is required throws a
+/// `TypeError` there, for every source of one and every place that takes it.
+/// Node goes on with `undefined`; the lines that differ are those throws.
+#[test]
+fn absent_hand_over() -> TestResult {
+    verify_decided_difference("absent_hand_over")
+}

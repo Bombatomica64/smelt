@@ -50,6 +50,7 @@ impl ModuleBuilder<'_> {
                 space = Some(lowered);
             }
         }
+        let value = self.absence_kept(value, body);
         let value_ty = Self::expr_ty(body, value);
         if !self.is_json_serializable_type(value_ty)
             && self.is_json_serializable_type_but_bigints(value_ty)

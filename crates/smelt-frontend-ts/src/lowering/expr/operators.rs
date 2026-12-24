@@ -128,7 +128,18 @@ impl ModuleBuilder<'_> {
         binary: &oxc::ast::ast::BinaryExpression<'_>,
         body: &mut Body,
     ) -> (smelt_hir::ExprId, smelt_hir::ExprId) {
+        let (mut lhs, mut rhs) = (lhs, rhs);
         if op == BinOp::Add {
+            // `"x" + m.get(k)!` writes the word of an absent value.
+            let is_string = |this: &Self, operand, body: &Body| {
+                this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
+            };
+            if is_string(self, lhs, body) {
+                rhs = self.absence_kept(rhs, body);
+            }
+            if is_string(self, rhs, body) {
+                lhs = self.absence_kept(lhs, body);
+            }
             let present_string = |this: &Self, operand| {
                 this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
                     && !this.is_unproven_read(body, operand)
@@ -142,6 +153,13 @@ impl ModuleBuilder<'_> {
         }
         let (mut lhs, mut rhs) = self.null_absent_concat_operands(op, lhs, rhs, binary, body);
         if self.binary_operands_are_numeric(op, lhs, rhs, body) {
+            // `m.get(k)! + 1` is `NaN` for an absent number.
+            for operand in [&mut lhs, &mut rhs] {
+                if self.ctx.krate.types.get(Self::expr_ty(body, *operand)) == Some(&Type::Float) {
+                    *operand = self.absence_kept(*operand, body);
+                    *operand = self.erased_number_operand(*operand, body);
+                }
+            }
             lhs = self.number_operand_of_read(lhs, body);
             rhs = self.number_operand_of_read(rhs, body);
         }
@@ -181,6 +199,30 @@ impl ModuleBuilder<'_> {
             }),
             _ => false,
         }
+    }
+
+    /// `operand`, a member of an erased value asserted to be a `number`
+    /// (`(x as { length: number }).length + 1`), without the check that it is
+    /// there: converting the erased value makes a missing one `NaN`.
+    fn erased_number_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let read = self.asserted_value(body, operand);
+        if read == operand {
+            return operand;
+        }
+        let ty = Self::expr_ty(body, operand);
+        let span = Self::body_expr_span(body, operand);
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: read,
+                target: ty,
+            },
+            ty,
+            span,
+        })
     }
 
     /// An operand of a numeric operator whose value is a `number` that may be
@@ -274,8 +316,10 @@ impl ModuleBuilder<'_> {
         }
         let value = self.expression(operand, body)?;
         let relational = matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
-        Ok(if comparing || relational {
+        Ok(if comparing {
             self.inspected_value(body, value)
+        } else if relational {
+            self.asserted_value(body, value)
         } else {
             value
         })
@@ -362,10 +406,7 @@ impl ModuleBuilder<'_> {
             return value;
         }
         // The same for any value the source tests.
-        if self
-            .presence_test_at(span)
-            .is_some_and(|test| self.test_needs_absence(non_null_ty, test))
-        {
+        if self.keeps_tested_absence(span, non_null_ty) {
             self.note_asserted_present(value, body);
             return value;
         }
@@ -375,6 +416,7 @@ impl ModuleBuilder<'_> {
             span,
         });
         self.note_asserted_present(asserted, body);
+        self.require_asserted(asserted, body);
         asserted
     }
 

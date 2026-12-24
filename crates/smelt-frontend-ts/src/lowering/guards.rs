@@ -11,9 +11,7 @@ use crate::lowering::resolve::HostGlobal;
 use oxc::ast::ast::{Expression, TSType, TSTypeName};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
-use smelt_hir::{
-    Absence, BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp, UnknownKind,
-};
+use smelt_hir::{Absence, BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp, UnknownKind};
 
 impl ModuleBuilder<'_> {
     /// Return whether a source constructor name resolves to a modeled TypeScript stdlib class.
@@ -1357,9 +1355,7 @@ impl ModuleBuilder<'_> {
         // The optionality kept is the operand's own: the absences its
         // optional layers admit (`T | null | undefined` stays both).
         let value_ty = Self::expr_ty(body, value);
-        let tested = self
-            .presence_test_at(self.span(span.start, span.end))
-            .is_some_and(|test| self.test_needs_absence(target, test));
+        let tested = self.keeps_tested_absence(self.span(span.start, span.end), target);
         let drops_absence = matches!(
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
@@ -1394,6 +1390,7 @@ impl ModuleBuilder<'_> {
         };
         if drops_absence {
             self.note_asserted_present(assertion, body);
+            self.require_asserted(assertion, body);
         }
         Ok(assertion)
     }

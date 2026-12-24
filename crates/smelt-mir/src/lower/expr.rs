@@ -356,6 +356,20 @@ impl LoweringCtx<'_> {
                     )?
                 }
             }
+            // The optional it unwraps may be absent whatever the source asserts.
+            ExprKind::TypeAssert { value }
+                if let Some(message) = self.body.required_elements.get(&expr_id.0).cloned() =>
+            {
+                let value = self.lower_expr(*value)?;
+                self.place_callback_op(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PresentValue {
+                        value,
+                        message: message.into(),
+                    },
+                )?
+            }
             ExprKind::TypeAssert { value } => {
                 let source_ty = self.hir_expr(*value)?.ty;
                 let lowered_value = self.lower_expr(*value)?;

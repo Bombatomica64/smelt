@@ -69,7 +69,7 @@ fn a_value_that_can_run_code_or_throw_stays() {
         ("const v = r == s;", "=="),
         ("const v = g();", "= closure_call"),
         ("const v = xs[0];", "= copy %4["),
-        ("const v = m!;", "= move %5"),
+        ("const v = m!;", "= present move %5"),
         (
             "const h = () => late; const v = late; let late = \"a\"; h();",
             "%8 = copy %7",

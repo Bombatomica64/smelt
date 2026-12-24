@@ -75,6 +75,8 @@ pub(in crate::lowering) enum PresenceTest {
     /// element, an assigned value) where its type may be required, which is
     /// where an absent one throws.
     HandedOver,
+    /// Handed on or given an optional value, and tested by truthiness besides.
+    TestedAndHandedOver,
     /// An explicit nullish comparison (`x === undefined`, `x == null`): only
     /// an optional type can answer it, whatever the declared type.
     NullishComparison,
@@ -93,6 +95,9 @@ pub(in crate::lowering) struct PresenceTests {
     /// or through a widened local, with the strongest one. Every assertion
     /// around the value has an entry, and so has the value itself.
     pub(in crate::lowering) observed: HashMap<(u32, u32), PresenceTest>,
+    /// The spans in `observed` of values such a test reads directly: no local of
+    /// a declared type stands between them.
+    pub(in crate::lowering) in_place: HashSet<(u32, u32)>,
 }
 
 /// The strongest test the functions of each name put each parameter to.
@@ -137,6 +142,9 @@ struct Frame {
     /// Names given a keyed read (`a[k]`) nothing asserts present: handed on, it
     /// is the value its type gives a missing element.
     unasserted: HashSet<String>,
+    /// Names given a value `!` asserts whose own type says it may be absent
+    /// (`m.get(k)!`): no default stands in for it, whatever test it meets.
+    optional: HashSet<String>,
     /// Names given a value only `as` asserts, with the spans of those values.
     asserted: HashMap<String, Vec<(u32, u32)>>,
     /// Names whose presence this function tests, with the strongest test.
@@ -154,6 +162,20 @@ struct Frame {
 }
 
 impl Frame {
+    /// Whether `value` reads a member of an object only `as` asserts to have it
+    /// (`(x as Named).name`, or `y.name` of a `const y = x as Named`).
+    fn reads_asserted_member(&self, value: &Expression<'_>) -> bool {
+        let Expression::StaticMemberExpression(member) = value.without_parentheses() else {
+            return false;
+        };
+        !member.optional
+            && match member.object.without_parentheses() {
+                Expression::TSAsExpression(_) | Expression::TSTypeAssertion(_) => true,
+                Expression::Identifier(object) => self.asserted.contains_key(object.name.as_str()),
+                _ => self.reads_asserted_member(&member.object),
+            }
+    }
+
     /// The strongest test of `name`, a local whose value may be absent: `None`
     /// where some mention passes the value on to a slot of its declared type,
     /// and no mention tests it.
@@ -166,8 +188,11 @@ impl Frame {
             count(&self.handed)
         };
         let settled = count(&self.answered).saturating_add(handed) == count(&self.mentions);
-        if handed > 0 && (settled || tested.is_some()) {
-            return tested.max(Some(PresenceTest::HandedOver));
+        let optional = tested.is_some() && self.optional.contains(name);
+        if optional || handed > 0 && (settled || tested.is_some()) {
+            return Some(tested.map_or(PresenceTest::HandedOver, |test| {
+                test.max(PresenceTest::TestedAndHandedOver)
+            }));
         }
         tested.or_else(|| settled.then_some(PresenceTest::Object))
     }
@@ -324,6 +349,7 @@ impl PresenceTestedLocalCollector {
         } else {
             for span in value_spans(expression) {
                 strengthen(&mut self.tests.observed, span, test);
+                self.tests.in_place.insert(span);
             }
         }
     }
@@ -364,12 +390,23 @@ impl PresenceTestedLocalCollector {
                 .entry(name.to_owned())
                 .or_default()
                 .extend(value_spans(value));
+        } else if frame.reads_asserted_member(value) {
+            frame
+                .unproven
+                .entry(name.to_owned())
+                .or_default()
+                .extend(value_spans(value));
         } else if is_unproven(value) {
             if matches!(
                 value.without_parentheses(),
                 Expression::ComputedMemberExpression(_)
             ) {
                 frame.unasserted.insert(name.to_owned());
+            } else if !matches!(
+                peel(value, Wrappers::Transparent),
+                Expression::ComputedMemberExpression(_)
+            ) {
+                frame.optional.insert(name.to_owned());
             }
             frame
                 .unproven
