@@ -1,0 +1,4 @@
+{ next: [Getter] } 1 2
+{ next: 7 } { next: [Getter], label: [Getter] } { next: 3, label: null } { next: 4, label: 'x' }
+[ { next: 7 }, { next: [Getter] } ]
+{ xs: [Getter] } { xs: [ 1, 2 ] }

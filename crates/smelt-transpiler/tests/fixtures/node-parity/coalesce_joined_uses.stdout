@@ -1,0 +1,10 @@
+nb ka null undefined
+[ false, false, false ] [ false, false, true ] [ true, false, false ] [ false, true, false ]
+2 q null undefined
+nb ka none s
+nb ka list 2 text null text t
+nb { kind: 'ka' } null true
+nb 2 true x 1 null
+nb 4 undefined nb true
+stringnb 0
+number5 1

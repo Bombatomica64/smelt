@@ -273,12 +273,18 @@ impl ModuleBuilder<'_> {
             // declared, as the `float` it equals ([`Self::number_at_slot`]).
             (Some(Type::PyInt), Some(Type::Bool)) | (Some(Type::Float), Some(Type::Bool | Type::PyInt)) => true,
             (Some(Type::Optional(inner, _)), value_ty) => {
-                value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner) || self.has_int_at_float(value, target)
+                value_ty.is_some_and(Type::is_bare_absent)
+                    || self.is_value_of(value, *inner)
+                    || matches!(value_ty, Some(Type::Optional(payload, _))
+                        if self.has_int_at_float(*payload, *inner) && self.is_value_of(*payload, *inner))
             }
-            // A tuple is one when each of its items is.
+            // A tuple is one when each of its items is. Asked before the next
+            // arm, which one `int` at a `float` is enough for, whatever the
+            // other items are.
             (Some(Type::Tuple(slots)), Some(Type::Tuple(items))) => {
                 slots.len() == items.len() && items.iter().zip(slots).all(|(item, slot)| self.is_value_of(*item, *slot))
             }
+            _ if self.has_int_at_float(value, target) => true,
             (target_ty, Some(Type::Union(arms))) => arms.iter().all(|arm| {
                 let widens = self.number_part(target, *arm).is_some() && target_ty != Some(&Type::Float);
                 !widens && self.is_value_of(*arm, target)

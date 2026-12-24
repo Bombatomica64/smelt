@@ -87,6 +87,27 @@ def bools_in_int_slots() -> None:
     print(sorted(numbers), 1 in numbers, flag in numbers)
 
 
+def counted(word: str) -> tuple[int, str]:
+    return (len(word), word[:1])
+
+
+def ints_in_float_slots() -> None:
+    seen: set[tuple[float, str]] = {counted("x"), (2.5, "y")}
+    seen.add(counted("x"))
+    seen.add(counted("zz"))
+    print(len(seen), (1.0, "x") in seen, (2.0, "z") in seen, (1.0, "y") in seen)
+    seen.discard((1.0, "x"))
+    print(len(seen), seen == {(2.0, "z"), (2.5, "y")})
+    maybe: set[tuple[float, str] | None] = {None}
+    maybe.add(counted("x"))
+    print(len(maybe), (1.0, "x") in maybe)
+    places: dict[tuple[float, str], int] = {counted("x"): 1}
+    places[counted("x")] = 2
+    places[counted("zz")] = 3
+    places[(1.0, "x")] += 5
+    print(len(places), places[(1.0, "x")], places[(2.0, "z")], (1.0, "z") in places)
+
+
 def dict_keys() -> None:
     cells: dict[tuple[int, int], str] = {(1, 2): "a"}
     cells[(1, 2)] = "b"
@@ -107,6 +128,7 @@ def main() -> None:
     floats()
     numbers_are_one_key()
     bools_in_int_slots()
+    ints_in_float_slots()
     dict_keys()
 
 

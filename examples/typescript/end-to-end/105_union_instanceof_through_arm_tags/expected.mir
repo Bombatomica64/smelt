@@ -22,33 +22,47 @@ fn size (FuncId(1)) -> String
   locals
     %0 param value: String | List<String>
     %1 temp: Bool
-    %2 temp: String
-    %3 temp: String
+    %2 temp: List<String>
+    %3 temp: Float
+    %4 temp: String
+    %5 temp: String
+    %6 temp: Float
+    %7 temp: String
   bb0:
     %1 = unknown_is Array copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = "list:" + copy %0.field6
-    return move %2
+    %2 = unknown_cast move %0 as t4
+    %3 = len move %2
+    %4 = "list:" + move %3
+    return move %4
   bb2:
-    %3 = "text:" + copy %0.field6
-    return move %3
+    %5 = unknown_cast move %0 as t0
+    %6 = len move %5
+    %7 = "text:" + move %6
+    return move %7
 
 fn lookup (FuncId(2)) -> String
   locals
     %0 param value: Float | Map<String, Float>
     %1 temp: Bool
-    %2 temp: String
-    %3 temp: String
+    %2 temp: Map<String, Float>
+    %3 temp: Float
+    %4 temp: String
+    %5 temp: Float
+    %6 temp: String
   bb0:
     %1 = instanceof copy %0, class7
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = "map:" + copy %0.field1
-    return move %2
+    %2 = unknown_cast move %0 as t8
+    %3 = len move %2
+    %4 = "map:" + move %3
+    return move %4
   bb2:
-    %3 = "num:" + move %0
-    return move %3
+    %5 = unknown_cast move %0 as t7
+    %6 = "num:" + move %5
+    return move %6
 
 async fn run (FuncId(3)) -> None
   locals
