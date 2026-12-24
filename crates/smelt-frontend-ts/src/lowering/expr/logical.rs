@@ -1055,6 +1055,11 @@ impl ModuleBuilder<'_> {
             };
             let left_span = self.span(logical.left.span().start, logical.left.span().end);
             let right_span = self.span(logical.right.span().start, logical.right.span().end);
+            // Through one absence, so that either absence of the left side is the
+            // outer one, the one a fallback replaces.
+            let present = self.non_nullish_type(left).unwrap_or(left);
+            let absent = smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, present);
+            optional = self.optional_seen_as(optional, absent, left_span, body);
             optional = self.optional_seen_as(optional, left, left_span, body);
             fallback = self.optional_seen_as(fallback, joined, right_span, body);
             joined
@@ -1237,11 +1242,14 @@ impl ModuleBuilder<'_> {
     ) -> Option<smelt_hir::TypeId> {
         let (base, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty);
-        let concrete = |arm| self.declared_class_type(arm) || !self.erased_or_union_surface(arm);
         let same_kind = base == ty
             || self.numeric_type_compatible(ty, base)
             || (self.declared_class_type(ty) && self.declared_class_type(base));
-        if !(undefined || null) || !same_kind || !concrete(ty) || !concrete(base) {
+        if !(undefined || null)
+            || !same_kind
+            || !self.has_type_of_its_own(ty)
+            || !self.has_type_of_its_own(base)
+        {
             return None;
         }
         Some(smelt_hir::type_normalize::rebuild_optional(
@@ -1250,6 +1258,15 @@ impl ModuleBuilder<'_> {
             undefined,
             null,
         ))
+    }
+
+    /// Whether every value of `ty` is of a type the program declares or a
+    /// primitive or container one, rather than an erased one.
+    fn has_type_of_its_own(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.has_type_of_its_own(*arm)),
+            _ => self.declared_class_type(ty) || !self.erased_or_union_surface(ty),
+        }
     }
 
     /// `value` seen as `wanted`, where it has an absence of its own to carry over.

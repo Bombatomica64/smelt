@@ -1728,7 +1728,7 @@ impl ModuleBuilder<'_> {
         let types = &self.ctx.krate.types;
         let record_of = |receiver: ExprId| {
             let ty = body.exprs[receiver.0 as usize].ty;
-            match types.get(smelt_hir::type_normalize::peel_optional(types, ty).0) {
+            match types.get(peel_optional(types, ty).0) {
                 Some(Type::Class { name, .. }) => Some(*name),
                 _ => None,
             }
@@ -2194,7 +2194,7 @@ impl ModuleBuilder<'_> {
                 args,
                 ..
             } => {
-                let receiver = smelt_hir::type_normalize::peel_optional(types, ty_of(*receiver)).0;
+                let receiver = peel_optional(types, ty_of(*receiver)).0;
                 let Some((params, names, name)) = self.method_parameters(receiver, *method) else {
                     return vec![Slot::Unstated; count];
                 };
@@ -2214,7 +2214,7 @@ impl ModuleBuilder<'_> {
             ExprKind::BaseConstructorInit { base, args, .. } => constructed(1, *base, args.len()),
             // `v?.take(..)` on an interface calls an optional function.
             ExprKind::ClosureCall { callee, args } => {
-                match types.get(smelt_hir::type_normalize::peel_optional(types, ty_of(*callee)).0) {
+                match types.get(peel_optional(types, ty_of(*callee)).0) {
                     Some(Type::Function(function)) => std::iter::once(Slot::Read)
                         .chain((0..args.len()).map(|index| {
                             function.params.get(index).map_or(Slot::Unstated, |ty| {

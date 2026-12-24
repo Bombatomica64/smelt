@@ -5,6 +5,8 @@ undefined undefined x2 x1
 6.5 6.5 2 2 1
 none none b 
 undefined null 0 0
+undefined null b 0 7
+undefined null 2 1 1
 1 9 0 2
 8 7
 8,7,8,7,8 0

@@ -20,6 +20,8 @@ function orUndefined(a: Maybe<Point>, b?: Point): string {
 function dots(a?: Point, b?: Dot, c?: Dot | null): Point { return a ?? b ?? c ?? { x: 6.5 }; }
 function words(a: Maybe<string>, b: Maybe<string>): string { return a ?? b ?? "none"; }
 function counts(a?: number, b?: number | null): number | null | undefined { return a ?? b; }
+function mixed(a: Maybe<string | number>, b: Maybe<string | number>): Maybe<string | number> { return a ?? b; }
+function nulls(a: Point | null, b: Maybe<Point>): Maybe<Point> { return a ?? b; }
 function lists(a?: number[], b?: number[] | null): number[] { return a ?? b ?? [9]; }
 
 const p: Point = { x: 1 };
@@ -31,6 +33,8 @@ console.log(orUndefined(null), orUndefined(undefined), orUndefined(null, q), orU
 console.log(dots().x, dots(undefined, undefined, null).x, dots(undefined, q).x, dots(undefined, undefined, q).x, dots(p, q).x);
 console.log(words(null, undefined), words(undefined, null), words(null, "b"), words("", "b"));
 console.log(counts(), counts(undefined, null), counts(undefined, 0), counts(0, 5));
+console.log(mixed(null, undefined), mixed(undefined, null), mixed(null, "b"), mixed(0, null), mixed(undefined, 7));
+console.log(nulls(null, undefined), nulls(null, null), nulls(null, q)?.x, nulls(p, null)?.x, nulls(p, undefined)?.x);
 console.log(lists().length, lists(undefined, null)[0], lists(undefined, [])!.length, lists([1, 2], null).length);
 
 // The object is the same one, on either side.

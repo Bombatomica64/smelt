@@ -31,8 +31,8 @@ fn absent_primitive_conversions() -> TestResult {
 /// Behaviour, against Node: `a ?? b` where `b` may be absent too. The result is
 /// `null` or `undefined` as `b` is, a chain goes on to its next fallback, and a
 /// fallback is evaluated only when it is needed. A `T | null | undefined`
-/// fallback used to lose its `null`, and `a ?? b ?? c` threw when both were
-/// absent.
+/// fallback used to lose its `null`, and `a ?? b ?? c` threw, even with `a`
+/// present.
 #[test]
 fn absent_fallbacks() -> TestResult {
     verified_program("absent_fallbacks", &[]).map(|_| ())
