@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14966,
+      "concrete": 14970,
       "generic": 521,
       "erased": 6337
     },
@@ -4786,7 +4786,7 @@
     },
     "packages/remeda/src/pipe.ts": {
       "values": {
-        "concrete": 55,
+        "concrete": 59,
         "generic": 0,
         "erased": 40
       },
