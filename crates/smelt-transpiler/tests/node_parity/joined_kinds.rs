@@ -1,6 +1,7 @@
 //! What a join of values of several types answers, and what a collection takes.
 
-use super::*;
+use crate::common::TestResult;
+use crate::verify_node_parity;
 
 /// Behaviour, against Node: `w ?? (up ? record : 7)` answers every kind of value
 /// its arms hold. The join kept the type of its left side, so the number did not
