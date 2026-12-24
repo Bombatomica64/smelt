@@ -1,6 +1,6 @@
 // The base, the subclass and the caller of a `this` method are in three modules.
-import { Query } from "./this_across_modules/query.ts";
-import { Select, shared } from "./this_across_modules/select.ts";
+import { Query } from "./query.ts";
+import { Select, shared } from "./select.ts";
 
 class Paged extends Select {
   page = 1;
