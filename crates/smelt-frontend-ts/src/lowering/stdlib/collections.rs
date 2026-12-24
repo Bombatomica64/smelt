@@ -332,6 +332,62 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The key a lookup of `key` asks a map with keys of type `key_ty` for, and
+    /// where the map holds no such key whatever is in it.
+    ///
+    /// A map keyed by `int32` stores whole numbers in range, so a `number` that
+    /// is none is not there: where `key !== (key | 0)`. `None` for a literal that
+    /// is one, and for a map of any other key.
+    fn int32_lookup_key(
+        &mut self,
+        key: smelt_hir::ExprId,
+        key_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, Option<UnheldKey>) {
+        let types = &self.ctx.krate.types;
+        let held = types.get(Self::expr_ty(body, key));
+        if !matches!(types.get(key_ty), Some(Type::FixedInt(_)))
+            || !matches!(held, Some(Type::Float | Type::Int))
+        {
+            return (key, None);
+        }
+        let Some(source) = body.expr_at(key) else {
+            return (key, None);
+        };
+        let (span, is_whole) = (source.span, is_int32_literal(&source.kind));
+        let number = self.ctx.krate.types.intern(Type::Float);
+        let as_number = |operand, body: &mut Body| {
+            body.push_expr(Expr {
+                kind: ExprKind::PrimitiveCast {
+                    op: smelt_hir::PrimitiveCastOp::ToFloat,
+                    operand,
+                },
+                ty: number,
+                span,
+            })
+        };
+        let read = as_number(key, body);
+        let whole = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: read },
+            ty: key_ty,
+            span,
+        });
+        if is_whole {
+            return (whole, None);
+        }
+        let back = as_number(whole, body);
+        let differs = body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: smelt_hir::BinOp::JsStrictNotEq,
+                lhs: read,
+                rhs: back,
+            },
+            ty: self.ctx.krate.types.intern(Type::Bool),
+            span,
+        });
+        (whole, Some(UnheldKey { read, differs }))
+    }
+
     /// Lower direct TypeScript `Set` mutation methods.
     ///
     /// `receiver` is the pre-lowered set receiver (narrowed for optional chains).
@@ -454,7 +510,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let key_ty = *dict_key_ty;
-        let key = self.map_key_argument(key_argument, key_ty, body)?;
+        let argument = self.map_key_argument(key_argument, key_ty, body)?;
+        let (key, unheld) = self.int32_lookup_key(argument, key_ty, body);
         if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -471,6 +528,16 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         };
+        if let Some(unheld) = unheld {
+            let missing = Literal::Bool(false);
+            return Ok(Some(self.missing_where(
+                (dict, unheld.read),
+                |_, _| unheld.differs,
+                missing,
+                found,
+                body,
+            )));
+        }
         let sought = (dict, key, key_ty);
         Ok(Some(self.found_or_missing(
             sought,
@@ -510,7 +577,8 @@ impl ModuleBuilder<'_> {
         };
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.map_key_argument(key_argument, key_ty, body)?;
+        let argument = self.map_key_argument(key_argument, key_ty, body)?;
+        let (key, unheld) = self.int32_lookup_key(argument, key_ty, body);
         if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
@@ -531,6 +599,16 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         };
+        if let Some(unheld) = unheld {
+            let missing = Literal::Undefined;
+            return Ok(Some(self.missing_where(
+                (dict, unheld.read),
+                |_, _| unheld.differs,
+                missing,
+                found,
+                body,
+            )));
+        }
         let sought = (dict, key, key_ty);
         Ok(Some(self.found_or_missing(
             sought,
@@ -623,7 +701,8 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let key = self.map_key_argument(key_argument, key_ty, body)?;
-                let mut key = self.present_at_slot(key, Some(key_ty), body);
+                let key = self.present_at_slot(key, Some(key_ty), body);
+                let (mut key, unheld) = self.int32_lookup_key(key, key_ty, body);
                 if !self.map_key_type_compatible(key_ty, Self::expr_ty(body, key)) {
                     key = body.push_expr(Expr {
                         kind: ExprKind::TypeAssert { value: key },
@@ -643,6 +722,16 @@ impl ModuleBuilder<'_> {
                     ty,
                     span: self.span(call.span.start, call.span.end),
                 };
+                if let Some(unheld) = unheld {
+                    let missing = Literal::Bool(false);
+                    return Ok(Some(self.missing_where(
+                        (dict, unheld.read),
+                        |_, _| unheld.differs,
+                        missing,
+                        found,
+                        body,
+                    )));
+                }
                 let sought = (dict, key, key_ty);
                 Ok(Some(self.found_or_missing(
                     sought,
@@ -1752,5 +1841,25 @@ impl ModuleBuilder<'_> {
             entries.push((key, value));
         }
         Ok(entries)
+    }
+}
+
+/// Where a map cannot hold the key it is asked for.
+#[derive(Clone, Copy)]
+struct UnheldKey {
+    /// The key as the source has it.
+    read: smelt_hir::ExprId,
+    /// Whether it is no key of the map's type.
+    differs: smelt_hir::ExprId,
+}
+
+/// Whether `kind` is a literal `int32`.
+fn is_int32_literal(kind: &ExprKind) -> bool {
+    match kind {
+        ExprKind::Literal(Literal::Int(value)) => i32::try_from(*value).is_ok(),
+        ExprKind::Literal(Literal::Float(value)) => {
+            value.fract() == 0.0_f64 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(value)
+        }
+        _ => false,
     }
 }
