@@ -409,7 +409,19 @@ impl ModuleBuilder<'_> {
             return false;
         };
         let name = *name;
-        self.class_by_symbol(name).is_some() || self.find_interface(name).is_some()
+        self.class_by_symbol(name).is_some()
+            || self.find_interface(name).is_some()
+            || self.names_class_ahead(name)
+    }
+
+    /// Whether `name` is a class of this module whose item does not exist yet:
+    /// the class whose body is being lowered, or one declared further down.
+    pub(in crate::lowering) fn names_class_ahead(&self, name: smelt_hir::Symbol) -> bool {
+        self.ctx
+            .krate
+            .symbols
+            .get(name)
+            .is_some_and(|source_name| self.classes.is_known(source_name))
     }
 
     /// Return whether a type comes from an erased JavaScript surface.
