@@ -13,9 +13,9 @@ use crate::verified_program;
 #[test]
 fn array_iterators() -> TestResult {
     let program = verified_program("array_iterators", &[])?;
-    let walk = generated_fn(&program, "grow_while_walking");
+    let walk = generated_fn(&program, "grow_while_walking")?;
     ensure(
-        !walk.is_empty() && !walk.contains("collect") && !walk.contains("smelt_live_iterator"),
+        !walk.contains("collect") && !walk.contains("smelt_live_iterator"),
         format!("the loop must read the array as it goes on:\n{walk}"),
     )
 }
