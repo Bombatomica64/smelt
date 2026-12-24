@@ -88,9 +88,10 @@ fn bits (FuncId(2)) -> i32
     %23 temp: Float
     %24 temp: Float
     %25 temp: Float
-    %26 temp: Float
-    %27 temp: Float
+    %26 temp: i64
+    %27 temp: i64
     %28 temp: i32
+    %29 temp: Float
   bb0:
     %6 = copy %0 & 255.0
     %7 = move %6 * 3.0
@@ -113,8 +114,9 @@ fn bits (FuncId(2)) -> i32
     %24 = move %22 ^ move %23
     %25 = primitive_cast_float move %5
     %26 = move %24 ^ move %25
-    %27 = move %26 | 0.0
-    %28 = primitive_cast_int32 move %27
+    %27 = move %26
+    %29 = primitive_cast_float copy %27
+    %28 = primitive_cast_int32 move %29
     return move %28
 
 fn count (FuncId(3)) -> i32
@@ -172,12 +174,14 @@ fn count (FuncId(3)) -> i32
 
 fn wrap_around (FuncId(4)) -> i32
   locals
-    %0 param n: Float
-    %1 temp: Float
+    %0 param n: i64
+    %1 temp: i64
     %2 temp: i32
+    %3 temp: Float
   bb0:
-    %1 = move %0 | 0.0
-    %2 = primitive_cast_int32 move %1
+    %1 = move %0
+    %3 = primitive_cast_float copy %1
+    %2 = primitive_cast_int32 move %3
     return move %2
 
 fn new (FuncId(5)) -> Cursor
@@ -264,7 +268,7 @@ fn main (FuncId(6)) -> None
     %66 temp: None
     %67 temp: i32
     %68 temp: Float
-    %69 temp: Float
+    %69 temp: i64
     %70 temp: i32
     %71 temp: Float
     %72 temp: None
@@ -352,10 +356,10 @@ fn main (FuncId(6)) -> None
     %65 = primitive_cast_float move %64
     %66 = call @console_log(move %63, move %65) -> bb18
   bb18:
-    %67 = call fn4(7.0) -> bb19
+    %67 = call fn4(7) -> bb19
   bb19:
     %68 = primitive_cast_float move %67
-    %69 = -2147483648.0
+    %69 = -2147483648
     %70 = call fn4(move %69) -> bb20
   bb20:
     %71 = primitive_cast_float move %70
