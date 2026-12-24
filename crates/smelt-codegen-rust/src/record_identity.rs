@@ -93,7 +93,7 @@ pub(crate) fn identity_compared_records(mir: &Mir) -> HashSet<Symbol> {
 }
 
 /// Every body of the program: its locals, its blocks and its language.
-fn bodies(mir: &Mir) -> impl Iterator<Item = (&[LocalDecl], &[BasicBlock], Language)> {
+pub(crate) fn bodies(mir: &Mir) -> impl Iterator<Item = (&[LocalDecl], &[BasicBlock], Language)> {
     let functions = mir.functions.iter().map(|function| {
         (
             function.locals.as_slice(),
@@ -365,7 +365,7 @@ fn compares_identity(operation: &Rvalue, language: Language) -> bool {
 }
 
 /// The type `operand` reads at, through the field or element it names.
-fn operand_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
+pub(crate) fn operand_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<TypeId> {
     let local_type = |local: LocalId| {
         locals
             .get(usize::try_from(local.0).ok()?)

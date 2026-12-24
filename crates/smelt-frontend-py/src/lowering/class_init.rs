@@ -212,8 +212,10 @@ return_ty: class_ty,
 
             let mut params = Vec::with_capacity(base_constructor.params.len());
             let mut args = Vec::with_capacity(base_constructor.params.len());
-            let own_params = base_constructor.params.iter().filter(|param| !this.ctx.krate.symbols.get(param.name).is_some_and(|name| name.starts_with(CLASS_VALUE_PARAM)));
-            for inherited in own_params {
+            let own_params = base_constructor.params.iter().filter(|param| !this.ctx.krate.symbols.get(param.name).is_some_and(|name| name.starts_with(CLASS_VALUE_PARAM))).collect::<Vec<_>>();
+            for declared in own_params {
+                // What the class says of its base's type parameters.
+                let inherited = &Param { ty: this.member_type(class_ty, base_sym, declared.ty), ..declared.clone() };
                 let local = body.push_local(LocalDecl {
                     name: Some(inherited.name),
                     ty: inherited.ty,
@@ -234,10 +236,8 @@ return_ty: class_ty,
 
             this.declare_class_value_params(class_sym, &mut params, &mut body)?;
             this.pass_class_values(class_sym, base_sym, &mut args, span, &mut body)?;
-            let base_ty = this.intern_type(Type::Class {
-                name: base_sym,
-                args: Vec::new(),
-            });
+            let own_base = this.own_class_type(base_sym);
+            let base_ty = this.member_type(class_ty, base_sym, own_base);
             let constructed = body.push_expr(HirExpr {
                 kind: ExprKind::New {
                     class: base_sym,
@@ -263,7 +263,7 @@ return_ty: class_ty,
             );
 
             let kept = this.fields_kept_from_base(class_sym, base_sym);
-            for field in this.inherited_base_fields(&base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
+            for field in this.inherited_base_fields(class_ty, &base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
                 let receiver = body.push_expr(HirExpr {
                     kind: ExprKind::Local(self_local),
                     ty: class_ty,

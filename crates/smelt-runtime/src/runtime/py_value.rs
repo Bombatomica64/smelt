@@ -55,6 +55,11 @@ pub trait SmeltPyObject {
     //~ The object's own `__add__`; `None` when it has none for this operand.
     fn object_add(&self, _other: &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { None }
     // @smelt:end
+    // @smelt:if py_typed_params
+    //~ What `==` compares of a generic dataclass, whose instances at two type
+    //~ arguments (`Box[int]` and `Box[float]`) are of two Rust types.
+    fn compared_fields(&self) -> Option<Vec<SmeltPyValue>> { None }
+    // @smelt:end
     //~ `==` with an object of the same Rust type; containers never ask.
     fn object_eq(&self, other: &dyn SmeltPyObject) -> bool;
 }
@@ -369,6 +374,18 @@ trait SmeltPyTyped: Clone + 'static {
     //~ own class writes it from the value in place.
     fn smelt_str(&self) -> String { self.clone().into_py_value().py_str() }
     fn smelt_repr(&self) -> String { self.clone().into_py_value().py_repr() }
+    // @smelt:if py_typed_params
+    //~ `self == other`, for a body that knows the two only as values of a type
+    //~ parameter.
+    fn smelt_eq(&self, other: &Self) -> bool { self.clone().into_py_value() == other.clone().into_py_value() }
+    //~ `self is other or self == other`, which `in` and the list searches ask.
+    //~ A `float` has no identity here, so two `nan` are taken for one object,
+    //~ as the search of a `list[float]` does.
+    fn smelt_is_or_eq(&self, other: &Self) -> bool {
+        self.smelt_eq(other)
+            || matches!((self.clone().into_py_value(), other.clone().into_py_value()), (SmeltPyValue::Float(left), SmeltPyValue::Float(right)) if left.is_nan() && right.is_nan())
+    }
+    // @smelt:end
     //~ The value as a constructor argument an exception keeps.
     fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr() } }
 }
@@ -819,6 +836,9 @@ struct SmeltPyInstance<T> {
     text: fn(&T) -> String,
     same: fn(&T, &T) -> bool,
     identity: fn(&T) -> Option<usize>,
+    // @smelt:if py_typed_params
+    fields: Option<fn(&T) -> Vec<SmeltPyValue>>,
+    // @smelt:end
     // @smelt:if py_value_ops
     add: fn(&T, &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>>,
     // @smelt:end
@@ -840,7 +860,17 @@ impl<T: 'static> SmeltPyObject for SmeltPyInstance<T> {
     // @smelt:if py_value_ops
     fn object_add(&self, other: &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { (self.add)(&self.value, other) }
     // @smelt:end
-    fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { other.stored().downcast_ref::<T>().is_some_and(|other| (self.same)(&self.value, other)) }
+    // @smelt:if py_typed_params
+    fn compared_fields(&self) -> Option<Vec<SmeltPyValue>> { self.fields.map(|fields| fields(&self.value)) }
+    fn object_eq(&self, other: &dyn SmeltPyObject) -> bool {
+        match other.stored().downcast_ref::<T>() {
+            Some(other) => (self.same)(&self.value, other),
+            None => self.name == other.type_name() && self.compared_fields().is_some_and(|fields| other.compared_fields() == Some(fields)),
+        }
+    }
+    // @smelt:else
+//=     fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { other.stored().downcast_ref::<T>().is_some_and(|other| (self.same)(&self.value, other)) }
+    // @smelt:end
 }
 
 // @smelt:if unknown
@@ -901,7 +931,7 @@ impl SmeltPyTyped for SmeltUnknown {
         if matches!(self, Self::Python(_) | Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::String(_)) {
             return smelt_py_value_from_erased(self);
         }
-        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_value_ops*/add: |_, _| None, /*@end*/js: Self::clone }))
+        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/add: |_, _| None, /*@end*/js: Self::clone }))
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.stored_as().unwrap_or_else(|| value.clone().into_js())) }
 }
@@ -1004,6 +1034,7 @@ mod py_value_tests {
             text: |point| format!("at {}", point.0.get()),
             same: |left, right| ::std::rc::Rc::ptr_eq(&left.0, &right.0),
             identity: |point| Some(::std::rc::Rc::as_ptr(&point.0).addr()),
+            fields: None,
             add: |_, _| None,
             js: |_| SmeltUnknown::Undefined,
         }));
@@ -1026,6 +1057,7 @@ mod py_value_tests {
             text: |_| "B".to_owned(),
             same: |left, right| left == right,
             identity: |_| None,
+            fields: None,
             add: |_, _| None,
             js: |_| SmeltUnknown::Undefined,
         }));

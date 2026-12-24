@@ -41,6 +41,20 @@ use super::*;
 use crate::generic_bindings::{CalleeTypeParamBindings, substitution_matches};
 use crate::type_substitution::TypeSubstitution;
 
+/// What the callee's type parameters stand for in the type of a borrowed
+/// callback argument.
+#[derive(Clone)]
+pub(super) enum CallbackBindings {
+    /// Nothing: the type is substituted already, or spells none.
+    Substituted,
+    /// What the call pins.
+    Call,
+    /// The type arguments of the receiver, for a method of its own class that
+    /// pins nothing itself: `keep: &dyn Fn(&T) -> bool` takes the item by
+    /// reference whatever `T` is, which the substituted type no longer says.
+    Receiver(CalleeTypeParamBindings),
+}
+
 /// The single outcome that renders one argument of a static call.
 ///
 /// The variants are listed in PRECEDENCE order: when an argument satisfies the
@@ -97,9 +111,8 @@ pub(super) enum StaticArgumentKind {
     BorrowedCallback {
         /// The callback type the argument is adapted to (a `Type::Function`).
         target_ty: TypeId,
-        /// Whether `target_ty` still spells the callee's type parameters, to be
-        /// read through this call's bindings.
-        under_bindings: bool,
+        /// What the type parameters `target_ty` still spells stand for.
+        bindings: CallbackBindings,
     },
     /// 4. A `&mut` value parameter: the callee mutates it through a mutable
     ///    reference, so a reference must be passed, not a value.
@@ -312,7 +325,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(StaticArgumentKind::BorrowedCallback {
                 target_ty,
-                under_bindings: true,
+                bindings: CallbackBindings::Call,
             });
         }
         // Seam 4 (`emitter::seam_assertions`): reaching here means the
@@ -484,11 +497,15 @@ impl FunctionEmitter<'_> {
             }
             StaticArgumentKind::BorrowedCallback {
                 target_ty,
-                under_bindings,
+                bindings,
             } => self.borrowed_function_argument_expr(
                 arg,
                 *target_ty,
-                callee_bindings.filter(|_| *under_bindings),
+                match bindings {
+                    CallbackBindings::Substituted => None,
+                    CallbackBindings::Call => callee_bindings,
+                    CallbackBindings::Receiver(receiver) => Some(receiver),
+                },
             )?,
             StaticArgumentKind::ClassCallback {
                 target_ty,
@@ -763,7 +780,7 @@ impl FunctionEmitter<'_> {
         {
             StaticArgumentKind::BorrowedCallback {
                 target_ty,
-                under_bindings: false,
+                bindings: CallbackBindings::Substituted,
             }
         } else if self.parameter_needs_mutable_reference_in(function, param) {
             StaticArgumentKind::MutableReference {

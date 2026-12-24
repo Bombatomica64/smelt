@@ -1,7 +1,7 @@
 //! Generic instantiation at a call site: which callee type parameters a call
 //! binds, whether it monomorphizes, and the types its arguments render at.
 
-use super::static_call_args::StaticArgumentKind;
+use super::static_call_args::{CallbackBindings, StaticArgumentKind};
 use super::*;
 use crate::destination_instances::{DestinedCall, KeptInstance, instance_at_destination};
 use crate::generic_bindings::{
@@ -384,6 +384,7 @@ impl FunctionEmitter<'_> {
                 function,
                 &return_only,
                 destination,
+                &caller_generics,
             ));
         }
         // The destination's wider types come before the ones the call states.
@@ -1114,7 +1115,7 @@ impl FunctionEmitter<'_> {
             if self.member_borrows_callback(function, param, target_ty) {
                 StaticArgumentKind::BorrowedCallback {
                     target_ty,
-                    under_bindings: false,
+                    bindings: CallbackBindings::Substituted,
                 }
             } else {
                 StaticArgumentKind::AtType(target_ty)
@@ -1175,11 +1176,21 @@ impl FunctionEmitter<'_> {
         if self.member_borrows_callback(function, param, target_ty) {
             // A monomorphized call renders the callback as a free function's:
             // at the DECLARED type (whose by-reference parameters,
-            // `&dyn Fn(&T)`, are the callee's ABI) under the call's bindings.
+            // `&dyn Fn(&T)`, are the callee's ABI) under the call's bindings. So
+            // does one whose receiver says what the class's parameters are.
+            if pinned.is_none()
+                && let Some(bindings) =
+                    self.receiver_class_bindings(function, receiver, target_ty)?
+            {
+                return Ok(StaticArgumentKind::BorrowedCallback {
+                    target_ty: declared_ty,
+                    bindings: CallbackBindings::Receiver(bindings),
+                });
+            }
             return Ok(if pinned.is_some() {
                 StaticArgumentKind::BorrowedCallback {
-                    target_ty: declared_ty,
-                    under_bindings: true,
+                    target_ty: self.type_in_inherited_copy(function, receiver, declared_ty)?,
+                    bindings: CallbackBindings::Call,
                 }
             } else {
                 StaticArgumentKind::BorrowedCallback {
@@ -1188,7 +1199,7 @@ impl FunctionEmitter<'_> {
                         target_ty,
                         &class_type_params,
                     )?,
-                    under_bindings: false,
+                    bindings: CallbackBindings::Substituted,
                 }
             });
         }
@@ -1196,6 +1207,56 @@ impl FunctionEmitter<'_> {
             Some(kind) => Ok(kind),
             None => self.class_argument_kind(arg, target_ty, &class_type_params),
         }
+    }
+
+    /// The type `declared`, of a parameter of `function`, as the `impl` of
+    /// `receiver`'s class spells it: a subclass's copy of an inherited method
+    /// is written at the arguments the subclass gives its base.
+    fn type_in_inherited_copy(
+        &self,
+        function: &MirFunction,
+        receiver: &Operand,
+        declared: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(self.operand_ty(receiver)?) else {
+            return Ok(declared);
+        };
+        let substitutions =
+            crate::classes::inherited_member_substitution(self.mir, function, *name);
+        Ok(crate::generic_bindings::substitute_existing_type(
+            self.mir,
+            declared,
+            &substitutions,
+        ))
+    }
+
+    /// What `receiver`'s type arguments bind the type parameters of its class
+    /// to, for a method the class declares itself and whose parameter type
+    /// `target_ty` mentions one. `None` when the receiver leaves one open, or
+    /// inherits the method: the copy in its `impl` is substituted already.
+    fn receiver_class_bindings(
+        &self,
+        function: &MirFunction,
+        receiver: &Operand,
+        target_ty: TypeId,
+    ) -> Result<Option<CalleeTypeParamBindings>, EmitError> {
+        let HirOrigin::ClassMethod { class, .. } = function.origin else {
+            return Ok(None);
+        };
+        let names = self.callee_class_type_param_names(function);
+        let receiver_ty = self.operand_ty(receiver)?;
+        let own = matches!(self.mir.types.get(receiver_ty), Some(Type::Class { name, .. }) if *name == class);
+        if !own
+            || !names
+                .iter()
+                .any(|name| type_param_occurs(self.mir, target_ty, *name))
+        {
+            return Ok(None);
+        }
+        let bindings = bind_class_type_params(self.mir, &names, receiver_ty, &|name| {
+            self.is_union_arm_param(name)
+        });
+        Ok(bindings.all_concrete().then_some(bindings))
     }
 
     /// Resolve a method parameter type against the argument's own type when it

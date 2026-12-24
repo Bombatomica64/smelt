@@ -16,7 +16,8 @@ use crate::classes::{
     inherited_static_slots, materialized_static_value, type_holds_function,
 };
 use crate::derive_impls::{
-    derive_generics_text, emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
+    emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
+    trait_where_clause_for_field_types,
 };
 use crate::emitter::record_coercion::record_field_unknown_expr;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
@@ -345,10 +346,12 @@ pub(crate) fn emit_reference_record_storage(
             (impl_generics.clone(), impl_generics.clone())
         } else {
             (
-                derive_generics_text(
-                    &record_param_idents,
-                    classes::generated_type_param_bounds(context.demand()),
-                ),
+                classes::default_impl_generics_text(
+                    mir,
+                    context,
+                    *declared_name,
+                    type_param_names.iter().copied(),
+                )?,
                 type_params.clone(),
             )
         };
@@ -588,8 +591,29 @@ pub(crate) fn emit_reference_record_storage(
     // exception: its generated `__eq__` compares the fields
     // (`dataclass_contents_equality`). This also avoids requiring
     // `Inner: PartialEq`, which a callback-storing inner record could not satisfy.
+    let contents = dataclass_contents_equality(mir, *declared_name, fields, &|field| {
+        let slot = context.names().field_text(mir, field.name);
+        format!("smelt_left.{slot} == smelt_right.{slot}")
+    });
+    let compared_types = if contents.is_some() {
+        let rust_type = |field: &smelt_mir::MirField| {
+            FunctionEmitter::rust_type_with_scoped_type_params(
+                mir,
+                context,
+                field.ty,
+                &TypeSubstitution::lexical(&scoped_type_params),
+            )
+        };
+        fields
+            .iter()
+            .map(rust_type)
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    let compared = trait_where_clause_for_field_types(&compared_types, "PartialEq");
     writer.block(
-        format!("impl{impl_generics} PartialEq for {name}{type_args}"),
+        format!("impl{impl_generics} PartialEq for {name}{type_args}{compared}"),
         |impl_writer| {
             impl_writer.block("fn eq(&self, other: &Self) -> bool", |fn_writer| {
                 if context.is_widened_class(*declared_name) || wrapped_view {
@@ -608,8 +632,8 @@ pub(crate) fn emit_reference_record_storage(
                         "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let smelt_left = self.0.borrow().{field}.key(); smelt_left.is_some() && smelt_left == other.0.borrow().{field}.key() }}",
                         field = crate::function_identity::FUNCTION_IDENTITY_FIELD
                     ));
-                } else if let Some(contents) = dataclass_contents_equality(mir, context, *declared_name, fields) {
-                    fn_writer.line(contents);
+                } else if let Some(contents) = &contents {
+                    fn_writer.line(contents.clone());
                 } else {
                     fn_writer.line("::std::rc::Rc::ptr_eq(&self.0, &other.0)");
                 }
@@ -624,7 +648,7 @@ pub(crate) fn emit_reference_record_storage(
     // view's cell, so it keeps the linear scan).
     if needs_unknown
         && crate::classify::identity_keyed_classes(mir).contains(declared_name)
-        && dataclass_contents_equality(mir, context, *declared_name, fields).is_none()
+        && contents.is_none()
     {
         let hash = if context.is_widened_class(*declared_name) {
             "None"
@@ -1264,16 +1288,17 @@ fn emit_reference_class_into_smelt_unknown_impl(
 /// reference one (shared by aliases the program mutates through) needs it
 /// written over the cell.
 ///
-/// `None`, keeping identity, for any other class, for a dataclass with no
-/// fields, and for one with a field whose type has no value equality (a
+/// `compare` writes the comparison of one field of `smelt_left` and
+/// `smelt_right`. `None`, keeping identity, for any other class, for a
+/// dataclass with no fields, and for one with a field whose type has no value equality (a
 /// callable, an erased value). The caller has already excluded polymorphic,
 /// widened and view-target classes, whose handles may hold another class's
 /// cell.
-fn dataclass_contents_equality(
+pub(crate) fn dataclass_contents_equality(
     mir: &Mir,
-    context: &EmitContext,
     class_name: smelt_hir::Symbol,
     fields: &[smelt_mir::MirField],
+    compare: &dyn Fn(&smelt_mir::MirField) -> String,
 ) -> Option<String> {
     let class = classes::find_class(mir, class_name)?;
     if !matches!(class.kind, smelt_hir::ClassKind::DataclassLike { .. }) || fields.is_empty() {
@@ -1285,34 +1310,22 @@ fn dataclass_contents_equality(
     {
         return None;
     }
-    let compared = fields
-        .iter()
-        .map(|field| {
-            let name = context.names().field_text(mir, field.name);
-            format!("smelt_left.{name} == smelt_right.{name}")
-        })
-        .collect::<Vec<_>>()
-        .join(" && ");
+    let compared = fields.iter().map(compare).collect::<Vec<_>>().join(" && ");
     Some(format!(
         "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow()); {compared} }}"
     ))
 }
 
 /// Whether values of `ty` compare by value with `==` in generated Rust: no
-/// callable and no erased value anywhere in the type.
+/// callable and no erased value anywhere in the type. One of a type parameter
+/// compares as its type argument does, which the impl's `where` clause asks.
 fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool {
     use smelt_hir::Type;
     if depth > 32 {
         return false;
     }
     match mir.types.get(ty) {
-        Some(
-            Type::Function(_)
-            | Type::Unknown
-            | Type::TypeParam { .. }
-            | Type::Future(_)
-            | Type::Generator { .. },
-        )
+        Some(Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. })
         | None => false,
         Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
             type_has_value_equality(mir, *item, depth.saturating_add(1))

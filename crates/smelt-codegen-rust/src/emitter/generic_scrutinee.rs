@@ -25,6 +25,16 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// Whether `ty` is or holds a type parameter this scope spells as a Rust
+    /// generic.
+    pub(super) fn holds_lifted_type_param(&self, ty: TypeId) -> bool {
+        self.is_lifted_type_param(ty)
+            || self.mir.types.get(ty).is_some_and(|kind| {
+                kind.children()
+                    .any(|child| self.holds_lifted_type_param(child))
+            })
+    }
+
     /// The erased copy of `operand` when it reads a value (a local, or a
     /// field or element of one) typed as a type parameter this scope spells
     /// as a Rust generic (a free function's own, or its class's), or an

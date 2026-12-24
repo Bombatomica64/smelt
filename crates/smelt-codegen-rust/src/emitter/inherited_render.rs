@@ -22,6 +22,7 @@ impl<'mir> FunctionEmitter<'mir> {
         emitter.role = emit_role::EmitRole::InheritedCopy {
             owner,
             substitution,
+            generics: emit_role::OwnGenerics::Declared,
         };
         Ok(emitter)
     }

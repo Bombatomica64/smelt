@@ -323,7 +323,9 @@ impl FunctionEmitter<'_> {
         // collapsed `None` encoding. A slot whose type has a `null` layer of
         // its own stores `null` there instead (`absent_value_at` below).
         // `undefined` in a `T | null` slot is a value of `T` the same way.
-        if let Some((tag, layered)) = self.absent_constant_tag(operand, target)
+        // Python has one absent value, which is the optional's own.
+        if self.absent_spelling() == AbsentSpelling::Undefined
+            && let Some((tag, layered)) = self.absent_constant_tag(operand, target)
             && !layered
             && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
             && self.optional_inner_preserves_erased_singletons(*inner)

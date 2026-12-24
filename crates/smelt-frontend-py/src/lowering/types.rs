@@ -599,10 +599,8 @@ impl ModuleBuilder<'_> {
             other => {
                 // Unknown → assume a class type (will be resolved later).
                 let sym = self.intern_name(other);
-                Ok(self.intern_type(Type::Class {
-                    name: sym,
-                    args: vec![],
-                }))
+                let args = self.unfilled_arguments(sym, span);
+                Ok(self.intern_type(Type::Class { name: sym, args }))
             }
         }
     }
@@ -702,16 +700,17 @@ impl ModuleBuilder<'_> {
             _ => {
                 // Generic class: `Foo[T, U]`
                 let sym = self.intern_name(type_name);
-                let args = if let Expr::Tuple(t) = sub.slice.as_ref() {
-                    t.elts
-                        .iter()
-                        .map(|e| self.annotation_to_hir(e))
-                        .collect::<Result<Vec<_>, _>>()?
-                } else {
-                    vec![self.annotation_to_hir(&sub.slice)?]
-                };
+                let args = self.type_arguments(&sub.slice)?;
                 Ok(self.intern_type(Type::Class { name: sym, args }))
             }
+        }
+    }
+
+    /// The type arguments a subscript gives: `int, str` of `Pair[int, str]`.
+    fn type_arguments(&mut self, slice: &Expr) -> Result<Vec<TypeId>, SmeltError> {
+        match slice {
+            Expr::Tuple(tuple) => tuple.elts.iter().map(|element| self.annotation_to_hir(element)).collect(),
+            single => Ok(vec![self.annotation_to_hir(single)?]),
         }
     }
 

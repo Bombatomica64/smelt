@@ -172,28 +172,16 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let class_sym = class.name;
-        let init = class.constructor;
         let span = self.span(assign.range);
-        let class_ty = self.intern_type(Type::Class {
-            name: class_sym,
-            args: vec![],
-        });
         let mut init_body = Body::new(None, span);
         // An exception class's constructor may take its arguments packed as
         // `args` too (`user_exception_new`).
         let value = if self.exception_classes.contains_key(constructor) {
             self.user_exception_new(constructor, Some(call), span, &mut init_body)?
         } else {
-            let callee = MemberCallee { item: init, label: &format!("class '{constructor}'"), is_bound: true };
-            let args = self.member_call_args(call, callee, &mut init_body)?;
-            init_body.push_expr(HirExpr {
-                kind: ExprKind::New {
-                    class: class_sym,
-                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
-                ty: class_ty,
-                span,
-            })
+            self.construction(call, class_sym, None, &mut init_body)?
         };
+        let class_ty = Self::expr_ty(&init_body, value);
         init_body.push_stmt(HirStmt::Return(Some(value)));
         let body_id = self.ctx.krate.push_body(init_body);
         let name_sym = self.intern_name(name);

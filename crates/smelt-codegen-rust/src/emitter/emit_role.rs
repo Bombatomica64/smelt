@@ -114,6 +114,9 @@ pub(crate) enum EmitRole {
         owner: Symbol,
         /// The base-to-owner type parameter substitution.
         substitution: InheritedSubstitution,
+        /// Whether the method's own type parameters are in scope, when the
+        /// crate admitted them.
+        generics: OwnGenerics,
     },
     /// An ancestor CONSTRUCTOR re-emitted as an initializer over `Self` in the
     /// derived class `owner`'s `impl` (see `crate::base_init`).

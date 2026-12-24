@@ -6,7 +6,7 @@ impl ModuleBuilder<'_> {
     // -----------------------------------------------------------------------
 
     /// The type of the attribute `field` of a `receiver_ty`.
-    fn field_type(&self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
+    fn field_type(&mut self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
         let storage = self.field_storage_type(receiver_ty, field)?;
         match self.ctx.krate.types.get(receiver_ty) {
             Some(&Type::Class { name, .. }) if self.may_be_unset(name, field) => Ok(self.stored_value_type(storage)),
@@ -21,10 +21,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type the field `field` of a `receiver_ty` keeps its attribute as.
-    fn field_storage_type(&self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
+    fn field_storage_type(&mut self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
         match self.ctx.krate.types.get(receiver_ty) {
             Some(Type::Class { name, .. }) => self
-                .field_storage_on_class(*name, field)
+                .declared_field(*name, field)
+                .map(|(owner, ty)| self.member_type(receiver_ty, owner, ty))
                 .ok_or_else(|| {
                     let field_name = self.ctx.krate.symbols.get(field).unwrap_or("<unknown>");
                     SmeltError::unsupported(
@@ -39,9 +40,16 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Find a field on a class, walking its bases (first base first): the type
-    /// it keeps its attribute as.
+    /// The type the field `field` of the class `class_name` keeps its attribute
+    /// as.
     fn field_storage_on_class(&self, class_name: Symbol, field: Symbol) -> Option<TypeId> {
+        self.declared_field(class_name, field).map(|(_, ty)| ty)
+    }
+
+    /// Find a field on a class, walking its bases (first base first): the
+    /// class declaring it, and the type written
+    /// there, as it is kept.
+    fn declared_field(&self, class_name: Symbol, field: Symbol) -> Option<(Symbol, TypeId)> {
         if let Some(class_name_text) = self.ctx.krate.symbols.get(class_name)
             && let Some(field_ty) = self
                 .class_fields
@@ -49,13 +57,13 @@ impl ModuleBuilder<'_> {
                 .and_then(|fields| fields.iter().find(|item| item.name == field))
                 .map(|item| item.ty)
         {
-            return Some(field_ty);
+            return Some((class_name, field_ty));
         }
         // A protocol-typed value exposes the protocol's declared attributes.
         if let Some((_, attributes)) = self.protocol_members(class_name)
-            && let Some(attribute) = attributes.iter().find(|attribute| attribute.name == field)
+            && let Some((owner, attribute)) = attributes.iter().find(|(_, attribute)| attribute.name == field)
         {
-            return Some(attribute.ty);
+            return Some((*owner, attribute.ty));
         }
         self.ctx.krate.items.iter().find_map(|item| {
             let Item::Class(class) = item else {
@@ -76,11 +84,12 @@ impl ModuleBuilder<'_> {
                         .find(|class_field| class_field.name == field)
                         .map(|class_field| class_field.ty)
                 })
+                .map(|ty| (class_name, ty))
                 .or_else(|| {
                     class
                         .program_bases()
                         .into_iter()
-                        .find_map(|base| self.field_storage_on_class(base, field))
+                        .find_map(|base| self.declared_field(base, field))
                 })
         })
     }

@@ -1106,13 +1106,8 @@ impl FunctionEmitter<'_> {
         Ok(RenderedCall::propagating_if(
             RustExpr::atom(format!(
                 "{class_name}::{method_name}{turbofish}({arg_values})",
-                turbofish = self.absence_turbofish(
-                    function,
-                    &CallMonomorphization::given(
-                        self.call_monomorphization(call)?.as_ref(),
-                        function,
-                    ),
-                )?
+                turbofish =
+                    self.call_turbofish(function, self.call_monomorphization(call)?.as_ref())?
             )),
             self.call_is_throwing(function),
         ))

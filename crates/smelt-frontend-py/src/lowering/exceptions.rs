@@ -462,7 +462,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, format!("abstract class '{class_name}' cannot be constructed")));
         }
         let class_sym = class.name;
-        let init = MemberCallee { item: class.constructor, label: &format!("class '{class_name}'"), is_bound: true };
+        let init = MemberCallee { item: class.constructor, label: &format!("class '{class_name}'"), is_bound: true, receiver: None };
         let class_ty = self.intern_type(Type::Class { name: class_sym, args: vec![] });
         let constructor = self
             .exception_constructors

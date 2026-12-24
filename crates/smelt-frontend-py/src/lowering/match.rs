@@ -299,8 +299,8 @@ impl ModuleBuilder<'_> {
             Some(Item::Class(class)) => class.name,
             _ => return Err(SmeltError::unsupported(span, format!("class pattern `{class_name}` does not name a class of the program"))),
         };
-        let class_ty = self.intern_type(Type::Class { name: class_sym, args: Vec::new() });
         let read = Self::pattern_subject_read(subject, span, body);
+        let class_ty = self.leaf_type(Self::expr_ty(body, read), class_sym, span);
         let mut tests = Vec::new();
         match self.instance_test(read, &[PyInstanceTarget::Class(class_sym)], span, body)? {
             InstanceTest::Always => {}

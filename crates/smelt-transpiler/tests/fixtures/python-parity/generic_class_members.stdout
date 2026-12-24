@@ -1,0 +1,10 @@
+'Cell' object has no attribute 'value'
+4 2
+None 1 0
+4 [3] []
+[1, 2] ['q', 'q'] 3.0
+['n4'] 5
+{'a': 1, 'b': 2} True 2 None True
+{'b': 2} {'b': 2}
+y None {(1, 2): 'x', (3, 4): 'y'}
+True 3 ['b']

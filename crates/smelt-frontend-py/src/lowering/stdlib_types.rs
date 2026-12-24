@@ -766,9 +766,11 @@ impl ModuleBuilder<'_> {
         if other_ty != list_ty {
             // The items are copied out of `other`, so each only has to be an
             // item of this list.
-            let items_fit = matches!(self.ctx.krate.types.get(other_ty), Some(Type::List(item))
-                if self.is_value_of(*item, element_ty));
-            if !items_fit {
+            let other_item = match self.ctx.krate.types.get(other_ty) {
+                Some(Type::List(item)) => Some(*item),
+                _ => None,
+            };
+            if !other_item.is_some_and(|item| self.is_value_of(item, element_ty)) {
                 return Err(SmeltError::unsupported(
                     self.span(call.arguments.args[0].range()),
                     "list.extend() argument must match the receiver list type",

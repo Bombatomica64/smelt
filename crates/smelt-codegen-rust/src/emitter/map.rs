@@ -873,9 +873,12 @@ impl FunctionEmitter<'_> {
     /// record's keys are exactly the program's own keys.
     fn records_may_hold_markers(&self, key_ty: TypeId) -> bool {
         // Markers are JavaScript object representation; a Python `str`-keyed
-        // dict never holds them.
-        !matches!(self.mir.types.get(key_ty), Some(Type::PyStr))
-            && self.context.demand().has(Need::Unknown)
+        // dict never holds them, and only a Python program keys a record by a
+        // type parameter (`crate::record_keys`).
+        !matches!(
+            self.mir.types.get(key_ty),
+            Some(Type::PyStr | Type::TypeParam { .. })
+        ) && self.context.demand().has(Need::Unknown)
     }
 
     /// Converts a dictionary pop operation to Rust text.

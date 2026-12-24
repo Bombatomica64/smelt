@@ -35,8 +35,14 @@ use smelt_mir::{
 };
 
 use crate::{
-    EmitError, bound_traits::BoundTraitPlan, classes::type_param_in_dict_key, generic_bindings,
-    generic_elision::TypeParamElision, id_index, missing_elements::MissingElements,
+    EmitError,
+    bound_traits::BoundTraitPlan,
+    classes::type_param_in_dict_key,
+    generic_bindings,
+    generic_elision::TypeParamElision,
+    id_index,
+    missing_elements::MissingElements,
+    record_keys::{KEY_BOUNDS, RecordKeys},
 };
 
 /// What the lifting asks of the whole program, each computed on first ask.
@@ -48,9 +54,31 @@ pub(crate) struct LiftingFacts {
     erased_arguments: RefCell<HashMap<FuncId, bool>>,
     /// The functions that may hand back a missing value.
     missing: OnceCell<MissingElements>,
+    /// The type parameters that stand only for record keys.
+    record_keys: RecordKeys,
 }
 
 impl LiftingFacts {
+    /// The facts of `mir`.
+    pub(crate) fn of(mir: &Mir) -> Self {
+        Self {
+            record_keys: RecordKeys::of(mir),
+            ..Self::default()
+        }
+    }
+
+    /// The type parameters that stand only for record keys.
+    pub(crate) const fn record_keys(&self) -> &RecordKeys {
+        &self.record_keys
+    }
+
+    /// Whether `name` keys a map in `function` that the bounds of a lifted type
+    /// parameter cannot support. One that keys a record carries its own bounds
+    /// ([`crate::record_keys`]).
+    fn blocked_by_map_key(&self, mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+        !self.record_keys.contains(name) && type_param_used_as_map_key(mir, function, name)
+    }
+
     /// The program's functions that may hand back a missing value.
     fn missing(&self, mir: &Mir) -> &MissingElements {
         self.missing.get_or_init(|| MissingElements::of(mir))
@@ -954,12 +982,12 @@ pub(crate) fn liftable_type_params(
     base.into_iter()
         .filter(|name| {
             type_param_only_moved(mir, function, *name, facts)
-                && !type_param_used_as_map_key(mir, function, *name)
+                && !facts.blocked_by_map_key(mir, function, *name)
         })
         .collect()
 }
 
-/// The type parameters of the free function `function` that only its return
+/// The type parameters of the free function or static method `function` that only its return
 /// type spells: no parameter mentions them, and the return does
 /// (`take(n: number): <T>(items: T[]) => T[]`, whose `T` the frontend hoists
 /// from the returned signature, or `empty<T>(): T[]`).
@@ -970,7 +998,11 @@ pub(crate) fn liftable_type_params(
 /// so the call site binds it from there ([`return_only_bindings`]) and renders
 /// the turbofish.
 pub(crate) fn return_only_type_params(mir: &Mir, function: &MirFunction) -> Vec<Symbol> {
-    if !matches!(function.origin, smelt_mir::HirOrigin::Body(_)) || function.rest.is_some() {
+    let receiver_free = matches!(
+        function.origin,
+        smelt_mir::HirOrigin::Body(_) | smelt_mir::HirOrigin::ClassStaticMethod { .. }
+    );
+    if !receiver_free || function.rest.is_some() {
         return Vec::new();
     }
     function
@@ -996,26 +1028,46 @@ pub(crate) fn return_only_type_params(mir: &Mir, function: &MirFunction) -> Vec<
 
 /// The bindings of `names`, return-only type parameters of `function`
 /// ([`return_only_type_params`]), at a call whose destination is `dest_ty`:
-/// the callee's return matched against it.
+/// the callee's return matched against it. A type parameter in
+/// `caller_generics`, the ones the calling body spells in Rust, binds as any
+/// other type.
 pub(crate) fn return_only_bindings(
     mir: &Mir,
     function: &MirFunction,
     names: &[Symbol],
     dest_ty: TypeId,
+    caller_generics: &HashSet<Symbol>,
 ) -> generic_bindings::CalleeTypeParamBindings {
-    generic_bindings::collect_bindings_from_types(
+    generic_bindings::collect_bindings_from_types_in_scope(
         mir,
         names,
         &[function.return_ty],
         &[Some(dest_ty)],
+        caller_generics,
+        &|_| false,
     )
+}
+
+/// The type parameters of the class whose `impl<T>` holds `function`, an
+/// instance method or a constructor. That `impl` declares them whatever the
+/// method does with them, so its body can always spell them. A method copied
+/// from a base spells the base's, which the copy's class gives arguments.
+fn impl_type_params(mir: &Mir, function: &MirFunction) -> HashSet<Symbol> {
+    let (smelt_mir::HirOrigin::ClassMethod { class, .. }
+    | smelt_mir::HirOrigin::ClassConstructor { class, .. }) = function.origin
+    else {
+        return HashSet::new();
+    };
+    let wrote = crate::classes::inherited_member_declaring_class(mir, function, class);
+    crate::classes::find_class(mir, wrote.unwrap_or(class))
+        .map_or_default(|found| found.type_params.iter().map(|param| param.name).collect())
 }
 
 /// Whether every call of `function`, in every function and closure body, has
 /// a destination that binds each of `names` concretely. One that does not (a
-/// destination left erased, or typed by a type parameter of the caller) gives
-/// the call nothing to name in its turbofish, so the parameters erase, as they
-/// did before this source of inference existed. A function referenced as a
+/// destination left erased, or typed by a type parameter the caller itself may
+/// erase) gives the call nothing to name in its turbofish, so the parameters
+/// erase, as they did before this source of inference existed. A function referenced as a
 /// value is reached through a closure that calls it, so that call is checked
 /// here too.
 fn return_only_params_bound_at_every_call_site(
@@ -1030,7 +1082,13 @@ fn return_only_params_bound_at_every_call_site(
                 dest,
                 ..
             }) if *target == function.id => body.local_decl(*dest).is_some_and(|local| {
-                return_only_bindings(mir, function, names, local.ty).all_concrete()
+                let spelled = match body.owner {
+                    smelt_mir::BodyOwner::Function(id) => mir
+                        .function(id)
+                        .map_or_default(|caller| impl_type_params(mir, caller)),
+                    smelt_mir::BodyOwner::Closure(_) => HashSet::new(),
+                };
+                return_only_bindings(mir, function, names, local.ty, &spelled).all_concrete()
             }),
             _ => true,
         })
@@ -1113,7 +1171,7 @@ pub(crate) fn type_param_refusal(
     // set fell to the partial-lift opacity filter.
     let lifted = liftable_type_params(mir, function, owned_callback_params, bounds, elision, facts);
     if !lifted.contains(&name) {
-        if type_param_used_as_map_key(mir, function, name) {
+        if facts.blocked_by_map_key(mir, function, name) {
             return Some("partial lift: it keys a map");
         }
         return Some("partial lift: the body inspects a value of it");
@@ -1150,7 +1208,7 @@ pub(crate) fn type_params_stay_opaque(
         && function.type_params.iter().all(|type_param| {
             crate::bound_traits::constraint_names_no_member(mir, type_param.constraint)
                 && type_param_only_moved(mir, function, type_param.name, facts)
-                && !type_param_used_as_map_key(mir, function, type_param.name)
+                && !facts.blocked_by_map_key(mir, function, type_param.name)
         })
 }
 
@@ -1159,7 +1217,7 @@ pub(crate) fn type_params_stay_opaque(
 /// A `SmeltJsMap`/`SmeltRecord` key is compared through the erased JavaScript
 /// key-equality projection, which needs `SmeltJsKeyEq` — a trait a bare `T` does
 /// not carry, and which generated unions do not implement. The generic bounds
-/// cannot support it, and [`class_type_param_used_as_map_key`] applies the same rule to a class's
+/// cannot support it, and `classes::map_key_bounds` applies the same rule to a class's
 /// fields; free functions had no equivalent, which is how es-toolkit's `keyBy`
 /// lifted a key-position parameter and failed at its call sites with
 /// "the trait bound `SmeltUnion480: SmeltJsKeyEq` is not satisfied".
@@ -1994,10 +2052,13 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                     && generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
                         match mir.types.get(ty) {
                             Some(Type::Unknown) => true,
-                            Some(Type::TypeParam { name }) => caller
-                                .type_params
-                                .iter()
-                                .any(|declared| declared.name == *name),
+                            Some(Type::TypeParam { name }) => {
+                                caller
+                                    .type_params
+                                    .iter()
+                                    .any(|declared| declared.name == *name)
+                                    || impl_type_params(mir, caller).contains(name)
+                            }
                             _ => false,
                         }
                     })
@@ -2759,9 +2820,11 @@ pub(crate) fn function_impl_generics_list(
                     .map_or_default(|planned| format!("{} + ", planned.trait_name))
             };
             let key_bound = if key_bounds.contains(&(function.id, param.name)) {
-                "SmeltJsKeyEq + "
+                "SmeltJsKeyEq + ".to_owned()
+            } else if facts.record_keys.contains(param.name) {
+                format!("{KEY_BOUNDS} + ")
             } else {
-                ""
+                String::new()
             };
             mir.symbols
                 .get(param.name)

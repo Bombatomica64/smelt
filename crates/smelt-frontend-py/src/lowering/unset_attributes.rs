@@ -351,7 +351,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The field of `receiver` that keeps its attribute `field`.
-    fn attribute_place(&self, receiver: smelt_hir::ExprId, field: Symbol, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    fn attribute_place(&mut self, receiver: smelt_hir::ExprId, field: Symbol, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = self.field_storage_type(Self::expr_ty(body, receiver), field)?;
         Ok(body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field }, ty, span }))
     }

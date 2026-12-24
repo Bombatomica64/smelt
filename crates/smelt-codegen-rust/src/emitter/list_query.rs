@@ -142,7 +142,7 @@ impl FunctionEmitter<'_> {
         // reference-typed elements structurally.
         let Some(from_index_operand) = from_index else {
             if let Some((needle, matches)) =
-                self.function_member_search(&RustExpr::path("smelt_item"), element_ty, item)?
+                self.member_search(&RustExpr::path("smelt_item"), element_ty, item)?
             {
                 return Ok(RustExpr::atom(format!(
                     "{{ let smelt_needle = {needle}; {borrowed_list_text}.iter().{method_name}(|smelt_item| {matches}).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
@@ -1330,9 +1330,8 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("list count receiver must be a list"));
         };
-        let function_search =
-            self.function_member_search(&RustExpr::path("smelt_item"), *item_ty, item)?;
-        if function_search.is_none() && self.operand_ty(item)? != *item_ty {
+        let own_search = self.member_search(&RustExpr::path("smelt_item"), *item_ty, item)?;
+        if own_search.is_none() && self.operand_ty(item)? != *item_ty {
             return Err(EmitError::new(
                 "list count item must match the list element type",
             ));
@@ -1344,7 +1343,7 @@ impl FunctionEmitter<'_> {
         // list's shared backing buffer.
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
         let item_text = self.operand_expr(item)?;
-        if let Some((needle, matches)) = function_search {
+        if let Some((needle, matches)) = own_search {
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_needle = {needle}; {list_text}.iter().filter(|smelt_item| {matches}).count() as i64 }}",
                 list_text = list_text.tight()

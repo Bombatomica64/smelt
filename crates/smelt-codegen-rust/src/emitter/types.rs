@@ -340,8 +340,9 @@ impl FunctionEmitter<'_> {
         // copy of a method the crate admitted.
         let own_generics = match &self.role {
             emit_role::EmitRole::Own { generics } => *generics != emit_role::OwnGenerics::Erased,
-            emit_role::EmitRole::InheritedCopy { .. } => {
-                self.context.is_generic_function(self.function.id)
+            emit_role::EmitRole::InheritedCopy { generics, .. } => {
+                *generics != emit_role::OwnGenerics::Erased
+                    && self.context.is_generic_function(self.function.id)
             }
             emit_role::EmitRole::BaseInitializerCopy { .. } | emit_role::EmitRole::Closure(_) => {
                 false

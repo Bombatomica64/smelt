@@ -618,8 +618,7 @@ fn generic_marker_lowers_type_params_for_every_import_spelling() -> TestResult {
         let field = class.fields.first().ok_or("missing field")?;
         let field_ty = ctx.krate.types.get(field.ty).ok_or("missing field type")?;
         ensure(
-            matches!(field_ty, Type::Class { name, args }
-                if args.is_empty() && symbol(&ctx, *name).ok() == Some("T")),
+            matches!(field_ty, Type::TypeParam { name } if symbol(&ctx, *name).ok() == Some("T")),
             format!("field should keep the type parameter, got {field_ty:?}"),
         )?;
     }

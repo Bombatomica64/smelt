@@ -433,6 +433,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_collections" => Need::PyCollections,
         "py_memo" => Need::PyMemo,
         "py_value" => Need::PyValue,
+        "py_typed_params" => Need::PyTypedParams,
         "py_value_ops" => Need::PyValueOps,
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,

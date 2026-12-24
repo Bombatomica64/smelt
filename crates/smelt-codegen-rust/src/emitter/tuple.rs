@@ -18,7 +18,8 @@ impl FunctionEmitter<'_> {
         let item_ty = self.operand_ty(item)?;
         // Functions compare by identity; a member that is no function is
         // never the one searched for.
-        if self.function_slot(item)?.is_some() {
+        // So does a type parameter's value with its own `==`.
+        if self.function_slot(item)?.is_some() || self.asks_argument_equality(item_ty) {
             let tuple_text = self.operand_expr(tuple)?;
             let mut needle_key = None;
             let mut comparisons = Vec::new();
@@ -27,9 +28,7 @@ impl FunctionEmitter<'_> {
                     "&{tuple_text}.{idx}",
                     tuple_text = tuple_text.tight()
                 ));
-                if let Some((key, matches)) =
-                    self.function_member_search(&member, *member_ty, item)?
-                {
+                if let Some((key, matches)) = self.member_search(&member, *member_ty, item)? {
                     needle_key = Some(key);
                     comparisons.push(matches);
                 }

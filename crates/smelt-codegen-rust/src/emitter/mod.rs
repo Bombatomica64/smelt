@@ -714,7 +714,7 @@ impl EmitContext {
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
-            lifting_facts: crate::generic_lifting::LiftingFacts::default(),
+            lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generic_functions: RefCell::new(HashSet::new()),
             generic_demotions: RefCell::default(),
             map_key_bounds: map_key_bounds::plan(mir),
@@ -1343,6 +1343,11 @@ impl EmitContext {
         self.body_analyses
             .asserted_optionals(mir)
             .contains(owner, local)
+    }
+
+    /// The type parameters that stand only for record keys.
+    pub(crate) const fn record_keys(&self) -> &crate::record_keys::RecordKeys {
+        self.lifting_facts.record_keys()
     }
 
     /// Return whether the free function with `id` emits real Rust generics.

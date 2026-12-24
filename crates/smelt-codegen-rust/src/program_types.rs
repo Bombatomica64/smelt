@@ -15,9 +15,9 @@ use crate::classes::{
     interface_type_params_text, materialized_static_value, type_holds_function,
 };
 use crate::derive_impls::{
-    class_is_json_serializable, derive_generics_text, emit_clone_impl_for_value_class,
-    emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
-    emit_partial_eq_impl_for_value_class, interface_is_json_serializable, type_supports_partial_eq,
+    class_is_json_serializable, emit_clone_impl_for_value_class, emit_debug_impl_for_storage_type,
+    emit_default_impl_for_storage_type, emit_partial_eq_impl_for_value_class,
+    interface_is_json_serializable, type_supports_partial_eq,
 };
 use crate::emitter::record_coercion::{
     emit_record_from_smelt_unknown_impl, emit_record_into_smelt_unknown_impl,
@@ -293,10 +293,12 @@ fn emit_interface_type(
         emit_debug_impl_for_storage_type(writer, &name, &impl_generics, &type_params);
     }
     if needs_bounded_impls {
-        let default_generics = derive_generics_text(
-            &interface_param_idents,
-            classes::generated_type_param_bounds(context.demand()),
-        );
+        let default_generics = classes::default_impl_generics_text(
+            mir,
+            context,
+            interface.name,
+            interface.type_params.iter().map(|param| param.name),
+        )?;
         emit_default_impl_for_storage_type(
             writer,
             mir,
@@ -561,14 +563,16 @@ fn emit_class_type(
     if has_function_field || is_generic || identity.is_some() {
         let phantom_args = class_param_idents.join(", ");
         // The generated bound set, plus the field-type `where` clause the
-        // emitter adds. See `derive_generics_text` for why both are needed,
+        // emitter adds. See `classes::default_impl_generics_text` for why both are needed,
         // and `classes::GENERATED_TYPE_PARAM_BOUNDS` for why the set is the
         // full one rather than the derive-equivalent `T: Default`.
         let default_generics = if is_generic {
-            derive_generics_text(
-                &class_param_idents,
-                classes::generated_type_param_bounds(context.demand()),
-            )
+            classes::default_impl_generics_text(
+                mir,
+                context,
+                class.name,
+                class.type_params.iter().map(|param| param.name),
+            )?
         } else {
             impl_generics.clone()
         };

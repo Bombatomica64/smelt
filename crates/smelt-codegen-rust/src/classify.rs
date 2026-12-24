@@ -117,6 +117,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     }
     collect_bound_receiver_triggers(mir, &mut references);
     references.extend(crate::record_identity::identity_compared_records(mir));
+    references.extend(crate::class_equality::identity_equal_classes(mir));
     references.extend(identity_keyed_classes(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
@@ -271,7 +272,7 @@ fn collect_override_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
 
 /// Whether `class` or one of its ancestors declares an instance method named
 /// `method`.
-fn class_chain_declares_method(mir: &Mir, class: Symbol, method: Symbol) -> bool {
+pub(crate) fn class_chain_declares_method(mir: &Mir, class: Symbol, method: Symbol) -> bool {
     for name in mir.class_mro(class) {
         let Some(found) = mir.class_named(name) else {
             return false;

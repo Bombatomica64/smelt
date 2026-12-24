@@ -186,21 +186,24 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `source` has an `int` or a `bool` where `slot`
     /// declares a `float`: by itself, as the payload of an optional, as an arm
     /// of a union of numbers, or as a part of a tuple.
-    fn has_int_at_float(&self, source: TypeId, slot: TypeId) -> bool {
+    fn has_int_at_float(&mut self, source: TypeId, slot: TypeId) -> bool {
         let types = &self.ctx.krate.types;
-        match (types.get(source), types.get(slot)) {
-            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) => {
+        let (Some(source_kind), Some(slot_kind)) = (types.get(source).cloned(), types.get(slot).cloned()) else {
+            return false;
+        };
+        match (&source_kind, &slot_kind) {
+            (Type::Tuple(parts), Type::Tuple(slots)) => {
                 parts.len() == slots.len() && parts.iter().zip(slots).any(|(part, place)| self.has_int_at_float(*part, *place))
             }
-            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) => self.has_int_at_float(*inner, *place),
-            (Some(Type::Union(_) | Type::Tuple(_)), Some(Type::Optional(place, _))) => self.has_int_at_float(source, *place),
+            (Type::Optional(inner, _), Type::Optional(place, _)) => self.has_int_at_float(*inner, *place),
+            (Type::Union(_) | Type::Tuple(_), Type::Optional(place, _)) => self.has_int_at_float(source, *place),
             // `int | str` where `float | str` is declared, `bool | str` where
             // `int | str` is.
-            (Some(Type::Union(arms)), Some(Type::Union(_))) => {
+            (Type::Union(arms), Type::Union(_)) => {
                 arms.iter().any(|arm| self.number_part(slot, *arm).is_some()) && arms.iter().all(|arm| self.is_value_of(*arm, slot))
             }
-            (Some(Type::Union(arms)), Some(Type::Float)) => arms.iter().all(|arm| *arm == slot || self.number_part(slot, *arm).is_some()),
-            _ => self.number_part(slot, source).is_some_and(|number| types.get(number) == Some(&Type::Float)),
+            (Type::Union(arms), Type::Float) => arms.iter().all(|arm| *arm == slot || self.number_part(slot, *arm).is_some()),
+            _ => self.number_part(slot, source).is_some_and(|number| self.ctx.krate.types.get(number) == Some(&Type::Float)),
         }
     }
 
@@ -2221,7 +2224,7 @@ impl ModuleBuilder<'_> {
                 Item::Function(function) => Some(function.return_ty),
                 _ => None,
             },
-            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyException { .. } => None,
+            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum | ClassProtocol::PyException { .. } => None,
         })
     }
 
@@ -2625,7 +2628,7 @@ impl ModuleBuilder<'_> {
         };
         let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);
-        let contains_kind = match self.ctx.krate.types.get(haystack_ty) {
+        let contains_kind = match self.ctx.krate.types.get(haystack_ty).cloned() {
             Some(Type::PyStr) if self.ctx.krate.types.get(needle_ty) == Some(&Type::PyStr) => {
                 // Python's `in` has no start position; `from_index` is a
                 // JavaScript `includes(needle, position)` affordance.
@@ -2635,11 +2638,11 @@ impl ModuleBuilder<'_> {
                     from_index: None,
                 }
             }
-            Some(Type::List(item_ty)) if needle_ty == *item_ty => ExprKind::ListContains {
+            Some(Type::List(item_ty)) if needle_ty == item_ty => ExprKind::ListContains {
                 list: haystack,
                 item: needle,
             },
-            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, *item_ty) => ExprKind::SetContains {
+            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, item_ty) => ExprKind::SetContains {
                 set: haystack,
                 item: needle,
             },
@@ -2649,7 +2652,7 @@ impl ModuleBuilder<'_> {
                     item: needle,
                 }
             }
-            Some(Type::Dict(key_ty, _)) if needle_ty == *key_ty => ExprKind::DictContainsKey {
+            Some(Type::Dict(key_ty, _)) if needle_ty == key_ty => ExprKind::DictContainsKey {
                 lookup: PropertyLookup::Own,
                 dict: haystack,
                 key: needle,

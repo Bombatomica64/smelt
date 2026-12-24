@@ -530,7 +530,8 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                 match protocol {
                     MirClassProtocol::Str { .. }
                     | MirClassProtocol::Repr { .. }
-                    | MirClassProtocol::ObjectRepr { .. } => {}
+                    | MirClassProtocol::ObjectRepr { .. }
+                    | MirClassProtocol::PyEnum => {}
                     MirClassProtocol::PyException { builtin_base, args } => {
                         let getter = mir
                             .functions

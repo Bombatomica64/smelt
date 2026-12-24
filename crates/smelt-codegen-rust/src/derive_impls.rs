@@ -299,7 +299,7 @@ pub(crate) fn emit_debug_impl_for_storage_type(
 /// bounding `T` says either too little (a `T`-typed field) or too much (a field
 /// whose type is another generated class, which needs the whole generated bound
 /// set). Duplicate field types are emitted once; an empty list yields no clause.
-fn trait_where_clause_for_field_types(field_types: &[RustType], bound: &str) -> String {
+pub(crate) fn trait_where_clause_for_field_types(field_types: &[RustType], bound: &str) -> String {
     let mut seen = Vec::new();
     for field_type in field_types {
         // A field type that mentions no type parameter is decided already:
@@ -323,27 +323,6 @@ fn trait_where_clause_for_field_types(field_types: &[RustType], bound: &str) -> 
         .collect::<Vec<_>>()
         .join(", ");
     format!(" where {clauses}")
-}
-
-/// Render `<T: Bound, …>` — the bound `#[derive(Bound)]` would have imposed.
-///
-/// Used together with a field-type `where` clause, never instead of it. The
-/// clause alone is not enough: a field default can require the bound through an
-/// expression the field's TYPE does not mention, as a promise field defaulting
-/// to `SmeltFuture::resolved(SmeltUnion9::M0(Default::default()))` does when the
-/// union renders without its argument. Since a derive would have imposed exactly
-/// this bound, adding it can never leave a consumer worse off than the derive it
-/// replaces.
-pub(crate) fn derive_generics_text(type_param_idents: &[String], bound: &str) -> String {
-    if type_param_idents.is_empty() {
-        return String::new();
-    }
-    let params = type_param_idents
-        .iter()
-        .map(|ident| format!("{ident}: {bound}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!("<{params}>")
 }
 
 /// Emit a field-by-field `Clone` for a generic value class.

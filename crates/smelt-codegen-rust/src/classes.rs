@@ -27,7 +27,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 ///
 /// Bounds that belong to ONE parameter's use rather than to all of them are
 /// appended by the caller, not added here: `SmeltJsKeyEq` for a parameter used
-/// as a map key (see [`class_type_param_used_as_map_key`]) and the generated
+/// as a map key (see [`map_key_bounds`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
 const GENERATED_TYPE_PARAM_BOUNDS: &str =
     "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
@@ -152,15 +152,12 @@ pub(crate) fn interface_impl_generics_text(
         .into_iter()
         .map(|(name, ident)| {
             // The same field-driven key bound a class carries
-            // (`class_type_param_used_as_map_key`): an object-shaped record with
+            // (`map_key_bounds`): an object-shaped record with
             // a `Record<P, V>` field stores a `SmeltJsMap<P, V>`.
             let mut bound = format!("{ident}: {}", generated_type_param_bounds(context.demand()));
-            if interface
-                .fields
-                .iter()
-                .any(|field| type_param_in_dict_key(mir, field.ty, name))
-            {
-                bound.push_str(" + SmeltJsKeyEq");
+            if let Some(key_bounds) = map_key_bounds(mir, context, &interface.fields, name) {
+                bound.push_str(" + ");
+                bound.push_str(key_bounds);
             }
             bound
         })
@@ -180,8 +177,8 @@ pub(crate) fn class_type_args_text(
     class_type_params_text(mir, context, class)
 }
 
-/// Return whether the class type parameter `name` is used as a map (`Dict`) key
-/// in any of the class's stored fields.
+/// The bounds the type parameter `name` of a class or interface storing
+/// `fields` needs to key a map (`Dict`), or `None` when it keys none.
 ///
 /// A `SmeltJsMap<K, V>`'s methods (`get`, `insert`, `contains_key`, `remove`,
 /// `len`, `clear`) require `K: SmeltJsKeyEq + Clone` because keys are compared
@@ -191,12 +188,21 @@ pub(crate) fn class_type_args_text(
 /// the generated code fails to type-check (`E0599`/`E0277` "trait bounds were
 /// not satisfied"). This scans field types for `T` appearing in a `Dict` key
 /// position so the bound can be inferred from field usage generally, rather
-/// than special-casing any particular class.
-fn class_type_param_used_as_map_key(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
-    class
-        .fields
+/// than special-casing any particular class. One that stands only for record
+/// keys has the bounds of those instead ([`crate::record_keys`]).
+fn map_key_bounds(
+    mir: &Mir,
+    context: &EmitContext,
+    fields: &[smelt_mir::MirField],
+    name: Symbol,
+) -> Option<&'static str> {
+    if context.record_keys().contains(name) {
+        return Some(crate::record_keys::KEY_BOUNDS);
+    }
+    fields
         .iter()
         .any(|field| type_param_in_dict_key(mir, field.ty, name))
+        .then_some("SmeltJsKeyEq")
 }
 
 /// The class declared under `name`.
@@ -223,13 +229,46 @@ pub(crate) fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> boo
     }
 }
 
+/// Render the generic parameters of the hand-written `Default` impl of the
+/// class or record `owner`, which declares `type_params`.
+///
+/// It is used together with a field-type `where` clause, never instead of it.
+/// The clause alone is not enough: a field default can require a bound through
+/// an expression the field's TYPE does not mention, as a promise field
+/// defaulting to `SmeltFuture::resolved(SmeltUnion9::M0(Default::default()))`
+/// does when the union renders without its argument. A parameter that keys a
+/// record needs its bounds here too, to make the empty record.
+pub(crate) fn default_impl_generics_text(
+    mir: &Mir,
+    context: &EmitContext,
+    owner: Symbol,
+    type_params: impl Iterator<Item = Symbol>,
+) -> Result<String, EmitError> {
+    let bounds = generated_type_param_bounds(context.demand());
+    let params = type_params
+        .map(|name| {
+            let ident = mir
+                .symbols
+                .get(name)
+                .map(crate::names::type_param)
+                .ok_or_else(|| EmitError::new("type parameter has unknown symbol"))?;
+            Ok(if context.record_keys().contains(name) {
+                format!("{ident}: {bounds} + {}", crate::record_keys::KEY_BOUNDS)
+            } else {
+                format!("{ident}: {bounds}")
+            })
+        })
+        .collect::<Result<Vec<_>, EmitError>>()?;
+    Ok(carried_generics_text(context, owner, params))
+}
+
 /// Render the generic parameter suffix used on inherent impl blocks.
 ///
 /// The helper is intentionally separate from struct rendering because impl
 /// blocks are the first place bounds may be introduced as class codegen grows.
 /// A type parameter used as a map key in any field additionally gains the
 /// `SmeltJsKeyEq` bound the map methods require (see
-/// [`class_type_param_used_as_map_key`]).
+/// [`map_key_bounds`]).
 pub(crate) fn class_impl_generics_text(
     mir: &Mir,
     context: &EmitContext,
@@ -239,8 +278,9 @@ pub(crate) fn class_impl_generics_text(
         .into_iter()
         .map(|(name, ident)| {
             let mut bound = format!("{ident}: {}", generated_type_param_bounds(context.demand()));
-            if class_type_param_used_as_map_key(mir, class, name) {
-                bound.push_str(" + SmeltJsKeyEq");
+            if let Some(key_bounds) = map_key_bounds(mir, context, &class.fields, name) {
+                bound.push_str(" + ");
+                bound.push_str(key_bounds);
             }
             bound
         })
@@ -638,7 +678,7 @@ pub(crate) fn inherited_type_substitution(
 /// the body is copied into `owner`'s `impl`. A copy a frontend files under
 /// `owner` itself (Python's `super()` aliases) still has a receiver of the
 /// class that wrote it.
-fn inherited_member_declaring_class(
+pub(crate) fn inherited_member_declaring_class(
     mir: &Mir,
     function: &MirFunction,
     owner: Symbol,
