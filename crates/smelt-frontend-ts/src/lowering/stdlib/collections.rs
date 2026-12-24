@@ -169,7 +169,7 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         let result_ty = self.optional_chain_result_type(Self::expr_ty(body, op));
         let absent = body.push_expr(Expr {
-            kind: ExprKind::Literal(smelt_hir::Literal::Undefined),
+            kind: ExprKind::Literal(Literal::Undefined),
             ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span: self.span(span.start, span.end),
         });
@@ -190,7 +190,7 @@ impl ModuleBuilder<'_> {
         // The loose test: a receiver whose own type can hold `null` or
         // `undefined` (a `T`) is absent with either, not only when missing.
         let none = body.push_expr(Expr {
-            kind: ExprKind::Literal(smelt_hir::Literal::None),
+            kind: ExprKind::Literal(Literal::None),
             ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span: self.span(span.start, span.end),
         });
@@ -1028,7 +1028,7 @@ impl ModuleBuilder<'_> {
             Type::List(_) => ExprKind::ListLit(Vec::new()),
             Type::Dict(..) | Type::JsMap(..) => ExprKind::DictLit(Vec::new()),
             Type::Set(_) => ExprKind::SetLit(Vec::new()),
-            Type::String => ExprKind::Literal(smelt_hir::Literal::String(String::new())),
+            Type::String => ExprKind::Literal(Literal::String(String::new())),
             _ => return None,
         };
         let hir_span = self.span(span.start, span.end);

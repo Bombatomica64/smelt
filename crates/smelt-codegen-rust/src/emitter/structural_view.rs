@@ -533,16 +533,16 @@ impl FunctionEmitter<'_> {
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(crate::view_retarget::codec_tuple(self.context, *to, each))
         };
-        let conversions = callables
+        let of_callables = callables
             .into_iter()
             .map(|property| {
                 self.callable_conversions(property, (own_record, target), (&own_args, args), &scope)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let conversions = if conversions.is_empty() {
+        let conversions = if of_callables.is_empty() {
             String::new()
         } else {
-            format!(", ({},)", conversions.join(", "))
+            format!(", ({},)", of_callables.join(", "))
         };
         Ok(Some(RustExpr::atom(format!(
             "{handle}::smelt_retarget_as({own}, {}, {}{conversions})",

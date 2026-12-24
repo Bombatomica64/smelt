@@ -316,23 +316,26 @@ impl FunctionEmitter<'_> {
     /// the slot holds something else, or both types pass arguments alike.
     fn bridged_slot(&self, declared: TypeId, substituted: TypeId) -> Option<BridgedSlot> {
         let types = &self.mir.types;
-        let (declared, substituted, optional) =
-            match (types.get(declared)?, types.get(substituted)?) {
-                (Type::Optional(declared, _), Type::Optional(substituted, _)) => {
-                    (*declared, *substituted, true)
+        let slot = match (types.get(declared)?, types.get(substituted)?) {
+            (Type::Optional(declared_inner, _), Type::Optional(substituted_inner, _)) => {
+                BridgedSlot {
+                    declared: *declared_inner,
+                    substituted: *substituted_inner,
+                    optional: true,
                 }
-                _ => (declared, substituted, false),
-            };
+            }
+            _ => BridgedSlot {
+                declared,
+                substituted,
+                optional: false,
+            },
+        };
         let (Type::Function(left), Type::Function(right)) =
-            (types.get(declared)?, types.get(substituted)?)
+            (types.get(slot.declared)?, types.get(slot.substituted)?)
         else {
             return None;
         };
-        self.slot_abis_differ(left, right).then_some(BridgedSlot {
-            declared,
-            substituted,
-            optional,
-        })
+        self.slot_abis_differ(left, right).then_some(slot)
     }
 
     /// Whether two shapes of one callable slot pass any argument differently,

@@ -1913,12 +1913,12 @@ impl FunctionEmitter<'_> {
         optional_ty: TypeId,
         class: Symbol,
     ) -> Option<String> {
-        let mut payload = optional_ty;
-        let mut layers = 0_usize;
-        while let Some(&Type::Optional(inner, _)) = self.mir.types.get(payload) {
-            payload = inner;
-            layers += 1_usize;
-        }
+        let layer_below = |ty: &TypeId| match self.mir.types.get(*ty) {
+            Some(Type::Optional(inner, _)) => Some(*inner),
+            _ => None,
+        };
+        let payload = std::iter::successors(Some(optional_ty), layer_below).last()?;
+        let layers = std::iter::successors(layer_below(&optional_ty), layer_below).count();
         if layers == 0_usize {
             return None;
         }

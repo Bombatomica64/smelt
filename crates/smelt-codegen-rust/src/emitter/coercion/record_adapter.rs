@@ -125,7 +125,7 @@ impl FunctionEmitter<'_> {
         Ok(held != wanted
             && ![&held, &wanted]
                 .into_iter()
-                .any(|text| crate::class_widening::renders_placeholder(text)))
+                .any(|spelled_type| crate::class_widening::renders_placeholder(spelled_type)))
     }
 
     /// Emits a field-wise adapter between structurally compatible record types.
@@ -311,9 +311,9 @@ impl FunctionEmitter<'_> {
                         .postfix(format!(".{source_field_name}"))
                         .cloned_value()
                 };
-                let adapted =
+                let as_stored =
                     self.rendered_at_type(&source_value, source_field.ty, target_field.ty, scope)?;
-                value_at_slot_abi = adapted == source_value
+                value_at_slot_abi = as_stored == source_value
                     && self.record_slot_read_keeps_slot_abi(
                         source,
                         &source_field,
@@ -321,7 +321,7 @@ impl FunctionEmitter<'_> {
                         &target_field,
                     );
                 let adapted = if value_at_slot_abi {
-                    adapted
+                    as_stored
                 } else {
                     let read =
                         self.slot_read_at_substituted_abi(source_value, source, source_field.name)?;

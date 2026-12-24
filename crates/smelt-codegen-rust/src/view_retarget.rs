@@ -503,7 +503,9 @@ pub(crate) fn items_text(
     let callables = callable_properties(mir, target);
     let mut callable_types: Vec<String> = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
-        let callable = callables.iter().position(|(name, _)| *name == field.name);
+        let callable = callables
+            .iter()
+            .position(|(property, _)| *property == field.name);
         if callable.is_some() {
             let own = field_type
                 .strip_prefix(presence_storage::PRESENCE_TYPE)
