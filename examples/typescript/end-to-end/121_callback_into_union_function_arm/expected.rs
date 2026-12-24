@@ -5148,7 +5148,7 @@ fn main() {
     let _smelt_tmp_0: Ex = Ex::new(408.0);
     _smelt_tmp_0
     });
-    _smelt_tmp_6 = (timeout)(2.0, Some(SmeltUnion4::M1({ let smelt_callback = _smelt_tmp_5.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> Ex> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)()); smelt_adapted })));
+    _smelt_tmp_6 = (timeout)(2.0, Some(SmeltUnion4::M1({ let smelt_callback = _smelt_tmp_5.clone(); let smelt_source_callback = smelt_callback.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(JsString) -> Ex> = ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_callback)()); smelt_link_function_identity(&smelt_adapted, &smelt_source_callback); smelt_adapted })));
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
     _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: f64 = closure_arg_0.len() as f64;
