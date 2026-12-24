@@ -1,0 +1,10 @@
+method Cannot read properties of null (reading 'b')
+any as Cannot read properties of null (reading 'b')
+any Cannot read properties of null (reading 'b')
+value 4
+static Cannot read properties of null (reading 'b')
+super Cannot read properties of null (reading 'b')
+private Cannot read properties of null (reading 'b')
+field Cannot read properties of null (reading 'b')
+plain 2
+optional Cannot read properties of null (reading 'b')
