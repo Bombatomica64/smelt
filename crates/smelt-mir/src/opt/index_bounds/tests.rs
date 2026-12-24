@@ -883,16 +883,18 @@ fn list_that_is_returned_is_private_until_then() {
 #[test]
 fn joined_comparison_is_a_guard() {
     for (test, proven) in [
-        ("if (!(i in xs)) continue; n += xs[i];", 1),
-        ("if (i in xs) n += xs[i];", 1),
-        ("if (!(i in xs)) n += xs[i];", 0),
-        ("if (i in xs) continue; n += xs[i];", 0),
-        ("if (i in xs) { xs.pop(); n += xs[i]; }", 0),
+        ("if (!(i in xs)) continue; out.push(xs[i]);", 1),
+        ("if (i in xs) out.push(xs[i]);", 1),
+        ("if (!(i in xs)) out.push(xs[i]);", 0),
+        ("if (i in xs) continue; out.push(xs[i]);", 0),
+        ("if (i in xs) { xs.pop(); out.push(xs[i]); }", 0),
     ] {
-        assert_marks(
-            &format!("for (let i = -9; i < 9; i++) {{ {test} }}"),
+        assert_proven(
+            &format!(
+                "export function run<T>(xs: T[]): T[] {{ const out: T[] = []; for (let i = -9; i < 9; i++) {{ {test} }} return out; }}\nconsole.log(run([1]).length);\n"
+            ),
+            "run",
             proven,
-            0,
         );
     }
 }
