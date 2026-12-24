@@ -3464,10 +3464,10 @@ impl FunctionEmitter<'_> {
                         // The read can sit in a closure over the present value of
                         // an optional chain, which returns no `Result`.
                         let arm = RustExpr::path("smelt_union_arm");
-                        let read = self
+                        let answer = self
                             .descriptor_getter_on(&arm, *member, field, false)?
                             .ok_or_else(|| EmitError::new("a union arm lost its getter"))?;
-                        (read.into_string(), *ty)
+                        (answer.into_string(), *ty)
                     }
                     UnionArmRead::Host(ty, property) => (
                         field_access::host_data_property_read(
