@@ -459,7 +459,7 @@ impl FunctionEmitter<'_> {
                     && self.discarded_map_result(*dest)?
                 {
                     if let Some((insert, _)) = self.dict_insert(dict, key, stored, local.ty)? {
-                        out.push_str(&format!("    {insert};\n"));
+                        out.push_str(&format!("    {};\n", insert.delimited()));
                     }
                     return Ok(());
                 }

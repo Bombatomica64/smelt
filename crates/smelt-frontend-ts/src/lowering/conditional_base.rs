@@ -133,7 +133,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn conditional_class_declaration(
         &mut self,
         class: &Class<'_>,
-        body: &smelt_hir::Body,
+        body: &Body,
     ) -> Result<bool, SmeltError> {
         let (Some(id), Some(heritage)) = (&class.id, &class.heritage) else {
             return Ok(false);

@@ -51,3 +51,25 @@ fn fields_of_later_classes() -> TestResult {
 fn classes_in_functions() -> TestResult {
     verified_program("classes_in_functions", &[]).map(drop)
 }
+
+/// Rule: unary minus answers a `bigint` for a `bigint` and a number for anything
+/// else, and its operand is present wherever TypeScript lets it be negated.
+///
+/// Behaviour, against Node: `r.value` after its `done` test, optional and
+/// nullable fields, `~` on a `bigint` that may be absent, and conversions of
+/// text, a boolean and a `Date`.
+#[test]
+fn negated_values() -> TestResult {
+    verified_program("negated_values", &[]).map(drop)
+}
+
+/// Rule: a method that changes a collection takes any place that holds one, and
+/// its arguments are read before the object is borrowed for the change.
+///
+/// Behaviour, against Node: `add`, `set` and `delete` on fields of a class and an
+/// interface, with arguments read from the same object, through an alias, from
+/// `this`, a nested object and a closure.
+#[test]
+fn collections_in_objects() -> TestResult {
+    verified_program("collections_in_objects", &[]).map(drop)
+}

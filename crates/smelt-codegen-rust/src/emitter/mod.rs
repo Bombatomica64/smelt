@@ -146,6 +146,7 @@ mod cycle_capture;
 mod date_clock;
 mod default_value;
 mod dict_entry_update;
+mod early_argument;
 pub(crate) mod emit_role;
 mod erased_index;
 /// Emission of the operations that can throw.

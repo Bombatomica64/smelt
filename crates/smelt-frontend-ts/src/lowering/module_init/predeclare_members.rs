@@ -5,11 +5,11 @@ use std::collections::HashSet;
 
 use super::super::ModuleBuilder;
 use oxc::ast::ast::{
-    BindingPattern, Class, ClassElement, Declaration, Expression, IdentifierReference,
-    MethodDefinitionKind, Program, PropertyKey, Statement,
+    BindingPattern, Class, ClassElement, Declaration, Expression, FormalParameter,
+    IdentifierReference, MethodDefinitionKind, Program, PropertyKey, Statement,
 };
 use oxc::ast_visit::Visit;
-use oxc::span::GetSpan;
+use oxc::span::{GetSpan, Span};
 use smelt_hir::{Field, FunctionType, Symbol, Type, Visibility};
 
 impl ModuleBuilder<'_> {
@@ -153,12 +153,11 @@ impl ModuleBuilder<'_> {
             return;
         }
         let erasures = self.ctx.krate.erasures.len();
-        if class.heritage.as_ref().is_some_and(|heritage| {
-            matches!(
-                heritage.expression.without_parentheses(),
-                Expression::Identifier(_)
-            )
-        }) && let Ok((Some(base), base_args)) = self.class_extends_clause(class)
+        if let Some(heritage) = &class.heritage
+            && let Expression::Identifier(identifier) = heritage.expression.without_parentheses()
+            && let Ok((base, base_args)) =
+                self.base_class_reference(identifier.name.as_str(), heritage)
+            && base != name
         {
             self.types.set_class_base_ahead(name, base, base_args);
         }
@@ -194,29 +193,42 @@ impl ModuleBuilder<'_> {
             {
                 continue;
             }
-            let Some(value) = &property.value else {
+            let (Some(value), Ok(name)) =
+                (&property.value, self.property_key_symbol(&property.key))
+            else {
                 continue;
             };
-            let Ok(name) = self.property_key_symbol(&property.key) else {
-                continue;
-            };
-            let Ok(ty) = self.declared_initializer_type(value, property.key.span()) else {
-                continue;
-            };
-            if self.type_mentions_unknown(ty)
-                || matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_)))
+            fields.extend(self.initialized_field(name, value, property.key.span()));
+        }
+        for param in parameter_properties(elements) {
+            if let (BindingPattern::BindingIdentifier(binding), None, Some(value)) =
+                (&param.pattern, &param.type_annotation, &param.initializer)
             {
-                continue;
+                let name = self.intern_source_name(binding.name.as_str());
+                fields.extend(self.initialized_field(name, value, binding.span));
             }
-            fields.push(Field {
-                name,
-                ty,
-                visibility: Visibility::Public,
-                optional: false,
-                span: self.span(property.span.start, property.span.end),
-            });
         }
         fields
+    }
+
+    /// The field `name`, declared at `declared`, at the type of its initializer
+    /// `value`, unless [`Self::initialized_class_fields`] leaves it out.
+    fn initialized_field(
+        &mut self,
+        name: Symbol,
+        value: &Expression<'_>,
+        declared: Span,
+    ) -> Option<Field> {
+        let ty = self.declared_initializer_type(value, declared).ok()?;
+        let known = !self.type_mentions_unknown(ty)
+            && !matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_)));
+        known.then(|| Field {
+            name,
+            ty,
+            visibility: Visibility::Public,
+            optional: false,
+            span: self.span(declared.start, declared.end),
+        })
     }
 
     /// The type a statement above the class `class` already reads its field
@@ -397,21 +409,7 @@ impl ModuleBuilder<'_> {
     /// [`Self::predeclared_class_member_fields`] records them.
     fn predeclared_parameter_properties(&mut self, elements: &[ClassElement<'_>]) -> Vec<Field> {
         let mut fields = Vec::new();
-        let params = elements
-            .iter()
-            .filter_map(|element| match element {
-                ClassElement::MethodDefinition(method)
-                    if method.kind == MethodDefinitionKind::Constructor =>
-                {
-                    Some(&method.value.params.items)
-                }
-                _ => None,
-            })
-            .flatten();
-        for param in params {
-            if param.accessibility.is_none() && !param.readonly {
-                continue;
-            }
+        for param in parameter_properties(elements) {
             let (BindingPattern::BindingIdentifier(binding), Some(annotation)) =
                 (&param.pattern, &param.type_annotation)
             else {
@@ -433,6 +431,24 @@ impl ModuleBuilder<'_> {
         }
         fields
     }
+}
+
+/// The parameters among the constructor's in `elements` that declare a field.
+fn parameter_properties<'a, 'b>(
+    elements: &'b [ClassElement<'a>],
+) -> impl Iterator<Item = &'b FormalParameter<'a>> {
+    elements
+        .iter()
+        .filter_map(|element| match element {
+            ClassElement::MethodDefinition(method)
+                if method.kind == MethodDefinitionKind::Constructor =>
+            {
+                Some(&method.value.params.items)
+            }
+            _ => None,
+        })
+        .flatten()
+        .filter(|param| param.accessibility.is_some() || param.readonly)
 }
 
 /// Append the fields of `more` that `fields` has no field of that name for.

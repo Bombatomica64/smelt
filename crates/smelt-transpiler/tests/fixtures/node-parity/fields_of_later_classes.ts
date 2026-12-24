@@ -23,6 +23,7 @@ class Reader {
   }
 
   given(): number {
+    this.holder.base *= 2;
     this.holder.start += 1;
     return this.holder.start + this.holder.end;
   }
@@ -57,11 +58,11 @@ class Holder extends Base {
   sizes = new Map<string, number>();
   seen = new Set<string>();
   inner = new Inner();
-  reader: Reader;
+  reader?: Reader;
 
   constructor(
     public start: number,
-    readonly end: number,
+    readonly end = 30,
   ) {
     super();
     this.reader = new Reader(this);
@@ -78,11 +79,11 @@ class Box<T> {
   constructor(public value: T) {}
 }
 
-const holder = new Holder(20, 30);
-console.log(holder.reader.step(), holder.count, holder.half);
-console.log(holder.reader.text());
-console.log(holder.reader.inherited(), holder.reader.given());
-console.log(String(holder.reader), arrow(holder), holder.count);
+const holder = new Holder(20);
+console.log(holder.reader!.step(), holder.count, holder.half);
+console.log(holder.reader!.text());
+console.log(holder.reader!.inherited(), holder.reader!.given());
+console.log(String(holder.reader!), arrow(holder), holder.count);
 console.log(generic(new Box(6)));
 
 function inBody(): string {
@@ -91,11 +92,14 @@ function inBody(): string {
       below.count += 1;
       below.typed += 1;
       below.shared += 1;
-      return below.count + below.typed + below.shared + below.given + below.twice();
+      return below.count + below.typed + below.shared + below.given + below.twice() + below.thrice();
     }
   }
   class Shared {
     shared = 100;
+    thrice(): number {
+      return this.shared * 3;
+    }
   }
   class Below extends Shared {
     count = 1;

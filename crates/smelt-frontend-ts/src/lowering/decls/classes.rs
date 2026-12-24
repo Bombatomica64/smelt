@@ -1499,6 +1499,37 @@ impl ModuleBuilder<'_> {
         if name == "Object" && !self.classes.contains(name) && !self.names_import_value(name) {
             return Ok((None, Vec::new()));
         }
+        // A modeled JavaScript host constructor (`Blob`, `File`, `ArrayBuffer`, the
+        // boxed primitive wrappers, …) is a legitimate base even though it is not a
+        // source-declared class: `smelt_stdlib::host_object` gives it a concrete
+        // constructed identity, so `class File extends Blob {}` resolves the same
+        // way the error/collection builtins below do. Keying on the shared registry
+        // covers modeled host constructors; the error and collection builtins below
+        // are a hard-coded name list kept alongside it.
+        let allowed_builtin = smelt_stdlib::host_object_by_class(name).is_some()
+            || smelt_stdlib::is_error_class_name(name)
+            || matches!(name, "Date" | "Map" | "ReadonlyMap" | "Set" | "ReadonlySet");
+        if !allowed_builtin
+            && !self.classes.contains(name)
+            && !self.names_import_value(name)
+            && !name.contains('.')
+        {
+            return Err(SmeltError::unsupported(
+                self.span(super_class.span().start, super_class.span().end),
+                format!("base class `{name}` is not declared"),
+            ));
+        }
+        let (base, args) = self.base_class_reference(name, heritage)?;
+        Ok((Some(base), args))
+    }
+
+    /// The class the clause `heritage`, spelled `name`, extends, and the type
+    /// arguments it gives it. The class need not be lowered yet.
+    pub(in crate::lowering) fn base_class_reference(
+        &mut self,
+        name: &str,
+        heritage: &oxc::ast::ast::ClassHeritage<'_>,
+    ) -> Result<(smelt_hir::Symbol, Vec<smelt_hir::TypeId>), SmeltError> {
         // An `extends` clause names a TYPE, so it resolves like every other type
         // reference in this module: through the module's import aliases and
         // through the crate rename map for a name two modules both declare.
@@ -1522,26 +1553,6 @@ impl ModuleBuilder<'_> {
             && let Item::Class(declared) = self.item_ref(item)
         {
             base = declared.name;
-        }
-        // A modeled JavaScript host constructor (`Blob`, `File`, `ArrayBuffer`, the
-        // boxed primitive wrappers, …) is a legitimate base even though it is not a
-        // source-declared class: `smelt_stdlib::host_object` gives it a concrete
-        // constructed identity, so `class File extends Blob {}` resolves the same
-        // way the error/collection builtins below do. Keying on the shared registry
-        // covers modeled host constructors; the error and collection builtins below
-        // are a hard-coded name list kept alongside it.
-        let allowed_builtin = smelt_stdlib::host_object_by_class(name).is_some()
-            || smelt_stdlib::is_error_class_name(name)
-            || matches!(name, "Date" | "Map" | "ReadonlyMap" | "Set" | "ReadonlySet");
-        if !allowed_builtin
-            && !self.classes.contains(name)
-            && !self.names_import_value(name)
-            && !name.contains('.')
-        {
-            return Err(SmeltError::unsupported(
-                self.span(super_class.span().start, super_class.span().end),
-                format!("base class `{name}` is not declared"),
-            ));
         }
         let mut args = heritage
             .type_arguments
@@ -1574,7 +1585,7 @@ impl ModuleBuilder<'_> {
         {
             args = completed;
         }
-        Ok((Some(base), args))
+        Ok((base, args))
     }
 }
 
