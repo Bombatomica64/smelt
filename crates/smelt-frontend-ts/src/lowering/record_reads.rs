@@ -154,6 +154,11 @@ impl ModuleBuilder<'_> {
                 self.record_read_may_miss(body, *then_expr)
                     || self.record_read_may_miss(body, *else_expr)
             }
+            // An operand bound where it is evaluated, in front of the choice.
+            ExprKind::Block(block) => body
+                .block_at(*block)
+                .and_then(|block| block.tail)
+                .is_some_and(|tail| self.record_read_may_miss(body, tail)),
             _ => false,
         }
     }

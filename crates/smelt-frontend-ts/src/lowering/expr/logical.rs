@@ -39,7 +39,7 @@ impl ModuleBuilder<'_> {
         }
         // A guard the profile already decides short-circuits the whole
         // expression BEFORE any value-shape helper runs, because several of them
-        // lower the right operand first (`logical_and_numeric_value_expression`
+        // lower the right operand first (`logical_and_value_fallback_expression`
         // does) and the dead operand is exactly the one that cannot be lowered.
         if let Some(expr) = self.short_circuited_static_guard(logical, body) {
             return Ok(expr);
@@ -52,9 +52,6 @@ impl ModuleBuilder<'_> {
         }
         if logical.operator == LogicalOperator::Coalesce {
             return self.nullish_coalesce_expression(logical, body, None);
-        }
-        if let Some(expr) = self.logical_and_numeric_value_expression(logical, body)? {
-            return Ok(expr);
         }
         let op = if logical.operator == LogicalOperator::And {
             BinOp::And
@@ -239,51 +236,50 @@ impl ModuleBuilder<'_> {
         let read = self.asserted_value(body, lhs);
         let asserted = (read != lhs).then(|| body.expr_at(lhs).cloned()).flatten();
         let (lhs, lhs_ty) = (read, Self::expr_ty(body, read));
-        // Bind the left operand so the truthiness test and the selected value
-        // read one evaluation.
-        let selector = body.push_local(LocalDecl {
-            name: Some(self.intern_synthesized_name("smelt_logical")),
-            ty: lhs_ty,
-            mutable: false,
-            span,
+        let name = self.intern_synthesized_name("smelt_logical");
+        // The left operand is bound where the expression is evaluated: bound in
+        // front of the statement, it would be read before the operands written
+        // to its left (`f(reads, level.value && reads)`).
+        let answer = self.lower_in_place(body, span, |this, arena| {
+            let selector = arena.push_local(LocalDecl {
+                name: Some(name),
+                ty: lhs_ty,
+                mutable: false,
+                span,
+            });
+            let let_stmt = Stmt::Let {
+                pat: arena.push_pattern(Pattern::Binding(selector)),
+                ty: lhs_ty,
+                value: Some(lhs),
+            };
+            this.push_stmt_to_sink(arena, let_stmt);
+            let bound = Expr {
+                kind: ExprKind::Local(selector),
+                ty: lhs_ty,
+                span,
+            };
+            let tested = arena.push_expr(bound.clone());
+            let cond = this.lowered_condition_expression(tested, span, arena)?;
+            let selected = arena.push_expr(bound);
+            let left =
+                asserted.map_or(selected, |expr| Self::asserted_again(expr, selected, arena));
+            let (then_expr, else_expr) = if logical.operator == LogicalOperator::And {
+                (rhs, left)
+            } else {
+                (left, rhs)
+            };
+            Ok(arena.push_expr(Expr {
+                kind: ExprKind::Conditional {
+                    cond,
+                    then_expr,
+                    else_expr,
+                },
+                ty,
+                span,
+            }))
         });
-        let selector_pat = body.push_pattern(Pattern::Binding(selector));
-        let let_stmt = Stmt::Let {
-            pat: selector_pat,
-            ty: lhs_ty,
-            value: Some(lhs),
-        };
-        self.push_stmt_to_sink(body, let_stmt);
-        let selector_read = body.push_expr(Expr {
-            kind: ExprKind::Local(selector),
-            ty: lhs_ty,
-            span,
-        });
-        let Ok(cond) = self.lowered_condition_expression(selector_read, span, body) else {
-            return Ok(None);
-        };
-        let selector_value = body.push_expr(Expr {
-            kind: ExprKind::Local(selector),
-            ty: lhs_ty,
-            span,
-        });
-        let selector_value = asserted.map_or(selector_value, |asserted| {
-            Self::asserted_again(asserted, selector_value, body)
-        });
-        let (then_expr, else_expr) = if logical.operator == LogicalOperator::And {
-            (rhs, selector_value)
-        } else {
-            (selector_value, rhs)
-        };
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Conditional {
-                cond,
-                then_expr,
-                else_expr,
-            },
-            ty,
-            span,
-        })))
+        // The only failure is a left operand without a truthiness test.
+        Ok(answer.ok())
     }
 
     /// Lower `a && b` / `a || b` that is consumed only for its truthiness.
@@ -382,12 +378,11 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Lower JavaScript `left && numeric` expressions in numeric value contexts.
+    /// Lower the `guard && numeric` of `(guard && numeric) || fallback`.
     ///
-    /// JavaScript returns either the falsy left value or the right value. When
-    /// the right side is numeric, generated Rust needs a numeric result instead
-    /// of the boolean shape used for conditions, so falsy left values are
-    /// represented by numeric zero.
+    /// JavaScript answers the falsy guard or the number, and `||` then replaces
+    /// every falsy one, so which falsy value the guard was is never seen: zero
+    /// stands for it and the operand is a plain number.
     pub(in crate::lowering) fn logical_and_numeric_value_expression(
         &mut self,
         logical: &oxc::ast::ast::LogicalExpression<'_>,
@@ -533,13 +528,15 @@ impl ModuleBuilder<'_> {
                 span: self.span(logical.span.start, logical.span.end),
             })));
         }
-        let fallback = match self.match_or_array_fallback_expression(logical, body, optional, ty)? {
-            MatchArrayFallback::Selected(expr) => return Ok(Some(expr)),
-            MatchArrayFallback::NotArray(fallback) => fallback,
-            MatchArrayFallback::NotMatch => {
-                self.expression_with_hint(&logical.right, body, Some(ty))?
-            }
-        };
+        let mut fallback =
+            match self.match_or_array_fallback_expression(logical, body, optional, ty)? {
+                MatchArrayFallback::Selected(expr) => return Ok(Some(expr)),
+                MatchArrayFallback::NotArray(fallback) => fallback,
+                MatchArrayFallback::NotMatch => {
+                    let hint = self.operand_hint(&logical.right, ty);
+                    self.expression_with_hint(&logical.right, body, hint)?
+                }
+            };
         let fallback_ty = Self::expr_ty(body, fallback);
         // `||` is a TRUTHINESS test, and `OptionalCoalesce` below is a
         // PRESENCE test: the two agree only when every present value is truthy
@@ -548,12 +545,11 @@ impl ModuleBuilder<'_> {
         // the fallback is taken for those too. `optional` is one HIR value,
         // evaluated once and read by both the test and the selected arm.
         let selected_ty = self.admitting_absences_of(ty, fallback_ty);
+        let strings = self.string_join(ty, fallback_ty, logical.span);
         if matches!(
             self.ctx.krate.types.get(ty),
             Some(Type::String | Type::Float | Type::Int | Type::Bool)
-        ) && (fallback_ty == ty
-            || selected_ty == fallback_ty
-            || self.is_string_compatible_type(ty) && self.is_string_compatible_type(fallback_ty))
+        ) && (fallback_ty == ty || selected_ty == fallback_ty || strings.is_some())
         {
             let span = self.span(logical.span.start, logical.span.end);
             let cond = self.lowered_condition_expression(optional, span, body)?;
@@ -568,7 +564,7 @@ impl ModuleBuilder<'_> {
                     then_expr: present,
                     else_expr: fallback,
                 },
-                ty: selected_ty,
+                ty: strings.unwrap_or(selected_ty),
                 span,
             })));
         }
@@ -586,6 +582,8 @@ impl ModuleBuilder<'_> {
             // absent exactly when both operands are. The precise type is the
             // fallback's own `Optional<X>`, not an erased value.
             fallback_ty
+        } else if let Some(strings) = strings {
+            strings
         } else if self.ctx.krate.types.get(ty) == Some(&Type::Unknown)
             || self.ctx.krate.types.get(fallback_ty) == Some(&Type::Unknown)
             || self.type_contains_unknown(ty)
@@ -594,6 +592,11 @@ impl ModuleBuilder<'_> {
             // An operand already holds `unknown`; a concrete other operand is
             // erased here, and recorded as such.
             self.erased_join(&[ty, fallback_ty])
+        } else if let Some(seen) = self.record_seen_as(fallback, ty, logical.right.span(), body) {
+            fallback = seen;
+            Self::expr_ty(body, seen)
+        } else if let Some(joined) = self.object_join(ty, fallback_ty) {
+            joined
         } else if self.is_structural_object_surface(ty) {
             // Object values are always truthy in JavaScript; keep the selected
             // runtime value when their fallback widens the expression surface.
@@ -613,8 +616,7 @@ impl ModuleBuilder<'_> {
             self.union_of_types_or_unknown(arms)
         } else if self.is_string_compatible_type(ty) && self.is_string_compatible_type(fallback_ty)
         {
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            self.admitting_absences_of(string_ty, fallback_ty)
+            self.either_type(ty, fallback_ty)
         } else {
             return Ok(None);
         };
@@ -641,8 +643,19 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         }
+        let left = if smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0
+            == present_ty
+        {
+            // As for `??`: room for an absence only the fallback has.
+            self.left_seen_beside(optional, ty, span, body)
+        } else {
+            optional
+        };
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::OptionalCoalesce { optional, fallback },
+            kind: ExprKind::OptionalCoalesce {
+                optional: left,
+                fallback,
+            },
             ty,
             span,
         })))
@@ -726,11 +739,18 @@ impl ModuleBuilder<'_> {
         if !self.is_structural_object_surface(value_ty) {
             return Ok(None);
         }
-        let fallback = self.expression_with_hint(&logical.right, body, Some(value_ty))?;
+        let hint = self.operand_hint(&logical.right, value_ty);
+        let fallback = self.expression_with_hint(&logical.right, body, hint)?;
         let fallback_ty = Self::expr_ty(body, fallback);
         if !self.is_structural_object_surface(fallback_ty) {
             return Ok(None);
         }
+        let fallback = self
+            .record_seen_as(fallback, value_ty, logical.right.span(), body)
+            .unwrap_or(fallback);
+        let joined = self.object_join(value_ty, fallback_ty);
+        let ty = joined
+            .unwrap_or_else(|| self.erase_with(ErasureReason::DynamicOperator, "|| over objects"));
         let cond = body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
@@ -745,7 +765,7 @@ impl ModuleBuilder<'_> {
                 then_expr: value,
                 else_expr: fallback,
             },
-            ty: self.erase_with(ErasureReason::DynamicOperator, "|| over objects"),
+            ty,
             span: self.span(logical.span.start, logical.span.end),
         })))
     }
@@ -915,7 +935,8 @@ impl ModuleBuilder<'_> {
         if value_ty == bool_ty && fallback_ty == bool_ty {
             return Ok(None);
         }
-        let Some(result_ty) = self.logical_fallback_result_type(value_ty, fallback_ty) else {
+        let Some(result_ty) = self.logical_fallback_result_type(value_ty, fallback_ty, outer.span)
+        else {
             return Ok(None);
         };
         let span = self.span(outer.span.start, outer.span.end);
@@ -938,6 +959,20 @@ impl ModuleBuilder<'_> {
                 };
                 (cond, present)
             };
+        // The arm of a union the selected value enters is the one it has when
+        // present, which the test just proved it is.
+        let then_expr = if let Some(present_ty) = self.non_nullish_type(value_ty)
+            && present_ty != value_ty
+            && matches!(self.ctx.krate.types.get(result_ty), Some(Type::Union(_)))
+        {
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: then_expr },
+                ty: present_ty,
+                span,
+            })
+        } else {
+            then_expr
+        };
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
@@ -988,13 +1023,13 @@ impl ModuleBuilder<'_> {
         &mut self,
         value_ty: smelt_hir::TypeId,
         fallback_ty: smelt_hir::TypeId,
+        span: oxc::span::Span,
     ) -> Option<smelt_hir::TypeId> {
         if value_ty == fallback_ty {
             return Some(value_ty);
         }
-        if self.is_string_compatible_type(value_ty) && self.is_string_compatible_type(fallback_ty) {
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            return Some(self.admitting_absences_of(string_ty, fallback_ty));
+        if let Some(strings) = self.string_join(value_ty, fallback_ty, span) {
+            return Some(strings);
         }
         if self.type_contains_unknown(value_ty) || self.type_contains_unknown(fallback_ty) {
             // An operand already holds `unknown`; a concrete other operand is
@@ -1007,13 +1042,21 @@ impl ModuleBuilder<'_> {
         ) {
             (Some(Type::Optional(value, _)), _) if *value == fallback_ty => Some(fallback_ty),
             (_, Some(Type::Optional(fallback, _))) if value_ty == *fallback => Some(fallback_ty),
+            _ if self.is_string_compatible_type(value_ty)
+                && self.is_string_compatible_type(fallback_ty) =>
+            {
+                // The selected value is truthy, so its own absence is not one
+                // the join answers.
+                let present_ty = self.non_nullish_type(value_ty)?;
+                Some(self.either_type(present_ty, fallback_ty))
+            }
             _ => None,
         }
     }
 
     /// `ty` with the absences `fallback_ty` admits: the type of `left || right`
     /// for a truthy `left` of type `ty`, which is absent when `right` is.
-    fn admitting_absences_of(
+    pub(in crate::lowering) fn admitting_absences_of(
         &mut self,
         ty: smelt_hir::TypeId,
         fallback_ty: smelt_hir::TypeId,
@@ -1071,46 +1114,39 @@ impl ModuleBuilder<'_> {
         value: smelt_hir::ExprId,
         value_ty: smelt_hir::TypeId,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if !self.is_string_compatible_type(value_ty) {
-            return Ok(None);
-        }
-        // The truthiness test below is `value != ""`, which is only JavaScript
-        // truthiness for a STRING. A union that merely HAS a string arm
-        // (`Pattern | null`, where `Pattern = [..] | '*'`) is truthy for every
-        // array arm too; lowering it here typed the whole `||` as `string` and
-        // stringified the array to "[object Object]" (Hono's trie-router
-        // `insert`). Such a union takes the general value-preserving path.
-        if let Some(Type::Union(items)) = self.ctx.krate.types.get(value_ty)
-            && items.iter().any(|item| {
-                !matches!(
-                    self.ctx.krate.types.get(*item),
-                    Some(Type::String | Type::None(_))
-                )
-            })
-        {
-            return Ok(None);
+        // An erased value, a class, or a union that merely HAS a string arm
+        // (`Pattern | null`, where `Pattern = [..] | '*'`) can hold something
+        // else than a string; lowering it here typed the whole `||` as `string`
+        // and stringified the array to "[object Object]" (Hono's trie-router
+        // `insert`). Those take the general value-preserving path, except an
+        // erased value the checker knows the `||` makes a string.
+        let only_strings = self.holds_only_strings(value_ty);
+        if !only_strings {
+            if self.ctx.krate.types.get(value_ty) != Some(&Type::Unknown) {
+                return Ok(None);
+            }
+            let string_ty = self.ctx.krate.types.intern(Type::String);
+            if self.checker_type_of(logical.span, string_ty).is_none() {
+                return Ok(None);
+            }
         }
         let fallback = self.expression_with_hint(&logical.right, body, Some(value_ty))?;
         let fallback_ty = Self::expr_ty(body, fallback);
-        let result_ty = if self.is_string_compatible_type(fallback_ty) {
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            self.admitting_absences_of(string_ty, fallback_ty)
+        let result_ty = if let Some(strings) = self.string_join(value_ty, fallback_ty, logical.span)
+        {
+            strings
         } else if self.is_numeric_like_type(fallback_ty) {
             self.erase_with(ErasureReason::DynamicOperator, "string || number")
         } else {
             return Ok(None);
         };
         let span = self.span(logical.span.start, logical.span.end);
-        // An erased value is tested as any erased value is: an absent one, `0`
-        // and `false` are not `""` and still select the fallback.
-        let cond = if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown) {
-            self.lowered_condition_expression(value, span, body)?
-        } else {
+        let cond = if only_strings {
             let string_ty = self.ctx.krate.types.intern(Type::String);
             let empty = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(String::new())),
                 ty: string_ty,
-                span: self.span(logical.span.start, logical.span.end),
+                span,
             });
             body.push_expr(Expr {
                 kind: ExprKind::BinOp {
@@ -1119,8 +1155,11 @@ impl ModuleBuilder<'_> {
                     rhs: empty,
                 },
                 ty: self.ctx.krate.types.intern(Type::Bool),
-                span: self.span(logical.span.start, logical.span.end),
+                span,
             })
+        } else {
+            // The erased value can be absent, which `!= ""` calls truthy.
+            self.lowered_condition_expression(value, span, body)?
         };
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Conditional {
@@ -1207,7 +1246,7 @@ impl ModuleBuilder<'_> {
                 type_hint
             }
             _ if number_view.is_some() => number_view,
-            _ => Some(ty),
+            right => self.operand_hint(right, ty),
         };
         let mut fallback =
             match self.match_or_array_fallback_expression(logical, body, optional, ty)? {
@@ -1233,13 +1272,6 @@ impl ModuleBuilder<'_> {
             optional = self.left_seen_beside(optional, joined, left_span, body);
             fallback = self.optional_seen_as(fallback, joined, right_span, body);
             joined
-        } else if self.ctx.krate.types.get(fallback_ty) == Some(&Type::Unknown)
-            && self.reaches_int32(ty)
-        {
-            // `cursor ?? anything`: an erased value may be any number where the
-            // left side says int32, so the result stays erased, as TypeScript
-            // says, and the left side enters it.
-            fallback_ty
         } else if fallback_ty == ty || self.numeric_type_compatible(ty, fallback_ty) {
             ty
         } else if self.ctx.krate.types.get(ty) == Some(&Type::Unknown) {
@@ -1260,7 +1292,15 @@ impl ModuleBuilder<'_> {
             && fallback_inner == ty
         {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, ty)
-        } else if let Some(joined) = self.unrelated_fallback_join(ty, fallback_ty) {
+        } else if let Some(seen) = self.record_seen_as(fallback, ty, logical.right.span(), body) {
+            fallback = seen;
+            Self::expr_ty(body, seen)
+        } else if let Some(adapted) =
+            self.instance_adapted_to(fallback, ty, logical.right.span(), body)
+        {
+            fallback = adapted;
+            Self::expr_ty(body, adapted)
+        } else if let Some(joined) = self.nullish_join(ty, fallback_ty, logical) {
             joined
         } else if matches!(self.ctx.krate.types.get(optional_ty), Some(Type::Optional(inner, _)) if *inner == ty)
             && self.erased_or_union_surface(fallback_ty)
@@ -1400,47 +1440,6 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// The type of `value ?? fallback` where `value`, once present, is a `ty` and
-    /// the fallback is the same kind of value but may itself be absent: `ty` with
-    /// the absences of the fallback, as TypeScript types it (`a ?? b` over `T` and
-    /// `T | null | undefined` is `T | null | undefined`).
-    ///
-    /// `None` where the fallback is never absent, where the two are different
-    /// kinds of value, or where `ty` has no concrete type of its own.
-    fn absent_fallback_join(
-        &mut self,
-        ty: smelt_hir::TypeId,
-        fallback_ty: smelt_hir::TypeId,
-    ) -> Option<smelt_hir::TypeId> {
-        let (base, undefined, null) =
-            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty);
-        let same_kind = base == ty
-            || self.numeric_type_compatible(ty, base)
-            || (self.declared_class_type(ty) && self.declared_class_type(base));
-        if !(undefined || null)
-            || !same_kind
-            || !self.has_type_of_its_own(ty)
-            || !self.has_type_of_its_own(base)
-        {
-            return None;
-        }
-        Some(smelt_hir::type_normalize::rebuild_optional(
-            &mut self.ctx.krate.types,
-            ty,
-            undefined,
-            null,
-        ))
-    }
-
-    /// Whether every value of `ty` is of a type the program declares or a
-    /// primitive or container one, rather than an erased one.
-    fn has_type_of_its_own(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Union(arms)) => arms.iter().all(|arm| self.has_type_of_its_own(*arm)),
-            _ => self.declared_class_type(ty) || !self.erased_or_union_surface(ty),
-        }
-    }
-
     /// The left side of `optional ?? fallback` seen as what the result `joined`
     /// holds when present, with room for every absence of the fallback. It keeps
     /// its own absences, which the fallback replaces either way.
@@ -1488,39 +1487,6 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The type of `value ?? fallback` where `value`, once present, is a `ty` and
-    /// the fallback holds another kind of value: the union of the two with the
-    /// absences of the fallback, as TypeScript types it (`p?.name ?? part` over
-    /// `string` and `Part | null` is `string | Part | null`).
-    ///
-    /// `None` where the two are one kind of value, which the fallback then takes
-    /// the type of, or where one of them has no type of its own to keep in a union.
-    fn unrelated_fallback_join(
-        &mut self,
-        ty: smelt_hir::TypeId,
-        fallback_ty: smelt_hir::TypeId,
-    ) -> Option<smelt_hir::TypeId> {
-        let base = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, fallback_ty).0;
-        let covered = |union: smelt_hir::TypeId, arm: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(union), Some(Type::Union(arms)) if arms.contains(&arm));
-        if base == ty
-            || !self.union_arm_has_concrete_storage(ty)
-            || !self.union_arm_has_concrete_storage(base)
-        {
-            return None;
-        }
-        if covered(base, ty) {
-            return Some(fallback_ty);
-        }
-        if self.nullish_fallback_types_are_structurally_compatible(ty, base)
-            || self.type_assignable_to(base, ty)
-            || self.numeric_type_compatible(ty, base)
-        {
-            return None;
-        }
-        Some(self.union_of_member_types(&[ty, fallback_ty]))
-    }
-
-    /// Return whether a `??` fallback is covered by one member of the non-null union.
     /// Whether a value of type `ty` can be `null`/`undefined` at run time: an
     /// optional, a union with a `None` arm, `None` itself, or an erased surface
     /// (which can hold anything).
@@ -1532,6 +1498,7 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Return whether a `??` fallback is covered by one member of the non-null union.
     pub(in crate::lowering) fn nullish_fallback_matches_union_member(
         &self,
         non_nullish_ty: smelt_hir::TypeId,

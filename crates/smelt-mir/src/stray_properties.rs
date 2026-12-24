@@ -27,67 +27,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use smelt_hir::record_views::property_widens;
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
 use crate::type_arguments::substitute_and_intern;
 use crate::{Callee, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
-
-/// Whether a property stored at type `held` can be seen at the wider type
-/// `wanted` through a view that converts each access.
-///
-/// The widenings the generated Rust converts both ways without a copy of the
-/// object: to `unknown` (the erased carrier, which every stored value erases
-/// into), to an optional of the stored type (`n?: number` over `n: number`), and
-/// to a union that has the stored type as an arm (`number | string` over
-/// `number`). An `int32` widens to `number`. An optional widens in what it holds
-/// when both sides have the same absence (`n?: number | string` over
-/// `n?: number`). Otherwise the stored type is a plain value type: a union `held`
-/// keeps the copying conversion, and so does a type parameter seen as a union's
-/// arm, which is another Rust enum at each instance.
-#[must_use]
-pub fn property_widens(types: &TypeInterner, held: TypeId, wanted: TypeId) -> bool {
-    if let (Some(Type::Optional(stored, own)), Some(Type::Optional(seen, asked))) =
-        (types.get(held), types.get(wanted))
-    {
-        return own == asked && property_widens(types, *stored, *seen);
-    }
-    if held == wanted
-        || matches!(
-            types.get(held),
-            Some(Type::Optional(..) | Type::Union(_) | Type::Unknown) | None
-        )
-    {
-        return false;
-    }
-    match types.get(wanted) {
-        Some(Type::Unknown) => true,
-        Some(Type::Optional(inner, _)) => *inner == held || property_widens(types, held, *inner),
-        Some(Type::Union(_)) if matches!(types.get(held), Some(Type::TypeParam { .. })) => false,
-        Some(Type::Union(items)) => widened_arm(types, items, held).is_some(),
-        _ => counts_as_number(types, held, wanted),
-    }
-}
-
-/// Whether `held` is an integer width seen as TypeScript's `number`.
-#[must_use]
-pub fn counts_as_number(types: &TypeInterner, held: TypeId, wanted: TypeId) -> bool {
-    matches!(
-        (types.get(held), types.get(wanted)),
-        (Some(Type::FixedInt(_)), Some(Type::Float))
-    )
-}
-
-/// The arm of the union `items` a value stored at `held` enters: its own type,
-/// else the `number` an integer is.
-#[must_use]
-pub fn widened_arm(types: &TypeInterner, items: &[TypeId], held: TypeId) -> Option<usize> {
-    items.iter().position(|item| *item == held).or_else(|| {
-        items
-            .iter()
-            .position(|item| counts_as_number(types, held, *item))
-    })
-}
 
 /// The property a write names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

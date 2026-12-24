@@ -1,0 +1,32 @@
+apart ?? {"kind":"a"}false {"name":"b","n":1}true undefined {"name":"b","n":1}true {"kind":"a"}false
+apart || {"kind":"a"}false {"name":"b","n":1}true undefined {"name":"b","n":1}true {"kind":"a"}false
+apart ?: {"kind":"a"}false {"name":"b","n":1}true undefined undefined
+apart same true true true false false false
+?? {"n":1} {"n":3,"extra":"e"} {"n":"s"}
+?? {"n":1} null {"n":2} {"n":4} {"n":9}
+?? {"kind":"k","n":5} {"kind":"k","n":1} {"kind":"k","n":1}
+same ?? true true
+absent ?? undefined {"n":1} null undefined {"n":1}
+|| {"n":1} {"n":3,"extra":"e"} {"n":"s"} {"n":2} null {"n":4} {"n":9}
+same || true undefined {"n":1}
+?: {"n":1} {"n":3,"extra":"e"} {"n":"s"} null {"n":2} {"n":9} {"kind":"k","n":5}
+same ?: true
+&& {"n":1} undefined {"n":3,"extra":"e"} null undefined {"kind":"k","n":5} {"n":1}
+same && true
+write ?? 11
+write || 12
+write ?: 13 21
+write && 14 21
+write view 30
+literal {"n":9,"label":"x"} {"n":9,"label":"x"} {"n":9} {"kind":"k","n":5} {"n":9} {"n":1,"note":"t"}
+class {"k":"base","extra":1}sub 1truetrue {"k":"base"}hi basefalsefalse {"k":"base"}hi basetruefalse {"k":"base","extra":1}sub 1falsetrue {"k":"base","extra":1}sub 1truetrue {"k":"base"}hi basefalsefalse
+absent || undefined null true true
+absent || undefined null true true
+absent || undefined null true true true
+absent ?? undefined null true true
+missing optional 11 [{"x":11,"name":"nn"},{"x":11,"name":"nn"},{"x":11,"name":"nn"},{"x":11,"name":"nn"}] true true true true true false
+missing optional 3 11 [{"x":3},{"x":3}] true true null
+other representation s {"x":"s","m":"m"} true
+other representation 5 {"x":5,"m":"m"} true
+generic class 3 [{"value":"v","x":3},{"value":"v","x":3}] true true
+class 3 [{"x":3,"name":"plain"},{"x":3,"name":"plain"}] true true

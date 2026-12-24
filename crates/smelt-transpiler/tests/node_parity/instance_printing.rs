@@ -51,3 +51,17 @@ fn getter_printing() -> TestResult {
         format!("the computed property lost its type:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a property an interface takes from a getter is read
+/// by running the getter when the value is held as `unknown`, whatever Rust
+/// calls the interface. Such a program did not compile.
+///
+/// Type preservation, on the same source: the property keeps its declared type.
+#[test]
+fn getter_slots_seen_erased() -> TestResult {
+    let program = verified_program("getter_slots_seen_erased", &[])?;
+    ensure(
+        program.contains("size: SmeltAccessor<f64>"),
+        format!("the computed property lost its type:\n{program}"),
+    )
+}

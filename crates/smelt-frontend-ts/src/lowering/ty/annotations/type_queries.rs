@@ -472,22 +472,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Return whether a union contains at least one string-compatible branch.
-    pub(in crate::lowering) fn union_has_string_compatible_member(
-        &self,
-        ty: smelt_hir::TypeId,
-    ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::String) => true,
-            Some(Type::Optional(item, _)) => self.union_has_string_compatible_member(*item),
-            Some(Type::Union(items)) => items
-                .iter()
-                .copied()
-                .any(|item| self.union_has_string_compatible_member(item)),
-            _ => false,
-        }
-    }
-
     /// Resolve the static numeric index required for TypeScript tuple indexing.
     pub(in crate::lowering) fn static_tuple_index(
         &self,

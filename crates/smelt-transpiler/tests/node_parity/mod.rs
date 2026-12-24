@@ -61,6 +61,7 @@ mod regexp_state;
 mod repeated_container_arguments;
 mod root_instances;
 mod selected_callbacks;
+mod selected_operands;
 mod stated_type_arguments;
 mod subclass_slots;
 mod super_members;
