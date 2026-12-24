@@ -596,9 +596,7 @@ function wrap<T>(
         "fixed callback spread calls should append trailing arguments to the spread vector after the rest: {source}"
     );
     assert!(
-        source.contains(
-            "__smelt_spread.borrow().get(2)"
-        ),
+        source.contains("__smelt_spread.borrow().get(2)"),
         "fixed callback spread calls should read the trailing parameter from the spread vector: {source}"
     );
 }

@@ -6210,16 +6210,16 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_20: SmeltRecord<JsString, JsString> = make_record(_smelt_tmp_19);
     _smelt_tmp_21 = (JsString::from("y"), _smelt_tmp_20);
     pairs = vec![_smelt_tmp_18.clone(), _smelt_tmp_21.clone()];
-    _smelt_tmp_23 = pairs.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    _smelt_tmp_23 = pairs[0].clone().1.clone();
     _smelt_tmp_24 = _smelt_tmp_23.get(&JsString::from("id"));
     _smelt_tmp_25 = _smelt_tmp_24.is_none();
-    _smelt_tmp_26 = pairs.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
+    _smelt_tmp_26 = pairs.get(1).cloned().unwrap_or_else(|| (JsString::new(), SmeltRecord::new())).1.clone();
     _smelt_tmp_27 = _smelt_tmp_26.get(&JsString::from("id"));
     _smelt_tmp_28 = _smelt_tmp_27.is_none();
     let _ = { println!("{} {}", _smelt_tmp_25, _smelt_tmp_28); };
     xs = vec![JsString::from("q")];
-    _smelt_tmp_31 = (xs.get({ let smelt_normalized = 3_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
-    _smelt_tmp_32 = (xs.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned()).is_none();
+    _smelt_tmp_31 = (xs.get(3).cloned()).is_none();
+    _smelt_tmp_32 = (xs.get(0).cloned()).is_none();
     let _ = { println!("{} {}", _smelt_tmp_31, _smelt_tmp_32); };
     _smelt_tmp_34 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new()]; smelt_list_items }));
     let _smelt_tmp_35: bool = starts_with_slash(_smelt_tmp_34);
@@ -6229,8 +6229,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     entries = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion7> = vec![SmeltUnion7::M0(JsString::from("a"))]; smelt_list_items }));
     let _smelt_tmp_40: f64 = collect(&mut entries, SmeltUnion7::M0(JsString::from("b")));
     _smelt_tmp_41 = entries.len() as f64;
-    _smelt_tmp_42 = JsString::from(match &entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())) { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "object" });
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_41), _smelt_tmp_42, entries.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())).into_smelt_unknown()); };
+    _smelt_tmp_42 = JsString::from(match &entries.borrow().get(1).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())) { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "object" });
+    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_41), _smelt_tmp_42, entries.borrow().get(1).cloned().unwrap_or_else(|| SmeltUnion7::M0(JsString::new())).into_smelt_unknown()); };
     _smelt_tmp_44 = SmeltRegExp::new(JsString::from("a/b"), JsString::new());
     let _ = { println!("{}", JsString::from(&*_smelt_tmp_44.source).clone()); };
     let _smelt_tmp_46 = SmeltFuture::from_future_primed(Box::pin(run()));
@@ -6304,8 +6304,8 @@ pub(crate) fn make_record(keys: SmeltList<JsString>) -> SmeltRecord<JsString, Js
 }
 
 pub(crate) fn starts_with_slash(parts: SmeltList<JsString>) -> bool {
-    let _smelt_tmp_1: JsString = parts.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
-    let _smelt_tmp_2: bool = _smelt_tmp_1.char_at({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or_default() == "/";
+    let _smelt_tmp_1: JsString = parts.borrow().get(0).cloned().unwrap_or_else(|| JsString::new());
+    let _smelt_tmp_2: bool = _smelt_tmp_1.char_at(0).unwrap_or_default() == "/";
     return _smelt_tmp_2;
 }
 

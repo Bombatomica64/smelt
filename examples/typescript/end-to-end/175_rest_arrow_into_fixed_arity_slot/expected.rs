@@ -5278,8 +5278,8 @@ fn main() {
     let _ = { println!("{} {}", _smelt_tmp_6, _smelt_tmp_8); };
     one = vec![JsString::from("c")];
     two = vec![JsString::from("d"), JsString::from("e")];
-    let _smelt_tmp_12: JsString = ctx.direct(one.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), one.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
-    let _smelt_tmp_13: JsString = ctx.direct(two.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), two.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
+    let _smelt_tmp_12: JsString = ctx.direct(one[0].clone(), one.get(1).cloned());
+    let _smelt_tmp_13: JsString = ctx.direct(two[0].clone(), two.get(1).cloned());
     let _ = { println!("{} {}", _smelt_tmp_12, _smelt_tmp_13); };
     return;
 }

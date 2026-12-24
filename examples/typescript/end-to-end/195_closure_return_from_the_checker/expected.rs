@@ -5719,8 +5719,8 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_24: Vec<SmeltRecord<JsString, f64>> = Into::<Vec<_>>::into(map_all(_smelt_tmp_23, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } }));
     tallies = _smelt_tmp_24;
     _smelt_tmp_25 = tallies.len() as f64;
-    _smelt_tmp_26 = tallies.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).get(&JsString::from("a"));
-    _smelt_tmp_27 = JsString::from(smelt_json_stringify(&tallies.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| SmeltRecord::new()).clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_26 = tallies.get(0).cloned().unwrap_or_else(|| SmeltRecord::new()).get(&JsString::from("a"));
+    _smelt_tmp_27 = JsString::from(smelt_json_stringify(&tallies.get(1).cloned().unwrap_or_else(|| SmeltRecord::new()).clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_25), match &_smelt_tmp_26 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_27); };
     return Ok(());
 }

@@ -5884,9 +5884,9 @@ fn main() {
     _smelt_tmp_31 = bag.__smelt_get_label().clone().__smelt_call.clone();
     _smelt_tmp_32 = (_smelt_tmp_31)(__smelt_spread_1.0.clone(), None);
     _smelt_tmp_33 = label.__smelt_call.clone();
-    _smelt_tmp_34 = (_smelt_tmp_33)(named.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), named.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
+    _smelt_tmp_34 = (_smelt_tmp_33)(named[0].clone(), named.get(1).cloned());
     _smelt_tmp_35 = bag.__smelt_get_label().clone().__smelt_call.clone();
-    _smelt_tmp_36 = (_smelt_tmp_35)(named.get({ let smelt_normalized = 0 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()), named.get({ let smelt_normalized = 1 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned());
+    _smelt_tmp_36 = (_smelt_tmp_35)(named.get(0).cloned().unwrap_or_else(|| JsString::new()), named.get(1).cloned());
     let _ = { println!("{} {} {} {}", _smelt_tmp_30, _smelt_tmp_32, _smelt_tmp_34, _smelt_tmp_36); };
     pending = None::<JsString>;
     _smelt_tmp_38 = Entry { key: JsString::from("a"), value: None::<JsString> };

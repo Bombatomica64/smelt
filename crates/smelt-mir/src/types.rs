@@ -1036,7 +1036,7 @@ impl Constant {
         let Self::Float(key) = self else {
             return None;
         };
-        if key.fract() != 0.0 || !(0.0..=LAST).contains(key) {
+        if key.fract() != 0.0_f64 || !(0.0_f64..=LAST).contains(key) {
             return None;
         }
         #[expect(

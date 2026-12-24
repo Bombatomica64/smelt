@@ -6449,7 +6449,7 @@ fn main() {
     _smelt_tmp_91 = -0.0;
     let _smelt_tmp_92: Row = to_row(3.0, JsString::new(), Some(JsString::new()), Some(_smelt_tmp_91));
     rows = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Row> = vec![_smelt_tmp_89.clone(), _smelt_tmp_90.clone(), _smelt_tmp_92.clone()]; smelt_list_items }));
-    _smelt_tmp_94 = JsString::from(smelt_json_text(&rows.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).expect("JSON serialization failed"));
+    _smelt_tmp_94 = JsString::from(smelt_json_text(&rows.borrow()[0].clone()).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_94); };
     _smelt_tmp_96 = JsString::from(smelt_json_text(&rows.clone()).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_96); };

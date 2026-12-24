@@ -5725,9 +5725,8 @@ use super::*;
 
 pub(crate) fn keep<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, fallback: T) -> T {
     let mut _smelt_tmp_4: T;
-    let _smelt_tmp_2: usize = items.len();
-    let _smelt_tmp_3: bool = _smelt_tmp_2 > 0;
-    let _smelt_tmp_4: T = if _smelt_tmp_3 { items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()) } else { fallback };
+    let _smelt_tmp_3: bool = !items.is_empty();
+    let _smelt_tmp_4: T = if _smelt_tmp_3 { items.borrow()[0].clone() } else { fallback };
     return _smelt_tmp_4;
 }
 

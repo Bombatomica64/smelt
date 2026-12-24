@@ -5736,25 +5736,21 @@ pub(crate) fn fact__module_main(n: f64) -> f64 {
 }
 
 pub(crate) fn join(head: JsString, rest: SmeltList<JsString>) -> JsString {
-    let mut _smelt_tmp_7: JsString;
-    let _smelt_tmp_8: JsString;
-    let _smelt_tmp_9: JsString;
-    let _smelt_tmp_10: SmeltList<JsString>;
-    let _smelt_tmp_2: f64 = rest.len() as f64;
-    let _smelt_tmp_3: bool = _smelt_tmp_2 != 0.0;
-    let _smelt_tmp_4: bool = _smelt_tmp_2.is_nan();
-    let _smelt_tmp_5: bool = !(_smelt_tmp_4);
-    let _smelt_tmp_6: bool = _smelt_tmp_3 && _smelt_tmp_5;
-    if _smelt_tmp_6 {
-    _smelt_tmp_8 = JsString::new() + &head;
-    _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from("/");
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into({ let smelt_slice_start = { let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_len = rest.len().saturating_sub({ let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); rest.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() });
-    let _smelt_tmp_11: JsString = join(({ let smelt_element = rest.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()); smelt_element }), _smelt_tmp_10);
-    _smelt_tmp_7 = _smelt_tmp_9 + &_smelt_tmp_11;
+    let mut _smelt_tmp_4: JsString;
+    let _smelt_tmp_5: JsString;
+    let _smelt_tmp_6: JsString;
+    let _smelt_tmp_7: SmeltList<JsString>;
+    let _smelt_tmp_3: bool = !rest.is_empty();
+    if _smelt_tmp_3 {
+    _smelt_tmp_5 = JsString::new() + &head;
+    _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from("/");
+    _smelt_tmp_7 = Into::<SmeltList<_>>::into({ let smelt_slice_start = { let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_len = rest.len().saturating_sub({ let smelt_len = rest.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); rest.borrow()[smelt_slice_start..smelt_slice_start + smelt_slice_len].to_vec() });
+    let _smelt_tmp_8: JsString = join(({ let smelt_element = rest.borrow().get(0).cloned().unwrap_or_else(|| JsString::new()); smelt_element }), _smelt_tmp_7);
+    _smelt_tmp_4 = _smelt_tmp_6 + &_smelt_tmp_8;
     } else {
-    _smelt_tmp_7 = head;
+    _smelt_tmp_4 = head;
     }
-    return _smelt_tmp_7;
+    return _smelt_tmp_4;
 }
 
 pub(crate) fn scan__module_main(url: JsString, key: Option<JsString>, multiple: Option<bool>) -> Option<JsString> {

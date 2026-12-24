@@ -143,7 +143,7 @@ fn small(operand: &Operand) -> Option<u8> {
     match operand {
         Operand::Const(Constant::Int(0)) => Some(0),
         Operand::Const(Constant::Int(1)) => Some(1),
-        Operand::Const(Constant::Float(value)) if *value == 0.0 => Some(0),
+        Operand::Const(Constant::Float(value)) if *value == 0.0_f64 => Some(0),
         Operand::Const(Constant::Float(value)) if value.to_bits() == 1.0_f64.to_bits() => Some(1),
         Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => None,
     }
