@@ -301,7 +301,8 @@ impl FunctionEmitter<'_> {
             } else {
                 // No source field supplies this value, so nothing here can
                 // spell a type parameter: an explicitly empty environment.
-                self.default_value_with_scoped_type_params(
+                self.absent_member_value(
+                    target_field.name,
                     target_field.ty,
                     &TypeSubstitution::erased(),
                 )?
@@ -788,7 +789,8 @@ impl FunctionEmitter<'_> {
                 } else {
                     RustExpr::atom(lookup_value).postfix(format!(
                         ".map_or({}, |smelt_value| {mapped})",
-                        self.default_value_with_scoped_type_params(
+                        self.absent_member_value(
+                            field.name,
                             field.ty,
                             &TypeSubstitution::lexical_subset(&scoped_type_params),
                         )?
@@ -797,7 +799,7 @@ impl FunctionEmitter<'_> {
                     ))
                 }
             } else {
-                self.default_value_with_scoped_type_params(field.ty, &TypeSubstitution::erased())?
+                self.absent_member_value(field.name, field.ty, &TypeSubstitution::erased())?
             };
             if let Some(probe) = presence_probe {
                 field_text.push(format!(

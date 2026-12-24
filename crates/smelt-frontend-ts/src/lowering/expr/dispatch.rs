@@ -447,6 +447,8 @@ impl ModuleBuilder<'_> {
                     UnaryOperator::UnaryNegation => UnaryOp::Neg,
                     UnaryOperator::UnaryPlus => {
                         let operand = self.expression(&unary.argument, body)?;
+                        let span = self.span(unary.span.start, unary.span.end);
+                        let operand = self.numeric_primitive_operand(operand, span, body);
                         let operand_ty = Self::expr_ty(body, operand);
                         if matches!(
                             self.ctx.krate.types.get(operand_ty),

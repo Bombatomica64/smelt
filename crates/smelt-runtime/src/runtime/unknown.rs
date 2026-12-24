@@ -377,6 +377,11 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
         SmeltUnknown::Python(value) => value.to_js_number(),
 // @smelt:end
 // @smelt:if unknown
+// @smelt:end
+// @smelt:if unknown & object_to_primitive
+        SmeltUnknown::Object(value) if !value.contains_key("__smelt_date") => smelt_object_to_primitive(value, "number").map_or(f64::NAN, |primitive| smelt_unknown_to_number(&primitive)),
+// @smelt:end
+// @smelt:if unknown
         SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
         SmeltUnknown::String(value) => smelt_js_string_to_number(value),
         SmeltUnknown::Bool(value) => if *value { 1.0 } else { 0.0 },

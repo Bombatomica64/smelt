@@ -340,7 +340,11 @@ impl ModuleBuilder<'_> {
     /// Whether JavaScript `+` over operands of these types is decided at run
     /// time: neither side is definitely a string, and one side is
     /// [`Self::add_operand_is_dynamic`].
-    fn addition_is_dynamic(&self, lhs_ty: smelt_hir::TypeId, rhs_ty: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn addition_is_dynamic(
+        &self,
+        lhs_ty: smelt_hir::TypeId,
+        rhs_ty: smelt_hir::TypeId,
+    ) -> bool {
         if self.add_operand_is_definitely_string(lhs_ty)
             || self.add_operand_is_definitely_string(rhs_ty)
         {

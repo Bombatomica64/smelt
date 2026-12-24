@@ -593,7 +593,8 @@ impl FunctionEmitter<'_> {
                 // a slot a nested base level stores keeps that level's
                 // declared ABI (`record_slot_abi`).
                 let default = self
-                    .default_value_with_scoped_type_params(
+                    .absent_member_value(
+                        field.name,
                         field.ty,
                         &TypeSubstitution::lexical(&scoped_type_params),
                     )?

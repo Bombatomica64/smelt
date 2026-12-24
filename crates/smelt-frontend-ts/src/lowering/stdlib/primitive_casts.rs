@@ -86,6 +86,9 @@ impl ModuleBuilder<'_> {
         // `String(x)` spells an absent `null` as `"null"` (`lowering::null_absent`).
         let operand = if op == PrimitiveCastOp::ToString {
             self.string_conversion_operand(operand, arg.span().start, arg.span().end, body)
+        } else if op == PrimitiveCastOp::ToJsNumber {
+            let span = self.span(arg.span().start, arg.span().end);
+            self.numeric_primitive_operand(operand, span, body)
         } else {
             operand
         };

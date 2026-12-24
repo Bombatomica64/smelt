@@ -363,7 +363,7 @@ impl FunctionEmitter<'_> {
             // `default_value` arm this would otherwise fall through to reaches
             // for `lexical_rust_type`, which rebuilds a substitution from
             // the CURRENT FUNCTION's type parameters — and there is no current
-            // function here: `default_value_for_with_scoped_type_params` hosts
+            // function here: `absent_member_value_for` hosts
             // itself on `functions[0]` purely to have an emitter, so a class type
             // parameter is not in that scope and erased to `SmeltUnknown`.
             // Hono's `struct SmartRouterInner<T> { _routers: SmeltList<Router<T>> }`
@@ -374,74 +374,122 @@ impl FunctionEmitter<'_> {
                 "SmeltList::new(Vec::<{}>::new())",
                 self.rust_type(*item, false, substitution)?
             ))),
-            Type::Function(function) => {
-                // An erased-unknown-rest function type renders as the concrete
-                // `SmeltErasedFunction` struct (see `rust_type`),
-                // not a bare `Rc<dyn Fn(..)>`. Its default must therefore be a
-                // `SmeltErasedFunction` wrapping a no-op callback so a struct
-                // field default agrees with the field's declared type (a
-                // callable-interface `__smelt_call` slot). Without this guard the
-                // default below emits an `Rc<dyn Fn(..)>` closure whose type
-                // mismatches the `SmeltErasedFunction` field (E0308).
-                if self.is_erased_unknown_rest_function(function) && !function.may_throw {
-                    return Ok(RustExpr::from(ERASED_FUNCTION_DEFAULT.to_owned()));
-                }
-                let params = function
-                    .params
-                    .iter()
-                    .enumerate()
-                    .map(|(index, param)| {
-                        Ok(format!(
-                            "smelt_arg{index}: {}",
-                            self.function_type_param(function, index, *param, substitution)?
-                        ))
-                    })
-                    .collect::<Result<Vec<_>, EmitError>>()?
-                    .join(", ");
-                let return_ty = if function.may_throw {
-                    format!(
-                        "Result<{}, {ERROR_BOX}>",
-                        self.rust_type(function.return_ty, false, substitution)?
-                    )
-                } else {
-                    self.rust_type(function.return_ty, false, substitution)?
-                        .into_string()
-                };
-                // A return type with no default of its own (a generator that
-                // completes with a value) leaves the placeholder a callable
-                // that throws, as a field holding no function does when it is
-                // called; no program calls a default's member before the
-                // field's own value replaces it.
-                let return_value = self
-                    .default_value_with_scoped_type_params(function.return_ty, substitution)
-                    .unwrap_or_else(|_| RustExpr::chain("smelt_value_not_callable()"));
-                let body = if function.may_throw {
-                    format!(
-                        "Ok::<_, {ERROR_BOX}>({return_value})",
-                        return_value = return_value.delimited()
-                    )
-                } else {
-                    return_value.into_string()
-                };
-                Ok(RustExpr::atom(format!(
-                    "{{ let smelt_default_callback: ::std::rc::Rc<dyn Fn({}) -> {}> = ::std::rc::Rc::new(move |{}| -> {} {{ {} }}); smelt_default_callback }}",
-                    function
-                        .params
-                        .iter()
-                        .enumerate()
-                        .map(|(index, param)| {
-                            self.function_type_param(function, index, *param, substitution)
-                        })
-                        .collect::<Result<Vec<_>, EmitError>>()?
-                        .join(", "),
-                    return_ty,
-                    params,
-                    return_ty,
-                    body
-                )))
-            }
+            Type::Function(function) => self.function_default(function, None, substitution),
             _ => self.default_value(ty),
         }
+    }
+
+    /// The value of the member `name`, of type `ty`, on an object that never
+    /// wrote it: the member it inherits, else the default of the type.
+    pub(super) fn absent_member_value(
+        &self,
+        name: Symbol,
+        ty: TypeId,
+        substitution: &TypeSubstitution<'_>,
+    ) -> Result<RustExpr, EmitError> {
+        match self.inherited_member_value(name, ty, substitution)? {
+            Some(inherited) => Ok(inherited),
+            None => self.default_value_with_scoped_type_params(ty, substitution),
+        }
+    }
+
+    /// The member `name` every object inherits, at the type `ty` its declaration
+    /// gives it: a `toString` answering `[object Object]`. `None` for any other
+    /// member.
+    pub(super) fn inherited_member_value(
+        &self,
+        name: Symbol,
+        ty: TypeId,
+        substitution: &TypeSubstitution<'_>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if let Some(Type::Function(function)) = self.mir.types.get(ty)
+            && matches!(self.mir.types.get(function.return_ty), Some(Type::String))
+            && self.symbol_source_name(name)? == "toString"
+        {
+            let text = RustExpr::js_string_literal("[object Object]");
+            return self
+                .function_default(function, Some(text), substitution)
+                .map(Some);
+        }
+        Ok(None)
+    }
+
+    /// A callable of type `function` answering `answer`, or its return type's
+    /// default.
+    fn function_default(
+        &self,
+        function: &FunctionType,
+        answer: Option<RustExpr>,
+        substitution: &TypeSubstitution<'_>,
+    ) -> Result<RustExpr, EmitError> {
+        // An erased-unknown-rest function type renders as the concrete
+        // `SmeltErasedFunction` struct (see `rust_type`),
+        // not a bare `Rc<dyn Fn(..)>`. Its default must therefore be a
+        // `SmeltErasedFunction` wrapping a no-op callback so a struct
+        // field default agrees with the field's declared type (a
+        // callable-interface `__smelt_call` slot). Without this guard the
+        // default below emits an `Rc<dyn Fn(..)>` closure whose type
+        // mismatches the `SmeltErasedFunction` field (E0308).
+        if self.is_erased_unknown_rest_function(function) && !function.may_throw {
+            return Ok(RustExpr::from(ERASED_FUNCTION_DEFAULT.to_owned()));
+        }
+        let params = function
+            .params
+            .iter()
+            .enumerate()
+            .map(|(index, param)| {
+                Ok(format!(
+                    "smelt_arg{index}: {}",
+                    self.function_type_param(function, index, *param, substitution)?
+                ))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?
+            .join(", ");
+        let return_ty = if function.may_throw {
+            format!(
+                "Result<{}, {ERROR_BOX}>",
+                self.rust_type(function.return_ty, false, substitution)?
+            )
+        } else {
+            self.rust_type(function.return_ty, false, substitution)?
+                .into_string()
+        };
+        // A return type with no default of its own (a generator that
+        // completes with a value) leaves the placeholder a callable
+        // that throws, as a field holding no function does when it is
+        // called; no program calls a default's member before the
+        // field's own value replaces it.
+        let return_value = answer.map_or_else(
+            || {
+                self.default_value_with_scoped_type_params(function.return_ty, substitution)
+                    .unwrap_or_else(|_| RustExpr::chain("smelt_value_not_callable()"))
+            },
+            |text| text,
+        );
+        let body = if function.may_throw {
+            format!(
+                "Ok::<_, {ERROR_BOX}>({return_value})",
+                return_value = return_value.delimited()
+            )
+        } else {
+            return_value.into_string()
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_default_callback: ::std::rc::Rc<dyn Fn({}) -> {}> = ::std::rc::Rc::new(move |{}| -> {} {{ {} }}); smelt_default_callback }}",
+            function
+                .params
+                .iter()
+                .enumerate()
+                .map(|(index, param)| {
+                    self.function_type_param(function, index, *param, substitution)
+                })
+                .collect::<Result<Vec<_>, EmitError>>()?
+                .join(", "),
+            return_ty,
+            params,
+            return_ty,
+            body
+        )))
     }
 }
 

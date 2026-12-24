@@ -35,6 +35,7 @@ mod expr;
 mod generics;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
 mod late_check;
+mod object_conversion;
 /// The order in which one operation evaluates its operands.
 mod operand_order;
 mod optional_call;
@@ -297,6 +298,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
+    mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
     mir.constructible_function_items = krate
         .constructible_functions
         .iter()
@@ -362,6 +364,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
     let rebound_host_classes = rebound_host_classes(krate);
     let tables = LoweringTables {
+        objects_convert_themselves: mir.objects_convert_themselves,
         item_functions: &item_functions,
         volatile_locals: &volatile,
         global_ids: &global_ids,
@@ -493,6 +496,8 @@ struct LoweringTables<'hir> {
     /// Source language of every file in the crate, keyed by the `FileId` that
     /// each expression's span carries.
     languages: &'hir HashMap<smelt_hir::FileId, smelt_hir::Language>,
+    /// See [`Mir::objects_convert_themselves`].
+    objects_convert_themselves: bool,
     /// Host classes the crate reassigns; see `LoweringCtx::rebound_host_classes`.
     rebound_host_classes: &'hir HashSet<smelt_hir::Symbol>,
 }
@@ -843,6 +848,7 @@ fn lower_item_functions(
             global_ids: tables.global_ids,
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
+            objects_convert_themselves: tables.objects_convert_themselves,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
@@ -942,6 +948,7 @@ fn lower_module_bodies(
             global_ids: tables.global_ids,
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
+            objects_convert_themselves: tables.objects_convert_themselves,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,

@@ -469,8 +469,10 @@ impl ModuleBuilder<'_> {
                         self.number_operand_of_read(target, body),
                         self.number_operand_of_read(right, body),
                     )
+                } else if op == BinOp::Add {
+                    self.compound_addition_operands(target, right, assign.right.span(), body)
                 } else {
-                    (target, right)
+                    self.numeric_primitive_operands(op, target, right, body)
                 };
                 let ty = match self.ctx.krate.types.get(ty) {
                     Some(Type::Optional(..)) => Self::expr_ty(body, target),

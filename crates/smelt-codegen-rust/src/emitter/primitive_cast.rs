@@ -138,6 +138,19 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // `+` and the numeric operators ask an object for its primitive before
+        // they convert it (`smelt_object_to_primitive`).
+        if op.converts_objects() {
+            return Ok(RustExpr::chain(format!(
+                "smelt_erased_to_primitive({value}, \"{hint}\")",
+                value = self.erase(operand)?.delimited(),
+                hint = if op == smelt_hir::PrimitiveCastOp::ToPrimitive {
+                    "default"
+                } else {
+                    "number"
+                },
+            )));
+        }
         let to_js_text = self.mir.types.get(dest_ty) == Some(&Type::String);
         let operand_ty = self.operand_ty(operand)?;
         if to_js_text
@@ -190,14 +203,27 @@ impl FunctionEmitter<'_> {
                 text
             });
         }
-        // `Number(array)` is `ToNumber(ToPrimitive(array))`: the array's
-        // string form (`join(",")`) read as a number, so `[5]` is `5`, `[]` is
-        // `0` and `[1, 2]` is `NaN`.
+        // `Number(object)` is `ToNumber(ToPrimitive(object))`: the object's
+        // string form read as a number. An array's is `join(",")`, so `[5]` is
+        // `5`, `[]` is `0` and `[1, 2]` is `NaN`; `[object Object]` is `NaN`. A
+        // `Date` converts through its time value, and an object that converts
+        // itself has already answered its primitive.
         if op == smelt_hir::PrimitiveCastOp::ToJsNumber
             && matches!(
                 self.mir.types.get(operand_ty),
-                Some(Type::List(_) | Type::Tuple(_))
+                Some(
+                    Type::List(_)
+                        | Type::Tuple(_)
+                        | Type::Set(_)
+                        | Type::JsMap(..)
+                        | Type::Dict(..)
+                        | Type::Class { .. }
+                )
             )
+            && !self.is_erased_class_type(operand_ty)
+            && self
+                .date_handle_expr(&RustExpr::path("smelt_date"), operand_ty)
+                .is_none()
         {
             let joined = self.string_like_operand_rust_text(operand)?;
             let text = if self.indexes_utf16() {

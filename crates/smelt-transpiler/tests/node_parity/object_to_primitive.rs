@@ -1,0 +1,36 @@
+//! An object converting itself to a primitive: `ToPrimitive` through its own
+//! `[Symbol.toPrimitive]`, `toString` and `valueOf`.
+
+use super::*;
+
+/// Behaviour, against Node: a template, `String(x)`, `+`, `+=`, `join`, an
+/// array's string, a computed key, `Number(x)`, unary `+`, arithmetic and `<`
+/// each ask an object for its primitive under their own hint. The objects are
+/// class instances (own and inherited members), interface values with and
+/// without the member they inherit, object literals, erased values, and
+/// optionals and arrays of them. Both operands are evaluated before either
+/// converts, and an object with no primitive throws.
+///
+/// Most of these printed `[object Object]`, and `"" + x` never called `valueOf`.
+///
+/// Type preservation, on the same source: a declared member is called on the
+/// typed value.
+#[test]
+fn object_to_primitive() -> TestResult {
+    let program = verified_program("object_to_primitive", &[])?;
+    ensure(
+        program.contains(".value_of()") && program.contains(".to_string("),
+        format!("a declared member is no longer called on its typed value:\n{program}"),
+    )
+}
+
+/// The runtime's own-member conversion is written only into a program that
+/// declares such a member.
+#[test]
+fn a_program_without_converting_members_carries_no_conversion() -> TestResult {
+    let program = verified_program("object_without_primitive", &[])?;
+    ensure(
+        !program.contains("smelt_object_to_primitive"),
+        "a program whose objects never convert themselves carries the conversion",
+    )
+}

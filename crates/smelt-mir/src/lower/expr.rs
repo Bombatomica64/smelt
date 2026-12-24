@@ -106,8 +106,7 @@ impl LoweringCtx<'_> {
                 self.lower_branch(*lhs, arms, &expr)?
             }
             ExprKind::BinOp { op, lhs, rhs } => {
-                let lhs_operand = self.lower_expr(*lhs)?;
-                let rhs_operand = self.lower_expr(*rhs)?;
+                let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
                 self.assign_temp(
                     expr.ty,
                     expr.span,
@@ -117,6 +116,13 @@ impl LoweringCtx<'_> {
                         rhs: rhs_operand,
                     },
                 )?
+            }
+            // With no object that converts itself, the value is its own
+            // primitive as far as the conversion that follows can tell.
+            ExprKind::PrimitiveCast { op, operand }
+                if op.converts_objects() && !self.objects_convert_themselves =>
+            {
+                self.lower_expr(*operand)?
             }
             ExprKind::UnaryOp { op, operand } => {
                 let lowered_operand = self.lower_expr(*operand)?;
