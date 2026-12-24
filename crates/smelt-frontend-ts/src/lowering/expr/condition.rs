@@ -117,6 +117,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // Every value is true or false, so the test reads the one the place
+        // holds now.
+        let cond = body.unnarrowed(cond);
         let cond_ty = Self::expr_ty(body, cond);
         if self.ctx.krate.types.get(cond_ty) == Some(&Type::Bool) {
             return Ok(cond);

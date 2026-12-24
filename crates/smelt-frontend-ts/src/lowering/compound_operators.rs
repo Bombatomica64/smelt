@@ -692,7 +692,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The arms of `ty`: its own when it is a union, else itself.
-    fn arms_of(&self, ty: TypeId) -> Vec<TypeId> {
+    pub(in crate::lowering) fn arms_of(&self, ty: TypeId) -> Vec<TypeId> {
         let (present, ..) = peel_optional(&self.ctx.krate.types, ty);
         match self.ctx.krate.types.get(present) {
             Some(Type::Union(arms)) => arms.clone(),

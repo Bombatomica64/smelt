@@ -1127,6 +1127,7 @@ impl ModuleBuilder<'_> {
         if !self.reads_absent_value(body, value) {
             return Ok(value);
         }
+        let value = self.unnarrowed_at_slot(value, slot, body).unwrap_or(value);
         let Some(Type::Optional(present, _)) = self
             .ctx
             .krate
@@ -1194,6 +1195,67 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// `value`, a record entry flow analysis narrowed or a choice of one, as a
+    /// slot of type `slot` takes it: at its declared type, when the slot takes
+    /// every value of that. `None` where nothing was narrowed, or the slot needs
+    /// the narrow type.
+    ///
+    /// `smelt_mir`'s `passes::wide_reads` does the same for any other place. An
+    /// entry may be missing, which its slot converts here, by its type.
+    fn unnarrowed_at_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        if let Some(place) = body.flow_narrowed(value) {
+            return self
+                .takes_present(slot, Self::expr_ty(body, place))
+                .then_some(place);
+        }
+        let expr = body.expr_at(value)?;
+        let span = expr.span;
+        let smelt_hir::ExprKind::Conditional {
+            cond,
+            then_expr,
+            else_expr,
+        } = expr.kind
+        else {
+            return None;
+        };
+        let branches = [then_expr, else_expr].map(|branch| {
+            let unnarrowed = self.unnarrowed_at_slot(branch, slot, body);
+            let fits = self.takes_present(slot, Self::expr_ty(body, branch));
+            (unnarrowed, unnarrowed.or_else(|| fits.then_some(branch)))
+        });
+        let [(then_read, Some(then_wide)), (else_read, Some(else_wide))] = branches else {
+            return None;
+        };
+        then_read.or(else_read)?;
+        let present = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, slot).0;
+        let ty = smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            present,
+            true,
+            false,
+        );
+        Some(body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::Conditional {
+                cond,
+                then_expr: then_wide,
+                else_expr: else_wide,
+            },
+            ty,
+            span,
+        }))
+    }
+
+    /// Whether a slot of type `slot` holds every present value of type `held`.
+    fn takes_present(&self, slot: smelt_hir::TypeId, held: smelt_hir::TypeId) -> bool {
+        let taken = self.arms_of(slot);
+        self.arms_of(held).iter().all(|arm| taken.contains(arm))
+    }
+
     /// Whether a slot of type `slot` can hold an absent value.
     fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
         self.is_nullishable_type(slot)
@@ -1221,11 +1283,15 @@ impl ModuleBuilder<'_> {
 
     /// [`Self::expression_at_slot`] for an expression already lowered.
     pub(in crate::lowering) fn present_at_slot(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        let value = slot
+            .filter(|_| self.record_read_may_miss(body, value))
+            .and_then(|slot| self.unnarrowed_at_slot(value, slot, body))
+            .unwrap_or(value);
         let record = slot.is_some_and(|slot| {
             !self.admits_absent(slot)
                 && matches!(

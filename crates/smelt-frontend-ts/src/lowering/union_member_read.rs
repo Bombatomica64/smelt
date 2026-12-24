@@ -52,7 +52,6 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
-use crate::lowering::body_arena::BodyArena;
 use crate::lowering::support::source_spelling;
 use smelt_hir::{
     Body, Expr, ExprKind, Literal, PrimitiveCastOp, ResponseOp, Symbol, Type, TypeId, UnknownKind,
@@ -266,13 +265,13 @@ impl ModuleBuilder<'_> {
         false
     }
 
-    /// The text of `operand`, a member asserted to some arms of its union, spelled at
+    /// The text of `operand`, a member narrowed to some arms of its union, spelled at
     /// `start..end`: that of whichever arm it holds.
     ///
-    /// A conversion to text needs no particular arm. TypeScript asserts `o.v` to
+    /// A conversion to text needs no particular arm. TypeScript narrows `o.v` to
     /// `string` after `o.v = "s"`, and another name of the same object may have
     /// stored a list there since: JavaScript converts the list, where reading the
-    /// asserted arm throws. Each arm converts by its own rules, so an instance
+    /// narrowed arm throws. Each arm converts by its own rules, so an instance
     /// still calls its `toString`.
     ///
     /// `None` for any other operand, for a union of primitives, whose read
@@ -285,17 +284,7 @@ impl ModuleBuilder<'_> {
         end: u32,
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
-        let Some(&ExprKind::TypeAssert { value }) = body.expr_at(operand).map(|expr| &expr.kind)
-        else {
-            return None;
-        };
-        // A local's narrowing holds: no other name reaches it.
-        if !matches!(
-            body.expr_at(value).map(|expr| &expr.kind),
-            Some(ExprKind::Field { .. } | ExprKind::Index { .. })
-        ) {
-            return None;
-        }
+        let value = body.flow_narrowed(operand)?;
         let union_ty = Self::expr_ty(body, value);
         let Some(Type::Union(arms)) = self.ctx.krate.types.get(union_ty).cloned() else {
             return None;

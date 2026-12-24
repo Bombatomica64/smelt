@@ -520,6 +520,7 @@ impl ModuleBuilder<'_> {
         let argument_span = unary.argument.span();
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
+            let value = body.unnarrowed(value);
             self.keyed_read_as_lookup(value, body);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
@@ -605,6 +606,8 @@ impl ModuleBuilder<'_> {
             ));
         };
         let value = self.expression(&unary.argument, body)?;
+        // The test asks what the place holds now, whatever one before it found.
+        let value = body.unnarrowed(value);
         self.keyed_read_as_lookup(value, body);
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);

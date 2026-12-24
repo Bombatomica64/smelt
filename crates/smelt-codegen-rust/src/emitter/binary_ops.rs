@@ -330,7 +330,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some(RustExpr::atom(format!(
                 "matches!(&{}, {}::M{arm}(smelt_held) if *smelt_held == {})",
                 self.operand_borrow_expr(union)?.tight(),
-                union::union_name(union_ty),
+                self.union_name(union_ty),
                 self.operand_borrow_expr(primitive)?.as_binary_operand(),
             ))));
         }
