@@ -214,7 +214,23 @@ impl<'mir> FunctionEmitter<'mir> {
         value: &Rvalue,
     ) -> Result<Option<String>, EmitError> {
         let base_ty = self.descriptor_receiver_ty(base, field)?;
-        let Some((owner, descriptor)) = self.descriptor_for_field(base_ty, field) else {
+        if self.descriptor_for_field(base_ty, field).is_none() {
+            return Ok(None);
+        }
+        self.descriptor_write(&self.local_mut_value(base)?, base_ty, field, value)
+    }
+
+    /// The statement that writes `value` through the setter the class type
+    /// `receiver_ty` declares for `field`, on the instance `base_text`. `None`
+    /// when `field` is no accessor of it.
+    pub(super) fn descriptor_write(
+        &self,
+        base_text: &RustExpr,
+        receiver_ty: TypeId,
+        field: Symbol,
+        value: &Rvalue,
+    ) -> Result<Option<String>, EmitError> {
+        let Some((owner, descriptor)) = self.descriptor_for_field(receiver_ty, field) else {
             return Ok(None);
         };
         let Some(setter_id) = descriptor.setter else {
@@ -259,7 +275,6 @@ impl<'mir> FunctionEmitter<'mir> {
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         let method_name = self.method_rust_name(method_symbol)?;
-        let base_text = self.local_mut_value(base)?;
         // A setter that can throw answers `Result`: its error propagates as a
         // getter's does (a `try` around the store sees it through the call
         // MIR lowers it to), never dropped with the unused `Result`.
@@ -788,10 +803,11 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
     ///
-    /// This is the one "missing element" notion the emitter has, and two places
-    /// must agree on it: an out-of-range element READ (`arr[99]`), and the holes
-    /// `Array(n)` allocates at construction. If they disagreed, `Array(3)[0]`
-    /// and `[][0]` would answer differently for the same element type.
+    /// This is the one "missing element" notion the emitter has, and every place
+    /// that needs one must agree on it: an out-of-range element READ (`arr[99]`),
+    /// the holes `Array(n)` allocates, and those a store past the end or a
+    /// larger `length` leaves. If they disagreed, `Array(3)[0]` and `[][0]`
+    /// would answer differently for the same element type.
     ///
     /// JS out-of-bounds element access is `undefined`, not `null`. A type
     /// parameter that is in scope for the current generic function is a real
@@ -810,11 +826,17 @@ impl<'mir> FunctionEmitter<'mir> {
         if item_is_in_scope_type_param {
             return self.generic_missing_value(item_ty);
         }
-        if matches!(
-            self.mir.types.get(item_ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-        ) && self.concrete_union_members(item_ty).is_none()
-        {
+        let is_erased = match self.mir.types.get(item_ty) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
+            // The crate may still store these as the carrier, whose default
+            // would be `null`.
+            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
+                self.indexes_utf16() && self.renders_erased(item_ty)?
+            }
+            _ => false,
+        };
+        if is_erased {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
         // A JavaScript `number` slot JavaScript leaves empty is the number

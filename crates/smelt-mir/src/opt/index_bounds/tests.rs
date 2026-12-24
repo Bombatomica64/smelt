@@ -281,3 +281,44 @@ fn growing_resize_forgets_the_length() {
 fn shrinking_resize_forgets_the_length() {
     assert_length_change_is_seen("LIST.length = 1;", LengthChange::Shrinks);
 }
+
+/// Asserts that the loop of `run` proves `expected` reads of `xs`, where
+/// `prologue` names the list and the loop runs `step` before the read. `cut`
+/// shortens the list its record holds, and is given the caller's own record.
+fn assert_read_beside_a_record(signature: &str, prologue: &str, step: &str, expected: usize) {
+    let source = format!(
+        "interface Bag {{ items: number[]; name: string; }}\n\
+         function cut(bag: {{ items: number[] }}): void {{ bag.items.length = 1; }}\n\
+         function cutAny<T>(bag: {{ items: T[] }}): void {{ bag.items.pop(); }}\n\
+         function cutInner(outer: {{ bag: {{ items: number[] }} }}): void {{ cut(outer.bag); }}\n\
+         export function run({signature}): number {{ let s = 0; {prologue} for (let i = 0; i < xs.length; i++) {{ {step} s += xs[i]; }} return s; }}\n"
+    );
+    assert_proven(&source, "run", expected);
+}
+
+/// A callee changes the caller's record through its parameter, so a call given
+/// a record forgets the length of every list the record may hold: one stored in
+/// it, one read out of it, and a parameter that may be in it.
+#[test]
+fn call_given_a_record_forgets_the_lists_in_it() {
+    let stored = "const xs = [1, 2, 3]; const bag: Bag = { items: xs, name: \"b\" };";
+    for (signature, prologue) in [
+        ("", stored),
+        ("bag: Bag", "const xs = bag.items;"),
+        ("bag: Bag, xs: number[]", ""),
+    ] {
+        for step in ["cut(bag);", "cutAny(bag);", "cutInner({ bag });"] {
+            assert_read_beside_a_record(signature, prologue, step, 0);
+        }
+        assert_read_beside_a_record(signature, prologue, "", 1);
+    }
+}
+
+/// The near-miss of [`call_given_a_record_forgets_the_lists_in_it`]: no record
+/// the call is given can hold a list that only `run` names.
+#[test]
+fn call_given_a_record_keeps_a_list_that_is_not_in_it() {
+    for step in ["cut(bag);", "cutAny(bag);", "cutInner({ bag });"] {
+        assert_read_beside_a_record("bag: Bag", "const xs = [1, 2, 3];", step, 1);
+    }
+}

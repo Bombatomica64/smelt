@@ -55,6 +55,8 @@ pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
+/// Properties that may hold a value their declared type does not have.
+pub mod stray_properties;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.

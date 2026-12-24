@@ -63,6 +63,18 @@ impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { if let Self::Conv
 fn smelt_view_store<T: SmeltFromUnknown>(value: SmeltUnknown) -> T { T::smelt_from_unknown(value) }
 // @smelt:item-end
 
+// @smelt:item SmeltCodec when converted_views & unknown
+/// How a value of one type argument crosses the erased carrier. The type's own
+/// conversions, unless the place that names the argument knows more: the `None`
+/// of an `Option<f64>` is `null` for a `number | null`, which generic code
+/// cannot see.
+#[allow(dead_code)]
+struct SmeltCodec<T> { erase: fn(T) -> SmeltUnknown, take: fn(SmeltUnknown) -> T }
+impl<T> Clone for SmeltCodec<T> { fn clone(&self) -> Self { *self } }
+impl<T> Copy for SmeltCodec<T> {}
+impl<T: IntoSmeltUnknown + SmeltFromUnknown> Default for SmeltCodec<T> { fn default() -> Self { Self { erase: T::into_smelt_unknown, take: T::smelt_from_unknown } } }
+// @smelt:item-end
+
 // @smelt:item smelt_widened_view_storage when widened_views
 /// An access a placeholder for an object seen at other type arguments cannot
 /// answer: a callable slot over the class's parameters that takes its

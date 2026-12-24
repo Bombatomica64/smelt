@@ -119,7 +119,13 @@ impl FunctionEmitter<'_> {
     ) -> Result<String, EmitError> {
         let reference = self.context.is_reference_class(interface.name);
         let mut body = Vec::new();
-        let comparison = if self.context.is_live_record(interface.name) {
+        let comparison = if self.context.structural_views().is_target(interface.name)
+            && !self.context.is_live_record(interface.name)
+        {
+            // Each side is compared as the record its object was built as.
+            "self == other || self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()"
+                .to_owned()
+        } else if self.context.is_live_record(interface.name) {
             // A live record is compared through its views, which also see
             // what a view added to or deleted from the object.
             "smelt_live_deep_eq(self.clone(), other.clone())".to_owned()
@@ -133,6 +139,11 @@ impl FunctionEmitter<'_> {
                 body.push(
                     "if ::std::rc::Rc::ptr_eq(&self.0, &other.0) { return true; }".to_owned(),
                 );
+                // What a view left beside the cell is part of the object
+                // (`crate::stray_storage`).
+                if self.context.strays().stores_any(interface.name) {
+                    body.push("if smelt_live_is_open(&self.0) || smelt_live_is_open(&other.0) { return self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown(); }".to_owned());
+                }
                 body.push(format!(
                     "if let Some(smelt_answer) = {SEEN}.enter({}, {}) {{ return smelt_answer; }}",
                     address("self"),
