@@ -16,8 +16,7 @@ chainedShape 0|1|1 1|3|1 undefined|undefined|undefined
 shapes 0|5|5 1 5|4|5 3
 pick 1 1
 shaped 0|1|1 1|2|1
-bounded 0|1|1 5|100|5
-boundedBoth 0|1|1 10|20|20
+bounded 3|4|4 5|5|6 6|100|6 100|6|100
 inherited 0|1|1 5|100|5
 threeArms 0|1|1 10|20|20 5|100|5
 joined number 1 string t2

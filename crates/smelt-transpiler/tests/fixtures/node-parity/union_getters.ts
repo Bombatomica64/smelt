@@ -26,8 +26,6 @@ function shapes(x: HasNext | HasMore): string { return `${three(ticks, x.v, tick
 let picks = 0;
 function pick(): A | C { picks += 1; return new A(); }
 function shaped(x: A | HasNext): string { return three(x.n, x.v, x.n); }
-function bounded<T extends A | C>(x: T): string { return three(x.n, x.v, x.n); }
-function boundedBoth<T extends A | B>(x: T): string { return three(x.n, x.v, x.n); }
 function inherited(x: D | E): string { return three(x.n, x.v, x.n); }
 function threeArms(x: A | B | C): string { return three(x.n, x.v, x.n); }
 function joined(x: A | Text): string { const v = x.v; return typeof v === "number" ? `number ${v}` : `string ${v}`; }
@@ -40,6 +38,7 @@ function guarded(x: A | C): string { return x instanceof A ? three(x.n, x.v, x.n
 function loop(x: A | C): number { let sum = 0; for (let i = 0; i < 3; i += 1) sum += x.v; return sum; }
 let hits = 0;
 class G { get v(): number { hits += 1; return hits; } }
+function bounded<T extends G | C>(x: T): string { return `${three(hits, x.v, hits)} ${three(x.v, hits, x.v)}`; }
 class T { n = 0; get v(): number { this.n += 1; if (this.n > 1) throw new Error("late"); return this.n; } }
 function mixed(x: A | C): string { return three(x.n, x.v, x.n); }
 function both(x: A | B): string { return three(x.n, x.v, x.n); }
@@ -65,8 +64,7 @@ console.log("chainedShape", chainedShape(new A()), chainedShape({ n: 1, get v() 
 console.log("shapes", shapes({ n: 1, get v() { ticks += 5; return ticks; } }), shapes({ n: 3, v: 4, more: true }));
 console.log("pick", pick().v, picks);
 console.log("shaped", shaped(new A()), shaped({ n: 1, v: 2 }));
-console.log("bounded", bounded(new A()), bounded(new C()));
-console.log("boundedBoth", boundedBoth(new A()), boundedBoth(new B()));
+console.log("bounded", bounded(new G()), bounded(new C()));
 console.log("inherited", inherited(new D()), inherited(new E()));
 console.log("threeArms", threeArms(new A()), threeArms(new B()), threeArms(new C()));
 console.log("joined", joined(new A()), joined(new Text()));
