@@ -50,9 +50,8 @@ fn check(edges: &[Vec<usize>]) {
     let cyclic: Vec<bool> = blocks
         .clone()
         .map(|block| {
-            let next = edges[block].iter();
-            next.into_iter()
-                .any(|target| reach(edges, *target, None)[block])
+            let mut next = edges[block].iter();
+            next.any(|target| reach(edges, *target, None)[block])
         })
         .collect();
     assert_eq!(graph.on_cycle(), cyclic);

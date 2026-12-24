@@ -256,7 +256,10 @@ fn then_block_only_seeds_default(
     if !matches!(block.terminator, Some(Terminator::Goto(target)) if target == shape.join) {
         return false;
     }
-    if predecessors(function, shape.then_block) != vec![shape.guard] {
+    if !blocks_into(&function.blocks, shape.then_block)
+        .map(|from| from.id.index())
+        .eq([shape.guard])
+    {
         return false;
     }
     // Condition 6.
