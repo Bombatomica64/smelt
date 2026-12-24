@@ -71,6 +71,12 @@ impl FunctionEmitter<'_> {
                 list_text = list_text.tight()
             )));
         }
+        // An element that may be absent (`(number | undefined)[]`): the needle is
+        // looked for as a value of the element's type.
+        if self.is_optional_item_value(item_ty, needle_ty) {
+            let needle = self.value_at_type(item, item_ty)?;
+            return self.list_member_expr(&list_text, item_ty, &needle);
+        }
         if needle_ty != item_ty {
             // A `T | undefined` needle (e.g. `array.includes(sample(array))`)
             // still checks containment against a `Vec<T>`: unwrap the optional
@@ -159,10 +165,25 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
             ))));
         }
-        Ok(list_text.postfix(format!(
-            ".contains(&{item_text})",
-            item_text = item_text.tight()
-        )))
+        self.list_member_expr(&list_text, item_ty, &item_text)
+    }
+
+    /// Whether the list `list_text` holds `needle`, both at the element type
+    /// `item_ty`.
+    fn list_member_expr(
+        &self,
+        list_text: &RustExpr,
+        item_ty: TypeId,
+        needle: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(match self.member_test(item_ty, true)? {
+            Some(test) => RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {test}) }}",
+                needle = needle.delimited(),
+                list_text = list_text.tight()
+            )),
+            None => list_text.postfix(format!(".contains(&{})", needle.tight())),
+        })
     }
 
     /// The search for the function `needle` among members of type
@@ -215,7 +236,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `union` is a union type with `member` among its members.
-    fn union_has_member(&self, union: TypeId, member: TypeId) -> bool {
+    pub(super) fn union_has_member(&self, union: TypeId, member: TypeId) -> bool {
         matches!(self.mir.types.get(union), Some(Type::Union(members)) if members.contains(&member))
     }
 

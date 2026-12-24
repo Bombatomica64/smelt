@@ -435,6 +435,33 @@ fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
     );
 }
 
+/// The same rule for `===` and `??`: the types answer them, so the read is there
+/// only for a property that may hold what its type cannot.
+#[test]
+fn an_equality_and_a_fallback_read_a_stray_absence() {
+    let program = |setup: &str| {
+        source_for(&format!(
+            "interface Done {{ n: number; v?: undefined; w: null }}\n\
+             function strict(d: Done): boolean {{ return d.w === null; }}\n\
+             function fallback(d: Done): number {{ return d.v ?? 3; }}\n\
+             function chained(d: Done, m: number | undefined): number {{ return m ?? d.v ?? 4; }}\n\
+             function kept(d: Done, m: number | undefined): number | null {{ return m ?? d.w; }}\n{setup}\n"
+        ))
+    };
+    let reads = |source: &str| {
+        ["strict", "fallback", "chained", "kept"]
+            .map(|name| rust_fn(source, name).contains("smelt_typed_read("))
+    };
+    let stray = program("function open(u: any): Done { const d: Done = u; return d; }");
+    assert_eq!(reads(&stray), [true; 4], "{stray}");
+    let typed = program("function open(n: number): Done { return { n, w: null }; }");
+    assert_eq!(reads(&typed), [false; 4], "{typed}");
+    assert!(
+        rust_fn(&typed, "fallback").contains("3.0"),
+        "the fallback is the answer: {typed}"
+    );
+}
+
 /// A class's objects may be read at any type of its hierarchy, so a property
 /// one of them may leave stray is one in all of them.
 #[test]

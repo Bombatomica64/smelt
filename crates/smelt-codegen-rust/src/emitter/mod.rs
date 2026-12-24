@@ -196,6 +196,7 @@ mod numeric;
 mod object_integrity;
 mod operand;
 mod optional_access;
+mod optional_equality;
 mod place;
 mod place_type;
 pub(crate) mod plan;
