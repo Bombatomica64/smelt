@@ -265,7 +265,9 @@ impl ModuleBuilder<'_> {
     /// it mentions neither `unknown` nor a type parameter of another scope
     /// anywhere. The callee's own parameter in the element means the element
     /// was itself typed from the open hint, so it proves nothing. The caller's
-    /// (`fill([a])` in `make<T>(a: T)`) is what TypeScript infers.
+    /// (`fill([a])` in `make<T>(a: T)`) is what TypeScript infers. `never` is
+    /// what it infers from no evidence at all (`fill([])`), so it proves
+    /// nothing either.
     ///
     /// A function-typed element is not used either. A generic callee whose
     /// type parameter is reachable only through callbacks in a container
@@ -302,7 +304,7 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether `ty` is free, at every depth, of `Unknown` and of type
+    /// Whether `ty` is free, at every depth, of `Unknown`, `never` and of type
     /// parameters no scope around the literal declares.
     fn type_is_closed(&self, ty: TypeId, depth: usize) -> bool {
         if depth > MAX_DEPTH {
@@ -310,7 +312,7 @@ impl ModuleBuilder<'_> {
         }
         let next = depth.saturating_add(1);
         match self.ctx.krate.types.get(ty) {
-            None | Some(Type::Unknown | Type::Mapped(_)) => false,
+            None | Some(Type::Unknown | Type::Mapped(_) | Type::Never) => false,
             Some(Type::TypeParam { .. }) => !self.type_param_is_out_of_scope(ty),
             Some(
                 Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),

@@ -15,3 +15,6 @@ const shelf = new Shelf<number | null>(); Shelf.of(shelf, [1]).addAll([null]); c
 class A { a = 1; } class B extends A { b = 2; }
 const as: A[] = [new A()]; const b = new B(); join(as, [b]); console.log(as.length, as[1] === b, as);
 console.log(join<number | undefined>([undefined], [1]), join([], [3]));
+// An empty list no other argument types: the call infers `never`.
+function pairs<T>(items: T[], size: number): T[][] { return size === 0 ? [[]] : items.map((item) => [item]); }
+console.log(pairs([], 0), pairs([], 1), pairs([[]], 1), pairs([[], [1]], 1));
