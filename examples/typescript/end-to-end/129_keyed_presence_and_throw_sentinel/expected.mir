@@ -118,10 +118,8 @@ fn insert (FuncId(2)) -> None throws
     switch move %14 ? bb8 : bb10
   bb8:
     %5 = copy %11[copy %12]!inb
-    %15 = copy %5
     %16 = ":"
     %17 = string_starts_with move %5, move %16
-    %18 = copy %3
     %19 = ":"
     %20 = string_starts_with copy %3, move %19
     %21 = move %17 != move %20
@@ -370,7 +368,6 @@ fn main (FuncId(8)) -> None
     %11 temp: String
     %12 temp: None
   bb0:
-    %0 = symbol_unique symbol("Symbol()@237")
     %3 = call fn7() -> bb1
   bb1:
     %1 = move %3

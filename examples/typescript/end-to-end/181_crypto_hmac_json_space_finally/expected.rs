@@ -6569,16 +6569,11 @@ pub(crate) async fn failing__module_main() -> Result<(), Box<dyn std::error::Err
 }
 
 pub(crate) fn rethrow_through__module_main(kind: f64) -> JsString {
-    let _smelt_tmp_4: bool;
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: f64;
     let mut ran: usize = 0;
-    _smelt_tmp_4 = kind == 0.0;
-    if _smelt_tmp_4 {
-    } else {
-    }
     ran = ran + 1;
     _smelt_tmp_6 = JsString::from("kind ") + &JsString::from(smelt_number_to_string(kind));
     _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(" caught, finally ran ");

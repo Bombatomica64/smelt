@@ -5854,7 +5854,6 @@ fn main() {
     let router: Router;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_11: JsString;
-    let path_error: SmeltSymbol = SmeltSymbol::unique(SmeltSymbol::from_spelling("Symbol()@237"));
     let _smelt_tmp_3: Router = Router::new();
     router = _smelt_tmp_3;
     let _ = try_add(router.clone(), JsString::from("GET"), JsString::from("/posts/:id"));
@@ -5899,10 +5898,8 @@ impl TrieNode {
     let mut _smelt_tmp_12: usize;
     let mut _smelt_tmp_13: usize;
     let mut _smelt_tmp_14: bool;
-    let mut _smelt_tmp_15: JsString;
     let mut _smelt_tmp_16: JsString;
     let mut _smelt_tmp_17: bool;
-    let mut _smelt_tmp_18: JsString;
     let mut _smelt_tmp_19: JsString;
     let mut _smelt_tmp_20: bool;
     let mut _smelt_tmp_21: bool;
@@ -5925,10 +5922,8 @@ impl TrieNode {
     _smelt_tmp_14 = _smelt_tmp_12 < _smelt_tmp_13;
     if !(_smelt_tmp_14) { break; }
     key = _smelt_tmp_11[_smelt_tmp_12].clone();
-    _smelt_tmp_15 = key.clone();
     _smelt_tmp_16 = JsString::from(":");
     _smelt_tmp_17 = key.starts_with(&_smelt_tmp_16);
-    _smelt_tmp_18 = token.clone();
     _smelt_tmp_19 = JsString::from(":");
     _smelt_tmp_20 = token.clone().starts_with(&_smelt_tmp_19);
     _smelt_tmp_21 = _smelt_tmp_17 != _smelt_tmp_20;

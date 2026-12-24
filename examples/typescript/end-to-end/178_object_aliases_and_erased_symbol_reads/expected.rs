@@ -5272,7 +5272,6 @@ fn main() {
     let _smelt_tmp_13: (JsString, JsString);
     let _smelt_tmp_14: (JsString, JsString);
     let _smelt_tmp_15: SmeltList<(JsString, JsString)>;
-    let match_: SmeltSymbol = SmeltSymbol::unique(SmeltSymbol::from_spelling("Symbol()@663"));
     let _smelt_tmp_4: JsString = configure(None::<Options>);
     _smelt_tmp_5 = Options { label: Some(JsString::from("custom")), limit: None::<f64>, tags: None::<SmeltList<JsString>> };
     let _smelt_tmp_6: JsString = configure(Some(_smelt_tmp_5));
