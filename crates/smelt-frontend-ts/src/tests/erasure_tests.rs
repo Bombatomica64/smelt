@@ -293,3 +293,15 @@ fn a_discarded_probe_leaves_no_erasure_record() -> Result<(), String> {
     ensure_eq!(all, sites.len());
     Ok(())
 }
+
+/// `cache.get(key) || []` over a `Record<number, string>` keeps the record's type:
+/// an empty literal has no element the record would have to convert.
+#[test]
+fn an_empty_array_beside_an_indexed_record_erases_nothing() -> Result<(), String> {
+    let source = ts!(
+        "function first(rows: Record<number, string> | undefined): string {\n  const row = rows || [];\n  return row[0] ?? \"none\";\n}\nconsole.log(first(undefined));\n"
+    );
+    let found = records(source)?;
+    ensure!(found.is_empty(), "recorded {found:?}");
+    Ok(())
+}

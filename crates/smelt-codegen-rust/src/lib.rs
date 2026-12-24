@@ -127,6 +127,7 @@ pub(crate) mod runtime_demand;
 pub(crate) mod runtime_prelude;
 mod runtime_symbols_check;
 pub mod rust;
+pub(crate) mod self_holding;
 pub(crate) mod startup;
 pub(crate) mod static_receiver;
 pub(crate) mod stdlib;

@@ -97,7 +97,7 @@ impl ModuleBuilder<'_> {
 }
 
 /// The one primitive every value of the checker type `ty` is.
-fn checker_primitive(types: &TsTypeTable, ty: TsTypeId) -> Option<Type> {
+pub(in crate::lowering) fn checker_primitive(types: &TsTypeTable, ty: TsTypeId) -> Option<Type> {
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "single-shape recogniser: every other type admits a value that is no primitive, or an absent one"

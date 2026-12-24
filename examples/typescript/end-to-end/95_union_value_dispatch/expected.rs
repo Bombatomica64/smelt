@@ -1503,6 +1503,9 @@ impl<K, V> SmeltStoreCell<K, V> {
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, SmeltFieldStore<K, V>> { self.materialize(); self.cell.borrow_mut() }
     #[inline]
     fn is_live(&self) -> bool { self.live.borrow().is_some() }
+    fn is_adoptable(&self) -> bool { !self.is_live() && self.origin().is_none() && !self.borrow().has_internal_keys() }
+    #[allow(dead_code)]
+    fn adopter<T: SmeltLiveObject>(&self) -> Option<fn(&T, usize)> { self.is_adoptable().then_some(smelt_live_identify::<T> as fn(&T, usize)) }
     #[inline]
     fn sync(&self) {
         if self.live.borrow().is_some() { self.sync_live(); }
@@ -2613,8 +2616,8 @@ impl SmeltObject {
     }
     #[allow(dead_code)]
     fn smelt_adopt<T: SmeltLiveObject + Clone + 'static>(&self, record: &T) {
-        if self.store.is_live() || self.store.origin().is_some() { return; }
-        let entries = { let store = self.store.borrow(); if store.has_internal_keys() { return; } store.entries().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>() };
+        if !self.store.is_adoptable() { return; }
+        let entries = { let store = self.store.borrow(); store.entries().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>() };
         smelt_live_adopt(record, self.id, entries);
         *self.store.live.borrow_mut() = Some(SmeltLiveLink::erased(::std::rc::Rc::new(record.clone())));
     }
@@ -2739,8 +2742,8 @@ impl SmeltRecord<JsString, SmeltUnknown> {
 impl<V: 'static> SmeltRecord<JsString, V> {
     #[allow(dead_code)]
     fn smelt_adopt_typed<T: SmeltLiveObject + Clone + 'static>(&self, record: &T, wrap: impl Fn(SmeltUnknown) -> V + 'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'static) {
-        if self.store.is_live() || self.store.origin().is_some() { return; }
-        let entries = { let store = self.store.borrow(); if store.has_internal_keys() { return; } store.entries().map(|entry| (entry.key.clone(), unwrap(&entry.value))).collect::<Vec<_>>() };
+        if !self.store.is_adoptable() { return; }
+        let entries = { let store = self.store.borrow(); store.entries().map(|entry| (entry.key.clone(), unwrap(&entry.value))).collect::<Vec<_>>() };
         smelt_live_adopt(record, self.id, entries);
         *self.store.live.borrow_mut() = Some(SmeltLiveLink { object: ::std::rc::Rc::new(record.clone()), key: |name| name, wrap: ::std::rc::Rc::new(wrap), unwrap: ::std::rc::Rc::new(unwrap), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false });
     }
@@ -3958,14 +3961,19 @@ fn smelt_live_keys(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<JsString>
     smelt_live_entries(object).into_iter().map(|(key, _)| key).collect()
 }
 
-/// Give `record`, just built from the erased object `id` with `entries`, that
-/// object's identity, own-key order and undeclared properties.
-fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsString, SmeltUnknown)>) {
+/// Give `record` the identity of the erased object `id` it is built from.
+fn smelt_live_identify<T: SmeltLiveObject + ?Sized>(record: &T, id: usize) {
     let cell = record.smelt_live_cell();
     SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
         if identities.borrow().wants_sweep(&cell) { smelt_sweep_address_table(identities); }
         *identities.borrow_mut().slot(&cell, || id) = id;
     });
+}
+
+/// Give `record`, just built from the erased object `id` with `entries`, that
+/// object's identity, own-key order and undeclared properties.
+fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsString, SmeltUnknown)>) {
+    smelt_live_identify(record, id);
     let names = record.smelt_field_names();
     let present = record.smelt_field_entries().into_iter().map(|(key, _)| smelt_live_field_name(key)).collect::<Vec<_>>();
     let order = entries.iter().map(|(key, _)| key.clone()).filter(|key| present.contains(key) || !names.iter().any(|name| *key == **name)).collect::<Vec<_>>();
@@ -4895,7 +4903,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
     match value {
         SmeltUnknown::Object(object) if object.contains_key("__smelt_unmodeled") => value.clone(),
         SmeltUnknown::Object(map) if !map.store.borrow().has_internal_keys() => smelt_plain_object_field(map.get(field), field, || value.clone()),
-        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Object(map) => match smelt_host_method(map, field).unwrap_or_else(|| smelt_get_object_field(map, field)) { SmeltUnknown::Undefined if let Some(SmeltUnknown::Function(smelt_call)) = map.get("__smelt_call") => smelt_get_unknown_field(&SmeltUnknown::Function(smelt_call), field), SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Object"), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
         SmeltUnknown::Array(_) if field == "constructor" => smelt_builtin_namespace("Array"),
         SmeltUnknown::Number(_) if field == "constructor" => smelt_builtin_namespace("Number"),
         SmeltUnknown::Bool(_) if field == "constructor" => smelt_builtin_namespace("Boolean"),
@@ -6710,11 +6718,11 @@ impl SmeltFromUnknown for Keyed {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Keyed", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tag") { result.0.borrow_mut().tag = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Keyed", "tag"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "kind") { result.0.borrow_mut().kind = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Keyed", "kind"); }
-        smelt_object.smelt_adopt(&result);
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tag") { smelt_result.0.borrow_mut().tag = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Keyed", "tag"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "kind") { smelt_result.0.borrow_mut().kind = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Keyed", "kind"); }
+        smelt_object.smelt_adopt(&smelt_result);
+        smelt_result
     }
 }
 
@@ -6788,11 +6796,11 @@ impl SmeltFromUnknown for Noted {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Noted", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
-        let result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tag") { result.0.borrow_mut().tag = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Noted", "tag"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "note") { result.0.borrow_mut().note = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Noted", "note"); }
-        smelt_object.smelt_adopt(&result);
-        result
+        let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tag") { smelt_result.0.borrow_mut().tag = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Noted", "tag"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "note") { smelt_result.0.borrow_mut().note = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Noted", "note"); }
+        smelt_object.smelt_adopt(&smelt_result);
+        smelt_result
     }
 }
 

@@ -1369,6 +1369,15 @@ impl RuntimeDemand {
                 {
                     self.add(Need::Unknown);
                 }
+                // An erased value may be a function, whose closure records its
+                // own `length` and `name`. A program that never reads one pays
+                // nothing.
+                if operand_reads_erased_field(mir, locals, operand, "length") {
+                    self.add(Need::FunctionLengths);
+                }
+                if operand_reads_erased_field(mir, locals, operand, "name") {
+                    self.add(Need::FunctionNames);
+                }
                 match place {
                     Place::Index { base, index, .. } => {
                         if indexes_a_bigint_view(mir, locals, *base) {
@@ -1857,10 +1866,8 @@ impl RuntimeDemand {
                 self.add(Need::ClassPrototypeMethods);
             }
         }
-        // A `length` or `name` read off a function value may reach it through an
-        // adapter built for another signature, so the closure records its own.
-        // An erased value may be a function too. A program that never reads one
-        // pays nothing.
+        // A `length` read off a function value may reach it through an adapter
+        // built for another signature, so the closure records its own.
         if let Rvalue::Len { operand } = value
             && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
@@ -1873,17 +1880,6 @@ impl RuntimeDemand {
             && mir.symbols.get(*class) == Some("Object")
         {
             self.add(Need::InstanceOfObject);
-        }
-        let (mut reads_length, mut reads_name) = (false, false);
-        value.reads(|operand| {
-            reads_length |= operand_reads_erased_field(mir, locals, operand, "length");
-            reads_name |= operand_reads_erased_field(mir, locals, operand, "name");
-        });
-        if reads_length {
-            self.add(Need::FunctionLengths);
-        }
-        if reads_name {
-            self.add(Need::FunctionNames);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list

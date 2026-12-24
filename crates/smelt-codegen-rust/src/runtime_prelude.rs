@@ -213,6 +213,9 @@ pub(crate) struct ProgramFacts {
     pub(crate) cycle_collection: bool,
     /// Erased objects may sit on a reference cycle.
     pub(crate) erased_cycles: bool,
+    /// An erased object that contains itself may be converted to some record
+    /// (`crate::self_holding`).
+    pub(crate) self_holding_records: bool,
 }
 
 impl ProgramFacts {
@@ -229,6 +232,7 @@ impl ProgramFacts {
             function_tokens: context.has_function_tokens(),
             cycle_collection: context.cycle_plan().is_enabled(),
             erased_cycles: context.cycle_plan().erased_cycles(),
+            self_holding_records: context.has_self_holding_records(),
         }
     }
 }
@@ -312,6 +316,8 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::Unknown)
                 && demand.has(Need::JsString),
         ),
+        // The conversions of erased objects that are still running.
+        "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "reads_this" => Some(facts.reads_this),
         // A widened class's field guards (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),
