@@ -26,7 +26,8 @@ dictionary, set or tuple declared `float` is an `f64`.
 - An `int` past 2**53 rounds to the nearest `float`, as `float(n)` does.
 - A type parameter that a call gives an `int` and a `float` is `float`: with `def pair(a: T, b: T) -> list[T]`,
   `pair(1, 2.5)` is `[1.0, 2.5]`.
+- A union goes in arm by arm: the `int` of an `int | str` in a slot for `float | str` is the `float`, the `str` itself.
 - A slot that names `int` (`int | float`) takes the `int` itself, and an unannotated `[1, 2.5]` keeps its `1`.
 
-Fixture: `int_in_a_float_slot`. Its `.stdout` is what the generated program prints and its `.cpython.stdout` what
+Fixtures: `int_in_a_float_slot`, `int_in_a_float_union`. A `.stdout` is what the generated program prints and a `.cpython.stdout` what
 `python3` prints.
