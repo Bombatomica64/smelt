@@ -26,9 +26,9 @@ use smelt_hir::{
 
 use crate::type_arguments::substitute_and_intern;
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, FuncId, GlobalProjection, HirOrigin, LocalDecl,
-    LocalId, LocalKind, Mir, MirClosureCapture, Operand, Place, Read, ReadMut, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, FuncId, GlobalProjection, HirOrigin,
+    LocalDecl, LocalId, LocalKind, Mir, MirClosureCapture, Operand, Place, Read, ReadMut, Rvalue,
+    Statement, Terminator,
 };
 
 use super::super::super::LoweringFacts;
@@ -284,6 +284,25 @@ impl Program {
             Type::Class { name, args } => self.record_field(types, name, &args, field),
             _ => None,
         }
+    }
+
+    /// The field the constant `key` of an object literal of type `ty` names.
+    fn property(&self, types: &TypeInterner, ty: TypeId, key: &Operand) -> Option<Symbol> {
+        let Operand::Const(Constant::String(text)) = key else {
+            return None;
+        };
+        let Some(Type::Class { name, .. }) = types.get(ty) else {
+            return None;
+        };
+        let mut open = vec![*name];
+        while let Some(shape) = open.pop().and_then(|record| self.records.get(&record)) {
+            let mut own = shape.fields.keys();
+            if let Some(field) = own.find(|field| self.name(**field) == text) {
+                return Some(*field);
+            }
+            open.extend(shape.bases.iter().map(|(base, _)| *base));
+        }
+        None
     }
 
     /// [`Self::field`] of the record `name` at the type arguments `args`.
@@ -969,7 +988,18 @@ impl BodyReads<'_> {
             | Rvalue::OptionalMethod { receiver, .. } => is(receiver),
             Rvalue::UnknownCast { target, .. } => self.holds_undefined(*target),
             Rvalue::List(_) | Rvalue::Set(_) => element,
-            Rvalue::Dict(entries) => element && entries.iter().any(|(_, item)| is(item)),
+            Rvalue::Dict(entries) => {
+                let key = entries
+                    .iter()
+                    .find(|(_, item)| is(item))
+                    .map(|(key, _)| key);
+                let property = slot.zip(key).and_then(|(ty, name)| {
+                    let field = self.program.property(self.types, ty, name)?;
+                    self.program.field(self.types, ty, field)
+                });
+                let into_field = property.is_some_and(|(ty, _)| self.holds_undefined(ty));
+                key.is_some() && (element || into_field)
+            }
             Rvalue::Tuple(items) => {
                 let at = items.iter().position(is);
                 let ty = match slot.and_then(|ty| self.types.get(ty)) {

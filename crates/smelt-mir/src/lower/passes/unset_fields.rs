@@ -34,6 +34,8 @@
 mod construction;
 mod defaults;
 mod reads;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
 

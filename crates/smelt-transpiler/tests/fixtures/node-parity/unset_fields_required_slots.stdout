@@ -1,0 +1,9 @@
+ret TypeError: `q` was read before it was assigned
+list TypeError: `q` was read before it was assigned
+map TypeError: `q` was read before it was assigned
+arg TypeError: `q` was read before it was assigned
+rec undefined
+arr TypeError: `q` was read before it was assigned
+opt undefined
+any undefined
+json {"a":1,"q":true}

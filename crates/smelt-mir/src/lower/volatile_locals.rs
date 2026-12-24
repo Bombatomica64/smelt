@@ -32,7 +32,9 @@
 //! `Object.assign` can write any field of a receiver of the target's type (of
 //! any receiver when the target is wholly erased). A member read of an erased
 //! value throws when the value is absent, and does so before the sibling runs, so
-//! it is snapshotted whatever its name.
+//! it is snapshotted whatever its name. So does a call through a field nothing has
+//! set yet (`this.q.f(g())`), and only a record made of a further one of its kind
+//! has such a field ([`passes::unset_fields`](super::passes::unset_fields)).
 //! A read that can run a getter ([`Getters`](crate::getters::Getters)) counts as
 //! running code. It is snapshotted ahead of a later sibling that runs code or reads
 //! state a getter can write, and does so before the operation:
@@ -65,7 +67,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
     BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId, Span,
-    Stmt, Type, TypeInterner,
+    Stmt, Symbol, Type, TypeInterner, collect_required_records, leads_back_to_itself,
 };
 
 use super::erased_receivers::ErasedReceivers;
@@ -139,6 +141,7 @@ impl VolatileLocals {
         }
         let assigned_fields = assigned_fields(krate);
         let erased = ErasedReceivers::of_hir(krate);
+        let endless = endless_records(krate);
         let no_locals = HashSet::new();
         let early_reads = krate
             .bodies
@@ -148,8 +151,12 @@ impl VolatileLocals {
                     groups: groups_of(body),
                     volatile: by_body.get(&body.id).unwrap_or(&no_locals),
                 };
-                let reads =
-                    early_reads(body, siblings, krate, (&assigned_fields, &erased), &getters);
+                let rules = ReadRules {
+                    assigned_fields: &assigned_fields,
+                    erased: &erased,
+                    endless: &endless,
+                };
+                let reads = early_reads(body, siblings, krate, rules, &getters);
                 (body.id, reads)
             })
             .collect();
@@ -589,13 +596,50 @@ struct Siblings<'a> {
     volatile: &'a HashSet<LocalId>,
 }
 
+/// What decides that a field read cannot wait for a later sibling.
+#[derive(Clone, Copy)]
+struct ReadRules<'a> {
+    /// The fields the program writes.
+    assigned_fields: &'a FieldWrites,
+    /// The types whose members are read off an erased value.
+    erased: &'a ErasedReceivers,
+    /// The records whose fields can be read before they are set.
+    endless: &'a HashSet<Symbol>,
+}
+
+/// The classes and interfaces of `krate` made of a further one of their kind.
+fn endless_records(krate: &smelt_hir::Crate) -> HashSet<Symbol> {
+    let mut required: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+    for item in &krate.items {
+        let (name, bases, fields) = match item {
+            smelt_hir::Item::Class(class) => {
+                let bases = class.base.into_iter().chain(class.extra_bases.clone());
+                (class.name, bases.collect(), &class.fields)
+            }
+            smelt_hir::Item::Interface(interface) => {
+                (interface.name, Vec::new(), &interface.fields)
+            }
+            _ => continue,
+        };
+        let found = required.entry(name).or_insert(bases);
+        for field in fields.iter().filter(|field| !field.optional) {
+            collect_required_records(&krate.types, field.ty, found);
+        }
+    }
+    let of = |record: Symbol| required.get(&record).cloned().unwrap_or_default();
+    let records = required.keys().copied();
+    records
+        .filter(|record| leads_back_to_itself(*record, of))
+        .collect()
+}
+
 /// The field and element reads of `body` followed by a sibling that can run code,
 /// and those that run a getter ahead of one that runs code or reads state.
 fn early_reads(
     body: &Body,
     siblings: Siblings<'_>,
     krate: &smelt_hir::Crate,
-    (assigned_fields, erased): (&FieldWrites, &ErasedReceivers),
+    rules: ReadRules<'_>,
     getters: &GetterReads<'_>,
 ) -> HashSet<ExprId> {
     let types = &krate.types;
@@ -620,9 +664,14 @@ fn early_reads(
                         .and_then(|index| body.exprs.get(index))
                         .map(|receiver_expr| receiver_expr.ty);
                     // One that can throw throws before the later sibling runs.
-                    receiver_ty.is_some_and(|ty| erased.member_read_can_throw(types, ty))
+                    receiver_ty.is_some_and(|ty| rules.erased.member_read_can_throw(types, ty))
+                        || expr_type(body, child).is_some_and(|ty| {
+                            matches!(types.get(ty), Some(Type::Class { name, .. })
+                                if rules.endless.contains(name))
+                        })
                         || krate.symbols.get(*field).is_some_and(|name| {
-                            receiver_ty.is_some_and(|ty| assigned_fields.may_write(types, ty, name))
+                            receiver_ty
+                                .is_some_and(|ty| rules.assigned_fields.may_write(types, ty, name))
                         })
                 }
                 Some(ExprKind::Index { .. }) => true,
