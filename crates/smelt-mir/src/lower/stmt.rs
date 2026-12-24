@@ -1012,7 +1012,7 @@ impl LoweringCtx<'_> {
         if matches!(
             self.krate.types.get(iter_ty),
             Some(smelt_hir::Type::Tuple(items))
-                if !items.first().is_some_and(|first| items.iter().all(|item| item == first))
+                if !items.first().is_some_and(|first| items.iter().all(|other| other == first))
         ) {
             self.bind_tuple_element_at(iter_local, idx, item_local, iter_span)?;
         } else {
