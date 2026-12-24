@@ -27,6 +27,8 @@ mod keyof_records;
 mod list_identity;
 mod live_record_arguments;
 mod loops;
+mod method_values;
+mod module_functions;
 mod mutating_calls;
 mod narrowed_optionals;
 mod null_type_arguments;

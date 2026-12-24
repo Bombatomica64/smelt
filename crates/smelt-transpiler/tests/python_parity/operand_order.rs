@@ -1,7 +1,7 @@
 //! What a write names, and when.
 
-use crate::common::TestResult;
-use crate::verify_python_parity;
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::{verified_program, verify_python_parity};
 
 /// An assignment evaluates its value first, then the object and the key, and
 /// an augmented one reads its target before the value.
@@ -17,8 +17,14 @@ fn shared_receivers() -> TestResult {
     verify_python_parity("shared_receivers")
 }
 
-/// A property runs at its own place among the operands around it.
+/// A property runs at its own place among the operands around it. An `int` a
+/// later operand reads cannot be changed by it, so its answer is not held.
 #[test]
 fn getter_order() -> TestResult {
-    verify_python_parity("getter_order")
+    let program = verified_program("getter_order")?;
+    let beside = generated_fn(&program, "beside")?;
+    ensure(
+        !beside.contains("= m.__smelt_get_next()"),
+        format!("a property is held ahead of an `int`:\n{beside}"),
+    )
 }

@@ -581,17 +581,40 @@ impl ModuleBuilder<'_> {
         };
         let declares_erased_return =
             self.declares_erased_return(function.return_type.as_deref(), return_ty)?;
-        self.closure_body_expr_from_parts(
-            &function.params,
-            ClosureBodyKind::Statements(&function_body.statements),
-            BodyKind::Function,
-            function.r#async,
-            span,
-            param_tys,
-            return_ty,
-            declares_erased_return,
-            outer_body,
-        )
+        let lower = |this: &mut Self, body: &mut Body| {
+            this.closure_body_expr_from_parts(
+                &function.params,
+                ClosureBodyKind::Statements(&function_body.statements),
+                BodyKind::Function,
+                function.r#async,
+                span,
+                param_tys,
+                return_ty,
+                declares_erased_return,
+                body,
+            )
+        };
+        match &function.id {
+            Some(id) if self.function_expression_is_self_recursive(function, id.name.as_str()) => {
+                // An erased return is also the "no hint" answer, which the
+                // name's own type then takes from the checker.
+                let hint = (self.ctx.krate.types.get(return_ty) != Some(&Type::Unknown)
+                    || declares_erased_return)
+                    .then(|| {
+                        self.ctx.krate.types.intern(Type::Function(FunctionType {
+                            params: param_tys.to_vec(),
+                            rest: None,
+                            required_params: Some(Self::required_parameter_count(&function.params)),
+                            mutable_params: Vec::new(),
+                            return_ty,
+                            is_async: function.r#async,
+                            may_throw: false,
+                        }))
+                    });
+                self.self_named_closure(id.name.as_str(), function, hint, outer_body, lower)
+            }
+            Some(_) | None => lower(self, outer_body),
+        }
     }
 
     /// Whether the source itself declares `any`/`unknown` as this closure's return.

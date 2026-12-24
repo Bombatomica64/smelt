@@ -6,7 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::spread_arguments::CallArg;
 use oxc::ast::ast::{Argument, Expression};
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, Type};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Literal, Type};
 
 impl ModuleBuilder<'_> {
     /// `f?.(args)` on an erased `f` (`any`/`unknown`): `undefined` when `f`
@@ -66,7 +66,8 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower a call whose callee is a local closure or function-typed local.
+    /// Lower a call whose callee is a local closure, or a function-typed local or
+    /// module binding.
     pub(in crate::lowering) fn local_callable_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -75,7 +76,11 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(callee_ident) = &call.callee else {
             return Ok(None);
         };
-        if self.items.contains_key(callee_ident.name.as_str())
+        // A module slot is read like a local; any other item has a route of its own.
+        if self
+            .items
+            .get(callee_ident.name.as_str())
+            .is_some_and(|item| !matches!(self.item_ref(*item), Item::MutableGlobal(_)))
             && !self.scope.is_bound(callee_ident.name.as_str())
         {
             return Ok(None);

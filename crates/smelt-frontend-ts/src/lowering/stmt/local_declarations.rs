@@ -134,9 +134,9 @@ impl ModuleBuilder<'_> {
     /// forward reads are reserved here, and a reservation shadows a binding of
     /// the same name from an enclosing scope, as the block's own binding does;
     /// the caller closes the block's lexical scope.
-    pub(in crate::lowering) fn predeclare_block_forward_reads(
+    pub(in crate::lowering) fn predeclare_block_forward_reads<'s, 'src: 's>(
         &mut self,
-        statements: &[Statement<'_>],
+        statements: impl IntoIterator<Item = &'s Statement<'src>> + Clone,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
@@ -157,16 +157,16 @@ impl ModuleBuilder<'_> {
     /// A module body asks for that alone: its arrow consts keep their own typed
     /// lowering, and a top-level function reading a later module binding reads
     /// the module global, not a local of the module body.
-    pub(in crate::lowering) fn predeclare_forward_referenced_locals_where(
+    pub(in crate::lowering) fn predeclare_forward_referenced_locals_where<'s, 'src: 's>(
         &mut self,
-        statements: &[Statement<'_>],
+        statements: impl IntoIterator<Item = &'s Statement<'src>> + Clone,
         body: &mut Body,
         self_binding_only: bool,
         nested_block: Option<smelt_hir::BlockId>,
         lowers_as_local: impl Fn(&Self, &Statement<'_>) -> bool,
     ) -> Result<(), SmeltError> {
-        let first_reads = self.first_capture_read_indices(statements);
-        for (index, statement) in statements.iter().enumerate() {
+        let first_reads = self.first_capture_read_indices(statements.clone());
+        for (index, statement) in statements.into_iter().enumerate() {
             if !lowers_as_local(self, statement) {
                 continue;
             }
@@ -315,12 +315,12 @@ impl ModuleBuilder<'_> {
     /// the capture walk reports exactly the BOUND names such code reads, and
     /// whether it reports one name does not depend on whether another is
     /// bound, so each candidate's answer is the one the per-name walk gave.
-    fn first_capture_read_indices(
+    fn first_capture_read_indices<'s, 'src: 's>(
         &mut self,
-        statements: &[Statement<'_>],
+        statements: impl IntoIterator<Item = &'s Statement<'src>> + Clone,
     ) -> HashMap<String, usize> {
         let mut candidates = Vec::new();
-        for statement in statements {
+        for statement in statements.clone() {
             let Statement::VariableDeclaration(decl) = statement else {
                 continue;
             };
@@ -352,7 +352,7 @@ impl ModuleBuilder<'_> {
                 )
             })
             .collect::<Vec<_>>();
-        for (index, statement) in statements.iter().enumerate() {
+        for (index, statement) in statements.into_iter().enumerate() {
             let mut captures = Vec::new();
             self.collect_statement_capture_names(statement, &HashSet::new(), &mut captures);
             self.collect_function_declaration_capture_names(statement, &mut captures);

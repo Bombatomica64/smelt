@@ -130,6 +130,12 @@ impl ModuleBuilder<'_> {
                     let mut case_ends = false;
                     for case_statement in &case.consequent {
                         if let Statement::BlockStatement(block_stmt) = case_statement {
+                            let saved = this.scope.snapshot_bindings();
+                            this.predeclare_block_forward_reads(
+                                &block_stmt.body,
+                                body,
+                                case_block,
+                            )?;
                             for nested_statement in &block_stmt.body {
                                 if matches!(nested_statement, Statement::BreakStatement(_)) {
                                     case_ends = true;
@@ -141,6 +147,10 @@ impl ModuleBuilder<'_> {
                                     break;
                                 }
                             }
+                            this.scope.close_lexical_block(
+                                &saved,
+                                &Self::lexically_declared_names(&block_stmt.body),
+                            );
                             if case_ends {
                                 break;
                             }

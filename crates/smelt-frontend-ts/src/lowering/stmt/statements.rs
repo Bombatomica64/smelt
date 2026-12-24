@@ -485,6 +485,10 @@ impl ModuleBuilder<'_> {
                 // through the general `===` chain, in a labelled region its
                 // `break` leaves.
                 let scrutinee = self.expression(&switch_stmt.discriminant, body)?;
+                // The cases share one scope, which ends with the switch.
+                let saved = self.scope.snapshot_bindings();
+                let statements = switch_stmt.cases.iter().flat_map(|case| &case.consequent);
+                self.predeclare_block_forward_reads(statements.clone(), body, block)?;
                 // The `Match` arms compare by literal label against a text,
                 // number or boolean scrutinee. A switch the labels cannot
                 // express that way (an erased or union discriminant, a label
@@ -503,6 +507,8 @@ impl ModuleBuilder<'_> {
                     let lowered =
                         self.switch_fallthrough_statement(switch_stmt, scrutinee, body, block);
                     self.switch_break_label = enclosing_switch;
+                    self.scope
+                        .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
                     return lowered;
                 }
                 // A `break` below a case's top level (`case 1: if (c) break;
@@ -514,6 +520,8 @@ impl ModuleBuilder<'_> {
                 let enclosing_switch = std::mem::replace(&mut self.switch_break_label, break_label);
                 let lowered = self.match_switch_statement(switch_stmt, scrutinee, body, block);
                 self.switch_break_label = enclosing_switch;
+                self.scope
+                    .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
                 lowered
             }
             Statement::BreakStatement(break_stmt) => {

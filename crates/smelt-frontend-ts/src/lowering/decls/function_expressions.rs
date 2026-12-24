@@ -9,7 +9,10 @@ use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use oxc::ast::ast::BindingPattern;
-use smelt_hir::{Body, ErasureReason, Function, FunctionOwner, Item, LocalDecl, Param, Type};
+use smelt_hir::{
+    Body, ErasureReason, Expr, ExprKind, Function, FunctionOwner, FunctionType, Item, LocalDecl,
+    Param, Pattern, Stmt, Type,
+};
 use std::collections::HashSet;
 
 impl ModuleBuilder<'_> {
@@ -445,6 +448,142 @@ impl ModuleBuilder<'_> {
         self.item_function_closure_expression(item, span.start, span.end, outer_body)
     }
 
+    /// Lower a function expression that names itself in its own body while
+    /// reading the enclosing one: a block that binds the name to a local, whose
+    /// value is the closure `lower` builds.
+    ///
+    /// The name is visible in the function's own body only, as JavaScript
+    /// scopes it, so the enclosing binding of that name (if any) is back in
+    /// place afterwards. The local exists before the body is lowered, for the
+    /// body to capture; its type is what the signature says before the body is
+    /// known. A closure that turns out to have another type (an inferred
+    /// return, a throw) keeps it for the surrounding expression, and only the
+    /// calls the body makes to itself go through the first one.
+    pub(in crate::lowering) fn self_named_closure(
+        &mut self,
+        name_text: &str,
+        function: &oxc::ast::ast::Function<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+        lower: impl FnOnce(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(function.span.start, function.span.end);
+        let own_ty = self.own_name_type(function, type_hint);
+        let symbol = self.intern_source_name(name_text);
+        let block = body.push_block(span);
+        let own = body.push_local(LocalDecl {
+            name: Some(symbol),
+            ty: own_ty,
+            mutable: false,
+            span,
+        });
+        let enclosing = self.scope.bind(name_text.to_owned(), own);
+        let lowered = self.with_stmt_block(block, |this| lower(this, body));
+        match enclosing {
+            Some(local) => {
+                self.scope.bind(name_text.to_owned(), local);
+            }
+            None => self.scope.unbind(name_text),
+        }
+        let closure = lowered?;
+        let ty = Self::expr_ty(body, closure);
+        let bind = |local, local_ty, value, body: &mut Body| {
+            let pat = body.push_pattern(Pattern::Binding(local));
+            body.push_stmt_to_block(
+                block,
+                Stmt::Let {
+                    pat,
+                    ty: local_ty,
+                    value: Some(value),
+                },
+            );
+        };
+        let held = if ty == own_ty {
+            bind(own, own_ty, closure, body);
+            own
+        } else {
+            let held = body.push_local(LocalDecl {
+                name: None,
+                ty,
+                mutable: false,
+                span,
+            });
+            bind(held, ty, closure, body);
+            let value = body.push_expr(Expr {
+                kind: ExprKind::Local(held),
+                ty,
+                span,
+            });
+            bind(own, own_ty, value, body);
+            held
+        };
+        let tail = body.push_expr(Expr {
+            kind: ExprKind::Local(held),
+            ty,
+            span,
+        });
+        body.blocks[block.0 as usize].tail = Some(tail);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        }))
+    }
+
+    /// The type a function expression's own name has inside its body: the
+    /// contextual type, else its annotations, else what the checker infers.
+    fn own_name_type(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> smelt_hir::TypeId {
+        if let Some((ty, hinted)) = self.function_expression_hint(type_hint)
+            && !function.generator
+            && (!function.r#async
+                || matches!(
+                    self.ctx.krate.types.get(hinted.return_ty),
+                    Some(Type::Future(_))
+                ))
+        {
+            return ty;
+        }
+        // not a new erasure: the closure's own lowering decides and records
+        // the type of an unannotated parameter or return.
+        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+        let mut params = Vec::new();
+        for param in &function.params.items {
+            let ty = self
+                .function_expression_param_abi(param, None)
+                .ok()
+                .flatten()
+                .map_or(unknown, |(ty, _)| ty);
+            params.push(ty);
+        }
+        let rest = function.params.rest.as_ref().map(|rest| {
+            let ty = rest
+                .type_annotation
+                .as_ref()
+                .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok())
+                .unwrap_or(unknown);
+            params.push(ty);
+            params.len() - 1
+        });
+        let return_ty = match &function.return_type {
+            Some(annotation) => self.ts_type_to_hir(&annotation.type_annotation).ok(),
+            None => self.checker_function_return_type(function.span.start, function.span.end),
+        }
+        .unwrap_or(unknown);
+        self.ctx.krate.types.intern(Type::Function(FunctionType {
+            params,
+            rest,
+            required_params: Some(Self::required_parameter_count(&function.params)),
+            mutable_params: Vec::new(),
+            return_ty,
+            is_async: function.r#async,
+            may_throw: false,
+        }))
+    }
+
     /// Reserve the item slot a self-recursive function expression will occupy.
     ///
     /// The reservation is body-less and is overwritten by
@@ -454,7 +593,7 @@ impl ModuleBuilder<'_> {
     /// resolves to neither an annotation nor a hint gets `unknown` here — the real
     /// lift raises the named error for that shape, at which point this reservation
     /// is discarded along with the lift.
-    fn reserve_self_recursive_function_slot(
+    pub(in crate::lowering) fn reserve_self_recursive_function_slot(
         &mut self,
         name_text: &str,
         function: &oxc::ast::ast::Function<'_>,
