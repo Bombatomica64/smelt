@@ -120,7 +120,8 @@ class Animal { name = 'a'; }
 class Dog extends Animal { tricks = 1; }
 let kept: Animal[] = [];
 export function main(): number {
-  const dogs: Dog[] = (kept = [new Dog()]);
+  const built: Dog[] = [new Dog()];
+  const dogs: Dog[] = (kept = built);
   kept.push(new Animal());
   return dogs.length;
 }
