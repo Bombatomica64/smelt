@@ -1332,7 +1332,7 @@ impl FunctionEmitter<'_> {
                 let items = self.extract_rendered(&RustExpr::path("smelt_erased_iterable.clone()"), items_ty, scope)?;
                 let thunk_ty = self.rendered_type(target)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_erased_iterable = ({text}).into_smelt_unknown(); ::std::rc::Rc::new(move || {{ let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_index| smelt_items.get_index(smelt_index)) }}) as {thunk_ty} }}",
+                    "{{ let smelt_erased_iterable = ({text}).into_smelt_unknown(); ::std::rc::Rc::new(move || {{ let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_at| smelt_items.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item))) }}) as {thunk_ty} }}",
                     text = text.delimited(), items = items.delimited()
                 ))))
             }

@@ -21,7 +21,7 @@ use crate::{
 /// Drops the size check of every walk whose loop cannot resize the collection
 /// it walks (see the module docs).
 pub(in crate::lower) fn drop_settled_walk_checks(mir: &mut Mir) {
-    let (loops, steps): (Vec<CollectionStep>, Vec<Step>) = mir
+    let steps: Vec<(CollectionStep, Step)> = mir
         .bodies()
         .flat_map(|body| {
             let key = match body.owner {
@@ -41,12 +41,13 @@ pub(in crate::lower) fn drop_settled_walk_checks(mir: &mut Mir) {
                     Some((around, step))
                 })
         })
-        .unzip();
+        .collect();
     if steps.is_empty() {
         return;
     }
+    let loops: Vec<&CollectionStep> = steps.iter().map(|(around, _)| around).collect();
     let writes = collection_walks_that_write(mir, &loops);
-    for ((around, step), written) in loops.iter().zip(&steps).zip(writes) {
+    for ((around, step), written) in steps.iter().zip(writes) {
         if written {
             continue;
         }

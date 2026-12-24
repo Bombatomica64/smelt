@@ -61,7 +61,8 @@ fn a_loop_that_may_resize_what_it_walks_is_checked() {
         "for k in d:\n    for x in xs:\n        d[str(x)] = x",
         "own: dict[str, int] = {'a': 1}\nfor k in own:\n    own[k + k] = 1",
         "own: dict[str, int] = {'a': 1}\nalias = own\nfor k in own:\n    alias[k + k] = 1",
-        "own: dict[str, int] = {'a': 1}\nkept = [own]\nfor k in d:\n    own[k] = len(kept)",
+        // A dict read back from a list can be any the body put there.
+        "own: dict[str, int] = {'a': 1}\nkept = [own]\nfor k in kept[0]:\n    own[k + k] = 1",
     ] {
         let text = emitted(body);
         assert!(
@@ -82,6 +83,8 @@ fn a_loop_that_cannot_resize_what_it_walks_is_not_checked() {
         "for k in d:\n    print(tally(e))",
         "own: dict[str, int] = {}\nfor k, v in d.items():\n    own[k] = v\nprint(len(own))",
         "own: set[int] = set()\nfor x in s:\n    if x not in own:\n        own.add(x)",
+        // A dict the body built after it was called is not one it was given.
+        "own: dict[str, int] = {'a': 1}\nkept = [own]\nfor k in d:\n    own[k] = len(kept)",
         // The change comes after the loop.
         "for k in d:\n    print(k)\nd.clear()",
     ] {

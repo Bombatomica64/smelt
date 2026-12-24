@@ -12,18 +12,18 @@ use crate::{BodyKey, LocalId, Mir};
 
 /// One checked step of a loop over a collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CollectionStep {
+pub struct CollectionStep {
     /// The body holding the loop.
-    pub(crate) body: BodyKey,
+    pub body: BodyKey,
     /// The collection walked: a local the loop does not assign.
-    pub(crate) collection: LocalId,
+    pub collection: LocalId,
     /// The blocks of the loop, by index.
-    pub(crate) blocks: HashSet<usize>,
+    pub blocks: HashSet<usize>,
 }
 
 /// For each of `steps`, whether the code of its loop may write the collection
 /// walked, or may not be proven to leave it alone.
-pub(crate) fn collection_walks_that_write(mir: &Mir, steps: &[CollectionStep]) -> Vec<bool> {
+pub fn collection_walks_that_write(mir: &Mir, steps: &[&CollectionStep]) -> Vec<bool> {
     let mut analysis = Analysis::of(mir, Written::Collections);
     analysis.solve_effects();
     // Per step, the requirements on the body's callers under which its loop

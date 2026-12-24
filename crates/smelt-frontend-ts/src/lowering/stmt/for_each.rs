@@ -19,6 +19,8 @@ struct ForEachWalk {
     source: smelt_hir::LocalId,
     /// Which part of an entry each item is.
     op: DictProjectionOp,
+    /// The name of the local that holds an item.
+    item_name: smelt_hir::Symbol,
     /// The type of an item.
     item_ty: smelt_hir::TypeId,
     /// The span of the call.
@@ -46,6 +48,7 @@ impl ModuleBuilder<'_> {
         let &ForEachWalk {
             source,
             op,
+            item_name,
             item_ty,
             span,
             body_span,
@@ -56,9 +59,8 @@ impl ModuleBuilder<'_> {
             span,
         });
         let iter = self.collection_iterator(op, collection, span, body);
-        let item_symbol = self.ctx.krate.symbols.intern("__for_each_entry");
         let item = body.push_local(LocalDecl {
-            name: Some(item_symbol),
+            name: Some(item_name),
             ty: item_ty,
             mutable: false,
             span,
@@ -146,6 +148,7 @@ impl ModuleBuilder<'_> {
         let walk = ForEachWalk {
             source,
             op,
+            item_name: self.ctx.krate.symbols.intern("__for_each_entry"),
             item_ty,
             span,
             body_span: span,
@@ -272,9 +275,24 @@ impl ModuleBuilder<'_> {
             (DictProjectionOp::Values, value_ty)
         };
         let source = self.evaluated_once("__smelt_collection", collection, span, body, block);
+        // A callback that takes the item alone names it: the loop's local is
+        // that parameter.
+        let named_item = match arrow.params.items.as_slice() {
+            [only] => match &only.pattern {
+                BindingPattern::BindingIdentifier(binding) => Some(binding),
+                _ => None,
+            },
+            _ => None,
+        };
+        let item_name = if let Some(binding) = named_item {
+            self.intern_source_name(binding.name.as_str())
+        } else {
+            self.ctx.krate.symbols.intern("__for_each_entry")
+        };
         let walk = ForEachWalk {
             source,
             op,
+            item_name,
             item_ty,
             span,
             body_span: self.arrow_body_span(arrow),
@@ -288,6 +306,10 @@ impl ModuleBuilder<'_> {
             .map(|name| (name.clone(), self.scope.lookup(name)))
             .collect::<Vec<_>>();
         self.for_each_walk(&walk, body, block, |this, item_local, arena, inner| {
+            if let Some(binding) = named_item {
+                this.scope.bind(binding.name.to_string(), item_local);
+                return this.for_each_callback_body(arrow, arena, inner);
+            }
             for (position, param) in arrow.params.items.iter().take(3).enumerate() {
                 let (value, ty) = if position == 2 {
                     let read = arena.push_expr(Expr {
