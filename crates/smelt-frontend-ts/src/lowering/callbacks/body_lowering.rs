@@ -1278,7 +1278,7 @@ impl ModuleBuilder<'_> {
     /// position to a type of the enclosing scope (a concrete type, or an
     /// enclosing declaration's type parameter) is rebound to it in the
     /// closure's scope; one left open keeps its own `TypeParam`, as before.
-    fn instantiate_closure_type_params_at(
+    pub(in crate::lowering) fn instantiate_closure_type_params_at(
         &mut self,
         (declared, own): (
             &oxc::ast::ast::TSTypeParameterDeclaration<'_>,

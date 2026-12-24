@@ -637,10 +637,17 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type parameters a `&mut` parameter's type may spell at a call.
-    fn mutable_target_scope(&self, function: &MirFunction, caller_side: bool) -> HashSet<Symbol> {
+    pub(super) fn mutable_target_scope(
+        &self,
+        function: &MirFunction,
+        caller_side: bool,
+    ) -> HashSet<Symbol> {
         if caller_side {
             self.current_function_type_params()
-        } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
+        } else if matches!(
+            function.origin,
+            HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+        ) {
             self.callee_class_type_params(function)
         } else {
             self.callee_free_function_type_params(function)

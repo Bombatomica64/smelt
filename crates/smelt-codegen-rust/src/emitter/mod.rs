@@ -133,6 +133,7 @@ mod coercion;
 mod element_ref;
 mod enumeration;
 mod proto_argument;
+pub(crate) mod record_absence;
 mod record_spread;
 mod render_state;
 mod structured_clone;
@@ -220,6 +221,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
 /// release build, so neither do its assertions or their call sites.
@@ -1290,6 +1292,7 @@ impl EmitContext {
                         } else if !crate::generic_lifting::type_params_stay_opaque(
                             mir,
                             function,
+                            &self.liftable_type_params(mir, function),
                             &self.lifting_facts,
                         ) {
                             Some("a type parameter is inspected or constrained (MIR)")

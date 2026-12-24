@@ -1906,6 +1906,15 @@ impl RuntimeDemand {
         {
             self.add(Need::NullishTest);
         }
+        // A default of a type parameter asks whether its value is `undefined`.
+        if let Rvalue::OptionalDefault { optional, .. } = value
+            && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
+                let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
+                matches!(mir.types.get(base), Some(Type::TypeParam { .. }))
+            })
+        {
+            self.add(Need::Unknown);
+        }
         if let Rvalue::DictAssign { target, .. } = value
             && operand_is_erased_local(mir, locals, target)
         {

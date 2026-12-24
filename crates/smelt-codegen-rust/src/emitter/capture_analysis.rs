@@ -69,9 +69,26 @@ impl FunctionEmitter<'_> {
         if function.is_async || function.is_generator {
             return false;
         }
+        // The rest parameter is an array of the callee's own (`rest_list`).
+        if rest_list::rest_list_param(function) == Some(local) {
+            return false;
+        }
         if !self
             .function_local_decl(function, local)
             .is_ok_and(|decl| self.parameter_type_has_shared_mutation_semantics(decl.ty))
+        {
+            return false;
+        }
+        // An instance often keeps the collection it is constructed with, which a
+        // borrow could not be: a constructor takes another handle on it, and
+        // its writes through that reach the caller too.
+        if matches!(function.origin, HirOrigin::ClassConstructor { .. })
+            && self.function_local_decl(function, local).is_ok_and(|decl| {
+                matches!(
+                    self.mir.types.get(decl.ty),
+                    Some(Type::List(_) | Type::Set(_) | Type::Dict(..))
+                )
+            })
         {
             return false;
         }

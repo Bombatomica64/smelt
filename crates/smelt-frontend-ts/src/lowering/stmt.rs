@@ -12,6 +12,7 @@ mod iterator_protocol;
 mod local_declarations;
 mod local_functions;
 mod negative_index;
+mod pattern_assignment;
 mod stateful_iterator;
 mod statements;
 mod switch_fallthrough;

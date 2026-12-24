@@ -4,6 +4,7 @@
 
 use super::classes::ClassFieldInit;
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::decls::super_call;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -42,7 +43,7 @@ impl ModuleBuilder<'_> {
     ///
     /// The single `Option<SmeltUnknown>` parameter survives only where the base
     /// is NOT a source-declared class — a host/prelude constructor such as
-    /// `Date` — or declares a variadic constructor, and there it is a real dynamic
+    /// `Date` — and there it is a real dynamic
     /// boundary: the base's arity and parameter types are not available to this
     /// lowering at all, so there is no concrete type, union, or scoped generic
     /// that could carry the forwarded argument, and a call-compatible erased
@@ -91,6 +92,7 @@ impl ModuleBuilder<'_> {
             } else {
                 None
             };
+            let mut rest = forwarded.as_ref().and_then(|base| base.rest);
             let (params, required_params) = if let Some(forwarded) = forwarded {
                 // `constructor(...args) { super(...args) }`, spelled positionally:
                 // one local per base parameter, then the same `super(...)` lowering
@@ -104,6 +106,7 @@ impl ModuleBuilder<'_> {
                 // to, and forwards only the source parameters after it.
                 let base_frame = this.base_frame_argument(forwarded.base, &mut body, span);
                 let skipped = usize::from(base_frame.is_some());
+                rest = rest.and_then(|index| index.checked_sub(skipped));
                 arguments.extend(base_frame);
                 for parameter in forwarded.parameters.iter().skip(skipped) {
                     let local = body.push_local(LocalDecl {
@@ -227,16 +230,19 @@ impl ModuleBuilder<'_> {
                 &mut body,
             )?;
             let (params, required_params) = match frame_param {
-                Some(frame_param) => (
-                    std::iter::once(frame_param).chain(params).collect(),
-                    required_params.map(|required| required + 1),
-                ),
+                Some(frame_param) => {
+                    rest = rest.map(|index| index.saturating_add(1));
+                    (
+                        std::iter::once(frame_param).chain(params).collect(),
+                        required_params.map(|required| required + 1),
+                    )
+                }
                 None => (params, required_params),
             };
-            Ok((body, params, required_params))
+            Ok((body, params, rest, required_params))
         });
         self.current_class = saved_class;
-        let (body, params, required_params) = lowered?;
+        let (body, params, rest, required_params) = lowered?;
         let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
         let name = self.ctx.krate.symbols.intern("new");
         Ok(self.declare_class_member(Item::Function(Function {
@@ -245,7 +251,7 @@ impl ModuleBuilder<'_> {
             // Synthetic default constructor takes generics from the class.
             type_params: Vec::new(),
             params,
-            rest: None,
+            rest,
             required_params,
             length: None,
             return_ty: class_ty,
@@ -298,46 +304,42 @@ impl ModuleBuilder<'_> {
         // cross-module collision has been renamed apart.
         let constructor = self.class_by_symbol(base)?.constructor?;
         let constructor_index = usize::try_from(constructor.0).unwrap_or(usize::MAX);
+        let params = self.base_constructor_params(base, &base_args, 0);
         let Some(Item::Function(function)) = self.ctx.krate.items.get(constructor_index) else {
             return None;
         };
-        // A base whose own constructor is variadic has no fixed parameter list
-        // to copy; forwarding a prefix of it would silently drop the rest, which
-        // is the defect this whole change is about.
-        if function.rest.is_some() {
-            return None;
-        }
-        // Owned before substituting: substitution interns types, which needs
-        // the crate mutably while `function` borrows it.
-        let parameters = function.params.clone();
-        let required_params = function.required_params;
-        let substitutions = self
-            .class_by_symbol(base)?
-            .type_params
-            .iter()
-            .enumerate()
-            .filter_map(|(index, param)| {
-                base_args
-                    .get(index)
-                    .copied()
-                    .or(param.default)
-                    .map(|ty| (param.name, ty))
-            })
-            .collect::<HashMap<_, _>>();
-        let parameters = parameters
-            .into_iter()
-            .map(|param| {
-                (
-                    param.name,
-                    self.substitute_type_params(param.ty, &substitutions),
-                )
-            })
-            .collect();
+        let names = function.params.iter().map(|param| param.name);
         Some(ForwardedBaseConstructor {
             base,
-            parameters,
-            required_params,
+            parameters: names.zip(params.types).collect(),
+            rest: params.rest,
+            required_params: function.required_params,
         })
+    }
+
+    /// The parameters of the constructor of `base`, at the type arguments
+    /// `base_args` of an `extends Base<..>` clause (a missing one takes the
+    /// parameter's default), after the `hidden` leading ones.
+    pub(in crate::lowering) fn base_constructor_params(
+        &mut self,
+        base: smelt_hir::Symbol,
+        base_args: &[smelt_hir::TypeId],
+        hidden: usize,
+    ) -> DeclaredParams {
+        let mut params = self.constructor_params(base, hidden);
+        let substitutions = self
+            .class_by_symbol(base)
+            .into_iter()
+            .flat_map(|class| class.type_params.iter().enumerate())
+            .filter_map(|(index, param)| {
+                let argument = base_args.get(index).copied().or(param.default)?;
+                Some((param.name, argument))
+            })
+            .collect::<HashMap<_, _>>();
+        for ty in &mut params.types {
+            *ty = self.substitute_type_params(*ty, &substitutions);
+        }
+        params
     }
 
     /// Emit TypeScript instance field initializers at the start of a constructor.
@@ -517,6 +519,8 @@ struct ForwardedBaseConstructor {
     /// generic base's type parameters already substituted at the derived
     /// class's `extends` arguments.
     parameters: Vec<(smelt_hir::Symbol, smelt_hir::TypeId)>,
+    /// The position of the base constructor's rest parameter.
+    rest: Option<usize>,
     /// How many of those parameters are required, as the base declares it.
     required_params: Option<usize>,
 }

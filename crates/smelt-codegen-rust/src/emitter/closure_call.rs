@@ -403,6 +403,50 @@ impl FunctionEmitter<'_> {
         Ok(value)
     }
 
+    /// `raw_call`, a call of `smelt_function` answering a value of `answer_ty`,
+    /// where the optional callee `callee` holds that function, and `undefined`
+    /// at `dest_ty` where it holds none.
+    ///
+    /// An absent answer of the call is the answer of `f?.()` too: it takes the
+    /// layer of the absent callee unless `dest_ty` tells the two apart.
+    pub(super) fn call_where_callable(
+        &self,
+        callee: &RustExpr,
+        raw_call: &RustExpr,
+        answer_ty: TypeId,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        let types = &self.mir.types;
+        if let Some(Type::Optional(present, absence)) = types.get(dest_ty) {
+            let shares_the_layer = matches!(types.get(answer_ty), Some(Type::Optional(_, own))
+                if own == absence || !matches!(types.get(*present), Some(Type::Optional(..))));
+            let (method, answer) = if shares_the_layer {
+                ("and_then", dest_ty)
+            } else {
+                ("map", *present)
+            };
+            let call = self.rendered_at_type(raw_call, answer_ty, answer, &scope)?;
+            return Ok(callee.postfix(format!(
+                ".clone().{method}(|smelt_function| {})",
+                call.delimited()
+            )));
+        }
+        // An erased destination holds `undefined` itself.
+        let call = self.rendered_at_type(raw_call, answer_ty, dest_ty, &scope)?;
+        let undefined = self.rendered_at_type(
+            &self.carrier_expr(self.carrier()?, &RustExpr::undefined()),
+            self.type_id(Type::Unknown)?,
+            dest_ty,
+            &scope,
+        )?;
+        Ok(callee.postfix(format!(
+            ".clone().map(|smelt_function| {}).unwrap_or({})",
+            call.delimited(),
+            undefined.delimited()
+        )))
+    }
+
     /// A call of a closure value.
     pub(super) fn closure_call_rvalue_expr(
         &self,
@@ -460,11 +504,6 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Optional(inner_callee_ty, _)) = self.mir.types.get(callee_ty)
             && let Some(Type::Function(function)) = self.mir.types.get(*inner_callee_ty).cloned()
         {
-            let dest_is_optional = matches!(self.mir.types.get(dest_ty), Some(Type::Optional(..)));
-            let inner_dest_ty = match self.mir.types.get(dest_ty) {
-                Some(Type::Optional(inner, _)) => *inner,
-                _ => dest_ty,
-            };
             let callee_text = self.optional_callee_expr(callee)?;
             let rendered_args = self.indirect_call_args_expr(&function, args)?;
             let (raw_call, answer_ty) = if function.may_throw {
@@ -476,31 +515,10 @@ impl FunctionEmitter<'_> {
             } else {
                 self.present_function_call(&function, &rendered_args)?
             };
-            let coerced_call =
-                self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
-            let map_expr = callee_text.postfix(format!(
-                ".clone().map(|smelt_function| {coerced_call})",
-                coerced_call = coerced_call.delimited()
-            ));
             // `o.m?.()` is still a member call: the present function runs
             // with `o` as its `this`.
-            if dest_is_optional {
-                return self.with_member_call_receiver(callee, map_expr);
-            }
-            // The destination is not an `Option` (an erased
-            // `SmeltUnknown` seam): an absent callee lowers to
-            // `undefined` at the destination type.
-            let unknown_ty = self.type_id(Type::Unknown)?;
-            let undefined_text = self.rendered_at_type(
-                &self.carrier_expr(self.carrier()?, &RustExpr::undefined()),
-                unknown_ty,
-                dest_ty,
-                &self.render_scope(),
-            )?;
-            let call_text = map_expr.postfix(format!(
-                ".unwrap_or({undefined_text})",
-                undefined_text = undefined_text.delimited()
-            ));
+            let call_text =
+                self.call_where_callable(&callee_text, &raw_call, answer_ty, dest_ty)?;
             return self.with_member_call_receiver(callee, call_text);
         }
         // A callable-object record IS callable: its synthetic

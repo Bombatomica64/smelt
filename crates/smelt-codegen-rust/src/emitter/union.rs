@@ -9,6 +9,7 @@ use crate::rust::RustExpr;
 use crate::rust::RustType;
 use crate::union_arm_fit::{ArmFit, LiteralTest};
 use smelt_hir::{Absence, type_normalize::peel_optional};
+use std::collections::BTreeSet;
 
 /// The method of a generated enum that names the arm it holds.
 const UNION_ARM_NAME: &str = "type_name";
@@ -80,10 +81,15 @@ impl FunctionEmitter<'_> {
         if arguments.is_empty() {
             return Ok(RustType::raw(self.union_name(ty)));
         }
-        let args = arguments
-            .into_iter()
-            .map(|argument| self.union_argument(argument, substitution))
-            .collect::<Result<Vec<_>, EmitError>>()?;
+        let policies = self.union_policies(ty)?;
+        let mut args = Vec::with_capacity(arguments.len());
+        for (index, argument) in arguments.into_iter().enumerate() {
+            args.push(self.union_argument(argument, substitution)?);
+            if policies.get(index) == Some(&true) {
+                let policy = self.policy_in(argument, substitution, &mut BTreeSet::new())?;
+                args.push(RustType::raw(policy));
+            }
+        }
         let text = args
             .iter()
             .map(RustType::as_str)
@@ -145,11 +151,7 @@ impl FunctionEmitter<'_> {
         if params.is_empty() {
             return Ok(RustType::from(self.union_name(ty)));
         }
-        let args = params
-            .iter()
-            .map(|param| self.union_type_param_name(*param))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
+        let args = self.union_listed_params(ty)?.join(", ");
         Ok(RustType::raw(format!("{}<{args}>", self.union_name(ty))))
     }
 
@@ -224,17 +226,49 @@ impl FunctionEmitter<'_> {
         Ok(tests)
     }
 
-    /// The bounded generics of the impls of a union enum declaring `params`
+    /// For each parameter of the enum that stores the union `ty`, whether the
+    /// enum lists its policy after it: an arm is a record that spells it
+    /// ([`record_absence`]).
+    fn union_policies(&self, ty: TypeId) -> Result<Vec<bool>, EmitError> {
+        let instance = self.context.union_instance(self.mir, ty);
+        let generic = instance.map_or(ty, |of| of.generic);
+        let mut spelled = HashSet::new();
+        for member in self.concrete_union_members(generic).unwrap_or_default() {
+            spelled.extend(self.policies_spelled_by(*member));
+        }
+        let params = self.union_type_params(generic)?;
+        Ok(params.iter().map(|param| spelled.contains(param)).collect())
+    }
+
+    /// The parameters of the enum that stores the union `ty` as its declaration
+    /// lists them.
+    pub(super) fn union_listed_params(&self, ty: TypeId) -> Result<Vec<String>, EmitError> {
+        self.union_type_params(ty)?
+            .into_iter()
+            .zip(self.union_policies(ty)?)
+            .map(|(param, listed)| {
+                let ident = self.union_type_param_name(param)?;
+                if !listed {
+                    return Ok(ident);
+                }
+                let policy = absence_policy::policy_param(self.mir, param)?;
+                Ok(format!("{ident}, {policy}"))
+            })
+            .collect()
+    }
+
+    /// The bounded generics of the impls of the enum that stores the union `ty`
     /// (`<T: Clone + ..>`), empty without any.
-    pub(super) fn union_impl_generics(&self, params: &[Symbol]) -> Result<String, EmitError> {
+    pub(super) fn union_impl_generics(&self, ty: TypeId) -> Result<String, EmitError> {
+        let params = self.union_listed_params(ty)?;
         if params.is_empty() {
             return Ok(String::new());
         }
         let bounds = crate::classes::generated_type_param_bounds(self.context.demand());
         let bounded = params
             .iter()
-            .map(|param| Ok(format!("{}: {bounds}", self.union_type_param_name(*param)?)))
-            .collect::<Result<Vec<_>, EmitError>>()?;
+            .map(|listed| record_absence::bounded_param(listed, bounds))
+            .collect::<Vec<_>>();
         Ok(format!("<{}>", bounded.join(", ")))
     }
 
@@ -677,6 +711,10 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(target) else {
             return Ok(None);
         };
+        // `number | T` and `T | number` are two spellings of one enum.
+        if source != target && self.concrete_union_members(source) == Some(members) {
+            return Ok(Some(value_text.clone()));
+        }
         if let Some(index) = members.iter().position(|member| *member == source) {
             return Ok(Some(RustExpr::opaque(format!(
                 "{}::M{index}({value_text})",
@@ -1716,11 +1754,7 @@ impl FunctionEmitter<'_> {
         if minted.borrow().contains_key(&union.0) {
             return Ok(());
         }
-        let params = self
-            .union_type_params(union)?
-            .iter()
-            .map(|param| self.union_type_param_name(*param))
-            .collect::<Result<Vec<_>, _>>()?;
+        let params = self.union_listed_params(union)?;
         let generics = if params.is_empty() {
             String::new()
         } else {
@@ -3910,16 +3944,9 @@ pub(crate) fn emit_union_definitions(
         let declaration_generics = if params.is_empty() {
             String::new()
         } else {
-            format!(
-                "<{}>",
-                params
-                    .iter()
-                    .map(|param| emitter.union_type_param_name(*param))
-                    .collect::<Result<Vec<_>, _>>()?
-                    .join(", ")
-            )
+            format!("<{}>", emitter.union_listed_params(type_id)?.join(", "))
         };
-        let impl_generics = emitter.union_impl_generics(&params)?;
+        let impl_generics = emitter.union_impl_generics(type_id)?;
         // `Default`'s body constructs the FIRST member's default, and a member
         // is routinely another generated type whose own `Default` carries the
         // crate bound set (`classes::GENERATED_TYPE_PARAM_BOUNDS`) — a

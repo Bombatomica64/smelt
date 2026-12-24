@@ -313,6 +313,8 @@ impl FunctionEmitter<'_> {
             Ok(receiver_text.postfix(format!(
                 ".as_ref().map(|_smelt_value| _smelt_value.{method_name}({args_text}))"
             )))
+        } else if flattens {
+            Ok(receiver_text.postfix(format!(".{method_name}({args_text})")))
         } else {
             Ok(RustExpr::chain(format!(
                 "Some({receiver_text}.{method_name}({args_text}))",
@@ -463,21 +465,41 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("a parameter default reads an optional"));
         };
         let optional_text = self.operand_expr(optional)?;
-        let fallback_text = self.value_at_type(fallback, *inner)?;
-        // `Some` of an erased value can hold `undefined` itself: an argument
-        // that was passed, but erased.
-        let selected = if self.holds_erased(*inner) {
-            optional_text.postfix(format!(
-                ".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value)).unwrap_or_else(|| {fallback_text})",
-                fallback_text = fallback_text.delimited()
+        // `Some` of an erased value, or of a type parameter's, can hold
+        // `undefined` itself: an argument or an element that is there.
+        let present = if self.holds_erased(*inner) {
+            optional_text.postfix(".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value))")
+        } else if self.may_hold_absent(*inner) {
+            let erased =
+                self.erase_rendered(&RustExpr::path("smelt_value").cloned_value(), *inner)?;
+            optional_text.postfix(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    ".filter(|smelt_value| !smelt_unknown_is_undefined(&{}))",
+                    erased.tight()
+                ),
             ))
         } else {
-            optional_text.postfix(format!(
-                ".unwrap_or_else(|| {fallback_text})",
-                fallback_text = fallback_text.delimited()
-            ))
+            optional_text
         };
-        self.rendered_at_type(&selected, *inner, dest_ty, &self.render_scope())
+        if *inner == dest_ty {
+            let fallback_text = self.value_at_type(fallback, dest_ty)?;
+            return Ok(
+                present.postfix(format!(".unwrap_or_else(|| {})", fallback_text.delimited()))
+            );
+        }
+        let fallback_text = self.value_at_type(fallback, dest_ty)?;
+        let value_text = self.rendered_at_type(
+            &RustExpr::path("smelt_value"),
+            *inner,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(present.postfix(format!(
+            ".map_or_else(|| {}, |smelt_value| {})",
+            fallback_text.delimited(),
+            value_text.delimited()
+        )))
     }
 
     /// Whether every value of `ty` is `null` or `undefined`.

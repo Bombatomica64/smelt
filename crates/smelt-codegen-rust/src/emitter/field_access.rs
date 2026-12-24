@@ -542,7 +542,14 @@ impl FunctionEmitter<'_> {
             self.context.note_carrier_use();
             let args = carried_params
                 .iter()
-                .map(|_| "SmeltUnknown")
+                .map(|param| {
+                    record_absence::listed_placeholder(
+                        self.context,
+                        class,
+                        param.name,
+                        "SmeltUnknown",
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             class_name = format!("{class_name}::<{args}>");

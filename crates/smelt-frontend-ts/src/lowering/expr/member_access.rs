@@ -142,6 +142,7 @@ impl ModuleBuilder<'_> {
                 self.argument_with_hint(arg, body, hint)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let call_span = self.span(call.span.start, call.span.end);
         // A rest-parameter callee receives its trailing arguments as ONE list,
         // exactly as a direct identifier call packs them (`_.compose(f, g)` is
         // `compose(f, g)` through a namespace). Without the pack the emitter saw
@@ -157,12 +158,9 @@ impl ModuleBuilder<'_> {
             && args.len() >= rest_index
         {
             let rest_items = args.split_off(rest_index);
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_items),
-                ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
+            args.push(self.rest_argument_list(rest_items, rest_ty, call_span, body));
         }
+        self.settle_list_arguments(&params, &args, call_span, body);
         // `_.iterate(..)` is `iterate(..)`: the same rule instantiates its generics.
         let type_params = match self.item_ref(item) {
             Item::Function(function) => function.type_params.clone(),
@@ -2031,6 +2029,16 @@ impl ModuleBuilder<'_> {
             return self.global_alias_computed_read(member, body);
         }
         if let Some(expr) = self.enum_reverse_mapping_read(member, body)? {
+            return Ok(expr);
+        }
+        // An absent `o` ends `o?.[key()]` and `o?.a[key()]` before the key runs.
+        if !Self::is_effect_free_operand(&member.expression)
+            && let Some(tested) = self.value_tested_before_key(member)
+            && let Some(expr) =
+                self.where_link_present(tested, member.span, body, |this, arena| {
+                    this.computed_member(member, arena)
+                })?
+        {
             return Ok(expr);
         }
         // A bracket read probing an assertion view reads the erased value
