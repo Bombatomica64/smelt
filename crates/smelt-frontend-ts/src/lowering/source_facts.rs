@@ -75,8 +75,10 @@ pub(super) struct SourceFacts {
 impl SourceFacts {
     /// Collect the facts of `program`.
     pub(super) fn collect(program: &Program<'_>) -> Self {
-        let mut facts = Self::default();
-        facts.module_scope = program.span;
+        let mut facts = Self {
+            module_scope: program.span,
+            ..Self::default()
+        };
         facts.open_scopes.push(program.span);
         for statement in &program.body {
             facts.record_module_value(statement);
@@ -370,7 +372,7 @@ impl SourceFacts {
         };
         (self.iterated.contains(&only)
             && self.declaring_scope(name, Span::new(only, only)) == Some(scope)
-            && !(self.module_scope == scope && self.exported.contains(name))
+            && (self.module_scope != scope || !self.exported.contains(name))
             && !self.repeated.iter().any(reaches)
             && !self.functions.iter().any(reaches)
             && !self.class_bodies.iter().any(|(class, ..)| reaches(class)))

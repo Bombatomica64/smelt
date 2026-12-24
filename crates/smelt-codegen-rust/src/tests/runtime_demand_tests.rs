@@ -68,6 +68,7 @@ fn a_held_array_iterator_demands_no_carrier() {
 function main(): void {
   const items: string[] = ['a', 'b'];
   const held = items.values();
+  console.log(held.next().done);
   for (const item of held) { console.log(item); }
 }
 main();
