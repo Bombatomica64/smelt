@@ -82,7 +82,7 @@ fn main (FuncId(0)) -> None
     %34 = copy %32 < move %33
     switch move %34 ? bb10 : bb12
   bb10:
-    %1 = copy %31[copy %32]
+    %1 = copy %31[copy %32]!inb
     %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
     %37 = call @console_log(move %2, move %3) -> bb13

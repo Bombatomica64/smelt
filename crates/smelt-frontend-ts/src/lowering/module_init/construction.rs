@@ -25,7 +25,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         specialization: Option<SpecializationData>,
         excluded_modules: Vec<String>,
     ) -> Self {
-        let module_key = crate::context::ModuleKey::of_path(&path);
+        let module_key = ctx.module_key(&path);
         let recursive_literals = ctx
             .module_graph
             .recursive_aliases()
@@ -161,6 +161,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.ctx
             .declared_member_names
             .extend(facts.declared_members().cloned());
+        self.ctx
+            .declared_getter_names
+            .extend(facts.declared_getters().cloned());
         self.source_facts = facts;
     }
 }

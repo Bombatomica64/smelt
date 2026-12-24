@@ -145,15 +145,16 @@ impl SeededLowering {
         for (source, file_id) in sources.iter().zip(file_ids) {
             if source.lang.is_typescript() {
                 let path = source.path.display().to_string();
-                self.ts.module_graph.resolve_imports(
-                    &path,
-                    source.resolved_imports.iter().map(|import| {
-                        (
-                            import.specifier.as_str(),
-                            import.target.display().to_string(),
-                        )
-                    }),
-                );
+                let importer = self.ts.module_key(&path);
+                let targets = source
+                    .resolved_imports
+                    .iter()
+                    .map(|import| {
+                        let target = self.ts.module_key(&import.target.display().to_string());
+                        (import.specifier.as_str(), target)
+                    })
+                    .collect::<Vec<_>>();
+                self.ts.module_graph.resolve_imports(importer, targets);
                 smelt_frontend_ts::record_module_declarations(
                     &source.source,
                     *file_id,

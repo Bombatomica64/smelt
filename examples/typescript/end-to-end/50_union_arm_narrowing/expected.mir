@@ -203,7 +203,7 @@ fn main (FuncId(4)) -> None
     %48 = copy %46 < move %47
     switch move %48 ? bb30 : bb32
   bb30:
-    %5 = copy %45[copy %46]
+    %5 = copy %45[copy %46]!inb
     %49 = instanceof copy %5, class15
     switch move %49 ? bb33 : bb34
   bb31:

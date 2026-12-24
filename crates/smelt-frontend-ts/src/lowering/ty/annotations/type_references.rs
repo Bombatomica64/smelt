@@ -757,11 +757,10 @@ impl ModuleBuilder<'_> {
         self.module_key
             .relative_candidates(module)
             .iter()
-            .filter_map(|candidate| std::fs::canonicalize(candidate.as_str()).ok())
-            .any(|path| {
+            .any(|candidate| {
                 self.ctx
                     .project_sources_outside_crate
-                    .contains(&path.display().to_string())
+                    .contains(candidate.as_str())
             })
             .then(|| module.to_owned())
     }

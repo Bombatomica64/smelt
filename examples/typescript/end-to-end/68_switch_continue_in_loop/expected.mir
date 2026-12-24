@@ -86,7 +86,7 @@ fn sum_odd (FuncId(1)) -> Float
     %5 = copy %3 < move %4
     switch move %5 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %3]
+    %2 = copy %0[copy %3]!inb
     %6 = copy %2 % 2.0
     match move %6 {0.0 => bb5, _ => bb6}
   bb3:
@@ -122,7 +122,7 @@ fn classify (FuncId(2)) -> String
     %5 = copy %3 < move %4
     switch move %5 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %3]
+    %2 = copy %0[copy %3]!inb
     match move %2 {1.0 => bb5, 2.0 => bb6, _ => bb7}
   bb3:
     %3 = copy %3 + 1

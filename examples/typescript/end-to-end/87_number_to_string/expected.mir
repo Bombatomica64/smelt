@@ -54,7 +54,7 @@ fn main (FuncId(0)) -> None
     %10 = copy %8 < move %9
     switch move %10 ? bb2 : bb4
   bb2:
-    %1 = copy %0[copy %8]
+    %1 = copy %0[copy %8]!inb
     %11 = "" + copy %1
     %12 = move %11 + "|"
     %13 = primitive_cast_string copy %1
