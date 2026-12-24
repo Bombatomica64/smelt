@@ -5,6 +5,7 @@ import type { int32 } from "bun";
 // type argument of a generic call, inside another record and inside a list.
 interface Cursor { column: int32; }
 interface Maybe { column?: int32; other: int32 | null; name: string; }
+interface Row { row: int32; }
 interface Outer { at: Cursor; name: string; }
 
 class Store {
@@ -30,8 +31,8 @@ notes.maybe({ column: 1, other: null, name: "a" }).maybe({ other: 2, name: "b" }
 notes.outer({ at: { column: 3 }, name: "c" }).outer({ at: { column: 7 }, name: "d" });
 notes.all([{ column: 1 }]).all([{ column: 2 }, { column: 3 }]);
 console.log(notes.lines.join("|"));
-const c: Cursor = { column: 9 };
-console.log(same(c).column / 2, last([c, { column: 11 }]).column / 2);
+const r: Row = { row: 9 };
+console.log(same(r).row / 2, last([r, { row: 11 }]).row / 2);
 
 // An `int32` argument of a method called on an erased receiver.
 class Sum {
