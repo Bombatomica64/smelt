@@ -306,6 +306,9 @@ impl FunctionEmitter<'_> {
     /// name, the recorded arity); without it (a value already rendered to
     /// text) the name is the anonymous `""` and the arity is the signature's.
     ///
+    /// A string or an array `operand` whose record declares only `length` is
+    /// read the same way.
+    ///
     /// A `target` that may be absent holds the record as a present value.
     ///
     /// Answers `None` when `target` is not a record type or has a required
@@ -317,8 +320,10 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(Type::Function(function)) = self.mir.types.get(source) else {
-            return Ok(None);
+        let function = match self.mir.types.get(source) {
+            Some(Type::Function(function)) => Some(function),
+            Some(Type::String | Type::List(_)) if operand.is_some() && self.indexes_utf16() => None,
+            _ => return Ok(None),
         };
         if let Some(&Type::Optional(present, _)) = self.mir.types.get(target) {
             let record = self.function_record_expr(operand, source, present)?;
@@ -336,14 +341,16 @@ impl FunctionEmitter<'_> {
         let Some(fields) = self.structural_record_fields(target) else {
             return Ok(None);
         };
-        let signature_length = function
-            .required_params
-            .unwrap_or_else(|| function.rest.unwrap_or(function.params.len()));
+        let signature_length = function.map_or(0, |signature| {
+            signature
+                .required_params
+                .unwrap_or_else(|| signature.rest.unwrap_or(signature.params.len()))
+        });
         let mut parts = Vec::new();
         for field in fields {
             let field_ty = self.mir.types.get(field.ty);
             let read = match (self.symbol_source_name(field.name)?, field_ty) {
-                ("name", Some(Type::String)) => Some(match operand {
+                ("name", Some(Type::String)) if function.is_some() => Some(match operand {
                     Some(function_value) => self.function_name_expr(function_value, field.ty)?,
                     None => RustExpr::js_string_literal(""),
                 }),
@@ -354,6 +361,10 @@ impl FunctionEmitter<'_> {
                     }
                     None => RustExpr::atom(format!("{signature_length}")),
                 }),
+                // Only a function's other members are known to be missing: a
+                // string and an array have prototype methods
+                // (`builtin_value_at_record` reads those).
+                _ if function.is_none() => return Ok(None),
                 _ => None,
             };
             let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *class, field.name);

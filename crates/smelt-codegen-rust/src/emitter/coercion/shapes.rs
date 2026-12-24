@@ -17,6 +17,7 @@ impl FunctionEmitter<'_> {
         self.has_dynamic_shape(inner)
             || self.structural_record_adapter_available(source, inner)
             || self.string_dict_record_adapter_available(source, inner)
+            || self.builtin_value_at_record(source, inner)
             || matches!(
                 (self.mir.types.get(source), self.mir.types.get(inner)),
                 (Some(Type::Int), Some(Type::Float))
@@ -136,6 +137,33 @@ impl FunctionEmitter<'_> {
     /// structs.
     pub(super) fn is_structural_record_adapter_target(&self, target: TypeId) -> bool {
         matches!(self.mir.types.get(target), Some(Type::Class { .. }))
+    }
+
+    /// Whether a value of type `source` used at `target` is a string, number,
+    /// boolean, bigint or array at a record type (`"abc"` at `{ length: number }`).
+    ///
+    /// Such a value has the members of its prototype, so the record is read off
+    /// it member by member, as for an erased one (`smelt_record_source`).
+    pub(super) fn builtin_value_at_record(&self, source: TypeId, target: TypeId) -> bool {
+        self.indexes_utf16()
+            && matches!(
+                self.mir.types.get(source),
+                Some(
+                    Type::String
+                        | Type::Float
+                        | Type::Int
+                        | Type::Bool
+                        | Type::BigInt
+                        | Type::List(_)
+                        | Type::Tuple(_)
+                )
+            )
+            && matches!(
+                self.mir.types.get(target),
+                Some(Type::Class { name, .. })
+                    if self.mir.has_class(*name) || self.mir.has_interface(*name)
+            )
+            && !self.is_erased_class_type(target)
     }
 
     /// Whether a string-keyed dictionary's value type can populate a record field.

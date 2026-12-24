@@ -460,133 +460,150 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     }
                     fn_writer.line("let mut result = Self::default();");
                     let record_text = name.to_owned();
-                    fn_writer.block("if let SmeltUnknown::Object(object) = value.clone()", |body| {
-                        // The object's own keys the record type does not
-                        // declare stay the record's (`crate::json_extras`).
-                        if let Some(owner) = presence_owner
-                            .filter(|owner| crate::json_extras::has_field(mir, context, *owner))
-                        {
-                            body.line(format!(
-                                "result.{} = {}::undeclared(&object, {});",
-                                crate::json_extras::EXTRAS_FIELD,
-                                crate::json_extras::EXTRAS_TYPE,
-                                crate::json_extras::declared_keys(mir, owner)
-                            ));
-                        }
-                        // The erased instance's marker names the class it was
-                        // constructed as (`crate::class_identity`).
-                        if let Some(class) = identity.filter(|class| context.carries_class_identity(*class)) {
-                            body.line(format!(
-                                "result.{} = {};",
-                                crate::class_identity::CLASS_IDENTITY_FIELD,
-                                crate::class_identity::identity_from_marker_expr(
-                                    mir,
-                                    class,
-                                    &format!("object.get(\"{}\")", smelt_stdlib::runtime_symbols::markers::SMELT_CLASS),
-                                )
-                            ));
-                        }
-                        for field in fields {
-                            // A `#private` field travels under a method-prefixed
-                            // key: enumeration skips it and `value["#x"]` misses,
-                            // as in JavaScript.
-                            let hidden = !field.visibility.is_own_property();
-                            // Only rebuild fields whose type can actually be
-                            // recovered. This is a whitelist rather than a
-                            // blacklist: a field the erased view cannot restore
-                            // (a callback handle, a compiled regex) keeps its
-                            // `Default`, and a type added later has to opt in
-                            // rather than silently emit a call to a
-                            // `SmeltFromUnknown` impl that does not exist.
-                            let field_name =
-                                context.names().field(mir, field.name).into_string();
-                            let key = mir
-                                .names
-                                .get(field.name)
-                                .or_else(|| mir.symbols.get(field.name))
-                                .unwrap_or("field");
-                            let presence = presence_owner.is_some_and(|owner| {
-                                crate::presence_storage::is_presence_field(mir, owner, field.name)
-                            });
-                            if is_callback_field(mir, field.ty) {
-                                if hidden {
-                                    continue;
-                                }
-                                emit_function_field_origin_restore(
-                                    body,
-                                    mir,
-                                    context,
-                                    scoped_type_params,
-                                    "object",
-                                    &format!("result.{field_name}"),
-                                    key,
-                                    field.ty,
-                                    presence,
-                                );
-                                if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
-                                    body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
-                                        absent.line(format!("{throw};"));
-                                    });
-                                }
+                    fn_writer.line(format!("let object = {};", record_source_expr(&record_text, "value", &member_keys(mir, fields))));
+                    let body = fn_writer;
+                    // The object's own keys the record type does not
+                    // declare stay the record's (`crate::json_extras`).
+                    if let Some(owner) = presence_owner
+                        .filter(|owner| crate::json_extras::has_field(mir, context, *owner))
+                    {
+                        body.line(format!(
+                            "result.{} = {}::undeclared(&object, {});",
+                            crate::json_extras::EXTRAS_FIELD,
+                            crate::json_extras::EXTRAS_TYPE,
+                            crate::json_extras::declared_keys(mir, owner)
+                        ));
+                    }
+                    // The erased instance's marker names the class it was
+                    // constructed as (`crate::class_identity`).
+                    if let Some(class) = identity.filter(|class| context.carries_class_identity(*class)) {
+                        body.line(format!(
+                            "result.{} = {};",
+                            crate::class_identity::CLASS_IDENTITY_FIELD,
+                            crate::class_identity::identity_from_marker_expr(
+                                mir,
+                                class,
+                                &format!("object.get(\"{}\")", smelt_stdlib::runtime_symbols::markers::SMELT_CLASS),
+                            )
+                        ));
+                    }
+                    for field in fields {
+                        // A `#private` field travels under a method-prefixed
+                        // key: enumeration skips it and `value["#x"]` misses,
+                        // as in JavaScript.
+                        let hidden = !field.visibility.is_own_property();
+                        // Only rebuild fields whose type can actually be
+                        // recovered. This is a whitelist rather than a
+                        // blacklist: a field the erased view cannot restore
+                        // (a callback handle, a compiled regex) keeps its
+                        // `Default`, and a type added later has to opt in
+                        // rather than silently emit a call to a
+                        // `SmeltFromUnknown` impl that does not exist.
+                        let field_name =
+                            context.names().field(mir, field.name).into_string();
+                        let key = mir
+                            .names
+                            .get(field.name)
+                            .or_else(|| mir.symbols.get(field.name))
+                            .unwrap_or("field");
+                        let presence = presence_owner.is_some_and(|owner| {
+                            crate::presence_storage::is_presence_field(mir, owner, field.name)
+                        });
+                        if is_callback_field(mir, field.ty) {
+                            if hidden {
                                 continue;
                             }
-                            if !field_recovers_from_unknown(mir, context, field.ty) {
-                                continue;
-                            }
-                            // Read the SOURCE spelling out of the erased object;
-                            // write the sanitized Rust field. See the outbound
-                            // impl above.
-                            let read = if hidden {
-                                let hidden_key = format!("{}{key}", crate::class_proto::METHOD_KEY_PREFIX);
-                                format!("object.get({hidden_key:?})")
-                            } else if presence_owner.is_some_and(|owner| {
-                                crate::presence_storage::is_presence_field(mir, owner, field.name)
-                            }) {
-                                // A presence field keeps a present `undefined`,
-                                // which the member read answers as missing.
-                                format!("object.get({key:?})")
-                            } else {
-                                format!("smelt_erased_member(&object, {key:?})")
-                            };
-                            body.block(
-                                format!("if let Some(smelt_field) = {read}"),
-                                |assign| {
-                                    let converted = if type_holds_generated_record(mir, field.ty) {
-                                        format!(
-                                            "{{ let _smelt_conv_frame = smelt_conv_enter({record_text:?}, {key:?}); SmeltFromUnknown::smelt_from_unknown(smelt_field) }}"
-                                        )
-                                    } else {
-                                        "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
-                                    };
-                                    // A key the erased object carries is present,
-                                    // even when it holds `undefined`.
-                                    if presence_owner.is_some_and(|owner| {
-                                        crate::presence_storage::is_presence_field(mir, owner, field.name)
-                                    }) {
-                                        assign.line(format!("result.{field_name} = SmeltPresence::Present({converted});"));
-                                    } else {
-                                        assign.line(format!("result.{field_name} = {converted};"));
-                                    }
-                                },
+                            emit_function_field_origin_restore(
+                                body,
+                                mir,
+                                context,
+                                scoped_type_params,
+                                "object",
+                                &format!("result.{field_name}"),
+                                key,
+                                field.ty,
+                                presence,
                             );
-                            // A clone of an instance does not get its `#private` fields, and that is
-                            // only observable if one is read, so absence is not a shape mismatch
-                            // (es-toolkit's `cloneDeep` spec reads the clone's other members).
-                            if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty).filter(|_| !hidden) {
-                                body.block("else", |absent| absent.line(format!("{throw};")));
+                            if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
+                                body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
+                                    absent.line(format!("{throw};"));
+                                });
                             }
+                            continue;
                         }
-                    });
-                    // `else` of the object test: the value is not a record.
-                    fn_writer.block("else", |absent| {
-                        absent.line(format!("smelt_throw_not_a_record({name:?}, &value);"));
-                    });
-                    fn_writer.line("result");
+                        if !field_recovers_from_unknown(mir, context, field.ty) {
+                            continue;
+                        }
+                        // Read the SOURCE spelling out of the erased object;
+                        // write the sanitized Rust field. See the outbound
+                        // impl above.
+                        let read = if hidden {
+                            let hidden_key = format!("{}{key}", crate::class_proto::METHOD_KEY_PREFIX);
+                            format!("object.get({hidden_key:?})")
+                        } else if presence_owner.is_some_and(|owner| {
+                            crate::presence_storage::is_presence_field(mir, owner, field.name)
+                        }) {
+                            // A presence field keeps a present `undefined`,
+                            // which the member read answers as missing.
+                            format!("object.get({key:?})")
+                        } else {
+                            format!("smelt_erased_member(&object, {key:?})")
+                        };
+                        body.block(
+                            format!("if let Some(smelt_field) = {read}"),
+                            |assign| {
+                                let converted = if type_holds_generated_record(mir, field.ty) {
+                                    format!(
+                                        "{{ let _smelt_conv_frame = smelt_conv_enter({record_text:?}, {key:?}); SmeltFromUnknown::smelt_from_unknown(smelt_field) }}"
+                                    )
+                                } else {
+                                    "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
+                                };
+                                // A key the erased object carries is present,
+                                // even when it holds `undefined`.
+                                if presence_owner.is_some_and(|owner| {
+                                    crate::presence_storage::is_presence_field(mir, owner, field.name)
+                                }) {
+                                    assign.line(format!("result.{field_name} = SmeltPresence::Present({converted});"));
+                                } else {
+                                    assign.line(format!("result.{field_name} = {converted};"));
+                                }
+                            },
+                        );
+                        // A clone of an instance does not get its `#private` fields, and that is
+                        // only observable if one is read, so absence is not a shape mismatch
+                        // (es-toolkit's `cloneDeep` spec reads the clone's other members).
+                        if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty).filter(|_| !hidden) {
+                            body.block("else", |absent| absent.line(format!("{throw};")));
+                        }
+                    }
+                    body.line("result");
                 },
             );
         },
     );
     Ok(())
+}
+
+/// The source spellings of the properties a conversion to a record with
+/// `fields` reads: a `#private` one is no property of another value.
+pub(crate) fn member_keys<'mir>(mir: &'mir Mir, fields: &[smelt_mir::MirField]) -> Vec<&'mir str> {
+    fields
+        .iter()
+        .filter(|field| field.visibility.is_own_property())
+        .filter_map(|field| {
+            mir.names
+                .get(field.name)
+                .or_else(|| mir.symbols.get(field.name))
+        })
+        .collect()
+}
+
+/// The erased object the record type `record` with the properties `keys` is
+/// converted from, given the erased `value`: the object itself, or the members
+/// JavaScript reads off any other value (`smelt_record_source`).
+pub(crate) fn record_source_expr(record: &str, value: &str, keys: &[&str]) -> String {
+    format!("smelt_record_source({record:?}, {value}, &{keys:?})")
 }
 
 /// Whether a record field holds a callback ([`emit_function_field_origin_restore`]

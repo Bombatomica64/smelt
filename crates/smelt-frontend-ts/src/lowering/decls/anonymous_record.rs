@@ -15,7 +15,8 @@
 //! method) whose fields do not share one value type, or that is an arm of a
 //! discriminated union (every object-literal arm has a required literal-typed
 //! field such as `kind: "b"`, whose literal a `Dict` value type cannot carry),
-//! lowers to a synthesized
+//! or that declares a member strings, numbers or arrays supply (`{ length:
+//! number }`), lowers to a synthesized
 //! interface, exactly as the alias spelling `type O = { … }` does. Its name is
 //! derived from the structure, so the same shape written in several places, in
 //! one file or in several, shares one generated struct.
@@ -130,9 +131,26 @@ impl ModuleBuilder<'_> {
                 if prop.computed
                     && matches!(self.resolve_static_computed_key_name(&prop.key), Some((_, true))))
         });
+        // A member a string, number or array supplies (`length: number`,
+        // `toFixed: (digits: number) => string`) is no entry either: TypeScript
+        // accepts those values at the literal, and none of them owns a map
+        // entry of that name. The struct reads it as a member of the value.
+        let has_builtin_member = fields.iter().any(|field| {
+            let name = crate::lowering::support::source_spelling(&self.ctx.krate, field.name);
+            let mut ty = field.ty;
+            while let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(ty) {
+                ty = *inner;
+            }
+            match self.ctx.krate.types.get(ty) {
+                Some(Type::Float | Type::Int) => name == Some("length"),
+                Some(Type::Function(_)) => name.is_some_and(smelt_stdlib::is_erased_prototype_method),
+                _ => false,
+            }
+        });
         if value_tys.len() < 2
             && !has_discriminant
             && !has_symbol_key
+            && !has_builtin_member
             && self.uniform_literal_lowering == super::super::UniformLiteralLowering::Dictionary
         {
             return None;

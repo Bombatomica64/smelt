@@ -264,7 +264,14 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 if !carried.is_empty() {
                     fn_writer.line(carried);
                 }
-                fn_writer.line(format!("let SmeltUnknown::Object(smelt_object) = value.clone() else {{ smelt_throw_not_a_record({name:?}, &value) }};"));
+                fn_writer.line(format!(
+                    "let smelt_object = {};",
+                    crate::emitter::record_coercion::record_source_expr(
+                        name,
+                        "value",
+                        &crate::emitter::record_coercion::member_keys(mir, fields),
+                    )
+                ));
                 fn_writer.line("if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }");
                 // A polymorphic handle also takes back an erased instance of a
                 // subclass, as the same object (`crate::class_polymorphism`).
