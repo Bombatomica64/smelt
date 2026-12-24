@@ -95,7 +95,7 @@ pub use method_walk::{MethodWalk, method_walks_that_write};
 
 use smelt_hir::{Symbol, Type, TypeId};
 
-use crate::getters::Getters;
+use crate::getters::{Getters, makes_erased_getters};
 use crate::list_escape::{
     BodyKey, ListLocalClass, ReadOnlyArguments, analyze_list_escapes, overridable_methods,
     rvalue_called_operands, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
@@ -749,6 +749,8 @@ struct Analysis<'mir> {
     accessors: Accessors,
     /// Every member read that can run a getter.
     getters: Getters,
+    /// Whether an erased record of the program can hold a getter.
+    erased_getters: bool,
     /// The declared type of every `(class or interface, field)`. A field a
     /// class inherits has no entry.
     field_types: HashMap<Member, TypeId>,
@@ -847,6 +849,7 @@ impl<'mir> Analysis<'mir> {
             dynamic_entry,
             accessors: accessors(mir),
             getters: Getters::of_mir(mir),
+            erased_getters: makes_erased_getters(mir),
             field_types: field_types(mir),
             converting_classes: converting_classes(mir),
             read_only: ReadOnlyArguments::compute(mir),
@@ -1303,7 +1306,11 @@ impl<'mir> Analysis<'mir> {
             Place::Local(_) | Place::Global { .. } => return None,
         };
         let ty = body.local_ty(base)?;
-        let declared = match (self.mir.types.get(ty), member) {
+        let receiver = self.mir.types.get(ty);
+        if matches!(receiver, Some(Type::Dict(..))) && !self.erased_getters {
+            return None;
+        }
+        let declared = match (receiver, member) {
             (Some(Type::Class { name, .. }), Some(field)) => {
                 self.accessors.get(&(*name, field)).copied()
             }
@@ -1422,8 +1429,8 @@ impl<'mir> Analysis<'mir> {
                 Type::List(item) | Type::Dict(_, item) => Some(*item),
                 Type::Tuple(items) => {
                     if let Operand::Const(Constant::Int(position)) = **index {
-                        let position = usize::try_from(position).ok()?;
-                        items.get(position).copied()
+                        let at = usize::try_from(position).ok()?;
+                        items.get(at).copied()
                     } else {
                         None
                     }

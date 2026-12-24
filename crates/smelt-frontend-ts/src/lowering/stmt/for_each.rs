@@ -134,7 +134,7 @@ impl ModuleBuilder<'_> {
             {
                 let items = extra
                     .into_iter()
-                    .map(|item| read(ExprKind::TypeAssert { value: item }, rest_item_ty))
+                    .map(|argument| read(ExprKind::TypeAssert { value: argument }, rest_item_ty))
                     .collect();
                 given.push(read(ExprKind::ListLit(items), list_ty));
             }
