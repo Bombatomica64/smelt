@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: |
+          cargo --version
           for w in base dyn enum2; do (cd scratch/shapes/$w && CARGO_TARGET_DIR=$RUNNER_TEMP/$w cargo build --release -q 2>&1 | grep -E '^error' -A9 || true) & done; wait
           N=$(grep -m1 '^name' scratch/shapes/base/Cargo.toml | cut -d'"' -f2)
           python3 scratch/timing/run.py $RUNNER_TEMP/{base,dyn,enum2}/release/$N -- cost half mcost mhalf
