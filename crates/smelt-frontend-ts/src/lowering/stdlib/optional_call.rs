@@ -717,7 +717,7 @@ impl ModuleBuilder<'_> {
         if let Some(lowered) = in_place {
             return Ok(lowered);
         }
-        let guarded = self.unless_absent(
+        let lowered = self.unless_absent(
             Tested::Value(tested),
             "smelt_optional_link",
             source_span,
@@ -729,7 +729,7 @@ impl ModuleBuilder<'_> {
             },
             &mut *rest,
         )?;
-        guarded.map_or_else(|| rest(self, body), Ok)
+        lowered.map_or_else(|| rest(self, body), Ok)
     }
 
     /// Lower `op` where `link`, the object of the last link of an optional chain,

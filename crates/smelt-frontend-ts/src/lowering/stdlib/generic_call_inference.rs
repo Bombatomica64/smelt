@@ -594,8 +594,8 @@ impl ModuleBuilder<'_> {
                 self.widen_call_binding(type_params, declared, given, substitutions);
             }
             (Type::Tuple(declared), Type::Tuple(given)) if declared.len() == given.len() => {
-                for (declared, given) in declared.into_iter().zip(given) {
-                    self.widen_call_binding(type_params, declared, given, substitutions);
+                for (item, given_item) in declared.into_iter().zip(given) {
+                    self.widen_call_binding(type_params, item, given_item, substitutions);
                 }
             }
             _ => {}
