@@ -82,10 +82,10 @@ fn a_tested_optional_is_present() -> TestResult {
     Ok(())
 }
 
-/// Behaviour, against `CPython`: an exception raised inside `__str__` or
-/// `__repr__` reaches the `except` of its own class with its fields, past one
-/// naming another class, also out of an awaited coroutine.
+/// Behaviour, against `CPython`: an exception raised inside `__str__`,
+/// `__repr__` or an awaited coroutine reaches the `except` of its own class
+/// with its fields, past one naming another class.
 #[test]
-fn an_exception_raised_in_str_keeps_its_class() -> TestResult {
-    verify_python_parity("raise_in_str")
+fn an_exception_keeps_its_class_until_it_is_caught() -> TestResult {
+    verify_python_parity("caught_classes")
 }

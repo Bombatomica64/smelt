@@ -29,7 +29,18 @@ async def show_later() -> None:
     print(Broken(), "later")
 
 
+async def raise_later() -> None:
+    await asyncio.sleep(0)
+    raise OutOfStock("bolts", 0)
+
+
 async def main() -> None:
+    try:
+        await raise_later()
+    except KeyError as error:
+        print("wrong clause", error)
+    except OutOfStock as error:
+        print("awaited", type(error).__name__, error, error.left)
     try:
         await show_later()
     except KeyError as error:

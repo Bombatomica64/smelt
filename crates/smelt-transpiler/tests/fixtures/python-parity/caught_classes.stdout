@@ -1,3 +1,4 @@
 ValueError no text
 OutOfStock ('screws', 3) 3
+awaited OutOfStock ('bolts', 0) 0
 awaited ValueError no text

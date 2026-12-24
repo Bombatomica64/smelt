@@ -115,8 +115,24 @@ impl SmeltPyException {
     //~ The exception a caught error carries. An error raised without a Python
     //~ class keeps its message as its one argument and has no class.
     fn from_error(error: &(dyn ::std::error::Error + 'static)) -> Self {
+// @smelt:if unknown
+        if let Some(SmeltThrown { value: SmeltUnknown::Object(record) }) = error.downcast_ref::<SmeltThrown>() && let Some(exception) = record.smelt_origin::<Self>() { return exception; }
+// @smelt:end
         error.downcast_ref::<Self>().cloned().unwrap_or_else(|| Self::from_message(error.to_string()))
     }
+
+// @smelt:if unknown
+    //~ This exception as a thrown value: the record of an error that only has
+    //~ a text, which remembers the exception for `from_error`. A promise keeps
+    //~ its rejection so, and a TypeScript `catch` binds it.
+    fn thrown_value(&self) -> SmeltUnknown {
+        let text: Box<dyn ::std::error::Error> = self.to_string().into();
+        match smelt_thrown_value(&*text) {
+            SmeltUnknown::Object(record) => SmeltUnknown::Object(record.smelt_with_origin(self.clone())),
+            other => other,
+        }
+    }
+// @smelt:end
 
 // @smelt:if panic_route
     //~ The exception a caught panic carries: the one a `raise` parked, or for
