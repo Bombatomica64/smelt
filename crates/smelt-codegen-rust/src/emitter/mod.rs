@@ -211,6 +211,7 @@ pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;
 mod redeclared_field;
+mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
 mod rvalue;
