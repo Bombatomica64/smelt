@@ -254,50 +254,13 @@ impl ModuleBuilder<'_> {
         leaving
     }
 
-    /// Whether the reference at `span` may be `undefined`, and `null`, after the
-    /// tests around it: `c !== null && typeof c === "object" && !Array.isArray(c)`
-    /// has ruled out both. Either is possible where the checker's type is unknown.
-    fn absences_at(&self, span: oxc::span::Span) -> (bool, bool) {
-        let Some(facts) = self.ts_facts else {
-            return (true, true);
-        };
-        let kind = |id| facts.types.get(id).map(|held| &held.kind);
-        let Some(held) = facts
-            .type_id_at(&self.path, span.start, span.end)
-            .and_then(kind)
-        else {
-            return (true, true);
-        };
-        let members = match held {
-            TsTypeKind::Union { members, .. } => {
-                members.iter().filter_map(|id| kind(*id)).collect()
-            }
-            _ => vec![held],
-        };
-        // A type parameter or an unevaluated type may hold either.
-        let open = members.iter().any(|member| {
-            matches!(
-                member,
-                TsTypeKind::Any
-                    | TsTypeKind::Unknown
-                    | TsTypeKind::Union { .. }
-                    | TsTypeKind::Intersection(_)
-                    | TsTypeKind::TypeParameter { .. }
-                    | TsTypeKind::Deferred(_)
-                    | TsTypeKind::Truncated
-            )
-        });
-        (
-            open || members
-                .iter()
-                .any(|member| matches!(member, TsTypeKind::Undefined | TsTypeKind::Void)),
-            open || members.contains(&&TsTypeKind::Null),
-        )
-    }
-
     /// `ty`, a union or an optional one, without the arms a failed test for
     /// `class_name` on the reference at `span` rules out. `None` when that
     /// proves nothing a reader can use.
+    ///
+    /// An absent value fails the test too, so `ty` keeps the ones it admits. The
+    /// checker's type at `span` cannot tell: it never lists the `undefined` of a
+    /// record's missing key.
     pub(in crate::lowering) fn without_instance_arms(
         &mut self,
         ty: smelt_hir::TypeId,
@@ -324,16 +287,10 @@ impl ModuleBuilder<'_> {
         } else {
             Vec::new()
         };
-        let (admits_undefined, admits_null) = self.absences_at(span);
         let retained = arms
             .iter()
             .zip(&is_instance)
             .filter(|(arm, (instance, class))| !instance || (!class && !ruled_out.contains(arm)))
-            .filter(|(arm, _)| match self.ctx.krate.types.get(**arm) {
-                Some(Type::None(smelt_hir::Absence::Undefined)) => admits_undefined,
-                Some(Type::None(smelt_hir::Absence::Null)) => admits_null,
-                _ => true,
-            })
             .map(|(arm, _)| *arm)
             .collect::<Vec<_>>();
         if retained.is_empty() {
@@ -352,8 +309,8 @@ impl ModuleBuilder<'_> {
         Some(smelt_hir::type_normalize::rebuild_optional(
             &mut self.ctx.krate.types,
             narrowed,
-            undefined && admits_undefined,
-            null && admits_null,
+            undefined,
+            null,
         ))
     }
 

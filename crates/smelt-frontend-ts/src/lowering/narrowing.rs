@@ -36,12 +36,14 @@ impl ModuleBuilder<'_> {
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::And
         {
-            if let Some(left) = self.guard_narrowing(&logical.left, body) {
-                out.extend(left);
-            }
-            if let Some(right) = self.guard_narrowing(&logical.right, body) {
-                out.extend(right);
-            }
+            // The right test runs where the left one held, so it starts from what
+            // that proved: `c !== null && typeof c === "object"` leaves no `null`.
+            let left = self.guard_narrowing(&logical.left, body);
+            let right = self.with_narrowing(left.clone(), |this| {
+                this.guard_narrowing(&logical.right, body)
+            });
+            out.extend(left.into_iter().flatten());
+            out.extend(right.into_iter().flatten());
         } else if let Some((name, target)) = self.typeof_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.array_is_array_guard(expression, body) {
@@ -84,12 +86,13 @@ impl ModuleBuilder<'_> {
         if let Expression::LogicalExpression(logical) = expression
             && logical.operator == LogicalOperator::Or
         {
-            if let Some(left) = self.inverse_guard_narrowing(&logical.left, body) {
-                out.extend(left);
-            }
-            if let Some(right) = self.inverse_guard_narrowing(&logical.right, body) {
-                out.extend(right);
-            }
+            // Both tests failed, the right one where the left had.
+            let left = self.inverse_guard_narrowing(&logical.left, body);
+            let right = self.with_narrowing(left.clone(), |this| {
+                this.inverse_guard_narrowing(&logical.right, body)
+            });
+            out.extend(left.into_iter().flatten());
+            out.extend(right.into_iter().flatten());
         } else if let Some((name, target)) = self.optional_none_inverse_guard(expression, body) {
             out.insert(name, target);
         } else if let Some((name, target)) = self.falsy_optional_object_guard(expression, body) {
