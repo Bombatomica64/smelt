@@ -258,6 +258,7 @@ impl ThisChannelPlan {
     fn rvalue_may_reach_reader(&self, mir: &Mir, locals: &[LocalDecl], value: &Rvalue) -> bool {
         match value {
             Rvalue::Use(_)
+            | Rvalue::StoreBack(_)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::List(_)
             | Rvalue::Set(_)
@@ -266,7 +267,8 @@ impl ThisChannelPlan {
             | Rvalue::Struct { .. }
             | Rvalue::Closure { .. }
             | Rvalue::GlobalGet { .. }
-            | Rvalue::GlobalSet { .. } => false,
+            | Rvalue::GlobalSet { .. }
+            | Rvalue::GlobalTextPush { .. } => false,
             // A static method, accessor or constructor reached by name: its
             // body is not asked here.
             Rvalue::StaticDispatch { member, .. }

@@ -1,0 +1,10 @@
+{"name":"bolt","size":4}
+{"part":{"name":"nut","size":2}}
+{"part":{"name":"bolt","size":4},"count":1}
+{"part":{"name":"plain"},"count":1}
+{"parts":[{"name":"bolt","size":4},{"name":"own"}],"pair":["first",{"name":"bolt","size":4}]}
+{"strict":{"part":{"name":"bolt","size":4},"count":1}}
+{"label":"top","part":{"name":"bolt","size":4}}
+nut bolt 2
+{"level":{"value":10},"unit":"bar"}
+20 2

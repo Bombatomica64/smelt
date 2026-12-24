@@ -263,6 +263,17 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 }
 // @smelt:item-end
 
+// @smelt:item smelt_held_regexp when held_regexp & unknown & dep_regress
+/// The `RegExp` an erased value holds, if it holds one.
+#[allow(dead_code)]
+fn smelt_held_regexp(value: &SmeltUnknown) -> Option<SmeltRegExp> {
+    match value {
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_regexp") => Some(SmeltRegExp::smelt_from_unknown(value.clone())),
+        _ => None,
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_erased_pattern_call when erased_pattern_call
 /// `receiver.match(pattern)` or `receiver.search(pattern)` on an erased receiver.
 //~
@@ -275,11 +286,10 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 #[allow(dead_code)]
 fn smelt_erased_pattern_call(receiver: &SmeltUnknown, method: &str, pattern: SmeltUnknown, callee: &str) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> {
     if let SmeltUnknown::String(text) = receiver {
-        let regexp = match &pattern {
-            SmeltUnknown::Object(object) if object.contains_key("__smelt_regexp") => SmeltRegExp::smelt_from_unknown(pattern.clone()),
-            SmeltUnknown::Undefined => SmeltRegExp::new(String::new(), String::new()),
-            other => SmeltRegExp::new(smelt_erased_to_js_string(other).to_string(), String::new()),
-        };
+        let regexp = smelt_held_regexp(&pattern).unwrap_or_else(|| SmeltRegExp::new(match &pattern {
+            SmeltUnknown::Undefined => String::new(),
+            other => smelt_erased_to_js_string(other).to_string(),
+        }, String::new()));
         return Ok(match method {
             "search" => SmeltUnknown::Number(regexp.search_index(text).map_or(-1.0, smelt_units_to_number)),
             //~ A global match is the plain array of whole matches; any other is `exec`'s match value.

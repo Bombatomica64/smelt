@@ -70,6 +70,9 @@ impl FunctionEmitter<'_> {
         if let Some(check) = self.host_override_instance_of_expr(value, value_ty, class_name)? {
             return Ok(check);
         }
+        if let Some(check) = self.optional_record_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
+        }
         // A class the program declares is its own class, whatever host class
         // its name spells: answered by the class hierarchy, or by the erased
         // instance's class marker.
@@ -145,6 +148,53 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::path("false"));
         }
         self.host_instance_of_expr(value, class, value_ty, class_name)
+    }
+
+    /// `value instanceof C` for a record or dictionary that may be absent, whose
+    /// type settles its class; `None` for any other operand.
+    ///
+    /// Absent is `false`, whatever `C` is. One optional layer over a class the
+    /// program declares is left to [`Self::declared_class_instance_of_expr`].
+    fn optional_record_instance_of_expr(
+        &self,
+        value: &Operand,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        let (payload, undefined, null) = smelt_hir::type_normalize::peel_optional(types, value_ty);
+        let nested = undefined && null;
+        let own = match types.get(payload) {
+            Some(Type::Class { name, .. })
+                if !self.is_erased_class_type(payload)
+                    && smelt_stdlib::typescript_stdlib_class(self.symbol_name(*name)?)
+                        .is_none() =>
+            {
+                Some(*name)
+            }
+            Some(Type::Dict(..)) => None,
+            _ => return Ok(None),
+        };
+        if !(undefined || null) || (!nested && self.mir.has_class(class)) {
+            return Ok(None);
+        }
+        let mut present = self.operand_expr(value)?.cloned_value();
+        if nested {
+            present = present.postfix(".flatten()");
+        }
+        Ok(Some(match own {
+            Some(declared) => match self.tagged_instance_check(declared, class) {
+                Some(check) => present.postfix(format!(
+                    ".is_some_and(|smelt_value| {})",
+                    check("smelt_value")
+                )),
+                None if self.class_extends_or_equals(declared, class) => {
+                    present.postfix(".is_some()")
+                }
+                None => RustExpr::path("false"),
+            },
+            None => RustExpr::path("false"),
+        }))
     }
 
     /// `value instanceof C` for a typed keyed collection and `C` one of `Map`,
@@ -394,7 +444,9 @@ impl FunctionEmitter<'_> {
         if let Some(check) = self.tagged_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
         }
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(value_ty) {
+        if let Some(Type::Class { name, .. }) = self.mir.types.get(value_ty)
+            && !(self.is_erased_class_type(value_ty) && self.class_extends_or_equals(class, *name))
+        {
             return Ok(RustExpr::from(
                 self.class_extends_or_equals(*name, class).to_string(),
             ));
@@ -428,6 +480,30 @@ impl FunctionEmitter<'_> {
             },
             _ => return Ok(None),
         };
+        let Some(check) = self.tagged_instance_check(static_class, class) else {
+            return Ok(None);
+        };
+        let value_text = self.operand_expr(value)?;
+        Ok(Some(RustExpr::atom(if optional {
+            format!(
+                "{}.as_ref().is_some_and(|smelt_value| {})",
+                value_text.tight(),
+                check("smelt_value"),
+            )
+        } else {
+            check(value_text.tight().as_ref())
+        })))
+    }
+
+    /// The test of whether an instance held at `static_class`, given as a place
+    /// expression, is one of its strict subclass `class`; `None` where the two
+    /// classes settle it or the instance names no class of its own
+    /// ([`Self::tagged_instance_of_expr`]).
+    pub(super) fn tagged_instance_check(
+        &self,
+        static_class: Symbol,
+        class: Symbol,
+    ) -> Option<impl Fn(&str) -> String> {
         // A polymorphic handle's cell IS an instance of the constructed
         // class, which names itself (`crate::class_polymorphism`); a value
         // hierarchy carries the tag field instead (`crate::class_identity`).
@@ -443,33 +519,22 @@ impl FunctionEmitter<'_> {
             || self.class_extends_or_equals(static_class, class)
             || !may_hold_target
         {
-            return Ok(None);
+            return None;
         }
         let accepted =
             crate::class_identity::identity_literals_extending(self.mir, class).join(" | ");
+        let by_reference = self.context.is_reference_class(static_class);
         let field = crate::class_identity::CLASS_IDENTITY_FIELD;
-        let tag_of = |base: &str| {
-            if polymorphic {
+        Some(move |base: &str| {
+            let tag = if polymorphic {
                 Self::polymorphic_class_name_expr(base)
-            } else if self.context.is_reference_class(static_class) {
+            } else if by_reference {
                 format!("{base}.0.borrow().{field}")
             } else {
                 format!("{base}.{field}")
-            }
-        };
-        let value_text = self.operand_expr(value)?;
-        Ok(Some(RustExpr::atom(if optional {
-            format!(
-                "{value}.as_ref().is_some_and(|smelt_value| matches!({tag}, {accepted}))",
-                value = value_text.tight(),
-                tag = tag_of("smelt_value"),
-            )
-        } else {
-            format!(
-                "matches!({tag}, {accepted})",
-                tag = tag_of(value_text.tight().as_ref()),
-            )
-        })))
+            };
+            format!("matches!({tag}, {accepted})")
+        })
     }
 
     /// Answer `value instanceof C` for an ERASED operand and a source class `C`.
@@ -497,8 +562,11 @@ impl FunctionEmitter<'_> {
         let optional = match self.mir.types.get(value_ty) {
             Some(Type::Unknown | Type::TypeParam { .. }) => false,
             Some(Type::Union(_)) if self.concrete_union_members(value_ty).is_none() => false,
+            // A host class (`Error`) whose slot holds the erased instance.
+            Some(Type::Class { .. }) if self.is_erased_class_type(value_ty) => false,
             Some(Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Unknown)) =>
+                if matches!(self.mir.types.get(*inner), Some(Type::Unknown))
+                    || self.is_erased_class_type(*inner) =>
             {
                 true
             }

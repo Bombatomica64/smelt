@@ -323,3 +323,47 @@ fn python_sets_match_cpython() -> TestResult {
         "the python-sets program's output",
     )
 }
+
+/// A `bool` put into an `Any` and read as an `int`.
+const PYTHON_BOOL_READ_AS_INT: &str = r"from typing import Any
+
+
+def show(v: Any) -> None:
+    if isinstance(v, int):
+        n: int = v
+        print(n, n + 1, type(n).__name__, isinstance(n, bool))
+
+
+def main() -> None:
+    show(True)
+    show(4)
+    xs: list[int] = []
+    flag: Any = False
+    xs.append(flag)
+    print(xs, xs[0] == 0)
+
+
+main()
+";
+
+/// What `CPython` prints for [`PYTHON_BOOL_READ_AS_INT`].
+const PYTHON_BOOL_READ_AS_INT_OUTPUT: &str = "True 2 bool True\n4 5 int False\n[False] True\n";
+
+/// An `int` read out of an `Any` is still the `bool` the `Any` held.
+#[test]
+fn a_bool_read_as_an_int_matches_cpython() -> TestResult {
+    ensure_python_agrees(
+        PYTHON_BOOL_READ_AS_INT,
+        PYTHON_BOOL_READ_AS_INT_OUTPUT,
+        "a bool read as an int",
+    )?;
+    let temp = TempProject::new()?;
+    let root = temp.path();
+    write_project(root, "main.py", &[("main.py", PYTHON_BOOL_READ_AS_INT)])?;
+    let output = build_and_run(root)?;
+    ensure_eq(
+        &output,
+        &PYTHON_BOOL_READ_AS_INT_OUTPUT.to_owned(),
+        "the output of the program that reads a bool as an int",
+    )
+}

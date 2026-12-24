@@ -9,6 +9,7 @@
 
 use crate::rust::RustExpr;
 use smelt_hir::{Base64Op, PythonDivisionOp, Type, TypeId, UriTranscodeOp};
+use smelt_mir::list_borrow::ElementBorrow;
 use smelt_mir::{Operand, Rvalue};
 
 use super::call::RenderedCall;
@@ -318,12 +319,23 @@ impl FunctionEmitter<'_> {
             )?
         };
         let closure_expr = self.called_callback_expr(key)?;
-        let list_text = super::list_read_expr(&self.operand_borrow_expr(list)?);
+        // `max` reads the list as it goes, so a key that changes it changes
+        // what is still to come.
+        let (items, entry) = match self.walk_borrow(list, key) {
+            ElementBorrow::Hold => (
+                super::list_read_expr(&self.operand_borrow_expr(list)?).cloned_value(),
+                "smelt_item in smelt_items",
+            ),
+            ElementBorrow::Release => (
+                self.operand_expr(list)?,
+                "(_, smelt_item) in smelt_items.iterate_entries()",
+            ),
+        };
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {list_text}; let mut smelt_best = None; for smelt_item in smelt_items {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
+                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {items}; let mut smelt_best = None; for {entry} {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
                 closure = closure_expr.delimited(),
-                list_text = list_text.cloned_value().tight(),
+                items = items.tight(),
                 item_arg = item_arg.delimited(),
             ))),
             item_ty,
@@ -491,19 +503,6 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.typed_structured_clone_expr(operand, true)?),
                 self.operand_ty(operand)?,
             ),
-            Rvalue::NumericFormat {
-                method,
-                operand,
-                digits,
-                ..
-            } => (
-                RenderedCall::propagating(self.numeric_format_call(
-                    *method,
-                    operand,
-                    digits.as_ref(),
-                )?),
-                self.type_id(Type::String)?,
-            ),
             Rvalue::InstanceOf {
                 value,
                 class,
@@ -547,6 +546,26 @@ impl FunctionEmitter<'_> {
                 self.binding_check_call(binding, *unbound)?
             }
             Rvalue::ListCheck { list } => self.list_check_call(list)?,
+            Rvalue::PropertyWriteCheck { receiver, key } => {
+                let key_text = self
+                    .property_key_to_string_expr(&self.operand_expr(key)?, self.operand_ty(key)?)?;
+                let receiver_text = self.operand_borrow_expr(receiver)?;
+                (
+                    RenderedCall::plain(RustExpr::atom(format!(
+                        "smelt_check_property_write(&{receiver_text}, {key_text})",
+                        receiver_text = receiver_text.tight(),
+                        key_text = key_text.delimited()
+                    ))),
+                    self.none_ty,
+                )
+            }
+            Rvalue::PropertyReadCheck { read } => (
+                RenderedCall::plain(RustExpr::atom(format!(
+                    "drop({})",
+                    self.operand_expr(read)?.delimited()
+                ))),
+                self.none_ty,
+            ),
             Rvalue::PythonListRead { list, index } => {
                 let list_ty = self.operand_ty(list)?;
                 let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {

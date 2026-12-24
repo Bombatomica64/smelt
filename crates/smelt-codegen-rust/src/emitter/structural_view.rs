@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::Absence;
 
 impl FunctionEmitter<'_> {
     /// The shape name of `ty` when it is a view target: its handle holds
@@ -12,9 +13,7 @@ impl FunctionEmitter<'_> {
     /// accessors and never through `.0.borrow()`.
     pub(super) fn view_target_name(&self, ty: TypeId) -> Option<Symbol> {
         match self.mir.types.get(ty) {
-            Some(Type::Class { name, args })
-                if args.is_empty() && self.context.structural_views().is_target(*name) =>
-            {
+            Some(Type::Class { name, .. }) if self.context.structural_views().is_target(*name) => {
                 Some(*name)
             }
             _ => None,
@@ -61,7 +60,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The accessor names of the property `field` of the view target `owner`.
-    fn view_accessors(
+    pub(super) fn view_accessors(
         &self,
         owner: Symbol,
         field: Symbol,
@@ -72,6 +71,141 @@ impl FunctionEmitter<'_> {
         crate::structural_views::accessor_names(self.mir, self.context, &fields)
             .remove(&field)
             .ok_or_else(|| EmitError::new("a view target does not declare the property read"))
+    }
+
+    /// What the view target `owner` lends for its property `field` of the
+    /// handle `base`, to read or to `write`.
+    fn view_storage_place(
+        &self,
+        base: &str,
+        owner: Symbol,
+        field: Symbol,
+        write: bool,
+    ) -> Result<String, EmitError> {
+        let accessors = self.view_accessors(owner, field)?;
+        Ok(if write {
+            accessors.write_call(base, self.context.strays().leaves(owner, field))
+        } else {
+            format!("(*{base}.0.{}())", accessors.get)
+        })
+    }
+
+    /// The cell of the record `base` of type `base_ty`, to borrow for its
+    /// property `field`: `base.0`, asked first whether the property holds
+    /// what its field cannot when a view may have left that there
+    /// (`crate::stray_storage`).
+    pub(super) fn field_cell(
+        &self,
+        base: &str,
+        base_ty: TypeId,
+        field: Symbol,
+        write: bool,
+    ) -> String {
+        self.stray_field(base_ty, field).map_or_else(
+            || format!("{base}.0"),
+            |own| crate::stray_storage::typed_cell(self.mir, &format!("{base}.0"), &own, write),
+        )
+    }
+
+    /// `field in base` for a property a view may leave holding what its field
+    /// cannot, `base` being a record of type `base_ty` that stores it; `None`
+    /// for any other property.
+    pub(super) fn stray_presence(
+        &self,
+        base: &RustExpr,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if self.is_view_target_type(base_ty) || self.stray_field(base_ty, field).is_none() {
+            return Ok(None);
+        }
+        let place = format!(
+            "smelt_own.0.borrow().{}",
+            self.context.names().field_text(self.mir, field)
+        );
+        let test = if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            "is_present"
+        } else {
+            "is_some"
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_own = &{}; smelt_stray_get(::std::rc::Rc::as_ptr(&smelt_own.0).cast::<()>() as usize, {:?}).map_or_else(|| {place}.{test}(), |smelt_kept| smelt_kept.is_some()) }}",
+            base.delimited(),
+            self.symbol_source_name(field)?
+        ))))
+    }
+
+    /// The property `field` of a record of type `ty`, when a view may leave it
+    /// holding what its field cannot.
+    fn stray_field(&self, ty: TypeId, field: Symbol) -> Option<MirField> {
+        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+        let Some(Type::Class { name, .. }) = self.mir.types.get(payload) else {
+            return None;
+        };
+        if !self.context.strays().stores(*name, field) {
+            return None;
+        }
+        self.class_or_interface_fields(*name)
+            .into_iter()
+            .find(|own| own.name == field)
+    }
+
+    /// The value inside `storage`, the storage of the property `field` of a
+    /// record of type `base_ty`: itself, or what a property stored with its
+    /// presence holds (`crate::presence_storage`).
+    fn stored_value_place(
+        &self,
+        storage: String,
+        base_ty: TypeId,
+        field: Symbol,
+        write: bool,
+    ) -> String {
+        if !crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return storage;
+        }
+        let place = RustExpr::chain(storage);
+        let value = if write {
+            crate::presence_storage::write_place(&place)
+        } else {
+            crate::presence_storage::read_place(&place)
+        };
+        value.delimited().to_owned()
+    }
+
+    /// The storage of the property `field`, kept with its presence, of the
+    /// record `base`: what a key test or a `delete` asks.
+    pub(super) fn presence_storage_place(
+        &self,
+        base: &RustExpr,
+        base_ty: TypeId,
+        field: Symbol,
+        write: bool,
+    ) -> Result<RustExpr, EmitError> {
+        if let Some(owner) = self.view_target_name(base_ty) {
+            return Ok(RustExpr::chain(self.view_storage_place(
+                &base.tight(),
+                owner,
+                field,
+                write,
+            )?));
+        }
+        if self.stray_field(base_ty, field).is_some() {
+            let cell = self.field_cell(&base.tight(), base_ty, field, write);
+            let borrow = if write { "borrow_mut" } else { "borrow" };
+            return Ok(RustExpr::chain(format!(
+                "{cell}.{borrow}().{}",
+                self.context.names().field_text(self.mir, field)
+            )));
+        }
+        let cell = match (self.is_reference_class_type(base_ty), write) {
+            (true, true) => ".0.borrow_mut()",
+            (true, false) => ".0.borrow()",
+            (false, _) => "",
+        };
+        Ok(base.postfix(format!(
+            "{cell}.{}",
+            self.context.names().field_text(self.mir, field)
+        )))
     }
 
     /// The place of the declared property `field` inside the reference
@@ -88,14 +222,16 @@ impl FunctionEmitter<'_> {
         field: Symbol,
     ) -> Result<String, EmitError> {
         if let Some(owner) = self.view_target_name(base_ty) {
-            let accessors = self.view_accessors(owner, field)?;
-            return Ok(format!("(*{base}.0.{}())", accessors.get));
+            let storage = self.view_storage_place(base, owner, field, false)?;
+            return Ok(self.stored_value_place(storage, base_ty, field, false));
         }
         if let Some((get, _)) = self.field_view_accessors(base_ty, field) {
-            return Ok(format!("(*{get}(&*{base}.0.borrow()))"));
+            let cell = self.field_cell(base, base_ty, field, false);
+            return Ok(format!("(*{get}(&*{cell}.borrow()))"));
         }
         let place = format!(
-            "{base}.0.borrow().{}",
+            "{}.borrow().{}",
+            self.field_cell(base, base_ty, field, false),
             self.context.names().field_text(self.mir, field)
         );
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
@@ -115,8 +251,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<RustExpr, EmitError> {
-        if self.is_view_target_type(base_ty) || self.field_view_accessors(base_ty, field).is_some()
-        {
+        if self.reads_through_place(base_ty, field) {
             return Ok(RustExpr::chain(self.reference_field_read_place(
                 &base.tight(),
                 base_ty,
@@ -143,14 +278,16 @@ impl FunctionEmitter<'_> {
         field: Symbol,
     ) -> Result<String, EmitError> {
         if let Some(owner) = self.view_target_name(base_ty) {
-            let accessors = self.view_accessors(owner, field)?;
-            return Ok(format!("(*{base}.0.{}())", accessors.get_mut));
+            let storage = self.view_storage_place(base, owner, field, true)?;
+            return Ok(self.stored_value_place(storage, base_ty, field, true));
         }
         if let Some((_, get_mut)) = self.field_view_accessors(base_ty, field) {
-            return Ok(format!("(*{get_mut}(&mut *{base}.0.borrow_mut()))"));
+            let cell = self.field_cell(base, base_ty, field, true);
+            return Ok(format!("(*{get_mut}(&mut *{cell}.borrow_mut()))"));
         }
         let place = format!(
-            "{base}.0.borrow_mut().{}",
+            "{}.borrow_mut().{}",
+            self.field_cell(base, base_ty, field, true),
             self.context.names().field_text(self.mir, field)
         );
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
@@ -180,8 +317,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<String, EmitError> {
-        if self.is_view_target_type(base_ty) || self.field_view_accessors(base_ty, field).is_some()
-        {
+        if self.reads_through_place(base_ty, field) {
             return self.reference_field_read_place(base_text, base_ty, field);
         }
         let place = format!(
@@ -205,8 +341,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<RustExpr, EmitError> {
-        if self.is_view_target_type(base_ty) || self.field_view_accessors(base_ty, field).is_some()
-        {
+        if self.reads_through_place(base_ty, field) {
             return self.reference_field_read_expr(base, base_ty, field);
         }
         let place = base.postfix(self.reference_field_read_suffix(local, base_ty, field));
@@ -224,8 +359,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<String, EmitError> {
-        if self.is_view_target_type(base_ty) || self.field_view_accessors(base_ty, field).is_some()
-        {
+        if self.reads_through_place(base_ty, field) {
             return self.reference_field_write_place(base_text, base_ty, field);
         }
         let place = self.reference_field_write_text(base_text, local, base_ty, field);
@@ -239,22 +373,214 @@ impl FunctionEmitter<'_> {
         Ok(place)
     }
 
+    /// Whether the property `field` of a record of type `base_ty` is reached by
+    /// more than a borrow of its cell.
+    fn reads_through_place(&self, base_ty: TypeId, field: Symbol) -> bool {
+        self.is_view_target_type(base_ty)
+            || self.field_view_accessors(base_ty, field).is_some()
+            || self.stray_field(base_ty, field).is_some()
+    }
+
     /// The two distinct object shapes of a record-to-record conversion.
     fn shape_pair(&self, source: TypeId, target: TypeId) -> Option<(Symbol, Symbol)> {
-        let (
-            Some(Type::Class {
-                name: from,
-                args: from_args,
-            }),
-            Some(Type::Class {
-                name: to,
-                args: to_args,
-            }),
-        ) = (self.mir.types.get(source), self.mir.types.get(target))
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
         else {
             return None;
         };
-        (from != to && from_args.is_empty() && to_args.is_empty()).then_some((*from, *to))
+        (from != to).then_some((*from, *to))
+    }
+
+    /// Whether `source`, a record of a type viewed as `target`'s, is that view
+    /// at the very type arguments `target` has.
+    fn views_at_arguments(&self, source: TypeId, target: TypeId) -> bool {
+        let (Some((_, to)), Some(Type::Class { args: wanted, .. })) =
+            (self.shape_pair(source, target), self.mir.types.get(target))
+        else {
+            return false;
+        };
+        self.natural_arguments(source, to)
+            .is_some_and(|natural| natural == *wanted)
+    }
+
+    /// The type arguments at which the record type `source` is the view target
+    /// `to`, whatever slot it is handed to.
+    fn natural_arguments(&self, source: TypeId, to: Symbol) -> Option<Vec<TypeId>> {
+        let Some(Type::Class { name, args: held }) = self.mir.types.get(source) else {
+            return None;
+        };
+        if *name == to {
+            return Some(held.clone());
+        }
+        let from = *name;
+        let params = crate::structural_views::record_type_params(self.mir, from);
+        if params.len() != held.len() {
+            return None;
+        }
+        let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
+        for (param, arg) in params.iter().zip(held) {
+            bindings.state(*param, *arg);
+        }
+        crate::structural_views::instance_args(self.mir, from, to)?
+            .into_iter()
+            .map(|own| {
+                crate::generic_bindings::substituted_type_id_interning(self.mir, own, &bindings)
+            })
+            .collect()
+    }
+
+    /// The type a record of type `source` has where it is seen in place as the
+    /// record of type `target`: `target`'s record at the source's own type
+    /// arguments for it. `None` when it is not seen so.
+    pub(super) fn seen_type(&self, source: TypeId, target: TypeId) -> Option<TypeId> {
+        let (from, to) = self.shape_pair(source, target)?;
+        if !self.context.structural_views().converts(from, to) {
+            return None;
+        }
+        let args = self.natural_arguments(source, to)?;
+        (!args.is_empty()).then(|| self.mir.types.intern_late(Type::Class { name: to, args }))
+    }
+
+    /// `value` handed to a parameter `target` of a callee that erases its type
+    /// parameters, `emitted` being those it keeps: the same object at the
+    /// erased arguments (`crate::view_retarget`).
+    pub(super) fn erased_callee_view_expr(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        emitted: &HashSet<Symbol>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if self.type_mentions_any(target, emitted) {
+            return Ok(None);
+        }
+        self.view_retarget_expr(value, source, target, &HashSet::new())
+    }
+
+    /// `value` as the view target `target` at type arguments its object is not
+    /// that view at (`crate::view_retarget`), `spelled` being the type
+    /// parameters `target` may name. `None` when `target` has no such wrapper
+    /// or the arguments are the object's own.
+    pub(super) fn view_retarget_expr(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        spelled: &HashSet<Symbol>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(None);
+        };
+        let views = self.context.structural_views();
+        if !views.retargets(*to) || !(from == to || views.converts(*from, *to)) {
+            return Ok(None);
+        }
+        let Some(own_args) = self.natural_arguments(source, *to) else {
+            return Ok(None);
+        };
+        let natural = self.rendered_type(self.type_id(Type::Class {
+            name: *to,
+            args: own_args.clone(),
+        })?)?;
+        let wanted = Self::type_text_for_with_scoped_type_params(
+            self.mir,
+            self.context,
+            target,
+            &TypeSubstitution::lexical(spelled),
+        )?;
+        if natural.as_str() == wanted
+            || [natural.as_str(), &wanted]
+                .into_iter()
+                .any(crate::class_widening::renders_placeholder)
+        {
+            return Ok(None);
+        }
+        let own = if from == to {
+            value.cloned_value().into_string()
+        } else {
+            let arguments = natural
+                .as_str()
+                .find('<')
+                .and_then(|at| natural.as_str().get(at..));
+            crate::structural_views::upcast_handle_expr(
+                self.context,
+                *from,
+                *to,
+                arguments.unwrap_or_default(),
+                &value.tight(),
+            )?
+        };
+        let handle = wanted.replacen('<', "::<", 1);
+        if !own_args
+            .iter()
+            .chain(args)
+            .any(|arg| mentions_null(self.mir, *arg))
+        {
+            return Ok(Some(RustExpr::atom(format!(
+                "{handle}::smelt_retarget({own})"
+            ))));
+        }
+        let scope = RenderScope::lexical(spelled.clone());
+        let codecs = |of: &[TypeId]| -> Result<String, EmitError> {
+            let each = of
+                .iter()
+                .map(|arg| self.codec_text(*arg, &scope))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(crate::view_retarget::codec_tuple(self.context, *to, each))
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "{handle}::smelt_retarget_as({own}, {}, {})",
+            codecs(&own_args)?,
+            codecs(args)?
+        ))))
+    }
+
+    /// The conversions (`SmeltCodec`) of the type argument `ty`: its own, unless
+    /// a `null` in it is a `None` those would take for `undefined`.
+    fn codec_text(&self, ty: TypeId, scope: &RenderScope) -> Result<String, EmitError> {
+        if !mentions_null(self.mir, ty) {
+            return Ok(crate::view_retarget::DEFAULT_CODEC.to_owned());
+        }
+        let value = RustExpr::path("smelt_value");
+        Ok(format!(
+            "SmeltCodec {{ erase: |smelt_value| {}, take: |smelt_value| {} }}",
+            self.erase_rendered(&value, ty)?.delimited(),
+            self.extract_rendered(&value, ty, scope)?.delimited()
+        ))
+    }
+
+    /// Whether a record of type `source` is seen in place as one of type
+    /// `target`, at `target`'s type arguments or behind a converting view.
+    pub(super) fn sees_in_place(&self, source: TypeId, target: TypeId) -> bool {
+        // One record at two lists of type arguments.
+        if let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+            && from == to
+        {
+            return self.context.structural_views().retargets(*to);
+        }
+        self.shape_pair(source, target).is_some_and(|(from, to)| {
+            let views = self.context.structural_views();
+            views.converts(from, to)
+                && (views.retargets(to) || self.views_at_arguments(source, target))
+        })
+    }
+
+    /// Whether a record of type `source` is `target` without a conversion of
+    /// its parts: seen in place, or copied where nobody can tell. A call keeps
+    /// the type arguments its checker resolved for such an argument
+    /// (`FunctionEmitter::pin_call`), and the conversion asks the same plan
+    /// ([`Self::structural_view_expr`]).
+    pub(super) fn record_fits(&self, source: TypeId, target: TypeId) -> bool {
+        self.map_view_fits(source, target)
+            || self.sees_in_place(source, target)
+            || self.shape_pair(source, target).is_some_and(|(from, to)| {
+                let views = self.context.structural_views();
+                (views.converts(from, to) || views.copies(from, to))
+                    && self.views_at_arguments(source, target)
+            })
     }
 
     /// `value` (of shape type `source`) viewed as the view target `target`:
@@ -276,7 +602,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let views = self.context.structural_views();
-        if !views.converts(from, to) {
+        if !views.converts(from, to) || !self.views_at_arguments(source, target) {
             return Ok(None);
         }
         if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_some() {
@@ -289,20 +615,29 @@ impl FunctionEmitter<'_> {
                 eprintln!("struct-view share {} -> {}", name(from), name(to));
             }
         }
+        let target_type = self.rendered_type(target)?.into_string();
+        let args = target_type
+            .find('<')
+            .and_then(|start| target_type.get(start..))
+            .unwrap_or_default();
         Ok(Some(RustExpr::atom(
-            crate::structural_views::upcast_handle_expr(self.context, from, to, &value.tight())?,
+            crate::structural_views::upcast_handle_expr(
+                self.context,
+                from,
+                to,
+                args,
+                &value.tight(),
+            )?,
         )))
     }
 
-    /// With `SMELT_STRUCT_VIEW_TRACE` set, print one line to stderr for the
-    /// record-to-record conversion `source -> target` the adapter is about to
-    /// emit as a field-wise copy, naming why it is not a view. A measurement
-    /// aid, the counterpart of `SMELT_LITERAL_RECORD_TRACE`: it is how the
-    /// conversions that still copy are counted per cause.
-    pub(super) fn trace_record_copy(&self, source: TypeId, target: TypeId) {
-        if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_none() {
-            return;
-        }
+    /// Why the record-to-record conversion `source -> target` builds a copy
+    /// instead of a view. `None` when the two are not both records.
+    pub(super) fn record_copy_reason(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Option<&'static str> {
         let (
             Some(Type::Class {
                 name: from,
@@ -314,10 +649,10 @@ impl FunctionEmitter<'_> {
             }),
         ) = (self.mir.types.get(source), self.mir.types.get(target))
         else {
-            return;
+            return None;
         };
         let class = |name: Symbol| crate::classes::find_class(self.mir, name).is_some();
-        let reason = if from == to {
+        Some(if from == to {
             "same-record-other-arguments"
         } else if class(*to) {
             "class-target"
@@ -348,6 +683,29 @@ impl FunctionEmitter<'_> {
             } else {
                 "property-the-source-lacks"
             }
+        })
+    }
+
+    /// With `SMELT_STRUCT_VIEW_TRACE` set, print one line to stderr for the
+    /// record-to-record conversion `source -> target` the adapter is about to
+    /// emit as a field-wise copy, naming why it is not a view. A measurement
+    /// aid, the counterpart of `SMELT_LITERAL_RECORD_TRACE`: it is how the
+    /// conversions that still copy are counted per cause.
+    pub(super) fn trace_record_copy(&self, source: TypeId, target: TypeId) {
+        if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_none() {
+            return;
+        }
+        let (
+            Some(Type::Class { name: from, .. }),
+            Some(Type::Class { name: to, .. }),
+            Some(reason),
+        ) = (
+            self.mir.types.get(source),
+            self.mir.types.get(target),
+            self.record_copy_reason(source, target),
+        )
+        else {
+            return;
         };
         let name = |symbol: Symbol| self.mir.symbols.get(symbol).unwrap_or("?").to_owned();
         #[expect(
@@ -421,4 +779,14 @@ impl FunctionEmitter<'_> {
             "{{ let smelt_view_any = ::std::rc::Rc::clone(&smelt_struct_value.0).smelt_any(); {text} }}"
         )))
     }
+}
+
+/// Whether `null` is part of the type `ty`.
+fn mentions_null(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.get(ty).is_some_and(|kind| {
+        matches!(
+            kind,
+            Type::Optional(_, Absence::Null) | Type::None(Absence::Null)
+        ) || kind.children().any(|child| mentions_null(mir, child))
+    })
 }

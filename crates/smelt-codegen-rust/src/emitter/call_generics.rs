@@ -47,9 +47,15 @@ impl FunctionEmitter<'_> {
     /// SmeltList<T>>` because `RegExpRouter<T>::add` happens to declare a `T`
     /// (8 `E0308`s in the Hono router slice).
     pub(super) fn callee_parameter_render_scope(&self, function: &MirFunction) -> RenderScope {
+        self.render_scope()
+            .narrowed_to(&self.callee_emitted_type_params(function))
+    }
+
+    /// The type parameters `function`'s own Rust signature spells.
+    pub(super) fn callee_emitted_type_params(&self, function: &MirFunction) -> HashSet<Symbol> {
         let mut emitted = self.callee_class_type_params(function);
         emitted.extend(self.callee_free_function_type_params(function));
-        self.render_scope().narrowed_to(&emitted)
+        emitted
     }
 
     /// Return the generic type parameters declared by a generic free function.
@@ -233,7 +239,7 @@ impl FunctionEmitter<'_> {
     /// 4. every liftable type parameter (see `liftable_type_params`) is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
-    ///    is E0282/E0283, so the site demotes instead. No `T | null` of the
+    ///    is E0282/E0283, so the site demotes instead. No `T | null` inside the
     ///    signature is bound to a type that has `undefined` outside
     ///    ([`crate::generic_bindings::moves_absence`]);
     /// 5. every parameter position mentioning a type parameter is its argument's
@@ -336,6 +342,14 @@ impl FunctionEmitter<'_> {
                 }
             }
         }
+        // A record seen in place as the parameter's record is one of that type.
+        let seen: Vec<Option<TypeId>> = declared
+            .iter()
+            .zip(&actual)
+            .map(|(target_ty, supplied)| {
+                supplied.map(|own| self.seen_type(own, *target_ty).unwrap_or(own))
+            })
+            .collect();
         let caller_generics = self.current_function_type_params();
         let evidence = |positions: &[Option<TypeId>]| {
             crate::generic_bindings::collect_bindings_from_types_in_scope(
@@ -347,12 +361,12 @@ impl FunctionEmitter<'_> {
                 &|name| self.is_union_arm_param(name),
             )
         };
-        let mut from_arguments = evidence(&actual);
+        let mut from_arguments = evidence(&seen);
         // A container is one Rust type on both sides of the call, so what it
         // holds decides where a value beside it disagrees.
         let containers: Vec<Option<TypeId>> = declared
             .iter()
-            .zip(&actual)
+            .zip(&seen)
             .map(|(target_ty, supplied)| supplied.filter(|_| self.is_shared_container(*target_ty)))
             .collect();
         from_arguments.settle_conflicts_with(&evidence(&containers));
@@ -404,7 +418,29 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Some(pinned));
         }
+        if self.may_hold_beyond(call, &declared) {
+            return Ok(None);
+        }
         self.pin_call(&site, from_arguments)
+    }
+
+    /// Whether `call` states a type argument no Rust generic can be instantiated
+    /// at (`number | null`) for a record whose properties may hold more than the
+    /// argument's own type says (`crate::stray_storage`): the types of the
+    /// arguments alone would be too narrow, so the callee takes the erased value.
+    fn may_hold_beyond(&self, call: StaticCall<'_>, declared: &[TypeId]) -> bool {
+        let holds = declared.iter().any(|ty| {
+            matches!(self.mir.types.get(*ty), Some(Type::Class { name, .. })
+                if self.context.strays().leaves_any(*name))
+        });
+        let own = self.mir.own_type_params(call.function);
+        let resolved = own.iter().filter(|param| {
+            matches!(
+                call.stated.of(param.name),
+                Some(TypeArgumentValue::Resolved(_))
+            )
+        });
+        holds && resolved.count() > self.stated_type_arguments(call).len()
     }
 
     /// The type parameters of `call`'s callee its destination has at a wider
@@ -619,13 +655,19 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         // (4b) — the instantiated signature keeps each absent value in the
-        // layer its type says.
+        // layer its type says. A `T | null` the call answers moves its layers
+        // where it is stored (`settled_type_argument_layers`).
         let declared_return = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
+        let answers_own_null = matches!(
+            self.mir.types.get(declared_return),
+            Some(Type::Optional(inner, _))
+                if matches!(self.mir.types.get(*inner), Some(Type::TypeParam { .. }))
+        );
         if declared
             .iter()
-            .chain([&declared_return])
+            .chain((!answers_own_null).then_some(&declared_return))
             .any(|ty| crate::generic_bindings::moves_absence(self.mir, *ty, &bindings))
         {
             return Ok(None);
@@ -655,6 +697,7 @@ impl FunctionEmitter<'_> {
             // rest (`callback_matches_where_bound`).
             if self.type_mentions_any(*target_ty, own_params)
                 && !self.argument_injects(*target_ty, actual_ty, &bindings)
+                && !self.enters_generic_union(*target_ty, actual_ty, &bindings)
                 && !adapted_callback
                 && !substitution_matches(self.mir, *target_ty, actual_ty, &bindings)
                 && !crate::generic_bindings::callback_matches_where_bound(
@@ -717,6 +760,7 @@ impl FunctionEmitter<'_> {
         crate::generic_bindings::substituted_type_id_interning(self.mir, declared, bindings)
             .is_some_and(|target| {
                 crate::generic_bindings::injects(self.mir, self.function.language, actual, target)
+                    || self.record_fits(actual, target)
             })
     }
 
@@ -1049,15 +1093,22 @@ impl FunctionEmitter<'_> {
     /// of a static method that pins `pinned`.
     pub(super) fn static_method_argument_kind(
         &self,
-        function: &MirFunction,
+        call: StaticCall<'_>,
         index: usize,
         pinned: Option<&CallMonomorphization>,
     ) -> Result<StaticArgumentKind, EmitError> {
-        let Some(param) = function.params.get(index).copied() else {
+        let StaticCall { function, args, .. } = call;
+        let (Some(param), Some(arg)) = (function.params.get(index).copied(), args.get(index))
+        else {
             return Ok(StaticArgumentKind::AsIs);
         };
-        let target_ty =
-            self.own_generic_target(self.function_local_decl(function, param)?.ty, pinned);
+        let declared_ty = self.function_local_decl(function, param)?.ty;
+        if let Some(pin) = pinned
+            && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &pin.bindings)
+        {
+            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+        }
+        let target_ty = self.own_generic_target(declared_ty, pinned);
         Ok(
             if self.member_borrows_callback(function, param, target_ty) {
                 StaticArgumentKind::BorrowedCallback {
@@ -1098,6 +1149,11 @@ impl FunctionEmitter<'_> {
             return Ok(StaticArgumentKind::AsIs);
         };
         let declared_ty = self.function_local_decl(function, param)?.ty;
+        if let Some(call) = pinned
+            && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &call.bindings)
+        {
+            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+        }
         let target_ty = self.own_generic_target(declared_ty, pinned);
         if target_ty != declared_ty
             && !matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
@@ -1186,10 +1242,6 @@ impl FunctionEmitter<'_> {
         if !matches!(function.origin, HirOrigin::ClassMethod { .. }) {
             return Ok(None);
         }
-        let class_params = self.callee_class_type_params(function);
-        if class_params.is_empty() || !self.type_mentions_any(function.return_ty, &class_params) {
-            return Ok(None);
-        }
         // The receiver is `args[0]` for every emitted method call; see the
         // `ClassMethod` arm of `rendered_call`, which splits it off first.
         let Some(receiver) = args.first() else {
@@ -1200,6 +1252,10 @@ impl FunctionEmitter<'_> {
             && !matches!(function.origin, HirOrigin::ClassMethod { class, .. } if class == *name)
         {
             return Ok(Some(self.operand_ty(receiver)?));
+        }
+        let class_params = self.callee_class_type_params(function);
+        if class_params.is_empty() || !self.type_mentions_any(function.return_ty, &class_params) {
+            return Ok(None);
         }
         let ordered = self.callee_class_type_param_names(function);
         let Some(receiver_ty) =
@@ -1213,7 +1269,23 @@ impl FunctionEmitter<'_> {
         if !bindings.all_concrete() {
             return Ok(None);
         }
-        Ok(substituted_type_id(self.mir, function.return_ty, &bindings))
+        let own_params = function
+            .type_params
+            .iter()
+            .map(|type_param| type_param.name)
+            .filter(|name| !class_params.contains(name))
+            .collect::<HashSet<_>>();
+        // The receiver says nothing about a parameter of the method's own.
+        if self.type_mentions_any(function.return_ty, &own_params) {
+            return Ok(substituted_type_id(self.mir, function.return_ty, &bindings));
+        }
+        // `T | null` at `T = string | undefined` is a type the program may not
+        // spell anywhere.
+        Ok(crate::generic_bindings::substituted_type_id_interning(
+            self.mir,
+            function.return_ty,
+            &bindings,
+        ))
     }
 
     /// The receiver of a class method call, seen as an instance of the

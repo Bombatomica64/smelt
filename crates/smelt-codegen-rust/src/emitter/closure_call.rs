@@ -421,7 +421,7 @@ impl FunctionEmitter<'_> {
                 self.dynamic_callable_dispatch_expr(
                     &callee_text,
                     &smelt_call_args,
-                    self.prototype_method_not_callable(callee).as_deref(),
+                    self.callee_spelling(callee).as_deref(),
                 )?,
             )?;
             let unknown_ty = self.type_id(Type::Unknown)?;
@@ -529,8 +529,14 @@ impl FunctionEmitter<'_> {
         // The receiver is `this` for an object's own member; a function's
         // `call`/`apply` installs its own `this` inside, over this one. The
         // guard lives across the dispatch.
-        let dispatch =
-            self.dynamic_callable_dispatch_expr(&RustExpr::path("smelt_method"), &args_expr, None)?;
+        let callee = self
+            .callee_spelling(receiver)
+            .map(|name| format!("{name}.{method_name}"));
+        let dispatch = self.dynamic_callable_dispatch_expr(
+            &RustExpr::path("smelt_method"),
+            &args_expr,
+            callee.as_deref(),
+        )?;
         let call_text = RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "{{ let smelt_receiver = {receiver_text}; let _smelt_this_guard = smelt_push_this(smelt_receiver.clone()); let smelt_method = smelt_function_method(smelt_receiver, {method_name:?}); {dispatch} }}",
             receiver_text = receiver_text.delimited(), dispatch = dispatch.delimited()
@@ -565,7 +571,7 @@ impl FunctionEmitter<'_> {
             self.dynamic_callable_dispatch_expr(
                 &callee_text,
                 &args_expr,
-                self.prototype_method_not_callable(callee).as_deref(),
+                self.callee_spelling(callee).as_deref(),
             )?,
         )
     }
@@ -642,7 +648,12 @@ impl FunctionEmitter<'_> {
                     {
                         match zero_defaulted {
                             Some(value) => RustExpr::loose(format!("&mut ({})", value.delimited())),
-                            None => self.mutable_reference_argument_expr(arg, *param, None)?,
+                            None => match self
+                                .container_handle_argument(args, index, *param, None)?
+                            {
+                                Some(value) => value,
+                                None => self.mutable_reference_argument_expr(arg, *param, None)?,
+                            },
                         }
                     } else if abi_function.as_ref().map_or_else(
                         || {
@@ -1011,7 +1022,7 @@ impl FunctionEmitter<'_> {
             self.dynamic_callable_dispatch_expr(
                 &erased_callee,
                 args_text,
-                self.prototype_method_not_callable(callee).as_deref(),
+                self.callee_spelling(callee).as_deref(),
             )?,
         )?;
         if matches!(self.mir.types.get(dest_ty), Some(Type::Function(_))) {

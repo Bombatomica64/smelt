@@ -541,9 +541,9 @@ macro_rules! op_group_transcribed {
             /// Format a number with one of `Number.prototype`'s formatting
             /// methods (`toFixed`, `toPrecision`, `toExponential`, `toString(radix)`).
             ///
-            /// An argument outside the method's range is a `RangeError`, so the op
-            /// is fallible unless the frontend proved the argument is absent or a
-            /// constant inside that range.
+            /// An argument outside the method's range is a `RangeError`. The op
+            /// tests for it unless the frontend proved the argument is absent or
+            /// a constant inside that range.
             NumericFormat {
                 /// Which method.
                 method: [$crate::NumericFormatMethod],
@@ -554,8 +554,6 @@ macro_rules! op_group_transcribed {
                 /// Whether the argument can fall outside the method's range.
                 digits_checked: [bool],
             }
-                fallible(*digits_checked)
-                call(format!("@number_{}", method.js_name()))
                 => (format!("numeric_format {} {operand}, {digits:?} checked={digits_checked:?}", method.js_name()));
             /// Parse an integer from a string with a JavaScript-style numeric radix.
             ParseIntRadix {
@@ -603,6 +601,15 @@ macro_rules! op_group_transcribed {
                 operand: one,
             }
                 => (format!("string_normalize_{form} {operand}"));
+            /// Normalize a string to a form only known at run time. A form that
+            /// is none of the four throws a `RangeError`; an absent one is NFC.
+            StringNormalizeTo {
+                /// String operand to normalize.
+                operand: one,
+                /// The name of the form.
+                form: one,
+            }
+                => (format!("string_normalize_to {operand}, {form}"));
             /// JavaScript `Object.prototype.toString.call(operand)`: the classic
             /// `"[object Tag]"` type probe. Resolves the tag from the erased value's
             /// runtime variant and host identity markers (see the runtime
@@ -786,6 +793,18 @@ macro_rules! op_group_transcribed {
                 count_checked: [bool],
             }
                 => (format!("string_repeat {operand}, {count}{}", if *count_checked { " checked" } else { "" }));
+            /// The string of the numbers `codes`, each one UTF-16 code unit or one code
+            /// point: `String.fromCharCode(a, b)` / `String.fromCodePoint(a, b)`.
+            ///
+            /// Every operand is already a number. A call that spreads a list hands
+            /// over the list itself, through [`ExprKind::PrimitiveCast`].
+            StringFromCodes {
+                /// What one number stands for.
+                kind: [$crate::TextCodeKind],
+                /// The numbers, in order.
+                codes: many,
+            }
+                => (format!("{kind} {}", codes.join(", ")));
             /// Pad a string to a target length.
             StringPad {
                 /// Padding side.
@@ -1252,6 +1271,7 @@ macro_rules! op_group_transcribed {
                 /// Operation arguments (name; name and value; or a callback).
                 args: many,
             }
+                fresh(true)
                 => (format!("form_data_{op} {}{}", form, tail(", ", ", ", &args)));
             /// `new Response(body?, init?)`.
             ///
@@ -1548,6 +1568,8 @@ macro_rules! op_group_transcribed {
             ListCallback {
                 /// List callback operation to apply.
                 op: [$crate::ListCallbackOp],
+                /// Which elements are visited when the callback changes the list.
+                walk: [$crate::ListWalk],
                 /// List value to process.
                 list: one @CALLED,
                 /// Closure or callable value.
@@ -1561,14 +1583,17 @@ macro_rules! op_group_transcribed {
                         | $crate::ListCallbackOp::Filter
                         | $crate::ListCallbackOp::FlatMap
                 ))
-                => (format!("list_{op} {list}, {callback}"));
+                => (format!("list_{op} {list}, {callback}{}", if matches!(walk, $crate::ListWalk::Iterator) { " iterator" } else { "" }));
             /// Build a sparse-like unknown list from a numeric length.
             ListFromLength {
                 /// Numeric length source.
                 length: one @READ,
+                /// Whether `length` can be one no array has, which `new Array`
+                /// throws a `RangeError` for (`Array.from` rounds it instead).
+                length_checked: [bool],
             }
                 fresh(true)
-                => (format!("list_from_length {length}"));
+                => (format!("list_from_length {length}{}", if *length_checked { " checked" } else { "" }));
             /// An EMPTY list with room reserved for `capacity` elements. No
             /// frontend produces it: MIR's `ListAscendingFill` rewrites a
             /// [`ListFromLength`](Self::ListFromLength) into it once it proves
@@ -1577,9 +1602,11 @@ macro_rules! op_group_transcribed {
             ListWithCapacity {
                 /// Numeric capacity; floored and clamped at zero like a length.
                 capacity: one @READ,
+                /// [`ListFromLength`](Self::ListFromLength)'s `length_checked`.
+                capacity_checked: [bool],
             }
                 fresh(true)
-                => (format!("list_with_capacity {capacity}"));
+                => (format!("list_with_capacity {capacity}{}", if *capacity_checked { " checked" } else { "" }));
             /// Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
                 /// Numeric length source.
@@ -1649,6 +1676,20 @@ macro_rules! op_group_transcribed {
                         items.join(", ")
                     )
                 );
+            /// Set a list's length (`xs.length = n`): a smaller one drops the
+            /// elements from it onward, a larger one fills the new slots with
+            /// the element type's default, as a store past the end does.
+            ListResize {
+                /// List value to mutate.
+                list: one @RECV_MUT,
+                /// The number of elements it is to have.
+                length: one @READ,
+                /// Whether `length` can be one no array has, which throws a
+                /// `RangeError`.
+                length_checked: [bool],
+            }
+                mutates(Some(list))
+                => (format!("list_resize {list}, {length}{}", if *length_checked { " checked" } else { "" }));
             /// Fill a list range with one value.
             ListFill {
                 /// List value to mutate.
@@ -2974,6 +3015,50 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@list_check".to_owned())
                 => (format!("list_check {list}"));
+            /// A check, before a write of a member of an erased value inside a
+            /// `try`, that the value can hold the member: an absent or a
+            /// primitive one cannot, and the write then throws a `TypeError`.
+            ///
+            /// MIR lowering places it (`lower::passes::erased_reads`) so that
+            /// throw has the handler's unwind edge. It answers nothing.
+            PropertyWriteCheck {
+                /// The erased value written to.
+                receiver: one @READ,
+                /// The member's key.
+                key: one @READ,
+            }
+                fallible(true)
+                call("@property_write_check".to_owned())
+                => (format!("property_write_check {receiver}, {key}"));
+            /// A check, before a statement that reads a property inside a `try`,
+            /// that the property holds a value of the type it is read at. One a
+            /// view of the object left with another value throws a `TypeError`.
+            ///
+            /// MIR lowering places it (`lower::passes::erased_reads`) where the
+            /// statement itself cannot have the handler's unwind edge. It answers
+            /// nothing.
+            PropertyReadCheck {
+                /// The property read.
+                read: one @READ,
+            }
+                fallible(true)
+                call("@property_read_check".to_owned())
+                => (format!("property_read_check {read}"));
+            /// A check that an erased value has the method an operation stands
+            /// for: an absent value, and one without it, throw a `TypeError`.
+            /// It answers nothing.
+            ///
+            /// MIR lowering places it before the operation
+            /// (`ExprKind::MethodReceiver`).
+            MethodCheck {
+                /// The receiver of the call.
+                receiver: one @READ,
+                /// The method's name.
+                method: [String],
+                /// The call's callee, as the `TypeError` names it.
+                callee: [String],
+            }
+                => (format!("method_check {receiver}.{method} ({callee})"));
             /// Python's `d[k]` read, which raises `KeyError` on a missing key.
             PythonDictRead {
                 /// The dictionary.

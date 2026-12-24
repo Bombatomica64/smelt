@@ -122,6 +122,17 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
                 ))));
             }
+            // A record handed in as another record type its object is seen at
+            // (`crate::structural_views`) is searched for as that object.
+            if self.sees_in_place(needle_ty, item_ty) {
+                let needle = self.rendered_at_type(
+                    &self.operand_expr(item)?,
+                    needle_ty,
+                    item_ty,
+                    &self.render_scope(),
+                )?;
+                return Ok(list_text.postfix(format!(".contains(&{})", needle.tight())));
+            }
             // An erased side can hold a value of the other side's type (an
             // `unknown[]` holding functions searched for `sameFn`), so both
             // sides meet as erased values and compare with SameValueZero. A
@@ -1038,6 +1049,33 @@ impl FunctionEmitter<'_> {
                 replacement_text = replacement_text.delimited()
             )))
         }
+    }
+
+    /// `list.length = n`: the list cut to `length` elements, or grown to it with
+    /// the value a store past the end leaves in a slot nothing wrote.
+    pub(super) fn list_resize_expr(
+        &self,
+        list: &Operand,
+        length: &Operand,
+        length_checked: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::List(item_ty)) = self.mir.types.get(self.operand_ty(list)?) else {
+            return Err(EmitError::new("array length receiver must be a list"));
+        };
+        let receiver =
+            if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list {
+                self.local_value(*local)?
+            } else {
+                self.operand_expr(list)?
+            };
+        // The length is read before the write borrow. Each new slot makes its
+        // own value, because a cloned list would be one array in every slot.
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_length = {length}; {receiver}.resize_with(smelt_length, || {hole}); }}",
+            length = self.array_length_expr(length, length_checked)?.delimited(),
+            receiver = list_write_expr(&receiver).tight(),
+            hole = self.element_missing_value(item_ty)?.delimited()
+        )))
     }
 
     /// One inserted item as the list of `list_ty` stores it: an element at

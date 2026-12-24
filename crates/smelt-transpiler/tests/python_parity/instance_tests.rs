@@ -51,3 +51,33 @@ fn isinstance_of_a_type_parameter() -> TestResult {
         format!("a call no longer passes its own type:\n{calls}"),
     )
 }
+
+/// Behaviour, against `CPython`: an optional `T` that a test found to be an
+/// instance, passed where a `T` is wanted: appended, inserted, stored by key,
+/// passed on and returned; tested against one class, several, a container and
+/// a class of the program; after `continue`, in a lambda, and in a loop that
+/// stores the name again.
+///
+/// Type preservation: the functions stay generic.
+#[test]
+fn a_tested_optional_is_present() -> TestResult {
+    let program = verified_program("isinstance_proves_present")?;
+    for name in [
+        "keep",
+        "keep_several",
+        "keep_list",
+        "keep_named",
+        "store",
+        "named",
+        "forward",
+        "kept",
+        "later",
+        "again",
+    ] {
+        ensure(
+            program.contains(&format!("pub(crate) fn {name}<")),
+            format!("`{name}` is no longer generic"),
+        )?;
+    }
+    Ok(())
+}

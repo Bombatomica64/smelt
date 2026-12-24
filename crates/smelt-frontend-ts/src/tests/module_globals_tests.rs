@@ -466,24 +466,44 @@ export function get(key: string): number {
 }
 
 #[test]
-fn a_nested_write_through_a_non_primitive_global_is_a_named_blocker() -> Result<(), String> {
-    // `cache[a][b] = v` still blocks. The inner `cache[a]` has to produce a
-    // value, and whether that value shares storage with the cell is the
-    // handle-versus-value question `Place::Global` avoids asking — guessing it
-    // loses the write for one of the two container representations with no
-    // diagnostic. The blocker names the shape rather than the family.
+fn a_nested_write_through_a_global_reaches_its_one_slot() -> Result<(), String> {
+    // `buckets[outer][inner] = v` writes inside the object the module declares
+    // once, so the binding is the slot the reader sees, not a folded copy.
     let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
+    let module_id = lower_ok(
         ts!(r"
-let buckets: Record<string, Record<string, string>> = {};
+const buckets: Record<string, Record<string, string>> = { o: {} };
 
 export function put(outer: string, inner: string, value: string): void {
-  buckets[outer][inner] = value;
+  buckets[outer]![inner] = value;
+}
+
+export function get(outer: string, inner: string): string | undefined {
+  return buckets[outer]![inner];
 }
 "),
         &mut ctx,
     )?;
-    assert_unsupported_ts(&errors, "written through a nested projection")
+    let module = module(&ctx, module_id)?;
+    let mut slots = Vec::new();
+    for name in ["put", "get"] {
+        let body = function_body(&ctx, named_function_item(&ctx, module, name)?)?;
+        slots.push(
+            body.exprs
+                .iter()
+                .find_map(|expr| match expr.kind {
+                    ExprKind::GlobalGet { item } => Some(item),
+                    _ => None,
+                })
+                .ok_or_else(|| format!("`{name}` does not read a module slot"))?,
+        );
+    }
+    ensure!(
+        matches!(slots.as_slice(), [put, get] if put == get),
+        "the write and the read name different slots: {slots:?}"
+    );
+    ensure!(smelt_hir::validate(&ctx.krate).is_empty());
+    Ok(())
 }
 
 #[test]

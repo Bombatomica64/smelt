@@ -290,7 +290,7 @@ fn build_writes_a_typedness_sidecar() -> TestResult {
     )?;
     fs::write(
         dir.join("Smelt.toml"),
-        "[project]\nname = \"typedness-cli\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"main.ts\"]\n\n[output]\ntarget = \"out\"\n\n[runtime]\nclone-strategy = \"aggressive\"\n",
+        "[project]\nname = \"typedness-cli\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"main.ts\"]\n\n[output]\ntarget = \"out\"\n",
     )?;
     let (ok, _, stderr) = run(dir, &["build"])?;
     ensure(ok, stderr)?;

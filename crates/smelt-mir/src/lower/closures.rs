@@ -421,7 +421,7 @@ macro_rules! define_closure_carrying_operands {
         /// must say here whether its result can carry a closure.
         fn closure_carrying_operands(value: &Rvalue) -> Vec<&Operand> {
             match value {
-                Rvalue::Use(source) => vec![source],
+                Rvalue::Use(source) | Rvalue::StoreBack(source) => vec![source],
                 Rvalue::List(items) | Rvalue::Set(items) | Rvalue::Tuple(items) => {
                     items.iter().collect()
                 }
@@ -440,6 +440,7 @@ macro_rules! define_closure_carrying_operands {
                 | Rvalue::Closure { .. }
                 | Rvalue::GlobalGet { .. }
                 | Rvalue::GlobalSet { .. }
+                | Rvalue::GlobalTextPush { .. }
                 | Rvalue::Await(..) => Vec::new(),
                 $(Rvalue::$name $({ $($field: _,)* })? => Vec::new(),)*
             }

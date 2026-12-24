@@ -19,6 +19,11 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;
 mod narrowing;
@@ -523,7 +528,7 @@ pub fn to_hir_with_options(
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
     // `import X = A.B` reads `A.B` where its references stand, which is
     // what JavaScript's copy reads when `A.B` is a namespace object.
-    let key = ModuleKey::of_path(path);
+    let key = ctx.module_key(path);
     let copied_aliases = shapes
         .imported_aliases
         .iter()
@@ -579,14 +584,11 @@ pub fn to_hir_with_options(
     if let Some((start, read)) = ctx
         .early_reads
         .absent_members
-        .get(&ModuleKey::of_path(path))
+        .get(&key)
         .and_then(|reads| reads.first_key_value())
     {
         let end = start.saturating_add(u32::try_from(read.len()).unwrap_or(0));
-        let message = if ctx
-            .module_graph
-            .names_namespace(&ModuleKey::of_path(path), read)
-        {
+        let message = if ctx.module_graph.names_namespace(&key, read) {
             format!(
                 "`{read}` can be read before its first namespace block runs, when it is \
                  still `undefined`; reading a namespace before its declaration is not \
@@ -815,11 +817,8 @@ pub fn declare_early_bindings(
     ctx: &mut HirCtx,
     options: FrontendOptions<'_>,
 ) -> Result<(), Vec<SmeltError>> {
-    let Some(early) = ctx
-        .early_declarations
-        .get(&ModuleKey::of_path(path))
-        .cloned()
-    else {
+    let key = ctx.module_key(path);
+    let Some(early) = ctx.early_declarations.get(&key).cloned() else {
         return Ok(());
     };
     if is_generated_declaration_file(path, source) {
@@ -876,7 +875,7 @@ fn link_module<'a>(
     checker: Option<&smelt_ts_model::TsTypeFacts>,
 ) {
     let mut record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
-    let key = ModuleKey::of_path(path);
+    let key = ctx.module_key(path);
     if let Some(recorded) = ctx.module_graph.module(&key) {
         record.adopt_graph_facts(recorded);
     }
@@ -933,8 +932,9 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
         return;
     };
+    let key = ctx.module_key(path);
     ctx.module_graph.record(
-        ModuleKey::of_path(path),
+        key,
         ModuleRecord::collect(&program, declaration_file, shapes),
     );
     if !declaration_file {
@@ -959,13 +959,12 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
         .filter(|(namespace_path, namespace)| !namespace_path.contains('.') && !namespace.merged)
         .map(|(namespace_path, _)| namespace_path.clone())
         .collect();
-    ctx.module_references.insert(
-        ModuleKey::of_path(path),
-        ModuleReferences::collect(&program, namespaces),
-    );
+    let key = ctx.module_key(path);
+    ctx.module_references
+        .insert(key, ModuleReferences::collect(&program, namespaces));
 }
 
-/// One way the program runs, for [`find_assignment_proofs`].
+/// One way the program runs, for [`analyze_program`].
 ///
 /// Evaluating the modules at `roots` (an entry, a test file) runs the bodies of
 /// the modules at `order`, in that order (each module's imports first, each
@@ -976,9 +975,14 @@ pub struct ProgramRun<'p> {
     pub roots: Vec<&'p str>,
     /// The paths of the modules it evaluates, in evaluation order.
     pub order: Vec<&'p str>,
+    /// Whether code outside the program can import the roots: an entry, whose
+    /// exports are the crate's surface, and not a test file.
+    pub public: bool,
 }
 
-/// Prove which reads of a module `var` or uninitialized `let` find it assigned.
+/// Decide what only the whole program says: which reads of a module `var` or
+/// uninitialized `let` find it assigned, and what importers do with an exported
+/// object literal (`literal_record_uses`).
 ///
 /// One walk of the whole program per run (`absent_reads`), over every
 /// TypeScript `(path, source, file)` of the crate. Runs once every module is
@@ -986,7 +990,7 @@ pub struct ProgramRun<'p> {
 /// ([`record_module_declarations`](crate::record_module_declarations)), before
 /// any module body lowers; a module it does not cover is walked alone when it
 /// lowers.
-pub fn find_assignment_proofs(
+pub fn analyze_program(
     sources: &[(&str, &str, FileId)],
     runs: &[ProgramRun<'_>],
     ctx: &mut HirCtx,
@@ -1010,13 +1014,20 @@ pub fn find_assignment_proofs(
     let modules: Vec<_> = parsed
         .iter()
         .map(|(path, source, program)| absent_reads::ProgramModule {
-            key: ModuleKey::of_path(path),
+            key: ctx.module_key(path),
             path: (*path).to_owned(),
             source,
             program,
         })
         .collect();
-    let keys = |paths: &[&str]| paths.iter().map(|path| ModuleKey::of_path(path)).collect();
+    let mut keys = |paths: &[&str]| -> Vec<ModuleKey> {
+        paths.iter().map(|path| ctx.module_key(path)).collect()
+    };
+    let public: Vec<ModuleKey> = runs
+        .iter()
+        .filter(|run| run.public)
+        .flat_map(|run| keys(&run.roots))
+        .collect();
     let runs: Vec<_> = runs
         .iter()
         .map(|run| absent_reads::ProgramRun {
@@ -1024,6 +1035,7 @@ pub fn find_assignment_proofs(
             order: keys(&run.order),
         })
         .collect();
+    ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
     ctx.assignment_proofs = absent_reads::program_proofs(&ctx.module_graph, &modules, &runs);
 }
 

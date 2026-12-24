@@ -90,6 +90,12 @@ impl FunctionEmitter<'_> {
                 // it stays an owned `mut` binding — matching this function's
                 // contract. Lumping `Place::Local` in here made owned rebinds emit
                 // `&mut SmeltList<…>` and then fail to accept an owned assignment.
+                // The store goes through a class handle, which any binding of it
+                // reaches.
+                Statement::AssignPlace {
+                    value: Rvalue::StoreBack(_),
+                    ..
+                } => false,
                 Statement::AssignPlace {
                     place:
                         Place::Field {
@@ -378,6 +384,75 @@ impl FunctionEmitter<'_> {
             Operand::Const(_) => self.value_at_type(operand, target)?,
         };
         Ok(RustExpr::loose(format!("&mut {text}", text = text.tight())))
+    }
+
+    /// The `&mut` argument at `index` of `args`, when it must be a handle of its
+    /// own on the container it names.
+    ///
+    /// - Another argument names the same container (`merge(list, list)`,
+    ///   `merge(o.items, o.items)`): two borrows of one place cannot live
+    ///   together.
+    /// - The container is read through a cell, a closure's capture or a field of
+    ///   a shared object: the cell's guard gives no `&mut`, and one that lives
+    ///   as long as the call panics when the callee writes the same object.
+    ///
+    /// A container is a shared handle, so the callee writes the caller's
+    /// elements through another one all the same. `None` for every other
+    /// argument, which [`Self::mutable_reference_argument_expr`] renders.
+    pub(super) fn container_handle_argument(
+        &self,
+        args: &[Operand],
+        index: usize,
+        target: TypeId,
+        callee_emission_scope: Option<&HashSet<Symbol>>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(place) = args.get(index).and_then(Self::named_place) else {
+            return Ok(None);
+        };
+        let in_cell = self.place_is_in_cell(place)?;
+        let mentions = args
+            .iter()
+            .filter(|arg| Self::named_place(arg) == Some(place))
+            .count();
+        let ty = self.place_ty(place)?;
+        let shared = matches!(
+            self.mir.types.get(ty),
+            Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _))
+        ) && !matches!(place, Place::Local(local) if self.local_is_vec_list(*local));
+        if (mentions < 2 && !in_cell)
+            || !shared
+            || ty != target
+            || !self.argument_renders_alike_across_call(ty, target, callee_emission_scope)?
+        {
+            return Ok(None);
+        }
+        let handle = self.place_expr(place)?.cloned_value();
+        Ok(Some(RustExpr::loose(if in_cell {
+            format!("&mut {{ {handle} }}", handle = handle.as_str())
+        } else {
+            format!("&mut {handle}", handle = handle.tight())
+        })))
+    }
+
+    /// Whether `place`, a local or a field, is read through a cell's guard: a
+    /// binding that closures share, here or in the function around this one, or
+    /// a field of a reference class.
+    fn place_is_in_cell(&self, place: &Place) -> Result<bool, EmitError> {
+        let root = match place {
+            Place::Local(local) | Place::Field { base: local, .. } => *local,
+            Place::Index { .. } | Place::Global { .. } => return Ok(false),
+        };
+        Ok(self.place_is_reference_class_field(place) || self.local_shared_cell(root)?.is_some())
+    }
+
+    /// The local or field `operand` names.
+    fn named_place(operand: &Operand) -> Option<&Place> {
+        match operand {
+            Operand::Copy(place) | Operand::Move(place) => {
+                matches!(place, Place::Local(_) | Place::Field { .. }).then_some(place)
+            }
+            Operand::Const(_) => None,
+        }
     }
 
     /// Whether a list of type `arg_ty` reaches a `&mut` parameter of type
@@ -885,6 +960,12 @@ impl FunctionEmitter<'_> {
         closure.blocks.iter().any(|block| {
             let statement_writes = block.statements.iter().any(|statement| match statement {
                 Statement::Assign { dest, .. } if *dest == target => true,
+                // The store goes through a class handle, which any binding of it
+                // reaches.
+                Statement::AssignPlace {
+                    value: Rvalue::StoreBack(_),
+                    ..
+                } => false,
                 Statement::AssignPlace {
                     place:
                         Place::Local(candidate)

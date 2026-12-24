@@ -361,21 +361,28 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::DoWhileStatement(do_while) => {
+                // The test runs after the body and after each `continue`: it is
+                // the loop's update block, which leaves the loop when it fails.
                 let loop_body = self.block_from_statement(&do_while.body, body)?;
-                let cond = self.condition_expression(&do_while.test, body)?;
+                let test_span = self.expression_span(&do_while.test);
+                let test_block = body.push_block(test_span);
+                let cond = self.with_stmt_block(test_block, |this| {
+                    this.condition_expression(&do_while.test, body)
+                })?;
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
                 let negated = body.push_expr(Expr {
                     kind: ExprKind::UnaryOp {
                         op: UnaryOp::Not,
                         operand: cond,
                     },
-                    ty: self.ctx.krate.types.intern(Type::Bool),
-                    span: self.span(do_while.test.span().start, do_while.test.span().end),
+                    ty: bool_ty,
+                    span: test_span,
                 });
-                let break_block =
-                    body.push_block(self.span(do_while.span.start, do_while.span.end));
+                let span = self.span(do_while.span.start, do_while.span.end);
+                let break_block = body.push_block(span);
                 body.push_stmt_to_block(break_block, Stmt::Break);
                 body.push_stmt_to_block(
-                    loop_body,
+                    test_block,
                     Stmt::If {
                         cond: negated,
                         then_block: break_block,
@@ -384,14 +391,15 @@ impl ModuleBuilder<'_> {
                 );
                 let true_expr = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(true)),
-                    ty: self.ctx.krate.types.intern(Type::Bool),
-                    span: self.span(do_while.span.start, do_while.span.end),
+                    ty: bool_ty,
+                    span,
                 });
                 body.push_stmt_to_block(
                     block,
-                    Stmt::While {
+                    Stmt::WhileUpdateBlock {
                         cond: true_expr,
                         body: loop_body,
+                        update: test_block,
                     },
                 );
                 Ok(())
@@ -457,6 +465,7 @@ impl ModuleBuilder<'_> {
                         pat,
                         iter,
                         body: loop_body,
+                        walk: smelt_hir::ListWalk::Iterator,
                     },
                 );
                 Ok(())
@@ -474,6 +483,7 @@ impl ModuleBuilder<'_> {
                         pat,
                         iter,
                         body: loop_body,
+                        walk: smelt_hir::ListWalk::Iterator,
                     },
                 );
                 Ok(())
@@ -758,6 +768,10 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(());
             }
+            if let Some(assigned) = self.object_assign_statement(call, body)? {
+                body.push_stmt_to_block(block, Stmt::Expr(assigned));
+                return Ok(());
+            }
         }
         if self.assertion_library_statement(expression, body)? {
             return Ok(());
@@ -775,7 +789,6 @@ impl ModuleBuilder<'_> {
             }
             if self.try_lower_negative_bracket_write_statement(assign, body, block)?
                 || self.try_asserted_record_key_write(assign, body, block)?
-                || self.try_lower_list_length_assignment_statement(assign, body, block)?
                 || self.array_destructuring_assignment_statement(assign, body, block)?
                 || self.try_collect_callable_local_prop(assign, body, block)?
             {
@@ -789,7 +802,8 @@ impl ModuleBuilder<'_> {
                 return Ok(());
             }
             let (target, value) = self.assignment_parts(assign, body)?;
-            body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            let store = self.store_statement(target, value, body);
+            body.push_stmt_to_block(block, store);
             return Ok(());
         }
         if let Expression::UnaryExpression(unary) = expression
@@ -805,7 +819,8 @@ impl ModuleBuilder<'_> {
                 return Ok(());
             }
             let (target, value) = self.update_parts(update, body)?;
-            body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            let store = self.store_statement(target, value, body);
+            body.push_stmt_to_block(block, store);
             return Ok(());
         }
         if let Expression::YieldExpression(yield_expr) = expression
@@ -933,7 +948,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let (target, value) = self.assignment_parts(assign, body)?;
-        body.push_stmt_to_block(block, Stmt::Assign { target, value });
+        let store = self.store_statement(target, value, body);
+        body.push_stmt_to_block(block, store);
         let null_expr = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty: self.ctx.krate.types.intern(Type::UNDEFINED),

@@ -3,6 +3,34 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
+    /// Emits [`Rvalue::StoreBack`]: stores `changed` into `place` where reading
+    /// the place converted it.
+    ///
+    /// Only a field whose type mentions the parameters of its class is
+    /// converted, and only by a handle that is a view of an object built at
+    /// other arguments, which the handle knows at run time.
+    fn emit_store_back(
+        &self,
+        place: &Place,
+        changed: &Operand,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let Place::Field { base, field } = place else {
+            return Ok(());
+        };
+        let base_ty = self.local_decl(*base)?.ty;
+        if !self.field_goes_through_accessors(*base, base_ty)
+            || !crate::class_widening::is_generic_field(self.mir, base_ty, *field)
+        {
+            return Ok(());
+        }
+        let handle = self.local_value(*base)?;
+        out.push_str(&format!("    if {}.smelt_is_view() {{\n", handle.tight()));
+        self.emit_assign_place_statement(place, &Rvalue::Use(changed.clone()), out)?;
+        out.push_str("    }\n");
+        Ok(())
+    }
+
     /// Emits an assignment to a local, field, or index place.
     pub(in crate::emitter) fn emit_assign_place_statement(
         &self,
@@ -10,6 +38,9 @@ impl FunctionEmitter<'_> {
         value: &Rvalue,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if let Rvalue::StoreBack(changed) = value {
+            return self.emit_store_back(place, changed, out);
+        }
         match place {
             // A write through a module-level mutable global goes straight into
             // the cell; see `global_place_assign_expr` for why it must not go
@@ -38,6 +69,29 @@ impl FunctionEmitter<'_> {
         }
 
         let dest_ty = self.place_ty(place)?;
+        // `place = place + piece` on a string, as `smelt_mir::opt::AppendInPlace`
+        // leaves it.
+        if let Rvalue::Binary {
+            op: smelt_hir::BinOp::Add,
+            lhs: Operand::Copy(read),
+            rhs: piece,
+        } = value
+            && read == place
+            && self.mir.types.get(dest_ty).is_some_and(Type::is_text)
+        {
+            let target = self.assignment_place_target(place)?;
+            let receiver = match (place, target.guarded_cell()) {
+                (Place::Local(_), Some(cell)) => cell.guard_expr(),
+                // A field access takes a method call as it stands.
+                (Place::Field { .. }, _) => RustExpr::chain(target.text().as_str()),
+                _ => target.text().clone(),
+            };
+            let statement = self.text_append_statement(piece, |text| {
+                format!("{}.push_str({text})", receiver.tight())
+            })?;
+            out.push_str(&format!("    {statement}\n"));
+            return Ok(());
+        }
         let (rendered, value_mut_borrows) = self.binding_uses.mut_borrows_while(|| {
             if let Place::Local(local) = place {
                 self.local_value_expr(*local, value, dest_ty)
@@ -145,37 +199,36 @@ impl FunctionEmitter<'_> {
     }
 
     /// A write to a field that needs more than a plain assignment.
-    /// The store of `value` under `key` into the map local `base` (of type
+    /// The store of `value` under `key` into the map `base_text` (of type
     /// `base_ty`, keyed by `key_ty`), as one Rust expression.
     ///
     /// A string-keyed record of ERASED values is where an object literal's
     /// accessors live (`{ __smelt_get, __smelt_setter }` markers), so its write
     /// is JavaScript's [[Set]], `smelt_record_put`: a stored setter runs, with
     /// the record as `this`. Every other map stores the value directly.
-    fn dict_store_text(
+    pub(in crate::emitter) fn dict_store_text(
         &self,
-        base: LocalId,
+        base_text: &RustExpr,
         base_ty: TypeId,
         key_ty: TypeId,
         key_text: &RustExpr,
         value: &RustExpr,
-    ) -> Result<String, EmitError> {
-        let base_text = self.local_mut_value(base)?;
+    ) -> String {
         if self.map_op_uses_smelt_record(base_ty, key_ty) && self.dict_holds_erased_values(base_ty)
         {
-            return Ok(format!(
+            return format!(
                 "smelt_record_put(&{base_text}, {key_text}, {value})",
                 base_text = base_text.tight(),
                 key_text = key_text.delimited(),
                 value = value.delimited()
-            ));
+            );
         }
-        Ok(format!(
+        format!(
             "{base_text}.insert({key_text}, {value})",
             base_text = base_text.tight(),
             key_text = key_text.delimited(),
             value = value.delimited()
-        ))
+        )
     }
 
     /// Answers whether the statement is complete; `false` hands it to the shared tail of
@@ -261,7 +314,13 @@ impl FunctionEmitter<'_> {
             let key_text = self.dict_field_key_expr(*key, field)?;
             out.push_str(&format!(
                 "    {};\n",
-                self.dict_store_text(base, base_ty, *key, &key_text, &rendered_value)?
+                self.dict_store_text(
+                    &self.local_mut_value(base)?,
+                    base_ty,
+                    *key,
+                    &key_text,
+                    &rendered_value
+                )
             ));
             return Ok(true);
         }
@@ -291,12 +350,32 @@ impl FunctionEmitter<'_> {
             let unknown_ty = self.type_id(Type::Unknown)?;
             let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
             let field_name = self.symbol_source_name(field)?;
-            let union_text = self.union_rust_type(base_ty)?;
+            let union_text = union::union_name(base_ty);
             let erased = self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
             out.push_str(&format!(
                 "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}\n",
                 self.local_mut_value(base)?.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited()
             ));
+            return Ok(true);
+        }
+        // A receiver of a type parameter this scope spells as a Rust generic
+        // is opaque: the write crosses the same way. An object converts back to
+        // itself, so the write lands on it.
+        if self.is_lifted_type_param(base_ty) {
+            let unknown_ty = self.type_id(Type::Unknown)?;
+            let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
+            let field_name = self.symbol_source_name(field)?;
+            let erased = self.erase(&Operand::Copy(Place::Local(base)))?;
+            let written = self.rendered_at_type(
+                &RustExpr::path("smelt_erased"),
+                unknown_ty,
+                base_ty,
+                &self.render_scope(),
+            )?;
+            out.push_str(&self.carrier_format(self.carrier()?, format_args!(
+                "    {{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {written}; }}\n",
+                self.local_mut_value(base)?.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited(), written = written.delimited()
+            )));
             return Ok(true);
         }
         if matches!(
@@ -310,8 +389,9 @@ impl FunctionEmitter<'_> {
             // A JavaScript array is an object with named properties too, so
             // an ARRAY receiver stores the property in the array's side
             // table (`SmeltArray::set_named_property`) and stays an array.
-            // The fallback arm — a primitive receiver, where JavaScript
-            // silently discards the write — keeps replacing the value.
+            // The fallback arm throws for an absent value and a primitive,
+            // which hold no property (`smelt_set_non_object_property`), after
+            // the assigned value was evaluated.
             //
             // The SOURCE property name, not the Rust-mangled symbol. An
             // erased object is a keyed map whose keys are JavaScript
@@ -358,7 +438,7 @@ impl FunctionEmitter<'_> {
                     String::new()
                 };
                 out.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value.clone());{view_write}{static_write} }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => {{ *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([({field_name:?}.to_owned(), smelt_value)]))); }} }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
+                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value.clone());{view_write}{static_write} }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => smelt_set_non_object_property(other, {field_name:?}, smelt_value) }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
                 )));
                 return Ok(true);
             }
@@ -370,11 +450,11 @@ impl FunctionEmitter<'_> {
             // one-property record, so `(f as any).x = 1` lost `f`.
             if value.reads_local(base) {
                 out.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => {{ *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([({field_name:?}.to_owned(), smelt_value)]))); }} }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
+                    "    {{ let smelt_value = {rendered_value}; match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), smelt_value); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, smelt_value); }}, other => smelt_set_non_object_property(other, {field_name:?}, smelt_value) }} }}\n", rendered_value = rendered_value.delimited(), base_text = base_text.tight()
                 )));
             } else {
                 out.push_str(&self.carrier_format(self.carrier()?, format_args!(
-                    "    match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, {rendered_value}); }}, other => {{ *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([({field_name:?}.to_owned(), {rendered_value})]))); }} }}\n", base_text = base_text.tight(), rendered_value = rendered_value.delimited()
+                    "    match &mut {base_text} {{ SmeltUnknown::Object(smelt_map) => {{ smelt_object_put(smelt_map, {field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Array(smelt_values) => {{ smelt_values.set_named_property({field_name:?}.to_owned(), {rendered_value}); }}, SmeltUnknown::Function(smelt_function) => {{ smelt_set_function_property(smelt_function, {field_name:?}, {rendered_value}); }}, other => smelt_set_non_object_property(other, {field_name:?}, {rendered_value}) }}\n", base_text = base_text.tight(), rendered_value = rendered_value.delimited()
                 )));
             }
             return Ok(true);
@@ -440,7 +520,13 @@ impl FunctionEmitter<'_> {
                 };
                 out.push_str(&format!(
                     "    {};\n",
-                    self.dict_store_text(base, base_ty, *key, &key_text, &rendered_value)?
+                    self.dict_store_text(
+                        &self.local_mut_value(base)?,
+                        base_ty,
+                        *key,
+                        &key_text,
+                        &rendered_value
+                    )
                 ));
             }
             Some(Type::List(item)) => {
@@ -462,8 +548,8 @@ impl FunctionEmitter<'_> {
                 let index_text =
                     self.normalized_index_expr(&base_read.postfix(".len()"), index, negative)?;
                 // Growing past the end leaves JS *holes*, which read as
-                // `undefined`, not `null` (see `array_hole_value`).
-                let default_value = self.array_hole_value(*item)?;
+                // `undefined`, not `null` (see `element_missing_value`).
+                let default_value = self.element_missing_value(*item)?;
                 // The assigned value is bound before the write for the same
                 // reason the index is: `a[i] = a[j]` would otherwise evaluate
                 // a READ borrow of the same shared cell whose guard is still
@@ -490,7 +576,7 @@ impl FunctionEmitter<'_> {
                     return Ok(());
                 }
                 out.push_str(&format!(
-                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {base_mut}.resize(smelt_assign_index, {default_value}); }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight(), default_value = default_value.delimited()
+                    "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; let smelt_assign_len = {base_read}.len(); if smelt_assign_index < smelt_assign_len {{ {base_mut}[smelt_assign_index] = smelt_assign_value; }} else {{ if smelt_assign_index > smelt_assign_len {{ {base_mut}.resize_with(smelt_assign_index, || {default_value}); }} {base_mut}.push(smelt_assign_value); }} }}\n", index_text = index_text.delimited(), rendered_value = rendered_value.delimited(), base_read = base_read.tight(), base_mut = base_mut.tight(), default_value = default_value.delimited()
                 ));
             }
             Some(Type::Tuple(items)) => {
@@ -507,6 +593,16 @@ impl FunctionEmitter<'_> {
                 ));
             }
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
+                // Objects of known types keep them, and stay the objects the
+                // rest of the program holds.
+                if let Some(statement) =
+                    self.concrete_union_keyed_assign_expr(base, index, value)?
+                {
+                    out.push_str("    ");
+                    out.push_str(statement.as_str());
+                    out.push('\n');
+                    return Ok(());
+                }
                 let rendered_value =
                     self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
                 let index_ty = self.operand_ty(index)?;
@@ -530,7 +626,7 @@ impl FunctionEmitter<'_> {
                 // A union with no generated enum still renders as
                 // `SmeltUnknown` and keeps the direct call below.
                 if self.concrete_union_members(base_ty).is_some() {
-                    let union_text = self.union_rust_type(base_ty)?;
+                    let union_text = union::union_name(base_ty);
                     let erased =
                         self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
                     out.push_str(&format!(

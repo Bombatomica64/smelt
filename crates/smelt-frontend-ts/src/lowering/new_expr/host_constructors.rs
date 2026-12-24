@@ -235,7 +235,10 @@ impl ModuleBuilder<'_> {
                             self.erase_with(ErasureReason::UntypedBuiltin, "new Buffer(size)");
                         let list_ty = self.ctx.krate.types.intern(Type::List(unknown_ty));
                         body.push_expr(Expr {
-                            kind: ExprKind::ListFromLength { length: value },
+                            kind: ExprKind::ListFromLength {
+                                length: value,
+                                length_checked: false,
+                            },
                             ty: list_ty,
                             span,
                         })

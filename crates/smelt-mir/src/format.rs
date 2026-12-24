@@ -261,6 +261,7 @@ macro_rules! define_rvalue_text {
         fn rvalue_text(rvalue: &Rvalue) -> String {
             match rvalue {
                 Rvalue::Use(operand) => operand_text(operand),
+                Rvalue::StoreBack(operand) => format!("store_back {}", operand_text(operand)),
                 Rvalue::DictEntryPush { entry, item, absent } => {
                     let push = format!("dict_entry_push {}, {}", operand_text(entry), operand_text(item));
                     absent.as_ref().map_or_else(|| push.clone(), |message| format!("{push} else {message:?}"))
@@ -396,6 +397,9 @@ macro_rules! define_rvalue_text {
                 Rvalue::GlobalGet { global } => format!("global_get #{global}"),
                 Rvalue::GlobalSet { global, value: stored } => {
                     format!("global_set #{global} = {}", operand_text(stored))
+                }
+                Rvalue::GlobalTextPush { global, piece } => {
+                    format!("global_text_push #{global}, {}", operand_text(piece))
                 }
                 Rvalue::Await(operand) => format!("await {}", operand_text(operand)),
                 $(

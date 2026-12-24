@@ -1,0 +1,13 @@
+box 3
+map1 u
+2 a,c 3 a,b,c 4 4
+box 8 map2 w
+2 3 -1
+list1 text2 null undefined
+map2 AB null
+a b+c
+map1 box3
+set1 box4
+held7
+list1 key k s null undefined
+name n index 6 item number item boolean
