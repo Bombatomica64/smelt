@@ -124,7 +124,9 @@ impl ModuleBuilder<'_> {
             _ => return None,
         };
         let place = match body.expr_at(index)?.kind {
-            ExprKind::Literal(Literal::Float(place)) => place >= 0.0 && place.fract() == 0.0,
+            ExprKind::Literal(Literal::Float(place)) => {
+                place >= 0.0_f64 && place.fract() == 0.0_f64
+            }
             ExprKind::Literal(Literal::Int(place)) => place >= 0,
             _ => false,
         };

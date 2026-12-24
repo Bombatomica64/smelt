@@ -10,8 +10,8 @@ use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
 mod append_in_place;
-mod checked_element;
 mod captured_operands;
+mod checked_element;
 mod decided_branch;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
@@ -33,8 +33,8 @@ mod temp_copy_forwarding;
 mod unobserved_receiver_bind;
 
 pub use append_in_place::AppendInPlace;
-pub use checked_element::CheckedElement;
 pub use captured_operands::CapturedOperands;
+pub use checked_element::CheckedElement;
 pub use decided_branch::DecidedBranch;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;

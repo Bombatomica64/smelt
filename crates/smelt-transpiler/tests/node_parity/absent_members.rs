@@ -72,7 +72,7 @@ fn asserted_reads_keep_absence() -> TestResult {
     )?;
     let either = body("either");
     ensure(
-        either.matches("smelt_throw_absent").count() == 1 && !either.contains("is_none()"),
+        either.matches("smelt_throw_absent").count() == 1 && either.contains(".or("),
         format!("the second key is not read as the default of the first:\n{either}"),
     )?;
     let defaulted = body("defaulted");

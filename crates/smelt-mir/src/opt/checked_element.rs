@@ -155,10 +155,14 @@ fn checked_reads(body: MirBody<'_>, mir: &Mir, shared: &HashSet<LocalId>) -> Vec
             else {
                 continue;
             };
-            let Some((checked_in, check, present, message)) =
-                check_after(&body, block, at, *element, |later| {
-                    unobserved(later, view, types, shared)
-                })
+            let Some(FoundCheck {
+                block: checked_in,
+                at: check,
+                present,
+                message,
+            }) = check_after(&body, block, at, *element, |later| {
+                unobserved(later, view, types, shared)
+            })
             else {
                 continue;
             };
@@ -200,8 +204,19 @@ fn checked_reads(body: MirBody<'_>, mir: &Mir, shared: &HashSet<LocalId>) -> Vec
     found
 }
 
-/// The check of `element` that always follows its read at `at` of `from`: its
-/// block, its place, its temporary and its message. Only statements `quiet`
+/// A check of an element that follows its read.
+struct FoundCheck<'mir> {
+    /// Its block.
+    block: BlockId,
+    /// Its place in the block.
+    at: usize,
+    /// The temporary of the check.
+    present: LocalId,
+    /// What it throws.
+    message: &'mir AbsentMessage,
+}
+
+/// The check of `element` that always follows its read at `at` of `from`. Only statements `quiet`
 /// holds for come between them, and only jumps with one way to go: the first
 /// use of a `row` is often the condition of a loop over it.
 fn check_after<'mir>(
@@ -210,13 +225,18 @@ fn check_after<'mir>(
     at: usize,
     element: LocalId,
     quiet: impl Fn(&Statement) -> bool,
-) -> Option<(BlockId, usize, LocalId, &'mir AbsentMessage)> {
+) -> Option<FoundCheck<'mir>> {
     let (mut block, mut next) = (from, at.saturating_add(1));
     let mut seen = HashSet::new();
     while seen.insert(block.id) {
         for (place, later) in block.statements.iter().enumerate().skip(next) {
             if let Some((present, message)) = check_of(later, element) {
-                return Some((block.id, place, present, message));
+                return Some(FoundCheck {
+                    block: block.id,
+                    at: place,
+                    present,
+                    message,
+                });
             }
             if !quiet(later) {
                 return None;

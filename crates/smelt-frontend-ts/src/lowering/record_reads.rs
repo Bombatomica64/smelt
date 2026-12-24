@@ -322,11 +322,7 @@ impl ModuleBuilder<'_> {
     /// default, but not `=== undefined`. An erased or generic type (`unknown`,
     /// `T`) already represents `undefined` itself, and wrapping it in `Option`
     /// would only add a second encoding of absence.
-    pub(in crate::lowering) fn test_needs_absence(
-        &mut self,
-        ty: TypeId,
-        test: PresenceTest,
-    ) -> bool {
+    pub(in crate::lowering) fn test_needs_absence(&self, ty: TypeId, test: PresenceTest) -> bool {
         !self.is_nullishable_type(ty)
             && (self.type_is_always_truthy_object_surface(ty)
                 || test >= PresenceTest::NullishComparison

@@ -502,9 +502,10 @@ impl FunctionEmitter<'_> {
             let bare_ty = self.operand_ty(bare_operand)?;
             if self.identities_share_a_space(inner, bare_ty)
                 && let (Some(inner_identity), Some(bare_identity)) = (
-                self.reference_identity_expr(&RustExpr::path("smelt_value"), inner),
-                self.reference_identity_expr(&self.operand_expr(bare_operand)?, bare_ty),
-            ) {
+                    self.reference_identity_expr(&RustExpr::path("smelt_value"), inner),
+                    self.reference_identity_expr(&self.operand_expr(bare_operand)?, bare_ty),
+                )
+            {
                 let text = {
                     let receiver = self.operand_expr(option_operand)?;
                     receiver.postfix(format!(

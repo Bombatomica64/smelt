@@ -1027,7 +1027,12 @@ impl ModuleBuilder<'_> {
                 ty,
                 span: self.span(unary.span.start, unary.span.end),
             });
-            return Ok(Self::after_named_operand(operand, &unary.argument, name, body));
+            return Ok(Self::after_named_operand(
+                operand,
+                &unary.argument,
+                name,
+                body,
+            ));
         }
         Ok(body.push_expr(Expr {
             kind: ExprKind::TypeofValue { value: operand },

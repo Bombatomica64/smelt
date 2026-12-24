@@ -1662,9 +1662,9 @@ impl LoweringCtx<'_> {
                     Some(value)
                 }
                 ExprKind::Field { receiver, .. } => Some(receiver),
-                ExprKind::Index { receiver, index, .. } if self.hir_expr_is_eager_safe(index)? => {
-                    Some(receiver)
-                }
+                ExprKind::Index {
+                    receiver, index, ..
+                } if self.hir_expr_is_eager_safe(index)? => Some(receiver),
                 _ => None,
             };
         }
@@ -1681,7 +1681,9 @@ impl LoweringCtx<'_> {
         let expr = self.hir_expr(expr_id)?;
         let kind = expr.kind.clone();
         let checked = |value: ExprId| -> Result<bool, LowerError> {
-            Ok(matches!(self.hir_expr(value)?.kind, ExprKind::Local(local) if passed.contains(&local)))
+            Ok(
+                matches!(self.hir_expr(value)?.kind, ExprKind::Local(local) if passed.contains(&local)),
+            )
         };
         if let ExprKind::PresentValue { value, .. } = kind {
             return checked(value);

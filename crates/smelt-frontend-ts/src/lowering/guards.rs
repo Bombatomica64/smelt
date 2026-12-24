@@ -596,7 +596,12 @@ impl ModuleBuilder<'_> {
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
             });
-            return Ok(Some(Self::after_named_operand(value, &unary.argument, answer, body)));
+            return Ok(Some(Self::after_named_operand(
+                value,
+                &unary.argument,
+                answer,
+                body,
+            )));
         }
         let expected = js_str_text(kind_lit.value);
         let Some(kind) = unknown_kind_from_typeof(&expected) else {
@@ -680,7 +685,12 @@ impl ModuleBuilder<'_> {
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
             });
-            return Ok(Some(Self::after_named_operand(value, &unary.argument, answer, body)));
+            return Ok(Some(Self::after_named_operand(
+                value,
+                &unary.argument,
+                answer,
+                body,
+            )));
         }
         let check = body.push_expr(Expr {
             kind: ExprKind::UnknownIs { value, kind },
