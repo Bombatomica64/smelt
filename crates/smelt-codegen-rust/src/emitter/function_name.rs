@@ -397,7 +397,8 @@ impl FunctionEmitter<'_> {
         // The record IS the function in JavaScript: it carries the function's
         // identity, so `===` and `Object.is` still see one object
         // (`crate::function_identity`).
-        if self.context.carries_function_identity(*class)
+        if function.is_some()
+            && self.context.carries_function_identity(*class)
             && let Some(function_value) = operand
         {
             parts.push(format!(

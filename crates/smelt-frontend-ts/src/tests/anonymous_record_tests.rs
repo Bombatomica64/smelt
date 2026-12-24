@@ -168,6 +168,33 @@ fn a_homogeneous_inline_object_type_stays_a_string_dict() -> Result<(), String> 
 }
 
 #[test]
+fn an_inline_type_declaring_a_member_of_a_builtin_value_is_a_struct() -> Result<(), String> {
+    // A string or an array is a value of these types and owns no dictionary
+    // entry of that name. A member no builtin value has at that type
+    // (`length: string`, `width: number`) leaves the dictionary.
+    for (members, is_struct) in [
+        ("length: number", true),
+        ("length?: number; size?: number", true),
+        ("toFixed: (digits: number) => string", true),
+        ("length: string", false),
+        ("width: number", false),
+    ] {
+        let mut ctx = HirCtx::new();
+        lower_ok(
+            &format!("export function read(value: {{ {members} }}): void {{}}"),
+            &mut ctx,
+        )?;
+        let value_ty = param_type(&ctx, "read", 0)?;
+        let stored = ctx.krate.types.get(value_ty);
+        ensure!(
+            matches!(stored, Some(Type::Class { .. })) == is_struct,
+            "`{members}`: {stored:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_heterogeneous_inline_object_type_naming_a_type_parameter_is_a_generic_record()
 -> Result<(), String> {
     // The synthesized struct declares the parameters its fields name and the

@@ -158,12 +158,17 @@ impl FunctionEmitter<'_> {
                         | Type::Tuple(_)
                 )
             )
-            && matches!(
-                self.mir.types.get(target),
-                Some(Type::Class { name, .. })
-                    if self.mir.has_class(*name) || self.mir.has_interface(*name)
-            )
-            && !self.is_erased_class_type(target)
+            && self.is_declared_record_type(target)
+    }
+
+    /// Whether `ty` is a class or an object type the program declares, stored
+    /// as its generated struct.
+    pub(in crate::emitter) fn is_declared_record_type(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. })
+                if self.mir.has_class(*name) || self.mir.has_interface(*name)
+        ) && !self.is_erased_class_type(ty)
     }
 
     /// Whether a string-keyed dictionary's value type can populate a record field.

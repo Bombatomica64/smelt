@@ -11,6 +11,7 @@ mod absent_values;
 mod async_functions;
 mod bounded_members;
 mod bracket_keys;
+mod builtin_members;
 mod builtin_receivers;
 mod call_arguments;
 mod call_attribution;

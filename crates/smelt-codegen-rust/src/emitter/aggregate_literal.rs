@@ -166,6 +166,7 @@ impl FunctionEmitter<'_> {
                         | Type::Optional(..)
                 )
             ) || self.is_erased_class_type(*inner)
+                || self.is_declared_record_type(*inner)
             {
                 let inner_text = self.rvalue_expr_for_dest(value, *inner)?;
                 return Ok(RustExpr::chain(format!(
@@ -201,7 +202,11 @@ impl FunctionEmitter<'_> {
                 inner = inner.delimited()
             )));
         }
-        if self.has_dynamic_shape(dest_ty) {
+        // An array at a record type (`count([1, 2])` with `value: { length:
+        // number }`) is read member by member, as a bound array is
+        // (`builtin_value_at_record`).
+        let at_record = self.is_declared_record_type(dest_ty);
+        if at_record || self.has_dynamic_shape(dest_ty) {
             let items_text = RustExpr::from(
                 items
                     .iter()
@@ -210,6 +215,9 @@ impl FunctionEmitter<'_> {
                     .join(", "),
             );
             let erased = self.erase_array_expr(&items_text)?;
+            if at_record {
+                return self.extract_rendered(&erased, dest_ty, &self.render_scope());
+            }
             // A concrete-union destination rebuilds the tagged union from
             // the erased array.
             if self.concrete_union_members(dest_ty).is_some() {
