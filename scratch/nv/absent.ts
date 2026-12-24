@@ -43,3 +43,4 @@ const c2: Tagged = c;
 c2.version = 2;
 console.log(c.version, Config.version, c2.tag);
 export {};
+// again
