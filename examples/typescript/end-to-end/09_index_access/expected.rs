@@ -1102,6 +1102,6 @@ fn main() {
     let values: Vec<f64> = vec![5.0, 8.0, 13.0];
     let names: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("first"), JsString::from("Ada")), (JsString::from("second"), JsString::from("Grace"))]);
     let _smelt_tmp_4: Option<JsString> = names.get(&JsString::from("second"));
-    let _ = { println!("{} {}", smelt_console_number(values.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole())), match &_smelt_tmp_4 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
+    let _ = { println!("{} {}", smelt_console_number(values[1]), match &_smelt_tmp_4 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }); };
     return;
 }

@@ -442,6 +442,16 @@ macro_rules! op_group_transcribed {
                 operand: one @RECV,
             }
                 => (format!("len {operand}"));
+            /// Whether a string, list or set has no element. No frontend
+            /// produces it: MIR's `EmptyTests` rewrites a comparison of a
+            /// [`Len`](Self::Len) with zero into it.
+            IsEmpty {
+                /// The value tested.
+                operand: one @RECV,
+                /// Whether the test is for at least one element instead.
+                negated: [bool],
+            }
+                => (format!("{} {operand}", if *negated { "is_not_empty" } else { "is_empty" }));
             /// Read JavaScript `Function.prototype.name` off a function value.
             FunctionName {
                 /// The function whose name is read.

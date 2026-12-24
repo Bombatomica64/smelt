@@ -556,6 +556,7 @@ impl FunctionEmitter<'_> {
                 self.external_class_instance_at_dest_expr(*class, args, dest_ty)
             }
             Rvalue::Len { operand } => self.len_expr(operand, dest_ty),
+            Rvalue::IsEmpty { operand, negated } => self.is_empty_expr(operand, *negated),
             Rvalue::FunctionName { operand } => self.function_name_expr(operand, dest_ty),
             Rvalue::NumericAbs { operand } => self.numeric_abs_expr(operand),
             Rvalue::NumericRound { op, operand } => self.numeric_round_expr(*op, operand, dest_ty),

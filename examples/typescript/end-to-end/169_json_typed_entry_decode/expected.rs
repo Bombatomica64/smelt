@@ -6822,7 +6822,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_9(&JsString::from("[3,1,2]"))?;
     counts = Into::<SmeltList<_>>::into(_smelt_tmp_38);
     _smelt_tmp_39 = counts.len() as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(counts.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()))); };
+    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(counts.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole()))); };
     let _smelt_tmp_41 = SmeltFuture::from_future_primed(Box::pin(read_bodies()));
     _smelt_tmp_42 = _smelt_tmp_41.await?;
     let _smelt_tmp_43: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));

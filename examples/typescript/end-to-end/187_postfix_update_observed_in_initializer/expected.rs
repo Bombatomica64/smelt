@@ -288,8 +288,8 @@ pub(crate) fn later_element_read(n: f64) -> f64 {
     let __smelt_update_tmp: f64 = i;
     i = i + 1.0;
     let pair: Vec<f64> = vec![__smelt_update_tmp, i];
-    let _smelt_tmp_6: f64 = pair.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 100.0;
-    let _smelt_tmp_7: f64 = pair.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
+    let _smelt_tmp_6: f64 = pair[0] * 100.0;
+    let _smelt_tmp_7: f64 = pair[1] * 10.0;
     let _smelt_tmp_8: f64 = _smelt_tmp_6 + _smelt_tmp_7;
     let _smelt_tmp_9: f64 = _smelt_tmp_8 + i;
     return _smelt_tmp_9;

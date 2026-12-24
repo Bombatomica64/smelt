@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::transfer::{Facts, Vars};
+use super::transfer::{Exit, Facts, Vars};
 use crate::flow_graph::FlowGraph;
 use crate::{BasicBlock, BlockId, IndexBounds, Operand, Place, Statement, Terminator};
 
@@ -69,7 +69,8 @@ impl<'body> Flow<'body> {
     /// iteration did not settle.
     pub(super) fn solve(&self, entry: BlockId) -> States {
         let first = entry.index();
-        let graph = FlowGraph::of_terminators(self.blocks, first);
+        let edges = (0..self.blocks.len()).map(|block| self.targets(block));
+        let graph = FlowGraph::new(first, edges.collect());
         let order = graph.reverse_post_order();
         let heads = graph.loop_heads(&order);
         let predecessors = graph.predecessors();
@@ -137,35 +138,30 @@ impl<'body> Flow<'body> {
             .try_for_each(|statement| self.vars.apply(statement, &mut facts))
             .and_then(|()| self.vars.apply_terminator(terminator, &mut facts));
         let exit = reached.is_ok().then_some(facts);
-        if let Terminator::Switch {
-            cond,
-            then_block,
-            else_block,
-        } = terminator
-            && then_block != else_block
-        {
-            let refine = |sense: bool| {
-                let mut refined = exit.clone()?;
-                self.vars
-                    .apply_guard(data, cond, sense, &mut refined)
-                    .is_ok()
-                    .then_some(refined)
-            };
-            return vec![
-                (then_block.index(), refine(true)),
-                (else_block.index(), refine(false)),
-            ];
-        }
-        let mut targets: Vec<usize> = terminator
-            .successors()
+        self.vars
+            .exits(self.blocks, data)
             .into_iter()
-            .map(BlockId::index)
-            .collect();
-        targets.dedup();
-        targets
-            .into_iter()
-            .map(|target| (target, exit.clone()))
+            .map(|Exit { target, test }| {
+                let refined = exit.clone().and_then(|mut state| {
+                    let possible = test.map_or(Ok(()), |(cond, sense)| {
+                        self.vars.apply_guard(data, cond, sense, &mut state)
+                    });
+                    possible.is_ok().then_some(state)
+                });
+                (target.index(), refined)
+            })
             .collect()
+    }
+
+    /// The blocks that the edges out of `block` enter.
+    fn targets(&self, block: usize) -> Vec<usize> {
+        self.blocks.get(block).map_or_else(Vec::new, |data| {
+            self.vars
+                .exits(self.blocks, data)
+                .into_iter()
+                .map(|exit| exit.target.index())
+                .collect()
+        })
     }
 }
 

@@ -6945,7 +6945,7 @@ fn main() {
     _smelt_tmp_13 = person.age + 1.0;
     _smelt_tmp_14 = person.tags.len() as f64;
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(person.tags.clone());
-    let _ = { println!("{} {} {} {}", _smelt_tmp_12, smelt_console_number(_smelt_tmp_13), smelt_console_number(_smelt_tmp_14), _smelt_tmp_15.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new())); };
+    let _ = { println!("{} {} {} {}", _smelt_tmp_12, smelt_console_number(_smelt_tmp_13), smelt_console_number(_smelt_tmp_14), _smelt_tmp_15.borrow().get(1).cloned().unwrap_or_else(|| JsString::new())); };
     _smelt_tmp_17 = JsString::from(smelt_json_text(&person).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_17); };
     _smelt_tmp_19 = config.label.len() as f64;
@@ -7002,7 +7002,7 @@ pub(crate) fn describe_items() -> JsString {
     }
     _smelt_tmp_14 = JsString::new() + &JsString::from(smelt_number_to_string(total));
     _smelt_tmp_15 = _smelt_tmp_14 + &JsString::from(":");
-    _smelt_tmp_16 = items.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
+    _smelt_tmp_16 = items[1].clone();
     _smelt_tmp_17 = _smelt_tmp_15 + &JsString::from(smelt_number_to_string(_smelt_tmp_16.0.borrow().id.clone()));
     _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from(":");
     _smelt_tmp_19 = items.len() as f64;

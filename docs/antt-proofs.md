@@ -41,8 +41,9 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Closure` | closure of the table | `walk_sound`: the sum along any path is a true fact. `negative_cycle`: a negative cycle leaves no state. `close_exact`: `close` keeps exactly the same states. `contradiction_sound`: a negative diagonal after `close` leaves no state |
 | `Forget` | the kill of a variable | `forget_sound`: what remains holds whatever the variable becomes. `forget_exact`: after closure, each state of what remains extends to a state of the whole table |
 | `Complete` | (precision) | `nonempty`: a closed table with no negative diagonal has a state. `counterexample`: if the entry for `x`, `y` does not give `x - y <= c`, some state breaks it |
-| `Fact` | guards, length facts | `guard_taken`, `guard_not_taken`: the facts on each edge of `<`, `<=`, `>`, `>=`, `==`, `!=`. `comparison_exact`: they say no less than the comparison, `!=` apart. `nonnegative_fact`: `0 <= len` |
-| `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
+| `Fact` | guards, length facts | `guard_taken`, `guard_not_taken`: the facts on each edge of `<`, `<=`, `>`, `>=`, `==`, `!=`. `comparison_exact`: they say no less than the comparison, `!=` apart (see `Differ`). `nonnegative_fact`: `0 <= len` |
+| `Differ` | `!=` where one side is known not to be larger | `differ_sound`: `a != b` with `a <= b` gives `a <= b - 1`, and nothing without it. `walked_proved`, `walked_unreachable`: what the answers after such steps mean |
+| `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len`. `constant_in_bounds_sound`: the same for a constant index |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
@@ -142,7 +143,8 @@ Start with nothing known, take in the `facts`, run the steps in `then` (optional
 - `answer`:
   - `"proved"`: the end can be reached, and the fact holds each time;
   - `"unproved"`: the end can be reached in a state where the fact is false. The one exception is a
-    `!=` guard, which gives no fact, so an answer after it only says that the facts do not suffice;
+    `!=` guard, which gives a fact only where one side is known not to be larger, so an answer after it
+    only says that the facts do not suffice;
   - `"unreachable"`: the facts contradict each other on every path.
 
 By the theorems in `Answer`, exactly one answer is right for a case, however it is computed. So a
@@ -251,6 +253,8 @@ Planted defects (2026-12-23, each restored after):
 | `collection` that ignores late edges; one that does not check the order | cases fail, both |
 | a wrong component lookup | refused at `plain_sound`'s lemma `split`, and a case fails |
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
+| `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
+| `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
 
 In `Int32` (2026-12-23). "Cases" is how many shared cases fail as well.
 

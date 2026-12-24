@@ -35,9 +35,9 @@
 //!
 //! # What is not handled (left `Total`)
 //!
-//! Python bodies, generators, string reads, stores (`xs[i] = v`), reads with a
-//! `number` (unproven) or constant index, `Math.floor` midpoints and
-//! multiplications (not integer forms `IntegerRange` proves), and any read
+//! Python bodies, generators, string reads, stores (`xs[i] = v`), reads with an
+//! unproven `number`, `Math.floor` midpoints and multiplications (not integer
+//! forms `IntegerRange` proves), lists reached through a field, and any read
 //! inside a fused dictionary update.
 
 mod flow;
@@ -99,7 +99,10 @@ impl InBoundsReads {
                 &mut function.blocks,
                 function.entry,
                 types,
-                confined_of(BodyKey::Function(function.id)),
+                Reach {
+                    confined: confined_of(BodyKey::Function(function.id)),
+                    captured: HashSet::new(),
+                },
             );
         }
         for closure in closures.iter_mut() {
@@ -111,23 +114,38 @@ impl InBoundsReads {
                 &mut closure.blocks,
                 closure.entry,
                 types,
-                confined_of(BodyKey::Closure(closure.id)),
+                Reach {
+                    confined: confined_of(BodyKey::Closure(closure.id)),
+                    captured: closure
+                        .captures
+                        .iter()
+                        .filter_map(|capture| capture.target_local)
+                        .collect(),
+                },
             );
         }
         marked
     }
 }
 
-/// Analyses and marks one body. `confined` are the lists only reachable
-/// through their own name (`list_escape`).
+/// What code outside a body can do to its locals.
+struct Reach {
+    /// Lists only reachable through their own name (`list_escape`).
+    confined: HashSet<LocalId>,
+    /// Locals a closure shares, so any call may write them.
+    captured: HashSet<LocalId>,
+}
+
+/// Analyses and marks one body. `reach` holds the captures the body takes from
+/// the one that made it; [`Vars::new`] adds those of the closures it makes.
 fn mark_body(
     locals: &[LocalDecl],
     blocks: &mut [BasicBlock],
     entry: BlockId,
     types: &TypeInterner,
-    confined: HashSet<LocalId>,
+    reach: Reach,
 ) -> bool {
-    let vars = Vars::new(locals, blocks, types, confined);
+    let vars = Vars::new(locals, blocks, types, reach);
     if vars.is_empty() {
         return false;
     }

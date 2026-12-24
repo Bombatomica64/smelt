@@ -5225,13 +5225,12 @@ impl Registry {
     }
     fn __smelt_get_first(&self) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_5: SmeltList<JsString>;
-    let _smelt_tmp_1: f64 = self.0.borrow().slots.clone().len() as f64;
-    let _smelt_tmp_2: bool = _smelt_tmp_1 == 0.0;
+    let _smelt_tmp_2: bool = self.0.borrow().slots.clone().is_empty();
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("registry is empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());
-    return Ok(_smelt_tmp_5.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()));
+    return Ok(_smelt_tmp_5.borrow().get(0).cloned().unwrap_or_else(|| JsString::new()));
     }
     fn add(&self, name: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());
