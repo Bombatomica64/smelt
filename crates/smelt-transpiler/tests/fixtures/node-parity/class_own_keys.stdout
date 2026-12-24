@@ -20,3 +20,4 @@ a,c,note false true {"a":1,"note":null}
 a,b,c,note 2 true
 x:undefined name name,tag Text { name: 'x' }
 true false
+false true

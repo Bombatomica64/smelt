@@ -101,8 +101,12 @@ fn asserted_literal_flow() -> TestResult {
 fn optional_list_literals() -> TestResult {
     let program = verified_program("optional_list_literals", &[])?;
     ensure(
-        !program.contains("SmeltRecord::from([(JsString::from(\"id\")"),
-        "an item is built as an `Item`",
+        ["1.0", "2.0"].iter().all(|id| {
+            !program.contains(&format!(
+                "SmeltRecord::from([(JsString::from(\"id\"), SmeltUnknown::Number({id}"
+            ))
+        }),
+        "an item asserted to be an `Item` is built as one",
     )
 }
 
@@ -125,5 +129,10 @@ fn class_own_keys() -> TestResult {
         &declared_fields(&program, "Later")?.as_str(),
         &"v: Option<f64>,",
         "the fields of `Later`",
+    )?;
+    // The program declares neither `stack` nor `cause` of an exception.
+    ensure(
+        !program.contains("push((\"stack\".to_owned(), smelt_object_value.stack.clone().map"),
+        "an erased exception without a stack has no `stack` entry",
     )
 }

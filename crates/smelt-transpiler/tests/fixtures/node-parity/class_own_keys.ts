@@ -49,3 +49,7 @@ delete text.tag;
 console.log(text.show(), Object.keys(text).join(), Object.keys(new Text("y", "z")).join(), text);
 const back = JSON.parse(JSON.stringify(new Text("j"))) as { name: string; tag?: string };
 console.log(back.tag === undefined, "tag" in back);
+class Stopped extends DOMException { detail?: number; constructor() { super("stopped"); } }
+const stopped = new Stopped();
+const erasedStop: unknown = stopped;
+console.log(Object.keys(erasedStop as object).includes("stack"), "detail" in stopped);
