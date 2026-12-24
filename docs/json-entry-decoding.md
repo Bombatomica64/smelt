@@ -58,6 +58,9 @@ parse unchanged. Python's `json.loads` is unchanged: it never decodes.
   `p?: T` and `p: T | undefined` may be missing. `null` is accepted only where
   the declared type admits `null` — `p?: T` and `p: T | undefined` reject it,
   `p: T | null` accepts it, following TypeScript.
+* **A parameter** of type `T` accepts a JSON `null` as well, whatever `T`
+  admits, when it takes the parse directly: `f(JSON.parse("null") as T)` runs
+  `f`, and the first use of the parameter as an object throws, as in Node.
 * **Extra properties are kept**, beside the typed fields (see "Undeclared
   properties" below): under structural typing a decoded `Point` still owns a
   key `Point` does not name, as it does in Node. (`Bun.validate` drops them;
