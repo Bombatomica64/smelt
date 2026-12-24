@@ -2,7 +2,7 @@ name: Scratch view timing
 on:
   push:
     branches: [ scratch/captures-916-924 ]
-    paths: [ 'scratch/views/**' ]
+    paths: [ 'scratch/shapes/**' ]
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: |
-          for w in before after; do (cd scratch/views/$w && CARGO_TARGET_DIR=$RUNNER_TEMP/$w cargo build --release -q 2>&1 | grep -E '^error' -A9 || true); done
-          N=$(grep -m1 '^name' scratch/views/before/Cargo.toml | cut -d'"' -f2)
-          python3 scratch/timing/run.py $RUNNER_TEMP/before/release/$N $RUNNER_TEMP/after/release/$N plain literals cells mixed gauges price method make build
+          for w in base dyn enum2; do (cd scratch/shapes/$w && CARGO_TARGET_DIR=$RUNNER_TEMP/$w cargo build --release -q 2>&1 | grep -E '^error' -A9 || true) & done; wait
+          N=$(grep -m1 '^name' scratch/shapes/base/Cargo.toml | cut -d'"' -f2)
+          python3 scratch/timing/run.py $RUNNER_TEMP/{base,dyn,enum2}/release/$N -- cost half mcost mhalf
