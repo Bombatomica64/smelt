@@ -25,6 +25,10 @@ show("same object", () => { const done: Done = late; done.value = 7; return late
 show("null", () => (late as Cut).size + JSON.stringify({ size: 2, rest: 3 } as any as Cut));
 show("null or undefined", () => (late as Maybe).size);
 show("undefined", () => (late as Bare).size);
+// An asserted object is read where it is; one stored in a declared type becomes that record.
+show("null, stored", () => { const cut: Cut = late; return cut.size + JSON.stringify(cut) + Object.keys(cut).join(); });
+show("null or undefined, stored", () => { const maybe: Maybe = late; return maybe.size + JSON.stringify(maybe); });
+show("undefined, stored", () => { const bare: Bare = late; return bare.size + JSON.stringify(bare); });
 
 function text(reply: Reply): string { return reply.ok ? `v${reply.value}` : `e${reply.error}`; }
 const both: any = { ok: false, value: 3, error: "bad" };
