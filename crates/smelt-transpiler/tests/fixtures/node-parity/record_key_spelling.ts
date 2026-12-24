@@ -15,6 +15,11 @@ function writes(r: Record<string, number>): void {
   r.newKey += 2;
   r.fooBar++;
   r.OtherKey ??= 9;
+  r.OtherKey ??= 10;
+  r.zeroKey ||= 4;
+  r.absentKey &&= 5;
+  const kept = (r.fooBar &&= r.fooBar + 6);
+  console.log(kept, (r.lateKey ??= 7), "absentKey" in r);
   if (r.fooBar !== undefined) r.CopyOf = r.fooBar;
   delete r.Red;
   console.log(Object.keys(r).join(), Object.values(r).join(), "newKey" in r, "new_key" in r);

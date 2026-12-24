@@ -1,7 +1,8 @@
 1 2 3 4 5 undefined
 1 undefined 1 1 -1
 a|0|gone|true
-fooBar,newKey,OtherKey,CopyOf 2,3,9,2 true false
+8 7 false
+fooBar,newKey,OtherKey,zeroKey,lateKey,CopyOf 8,3,9,4,7,8 true false
 12
 7 undefined undefined
 7 undefined undefined
