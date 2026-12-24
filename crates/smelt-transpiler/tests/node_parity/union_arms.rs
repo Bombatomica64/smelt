@@ -49,11 +49,23 @@ fn an_object_in_another_unions_arm_is_the_same_object() -> TestResult {
     )
 }
 
-/// An object that TypeScript assigns to an arm, but whose storage has no place
-/// for a property that arm declares, stops with an error that says so: entering
-/// as a copy, it would lose `b.extra = 4` without a word. NOT what Node does
-/// (it prints `{"k":"s","w":"a!","extra":4}`). Making the two types share the
-/// object removes this error and this test.
+/// Behaviour, against Node: an object enters an arm that declares an optional
+/// property its type does not as itself, and keeps what is written there.
+///
+/// Type preservation: its record gets no field for it.
+#[test]
+fn an_object_enters_an_arm_with_a_property_it_lacks() -> TestResult {
+    let program = verified_program("union_arm_lacks_a_property", &[])?;
+    ensure(
+        program.contains("struct S1Inner {\n    k: JsString,\n    w: JsString,\n}"),
+        "`S1` stores what it declares",
+    )
+}
+
+/// An object that TypeScript assigns to an arm, but that may already have a
+/// property of that arm at another type, stops with an error that says so:
+/// entering as a copy, it would lose `b.extra = 4` without a word. NOT what Node
+/// does (it prints `{"k":"s","w":"a!","extra":4}`).
 #[test]
 fn an_object_that_would_be_copied_says_so() -> TestResult {
     let (_, project) = build_fixture("union_arm_would_copy", &[])?;

@@ -1,7 +1,7 @@
 # AnTT proofs of Smelt's provers
 
 Some passes change the generated Rust because they proved something: that an index is in
-range, that a `number` is an integer. [AnTT](https://github.com/anthropics/rattle), a proof
+range, that a `number` is an integer, that no object holds a property its type hides. [AnTT](https://github.com/anthropics/rattle), a proof
 assistant, checks that the logic of those provers is right. The proofs are in `proofs/`.
 
 ```
@@ -49,6 +49,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
+| `View` | `absent_edges_refused` in `structural_views.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it since is of a type that fits: one of the two widens the other |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 
@@ -90,6 +91,8 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **the kill rules**: that every statement that can change a value or a length forgets it;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
+- **which records are untyped** (`untyped_records.rs`), and that the planned conversions are all by which
+  an object keeps its identity;
 - the control-flow graph, and that the facts are asked for at the right place;
 - **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
   their types, and that an edge called early is only ever made while nothing points to its source
@@ -215,6 +218,22 @@ their own ahead of the test, `{"i": [0, 9007199254740992]}` for a counter. A tes
   `&&` or `||` can look;
 - `true`, `false`, or `"opaque"`, a test the prover does not read.
 
+### `views.json`
+
+```json
+{"name": "built_with_another_type",
+ "records": {"Own": ["number"], "Bare": null, "Slot": ["string"]},
+ "views": [["Own", "Bare"], ["Bare", "Slot"]], "asked": ["Bare", "Slot"], "answer": "copy"}
+```
+
+- `records` gives each record's type for one property, as the list of its members (`string`, `number`,
+  `boolean`), and `null` when the record does not declare it.
+- `views` are the conversions of the program, from and to; `untyped` (optional) the records whose
+  objects may hold anything there.
+- `answer` says whether the conversion `asked` is a `"view"` of the same object or a `"copy"`.
+
+`structural_view_tests.rs` writes each case as a TypeScript program and asks the plan.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -233,7 +252,7 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 ## CI
 
 `.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
-`int32.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
+`int32.rs`, `structural_views.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
 Planted defects (2026-12-23, each restored after):
@@ -252,6 +271,7 @@ Planted defects (2026-12-23, each restored after):
 | an early reference that need not be fresh; one from an object to itself | refused at `ages`, both |
 | `collection` that ignores late edges; one that does not check the order | cases fail, both |
 | a wrong component lookup | refused at `plain_sound`'s lemma `split`, and a case fails |
+| `answers` that asks what a record is seen as only for what widens; that skips the untyped records; that does not ask what it was built as; that closes the wrong set | refused at `answers_sound`, all four, and 1, 3, 1 and more cases fail |
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
 | `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
 | `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |

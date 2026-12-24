@@ -113,3 +113,26 @@ fn a_dictionary_write_reaches_a_record() {
         assert_eq!(read_can_throw(&source), expected, "{value} {key}");
     }
 }
+
+/// A property an object does not declare is given by a view that has it optional,
+/// and met by a read at another type that the object can be seen at.
+#[test]
+fn an_added_property_reaches_the_reads_at_another_type() {
+    for (own, expected) in [
+        // Seen as both, whoever built it.
+        ("interface Own { w: string }", true),
+        // It says what `v` is, so it is only one of them.
+        ("interface Own { w: string; v?: string }", false),
+        // It is neither: `w` is missing.
+        ("interface Own { x: string }", false),
+    ] {
+        let source = format!(
+            "{own}\ninterface Text {{ w: string; v?: string }}\n\
+             interface Count {{ w: string; v?: number }}\n\
+             function make(o: Own): void {{}}\n\
+             function set(o: Text): void {{ o.v = 'a'; }}\n\
+             function read(o: Count) {{ return o.v; }}\n"
+        );
+        assert_eq!(read_can_throw(&source), expected, "{own}");
+    }
+}

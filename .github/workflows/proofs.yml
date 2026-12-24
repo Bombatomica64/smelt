@@ -22,6 +22,7 @@ on:
       - 'crates/smelt-mir/src/list_borrow.rs'
       - 'crates/smelt-frontend-ts/src/lowering/int32.rs'
       - 'crates/smelt-frontend-ts/src/lowering/int32/**'
+      - 'crates/smelt-codegen-rust/src/structural_views.rs'
       - 'scripts/check_proofs.py'
       - '.github/workflows/proofs.yml'
       - '.github/compat/libraries.json'
