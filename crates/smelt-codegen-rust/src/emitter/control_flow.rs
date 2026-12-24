@@ -937,7 +937,7 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `ty` is a promise on some ways and another value on
     /// the others (`number | Promise<number>`, `Promise<number> | undefined`).
     fn holds_promise(&self, ty: TypeId) -> bool {
-        let is_promise = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::Future(_)));
+        let is_promise = |arm: TypeId| matches!(self.mir.types.get(arm), Some(Type::Future(_)));
         match self.mir.types.get(ty) {
             Some(Type::Optional(present, _)) => {
                 is_promise(*present) || self.holds_promise(*present)
@@ -963,10 +963,10 @@ impl FunctionEmitter<'_> {
         if !self.holds_promise(ty) {
             return self.rendered_at_type(value, ty, target, &self.render_scope());
         }
-        let held = RustExpr::atom("value");
+        let held = RustExpr::atom("smelt_settled");
         let arms = if let Some(&Type::Optional(present, absence)) = self.mir.types.get(ty) {
             format!(
-                "Some(value) => {}, None => {}",
+                "Some(smelt_settled) => {}, None => {}",
                 self.settled_at(&held, present, target)?.delimited(),
                 self.absent_value_at(target, absence)?.delimited()
             )
@@ -979,7 +979,7 @@ impl FunctionEmitter<'_> {
                 .map(|(index, member)| {
                     let settled = self.settled_at(&held, *member, target)?;
                     Ok(format!(
-                        "{name}::M{index}(value) => {}",
+                        "{name}::M{index}(smelt_settled) => {}",
                         settled.delimited()
                     ))
                 })

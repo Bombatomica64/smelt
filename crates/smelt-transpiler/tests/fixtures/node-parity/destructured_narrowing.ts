@@ -24,3 +24,12 @@ console.log(h("abc"), h(2));
 let { a, ...rest } = { a: 1, b: 2, c: 3 };
 ({ a, ...rest } = { a: 9, b: 8, c: 7 });
 console.log(a, JSON.stringify(rest));
+// A part that may be absent ends what the assignment before it proved.
+function late(o: { x?: number }, x?: number): string {
+  if (x === undefined) {
+    x = 1;
+    ({ x } = o);
+  }
+  return `${x ?? "none"}`;
+}
+console.log(late({}), late({ x: 4 }), late({}, 5));

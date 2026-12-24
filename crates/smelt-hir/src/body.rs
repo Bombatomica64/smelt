@@ -219,7 +219,7 @@ impl Body {
                 .ok()
                 .and_then(|index| self.exprs.get_mut(index))
             {
-                expr.kind = ExprKind::Literal(crate::Literal::None);
+                expr.kind = ExprKind::Literal(Literal::None);
             }
         }
         let statements = &self.stmts;
@@ -231,7 +231,7 @@ impl Body {
                 !usize::try_from(id.0)
                     .ok()
                     .and_then(|index| statements.get(index))
-                    .is_some_and(|stmt| matches!(stmt, crate::Stmt::Expr(expr) if *expr == awaited))
+                    .is_some_and(|stmt| matches!(stmt, Stmt::Expr(expr) if *expr == awaited))
             });
         }
         self.kind = BodyKind::Sync;

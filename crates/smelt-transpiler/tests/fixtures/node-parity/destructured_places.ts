@@ -38,3 +38,30 @@ const key = "b" as const;
 let got = 0;
 ({ [key]: got } = { b: 12 });
 console.log(got);
+// Callbacks that only write the variables around them, or read them in a key or a default.
+function tally(pairs: [number, number][]): string {
+  let low = 0;
+  let high = 0;
+  let last = 0;
+  let named = 0;
+  const name = "b";
+  const spare = 9;
+  pairs.forEach((pair) => {
+    [low, high] = pair;
+  });
+  pairs.forEach((pair) => {
+    for (last of pair) {
+    }
+  });
+  pairs.forEach(() => {
+    const record: Record<string, number> = {};
+    ({ [name]: named = spare } = record);
+  });
+  return [low, high, last, named].join();
+}
+console.log(
+  tally([
+    [1, 2],
+    [3, 4],
+  ]),
+);

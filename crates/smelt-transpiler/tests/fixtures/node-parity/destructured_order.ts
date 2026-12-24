@@ -44,3 +44,21 @@ let p = 0;
 let q = 0;
 [p = say(1), q = say(2)] = [7, undefined] as [number?, number?];
 console.log(p, q, log.join());
+// The pattern writes the variable its value is read from.
+interface Link {
+  value: number;
+  next: Link;
+}
+function walk(): string {
+  const last = { value: 3 } as Link;
+  last.next = last;
+  let link: Link = { value: 1, next: { value: 2, next: last } };
+  let value = 0;
+  const seen: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    ({ next: link, value } = link);
+    seen.push(value);
+  }
+  return seen.join();
+}
+console.log(walk());
