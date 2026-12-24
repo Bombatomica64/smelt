@@ -50,7 +50,7 @@ pub(in crate::lowering) fn not_a_function_message(callee: &Expression<'_>, sourc
 /// in it as `f(...)`, and `(intermediate value)` for what has no name. A member
 /// is named as `source` spells its key (`h[key]`), also when it lowers by its
 /// name (`module_shapes::name_constant_keys`).
-fn callee_text(callee: &Expression<'_>, source: &str) -> String {
+pub(in crate::lowering) fn callee_text(callee: &Expression<'_>, source: &str) -> String {
     match callee.get_inner_expression() {
         Expression::Identifier(name) => name.name.to_string(),
         Expression::ThisExpression(_) => "this".to_owned(),

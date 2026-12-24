@@ -105,8 +105,7 @@ fn header (FuncId(3)) -> None
     %4 temp: Float
   bb0:
     %2 = copy %0.field4
-    %3 = list_push copy %2, move %1
-    %0.field4 = move %2
+    %3 = list_push move %2, move %1
     %4 = copy %0.field12 + 1.0
     %0.field12 = move %4
     return undefined

@@ -247,7 +247,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
-                || (demand.has(Need::LiveDicts)
+                || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
         ),
@@ -283,7 +283,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // (`emitter::live_view`, `smelt-runtime/src/runtime/live_view.rs`).
         // A typed dictionary's erased views use the same link (`SmeltLiveDict`).
         "live_views" => Some(
-            (facts.live_records || demand.has(Need::LiveDicts))
+            (facts.live_records || demand.has(Need::Strays) || demand.has(Need::LiveDicts))
                 && demand.has(Need::Unknown)
                 && demand.has(Need::JsString),
         ),
@@ -316,7 +316,12 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
+        "method_check" => Need::MethodCheck,
         "union_arm_excluded" => Need::UnionArmExcluded,
+        "union_arm_copied" => Need::UnionArmCopied,
+        "list_length" => Need::ListLength,
+        "list_walks" => Need::ListWalks,
+        "py_list_sort" => Need::PyListSort,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,
         "symbol" => Need::Symbol,
@@ -341,7 +346,9 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
         "py_repr" => Need::PyRepr,
+        "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,
+        "held_regexp" => Need::HeldRegexp,
         "shared_captures" => Need::SharedCaptures,
         "uri_encode" => Need::UriEncode,
         "uri_decode" => Need::UriDecode,
@@ -368,6 +375,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "data_view_access" => Need::DataViewAccess,
         "typed_array_view_checked" => Need::TypedArrayViewChecked,
         "string_repeat_checked" => Need::StringRepeatChecked,
+        "number_format_checked" => Need::NumberFormatChecked,
+        "string_normalize_to" => Need::StringNormalizeTo,
         "deep_eq" => Need::DeepEq,
         "crypto_random_values" => Need::CryptoRandomValues,
         "crypto_digest" => Need::CryptoDigest,
@@ -433,8 +442,11 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "accessors" => Need::Accessors,
         "presence" => Need::Presence,
         "json_extras" => Need::JsonExtras,
+        "strays" => Need::Strays,
+        "int32_values" => Need::Int32Values,
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
+        "shortest_digits" => Need::ShortestDigits,
         "dep_tokio" => Need::DepTokio,
         "dep_genawaiter" => Need::DepGenawaiter,
         "dep_reqwest" => Need::DepReqwest,

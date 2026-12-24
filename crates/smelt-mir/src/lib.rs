@@ -39,6 +39,8 @@ mod compile;
 pub mod definite_assignment;
 /// Compact MIR formatting utilities.
 mod format;
+/// Which member reads can run a getter.
+mod getters;
 pub mod index;
 /// Which list element reads may hold the list's borrow across the code their statement runs.
 pub mod list_borrow;
@@ -51,10 +53,15 @@ pub mod narrowing;
 /// MIR optimization passes.
 pub mod opt;
 
+pub mod int_bools;
 pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
+/// Which types share their storage when a value of them is copied.
+pub mod shared_storage;
+/// Properties that may hold a value their declared type does not have.
+pub mod stray_properties;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.

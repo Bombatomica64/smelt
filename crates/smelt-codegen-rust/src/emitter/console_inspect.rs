@@ -40,7 +40,9 @@
 
 use super::union::union_name;
 use super::*;
-use crate::console_inspect_prelude::{self, InspectField, InspectGenerics};
+use crate::console_inspect_prelude::{
+    self, InspectField, InspectGenerics, InspectedInstance, InspectedSubclass,
+};
 
 /// A generated record struct, as the inspect impl needs to see it.
 struct InspectRecord {
@@ -278,6 +280,77 @@ impl FunctionEmitter<'_> {
             params,
         }))
     }
+
+    /// Whose class name and fields a value of the record `symbol` is drawn
+    /// with. A slot of a class may hold an instance of any class below it, and
+    /// Node prints the object, not the static type: a handle draws the
+    /// subclass its cell is, a value names the class it was constructed as
+    /// (`crate::class_identity`).
+    fn inspected_instance(
+        &self,
+        symbol: Symbol,
+        record: &InspectRecord,
+        records: &HashMap<Symbol, InspectRecord>,
+    ) -> Result<InspectedInstance, EmitError> {
+        let mut instance = InspectedInstance::of(&record.constructor);
+        if record.is_shape {
+            return Ok(instance);
+        }
+        if self.context.is_polymorphic_class(symbol) {
+            for concrete in crate::class_polymorphism::concrete_classes(
+                self.mir,
+                self.context.polymorphic_classes(),
+                symbol,
+            ) {
+                if concrete == symbol {
+                    continue;
+                }
+                let Some(below) = records.get(&concrete) else {
+                    continue;
+                };
+                if self.record_is_inspectable(below, records, &mut HashSet::new())
+                    && let Some(params) = self.params_from_ancestor(concrete, below, symbol, record)
+                {
+                    instance.subclasses.push(InspectedSubclass {
+                        rust_name: below.rust_name.clone(),
+                        params,
+                    });
+                }
+            }
+        } else if self.context.carries_class_identity(symbol) {
+            let field = crate::class_identity::CLASS_IDENTITY_FIELD;
+            instance.constructor = if record.reference {
+                format!("self.0.borrow().{field}")
+            } else {
+                format!("self.{field}")
+            };
+        }
+        Ok(instance)
+    }
+
+    /// The position, among the parameters `ancestor`'s struct declares, of each
+    /// parameter `concrete`'s struct declares; `None` where one of them does
+    /// not follow from the ancestor's.
+    fn params_from_ancestor(
+        &self,
+        concrete: Symbol,
+        below: &InspectRecord,
+        ancestor: Symbol,
+        above: &InspectRecord,
+    ) -> Option<Vec<usize>> {
+        let binding = crate::class_polymorphism::descendant_binding(self.mir, concrete, ancestor)?;
+        let declared = &crate::classes::find_class(self.mir, concrete)?.type_params;
+        let inherited = &crate::classes::find_class(self.mir, ancestor)?.type_params;
+        below
+            .params
+            .iter()
+            .map(|param| {
+                let own = declared.iter().position(|found| found.name == *param)?;
+                let source = inherited.get(*binding.param_sources.get(own)?)?.name;
+                above.params.iter().position(|found| *found == source)
+            })
+            .collect()
+    }
 }
 
 /// Every generated record struct, keyed by its MIR symbol, read off the
@@ -437,6 +510,7 @@ pub(crate) fn emit_console_inspect_support(
             let mut implementors = Vec::new();
             for implementor in context.structural_views().implementors(*symbol) {
                 let inspectable = records.contains_key(implementor)
+                    && crate::structural_views::record_type_params(mir, *implementor).is_empty()
                     && emitter
                         .type_id(Type::Class {
                             name: *implementor,
@@ -450,8 +524,12 @@ pub(crate) fn emit_console_inspect_support(
                 }
             }
             let accessors = crate::structural_views::accessor_names(mir, context, &record.fields);
+            let views = context.structural_views();
+            let unnamed = views.holds_unnamed_cells(mir, *symbol)
+                || (views.retargets(*symbol) && context.strays().stores_any(*symbol));
             Some(console_inspect_prelude::ViewInspect {
                 records: implementors,
+                other_cells: unnamed.then(|| record.rust_name.clone()),
                 getters: record
                     .fields
                     .iter()
@@ -468,8 +546,10 @@ pub(crate) fn emit_console_inspect_support(
             .filter(|field| field.visibility.is_own_property())
             .map(|field| -> Result<InspectField, EmitError> {
                 let presence = crate::presence_storage::is_presence_field(mir, *symbol, field.name);
+                let accessor = crate::accessor_prelude::is_accessor_field(mir, *symbol, field.name);
                 Ok(InspectField {
                     presence,
+                    accessor,
                     key: mir
                         .names
                         .get(field.name)
@@ -491,7 +571,7 @@ pub(crate) fn emit_console_inspect_support(
                         // value, whose own `null` layer (`x?: T | null`) is
                         // drawn as `null`.
                         Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
-                            if record.is_shape && !presence =>
+                            if record.is_shape && !presence && !accessor =>
                         {
                             item.console_inspector_in(*inner, &record.params)?
                         }
@@ -503,12 +583,12 @@ pub(crate) fn emit_console_inspect_support(
         text.push('\n');
         text.push_str(&console_inspect_prelude::struct_impl_text(
             &record.rust_name,
-            &record.constructor,
+            &emitter.inspected_instance(*symbol, record, &records)?,
             &fields,
             record.reference,
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
-            context.is_live_record(*symbol),
+            context.is_live_record(*symbol) || context.strays().stores_any(*symbol),
             crate::json_extras::has_field(mir, context, *symbol),
             view.as_ref(),
             generics.as_ref(),
@@ -592,7 +672,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of type `ty` has a `SmeltPyRepr` impl
     /// (`runtime/py_repr.rs`): Python's scalars, `None`, and lists, tuples,
-    /// hash-map dicts and primitive sets of such values.
+    /// dicts and sets of such values.
     pub(super) fn type_has_py_repr(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
@@ -605,19 +685,16 @@ impl FunctionEmitter<'_> {
                 | Type::PyValue
                 | Type::None(_),
             ) => true,
-            Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_repr(*inner),
+            Some(Type::Optional(inner, _) | Type::List(inner) | Type::Set(inner)) => {
+                self.type_has_py_repr(*inner)
+            }
             Some(Type::Tuple(items)) => {
                 !items.is_empty()
                     && items.len() <= 6
                     && items.iter().all(|item| self.type_has_py_repr(*item))
             }
             Some(Type::Dict(key, value)) => {
-                !self.dict_uses_js_key_map(*key)
-                    && self.type_has_py_repr(*key)
-                    && self.type_has_py_repr(*value)
-            }
-            Some(Type::Set(item)) => {
-                self.set_container_name(*item) == "SmeltPrimSet" && self.type_has_py_repr(*item)
+                self.type_has_py_repr(*key) && self.type_has_py_repr(*value)
             }
             Some(Type::Union(_)) => self.union_has_py_repr(ty),
             Some(Type::Class { .. }) if self.py_collection_has_repr(ty) => true,

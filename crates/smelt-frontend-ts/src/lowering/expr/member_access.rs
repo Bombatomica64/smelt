@@ -527,12 +527,21 @@ impl ModuleBuilder<'_> {
         if matches!(
             self.resolve_value(name),
             crate::lowering::resolve::ValueBinding::Local(_)
-        ) || self.mutable_global_ref(name).is_some()
-            || self.binding_may_change(name)
+        ) || self.binding_may_change(name)
         {
             return None;
         }
-        let value = self.consts.object(name)?;
+        // A constant that took a slot for an object inside it still holds
+        // the literals it was declared with beside that object, provided the
+        // module graph has seen every use of it.
+        let value = if self.mutable_global_ref(name).is_some() {
+            self.ctx
+                .module_graph
+                .binding_named(&self.module_key, name)?;
+            self.consts.lifted_object(name)?
+        } else {
+            self.consts.object(name)?
+        };
         let entry = value.entries.iter().find(|entry| {
             entry.key_units.is_none() && entry.key == member.property.name.as_str()
         })?;
@@ -540,6 +549,9 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let (literal, ty) = (literal.clone(), entry.value_ty);
+        if self.mutable_global_ref(name).is_some() && self.type_holds_erasure(ty, 0) {
+            return None;
+        }
         Some(body.push_expr(Expr {
             kind: ExprKind::Literal(literal),
             ty,
@@ -823,12 +835,10 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.http_property_read(member, body)? {
             return Ok(expr);
         }
-        // A read through `(erased as { .. })` is a read off the erased value:
-        // the record view would drop every inherited member. See
-        // `lowering::asserted_member_read`.
-        if !is_assignment_target
-            && let Some(expr) = self.asserted_erased_member_read(member, body)?
-        {
+        // A member of `(erased as { .. })` is the erased value's own: the record
+        // view would drop every inherited member of a read, and a write would
+        // land in the view. See `lowering::asserted_member_read`.
+        if let Some(expr) = self.asserted_erased_member_read(member, body)? {
             return Ok(expr);
         }
         // `args.length` on a tuple rest with optional elements counts the

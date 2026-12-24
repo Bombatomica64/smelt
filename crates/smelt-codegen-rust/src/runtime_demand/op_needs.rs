@@ -113,13 +113,28 @@ impl RuntimeDemand {
                     self.add(Need::StringRepeatChecked);
                 }
             }
-            // A computed digit count can throw its `RangeError`, which
-            // crosses the erased error channel.
             Rvalue::NumericFormat { digits_checked, .. } => {
                 self.add(Need::NumberMethods);
                 if *digits_checked {
-                    self.add(Need::Unknown);
+                    self.add(Need::NumberFormatChecked);
                 }
+            }
+            Rvalue::StringNormalizeTo { .. } => {
+                self.add(Need::StringNormalizeTo);
+            }
+            Rvalue::ListResize {
+                length_checked: true,
+                ..
+            }
+            | Rvalue::ListFromLength {
+                length_checked: true,
+                ..
+            }
+            | Rvalue::ListWithCapacity {
+                capacity_checked: true,
+                ..
+            } => {
+                self.add(Need::ListLength);
             }
             Rvalue::ErasedPatternCall { .. } => {
                 self.add(Need::ErasedPatternCall);
@@ -494,6 +509,11 @@ impl RuntimeDemand {
             Rvalue::ListCheck { .. } => {
                 self.add(Need::ListCheck);
             }
+            // Its receiver is erased, which the receiver's type asks for.
+            Rvalue::PropertyWriteCheck { .. } => {}
+            // What keeps the other value is asked for by the stray plan.
+            Rvalue::PropertyReadCheck { .. } => {}
+            Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }
@@ -622,6 +642,7 @@ impl RuntimeDemand {
             | Rvalue::StringAffix { .. }
             | Rvalue::StringReplace { .. }
             | Rvalue::StringRemoveAffix { .. }
+            | Rvalue::StringFromCodes { .. }
             | Rvalue::StringPad { .. }
             | Rvalue::StringPredicate { .. }
             | Rvalue::StringCharAt { .. }
@@ -652,6 +673,7 @@ impl RuntimeDemand {
             | Rvalue::ListReduce { .. }
             | Rvalue::ListSlice { .. }
             | Rvalue::ListSplice { .. }
+            | Rvalue::ListResize { .. }
             | Rvalue::ListFill { .. }
             | Rvalue::ListCopyWithin { .. }
             | Rvalue::ListWith { .. }
@@ -715,6 +737,7 @@ impl RuntimeDemand {
             | Rvalue::ListPop { .. }
             | Rvalue::ListShift { .. }
             | Rvalue::Use(..)
+            | Rvalue::StoreBack(..)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::GeneratorYield { .. }
             | Rvalue::List(..)
@@ -729,6 +752,7 @@ impl RuntimeDemand {
             | Rvalue::Closure { .. }
             | Rvalue::GlobalGet { .. }
             | Rvalue::GlobalSet { .. }
+            | Rvalue::GlobalTextPush { .. }
             | Rvalue::Await(..)
             | Rvalue::MethodPlaceholder => {}
         }

@@ -4,17 +4,47 @@
 use super::*;
 use crate::structural_views::StructuralViews;
 
-/// The `source -> target` pairs planned for TypeScript `ts`, by source name,
-/// sorted, and the reference-record names.
-fn planned_views(ts: &str) -> (Vec<String>, Vec<String>) {
+/// The optimized MIR of TypeScript `ts`.
+fn optimized_mir(ts: &str) -> Option<Mir> {
     let mut ctx = HirCtx::new();
     assert!(to_hir(ts, FileId(0), &mut ctx).is_ok(), "HIR");
     let lowered = smelt_mir::lower_hir(&ctx.krate);
     assert!(lowered.is_ok(), "MIR lowering");
-    let Ok(mut mir) = lowered else {
+    let mut mir = lowered.ok()?;
+    smelt_mir::opt::optimize(&mut mir);
+    Some(mir)
+}
+
+/// The `Record.property`s of `ts` that may be left holding a value of another
+/// type, among the properties `v` and `w` (`crate::stray_storage`).
+fn stray_properties(ts: &str) -> Vec<String> {
+    let Some(mir) = optimized_mir(ts) else {
+        return Vec::new();
+    };
+    let views = StructuralViews::plan(&mir);
+    let strays = stray_storage::StrayPlan::of(&mir, &views);
+    let mut found = Vec::new();
+    let classes = mir.classes.iter().map(|class| class.name);
+    for record in mir.interfaces.iter().map(|shape| shape.name).chain(classes) {
+        let fields = structural_views::view_source_fields(&mir, record);
+        for field in fields.into_iter().flatten() {
+            if strays.stores(record, field.name) {
+                let text = |symbol| mir.symbols.get(symbol).unwrap_or("?");
+                found.push(format!("{}.{}", text(record), text(field.name)));
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The `source -> target` pairs planned for TypeScript `ts`, by source name,
+/// sorted, and the reference-record names.
+fn planned_views(ts: &str) -> (Vec<String>, Vec<String>) {
+    let Some(mir) = optimized_mir(ts) else {
         return (Vec::new(), Vec::new());
     };
-    smelt_mir::opt::optimize(&mut mir);
     let views = StructuralViews::plan(&mir);
     let name = |symbol| mir.symbols.get(symbol).unwrap_or("?").to_owned();
     let mut pairs = Vec::new();
@@ -151,7 +181,7 @@ fn a_pair_that_does_not_share_plans_no_view() {
 fn a_view_target_is_a_trait_object_over_the_source_cell() {
     let source = source_for(
         "type Point = { x: number; label: string };\ninterface Named { label: string }\n\
-         function rename(p: Named): void { p.label = p.label + '!'; }\n\
+         function rename(p: Named): void { p.label = '!' + p.label; p.label += '?'; }\n\
          function run(): string { const a: Point = { x: 1, label: 'a' }; rename(a); return a.label; }\n",
     );
     let body = program_body(&source);
@@ -164,7 +194,8 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
         "impl NamedSmeltView for ::std::cell::RefCell<PointInner>",
         "rename(Named(a.clone().0.clone()))",
         "(*p.0.label_mut()) = ",
-        "(*p.0.label()).clone()",
+        "JsString::from(\"!\") + &(*p.0.label())",
+        "(*p.0.label_mut()).push_str(",
     ] {
         assert!(body.contains(expected), "missing `{expected}`:\n{body}");
     }
@@ -177,5 +208,85 @@ fn a_view_target_is_a_trait_object_over_the_source_cell() {
     assert!(
         rust_fn(&source, "run").contains("a.0.borrow().label"),
         "{body}"
+    );
+}
+
+/// A generic record is a view target at the arguments the source's own
+/// properties give it: one `impl` for the pair, however many calls convert
+/// between the two.
+#[test]
+fn a_generic_record_is_seen_at_the_sources_own_arguments() {
+    let source = source_for(
+        "interface Slot<T> { v?: T }\ninterface Num { v?: number }\n\
+         function put<T>(o: Slot<T>, next: T): void { o.v = next; }\n\
+         function swap<A, B>(a: Slot<A>, b: Slot<B>, x: A, y: B): void { a.v = x; b.v = y; }\n\
+         function run(): number | undefined { const n: Num = { v: 1 }; put(n, 2); put(n, 3); swap(n, n, 4, 5); return n.v; }\n",
+    );
+    let body = program_body(&source);
+    assert_eq!(
+        body.matches("SlotSmeltView<f64> for ::std::cell::RefCell<NumInner>")
+            .count(),
+        1,
+        "{body}"
+    );
+    assert!(
+        body.contains("put(Slot::<f64>(n.clone().0.clone()), 2.0)"),
+        "{body}"
+    );
+    assert!(
+        !body.contains("SlotInner { v: smelt_struct_value"),
+        "a call copies the record:\n{body}"
+    );
+}
+
+/// Rule: a property may hold a value of another type when a view declares it
+/// wider AND the program writes or deletes it through that view. A view that
+/// only reads, or a write at the property's own type, leaves the record with
+/// no trace of it.
+#[test]
+fn a_property_strays_when_a_wider_view_writes_it() {
+    let program = |rest: &str| {
+        format!(
+            "interface Num {{ v: number; w: string }}\n{rest}\n\
+             function run(): number {{ const n: Num = {{ v: 1, w: 'w' }}; take(n); return n.v; }}\n"
+        )
+    };
+    for (rest, expected) in [
+        (
+            "interface Wide { v: number | string }\nfunction take(o: Wide): void { o.v = 's'; }",
+            vec!["Num.v"],
+        ),
+        (
+            "interface Wide { v?: number }\nfunction take(o: Wide): void { delete o.v; }",
+            vec!["Num.v"],
+        ),
+        (
+            "interface Wide { v: number | string }\nfunction take(o: Wide): string { return typeof o.v; }",
+            vec![],
+        ),
+        (
+            "interface Same { v: number }\nfunction take(o: Same): void { o.v = 2; }",
+            vec![],
+        ),
+        (
+            "interface Wide { v: number | string; w: string }\nfunction take(o: Wide): void { o.w = 's'; }",
+            vec![],
+        ),
+    ] {
+        assert_eq!(stray_properties(&program(rest)), expected, "{rest}");
+    }
+}
+
+/// A class's objects may be read at any type of its hierarchy, so a property
+/// one of them may leave stray is one in all of them.
+#[test]
+fn a_stray_property_of_a_class_is_one_of_its_hierarchy() {
+    assert_eq!(
+        stray_properties(
+            "class Pt { v = 1; }\nclass Sub extends Pt { w = 's'; }\ninterface Wide { v: number | string }\n\
+             function take(o: Wide): void { o.v = 's'; }\n\
+             function run(): number { const s = new Sub(); take(s); return s.v; }\n"
+        ),
+        vec!["Pt.v", "Sub.v"]
     );
 }

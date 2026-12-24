@@ -4,7 +4,7 @@
 use super::*;
 use crate::emitter::local_binding::{CellUpgrade, LocalBinding, SharedCell};
 use crate::emitter::local_declaration::predeclared_locals_for_function;
-use crate::emitter::{typeof_str_locals, vec_list_locals};
+use crate::emitter::{code_unit_locals, typeof_str_locals, vec_list_locals};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use std::borrow::Cow;
@@ -41,6 +41,7 @@ impl<'mir> FunctionEmitter<'mir> {
             declared_locals: RefCell::new(declared_locals),
             predeclared_locals,
             static_typeof_str_locals: typeof_str_locals::static_typeof_str_locals(mir, function),
+            code_unit_locals: code_unit_locals::code_unit_locals(mir, function),
             vec_list_locals: context
                 .frame_owned_lists(mir, function.id)
                 .map_or_default(|owned| vec_list_locals::vec_list_locals(mir, function, owned)),
@@ -75,6 +76,7 @@ impl<'mir> FunctionEmitter<'mir> {
             deferred_capture_cells: RefCell::new(HashSet::new()),
             receiver_snapshot_slots: std::cell::OnceCell::new(),
             static_typeof_str_locals: HashSet::new(),
+            code_unit_locals: HashMap::new(),
             vec_list_locals: HashSet::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
@@ -303,16 +305,12 @@ impl<'mir> FunctionEmitter<'mir> {
     /// "already borrowed" — a RefCell double-borrow crash single-threaded JS
     /// never produces.
     ///
-    /// That never happens because MIR is three-address form: every
-    /// `Call`/`ClosureCall` is lowered to its own SSA temp binding before any
-    /// statement that consumes the result, and the copy-propagation /
-    /// move-on-last-use passes only rewrite local aliases (they never fuse a
-    /// call rvalue into a consuming statement). So the operands of the
-    /// statement this borrow text lands in are always already-materialized
-    /// locals or literals — never a live call — and the borrow guard drops at
-    /// the statement boundary before any sibling closure can re-enter. Callers
-    /// must preserve this: do not build a single emitted statement that both
-    /// borrows a shared capture and evaluates a call. See the regression test
+    /// The optimizer's `CapturedOperands` pass prevents it: a statement that
+    /// runs a closure reads no captured variable a closure writes. It binds such
+    /// an operand to a temporary first, so the guard drops before the call
+    /// starts. A value a call returns has its own temporary already. Callers
+    /// must preserve this: do not add a read of a shared capture to a statement
+    /// that evaluates a call. See the regression test
     /// `shared_capture_borrow_never_spans_a_sibling_closure_call`.
     pub(super) fn local_value(&self, local: LocalId) -> Result<RustExpr, EmitError> {
         if self.local_is_maybe_unbound(local)? {
@@ -359,9 +357,8 @@ impl<'mir> FunctionEmitter<'mir> {
     /// `(*smelt_capture_x.borrow_mut())`. The returned `RefMut` guard lives to
     /// the end of the FULL enclosing statement; if that statement also invoked
     /// a closure re-borrowing the same cell, the nested borrow would panic with
-    /// "already borrowed". The same three-address invariant documented on
-    /// [`Self::local_value`] prevents this: every call is a separate SSA
-    /// temp statement, so an assignment target's `borrow_mut` guard only ever
+    /// "already borrowed". The pass named on [`Self::local_value`] prevents this
+    /// for operands, and every call is a separate temporary's statement, so an assignment target's `borrow_mut` guard only ever
     /// coexists with already-evaluated value operands (e.g.
     /// `(*smelt_capture_count.borrow_mut()) = _smelt_tmp_N;`), never with a live
     /// call. Callers must not construct a single statement that both takes this

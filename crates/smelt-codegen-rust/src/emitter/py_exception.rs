@@ -10,26 +10,61 @@ use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Operand;
 
-use super::{EmitError, FunctionEmitter};
+use super::{EmitError, FunctionEmitter, Need};
 
 impl FunctionEmitter<'_> {
     /// `SmeltPyRepr::py_str(&value)` or `py_repr`: Python's `str` or `repr`
-    /// of a value whose type the runtime's `SmeltPyRepr` writes.
-    pub(super) fn py_text_expr(
-        &self,
-        value: &Operand,
-        method: &str,
-    ) -> Result<RustExpr, EmitError> {
+    /// of a value whose type the runtime's `SmeltPyRepr` writes. The type
+    /// argument writes the text of a value that is, or holds, one of a type
+    /// parameter (`SmeltPyTyped::smelt_str`).
+    pub(super) fn py_text_expr(&self, value: &Operand, repr: bool) -> Result<RustExpr, EmitError> {
+        if let Some(typed) = self.type_argument_text(value, repr)? {
+            return Ok(typed);
+        }
         if !self.type_has_py_repr(self.operand_ty(value)?) {
             return Err(EmitError::new(
                 "Python str()/repr() of a value with no Python text",
             ));
         }
+        let method = if repr { "py_repr" } else { "py_str" };
         let text = self.operand_borrow_expr(value)?;
         Ok(RustExpr::atom(format!(
             "SmeltPyRepr::{method}(&{text})",
             text = text.tight()
         )))
+    }
+
+    /// The text of a value that is, or holds, one of a type parameter, written
+    /// by the type argument; `None` for a value whose own type writes it.
+    fn type_argument_text(
+        &self,
+        value: &Operand,
+        repr: bool,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.text_needs_type_argument(self.operand_ty(value)?) {
+            return Ok(None);
+        }
+        let method = if repr { "smelt_repr" } else { "smelt_str" };
+        // As a method call, for a value a closure captured by reference too.
+        Ok(Some(
+            self.operand_borrow_expr(value)?
+                .postfix(format!(".{method}()")),
+        ))
+    }
+
+    /// Whether only the type argument knows the Python text of a `ty`.
+    fn text_needs_type_argument(&self, ty: TypeId) -> bool {
+        !self.type_has_py_repr(ty)
+            && self.context.demand().has(Need::PyTypedParams)
+            && self.holds_type_param(ty)
+    }
+
+    /// One constructor argument an exception keeps, as its `str` and `repr`.
+    fn py_exception_arg_text(&self, arg: &Operand, value: &RustExpr) -> Result<String, EmitError> {
+        if self.text_needs_type_argument(self.operand_ty(arg)?) {
+            return Ok(value.postfix(".smelt_exception_arg()").into_string());
+        }
+        Ok(format!("SmeltPyException::arg(&{})", value.tight()))
     }
 
     /// `json.dumps(value)`: the runtime's `SmeltPyJson` encoding of the value
@@ -146,12 +181,7 @@ impl FunctionEmitter<'_> {
         let chain = self.py_class_names_literal(classes)?;
         let arg_texts = args
             .iter()
-            .map(|arg| {
-                Ok(format!(
-                    "SmeltPyException::arg(&{})",
-                    self.operand_expr(arg)?.tight()
-                ))
-            })
+            .map(|arg| self.py_exception_arg_text(arg, &self.operand_expr(arg)?))
             .collect::<Result<Vec<_>, EmitError>>()?;
         Ok(RustExpr::atom(format!(
             "SmeltPyException::new({chain}, vec![{}])",
@@ -179,12 +209,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let arg_texts = args
             .iter()
-            .map(|arg| {
-                Ok(format!(
-                    "SmeltPyException::arg(&{})",
-                    self.operand_borrow_expr(arg)?.tight()
-                ))
-            })
+            .map(|arg| self.py_exception_arg_text(arg, &self.operand_borrow_expr(arg)?))
             .collect::<Result<Vec<_>, EmitError>>()?;
         Ok(RustExpr::atom(format!(
             "SmeltPyExceptionArgs::new(vec![{}])",

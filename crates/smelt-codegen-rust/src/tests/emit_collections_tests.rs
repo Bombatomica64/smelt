@@ -110,7 +110,7 @@ export function firstEntry(values: string[]): string | undefined {
     assert_eq!(
         rust_items(&source, &["fn first_entry"]),
         r#"fn first_entry(values: SmeltList<JsString>) -> Option<JsString> {
-let mut _smelt_tmp_5: bool;
+let _smelt_tmp_5: bool;
 let _smelt_tmp_7: Option<(i64, JsString)>;
 let _smelt_tmp_8: (i64, JsString);
 let _smelt_tmp_9: JsString;

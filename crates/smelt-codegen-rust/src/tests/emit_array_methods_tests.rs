@@ -340,7 +340,6 @@ let _smelt_tmp_12: SmeltList<f64>;
 let _smelt_tmp_13: bool;
 let _smelt_tmp_14: bool;
 let _smelt_tmp_15: bool;
-let _smelt_tmp_16: bool;
 let _smelt_tmp_18: bool;
 let _smelt_tmp_19: bool;
 let _smelt_tmp_20: SmeltList<f64>;
@@ -375,10 +374,6 @@ _smelt_tmp_14 = !(_smelt_tmp_13);
 _smelt_tmp_15 = !(_smelt_tmp_14);
 if _smelt_tmp_15 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toContain(...) failed: expect([1, 2, 3]).not.toContain(4) (<memory>:9:3)"))).into());
-}
-_smelt_tmp_16 = !(true);
-if _smelt_tmp_16 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toBeInstanceOf(...) failed: expect(new Date()).toBeInstanceOf(Date) (<memory>:10:3)"))).into());
 }
 user = SmeltRecord::from([(JsString::from("name"), JsString::from("Ada"))]);
 _smelt_tmp_18 = user.contains_key(&JsString::from("name"));

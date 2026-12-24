@@ -20,7 +20,7 @@
 //! `Symbol('description')` call. Anything else keeps the existing path.
 
 use crate::HirCtx;
-use crate::context::{ModuleKey, QualifiedExport};
+use crate::context::QualifiedExport;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::stdlib::symbols::unique_symbol_spelling;
@@ -59,7 +59,7 @@ pub(in crate::lowering) fn record_unique_symbol_consts(
     if module_binds_value(program, "Symbol") {
         return;
     }
-    let module = ModuleKey::of_path(path);
+    let module = ctx.module_key(path);
     for statement in &program.body {
         let declaration = match statement {
             Statement::VariableDeclaration(declaration) => declaration,

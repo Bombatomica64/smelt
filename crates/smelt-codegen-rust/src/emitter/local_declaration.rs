@@ -43,6 +43,9 @@ impl FunctionEmitter<'_> {
         if self.local_is_static_typeof_str(local) {
             return Ok(RustType::raw("&'static str"));
         }
+        if let Some(units) = self.code_unit_locals.get(&local) {
+            return Ok(RustType::raw(format!("[u16; {units}]")));
+        }
         if self.local_is_vec_list(local)
             && let Some(&Type::List(item_ty)) = self.mir.types.get(ty)
         {
@@ -72,6 +75,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if self.local_is_static_typeof_str(local) {
             return Ok(RustExpr::chain("\"\""));
+        }
+        if let Some(units) = self.code_unit_locals.get(&local) {
+            return Ok(RustExpr::atom(format!("[0; {units}]")));
         }
         if self.local_is_vec_list(local) {
             return Ok(RustExpr::chain("Vec::new()"));

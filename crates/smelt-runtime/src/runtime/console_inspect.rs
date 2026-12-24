@@ -343,6 +343,13 @@ impl SmeltInspect for f64 {
     fn smelt_inspect_is_hole(&self) -> bool { smelt_is_number_hole(*self) }
 }
 
+// @smelt:if int32_values
+impl SmeltInspect for i32 {
+    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(f64::from(*self)) }
+    fn smelt_inspect_is_number(&self) -> bool { true }
+}
+
+// @smelt:end
 impl SmeltInspect for i64 {
     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(*self as f64) }
     fn smelt_inspect_is_number(&self) -> bool { true }
@@ -440,6 +447,22 @@ fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut
     let members = store.entries.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = members.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
     smelt_inspect_collection(ctx, depth, "Set", &entries)
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltAccessor when accessors
+/// `formatProperty`: a getter is named and not run; a plain value is drawn.
+impl<T: SmeltInspect> SmeltAccessor<T> {
+    fn smelt_inspect_with(&self, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+        match self {
+            Self::Value(value) => inspect(value, ctx, depth),
+            Self::Getter(_) => "[Getter]".to_owned(),
+        }
+    }
+}
+
+impl<T: SmeltInspect> SmeltInspect for SmeltAccessor<T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { self.smelt_inspect_with(ctx, depth, &T::smelt_inspect) }
 }
 // @smelt:item-end
 
