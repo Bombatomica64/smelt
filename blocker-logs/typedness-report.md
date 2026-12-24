@@ -298,7 +298,7 @@ A change of what is counted, not a corrected expectation: no type changed.
   hono's `body.test.ts` then entered the count although their types were the same before.
 - **New requirement**: both count (`Statement::assigned_local`). A value stored straight into a
   field or an entry still does not.
-- **Accepted records** (erased, both numbers on main at e7021f3d7): es-toolkit
+- **Accepted records** (erased, both numbers on main at 46b5331c6): es-toolkit
   `src/compat/array/reduce.ts` and `reduceRight.ts` calls 0 -> 1, `src/function/flow.ts` calls
   1 -> 2, `src/function/retry.ts` reads 2 -> 3; remeda `src/pipe.ts` calls 3 -> 4; hono
   `src/router/trie-router/node.test.ts` reads 396 -> 397, `src/utils/body.test.ts` calls 57 -> 65.
