@@ -644,6 +644,22 @@ mod unknown_family {
         assert!(matches!(Option::<f64>::None.into_smelt_unknown(), SmeltUnknown::Undefined | SmeltUnknown::Null), "an absent optional");
     }
 
+    /// Only a whole number in range, and not `-0`, is an `int32`: anything else
+    /// is refused, where a cast would cut it.
+    #[test]
+    fn an_int32_takes_only_its_own_numbers() {
+        for (number, whole) in [(0.0, 0), (-7.0, -7), (2_147_483_647.0, i32::MAX), (-2_147_483_648.0, i32::MIN)] {
+            assert_eq!(i32::smelt_from_unknown(SmeltUnknown::Number(number)), whole, "{number}");
+            assert!(Option::<i32>::smelt_admits(&SmeltUnknown::Number(number)), "{number}");
+        }
+        for number in [-0.0, 1.5, f64::NAN, f64::INFINITY, 2_147_483_648.0, -2_147_483_649.0] {
+            assert_eq!(smelt_int32_of(&SmeltUnknown::Number(number)), None, "{number}");
+            assert!(!smelt_stray_fits::<i32>(&SmeltUnknown::Number(number)), "{number}");
+        }
+        assert!(!i32::smelt_admits(&SmeltUnknown::Undefined), "no value is no `int32`");
+        assert!(Option::<i32>::smelt_admits(&SmeltUnknown::Undefined), "an optional one may be absent");
+    }
+
     /// `JSON.parse` reads every width of UTF-8 character in a string, and
     /// reading a string is linear in its length: each character is decoded
     /// from its own bytes. The reader used to validate the whole rest of the
