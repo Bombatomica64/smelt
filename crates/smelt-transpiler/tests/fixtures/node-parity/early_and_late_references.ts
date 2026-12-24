@@ -36,12 +36,13 @@ class Person {
 function marry(a: Person, b: Person): void { a.partner = b; b.partner = a; }
 
 class Ring {
-  prev: Ring; next: Ring; id: number;
+  prev: Ring | null = null; next: Ring | null = null; id: number;
   constructor(id: number) { this.id = id; this.prev = this; this.next = this; }
   insert(id: number): Ring {
     const added = new Ring(id);
     added.prev = this; added.next = this.next;
-    this.next.prev = added; this.next = added;
+    if (this.next) this.next.prev = added;
+    this.next = added;
     return added;
   }
 }
@@ -79,8 +80,8 @@ console.log(shape.name, shape.inner?.name, shape.inner?.inner, shape.size);
 let ring = new Ring(0);
 for (let i = 1; i < 5; i++) ring = ring.insert(i);
 const ids: number[] = [];
-let at = ring;
-do { ids.push(at.id); at = at.next; } while (at !== ring);
-console.log(ids.join(" "), ring.prev.next === ring, ring.next.prev === ring);
+let at: Ring | null = ring;
+do { ids.push(at.id); at = at.next; } while (at !== null && at !== ring);
+console.log(ids.join(" "), ring.prev?.next === ring, ring.next?.prev === ring);
 const tree = grow(4);
 console.log(tree.count(), tree.left === tree.right);

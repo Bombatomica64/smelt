@@ -376,8 +376,8 @@ const LATE_ROWS: &str = r#"
         stays_flat("a constructor linking the record it is given", &|n| total(linked_by_constructor(n)));
         stays_flat("a constructor that shares its instance first", &|n| total(shared_in_constructor(n)));
         stays_flat("a field written through an interface", &|n| total(through_interface(n)));
-        stays_flat("a field written by Object.assign", &|n| total(assigned(n)));
         stays_flat("a field written by a destructuring assignment", &|n| total(destructured(n)));
+        stays_flat("a field written by Object.assign", &|n| total(assigned(n)));
 "#;
 
 /// A cycle closed under a computed key. In a program of its own: such a write

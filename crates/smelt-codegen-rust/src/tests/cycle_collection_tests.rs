@@ -99,6 +99,14 @@ fn a_record_literal_is_traced_only_when_written_after_it_is_shared() {
             "`{body}` is not traced:\n{source}"
         );
     }
+    // A parameter the function points at a new record later was the caller's.
+    let source = source_for(
+        "interface Item { next: Item | null; size: number }\nfunction tie(item: Item, to: Item): number { item.next = to; item = { next: null, size: 5 }; return item.size; }\nconst a: Item = { next: null, size: 0 }; const b: Item = { next: a, size: 0 };\nconst size = tie(a, b); a.size = 1; console.log(size, a.size, b.next === a);",
+    );
+    assert!(
+        source.contains("impl SmeltCcTrace for ItemInner"),
+        "a reassigned parameter is not traced:\n{source}"
+    );
 }
 
 /// The same rule reads Python classes: `__init__` stores early, an attribute
