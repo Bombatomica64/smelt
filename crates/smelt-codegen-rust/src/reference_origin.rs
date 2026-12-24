@@ -113,9 +113,23 @@ pub(crate) fn restore_subclass_or_rebuild_expr(
     ))
 }
 
+/// The cell of `record`, a handle of type `class`, as any `Rc`.
+pub(crate) fn cell_text(
+    context: &crate::emitter::EmitContext,
+    class: smelt_hir::Symbol,
+    record: &str,
+) -> String {
+    if context.structural_views().is_target(class) || context.is_polymorphic_class(class) {
+        format!("::std::rc::Rc::clone(&{record}.0).smelt_any()")
+    } else {
+        format!("{record}.0.clone()")
+    }
+}
+
 /// The statement that keeps beside the cell of `record`, just built from the
 /// erased `object`, each value its own type cannot hold where that type is only an
-/// absence (`crate::absent_properties`); `None` when `class` has no such property.
+/// absence (`crate::absent_properties`), and each property it does not declare that
+/// a view of it does; `None` when `class` has no such property.
 fn kept_strays(
     mir: &smelt_mir::Mir,
     context: &crate::emitter::EmitContext,
@@ -123,15 +137,24 @@ fn kept_strays(
     record: &str,
     object: &str,
 ) -> Option<String> {
-    let absent = crate::stray_storage::absent_fields_text(mir, context.strays(), class)?;
-    let cell = if context.structural_views().is_target(class) || context.is_polymorphic_class(class)
-    {
-        format!("::std::rc::Rc::clone(&{record}.0).smelt_any()")
-    } else {
-        format!("{record}.0.clone()")
-    };
+    let absent = crate::stray_storage::absent_fields_text(mir, context.strays(), class)
+        .map(|fields| format!("smelt_stray_keep(&smelt_cell, {object}, {fields});"));
+    // A live record adopts the whole object.
+    let undeclared = crate::stray_storage::undeclared_keys_text(mir, context.strays(), class)
+        .filter(|_| !context.is_live_record(class))
+        .map(|keys| {
+            format!(
+                "for smelt_key in {keys} {{ if let Some(smelt_kept) = ({object}).get(smelt_key) {{ smelt_stray_put(&smelt_cell, Vec::new, smelt_key, smelt_kept); }} }}"
+            )
+        });
+    if absent.is_none() && undeclared.is_none() {
+        return None;
+    }
+    let cell = cell_text(context, class, record);
     Some(format!(
-        "{{ let smelt_cell: ::std::rc::Rc<dyn ::std::any::Any> = {cell}; smelt_stray_keep(&smelt_cell, {object}, {absent}); }}"
+        "{{ let smelt_cell: ::std::rc::Rc<dyn ::std::any::Any> = {cell}; {}{} }}",
+        absent.unwrap_or_default(),
+        undeclared.unwrap_or_default()
     ))
 }
 

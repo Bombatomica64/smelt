@@ -365,6 +365,113 @@ fn a_property_strays_when_a_wider_view_writes_it() {
     }
 }
 
+/// Whether an accessor asks the object for the property `size` of a record
+/// `Built` in `ts`, which does not declare it.
+fn keeps_undeclared_size(ts: &str) -> Option<bool> {
+    let mir = optimized_mir(ts)?;
+    let named = |text: &str| {
+        let interfaces = mir.interfaces.iter().map(|shape| shape.name);
+        interfaces
+            .into_iter()
+            .find(|name| mir.symbols.get(*name) == Some(text))
+    };
+    let strays = stray_storage::StrayPlan::of(&mir, &StructuralViews::plan(&mir));
+    let size = structural_views::view_source_fields(&mir, named("View")?)?
+        .into_iter()
+        .find(|field| mir.symbols.get(field.name) == Some("size"))?
+        .name;
+    Some(strays.stores(named("Built")?, size))
+}
+
+/// The shared cases of `proofs/cases/undeclared.json`, which `AnTT` runs on the
+/// model it proves: which writes can give an object a property the record it was
+/// built as does not declare.
+#[test]
+fn the_plan_answers_the_shared_cases() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/undeclared.json"
+    );
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let empty = Vec::new();
+    let cases = file["cases"].as_array().unwrap_or(&empty);
+    assert!(!cases.is_empty(), "no shared case");
+    let record = |name: &serde_json::Value| match name.as_str() {
+        Some("built") => "Built",
+        Some("view") => "View",
+        _ => "Other",
+    };
+    for case in cases {
+        let mut ts = String::from(
+            "interface Built { name: string }\n\
+             interface View { name: string; size?: number }\n\
+             interface Other { name: string; size?: number }\n",
+        );
+        for (index, pair) in case["handed"].as_array().into_iter().flatten().enumerate() {
+            let (from, to) = (record(&pair[0]), record(&pair[1]));
+            ts.push_str(&format!(
+                "export function hand{index}(o: {from}): {to} {{ return o; }}\n"
+            ));
+        }
+        for name in case["written"].as_array().into_iter().flatten() {
+            let to = record(name);
+            ts.push_str(&format!(
+                "export function write{to}(o: {to}): void {{ o.size = 1; }}\n"
+            ));
+        }
+        for name in case["erased"].as_array().into_iter().flatten() {
+            let from = record(name);
+            ts.push_str(&format!(
+                "export function erase{from}(o: {from}): unknown {{ return o; }}\n"
+            ));
+        }
+        assert_eq!(
+            keeps_undeclared_size(&ts),
+            Some(case["answer"] == "kept"),
+            "{}\n{ts}",
+            case["name"]
+        );
+    }
+}
+
+/// Rule: what the plan cannot follow counts as a write of the property: every
+/// form of assignment, a key computed at run time, a type parameter, a callback,
+/// a module-level variable and a dictionary view.
+#[test]
+fn every_way_to_write_gives_an_undeclared_property() {
+    let program = |write: &str| {
+        format!(
+            "interface Built {{ name: string }}\n\
+             interface View {{ name: string; size?: number }}\n\
+             export function hand(o: Built): View {{ return o; }}\n{write}\n"
+        )
+    };
+    for write in [
+        "export function f(o: View): void { o.size = 1; }",
+        "export function f(o: View): void { o.size ??= 1; }",
+        "export function f(o: View): void { o.size! += 1; }",
+        "export function f(o: View): void { delete o.size; }",
+        "export function f(o: View): void { Object.assign(o, { size: 1 }); }",
+        "export function f(o: View, k: 'size'): void { o[k] = 1; }",
+        "export function f(o: View): void { (o as any).size = 1; }",
+        "export function f<T extends View>(o: T): void { o.size = 1; }",
+        "export function f(all: View[]): void { all.forEach((o) => { o.size = 1; }); }",
+        "let kept: View = { name: 'a' }; export function f(): void { kept.size = 1; }",
+        "export function f(o: View | string): void { if (typeof o !== 'string') { o.size = 1; } }",
+        "export function f(o: View): void { ({ a: o.size } = { a: 1 }); }",
+    ] {
+        assert_eq!(keeps_undeclared_size(&program(write)), Some(true), "{write}");
+    }
+    for write in [
+        "export function f(o: View): number | undefined { return o.size; }",
+        "export function f(o: View): void { o.name = 'b'; }",
+        "export function f(o: { size?: number }): void { o = { size: 1 }; }",
+    ] {
+        assert_eq!(keeps_undeclared_size(&program(write)), Some(false), "{write}");
+    }
+}
+
 /// Rule: a property whose type is only an absence may hold a value when an
 /// operation handles its record beside an erased value, at any depth and in
 /// either direction, or through a generic function that converts one. A record the

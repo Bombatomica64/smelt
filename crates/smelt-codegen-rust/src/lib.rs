@@ -136,6 +136,7 @@ pub(crate) mod test_plan;
 pub(crate) mod thrown;
 pub(crate) mod type_substitution;
 mod typed_array_prelude;
+mod undeclared_spreads;
 pub(crate) mod union_arm_fit;
 pub(crate) mod union_instances;
 pub(crate) mod union_storage;

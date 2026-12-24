@@ -439,7 +439,12 @@ impl StrayProperties {
         let mut written = WiderTypes::<TypeId>::new();
         for (through, key) in property_writes(mir) {
             if matches!(found.types.get(through), Some(Type::TypeParam { .. })) {
-                found.see_write_of_any(key, &mut written);
+                // It may stand for any record.
+                for view in found.seen.values() {
+                    if matches!(view, Seen::Record(..)) {
+                        found.see_write(view, key, &records, &mut written);
+                    }
+                }
                 continue;
             }
             for view in found.views_of(through, &stated, &records) {
@@ -448,6 +453,7 @@ impl StrayProperties {
         }
         found.keep_absences(&mut written);
         found.keep_undeclared(&mut written);
+        found.keep_spread(&spread_records(mir), &mut written);
         found.store(&written, &records);
         found
     }
@@ -505,16 +511,6 @@ impl StrayProperties {
                 && view.holds_but(&self.types, stored, true)
     }
 
-    /// Adds to `written` what a write of `key` through a type parameter, which may
-    /// stand for any record, gives the objects without that property.
-    fn see_write_of_any(&self, key: PropertyKey<'_>, written: &mut WiderTypes<TypeId>) {
-        for view in self.seen.values() {
-            if matches!(view, Seen::Record(name, _) if self.bridged.contains(name)) {
-                self.see_undeclared(view, |own| own.is(key).then_some(own.ty), written);
-            }
-        }
-    }
-
     /// Adds to `written` the properties objects lack in some record they are seen
     /// as, when the program has a value of no static type: code without types may
     /// have given the object anything there.
@@ -525,6 +521,28 @@ impl StrayProperties {
         for view in self.seen.values() {
             if matches!(view, Seen::Record(name, _) if self.bridged.contains(name)) {
                 self.see_undeclared(view, |_| Some(erased), written);
+            }
+        }
+    }
+
+    /// Adds to `written` the properties the records `built` from a typed spread
+    /// lack in some record they are seen as: the spread object may have them, at
+    /// any type.
+    fn keep_spread(&mut self, built: &HashSet<Symbol>, written: &mut WiderTypes<TypeId>) {
+        if built.is_empty() || self.bridged.is_empty() {
+            return;
+        }
+        let any = self.types.intern(Type::Unknown);
+        let mut kept = WiderTypes::new();
+        for view in self.seen.values() {
+            if matches!(view, Seen::Record(name, _) if self.bridged.contains(name)) {
+                self.see_undeclared(view, |_| Some(any), &mut kept);
+            }
+        }
+        for ((record, property), types) in kept {
+            if matches!(self.seen.get(&record), Some(Seen::Record(name, _)) if built.contains(name))
+            {
+                written.entry((record, property)).or_default().extend(types);
             }
         }
     }
@@ -712,12 +730,68 @@ impl StrayProperties {
         })
     }
 
+    /// Whether the property `field` of the record `built`, spread from a value of
+    /// type `source` that does not declare it, can be of a type `built` does not
+    /// have.
+    #[must_use]
+    pub fn spread_can_throw(&self, source: TypeId, built: TypeId, field: Symbol) -> bool {
+        let (Some(view), Some(Seen::Record(_, wanted))) =
+            (self.seen.get(&source), self.seen.get(&built))
+        else {
+            return false;
+        };
+        let Some(read) = wanted.iter().find(|own| own.symbol == field) else {
+            return false;
+        };
+        !self.bridged.is_empty()
+            && self.seen.values().any(|seen| {
+                let Seen::Record(owner, stored) = seen else {
+                    return false;
+                };
+                let kept = self.stored.get(&(*owner, field));
+                let held = stored.iter().find(|held| held.symbol == field);
+                (kept.into_iter().flatten().any(|kept| !self.admits(read.ty, *kept))
+                    || held.is_some_and(|held| {
+                        !fits(&self.types, held.ty, read.ty, &mut HashMap::new())
+                    }))
+                    && self.shows(view, *owner, stored)
+            })
+    }
+
     /// Whether every value of type `kept` is one of type `read`.
     fn admits(&self, read: TypeId, kept: TypeId) -> bool {
         read == kept
             || self.types.get(read) == Some(&Type::Unknown)
             || property_widens(&self.types, kept, read)
     }
+}
+
+/// The records a typed spread of `mir` builds.
+fn spread_records(mir: &Mir) -> HashSet<Symbol> {
+    let mut found = HashSet::new();
+    for body in mir.bodies() {
+        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+            let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) =
+                statement
+            else {
+                continue;
+            };
+            if !matches!(value, Rvalue::RecordSpread { .. }) {
+                continue;
+            }
+            let built = match statement {
+                Statement::Assign { dest, .. } => body.local_decl(*dest).map(|decl| decl.ty),
+                Statement::AssignPlace { place, .. } => {
+                    crate::int_bools::operand_ty(mir, body, &Operand::Copy(place.clone()))
+                }
+                _ => None,
+            };
+            if let Some(Type::Class { name, .. }) = built.and_then(|ty| mir.types.get(ty)) {
+                found.insert(*name);
+            }
+        }
+    }
+    found
 }
 
 /// The record declarations of `mir`, their properties' types interned in

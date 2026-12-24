@@ -149,6 +149,21 @@ impl FunctionEmitter<'_> {
                 )?;
                 return Ok(list_text.postfix(format!(".contains(&{})", needle.tight())));
             }
+            // The other way round: the elements are seen at the needle's type.
+            if self.keeps_identity_at(item_ty, needle_ty) {
+                let seen = self.rendered_at_type(
+                    &RustExpr::path("smelt_item").cloned_value(),
+                    item_ty,
+                    needle_ty,
+                    &self.render_scope(),
+                )?;
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_needle = {}; {}.iter().any(|smelt_item| {} == smelt_needle) }}",
+                    self.operand_expr(item)?.delimited(),
+                    list_text.tight(),
+                    seen.as_binary_operand()
+                )));
+            }
             // An erased side can hold a value of the other side's type (an
             // `unknown[]` holding functions searched for `sameFn`), so both
             // sides meet as erased values and compare with SameValueZero. A

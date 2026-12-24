@@ -160,6 +160,9 @@ impl ModuleBuilder<'_> {
         // Every spread source, in source order: the keys its type does not
         // declare travel with it (`smelt_mir::json_extras`).
         let mut spread_sources = Vec::new();
+        // Per target field: the spread sources after its last sure writer whose
+        // type does not declare it, by position.
+        let mut unknown: Vec<Vec<usize>> = vec![Vec::new(); target_fields.len()];
         for piece in pieces {
             match piece {
                 Piece::Spread {
@@ -178,6 +181,9 @@ impl ModuleBuilder<'_> {
                         let Some(source_field) =
                             fields.iter().find(|field| field.name == target_field.name)
                         else {
+                            if let Some(entry) = unknown.get_mut(slot) {
+                                entry.push(spread_sources.len().saturating_sub(1));
+                            }
                             continue;
                         };
                         let receiver = body.push_expr(Expr {
@@ -225,6 +231,9 @@ impl ModuleBuilder<'_> {
                         if let Some(entry) = copies.get_mut(slot) {
                             entry.clear();
                         }
+                        if let Some(entry) = unknown.get_mut(slot) {
+                            entry.clear();
+                        }
                     }
                 }
                 Piece::Explicit { name, property } => {
@@ -248,11 +257,19 @@ impl ModuleBuilder<'_> {
                     if let Some(entry) = copies.get_mut(slot) {
                         entry.clear();
                     }
+                    if let Some(entry) = unknown.get_mut(slot) {
+                        entry.clear();
+                    }
                 }
             }
         }
         let mut entries = Vec::new();
         let mut copy_pairs = Vec::new();
+        let undeclared = target_fields
+            .iter()
+            .zip(unknown)
+            .flat_map(|(field, sources)| sources.into_iter().map(|source| (field.name, source)))
+            .collect();
         for ((field, value), sources) in target_fields.iter().zip(current).zip(copies) {
             match value {
                 Some(value) => entries.push((field.name, value)),
@@ -274,6 +291,7 @@ impl ModuleBuilder<'_> {
                 entries,
                 copies: copy_pairs,
                 sources: spread_sources,
+                undeclared,
             },
             ty: target,
             span,

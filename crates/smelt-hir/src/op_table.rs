@@ -2097,8 +2097,12 @@ macro_rules! op_group_transcribed {
                 copies: symbol_pairs,
                 /// Every spread source, in source order.
                 sources: many,
+                /// Fields the type of a later source does not declare, each
+                /// with that source's position. The source's object may have
+                /// the property all the same, and then writes the field.
+                undeclared: [Vec<($crate::Symbol, usize)>],
             }
-                => (format!("record_spread {{{}}} copies [{}] sources [{}]", entries.join(", "), copies.join(", "), sources.join(", ")));
+                => (format!("record_spread {{{}}} copies [{}] sources [{}] undeclared in {undeclared:?}", entries.join(", "), copies.join(", "), sources.join(", ")));
             /// Return a shallow copy of a dictionary.
             DictCopy {
                 /// Dictionary value to copy.

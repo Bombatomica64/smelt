@@ -138,6 +138,10 @@ fn operation_reads(operation: Option<&Rvalue>) -> Vec<(&Operand, PropertyKey<'_>
             .iter()
             .map(|source| (source, PropertyKey::Computed))
             .collect(),
+        Some(Rvalue::RecordSpread { copies, .. }) => copies
+            .iter()
+            .map(|(field, source)| (source, PropertyKey::Field(*field)))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -232,7 +236,8 @@ impl GuardedBody<'_> {
             });
             throws |= self.refusable(statement).is_some()
                 || self.needs_object(statement)
-                || self.reads_stray(statement);
+                || self.reads_stray(statement)
+                || self.spreads_stray(statement);
             let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
             return throws.then_some(if whole { Guard::Whole } else { Guard::PerRead });
         }
@@ -288,6 +293,31 @@ impl GuardedBody<'_> {
                     .local()
                     .is_some_and(|local| self.may_be_stray(local, key))
             })
+    }
+
+    /// Whether `statement` builds a record from an object with more than its type
+    /// says, some of it at a type the record's does not have.
+    fn spreads_stray(&self, statement: &Statement) -> bool {
+        let Statement::Assign {
+            dest,
+            value:
+                Rvalue::RecordSpread {
+                    sources,
+                    undeclared,
+                    ..
+                },
+        } = statement
+        else {
+            return false;
+        };
+        let type_of = |local: LocalId| self.locals.get(local.index()).map(|decl| decl.ty);
+        undeclared.iter().any(|(field, position)| {
+            let source = sources.get(*position).and_then(Operand::local);
+            source
+                .and_then(type_of)
+                .zip(type_of(*dest))
+                .is_some_and(|(from, built)| self.strays.spread_can_throw(from, built, *field))
+        })
     }
 
     /// The member of an erased value `statement` writes, as the local that holds

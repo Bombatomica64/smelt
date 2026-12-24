@@ -167,6 +167,38 @@ fn smelt_stray_overlay(address: usize, entries: &mut Vec<(String, SmeltUnknown)>
 }
 // @smelt:item-end
 
+// `{ ...source }` copies what the source's object has, which can be more than
+// its type declares (`crate::undeclared_spreads` in the code generator).
+// @smelt:item smelt_spread_member when spread_undeclared
+/// The own property `key` of the spread source `source`; `None` when its object
+/// has none.
+#[allow(dead_code)]
+fn smelt_spread_member(source: SmeltUnknown, key: &str) -> Option<SmeltUnknown> {
+    let SmeltUnknown::Object(object) = source else { return None };
+    match object.get(key)? { SmeltUnknown::Undefined => Some(SmeltUnknown::Undefined), _ => smelt_erased_member(&object, key) }
+}
+/// The own properties of the spread `sources` that `declared` does not name, a
+/// later source winning a key.
+#[allow(dead_code)]
+fn smelt_spread_undeclared(sources: impl IntoIterator<Item = SmeltUnknown>, declared: &[&str]) -> Vec<(JsString, SmeltUnknown)> {
+    let mut found: Vec<(JsString, SmeltUnknown)> = Vec::new();
+    for source in sources {
+        let SmeltUnknown::Object(object) = source else { continue };
+        for (key, value) in object.iter() {
+            if key.starts_with("__smelt") || declared.iter().any(|name| key == **name) { continue; }
+            match found.iter_mut().find(|(name, _)| *name == key) { Some(slot) => slot.1 = value, None => found.push((key, value)) }
+        }
+    }
+    found
+}
+/// Keep `undeclared` beside the object of `cell`, a record just built, after its
+/// own keys, which `order` answers.
+#[allow(dead_code)]
+fn smelt_spread_keep(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl Fn() -> Vec<JsString>, undeclared: Vec<(JsString, SmeltUnknown)>) {
+    for (key, value) in undeclared { smelt_stray_put(cell, &order, &key.to_string_lossy(), value); }
+}
+// @smelt:item-end
+
 // A dictionary view (`SmeltLiveLink`) reads the same object: `Record<string,
 // number>` over a record whose `a` holds a string. A typed read of `a`, or of
 // every value, throws as the record's own does. What only passes the dictionary

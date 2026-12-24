@@ -438,6 +438,9 @@ declare_needs! {
     /// A value a view left in a property whose field cannot hold it
     /// (`crate::stray_storage`).
     Strays,
+    /// A typed spread of an object that has more than its type declares
+    /// (`crate::undeclared_spreads`).
+    SpreadUndeclared,
     /// The conversions of an `i32` that is a type argument
     /// ([`converts_int32_values`]).
     Int32Values,
@@ -513,6 +516,7 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    (Need::SpreadUndeclared, &[Need::Strays]),
     // The length a function was created with is on its identity.
     (Need::FunctionLengths, &[Need::FunctionIdentity]),
     // An adapter of a function takes the name with the identity.
@@ -1029,8 +1033,16 @@ impl RuntimeDemand {
         if views.has_converted_fields() || unnamed {
             demand.add(Need::Unknown);
         }
-        if !crate::stray_storage::StrayPlan::of(mir, &views).is_empty() {
+        let strays = crate::stray_storage::StrayPlan::of(mir, &views);
+        if !strays.is_empty() {
             demand.add(Need::Strays);
+        }
+        if !strays.spreads().is_empty() {
+            demand.add(Need::SpreadUndeclared);
+        }
+        let by_value = |name| !reference_classes.contains(&name);
+        if strays.spreads().keepers().any(by_value) {
+            demand.add(Need::JsonExtras);
         }
         if converts_int32_values(mir, &views, &demand) {
             demand.add(Need::Int32Values);

@@ -185,6 +185,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_stray_get"),
     Entry::Item("smelt_stray_refuse"),
     Entry::Item("smelt_stray_check"),
+    Entry::Item("smelt_spread_member"),
     Entry::Item("smelt_admitting"),
     Entry::Item("smelt_stray_clone"),
     Entry::Item("smelt_stray_clone_view"),

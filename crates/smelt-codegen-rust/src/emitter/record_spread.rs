@@ -22,6 +22,11 @@
 //! the sources' undeclared ones it does not declare, the later source winning
 //! a key.
 //!
+//! A source's object may have a property its type does not declare because
+//! another view of it does (`crate::undeclared_spreads`). A field of that name is
+//! folded over it like an optional one, and what the target does not declare is
+//! kept beside the record.
+//!
 //! Requirements: the result holds, for every declared field, the value and
 //! (for a presence field) the key presence JavaScript's spread gives it, and
 //! every source key the target type does not declare when the target keeps
@@ -39,7 +44,7 @@ impl FunctionEmitter<'_> {
         &self,
         entries: &[(Symbol, Operand)],
         copies: &[(Symbol, Operand)],
-        sources: &[Operand],
+        (sources, undeclared): (&[Operand], &[(Symbol, usize)]),
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let Some(Type::Class { name, args }) = self.mir.types.get(dest_ty) else {
@@ -82,19 +87,107 @@ impl FunctionEmitter<'_> {
                     }
                 }
             };
-            for (_, source) in copies.iter().filter(|(copied, _)| *copied == field.name) {
-                value = self.spread_copy_expr(source, &field, presence, &value)?;
+            for (index, declared) in writers(field.name, copies, (sources, undeclared)) {
+                let Some(source) = sources.get(index) else {
+                    continue;
+                };
+                value = if declared {
+                    self.spread_copy_expr(source, &field, presence, &value)?
+                } else {
+                    self.spread_held_expr(source, &field, presence, value)?
+                };
             }
             field_text.push(format!("{field_name}: {}", value.delimited()));
         }
-        let extras = self.spread_json_extras(sources, *name)?;
-        self.finish_record_literal_with_extras(
+        let keeps = self.context.strays().spreads().keeps(*name);
+        let extras = if keeps {
+            None
+        } else {
+            self.spread_json_extras(sources, *name)?
+        };
+        let extras = if keeps && !self.context.is_reference_class(*name) {
+            Some(RustExpr::atom(format!(
+                "{}::from_entries({}, &[])",
+                crate::json_extras::EXTRAS_TYPE,
+                self.spread_undeclared(sources, *name)?
+            )))
+        } else {
+            extras
+        };
+        let built = self.finish_record_literal_with_extras(
             *name,
             args.len(),
             dest_ty,
             field_text,
             extras.as_ref(),
-        )
+        )?;
+        if !keeps || !self.context.is_reference_class(*name) {
+            return Ok(built);
+        }
+        let type_name = self.type_rust_name(*name)?;
+        let built_text = self.rendered_type(dest_ty)?.into_string();
+        let args_text = built_text.strip_prefix(&type_name).unwrap_or_default();
+        let order =
+            crate::structural_views::own_keys_text(self.context, *name, &type_name, args_text);
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_built = {}; let smelt_cell: ::std::rc::Rc<dyn ::std::any::Any> = {}; smelt_spread_keep(&smelt_cell, || {order}, {}); smelt_built }}",
+            built.delimited(),
+            crate::reference_origin::cell_text(self.context, *name, "smelt_built"),
+            self.spread_undeclared(sources, *name)?
+        )))
+    }
+
+    /// The properties of the objects of `sources` that the record `target` does
+    /// not declare, erased (`crate::undeclared_spreads`).
+    fn spread_undeclared(&self, sources: &[Operand], target: Symbol) -> Result<String, EmitError> {
+        let objects = sources
+            .iter()
+            .map(|source| self.spread_object(source))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(format!(
+            "smelt_spread_undeclared([{}], {})",
+            objects.join(", "),
+            crate::json_extras::declared_keys(self.mir, target)
+        ))
+    }
+
+    /// The object of the spread source `source`, erased.
+    fn spread_object(&self, source: &Operand) -> Result<String, EmitError> {
+        Ok(format!(
+            "IntoSmeltUnknown::into_smelt_unknown({}.clone())",
+            self.operand_borrow_expr(source)?.tight()
+        ))
+    }
+
+    /// `earlier` overwritten by the property `field` of the object of `source`,
+    /// whose type does not declare it, when that object may have one: at the
+    /// type of `field`, whose presence the record stores when `presence`.
+    fn spread_held_expr(
+        &self,
+        source: &Operand,
+        field: &MirField,
+        presence: bool,
+        earlier: RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let source_ty = self.operand_ty(source)?;
+        let may_hold = matches!(self.mir.types.get(source_ty), Some(Type::Class { name, .. })
+            if self.context.strays().spreads().may_hold(*name, field.name));
+        if !may_hold {
+            return Ok(earlier);
+        }
+        let held = crate::stray_storage::kept_text(
+            self.mir,
+            field.name,
+            (field.ty, &self.rendered_type(field.ty)?.into_string()),
+            presence,
+        );
+        Ok(RustExpr::atom(format!(
+            "match smelt_spread_member({}, {}) {{ None => {}, smelt_stray => {} }}",
+            self.spread_object(source)?,
+            crate::stray_storage::key_text(self.mir, field.name),
+            earlier.delimited(),
+            held
+        )))
     }
 
     /// The undeclared properties the record `target` takes from the spread
@@ -197,4 +290,44 @@ impl FunctionEmitter<'_> {
             }
         })
     }
+}
+
+/// The spread sources that may write the field `field` over its sure value, in
+/// source order: each by its position, with whether its type declares the field.
+///
+/// `copies` and `undeclared` hold those after the last sure writer. A variable
+/// spread twice is therefore the later of the two when only one is there.
+fn writers(
+    field: Symbol,
+    copies: &[(Symbol, Operand)],
+    (sources, undeclared): (&[Operand], &[(Symbol, usize)]),
+) -> Vec<(usize, bool)> {
+    let mut end = sources.len();
+    let mut found: Vec<(usize, bool)> = undeclared
+        .iter()
+        .filter(|(name, _)| *name == field)
+        .map(|(_, source)| (*source, false))
+        .collect();
+    for (_, copied) in copies.iter().rev().filter(|(name, _)| *name == field) {
+        let position = sources
+            .get(..end)
+            .and_then(|before| before.iter().rposition(|source| same_place(source, copied)));
+        if let Some(index) = position {
+            end = index;
+            found.push((index, true));
+        }
+    }
+    found.sort_unstable();
+    found
+}
+
+/// Whether two operands read one place, by copy or by move.
+fn same_place(left: &Operand, right: &Operand) -> bool {
+    matches!(
+        (left, right),
+        (
+            Operand::Copy(one) | Operand::Move(one),
+            Operand::Copy(other) | Operand::Move(other)
+        ) if one == other
+    )
 }

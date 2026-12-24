@@ -1665,7 +1665,8 @@ pub(crate) fn view_impl_text(
                 (
                     format!("SmeltFieldRead::Owned({current})"),
                     format!(
-                        "SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }})"
+                        "SmeltFieldWrite::converted({}, move |smelt_value| {{ {on_write} }})",
+                        stray.replaced_apart()
                     ),
                 )
             }
@@ -1800,7 +1801,8 @@ fn undeclared_accessors(
         view_trait: &view_trait,
     };
     let leaves = context.strays().leaves(target, field);
-    let current = property.current(context.strays().stores(concrete, field));
+    let kept = context.strays().stores(concrete, field);
+    let (current, replaced) = (property.current(kept), property.replaced(kept));
     let on_write = if leaves {
         property.written(
             &accessors.get_mut,
@@ -1815,7 +1817,7 @@ fn undeclared_accessors(
             "fn {get}(&self) -> SmeltFieldRead<'_, {answered}> {{ SmeltFieldRead::Owned({current}) }}"
         ),
         format!(
-            "fn {get_mut}(&self{}) -> SmeltFieldWrite<'_, {answered}> {{ SmeltFieldWrite::converted({current}, move |smelt_value| {{ {on_write} }}) }}",
+            "fn {get_mut}(&self{}) -> SmeltFieldWrite<'_, {answered}> {{ SmeltFieldWrite::converted({replaced}, move |smelt_value| {{ {on_write} }}) }}",
             cell_param(leaves)
         ),
     ]);
@@ -2213,7 +2215,7 @@ fn fitting_value_text(
 /// The own keys, in order, of the object whose cell is `smelt_cell`, a record
 /// `concrete` named `type_name` with `generics` in Rust. Only a record its erased views read live
 /// lists its keys from there (`emitter::live_view`).
-fn own_keys_text(
+pub(crate) fn own_keys_text(
     context: &crate::emitter::EmitContext,
     concrete: Symbol,
     type_name: &str,

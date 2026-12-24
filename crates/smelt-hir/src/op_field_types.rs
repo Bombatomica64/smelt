@@ -78,6 +78,7 @@ holds_no_types!(
     String,
     crate::AbsentMessage,
     Symbol,
+    (Symbol, usize),
     crate::AbortSignalOp,
     crate::AsyncOp,
     crate::Base64Op,

@@ -72,7 +72,9 @@ pub(crate) fn keeps_extras(mir: &Mir, name: Symbol) -> bool {
 /// target) and a reference record that is not live (a getter-backed shape)
 /// have no slot for them and keep none.
 pub(crate) fn storage(mir: &Mir, context: &EmitContext, name: Symbol) -> Option<ExtrasStorage> {
-    if !keeps_extras(mir, name)
+    // A by-value record has no cell to keep a spread source's properties beside.
+    let of_spread = !context.is_reference_class(name) && context.strays().spreads().keeps(name);
+    if !(keeps_extras(mir, name) || of_spread)
         || mir
             .interface_named(name)
             .is_none_or(|interface| crate::classify::is_callable_shape(mir, interface))
