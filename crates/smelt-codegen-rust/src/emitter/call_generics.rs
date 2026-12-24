@@ -158,11 +158,12 @@ impl FunctionEmitter<'_> {
             let bindings = bind_class_type_params(self.mir, &ordered, instance, &|name| {
                 self.is_union_arm_param(name)
             });
-            return Ok(bindings
-                .all_concrete()
-                .then(|| substituted_type_id(self.mir, target_ty, &bindings))
-                .flatten()
-                .map(StaticArgumentKind::AtType));
+            let bound = if bindings.all_concrete() {
+                substituted_type_id(self.mir, target_ty, &bindings)
+            } else {
+                self.param_at_the_callers_generics(&ordered, instance, target_ty, bindings)
+            };
+            return Ok(bound.map(StaticArgumentKind::AtType));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(instance) else {
             return Ok(None);
@@ -181,6 +182,40 @@ impl FunctionEmitter<'_> {
             Some(_) => Some(StaticArgumentKind::AtType(bound)),
             None => None,
         })
+    }
+
+    /// `target_ty` where `instance` gives some of the callee class's parameters
+    /// `ordered` a type the caller spells with its own: `super.add(kid)` inside
+    /// `Tab<T> extends Tree<T>` takes `Tree<T>` at `Tab`'s `T`. `None` when a
+    /// parameter stays unbound, and for a callback, whose adapter declares its
+    /// parameters itself ([`Self::class_argument_kind`]).
+    fn param_at_the_callers_generics(
+        &self,
+        ordered: &[Symbol],
+        instance: TypeId,
+        target_ty: TypeId,
+        mut bindings: CalleeTypeParamBindings,
+    ) -> Option<TypeId> {
+        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
+            return None;
+        }
+        let Some(Type::Class { args, .. }) = self.mir.types.get(instance) else {
+            return None;
+        };
+        let spelled = self.current_function_type_params();
+        for (name, arg) in ordered.iter().zip(args) {
+            if crate::generic_bindings::type_mentions_only_params(self.mir, *arg, &spelled) {
+                bindings.state(*name, *arg);
+            }
+        }
+        bindings
+            .all_concrete()
+            .then(|| {
+                crate::generic_bindings::substituted_type_id_interning(
+                    self.mir, target_ty, &bindings,
+                )
+            })
+            .flatten()
     }
 
     /// Return whether `ty` mentions any of `names` anywhere in its structure,

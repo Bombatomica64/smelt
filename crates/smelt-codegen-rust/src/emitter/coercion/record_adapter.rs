@@ -132,7 +132,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some(adapter));
         }
         let Some(adapted_fields) = self.structural_record_adapter_fields(source, target) else {
-            return Ok(None);
+            return Ok(self.sibling_cast_expr(source, target));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
             return Ok(None);

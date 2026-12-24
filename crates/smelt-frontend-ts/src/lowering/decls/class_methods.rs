@@ -38,7 +38,9 @@ impl ModuleBuilder<'_> {
             if method.kind != MethodDefinitionKind::Method || method.r#static {
                 continue;
             }
-            methods.push(self.abstract_class_method_sig(method)?);
+            methods.push(
+                self.method_signature_in_class(|class| class.abstract_class_method_sig(method))?,
+            );
         }
         Ok(methods)
     }
@@ -161,20 +163,20 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// [`Self::abstract_class_method_sig`] with the method's type parameters
-    /// already in scope.
-    fn abstract_class_method_sig_in_scope(
+    /// The declared or inferred return type of a class method's signature.
+    fn method_signature_return_type(
         &mut self,
         method: &oxc::ast::ast::MethodDefinition<'_>,
-    ) -> Result<MethodSig, SmeltError> {
-        let return_ty = method
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let declared = method
             .value
             .return_type
             .as_ref()
             .map(|annotation| {
                 self.function_return_annotation_type(&method.value, &annotation.type_annotation)
             })
-            .transpose()?
+            .transpose()?;
+        Ok(declared
             .or_else(|| self.checker_method_return_type(method))
             .unwrap_or_else(|| {
                 let unknown = self.erase(ErasureReason::MissingAnnotation);
@@ -183,7 +185,16 @@ impl ModuleBuilder<'_> {
                 } else {
                     unknown
                 }
-            });
+            }))
+    }
+
+    /// [`Self::abstract_class_method_sig`] with the method's type parameters
+    /// already in scope.
+    fn abstract_class_method_sig_in_scope(
+        &mut self,
+        method: &oxc::ast::ast::MethodDefinition<'_>,
+    ) -> Result<MethodSig, SmeltError> {
+        let return_ty = self.method_signature_return_type(method)?;
         let mut params = Vec::new();
         for (index, param) in method.value.params.items.iter().enumerate() {
             let ty = param

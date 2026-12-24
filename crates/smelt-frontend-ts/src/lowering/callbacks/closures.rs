@@ -107,9 +107,7 @@ impl ModuleBuilder<'_> {
                     if self.class_symbol_declares_method(class_name, method) {
                         return true;
                     }
-                    current = self
-                        .class_by_symbol(class_name)
-                        .and_then(|class| class.base);
+                    current = self.declared_base(class_name).map(|(base, _)| base);
                 }
                 false
             }

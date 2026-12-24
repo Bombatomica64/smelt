@@ -280,6 +280,7 @@ impl ModuleBuilder<'_> {
         }
         let statics_depth = self.classes.statics_in_flight_depth();
         let saved_evaluation = self.lowering_evaluation_statics.take();
+        let enclosing_this = self.this_type.clone();
         let item = self.with_type_parameter_scope(
             class.type_parameters.as_deref(),
             |this, type_params| {
@@ -296,6 +297,8 @@ impl ModuleBuilder<'_> {
                     name: class_name,
                     args: class_type_args,
                 });
+                this.enter_this_type(class_name, &type_params);
+                this.record_receiver_predicates(&class.body.body);
                 // `extends` of a per-evaluation class VALUE (`extends B1`,
                 // `extends make(2)`) names that class, whose frame the clause
                 // evaluates to (`decls::evaluation_statics`).
@@ -504,7 +507,9 @@ impl ModuleBuilder<'_> {
                             }
                             let name = this.property_key_symbol(&property.key)?;
                             let mut ty = if let Some(annotation) = &property.type_annotation {
-                                this.ts_type_to_hir(&annotation.type_annotation)?
+                                this.property_type_in_class(name, |class| {
+                                    class.ts_type_to_hir(&annotation.type_annotation)
+                                })?
                             } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name) {
                                 ty
                             } else if this.declaring_class()
@@ -1057,13 +1062,25 @@ impl ModuleBuilder<'_> {
                                             // (record backing, the erased prelude) for
                                             // code that has no erased value at all.
                                             let read_ty = match method.value.return_type.as_ref() {
-                                                Some(annotation) => this
-                                                    .ts_type_to_hir(&annotation.type_annotation)?,
-                                                None => this
-                                                    .checker_method_return_type(method)
-                                                    .unwrap_or_else(|| {
-                                                        this.erase(ErasureReason::MissingAnnotation)
-                                                    }),
+                                                Some(annotation) => {
+                                                    this.property_type_in_class(name, |class| {
+                                                        class.ts_type_to_hir(
+                                                            &annotation.type_annotation,
+                                                        )
+                                                    })?
+                                                }
+                                                None => this.property_type_in_class(
+                                                    name,
+                                                    |class| {
+                                                        Ok::<_, SmeltError>(
+                                                            class
+                                                                .checker_method_return_type(method)
+                                                                .unwrap_or_else(|| {
+                                                                    class.erase(ErasureReason::MissingAnnotation)
+                                                                }),
+                                                        )
+                                                    },
+                                                )?,
                                             };
                                             if let Some(existing) = source_descriptors
                                                 .iter_mut()
@@ -1345,6 +1362,7 @@ impl ModuleBuilder<'_> {
         );
         self.classes.truncate_statics_in_flight(statics_depth);
         self.lowering_evaluation_statics = saved_evaluation;
+        self.this_type = enclosing_this;
         let (item, static_initializers, static_blocks) = item?;
         self.classes.register(class_source_name.clone(), item);
         if self.declaring_class() {
