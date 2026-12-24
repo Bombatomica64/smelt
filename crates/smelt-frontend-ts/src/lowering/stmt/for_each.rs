@@ -15,6 +15,158 @@ use smelt_hir::{
 };
 
 impl ModuleBuilder<'_> {
+    /// The key type (`None` for a `Set`) and the value type of a collection
+    /// whose `forEach` walks its entries live; `None` for any other receiver.
+    fn walked_entry_types(
+        &self,
+        collection_ty: smelt_hir::TypeId,
+    ) -> Option<(Option<smelt_hir::TypeId>, smelt_hir::TypeId)> {
+        match self.ctx.krate.types.get(collection_ty) {
+            Some(Type::Set(member)) => Some((None, *member)),
+            Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
+                Some((Some(*key_ty), *value_ty))
+            }
+            _ => None,
+        }
+    }
+
+    /// `collection.forEach(callback)` over a `Set`, a `Map` or a record where
+    /// the callback is a value (`m.forEach(report)`) or the call is an
+    /// expression: the loop of [`Self::collection_for_each`], calling the
+    /// callback with the value, the key and the collection, as many of them as
+    /// it takes. `None` when `collection` is no such collection.
+    pub(in crate::lowering) fn collection_for_each_call(
+        &mut self,
+        callback_argument: &Argument<'_>,
+        collection: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let collection_ty = Self::expr_ty(body, collection);
+        let Some((map_key_ty, value_ty)) = self.walked_entry_types(collection_ty) else {
+            return Ok(None);
+        };
+        let set = map_key_ty.is_none();
+        let key_ty = map_key_ty.unwrap_or(value_ty);
+        let undefined_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
+        let callback = self.callback_argument_with_return_hint(
+            callback_argument,
+            &[value_ty, key_ty, collection_ty],
+            undefined_ty,
+            "collection forEach callback",
+            body,
+        )?;
+        let callback_ty = Self::expr_ty(body, callback.expr);
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(callback_ty).cloned() else {
+            return Err(SmeltError::unsupported(
+                span,
+                "forEach needs a function to call",
+            ));
+        };
+        let outer = body.push_block(span);
+        let callback_symbol = self.intern_synthesized_name("__for_each_callback");
+        let callback_local = body.push_local(LocalDecl {
+            name: Some(callback_symbol),
+            ty: callback_ty,
+            mutable: false,
+            span,
+        });
+        let callback_pat = body.push_pattern(Pattern::Binding(callback_local));
+        body.push_stmt_to_block(
+            outer,
+            Stmt::Let {
+                pat: callback_pat,
+                ty: callback_ty,
+                value: Some(callback.expr),
+            },
+        );
+        let keyed = !set && (function.params.len() >= 2 || function.rest.is_some());
+        let (op, item_ty) = if keyed {
+            let entry_ty = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Tuple(vec![key_ty, value_ty]));
+            (DictProjectionOp::Entries, entry_ty)
+        } else {
+            (DictProjectionOp::Values, value_ty)
+        };
+        let walk = CollectionWalk {
+            collection,
+            op,
+            set,
+            item_ty,
+            span,
+            body_span: span,
+        };
+        self.collection_positional_loop(walk, body, outer, |this, item, source, arena, inner| {
+            let item_symbol = this.ctx.krate.symbols.intern("__for_each_entry");
+            let item_local = arena.push_local(LocalDecl {
+                name: Some(item_symbol),
+                ty: item_ty,
+                mutable: false,
+                span,
+            });
+            let item_pat = arena.push_pattern(Pattern::Binding(item_local));
+            arena.push_stmt_to_block(
+                inner,
+                Stmt::Let {
+                    pat: item_pat,
+                    ty: item_ty,
+                    value: Some(item),
+                },
+            );
+            let mut read =
+                |kind: ExprKind, ty: smelt_hir::TypeId| arena.push_expr(Expr { kind, ty, span });
+            let mut part = |index: usize, ty: smelt_hir::TypeId| {
+                let whole = read(ExprKind::Local(item_local), item_ty);
+                if keyed {
+                    read(
+                        ExprKind::TupleIndex {
+                            tuple: whole,
+                            index,
+                        },
+                        ty,
+                    )
+                } else {
+                    whole
+                }
+            };
+            let value = part(1, value_ty);
+            let key = part(0, key_ty);
+            let whole = read(ExprKind::Local(source), collection_ty);
+            let fixed = function.rest.unwrap_or(function.params.len());
+            let mut given = vec![value, key, whole];
+            let extra = given.split_off(fixed.min(given.len()));
+            if let Some(list_ty) = function
+                .rest
+                .and_then(|index| function.params.get(index).copied())
+                && let Some(Type::List(rest_item_ty)) = this.ctx.krate.types.get(list_ty).cloned()
+            {
+                let items = extra
+                    .into_iter()
+                    .map(|value| read(ExprKind::TypeAssert { value }, rest_item_ty))
+                    .collect();
+                given.push(read(ExprKind::ListLit(items), list_ty));
+            }
+            let callee = read(ExprKind::Local(callback_local), callback_ty);
+            let called = read(
+                ExprKind::ClosureCall {
+                    callee,
+                    args: given,
+                },
+                function.return_ty,
+            );
+            arena.push_stmt_to_block(inner, Stmt::Expr(called));
+            Ok(())
+        })?;
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::Block(outer),
+            ty: undefined_ty,
+            span,
+        })))
+    }
+
     /// Lower `collection.forEach((value, key, collection) => { ... })` over a
     /// `Set`, a `Map` or a record as the live positional loop `for...of` over it
     /// is: JavaScript visits an entry the callback adds and not one it deletes.
@@ -176,13 +328,7 @@ impl ModuleBuilder<'_> {
         }
         let mut iter = self.expression(&member.object, body)?;
         let iter_ty = Self::expr_ty(body, iter);
-        if let Some(entry) = match self.ctx.krate.types.get(iter_ty) {
-            Some(Type::Set(member)) => Some((None, *member)),
-            Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
-                Some((Some(*key_ty), *value_ty))
-            }
-            _ => None,
-        } {
+        if let Some(entry) = self.walked_entry_types(iter_ty) {
             self.collection_for_each(call, arrow, iter, entry, body, block)?;
             return Ok(true);
         }

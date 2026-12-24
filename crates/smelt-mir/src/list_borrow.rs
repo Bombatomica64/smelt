@@ -719,8 +719,8 @@ struct Analysis<'mir> {
     /// static call: those, class members (dispatched on a receiver), and
     /// rest-parameter functions.
     dynamic_entry: HashSet<usize>,
-    /// `(class, field)` pairs read through a getter.
-    accessors: HashSet<(Symbol, Symbol)>,
+    /// `(class, field)` pairs read through a getter ([`accessors`]).
+    accessors: HashMap<(Symbol, Symbol), Option<FuncId>>,
     /// Classes an instance of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
     /// Which static call arguments a callee only reads and keeps no handle on.
@@ -814,7 +814,7 @@ impl<'mir> Analysis<'mir> {
             bodies,
             unresolvable,
             dynamic_entry,
-            accessors: mir.accessor_fields.iter().copied().collect(),
+            accessors: accessors(mir),
             converting_classes: converting_classes(mir),
             read_only: ReadOnlyArguments::compute(mir),
             effects: HashMap::new(),
@@ -1183,12 +1183,12 @@ impl<'mir> Analysis<'mir> {
             }
             statement.reads(|read| {
                 if let Read::Operand(operand) = read {
-                    self.getter_read(frame.body, operand, &mut effect);
+                    self.getter_read(frame, operand, &mut effect);
                 }
             });
         }
         if let Some(terminator) = terminator_at {
-            terminator.reads(|operand| self.getter_read(frame.body, operand, &mut effect));
+            terminator.reads(|operand| self.getter_read(frame, operand, &mut effect));
             match terminator {
                 Terminator::Call { callee, args, .. } => match callee {
                     Callee::Static(func, _) => self.static_call(frame, *func, args, &mut effect),
@@ -1247,22 +1247,27 @@ impl<'mir> Analysis<'mir> {
     }
 
     /// A read of a field stored as an accessor runs its getter.
-    fn getter_read(&self, body: &BodyFacts<'_>, operand: &Operand, effect: &mut Effect) {
+    fn getter_read(&self, frame: Frame<'_, '_>, operand: &Operand, effect: &mut Effect) {
         if let Operand::Copy(place) | Operand::Move(place) = operand
-            && self.is_accessor(body, place)
+            && let Some(getter) = self.accessor(frame.body, place)
         {
-            effect.top.insert(HazardRoute::Dynamic);
+            if let Some(func) = getter {
+                self.static_call(frame, func, &[], effect);
+            } else {
+                effect.top.insert(HazardRoute::Dynamic);
+            }
         }
     }
 
-    /// Whether `place` names a field stored as an accessor.
-    fn is_accessor(&self, body: &BodyFacts<'_>, place: &Place) -> bool {
+    /// The accessor `place` names, with its getter when that is known; `None`
+    /// for a place that is only read.
+    fn accessor(&self, body: &BodyFacts<'_>, place: &Place) -> Option<Option<FuncId>> {
         let Place::Field { base, field } = place else {
-            return false;
+            return None;
         };
         match body.local_ty(*base).and_then(|ty| self.mir.types.get(ty)) {
-            Some(Type::Class { name, .. }) => self.accessors.contains(&(*name, *field)),
-            _ => false,
+            Some(Type::Class { name, .. }) => self.accessors.get(&(*name, *field)).copied(),
+            _ => None,
         }
     }
 
@@ -1272,7 +1277,7 @@ impl<'mir> Analysis<'mir> {
             Place::Index { base, .. } if self.is_list(frame.body, *base) => {
                 Self::mutate_local(frame, *base, effect);
             }
-            Place::Field { .. } if self.is_accessor(frame.body, place) => {
+            Place::Field { .. } if self.accessor(frame.body, place).is_some() => {
                 effect.top.insert(HazardRoute::Dynamic);
             }
             Place::Global {
@@ -1972,6 +1977,43 @@ impl<'mir> Analysis<'mir> {
         children.extend(Self::interpret(body, &effect, target)?);
         Ok(())
     }
+}
+
+/// The `(class, member)` pairs a read of runs source code, with the function
+/// that runs when it is known: the record fields stored as accessors, and the
+/// getters of a class for that class and every class below it. A getter in a
+/// class hierarchy may be another class's at run time, so it is not known.
+fn accessors(mir: &Mir) -> HashMap<(Symbol, Symbol), Option<FuncId>> {
+    let mut found: HashMap<(Symbol, Symbol), Option<FuncId>> = mir
+        .accessor_fields
+        .iter()
+        .map(|field| (*field, None))
+        .collect();
+    let bases: HashSet<Symbol> = mir
+        .classes
+        .iter()
+        .flat_map(crate::MirClass::program_bases)
+        .collect();
+    for class in &mir.classes {
+        let alone = class.program_bases().is_empty() && !bases.contains(&class.name);
+        let mut pending = vec![class.name];
+        let mut seen = HashSet::new();
+        while let Some(name) = pending.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            for owner in mir.classes.iter().filter(|owner| owner.name == name) {
+                for member in &owner.descriptors {
+                    if member.getter.is_some() || member.setter.is_some() {
+                        let known = member.getter.filter(|_| alone);
+                        found.insert((class.name, member.name), known);
+                    }
+                }
+                pending.extend(owner.program_bases());
+            }
+        }
+    }
+    found
 }
 
 /// The names of the members JavaScript and Python convert an object with.

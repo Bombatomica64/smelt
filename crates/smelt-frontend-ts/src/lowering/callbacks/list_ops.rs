@@ -594,6 +594,14 @@ impl ModuleBuilder<'_> {
                 "array callback methods require exactly one callback argument",
             ));
         };
+        if op == ListCallbackOp::ForEach {
+            let span = self.span(call.span.start, call.span.end);
+            if let Some(walked) =
+                self.collection_for_each_call(callback_argument, list, span, body)?
+            {
+                return Ok(Some(walked));
+            }
+        }
         let list_ty = Self::expr_ty(body, list);
         let list_ty = match self.ctx.krate.types.get(list_ty).cloned() {
             Some(Type::List(_)) => list_ty,
