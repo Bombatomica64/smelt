@@ -32,4 +32,4 @@ hold.
 
 - [ ] If this regenerates a corpus, the `smelt-unknown-report` delta is included
       (see "Adding an erasure" in `docs/zero-avoidable-erasure.md`).
-- [ ] `cargo clippy --all-targets` and `cargo test` were run locally.
+- [ ] `cargo clippy --workspace --all-targets` and `cargo test --workspace` were run locally.

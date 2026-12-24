@@ -94,8 +94,8 @@ Produced by smelt: `.rs` files starting with the `@generated` header, `Cargo.tom
 - `[project].name` and `[project].version` must be present.
 - `[sources].entries` must have ≥1 entry; every entry must exist on disk.
 - `[strict].typescript` and `[strict].python` must be `true` (or absent → defaults to `true`). Any explicit `false` is a hard error in v1.0.
-- `[runtime].clone-strategy` must be `"aggressive"`. Reserved field; other values error.
-- Unknown keys are an error, at the top level and inside known tables: a misspelt `[runtime]` would otherwise pass silently, now that the table is optional.
+- `[runtime].clone-strategy` was removed; it never had an effect. A manifest that still sets it gets an error that says to delete the section.
+- Unknown keys are an error, at the top level and inside known tables: a misspelt `[strict]` would otherwise pass silently, because the table is optional.
 
 Errors here use the format:
 
@@ -160,7 +160,7 @@ The list below is the v1.0 roadmap for `smelt-cli`, ordered by dependency. Items
 
 - [ ] Validate required keys in `config_parser` and produce `SmeltError`s pointing at `Smelt.toml`.
 - [x] Reject `strict.typescript = false` and `strict.python = false`.
-- [x] Reject `runtime.clone-strategy != "aggressive"`.
+- [x] Say what to delete when a manifest still sets `runtime.clone-strategy`.
 - [x] Reject unknown top-level and per-table keys (`deny_unknown_fields`).
 - [ ] Resolve `sources.entries` and `sources.roots` to absolute paths; verify each entry exists.
 

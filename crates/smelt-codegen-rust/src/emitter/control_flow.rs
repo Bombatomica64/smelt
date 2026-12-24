@@ -150,8 +150,14 @@ impl FunctionEmitter<'_> {
     /// fixed cap would refuse any long straight-line body. The stack grows on
     /// demand so a long body cannot overflow it instead.
     pub(super) fn emit_block(&self, block: &BasicBlock, out: &mut String) -> Result<(), EmitError> {
-        if self.emit_enclosing_loop_jump(block.id, out)? {
+        // The innermost loop's own header, latch and exit are jumps here too: a
+        // walker that ends an iteration itself never asks for the block, and
+        // emitting it would write the loop again inside its own body.
+        if self.emit_open_catch_jump(block.id, out) {
             return Ok(());
+        }
+        if let Some(jump) = self.flow.open_loop_jump(block.id) {
+            return self.emit_loop_jump(jump, out);
         }
         let limit = self.function.blocks.len().saturating_mul(2).max(16);
         // Past this structural bound emission is re-entering a cycle it did
@@ -270,13 +276,6 @@ impl FunctionEmitter<'_> {
             scope.close();
             return self.emit_block(self.block(*else_block)?, out);
         }
-        if let Some((_, exit_block)) = self.call_condition_loop(block, &[])? {
-            let exit_join = self.loop_exit_join(block.id, exit_block, None);
-            let used_join = self.emit_call_condition_loop(block, exit_block, exit_join, out)?;
-            let next = self.emit_loop_exit_region(used_join, exit_block, out)?;
-            return self.emit_block(self.block(next)?, out);
-        }
-
         if let Some((cond, repeat_block, exit_block, repeat_when_true)) =
             self.do_while_body(block)?
         {
@@ -318,26 +317,6 @@ impl FunctionEmitter<'_> {
             );
         }
 
-        // A compound short-circuit `while` header is recognized before the
-        // single-block recognizers for the same reason as in the nested path:
-        // `while_header` also matches it but would emit the wrong structure.
-        if let Some((decision, body_entry, exit_entry, body_is_then)) =
-            self.compound_while(block, &[])?
-        {
-            let exit_join = self.loop_exit_join(block.id, exit_entry, None);
-            let used_join = self.emit_compound_while(
-                block,
-                decision,
-                body_entry,
-                exit_entry,
-                body_is_then,
-                exit_join,
-                out,
-            )?;
-            let next = self.emit_loop_exit_region(used_join, exit_entry, out)?;
-            return self.emit_block(self.block(next)?, out);
-        }
-
         if let Some((cond, then_block, else_block, cond_statement_idx)) =
             self.while_header(block)?
         {
@@ -364,6 +343,13 @@ impl FunctionEmitter<'_> {
                 else_block,
                 out,
             );
+        }
+
+        if self.heads_natural_loop(block) {
+            return match self.emit_natural_loop(block, None, out)? {
+                Some(next) => self.emit_block(self.block(next)?, out),
+                None => Ok(()),
+            };
         }
 
         for statement in &block.statements {
@@ -647,24 +633,20 @@ impl FunctionEmitter<'_> {
         self.flow.record(Flow::FallsThrough);
         match terminator {
             Terminator::Goto(target) => {
-                // A lower block id is only a hint of a back edge: lowering
-                // allocates a statement's join block before the blocks inside
-                // it, so the edge out of a `try` handler to the code after the
-                // `try` also points backwards by id. It is a back edge only
-                // when the target can come back to this block.
-                //
                 // An edge to an open generated loop's header, latch or exit is
                 // that loop's `continue`/`break` (labelled when it is not the
-                // innermost). Any other back edge is a cycle no loop was
-                // opened for: re-emitting a tail that terminates is fine, but a
-                // cycle that does not is an error, since a default `return` would
-                // silently replace the rest of the function.
+                // innermost). Any other edge to a block that dominates this one
+                // is a back edge no loop was opened for: re-emitting a tail that
+                // terminates is fine, but a cycle that does not is an error,
+                // since a default `return` would silently replace the rest of
+                // the function. Dominance is what tells a back edge: a lower
+                // block id does not (lowering allocates a statement's join
+                // before the blocks inside it), nor does the target reaching
+                // this block (it does by going round an enclosing loop).
                 if let Some(jump) = self.flow.open_loop_jump(*target) {
                     return self.emit_loop_jump(jump, out);
                 }
-                if target.0 <= current.0
-                    && self.block_can_reach(*target, current, &mut BlockIdSet::default())
-                {
+                if self.dominates(*target, current) {
                     if self.block_eventually_terminates(*target, &mut BlockIdSet::default())? {
                         return self.emit_block(self.block(*target)?, out);
                     }

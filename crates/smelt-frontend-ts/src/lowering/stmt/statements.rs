@@ -361,21 +361,28 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::DoWhileStatement(do_while) => {
+                // The test runs after the body and after each `continue`: it is
+                // the loop's update block, which leaves the loop when it fails.
                 let loop_body = self.block_from_statement(&do_while.body, body)?;
-                let cond = self.condition_expression(&do_while.test, body)?;
+                let test_span = self.expression_span(&do_while.test);
+                let test_block = body.push_block(test_span);
+                let cond = self.with_stmt_block(test_block, |this| {
+                    this.condition_expression(&do_while.test, body)
+                })?;
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
                 let negated = body.push_expr(Expr {
                     kind: ExprKind::UnaryOp {
                         op: UnaryOp::Not,
                         operand: cond,
                     },
-                    ty: self.ctx.krate.types.intern(Type::Bool),
-                    span: self.span(do_while.test.span().start, do_while.test.span().end),
+                    ty: bool_ty,
+                    span: test_span,
                 });
-                let break_block =
-                    body.push_block(self.span(do_while.span.start, do_while.span.end));
+                let span = self.span(do_while.span.start, do_while.span.end);
+                let break_block = body.push_block(span);
                 body.push_stmt_to_block(break_block, Stmt::Break);
                 body.push_stmt_to_block(
-                    loop_body,
+                    test_block,
                     Stmt::If {
                         cond: negated,
                         then_block: break_block,
@@ -384,14 +391,15 @@ impl ModuleBuilder<'_> {
                 );
                 let true_expr = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(true)),
-                    ty: self.ctx.krate.types.intern(Type::Bool),
-                    span: self.span(do_while.span.start, do_while.span.end),
+                    ty: bool_ty,
+                    span,
                 });
                 body.push_stmt_to_block(
                     block,
-                    Stmt::While {
+                    Stmt::WhileUpdateBlock {
                         cond: true_expr,
                         body: loop_body,
+                        update: test_block,
                     },
                 );
                 Ok(())

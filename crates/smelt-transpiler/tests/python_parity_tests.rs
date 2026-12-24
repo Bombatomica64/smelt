@@ -118,9 +118,6 @@ entries = ["src/main.py"]
 target = "./dist"
 crate-name = "python_parity"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     smelt_in(root, &["build"])?;
