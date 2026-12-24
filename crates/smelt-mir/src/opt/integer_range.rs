@@ -779,8 +779,7 @@ impl Plan {
             return nothing;
         }
         let analysis = prepared.analysis(blocks, &solution.entry);
-        let (mut hulls, mut forms) =
-            analysis.definition_hulls(&solution.states, definitions, None);
+        let (mut hulls, mut forms) = analysis.definition_hulls(&solution.states, definitions, None);
         let mut accepted = accepted_locals(blocks, definitions, &hulls, quotients, &mut forms);
         let (indexed, mut reassigned) = useful_locals(blocks, locals, types, definitions);
         let mut related = None;
@@ -1705,10 +1704,7 @@ impl Analysis<'_> {
 
     /// The value of each candidate at a point.
     fn values_at(&self, known: &Known, related: Option<&Related>) -> Vec<Option<Value>> {
-        related.map_or_else(
-            || known.values.clone(),
-            |found| found.narrowed(self, known),
-        )
+        related.map_or_else(|| known.values.clone(), |found| found.narrowed(self, known))
     }
 
     /// Per candidate that is never `NaN`: the join of the intervals of all its

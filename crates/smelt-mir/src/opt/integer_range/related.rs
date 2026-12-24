@@ -23,8 +23,8 @@ use smelt_hir::TypeInterner;
 
 use super::super::index_bounds::{Facts, Relations};
 use super::{
-    Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, State,
-    Value, accepted_locals,
+    Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, State, Value,
+    accepted_locals,
 };
 use crate::{LocalId, Statement};
 

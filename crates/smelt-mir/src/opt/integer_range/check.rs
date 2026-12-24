@@ -23,8 +23,7 @@ use smelt_hir::{BinOp, IntWidth};
 use super::operations::{self, Form};
 use super::{
     Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Guard, Hulls, Interval, Related, State,
-    Value,
-    defined_value,
+    Value, defined_value,
 };
 use crate::{LocalId, Operand, Rvalue};
 

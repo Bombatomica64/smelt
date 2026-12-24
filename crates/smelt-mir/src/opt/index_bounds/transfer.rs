@@ -175,6 +175,8 @@ enum Definition {
     },
     /// The low 32 bits of a wider integer.
     Cut(Term),
+    /// A length some array can have, which is not negative.
+    Length,
     /// The length of `Array(term)`. Where it is `checked`, a negative one throws,
     /// and otherwise it gives an empty list.
     Allocated {
@@ -232,6 +234,7 @@ impl Definition {
                 sum, left, right, ..
             } => vec![sum, left, right],
             Self::Cut(term) | Self::Allocated { term, .. } => vec![term],
+            Self::Length => Vec::new(),
         }
     }
 }
@@ -609,6 +612,7 @@ impl Vars {
             } => self
                 .local_term(operand.local()?, false)
                 .map(Definition::copy),
+            Rvalue::ArrayLength { .. } => Some(Definition::Length),
             Rvalue::ListFromLength {
                 length,
                 length_checked,
@@ -732,6 +736,10 @@ impl Vars {
                 known.into_iter().try_for_each(|added| zone.assume(added))
             }
             Definition::Cut(term) => shrink::cut(zone, var, (self.var(term), term.offset)),
+            Definition::Length => {
+                zone.forget(var);
+                zone.assume(fact(ZERO, var, Some(0)))
+            }
             Definition::Allocated { term, checked } => {
                 if checked || zone.implies(ZERO, self.var(term), term.offset) {
                     return self.set(zone, var, Sum::copy(term));

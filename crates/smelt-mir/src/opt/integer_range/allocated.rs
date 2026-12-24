@@ -31,8 +31,8 @@ use smelt_hir::{BinOp, TypeId};
 use super::{BodyMut, LocalSet, Prepared, integral_constant};
 use crate::flow_graph::FlowGraph;
 use crate::{
-    BasicBlock, LocalDecl, LocalId, LocalInit, LocalKind, Operand, Place, Rvalue,
-    Statement, Terminator,
+    BasicBlock, LocalDecl, LocalId, LocalInit, LocalKind, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 #[cfg(test)]
@@ -314,8 +314,7 @@ impl Copies<'_> {
         let graph = FlowGraph::of_terminators(self.blocks, entry);
         let order = graph.reverse_post_order();
         let predecessors = graph.predecessors();
-        let unknown =
-            Equal::unknown(self.length_of(self.allocations.len()));
+        let unknown = Equal::unknown(self.length_of(self.allocations.len()));
         // A throw can leave its block anywhere.
         let handlers: Vec<usize> = self
             .blocks

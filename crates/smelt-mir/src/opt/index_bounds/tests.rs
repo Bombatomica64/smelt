@@ -787,7 +787,7 @@ fn counter_of_a_result_list_is_in_bounds() {
         ),
         (
             "let k = 0; for (const x of xs) { if (x > 1) { ys.push(x); } } while (k < ys.length) { ys[k++] = 1; }",
-            0,
+            1,
             1,
         ),
     ] {
