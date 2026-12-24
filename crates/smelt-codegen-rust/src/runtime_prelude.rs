@@ -454,6 +454,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "global_object" => Need::GlobalObject,
         "unknown_assign" => Need::UnknownAssign,
         "reg_exp_compile" => Need::RegExpCompile,
+        "regexp_literals" => Need::RegexpLiterals,
         "vitest_mock" => Need::VitestMock,
         "test_runner" => Need::TestRunner,
         "fast_check" => Need::FastCheck,

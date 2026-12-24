@@ -1206,6 +1206,25 @@ mod regexp_family {
         assert!(!SmeltRegExp::new("ABC".to_owned(), String::new()).test(JsString::from("abc")), "without it, case counts");
     }
 
+    /// Each evaluation of a literal is an object of its own over one compiled pattern.
+    #[test]
+    fn a_literal_shares_its_pattern_and_nothing_else() {
+        let literal = || smelt_regex!("a", "g");
+        let (one, two) = (literal(), literal());
+        assert!(one.test(JsString::from("aa")) && one.test(JsString::from("aa")), "the first finds both");
+        assert_ne!(one.id, two.id, "two objects");
+        assert_eq!((*one.last_index.borrow(), *two.last_index.borrow(), *literal().last_index.borrow()), (2, 0, 0), "each with its own place");
+        assert!(::std::rc::Rc::ptr_eq(&one.compiled(), &two.compiled()), "one compiled pattern");
+    }
+
+    /// `source` and `flags` read back as JavaScript spells them.
+    #[test]
+    fn a_pattern_reads_back_as_a_literal_spells_it() {
+        let source = |pattern: &str| SmeltRegExp::new(pattern, "").source.to_string();
+        assert_eq!([source(""), source("a/b[/]"), source("\n"), source("\\\n[\u{2028}]")], ["(?:)", "a\\/b[/]", "\\n", "\\n[\\u2028]"]);
+        assert_eq!(&*SmeltRegExp::new("a", "yig").flags, "giy", "the getter's order");
+    }
+
     /// Without `u` a pattern and its subject are code units, so `.` matches one
     /// surrogate half and an astral literal is its two halves; with `u` both
     /// are code points. Every index is a code unit index.

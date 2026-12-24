@@ -131,17 +131,33 @@ impl SmeltRegExp {
     //~ `source` is stored as the spec's `EscapeRegExpPattern` renders it:
     //~ an unescaped `/` outside a character class reads back as `\/`, so
     //~ `new RegExp('a/b').source` is `a\/b` exactly as for the literal
-    //~ `/a\/b/`, and the two compare equal.
+    //~ `/a\/b/`, and the two compare equal. `flags` reads back in the order
+    //~ the `flags` getter lists them, which is alphabetical.
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
-    //~ Escape every unescaped `/` outside a character class (`EscapeRegExpPattern`).
+    // @smelt:if regexp_literals
+    //~ A new object of the same pattern: its own identity and `lastIndex`, the
+    //~ compiled automaton shared.
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
+    // @smelt:end
+    //~ The text of a pattern as a literal spells it (`EscapeRegExpPattern`): an
+    //~ unescaped `/` outside a character class and every line terminator are
+    //~ escaped, and an empty pattern, which would be a comment, is `(?:)`.
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -354,6 +370,18 @@ impl SmeltRegExp {
         self.exec(haystack).is_some()
     }
 }
+
+// @smelt:item-end
+
+// @smelt:item smelt_regex when regexp_literals
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
 
 // @smelt:item-end
 
