@@ -5047,10 +5047,6 @@ fn purry_folding() -> TestResult {
 /// `holder` is a struct whose `inner` field is that record, the literals
 /// `Object.assign` grows are record structs too (open records,
 /// `open_record_growth`), and the spread keeps the dictionary.
-/// Type preservation, on the same source: `plain` is the one
-/// empty record struct, `holder` is a struct whose `inner` field is that
-/// record, the literals `Object.assign` grows are record structs too (open
-/// records, `open_record_growth`), and the spread keeps the dictionary.
 #[test]
 fn empty_object_literal() -> TestResult {
     let program = verified_program("empty_object_literal", &[])?;

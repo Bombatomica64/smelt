@@ -53,7 +53,6 @@ pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use unobserved_receiver_bind::UnobservedReceiverBind;
-pub use unread_value::UnreadValue;
 
 /// A MIR optimization pass that transforms the MIR.
 ///
@@ -152,8 +151,6 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
         Box::<DictEntryUpdate>::default(),
         Box::<DictDefaultInsertElision>::default(),
         Box::<UnobservedReceiverBind>::default(),
-        // Last: the passes above leave the copies this one drops.
-        Box::<UnreadValue>::default(),
     ]
 }
 
