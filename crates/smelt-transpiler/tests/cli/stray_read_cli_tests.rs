@@ -136,6 +136,56 @@ fn a_narrowed_place_throws_where_only_the_narrow_type_will_do() -> TestResult {
     generated("narrowed_assignment", NARROWED_ASSIGNMENT).map(drop)
 }
 
+/// Behaviour: a place a test narrowed to a number, changed through a second name,
+/// throws where a number is needed, for a property, a generic record's property, an
+/// element, an entry and a private field. A `try` around the use catches it.
+#[test]
+fn a_tested_place_throws_where_a_number_is_needed() -> TestResult {
+    generated("narrowed_places", NARROWED_PLACES).map(drop)
+}
+
+/// What the program `narrowed_places` prints.
+const NARROWED_PLACES: &str = concat!(
+    "property 2\n",
+    "property TypeError\n",
+    "generic 2\n",
+    "generic TypeError\n",
+    "element 1\n",
+    "element TypeError\n",
+    "entry 0.5\n",
+    "entry TypeError\n",
+    "caught 0.5\n",
+    "caught -1\n",
+    "literal 7\n",
+    "literal TypeError\n",
+    "list 1\n",
+    "list TypeError\n",
+    "variable 1\n",
+    "variable TypeError\n",
+    "private 2\n",
+    "private TypeError\n",
+    "choice 2\n",
+    "choice TypeError\n",
+    "times 2\n",
+    "plus 2\n",
+    "choice 2\n",
+    "variable 1\n",
+    "argument 0.5\n",
+    "inferred 1\n",
+    "method 1.0\n",
+    "list 1\n",
+    "literal {\"a\":1}\n",
+    "times TypeError\n",
+    "plus TypeError\n",
+    "choice TypeError\n",
+    "variable TypeError\n",
+    "argument TypeError\n",
+    "inferred TypeError\n",
+    "method TypeError\n",
+    "list TypeError\n",
+    "literal TypeError\n",
+);
+
 /// What the program `narrowed_assignment` prints.
 const NARROWED_ASSIGNMENT: &str = concat!(
     "returned li TypeError\n",

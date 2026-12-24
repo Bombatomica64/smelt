@@ -269,33 +269,8 @@ impl FunctionEmitter<'_> {
         } else {
             place.borrowed_value()
         };
-        if let Some(members) = self.concrete_union_members(value_ty) {
-            let name = self.union_name(value_ty);
-            let arms = members
-                .iter()
-                .enumerate()
-                .map(|(index, member)| {
-                    // An arm whose type does not fix its spelling (a type
-                    // parameter `T`, a property key) asks the value it holds,
-                    // through the `IntoSmeltUnknown` bound every generated
-                    // enum's parameter carries.
-                    if self.arm_typeof_is_dynamic(*member) {
-                        return Ok(self.carrier_format(
-                            self.carrier()?,
-                            format_args!(
-                                "{name}::M{index}(smelt_arm) => smelt_typeof(&smelt_arm.clone().into_smelt_unknown())"
-                            ),
-                        ));
-                    }
-                    let kind = self.typeof_static_type_text(*member);
-                    Ok(format!("{name}::M{index}(_) => {kind:?}"))
-                })
-                .collect::<Result<Vec<_>, EmitError>>()?
-                .join(", ");
-            return Ok(RustExpr::atom(format!(
-                "match {reference} {{ {arms} }}",
-                reference = reference.delimited()
-            )));
+        if let Some(named) = self.union_typeof_expr(&reference, value_ty)? {
+            return Ok(named);
         }
         // `T | undefined` with a concrete `T` whose `typeof` is fixed is
         // decided by presence alone: `"undefined"` when absent, `T`'s spelling
@@ -312,6 +287,16 @@ impl FunctionEmitter<'_> {
                 reference = reference.delimited()
             )));
         }
+        if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(value_ty)
+            && let Some(named) = self.union_typeof_expr(&RustExpr::path("smelt_value"), inner)?
+        {
+            let absent = absence.unknown_kind().typeof_name();
+            return Ok(RustExpr::atom(format!(
+                "match {reference} {{ Some(smelt_value) => {named}, None => {absent:?} }}",
+                reference = reference.delimited(),
+                named = named.delimited()
+            )));
+        }
         if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
             let erased = self.erase(value)?;
             return Ok(RustExpr::chain(format!(
@@ -323,6 +308,45 @@ impl FunctionEmitter<'_> {
             "smelt_typeof({reference})",
             reference = reference.delimited()
         )))
+    }
+
+    /// The `typeof` spelling of what `reference`, a reference to a value of the
+    /// concrete union `union_ty`, holds: one arm per member. `None` for a type
+    /// that is no such union.
+    fn union_typeof_expr(
+        &self,
+        reference: &RustExpr,
+        union_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(members) = self.concrete_union_members(union_ty) else {
+            return Ok(None);
+        };
+        let name = self.union_name(union_ty);
+        let arms = members
+            .iter()
+            .enumerate()
+            .map(|(index, member)| {
+                // An arm whose type does not fix its spelling (a type
+                // parameter `T`, a property key) asks the value it holds,
+                // through the `IntoSmeltUnknown` bound every generated
+                // enum's parameter carries.
+                if self.arm_typeof_is_dynamic(*member) {
+                    return Ok(self.carrier_format(
+                        self.carrier()?,
+                        format_args!(
+                            "{name}::M{index}(smelt_arm) => smelt_typeof(&smelt_arm.clone().into_smelt_unknown())"
+                        ),
+                    ));
+                }
+                let kind = self.typeof_static_type_text(*member);
+                Ok(format!("{name}::M{index}(_) => {kind:?}"))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?
+            .join(", ");
+        Ok(Some(RustExpr::atom(format!(
+            "match {reference} {{ {arms} }}",
+            reference = reference.delimited()
+        ))))
     }
 
     /// The `typeof` spelling every value of `ty` has, when the type alone

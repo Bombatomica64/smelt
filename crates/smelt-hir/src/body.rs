@@ -1,5 +1,7 @@
 //! Body and statement representation for HIR.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::expr::{Expr, ExprKind, Literal};
@@ -39,6 +41,11 @@ pub struct Body {
     /// temporal dead zone) and first assigned by the declaration itself.
     #[serde(default)]
     pub unassigned_lets: Vec<LocalId>,
+    /// The `TypeAssert`s that no source wrote: a read of a place at the type
+    /// the source checker's flow analysis leaves there. See
+    /// [`Body::push_flow_narrowing`].
+    #[serde(default)]
+    flow_narrowings: BTreeSet<ExprId>,
 }
 
 impl Body {
@@ -61,6 +68,7 @@ impl Body {
             kind: BodyKind::Sync,
             root: BlockId(0),
             unassigned_lets: Vec::new(),
+            flow_narrowings: BTreeSet::new(),
         }
     }
 
@@ -76,6 +84,53 @@ impl Body {
         let id = ExprId(id_index(self.exprs.len()));
         self.exprs.push(expr);
         id
+    }
+
+    /// Adds the read `value` of a place, at the type `ty` that a test or an
+    /// assignment before it leaves.
+    ///
+    /// It is the same checked assertion as a written `value as T`, with a mark:
+    /// nobody asked for `ty`. The place can hold another member of its declared
+    /// type by now, stored through a second name, and a use that takes any
+    /// value of the declared type then reads that one.
+    pub fn push_flow_narrowing(&mut self, value: ExprId, ty: TypeId, span: Span) -> ExprId {
+        let id = self.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty,
+            span,
+        });
+        self.flow_narrowings.insert(id);
+        id
+    }
+
+    /// Forgets every expression after the first `count`, and what was noted of
+    /// them.
+    pub fn truncate_exprs(&mut self, count: usize) {
+        self.exprs.truncate(count);
+        self.flow_narrowings = std::mem::take(&mut self.flow_narrowings)
+            .into_iter()
+            .take_while(|id| (id.0 as usize) < count)
+            .collect();
+    }
+
+    /// The read that `expr` narrows, when flow analysis alone narrowed it
+    /// ([`Self::push_flow_narrowing`]).
+    #[must_use]
+    pub fn flow_narrowed(&self, expr: ExprId) -> Option<ExprId> {
+        if !self.flow_narrowings.contains(&expr) {
+            return None;
+        }
+        let ExprKind::TypeAssert { value } = self.exprs.get(expr.0 as usize)?.kind else {
+            return None;
+        };
+        Some(value)
+    }
+
+    /// `expr` as an operation reads it that takes any value of a place's
+    /// declared type: without the narrowing, when flow analysis alone narrowed it.
+    #[must_use]
+    pub fn unnarrowed(&self, expr: ExprId) -> ExprId {
+        self.flow_narrowed(expr).unwrap_or(expr)
     }
 
     /// Adds a statement to the root block and returns its ID.

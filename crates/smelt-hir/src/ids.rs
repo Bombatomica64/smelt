@@ -23,7 +23,7 @@ pub struct BodyId(pub u32);
 pub struct LocalId(pub u32);
 
 /// Unique identifier for an expression.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ExprId(pub u32);
 
 /// Unique identifier for a statement.

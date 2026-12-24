@@ -495,6 +495,8 @@ impl ModuleBuilder<'_> {
                 // through the general `===` chain, in a labelled region its
                 // `break` leaves.
                 let scrutinee = self.expression(&switch_stmt.discriminant, body)?;
+                // A label is compared with the value the place holds now.
+                let scrutinee = body.unnarrowed(scrutinee);
                 let scrutinee = self.asserted_read_or_absent(scrutinee, body);
                 // The `Match` arms compare by literal label against a text,
                 // number or boolean scrutinee. A switch the labels cannot
