@@ -57,8 +57,9 @@ enum ArmOperation {
 struct UnionPlace {
     /// The declared type of the place.
     declared: TypeId,
-    /// The type the tests around the operator leave.
-    narrowed: TypeId,
+    /// The type the tests around the operator leave; `None` where the place is
+    /// read as declared, as under a type assertion (`(o.v as number) += 1`).
+    narrowed: Option<TypeId>,
     /// The arms of the declared union.
     arms: Vec<TypeId>,
     /// Where the operator is spelled.
@@ -172,7 +173,7 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// `operation` on `current`, a place narrowed out of a union, by the arm it
+    /// `operation` on `current`, a place declared as a union, by the arm it
     /// holds. `None` for any other operand, and where no arm the tests excluded
     /// has a rule: the narrowed read throws for those by itself.
     fn value_by_arm(
@@ -182,13 +183,16 @@ impl ModuleBuilder<'_> {
         span: SourceSpan,
         body: &mut Body,
     ) -> Option<ExprId> {
-        let &ExprKind::TypeAssert { value: place } = &body.expr_at(current)?.kind else {
-            return None;
+        let (place, narrowed) = match &body.expr_at(current)?.kind {
+            // A local's narrowing holds: no other name reaches it.
+            ExprKind::TypeAssert { value }
+                if matches!(body.expr_at(*value)?.kind, ExprKind::Local(_)) =>
+            {
+                return None;
+            }
+            ExprKind::TypeAssert { value } => (*value, Some(Self::expr_ty(body, current))),
+            _ => (current, None),
         };
-        // A local's narrowing holds: no other name reaches it.
-        if matches!(body.expr_at(place)?.kind, ExprKind::Local(_)) {
-            return None;
-        }
         let declared = Self::expr_ty(body, place);
         let (present, undefined, null) = peel_optional(&self.ctx.krate.types, declared);
         let Some(Type::Union(arms)) = self.ctx.krate.types.get(present).cloned() else {
@@ -196,7 +200,7 @@ impl ModuleBuilder<'_> {
         };
         let read = UnionPlace {
             declared,
-            narrowed: Self::expr_ty(body, current),
+            narrowed,
             arms,
             span,
         };
@@ -270,7 +274,8 @@ impl ModuleBuilder<'_> {
         let mut values = self.absent_arm_values(place, operation, absences, body);
         let complete = values.len() == usize::from(absences.0) + usize::from(absences.1);
         let mut beyond_test = !values.is_empty();
-        let kept = self.arms_of(place.narrowed);
+        let kept = place.narrowed.map_or_else(Vec::new, |ty| self.arms_of(ty));
+        let mut ruled = None;
         let mut refused_guards = Vec::new();
         let mut untested = Vec::new();
         for arm in &place.arms {
@@ -281,6 +286,7 @@ impl ModuleBuilder<'_> {
             });
             let value = self.arm_value(place, projected, operation, body);
             beyond_test |= value.is_some() && !kept.contains(arm);
+            ruled = ruled.or_else(|| value.map(|_| *arm));
             match (self.union_arm_guard(*arm), value) {
                 (ArmGuard::None, answer) => untested.push(answer),
                 (guard, Some(answer)) => values.push((guard, answer)),
@@ -290,33 +296,35 @@ impl ModuleBuilder<'_> {
         if !beyond_test {
             return None;
         }
+        let expected = place.narrowed.or(ruled)?;
         // One arm without a test (a record) is what the tests of all others leave.
         if complete && let [Some(answer)] = *untested.as_slice() {
             for guard in refused_guards {
-                let refused = self.refused_arm(place, held, operation, body);
+                let refused = self.refused_arm(place, held, expected, operation, body);
                 values.push((guard, refused));
             }
             values.push((ArmGuard::None, answer));
         } else if !(complete && untested.is_empty() && refused_guards.is_empty()) {
-            let refused = self.refused_arm(place, held, operation, body);
+            let refused = self.refused_arm(place, held, expected, operation, body);
             values.push((ArmGuard::None, refused));
         }
         let result = self.joined_type(place, &values, body)?;
         self.union_arm_chain(held, values, result, at, body)
     }
 
-    /// `operation` on an arm that has no rule: it throws, as the narrowed read
-    /// does.
+    /// `operation` on an arm that has no rule: it throws, as a read at the type
+    /// `expected` does.
     fn refused_arm(
         &mut self,
         place: &UnionPlace,
         held: ExprId,
+        expected: TypeId,
         operation: ArmOperation,
         body: &mut Body,
     ) -> ExprId {
         let asserted = body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value: held },
-            ty: place.narrowed,
+            ty: expected,
             span: self.span(place.span.start, place.span.end),
         });
         match operation {
