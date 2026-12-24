@@ -234,9 +234,7 @@ impl FunctionEmitter<'_> {
             kind,
             Some(UnknownKind::Object | UnknownKind::Array | UnknownKind::Promise)
         );
-        let settled = if is_function {
-            Some(true)
-        } else if class_name == "Object" && is_object {
+        let settled = if is_function || (class_name == "Object" && is_object) {
             Some(true)
         } else if is_erased_class || kind.is_none() {
             None
