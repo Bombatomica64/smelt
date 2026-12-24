@@ -24,6 +24,10 @@
 //! `Object.keys(o)` casts `o` to a dictionary only to read its keys, `{ ...o }`
 //! takes its properties, and a literal written for a record is a dictionary only
 //! until it is stored ([`Temporaries`]).
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the scan is shared by the view plan and the storage of undeclared properties"
+)]
 
 use std::collections::{HashMap, HashSet};
 
