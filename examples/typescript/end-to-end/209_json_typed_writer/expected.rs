@@ -6430,7 +6430,7 @@ fn main() {
     _smelt_tmp_39 = -1.0;
     _smelt_tmp_40 = 0.1 + 0.2;
     _smelt_tmp_41 = 1.0 / 3.0;
-    _smelt_tmp_42 = -f64::INFINITY;
+    _smelt_tmp_42 = f64::NEG_INFINITY;
     _smelt_tmp_43 = (2.0 as f64).powf(53.0 as f64);
     _smelt_tmp_44 = (2.0 as f64).powf(53.0 as f64);
     _smelt_tmp_45 = _smelt_tmp_44 + 2.0;
@@ -6486,10 +6486,10 @@ fn main() {
     missing = None::<Todo>;
     _smelt_tmp_87 = JsString::from(smelt_json_text(&missing).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_87); };
-    let _smelt_tmp_89: Row = to_row(1.0, JsString::from("first"), None::<JsString>, None::<f64>);
-    let _smelt_tmp_90: Row = to_row(2.0, JsString::from_units(&[0x0073, 0x0065, 0x0063, 0x006F, 0x006E, 0x0064, 0x0020, 0xD83D, 0xDE00, 0x0020, 0xD800]), Some(JsString::from("me")), Some(7.0));
+    let _smelt_tmp_89: Row = to_row(1, JsString::from("first"), None::<JsString>, None::<f64>);
+    let _smelt_tmp_90: Row = to_row(2, JsString::from_units(&[0x0073, 0x0065, 0x0063, 0x006F, 0x006E, 0x0064, 0x0020, 0xD83D, 0xDE00, 0x0020, 0xD800]), Some(JsString::from("me")), Some(7.0));
     _smelt_tmp_91 = -0.0;
-    let _smelt_tmp_92: Row = to_row(3.0, JsString::new(), Some(JsString::new()), Some(_smelt_tmp_91));
+    let _smelt_tmp_92: Row = to_row(3, JsString::new(), Some(JsString::new()), Some(_smelt_tmp_91));
     rows = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Row> = vec![_smelt_tmp_89.clone(), _smelt_tmp_90.clone(), _smelt_tmp_92.clone()]; smelt_list_items }));
     _smelt_tmp_94 = JsString::from(smelt_json_text(&rows.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default())).expect("JSON serialization failed"));
     let _ = { println!("{}", _smelt_tmp_94); };
@@ -6521,25 +6521,29 @@ fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Tag {
 
 use super::*;
 
-pub(crate) fn to_row(id: f64, title: JsString, owner: Option<JsString>, due: Option<f64>) -> Row {
-    let _smelt_tmp_5: f64;
+pub(crate) fn to_row(id: usize, title: JsString, owner: Option<JsString>, due: Option<f64>) -> Row {
+    let _smelt_tmp_5: usize;
     let _smelt_tmp_6: bool;
     let _smelt_tmp_7: Row;
-    let _smelt_tmp_8: f64;
+    let _smelt_tmp_8: usize;
     let _smelt_tmp_9: bool;
     let _smelt_tmp_10: f64;
     let _smelt_tmp_11: Row;
+    let _smelt_tmp_12: f64;
+    let _smelt_tmp_13: f64;
     let _smelt_tmp_4: bool = due.is_none();
     if _smelt_tmp_4 {
-    _smelt_tmp_5 = id % 2.0;
-    _smelt_tmp_6 = _smelt_tmp_5 == 0.0;
-    _smelt_tmp_7 = Row { id: id, title: title, done: _smelt_tmp_6, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: None::<f64> };
+    _smelt_tmp_5 = id % 2;
+    _smelt_tmp_6 = _smelt_tmp_5 == 0;
+    _smelt_tmp_12 = id as f64;
+    _smelt_tmp_7 = Row { id: _smelt_tmp_12, title: title, done: _smelt_tmp_6, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: None::<f64> };
     return _smelt_tmp_7;
     } else {
-    _smelt_tmp_8 = id % 2.0;
-    _smelt_tmp_9 = _smelt_tmp_8 == 0.0;
+    _smelt_tmp_8 = id % 2;
+    _smelt_tmp_9 = _smelt_tmp_8 == 0;
     _smelt_tmp_10 = due.expect("optional value was absent after narrowing");
-    _smelt_tmp_11 = Row { id: id, title: title, done: _smelt_tmp_9, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: Some(_smelt_tmp_10) };
+    _smelt_tmp_13 = id as f64;
+    _smelt_tmp_11 = Row { id: _smelt_tmp_13, title: title, done: _smelt_tmp_9, created_at: JsString::from("2026-12-04 10:00:00"), owner: owner, due: Some(_smelt_tmp_10) };
     return _smelt_tmp_11;
     }
 }

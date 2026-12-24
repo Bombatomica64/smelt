@@ -12,7 +12,7 @@ function valid(value: boolean): boolean {
 
 export function count(a: boolean, b: boolean): number {
   if (!valid(a) || !valid(b)) return NaN;
-  let result = 0.0;
+  let result = 0;
   while (a) {
     result += 1;
     break;
@@ -41,7 +41,7 @@ _smelt_tmp_5 = !(_smelt_tmp_6);
 if _smelt_tmp_5 {
 return f64::NAN;
 } else {
-result = 0;
+result = 0.0;
 if a {
 result = result + 1.0;
 }

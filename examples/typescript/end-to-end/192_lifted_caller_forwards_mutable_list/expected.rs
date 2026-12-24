@@ -5134,40 +5134,41 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn sift_down<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T, &T) -> f64 + ?Sized>(mut heap: &mut SmeltList<T>, index: f64, compare: &F0) -> () {
+pub(crate) fn sift_down<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T, &T) -> f64 + ?Sized>(mut heap: &mut SmeltList<T>, index: usize, compare: &F0) -> () {
     let held: T;
     let mut _smelt_tmp_9: bool;
     let _smelt_tmp_10: f64;
-    let _smelt_tmp_5: f64 = index * 2.0;
-    let left: f64 = _smelt_tmp_5 + 1.0;
-    let _smelt_tmp_7: f64 = heap.len() as f64;
+    let _smelt_tmp_5: usize = index * 2;
+    let left: usize = _smelt_tmp_5 + 1;
+    let _smelt_tmp_7: usize = heap.len();
     let _smelt_tmp_8: bool = left < _smelt_tmp_7;
     let mut _smelt_tmp_9: bool = false;
     if _smelt_tmp_8 {
-    _smelt_tmp_10 = compare(&({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }), &({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }));
+    _smelt_tmp_10 = compare(&({ let smelt_element = heap.borrow()[left].clone(); smelt_element }), &({ let smelt_element = heap.borrow().get(index).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }));
     _smelt_tmp_9 = _smelt_tmp_10 < 0.0;
     } else {
     _smelt_tmp_9 = false;
     }
     if _smelt_tmp_9 {
-    held = ({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element });
-    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = left; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = ({ let smelt_element = heap.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }); let smelt_assign_len = heap.len(); if smelt_assign_index < smelt_assign_len { heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { heap.borrow_mut().resize_with(smelt_assign_index, || smelt_missing()); } heap.borrow_mut().push(smelt_assign_value); } }
-    { let smelt_assign_index = { let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = held; let smelt_assign_len = heap.len(); if smelt_assign_index < smelt_assign_len { heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { heap.borrow_mut().resize_with(smelt_assign_index, || smelt_missing()); } heap.borrow_mut().push(smelt_assign_value); } }
+    held = ({ let smelt_element = heap.borrow().get(left).cloned().unwrap_or_else(|| smelt_missing()); smelt_element });
+    { let smelt_assign_index = left; let smelt_assign_value = ({ let smelt_element = heap.borrow().get(index).cloned().unwrap_or_else(|| smelt_missing()); smelt_element }); let smelt_assign_len = heap.len(); if smelt_assign_index < smelt_assign_len { heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { heap.borrow_mut().resize_with(smelt_assign_index, || smelt_missing()); } heap.borrow_mut().push(smelt_assign_value); } }
+    { let smelt_assign_index = index; let smelt_assign_value = held; let smelt_assign_len = heap.len(); if smelt_assign_index < smelt_assign_len { heap.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { heap.borrow_mut().resize_with(smelt_assign_index, || smelt_missing()); } heap.borrow_mut().push(smelt_assign_value); } }
     }
     return;
 }
 
 pub(crate) fn heapify<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T, &T) -> f64 + ?Sized>(mut heap: &mut SmeltList<T>, compare: &F0) -> () {
     let mut _smelt_tmp_7: bool;
-    let _smelt_tmp_3: f64 = heap.len() as f64;
-    let _smelt_tmp_4: f64 = _smelt_tmp_3 / 2.0;
-    let _smelt_tmp_5: f64 = _smelt_tmp_4.floor();
-    let mut index: f64 = _smelt_tmp_5 - 1.0;
+    let mut _smelt_tmp_10: usize;
+    let _smelt_tmp_3: i64 = heap.len() as i64;
+    let _smelt_tmp_5: i64 = _smelt_tmp_3 / 2;
+    let mut index: i64 = _smelt_tmp_5 - 1;
     loop {
-    _smelt_tmp_7 = index >= 0.0;
+    _smelt_tmp_7 = index >= 0;
     if !(_smelt_tmp_7) { break; }
-    let _ = sift_down(heap, index, &*compare);
-    index = index - 1.0;
+    _smelt_tmp_10 = index as usize;
+    let _ = sift_down(heap, _smelt_tmp_10, &*compare);
+    index = index - 1;
     }
     return;
 }

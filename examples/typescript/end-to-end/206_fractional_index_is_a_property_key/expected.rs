@@ -5165,7 +5165,7 @@ fn main() {
     let s: JsString = JsString::from("abc");
     let _smelt_tmp_10: f64 = -1.0;
     let _smelt_tmp_11: f64 = -0.5;
-    let _smelt_tmp_12: f64 = -f64::INFINITY;
+    let _smelt_tmp_12: f64 = f64::NEG_INFINITY;
     let _smelt_tmp_13: f64 = -0.0;
     let _smelt_tmp_14: f64 = (2.0 as f64).powf(60.0 as f64);
     let _smelt_tmp_15: f64 = (2.0 as f64).powf(60.0 as f64);

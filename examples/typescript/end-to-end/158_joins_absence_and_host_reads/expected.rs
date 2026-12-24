@@ -5562,11 +5562,11 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_3: JsString = pick(JsString::from("x"), JsString::new(), JsString::new());
     let _ = { println!("{} {} {} {}", _smelt_tmp_0, _smelt_tmp_1, _smelt_tmp_2, _smelt_tmp_3); };
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_6: JsString = label_of(_smelt_tmp_5, 0.0);
+    let _smelt_tmp_6: JsString = label_of(_smelt_tmp_5, 0);
     _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_8: JsString = label_of(_smelt_tmp_7, 1.0);
+    let _smelt_tmp_8: JsString = label_of(_smelt_tmp_7, 1);
     _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items }));
-    let _smelt_tmp_10: JsString = label_of(_smelt_tmp_9, 5.0);
+    let _smelt_tmp_10: JsString = label_of(_smelt_tmp_9, 5);
     let _ = { println!("{} {} {}", _smelt_tmp_6, _smelt_tmp_8, _smelt_tmp_10); };
     _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![8080.0]; smelt_list_items }));
     let _smelt_tmp_13: f64 = port_of(_smelt_tmp_12);
@@ -5628,10 +5628,10 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     return _smelt_tmp_13;
 }
 
-pub(crate) fn label_of(parts: SmeltList<JsString>, index: f64) -> JsString {
+pub(crate) fn label_of(parts: SmeltList<JsString>, index: usize) -> JsString {
     let mut _smelt_tmp_3: JsString;
-    let _smelt_tmp_2: bool = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) != "";
-    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = index; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()) } else { JsString::from("fallback") };
+    let _smelt_tmp_2: bool = parts.borrow().get(index).cloned().unwrap_or_else(|| JsString::new()) != "";
+    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { parts.borrow().get(index).cloned().unwrap_or_else(|| JsString::new()) } else { JsString::from("fallback") };
     return _smelt_tmp_3;
 }
 

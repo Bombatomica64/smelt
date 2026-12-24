@@ -6621,23 +6621,21 @@ pub(crate) fn rethrow_through__module_main(kind: f64) -> JsString {
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
-    let _smelt_tmp_9: f64;
-    let mut ran: usize = 0;
+    let mut ran: f64 = 0.0;
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_3 = false;
     _smelt_tmp_4 = kind == 0.0;
     let mut smelt_pending_thrown: SmeltUnknown = if _smelt_tmp_4 { SmeltUnknown::String("first".into()) } else { SmeltUnknown::String("second".into()) };
     _smelt_tmp_3 = true;
-    ran = ran + 1;
-    'smelt_branch_6_10_5_567: {
+    ran = ran + 1.0;
+    'smelt_branch_6_10_5_542: {
     if _smelt_tmp_3 {
-    break 'smelt_branch_6_10_5_567;
+    break 'smelt_branch_6_10_5_542;
     }
     return JsString::new();
     };
     _smelt_tmp_6 = JsString::from("kind ") + &JsString::from(smelt_number_to_string(kind));
     _smelt_tmp_7 = _smelt_tmp_6 + &JsString::from(" caught, finally ran ");
-    _smelt_tmp_9 = ran as f64;
-    _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from(smelt_number_to_string(_smelt_tmp_9));
+    _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from(smelt_number_to_string(ran));
     return _smelt_tmp_8;
 }
