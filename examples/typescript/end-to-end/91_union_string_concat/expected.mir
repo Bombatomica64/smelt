@@ -42,7 +42,7 @@ async fn main (FuncId(1)) -> None throws
     %28 temp: List<String | Future<String>>
     %29 temp: String
     %30 temp: None
-    %31 temp: String
+    %31 temp: String | Float
     %32 temp: String
     %33 temp: String
     %34 temp: String
@@ -103,8 +103,7 @@ async fn main (FuncId(1)) -> None throws
     %30 = call @console_log(move %29) -> bb10
   bb10:
     %5 = "n="
-    %31 = move %5
-    %32 = move %31 + "1"
+    %32 = move %5 + "1"
     %5 = move %32
     %33 = unknown_cast move %5 as t0
     %34 = move %33 + 2.0

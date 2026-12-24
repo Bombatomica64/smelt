@@ -75,7 +75,8 @@ interned types
   t20 = Optional<Float>
   t21 = Bool
   t22 = None
-  t23 = Nullable<String>
-  t24 = String | Unknown
-  t25 = fn(Float | InitLike<Float> | Response, String) -> String
-  t26 = fn(Float | InitLike<Float> | Response) -> Float
+  t23 = List<(String, String)> | Dict<String, String> | Headers | None
+  t24 = Nullable<String>
+  t25 = String | Unknown
+  t26 = fn(Float | InitLike<Float> | Response, String) -> String
+  t27 = fn(Float | InitLike<Float> | Response) -> Float
