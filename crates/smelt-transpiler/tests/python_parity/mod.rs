@@ -11,6 +11,7 @@ mod container_text;
 mod control_flow;
 mod dynamic_values;
 mod early_references;
+mod float_dict_keys;
 mod float_text;
 mod function_identity;
 mod generic_callables;

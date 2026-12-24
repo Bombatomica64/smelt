@@ -138,6 +138,15 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
 impl<T> SmeltJsKeyEq for SmeltList<T> { fn same_js_key(&self, other: &Self) -> bool { self.id() == other.id() } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } }
 // @smelt:item-end
 
+// `dict[float | None, V]`: `None` is a key of its own, and a present value is a
+// key by its own rule.
+// @smelt:item impl_SmeltJsKeyEq_for_Option when js_keyed & py_tuple_keys
+impl<T: SmeltJsKeyEq> SmeltJsKeyEq for Option<T> {
+    fn same_js_key(&self, other: &Self) -> bool { match (self, other) { (Some(left), Some(right)) => left.same_js_key(right), (None, None) => true, _ => false } }
+    fn js_key_hash(&self) -> Option<u64> { self.as_ref().map_or(Some(0), T::js_key_hash) }
+}
+// @smelt:item-end
+
 // A Python tuple that is no `SmeltRecord` key (it holds a `float`, a union or an
 // `Any`) keys a `SmeltJsMap` by the rule it is a set member by.
 // @smelt:item impl_SmeltJsKeyEq_for_tuples when unknown & js_keyed & py_tuple_keys
