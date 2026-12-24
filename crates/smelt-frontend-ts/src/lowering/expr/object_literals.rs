@@ -759,7 +759,9 @@ impl ModuleBuilder<'_> {
         property: &oxc::ast::ast::ObjectProperty<'_>,
         object_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
-        let hint = object_hint?;
+        // A literal is never the absent value of an optional slot: a getter
+        // hinted `number | undefined` for a `number` field fits no record.
+        let hint = self.optional_receiver_inner_type(object_hint?);
         if let Some(Type::Dict(_, value_ty)) = self.ctx.krate.types.get(hint) {
             return self.unambiguous_property_hint(*value_ty);
         }
