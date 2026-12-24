@@ -95,8 +95,16 @@ impl FunctionEmitter<'_> {
         separator: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let haystack_text = self.string_like_operand_expr(haystack, "string split")?;
-        let (bound, receiver) = self.bound_receiver(haystack, haystack_text)?;
         let separator_ty = self.operand_ty(separator)?;
+        let may_be_absent = matches!(
+            self.mir.types.get(separator_ty),
+            Some(Type::Optional(..) | Type::None(_))
+        );
+        if !may_be_absent && !self.may_hold_regexp(separator)? {
+            let separator_text = self.pattern_text_expr(separator, "string split")?;
+            return Ok(self.text_split_expr(&haystack_text, &separator_text));
+        }
+        let (bound, receiver) = self.bound_receiver(haystack, haystack_text)?;
         let whole = format!("vec![{}]", receiver.delimited());
         let undefined = self.indexes_utf16()
             && self.optional_absence(separator_ty) == smelt_hir::Absence::Undefined;
