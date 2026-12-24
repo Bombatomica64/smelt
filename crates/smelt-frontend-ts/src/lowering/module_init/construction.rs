@@ -155,6 +155,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.ctx
             .declared_member_names
             .extend(facts.declared_members().cloned());
+        self.ctx
+            .declared_getter_names
+            .extend(facts.declared_getters().cloned());
         self.source_facts = facts;
     }
 }

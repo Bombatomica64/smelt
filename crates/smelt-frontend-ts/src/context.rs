@@ -666,6 +666,10 @@ pub struct HirCtx {
     /// Every member name a class, interface or object type of a lowered module
     /// declares, the cheap first question of "does the receiver own this call".
     pub declared_member_names: HashSet<String>,
+    /// The member names some module of the crate answers with a getter. Every
+    /// module's are known before any is lowered, so a read through an interface
+    /// whose getter another module supplies finds its name here.
+    pub(crate) declared_getter_names: HashSet<String>,
     /// Class expressions whose name is visible only inside their own body.
     ///
     /// `globalThis.File = class File extends Blob {}` binds `File` for the class
@@ -834,6 +838,7 @@ impl HirCtx {
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),
             declared_member_names: HashSet::new(),
+            declared_getter_names: HashSet::new(),
             local_class_expressions: HashSet::new(),
             module_identities: HashMap::new(),
             predeclared_unique_symbols: HashMap::new(),

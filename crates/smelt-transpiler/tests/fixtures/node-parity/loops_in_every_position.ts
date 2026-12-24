@@ -312,6 +312,49 @@ class Reader {
   }
 }
 
+// So does a getter, wherever the member read finds it.
+class Counter {
+  reads = 0;
+  get next(): number { return this.reads++; }
+  get label(): string { return `label ${++this.reads}`; }
+  get #hidden(): string { return `hidden ${++this.reads}`; }
+  hidden(on: boolean): string { return (on && this.#hidden) || "none"; }
+}
+class Inherits extends Counter {}
+class Owner {
+  counter = new Counter();
+  reads = 0;
+  get owned(): Counter { this.reads++; return this.counter; }
+}
+let statics = 0;
+class Shared { static get label(): string { return `static ${++statics}`; } }
+interface Labelled { label: string; reads: number }
+const labelOf = (on: boolean, from: Labelled): string => (on && from.label) || "none";
+const keyOf = (on: boolean, from: any, key: string): unknown => (on && from?.[key]) || "none";
+function getters(on: boolean): string {
+  const out: unknown[] = [];
+  const own = new Counter();
+  out.push((on && own.next) || "zero", own.reads, (on && own.label) || "none", own.reads);
+  const inherits = new Inherits();
+  out.push((on && inherits.label) || "none", inherits.reads);
+  const behind = new Counter();
+  out.push(labelOf(on, behind), behind.reads, behind.hidden(on), behind.reads);
+  const owner = new Owner();
+  out.push((on && owner.owned.label) || "none", owner.reads, owner.counter.reads);
+  let reads = 0;
+  const literal = { get label(): string { return `literal ${++reads}`; } };
+  out.push((on && literal.label) || "none", reads);
+  const erased: any = { get next() { return ++reads; } };
+  out.push((on && erased.next) || "none", reads, keyOf(on, erased, "next"), reads);
+  const proxy: any = new Proxy({} as any, { get: (_target: any, key: any) => `${String(key)} ${++reads}` });
+  out.push((on && proxy.first) || "none", reads);
+  statics = 0;
+  out.push((on && Shared.label) || "none", statics);
+  if ((on && own.next) || !on) out.push("then", own.reads); else out.push("else", own.reads);
+  if ((on && erased.next) || !on) out.push("then", reads); else out.push("else", reads);
+  return out.join(" ");
+}
+
 async function later(): Promise<boolean> { return yes(); }
 async function inAsync(): Promise<string> {
   let n = 0;
@@ -340,6 +383,7 @@ for (const start of [0, 1, 2, 3]) show(`continues ${start}`, () => continues(sta
 for (const n of [0, 1, 2, 3, 4, 5]) show(`first ${n}`, () => returnsFirst(n));
 for (const start of [0, 1, 5]) show(`caught ${start}`, () => caughtInLoop(start));
 for (const on of [true, false]) show(`operands ${on}`, () => operands(on));
+for (const on of [true, false]) show(`getters ${on}`, () => getters(on));
 for (const limit of [1, 3, 9]) show(`closure ${limit}`, () => inClosure(limit));
 show("method", () => new Reader("ab,,c,def").words());
 inAsync().then((text) => console.log(text));
