@@ -59,7 +59,7 @@ impl LateWrites {
             for block in body.blocks {
                 for statement in &block.statements {
                     late.statement(mir, body, statement, |base| {
-                        shared.locals.contains(&(index, base))
+                        shared.reaches(index, base)
                     });
                 }
                 if let Some(Terminator::Call {
@@ -200,6 +200,9 @@ fn bodies(mir: &Mir) -> impl Iterator<Item = Body<'_>> {
 struct SharedRecords {
     /// Every local that is not private, see the module docs.
     locals: HashSet<(usize, LocalId)>,
+    /// The locals with a definition this analysis read: any other holds a
+    /// record of unknown origin.
+    defined: HashSet<(usize, LocalId)>,
     /// Pairs that are private only together.
     links: Vec<[(usize, LocalId); 2]>,
 }
@@ -209,6 +212,7 @@ impl SharedRecords {
     fn of(mir: &Mir) -> Self {
         let mut shared = Self {
             locals: HashSet::new(),
+            defined: HashSet::new(),
             links: Vec::new(),
         };
         for (index, function) in mir.functions.iter().enumerate() {
@@ -296,8 +300,14 @@ impl SharedRecords {
         }
     }
 
+    /// Whether something may point to the record `local` of `body` holds.
+    fn reaches(&self, body: usize, local: LocalId) -> bool {
+        self.locals.contains(&(body, local)) || !self.defined.contains(&(body, local))
+    }
+
     /// `dest = value`.
     fn definition(&mut self, body: usize, dest: LocalId, value: &Rvalue) {
+        self.defined.insert((body, dest));
         match value {
             Rvalue::Struct { .. } => self.uses(body, value),
             Rvalue::Use(
@@ -335,6 +345,7 @@ impl SharedRecords {
             Some(instances)
         });
         let receiver = receiver.and_then(Operand::local);
+        self.defined.insert((body, dest));
         if let (Some(receiver), Some(instances)) = (receiver, instances) {
             self.links.push([(body, receiver), (body, dest)]);
             self.links.extend(
