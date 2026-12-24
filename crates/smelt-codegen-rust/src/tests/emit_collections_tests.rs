@@ -648,7 +648,7 @@ let _smelt_tmp_5: f64;
 let _smelt_tmp_6: SmeltMatch;
 let _smelt_tmp_7: SmeltList<Option<JsString>>;
 let _smelt_tmp_8: f64;
-let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("^(?:a()|b())$"), JsString::new());
+let _smelt_tmp_2: SmeltRegExp = smelt_regex!("^(?:a()|b())$", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&path);
 let _smelt_tmp_4: bool = !(m.clone().is_some());
 if _smelt_tmp_4 {
@@ -681,7 +681,7 @@ function count(text: string): number {
         rust_items(&source, &["fn count"]),
         r#"fn count(text: JsString) -> f64 {
 let mut _smelt_tmp_5: f64;
-let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(a)(b)?"), JsString::new());
+let _smelt_tmp_2: SmeltRegExp = smelt_regex!("(a)(b)?", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&text);
 let _smelt_tmp_4: bool = !(m.is_none());
 if _smelt_tmp_4 {

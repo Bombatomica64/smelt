@@ -73,6 +73,12 @@ impl FunctionEmitter<'_> {
                 list_text = list_text.tight()
             )));
         }
+        if let Some((needle, test)) = self.token_member_search(item_ty, item)? {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {test}) }}",
+                list_text = list_text.tight()
+            )));
+        }
         // An element that may be absent (`(number | undefined)[]`): the needle is
         // looked for as a value of the element's type.
         if self.is_optional_item_value(item_ty, needle_ty) {

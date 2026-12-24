@@ -48,9 +48,9 @@ let _smelt_tmp_10: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://ex
 host = JsString::from(_smelt_tmp_10.hostname());
 let _smelt_tmp_12: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://example.com:8443/a?q=1"), None)?;
 host_with_port = JsString::from(_smelt_tmp_12.host());
-_smelt_tmp_14 = SmeltRegExp::new(JsString::from("\\s+"), JsString::from("g"));
+_smelt_tmp_14 = smelt_regex!("\\s+", "g");
 cleaned = _smelt_tmp_14.replace_string(&JsString::from("a  b"), &JsString::from("-"));
-_smelt_tmp_16 = SmeltRegExp::new(JsString::from("\\s+"), JsString::from("g"));
+_smelt_tmp_16 = smelt_regex!("\\s+", "g");
 cleaned_by_call = _smelt_tmp_16.replace_string(&JsString::from("a  b"), &JsString::from("-"));
 _smelt_tmp_18 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
 cleaned_by_literal = _smelt_tmp_18.replace_string(&JsString::from("a  b"), &JsString::from("-"));

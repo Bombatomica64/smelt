@@ -1286,7 +1286,7 @@ export function firstGroup(input: string): string | undefined {
     assert_eq!(
         rust_items(&source, &["fn first_group"]),
         r#"fn first_group(input: JsString) -> Option<JsString> {
-let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("(?<result>\\w+)"), JsString::new());
+let _smelt_tmp_2: SmeltRegExp = smelt_regex!("(?<result>\\w+)", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.exec(&input);
 let _smelt_tmp_4: Option<SmeltMatch> = m.as_ref().map(|_smelt_value| _smelt_value.clone());
 let _smelt_tmp_5: Option<JsString> = _smelt_tmp_4.as_ref().and_then(|_smelt_value| _smelt_value.named_group_owned("result"));

@@ -141,7 +141,10 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("list search receiver must be a list"));
         };
         let element_ty = *item_ty;
-        let item_text = if self.operand_ty(item)? == element_ty {
+        let by_identity = self.token_member_search(element_ty, item)?;
+        let item_text = if let Some((needle, _)) = &by_identity {
+            RustExpr::loose(needle.clone())
+        } else if self.operand_ty(item)? == element_ty {
             self.operand_expr(item)?
         } else {
             self.rendered_at_type(
@@ -173,7 +176,7 @@ impl FunctionEmitter<'_> {
                     borrowed_list_text = borrowed_list_text.tight()
                 )));
             }
-            if self.list_item_uses_same_value_zero(element_ty) {
+            if by_identity.is_none() && self.list_item_uses_same_value_zero(element_ty) {
                 if self.mir.types.get(element_ty) == Some(&Type::Float) {
                     return Ok(RustExpr::atom(format!(
                         "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| *smelt_item == smelt_needle).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
@@ -187,7 +190,8 @@ impl FunctionEmitter<'_> {
             }
             // A needle built around a local (`Some(row)`) is built once: the
             // closure runs for every element.
-            let found = match self.member_test(element_ty, false)? {
+            let same_type_test = || self.member_test(element_ty, false);
+            let found = match by_identity.map_or_else(same_type_test, |(_, test)| Ok(Some(test)))? {
                 None if matches!(self.mir.types.get(element_ty), Some(Type::Optional(..))) => {
                     Some("*smelt_item == smelt_needle".to_owned())
                 }
@@ -216,7 +220,9 @@ impl FunctionEmitter<'_> {
         // element type from `&_`; spelling it out keeps the standalone binding
         // well-typed (E0282).
         let element_type_text = self.signature_type(element_ty)?;
-        let predicate = if self.list_item_uses_same_value_zero(element_ty) {
+        let predicate = if let Some((_, test)) = by_identity {
+            format!("|smelt_item: &{element_type_text}| {test}")
+        } else if self.list_item_uses_same_value_zero(element_ty) {
             if self.mir.types.get(element_ty) == Some(&Type::Float) {
                 "|item: &f64| *item == smelt_needle".to_owned()
             } else {
