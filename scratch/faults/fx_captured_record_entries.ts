@@ -50,6 +50,26 @@ function grouped(words: string[]): string {
   return `${add("zed")} ${JSON.stringify(groups)}`;
 }
 
+function groupedAfterTest(words: string[]): string {
+  let groups: Record<string, string[]> = {};
+  const reset = (): void => {
+    groups = {};
+  };
+  reset();
+  const add = (word: string): void => {
+    const key = word.slice(0, 1);
+    if (!Object.hasOwn(groups, key)) {
+      groups[key] = [];
+    }
+    groups[key]!.push(word);
+  };
+  words.forEach(add);
+  for (const word of words) {
+    groups[word.slice(0, 1)]!.push(`${word}!`);
+  }
+  return JSON.stringify(groups);
+}
+
 function byNumber(): string {
   let counts: Record<number, number> = {};
   const seed = (): void => {
@@ -103,6 +123,7 @@ console.log(counted(keys));
 console.log(countedInside(keys));
 console.log(replaced());
 console.log(grouped(["ant", "bee", "asp"]));
+console.log(groupedAfterTest(["ant", "bee", "asp"]));
 console.log(byNumber());
 console.log(mapped(keys));
 console.log(throughItself());
