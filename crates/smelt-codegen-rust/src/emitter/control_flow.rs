@@ -547,7 +547,7 @@ impl FunctionEmitter<'_> {
                     // (`emitter::element_ref`).
                     _ => match self.element_view_definition(*dest, value)? {
                         Some(view) => view.into_string(),
-                        None => self.rvalue_expr_for_dest(value, local.ty)?.into_string(),
+                        None => self.local_value_expr(*dest, value, local.ty)?.into_string(),
                     },
                 };
                 if self.local_is_maybe_unbound(*dest)? {

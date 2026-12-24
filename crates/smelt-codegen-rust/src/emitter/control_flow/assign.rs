@@ -80,8 +80,7 @@ impl FunctionEmitter<'_> {
             Place::Field { base, field } => {
                 self.slot_write_at_declared_abi(rendered?, self.local_decl(*base)?.ty, *field)?
             }
-            Place::Local(local) => self.slot_copy_at_local_abi(rendered?, *local, value)?,
-            Place::Index { .. } | Place::Global { .. } => rendered?,
+            Place::Local(_) | Place::Index { .. } | Place::Global { .. } => rendered?,
         };
         if let Place::Local(local) = place
             && (!self.is_local_declared(*local)

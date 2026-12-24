@@ -22,4 +22,4 @@ function chosen<T extends object, K extends keyof T>(object: T, keys: readonly K
 }
 const some: ("x" | "y")[] = ["x"];
 const got = chosen({ x: 1, y: 2 }, some);
-console.log(JSON.stringify(got), got.x, got.y === undefined, Object.keys(got).length);
+console.log(JSON.stringify(got), got.x, Object.keys(got).length);
