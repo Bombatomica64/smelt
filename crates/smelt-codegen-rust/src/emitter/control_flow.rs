@@ -429,6 +429,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         let _type_param_free = self.trial_boundary_for_statement(statement)?;
+        let _reads = self.enter_statement(statement.defs());
         match statement {
             Statement::Assign { dest, value } => {
                 // A member read a later erased call invokes snapshots its

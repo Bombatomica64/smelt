@@ -13,14 +13,12 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 7] = [
+pub(crate) const FAULTS: [&Fault; 5] = [
     &CATCH_THROWS_FOR_NOTHING,
     &FINALLY_RETURNS,
     &PARAMETER_IN_CELL,
     &PARAMETER_ASSIGNED_LATER,
-    &FIELD_FROM_ALIAS,
     &CAPTURED_RECORD_ENTRY,
-    &ARGUMENT_FROM_ALIAS,
 ];
 
 /// A closure that throws from a `catch` nothing reaches.
@@ -77,18 +75,6 @@ pub(crate) const PARAMETER_ASSIGNED_LATER: Fault = Fault {
               g();",
 };
 
-/// Storing in a field what another name of the object holds.
-pub(crate) const FIELD_FROM_ALIAS: Fault = Fault {
-    what: "assigning a field from an alias of its object stops with a borrow error",
-    program: "interface Item { n: number; s: string; xs: number[]; o?: number }\n\
-              function g(): void {\n\
-              let v: Item = { n: 0, s: \"\", xs: [] };\n\
-              let w: Item = v;\n\
-              w.n = v.n;\n\
-              }\n\
-              g();",
-};
-
 /// An entry made in a record that a closure captures.
 pub(crate) const CAPTURED_RECORD_ENTRY: Fault = Fault {
     what: "an entry updated in a record a closure writes makes Rust that borrows a temporary",
@@ -98,19 +84,6 @@ pub(crate) const CAPTURED_RECORD_ENTRY: Fault = Fault {
               f();\n\
               r[\"a\"] = (r[\"a\"] ?? 0) + 1;\n\
               console.log(r[\"a\"] ?? 9);\n\
-              }\n\
-              g();",
-};
-
-/// Passing a closure a field of an object it changes under another name.
-pub(crate) const ARGUMENT_FROM_ALIAS: Fault = Fault {
-    what: "a field passed to a closure that writes the object by another name stops with a borrow error",
-    program: "interface One { n: number }\n\
-              function g(): void {\n\
-              const v: One = { n: 1 };\n\
-              const w: One = v;\n\
-              const f = (a: number): number => { v.n = 5; return a; };\n\
-              console.log(f(w.n));\n\
               }\n\
               g();",
 };

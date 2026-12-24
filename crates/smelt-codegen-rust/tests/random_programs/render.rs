@@ -393,11 +393,7 @@ impl Renderer {
         if callee.ty == Ty::Thunk {
             return Some(format!("{}()", callee.name));
         }
-        let mut argument = self.num(argument);
-        // See `crate::known::ARGUMENT_FROM_ALIAS`.
-        if is_place(&argument) && argument.contains('.') {
-            argument.push_str(" + 0");
-        }
+        let argument = self.num(argument);
         Some(format!("{}({argument})", callee.name))
     }
 
@@ -1021,15 +1017,6 @@ impl Renderer {
         };
         match choose(&self.names(Ty::Item), pick) {
             Some(item) if ty != Ty::List || self.grow() => {
-                // See `crate::known::FIELD_FROM_ALIAS`.
-                let reads = self.names(Ty::Item).iter().any(|item| text.contains(item));
-                let text = if reads || text.contains('(') {
-                    let value = self.fresh("v");
-                    self.line(&format!("const {value}: {} = {text};", ty.annotation()));
-                    value
-                } else {
-                    text
-                };
                 self.line(&format!("{item}.{name} = {text};"));
             }
             _ => self.print(&text, ty),

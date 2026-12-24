@@ -77,13 +77,20 @@ impl<'mir> FunctionEmitter<'mir> {
                     return self.local_value(*base);
                 }
                 let read = self.field_place_expr(*base, *field)?;
-                match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
+                let value = match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field)
+                {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
-                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())
+                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())?
                     }
-                    None => Ok(read),
-                }
+                    None => read,
+                };
+                // Code in this statement may store into the object, as below.
+                Ok(if self.read_is_released(place) {
+                    Self::released_field_read(&value)
+                } else {
+                    value
+                })
             }
             Place::Index {
                 base,

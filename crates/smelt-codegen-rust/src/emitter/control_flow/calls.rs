@@ -13,6 +13,7 @@ impl FunctionEmitter<'_> {
         dest: LocalId,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        let _reads = self.enter_statement(Some(dest));
         let local = self.local_decl(dest)?;
         let name = self.local_name(dest)?;
         // A `Function`-typed call result whose only consumer erases it back to
@@ -165,6 +166,7 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        let _reads = self.enter_statement(Some(dest));
         // As before a member read that is a statement (`emit_statement`).
         if let Some(snapshot) = self.receiver_snapshot_statement(dest)? {
             out.push_str(&snapshot);

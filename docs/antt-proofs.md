@@ -90,6 +90,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **the kill rules**: that every statement that can change a value or a length forgets it;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
+- for `Calls`, where `Effect` counts stores into records (`list_borrow/record_stores.rs`): a record's type
+  stands for the list, and every call passes each type on unchanged, so `covers_sound` applies as it is.
+  Trusted are which statement stores through which type, and which two types may be one object;
 - the control-flow graph, and that the facts are asked for at the right place;
 - **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
   their types, and that an edge called early is only ever made while nothing points to its source

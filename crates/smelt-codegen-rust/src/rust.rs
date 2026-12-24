@@ -103,6 +103,8 @@ enum ExprFact {
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
+    /// A block that ends in a copy of its own, see [`RustExpr::owned_block`].
+    OwnedBlock,
 }
 
 /// The spelling of a method-call clone, as [`RustExpr::cloned_value`] appends it.
@@ -167,6 +169,16 @@ impl RustExpr {
     #[must_use]
     pub fn loose(text: impl Into<String>) -> Self {
         Self::with_precedence(text, Precedence::Loose)
+    }
+
+    /// A block that ends in a value it copied, which [`Self::cloned_value`]
+    /// does not copy again.
+    #[must_use]
+    pub fn owned_block(text: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::OwnedBlock,
+            ..Self::loose(text)
+        }
     }
 
     /// An expression whose producer does not state its form.
@@ -415,7 +427,8 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
-            | ExprFact::PlainVec => None,
+            | ExprFact::PlainVec
+            | ExprFact::OwnedBlock => None,
         }
     }
 
@@ -446,6 +459,9 @@ impl RustExpr {
     /// other form is parenthesised so the result splices into a larger expression.
     #[must_use]
     pub fn cloned_value(&self) -> Self {
+        if self.fact == ExprFact::OwnedBlock {
+            return self.clone();
+        }
         let owned = self.has_clone_tail();
         match (self.precedence.is_chain(), owned) {
             (true, true) => self.clone(),
