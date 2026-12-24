@@ -74,6 +74,9 @@ declare_needs! {
     ObjectIds,
     /// The insertion-ordered primitive-keyed `SmeltPrimSet<T>`.
     PrimSet,
+    /// Every `Set` of the program is a `SmeltJsSet`, because one of them holds
+    /// members of a type parameter ([`a_set_is_generic_over_its_members`]).
+    OneSetStorage,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
     /// An error the runtime raises itself, with no thrown value behind it
@@ -1502,6 +1505,10 @@ impl RuntimeDemand {
         if a_set_holds_both_absences(mir, reachable) {
             self.add(Need::NestedAbsence);
         }
+        let one_set_storage = a_set_is_generic_over_its_members(mir, reachable);
+        if one_set_storage {
+            self.add(Need::OneSetStorage);
+        }
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
             if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
                 && matches!(mir.types.get(*key), Some(Type::Optional(..)))
@@ -1546,7 +1553,7 @@ impl RuntimeDemand {
                     // A `Set` of non-primitives is `SmeltJsSet`, whose membership
                     // projects elements through `IntoSmeltUnknown`.
                     // A function is its own identity and is not erased.
-                    if module_hash_set_key_safe(mir, *item) {
+                    if !one_set_storage && module_hash_set_key_safe(mir, *item) {
                         self.add(Need::PrimSet);
                     } else if matches!(mir.types.get(*item), Some(Type::Function(_))) {
                         self.add(Need::JsKeyed);
@@ -2536,6 +2543,26 @@ fn indexes_a_bigint_view(mir: &Mir, locals: &[LocalDecl], base: LocalId) -> bool
     local_type(locals, base).is_some_and(|ty| {
         matches!(mir.types.get(ty), Some(Type::Class { name, .. })
             if mir.symbols.get(*name).is_some_and(|text| matches!(text, "BigInt64Array" | "BigUint64Array")))
+    })
+}
+
+/// Whether some `Set` of the program holds members of a type parameter
+/// (`Set<T>`, `Set<T | undefined>`).
+///
+/// Its Rust type is written once, for every `T`, so it is a `SmeltJsSet`. The
+/// same set is a `Set<string>` where `T` is `string`, and must have the same
+/// Rust type there: the two names are one object.
+fn a_set_is_generic_over_its_members(mir: &Mir, reachable: &ReachableTypes) -> bool {
+    fn names_a_param(mir: &Mir, member: smelt_hir::TypeId) -> bool {
+        match mir.types.get(member) {
+            Some(Type::TypeParam { .. }) => true,
+            Some(Type::Optional(inner, _)) => names_a_param(mir, *inner),
+            Some(Type::Union(arms)) => arms.iter().any(|arm| names_a_param(mir, *arm)),
+            _ => false,
+        }
+    }
+    reachable.ids().any(|id| {
+        matches!(mir.types.get(id), Some(Type::Set(member)) if names_a_param(mir, *member))
     })
 }
 
