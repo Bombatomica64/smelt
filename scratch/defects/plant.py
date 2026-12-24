@@ -1,0 +1,28 @@
+"""plant.py <name>: put one defect into the checkout it runs in."""
+import re, sys
+R = 'crates/smelt-codegen-rust/src/'
+V, C, N, S, D = (R + p for p in ('structural_views.rs', 'structural_views/code.rs', 'structural_views/nested.rs', 'stray_storage/records.rs', 'runtime_demand.rs'))
+DEFECTS = {
+ # the pair rule: a view no object can answer stays in the plan
+ 'unanswered-pair': (V, '        drop_unanswered(mir, &mut edges, &asked, &name_at, &answers);\n', '        drop_unanswered(mir, &mut edges, &BTreeSet::new(), &name_at, &answers);\n        drop(asked);\n'),
+ # the pair rule for nested records
+ 'unanswered-nested': (V, '        records.drop_unanswered(&mut edges);\n', ''),
+ # a record pair that needs its nested pair does not ask for it
+ 'no-nested-edges': (V, 'if records.add_edges(&mut edges) {', 'if false && records.add_edges(&mut edges) {'),
+ # an assignment to a property with a getter alone is lost instead of thrown
+ 'silent-refusal': (C, 'self.refused_text(mir, context)\n                    )', '""\n                    )'),
+ # the class's Rust name in the error
+ 'rust-name': (C, 'crate::class_proto::class_source_name(mir, self.class)', 'mir.symbols.get(self.class).unwrap_or("Object")'),
+ # a foreign object has no stand-in
+ 'no-stand-in': (S, '        self.records = found;', '        drop(found);'),
+ # a stand-in compared by its own address
+ 'stand-in-address': (R + 'reference_storage.rs', 'smelt_record_identity(&self.0) == smelt_record_identity(&other.0)', '::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&self.0), ::std::rc::Rc::as_ptr(&other.0))'),
+ # a getter pair copied where nobody was thought to tell
+ 'getter-copied': (C, 'matches!(self, Self::Getter | Self::Accessor)', 'matches!(self, Self::Accessor)'),
+ # the erased runtime in a program that erases nothing
+ 'needless-runtime': (D, 'unnamed || (generics == GenericsCarrier::Always && views.has_converted_fields())', 'unnamed || views.has_converted_fields()'),
+}
+path, old, new = DEFECTS[sys.argv[1]]
+text = open(path).read()
+assert text.count(old) == 1, (sys.argv[1], text.count(old))
+open(path, 'w').write(text.replace(old, new))
