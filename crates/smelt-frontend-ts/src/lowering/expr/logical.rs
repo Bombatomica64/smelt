@@ -1275,6 +1275,11 @@ impl ModuleBuilder<'_> {
         } else if let Some(seen) = self.record_seen_as(fallback, ty, logical.right.span(), body) {
             fallback = seen;
             Self::expr_ty(body, seen)
+        } else if let Some(adapted) =
+            self.instance_adapted_to(fallback, ty, logical.right.span(), body)
+        {
+            fallback = adapted;
+            Self::expr_ty(body, adapted)
         } else if let Some(joined) = self.nullish_join(ty, fallback_ty, logical) {
             joined
         } else if matches!(self.ctx.krate.types.get(optional_ty), Some(Type::Optional(inner, _)) if *inner == ty)

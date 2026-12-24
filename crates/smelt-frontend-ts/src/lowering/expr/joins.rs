@@ -121,7 +121,7 @@ impl ModuleBuilder<'_> {
         logical: &LogicalExpression<'_>,
     ) -> Option<TypeId> {
         let base = peel_optional(&self.ctx.krate.types, fallback).0;
-        if base == present || !self.is_other_kind(present, base) || self.adapts(present, base) {
+        if base == present || !self.is_other_kind(present, base) {
             return None;
         }
         // The checker reduces `Point ?? Named` to one of the two by their
@@ -219,15 +219,41 @@ impl ModuleBuilder<'_> {
     ) -> Option<ExprId> {
         let ty = Self::expr_ty(body, operand);
         let base = peel_optional(&self.ctx.krate.types, ty).0;
-        if base == present || !self.are_records(present, base) || !self.holds_record(present, base)
-        {
-            return None;
-        }
-        Some(body.push_expr(Expr {
+        let seen =
+            base != present && self.are_records(present, base) && self.holds_record(present, base);
+        seen.then(|| self.converted_to(operand, present, span, body))
+    }
+
+    /// The instance `operand` entered into the interface `present` through its
+    /// adapter ([`Self::adapts`]), with its own absences. `None` where the two
+    /// are no such pair.
+    pub(in crate::lowering) fn instance_adapted_to(
+        &mut self,
+        operand: ExprId,
+        present: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let ty = Self::expr_ty(body, operand);
+        let base = peel_optional(&self.ctx.krate.types, ty).0;
+        self.adapts(present, base)
+            .then(|| self.converted_to(operand, present, span, body))
+    }
+
+    /// `operand` asserted to be a `present`, with its own absences.
+    fn converted_to(
+        &mut self,
+        operand: ExprId,
+        present: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let ty = Self::expr_ty(body, operand);
+        body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value: operand },
             ty: self.admitting_absences_of(present, ty),
             span: self.span(span.start, span.end),
-        }))
+        })
     }
 
     /// Whether every value of `left` and `right` is an object of a declared
