@@ -61,7 +61,8 @@ console.log("optionalChain", optionalChain(new A()), optionalChain(new C()), opt
 console.log("chainedArguments", chainedArguments(new A()), chainedArguments(new C()), chainedArguments(undefined));
 console.log("chainedBoth", chainedBoth(new A()), chainedBoth(new B()), chainedBoth(undefined));
 console.log("chainedShape", chainedShape(new A()), chainedShape({ n: 1, get v() { return 3; } }), chainedShape(undefined));
-console.log("shapes", shapes({ n: 1, get v() { this.n += 1; return this.n; } }), shapes({ n: 3, v: 4, more: true }));
+const box: HasNext = { n: 1, get v() { box.n += 1; return box.n; } };
+console.log("shapes", shapes(box), shapes({ n: 3, v: 4, more: true }));
 console.log("pick", pick().v, picks);
 console.log("shaped", shaped(new A()), shaped({ n: 1, v: 2 }));
 console.log("bounded", bounded(new A()), bounded(new C()));
