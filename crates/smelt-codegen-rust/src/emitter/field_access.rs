@@ -235,13 +235,8 @@ impl FunctionEmitter<'_> {
             // before consuming. Genuine `Unknown` receivers already carry the
             // erased value and are matched directly.
             let scrutinee = if self.concrete_union_members(receiver_ty).is_some() {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{receiver_text}.into_smelt_unknown()",
-                        receiver_text = receiver_text.cloned_value().tight()
-                    ),
-                )
+                self.erased_union(receiver_ty, &receiver_text.cloned_value())?
+                    .into_string()
             } else {
                 receiver_text.to_owned().into_string()
             };

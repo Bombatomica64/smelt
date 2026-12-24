@@ -299,6 +299,13 @@ fn smelt_live_adopt(record: &dyn SmeltLiveObject, id: usize, entries: Vec<(JsStr
     let names = record.smelt_field_names();
     let present = record.smelt_field_entries().into_iter().map(|(key, _)| smelt_live_field_name(key)).collect::<Vec<_>>();
     let order = entries.iter().map(|(key, _)| key.clone()).filter(|key| present.contains(key) || !names.iter().any(|name| *key == **name)).collect::<Vec<_>>();
+// @smelt:if strays
+    //~ What the fields could not hold is kept already (`smelt_stray_keep`): it
+    //~ is one of the object's own properties too.
+    let kept = smelt_open_shape_read(record.smelt_live_address(), |shape| shape.extras.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let order = if kept.is_empty() { order } else { entries.iter().map(|(key, _)| key.clone()).filter(|key| kept.contains(key) || order.contains(key)).collect() };
+    let names = names.iter().filter(|name| !kept.iter().any(|key| *key == ***name)).collect::<Vec<_>>();
+// @smelt:end
     let extras = entries.into_iter().filter(|(key, _)| !names.iter().any(|name| *key == **name)).collect::<Vec<_>>();
     if extras.is_empty() && order == present { return; }
     smelt_open_shape_write(record, |shape| { shape.order = order; shape.extras = extras; });

@@ -35,6 +35,11 @@ pub const MODULE_SOURCE_HEADER: &str = "// source: ";
 /// the signature is the one line of a hoisted helper naming `SmeltUnknown`.
 pub const RECORD_CONVERSION_HELPER_PREFIX: &str = "__smelt_from_unknown_record_";
 
+/// Prefix of the module-level functions that erase a value by its source type
+/// (`__smelt_erase_value_<n>`), where its Rust type cannot tell which absent
+/// value it holds.
+pub const VALUE_ERASURE_HELPER_PREFIX: &str = "__smelt_erase_value_";
+
 /// Name prefix of the hoisted record-to-record adapters
 /// (`EmitContext::record_adapter_helpers`).
 pub const RECORD_ADAPTER_HELPER_PREFIX: &str = "__smelt_adapt_record_";

@@ -258,12 +258,19 @@ fn erased_value_fits(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
     }
 }
 
-/// [`erased_value_fits`] with an optional's one absence: `null` is no value of
-/// `T | undefined`.
+/// [`erased_value_fits`] with a type's one absence: `null` is no value of
+/// `T | undefined`, and nothing but it is one of `undefined`.
 pub(crate) fn erased_value_is(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
+    if let Some(Type::None(absence)) = mir.types.get(ty) {
+        let absent = crate::stray_storage::absent_text(*absence);
+        return Some(format!("matches!({value}, {absent})"));
+    }
     let Some(Type::Optional(inner, absence)) = mir.types.get(ty) else {
         return erased_value_fits(mir, value, ty);
     };
+    if matches!(mir.types.get(*inner), Some(Type::None(own)) if own == absence) {
+        return erased_value_is(mir, value, *inner);
+    }
     erased_value_is(mir, value, *inner).map(|fits| {
         format!(
             "(matches!({value}, {}) || {fits})",

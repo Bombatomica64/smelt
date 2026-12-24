@@ -202,31 +202,46 @@ impl FunctionEmitter<'_> {
         needs_reference
     }
 
-    /// Whether `function` assigns its parameter `local`, a container that is a
-    /// shared handle, as a whole.
+    /// Whether `function`, or a closure created in it, assigns its parameter
+    /// `local`, a container that is a shared handle, as a whole.
     fn parameter_is_reassigned_container(&self, function: &MirFunction, local: LocalId) -> bool {
         self.function_local_decl(function, local).is_ok_and(|decl| {
             matches!(
                 self.mir.types.get(decl.ty),
                 Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _))
             )
-        }) && function.blocks.iter().any(|block| {
-            let by_call = matches!(
-                &block.terminator,
-                Some(Terminator::Call { dest, .. } | Terminator::Await { dest, .. }) if *dest == local
-            );
-            by_call
-                || block.statements.iter().any(|statement| match statement {
-                    Statement::Assign { dest, .. }
-                    | Statement::AssignPlace {
-                        place: Place::Local(dest),
-                        ..
-                    } => *dest == local,
-                    Statement::AssignPlace { .. }
-                    | Statement::DictEntryUpdate { .. }
-                    | Statement::StorageLive(_) => false,
+        }) && self.blocks_assign_whole(&function.blocks, local)
+    }
+
+    /// Whether `blocks` assign their local `local` as a whole, directly or
+    /// through a closure they create that captures it, however deeply nested.
+    fn blocks_assign_whole(&self, blocks: &[BasicBlock], local: LocalId) -> bool {
+        blocks.iter().any(|block| {
+            block.terminator.as_ref().and_then(Terminator::defs) == Some(local)
+                || block.statements.iter().any(|statement| {
+                    statement.defs() == Some(local)
+                        || matches!(
+                            statement.value(),
+                            Some(Rvalue::Closure { id, .. }) if self.closure_assigns_whole(*id, local)
+                        )
                 })
         })
+    }
+
+    /// Whether the closure `id` captures `source`, a local of the body creating
+    /// it, and assigns it as a whole ([`Self::blocks_assign_whole`]).
+    fn closure_assigns_whole(&self, id: smelt_mir::ClosureId, source: LocalId) -> bool {
+        self.mir
+            .closures
+            .get(usize::try_from(id.0).unwrap_or(usize::MAX))
+            .is_some_and(|closure| {
+                closure.captures.iter().any(|capture| {
+                    capture.source_local == source
+                        && capture
+                            .target_local
+                            .is_some_and(|target| self.blocks_assign_whole(&closure.blocks, target))
+                })
+            })
     }
 
     /// Return whether an rvalue forwards a parameter into a mutable callback slot.

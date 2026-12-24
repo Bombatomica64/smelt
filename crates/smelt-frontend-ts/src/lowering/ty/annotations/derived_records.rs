@@ -49,7 +49,7 @@ impl ModuleBuilder<'_> {
         base: TypeId,
         span: smelt_hir::Span,
     ) -> Result<Option<TypeId>, SmeltError> {
-        self.derived_record(base, "Partial", span, None, |_, _| Some(true))
+        self.with_every_property_optional(base, "Partial", true, span)
     }
 
     /// The record `Required<base>` names: no property may be absent.
@@ -58,7 +58,36 @@ impl ModuleBuilder<'_> {
         base: TypeId,
         span: smelt_hir::Span,
     ) -> Result<Option<TypeId>, SmeltError> {
-        self.derived_record(base, "Required", span, None, |_, _| Some(false))
+        self.with_every_property_optional(base, "Required", false, span)
+    }
+
+    /// The record `base` with the optionality of every property set.
+    ///
+    /// TypeScript maps `{ [K in keyof T]?: T[K] }` over each arm of a union `T`:
+    /// `Partial<A | B>` is `Partial<A> | Partial<B>`. `None` when `base`, or an
+    /// arm of it, is no record.
+    fn with_every_property_optional(
+        &mut self,
+        base: TypeId,
+        label: &str,
+        optional: bool,
+        span: smelt_hir::Span,
+    ) -> Result<Option<TypeId>, SmeltError> {
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(base).cloned() else {
+            return self.derived_record(base, label, span, None, |_, _| Some(optional));
+        };
+        let mut mapped = Vec::with_capacity(arms.len());
+        for arm in arms {
+            let Some(record) =
+                self.derived_record(arm, label, span, None, |_, _| Some(optional))?
+            else {
+                return Ok(None);
+            };
+            if !mapped.contains(&record) {
+                mapped.push(record);
+            }
+        }
+        Ok(Some(self.union_of_types_or_unknown(mapped)))
     }
 
     /// The record `Pick<base, keys>` names: only the listed properties.
