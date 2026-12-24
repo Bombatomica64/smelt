@@ -88,6 +88,19 @@ impl FunctionEmitter<'_> {
             .push(ErasureRecord::new(reason, span, detail));
     }
 
+    /// What `look` finds, without the erasures it records: a type rendered only
+    /// to be looked at erases nothing, for no text of it is emitted.
+    pub(super) fn without_erasure_records<R>(&self, look: impl FnOnce() -> R) -> R {
+        let recorded = self.context.minted.backend_erasures.borrow().len();
+        let found = look();
+        self.context
+            .minted
+            .backend_erasures
+            .borrow_mut()
+            .truncate(recorded);
+        found
+    }
+
     /// Record an erasure the backend decided for `reason` at an explicit
     /// `span` (an implicit type parameter's `any` annotation).
     pub(super) fn note_erasure_at(&self, reason: ErasureReason, span: Span, detail: String) {
