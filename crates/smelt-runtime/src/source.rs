@@ -1005,6 +1005,7 @@ mod tests {
                 format!("type {name}"),
                 format!("const {name}:"),
                 format!("static {name}"),
+                format!("macro_rules! {name} "),
             ];
             assert!(
                 declarations
