@@ -385,7 +385,7 @@ class Point:
         ensure(
             matches!(
                 c.kind,
-                smelt_hir::ClassKind::DataclassLike { frozen: false }
+                smelt_hir::ClassKind::DataclassLike { frozen: false, .. }
             ),
             "expected dataclass-like class",
         )?;
@@ -417,7 +417,10 @@ class Immutable:
         .ok_or_else(|| "expected class item".to_owned())?;
     if let Item::Class(c) = item(&ctx, class_item_id)? {
         ensure(
-            matches!(c.kind, smelt_hir::ClassKind::DataclassLike { frozen: true }),
+            matches!(
+                c.kind,
+                smelt_hir::ClassKind::DataclassLike { frozen: true, .. }
+            ),
             "expected frozen dataclass-like class",
         )?;
     } else {

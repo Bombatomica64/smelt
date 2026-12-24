@@ -1,7 +1,7 @@
 //! Class attributes stored through a class (`Square.side = 8.0`), also where a
 //! subclass or an instance has a value of its own.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// A read looks in the instance, then in its class and those above it, for the
@@ -29,7 +29,12 @@ fn a_base_method_reads_the_class_attribute_of_the_instance() -> TestResult {
 /// `v.limit = 0` with `v: C | D` stores on the instance `v` holds.
 #[test]
 fn an_attribute_is_stored_through_a_union_of_classes() -> TestResult {
-    verified_program("store_through_a_union").map(drop)
+    let program = verified_program("store_through_a_union")?;
+    let body = generated_fn(&program, "raise_limit")?;
+    ensure(
+        body.matches("Small(10)").count() == 1,
+        format!("the stored value is written once, not for each class:\n{body}"),
+    )
 }
 
 /// The class variables of dataclasses and exceptions, and one that holds an

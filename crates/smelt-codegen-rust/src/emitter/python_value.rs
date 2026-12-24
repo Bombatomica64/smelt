@@ -734,7 +734,7 @@ pub(crate) fn python_typed_class_impl_text(
     } else {
         emitter.py_class_names_literal(&class_and_bases(mir, class))?
     };
-    let equality = generic_equality_text(&emitter, class);
+    let equality = generic_equality_text(&emitter, class)?;
     if context.demand().has(Need::PyTypedParams) {
         fields.push_str(&format!(
             ", fields: {}",
@@ -760,10 +760,13 @@ pub(crate) fn python_typed_class_impl_text(
 ///
 /// Its `PartialEq` asks one of each type argument, which a body holding the
 /// class at its own type parameter does not have.
-fn generic_equality_text(emitter: &FunctionEmitter<'_>, class: &smelt_mir::MirClass) -> String {
+fn generic_equality_text(
+    emitter: &FunctionEmitter<'_>,
+    class: &smelt_mir::MirClass,
+) -> Result<String, EmitError> {
     let (mir, context) = (emitter.mir, emitter.context);
     if class.type_params.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
     let fields = crate::classes::effective_class_fields(mir, class);
     let compare = |field: &smelt_mir::MirField| {
@@ -775,7 +778,7 @@ fn generic_equality_text(emitter: &FunctionEmitter<'_>, class: &smelt_mir::MirCl
         }
     };
     let body = if context.is_reference_class(class.name) {
-        crate::reference_storage::dataclass_contents_equality(mir, class.name, &fields, &compare)
+        crate::dataclass_equality::contents_equality(mir, context, class.name, &compare)?
     } else {
         let compared = fields.iter().map(compare).collect::<Vec<_>>();
         let answer = if compared.is_empty() {
@@ -787,9 +790,9 @@ fn generic_equality_text(emitter: &FunctionEmitter<'_>, class: &smelt_mir::MirCl
             "let (smelt_left, smelt_right) = (self, other); {answer}"
         ))
     };
-    body.map_or_else(String::new, |text| {
+    Ok(body.map_or_else(String::new, |text| {
         format!("    fn smelt_eq(&self, other: &Self) -> bool {{ {text} }}\n")
-    })
+    }))
 }
 
 /// The function answering the fields `==` compares of a generic dataclass, as
@@ -800,7 +803,8 @@ fn compared_fields_text(mir: &Mir, context: &EmitContext, class: &smelt_mir::Mir
     } else {
         ""
     };
-    let values = crate::classes::effective_class_fields(mir, class)
+    let values = crate::dataclass_equality::compared_fields(mir, class.name)
+        .unwrap_or_else(|| crate::classes::effective_class_fields(mir, class))
         .iter()
         .map(|field| {
             let name = context.names().field_text(mir, field.name);

@@ -195,7 +195,7 @@ impl ModuleBuilder<'_> {
         // `__repr__` and `__eq__` are a frozen dataclass's (`Point(x=1,
         // y=2)`), plus the tuple behaviour `named_tuple.rs` lowers.
         if self.named_tuple_fields.contains_key(class_name_str) {
-            kind = ClassKind::DataclassLike { frozen: true };
+            kind = ClassKind::DataclassLike { frozen: true, compared: None };
         }
 
         // --- Fields and methods ---
@@ -249,7 +249,7 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .any(|metadata| metadata.key == "python.dataclass_fields")
         }) {
-            ClassKind::DataclassLike { frozen: false }
+            ClassKind::DataclassLike { frozen: false, compared: None }
         } else {
             ClassKind::Plain
         };
@@ -265,6 +265,7 @@ impl ModuleBuilder<'_> {
             if self.denoted_stdlib_name(callee, scope, &owner)? == Some(StdlibName::Dataclass) {
                 kind = ClassKind::DataclassLike {
                     frozen: decorator_frozen_kwarg(dec),
+                    compared: None,
                 };
                 continue;
             }
@@ -944,7 +945,7 @@ impl ModuleBuilder<'_> {
         module: &ModModule,
         base: Option<Symbol>,
         type_params: Vec<TypeParamDef>,
-        kind: ClassKind,
+        mut kind: ClassKind,
         lowered: &mut ClassBodyLowering,
         class_item_id: ItemId,
         hir_module: &mut Module,
@@ -1064,6 +1065,9 @@ impl ModuleBuilder<'_> {
             hir_module.items.push(init_id);
         }
         if let Some(members) = members {
+            if let ClassKind::DataclassLike { compared, .. } = &mut kind {
+                *compared = generates_equality(class).then(|| compared_members(&members));
+            }
             let has_repr = self
                 .class_methods
                 .get(class_name_str)

@@ -173,7 +173,13 @@ fn is_enum(class: &MirClass) -> bool {
         .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyEnum))
 }
 
-/// Whether `class` compares its fields.
+/// Whether `class` compares its fields: a dataclass without `eq=False`.
 const fn is_dataclass(class: &MirClass) -> bool {
-    matches!(class.kind, ClassKind::DataclassLike { .. })
+    matches!(
+        class.kind,
+        ClassKind::DataclassLike {
+            compared: Some(_),
+            ..
+        }
+    )
 }

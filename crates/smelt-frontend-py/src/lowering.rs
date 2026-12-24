@@ -793,6 +793,7 @@ include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.
 include!("lowering/specialization.rs");
 include!("lowering/class.rs");
+include!("lowering/class_comparison.rs");
 include!("lowering/class_type_params.rs");
 // Class-body variables: constants and live class-level storage.
 include!("lowering/class_variables.rs");

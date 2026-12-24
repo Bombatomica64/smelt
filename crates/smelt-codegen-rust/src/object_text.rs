@@ -68,6 +68,7 @@ pub(crate) fn object_text_name(class: &MirClass) -> Option<Symbol> {
         MirClassProtocol::Add { .. }
         | MirClassProtocol::Str { .. }
         | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::PyEnum
         | MirClassProtocol::PyException { .. } => None,
     })
 }
@@ -109,6 +110,7 @@ impl Written {
         };
         if let Callee::Builtin(BuiltinFn::ConsoleLog {
             absent: AbsentSpelling::None,
+            ..
         }) = callee
         {
             for arg in args {

@@ -14,6 +14,10 @@ use crate::verified_program;
 #[test]
 fn an_empty_display_takes_its_type_from_the_value_beside_it() -> TestResult {
     let program = verified_program("empty_display_alternatives")?;
+    ensure(
+        !program.contains("()>"),
+        "a display inside a tuple or a dict keeps items of no type",
+    )?;
     let body = generated_fn(&program, "pick")?;
     ensure(
         !body.contains("SmeltUnion") && !body.contains("SmeltUnknown") && !body.contains("()>"),

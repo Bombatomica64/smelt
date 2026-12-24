@@ -88,6 +88,7 @@ mod contract;
 mod crate_builder;
 mod crate_writer;
 pub(crate) mod cycle_collection;
+mod dataclass_equality;
 pub(crate) mod deep_equality;
 pub(crate) mod deps;
 mod derive_impls;

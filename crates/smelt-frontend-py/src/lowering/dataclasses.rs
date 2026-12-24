@@ -25,6 +25,8 @@ struct DataclassMember {
     argument: MemberArgument,
     /// Whether `__repr__` shows it.
     is_shown: bool,
+    /// Whether `__eq__` compares it.
+    is_compared: bool,
 }
 
 /// How a dataclass's constructor takes the value of a member.
@@ -58,6 +60,8 @@ struct FieldOptions {
     takes_argument: bool,
     /// `repr`.
     is_shown: bool,
+    /// `compare`.
+    is_compared: bool,
     /// `kw_only`, if given.
     keyword_only: Option<bool>,
 }
@@ -84,9 +88,27 @@ fn field_call_without_value(value: &Expr) -> Option<&ruff_python_ast::ExprCall> 
     (last_name(&call.func) == Some("field") && !gives_default).then_some(call)
 }
 
+/// The `f` of the call `value` when it is a `field(default_factory=f)`.
+fn field_factory(value: &Expr) -> Option<&Expr> {
+    match value {
+        Expr::Call(call) if last_name(&call.func) == Some("field") => call.arguments.find_keyword("default_factory").map(|keyword| &keyword.value),
+        _ => None,
+    }
+}
+
 /// Whether `call` passes `name=False`.
 fn is_keyword_false(call: &ruff_python_ast::ExprCall, name: &str) -> bool {
     call.arguments.find_keyword(name).is_some_and(|keyword| matches!(&keyword.value, Expr::BooleanLiteral(literal) if !literal.value))
+}
+
+/// Whether `@dataclass` writes the `__eq__` of `class`: not with `eq=False`.
+fn generates_equality(class: &StmtClassDef) -> bool {
+    !class.decorator_list.iter().any(|decorator| matches!(&decorator.expression, Expr::Call(call) if last_name(&call.func) == Some("dataclass") && is_keyword_false(call, "eq")))
+}
+
+/// The fields the generated `__eq__` of a dataclass of `members` compares.
+fn compared_members(members: &[DataclassMember]) -> Vec<Symbol> {
+    members.iter().filter(|member| member.is_compared && !member.is_init_only).map(|member| member.name).collect()
 }
 
 impl ProgramClasses {
@@ -121,10 +143,20 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// What the class attribute of a dataclass's member is, whose body gives
+    /// it `value`: `@dataclass` puts a `field(default=v)`'s `v` there, and takes
+    /// one without a default away.
+    fn member_class_value<'a>(&self, value: &'a Expr) -> Option<&'a Expr> {
+        match value {
+            Expr::Call(call) if self.names_dataclasses(&call.func, "field") => call.arguments.find_keyword("default").map(|keyword| &keyword.value),
+            _ => Some(value),
+        }
+    }
+
     /// Read `value`, what a dataclass's body gives a member: an ordinary
     /// default, or a `dataclasses.field(..)` call.
     fn field_options(&self, value: &Expr) -> Result<FieldOptions, SmeltError> {
-        let mut options = FieldOptions { default: MemberDefault::Required, takes_argument: true, is_shown: true, keyword_only: None };
+        let mut options = FieldOptions { default: MemberDefault::Required, takes_argument: true, is_shown: true, is_compared: true, keyword_only: None };
         let call = match value {
             Expr::Call(call) if self.names_dataclasses(&call.func, "field") => call,
             _ => {
@@ -133,7 +165,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let span = self.span(call.range());
-        let unsupported = |what: &str| SmeltError::unsupported(span, format!("`dataclasses.field` is supported with `default`, `default_factory`, `init`, `repr` and `kw_only`, not with {what}"));
+        let unsupported = |what: &str| SmeltError::unsupported(span, format!("`dataclasses.field` is supported with `default`, `default_factory`, `init`, `repr`, `compare` and `kw_only`, not with {what}"));
         if !call.arguments.args.is_empty() {
             return Err(unsupported("a positional argument"));
         }
@@ -149,7 +181,7 @@ impl ModuleBuilder<'_> {
                 ("init", Some(takes_argument)) => options.takes_argument = takes_argument,
                 ("repr", Some(is_shown)) => options.is_shown = is_shown,
                 ("kw_only", Some(keyword_only)) => options.keyword_only = Some(keyword_only),
-                ("compare", Some(true)) => {}
+                ("compare", Some(is_compared)) => options.is_compared = is_compared,
                 _ => return Err(unsupported(&format!("this `{name}`"))),
             }
         }
@@ -201,7 +233,7 @@ impl ModuleBuilder<'_> {
             };
             let options = match ann.value.as_deref() {
                 Some(value) => self.field_options(value)?,
-                None => FieldOptions { default: MemberDefault::Required, takes_argument: true, is_shown: true, keyword_only: None },
+                None => FieldOptions { default: MemberDefault::Required, takes_argument: true, is_shown: true, is_compared: true, keyword_only: None },
             };
             let argument = match (options.takes_argument, options.keyword_only.unwrap_or(keyword_only)) {
                 (false, _) => MemberArgument::None,
@@ -209,7 +241,7 @@ impl ModuleBuilder<'_> {
                 (true, true) => MemberArgument::Keyword,
             };
             let default = self.member_default(class_sym, (text, ty), options.default, span)?;
-            let member = DataclassMember { name, ty, span, default, is_init_only: init_only.is_some(), argument, is_shown: options.is_shown && init_only.is_none() };
+            let member = DataclassMember { name, ty, span, default, is_init_only: init_only.is_some(), argument, is_shown: options.is_shown && init_only.is_none(), is_compared: options.is_compared };
             match own.iter_mut().find(|known| known.name == name) {
                 Some(known) => *known = member,
                 None => own.push(member),
@@ -221,17 +253,21 @@ impl ModuleBuilder<'_> {
         for field in fields {
             let is_known = class_only.contains(&field.name) || own.iter().any(|known| known.name == field.name);
             if !is_known && self.ctx.krate.symbols.get(field.name).is_some_and(|name| added.contains(name)) {
-                own.push(DataclassMember { name: field.name, ty: field.ty, span: field.span, default: MemberDefault::Required, is_init_only: false, argument: MemberArgument::Positional, is_shown: true });
+                own.push(DataclassMember { name: field.name, ty: field.ty, span: field.span, default: MemberDefault::Required, is_init_only: false, argument: MemberArgument::Positional, is_shown: true, is_compared: true });
             }
         }
         self.program_classes.dataclass_members.borrow_mut().insert(class_sym, own);
-        let declared = self.program_classes.dataclass_members.borrow();
+        // One of a base has the type this class sees it at: `value` of a
+        // `Count(Box[int])` is an `int`.
+        let own_type = self.own_class_type(class_sym);
         let mut members: Vec<DataclassMember> = Vec::new();
         for owner in self.class_mro(class_sym).into_iter().rev() {
-            for member in declared.get(&owner).into_iter().flatten() {
+            let declared = self.program_classes.dataclass_members.borrow().get(&owner).cloned().unwrap_or_default();
+            for mut member in declared {
+                member.ty = self.member_type(own_type, owner, member.ty);
                 match members.iter_mut().find(|known| known.name == member.name) {
-                    Some(known) => *known = member.clone(),
-                    None => members.push(member.clone()),
+                    Some(known) => *known = member,
+                    None => members.push(member),
                 }
             }
         }

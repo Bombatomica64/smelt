@@ -299,7 +299,10 @@ impl ModuleBuilder<'_> {
                     if is_dataclass && !writes_init(class) && !is_class_only(annotation) {
                         continue;
                     }
-                    (name.id.as_str(), Some(annotation.as_ref()), value.as_ref(), self.span(*range))
+                    let Some(given) = (if is_dataclass { self.member_class_value(value) } else { Some(value.as_ref()) }) else {
+                        continue;
+                    };
+                    (name.id.as_str(), Some(annotation.as_ref()), given, self.span(*range))
                 }
                 _ => continue,
             };

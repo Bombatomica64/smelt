@@ -21,6 +21,10 @@ class Token:
     pass
 
 
+class Lost:
+    """Written by the exception that holds it alone."""
+
+
 def shape(text: str) -> str:
     """The text with each address, a hexadecimal number, replaced."""
     parts = text.split("0x")
@@ -59,6 +63,6 @@ print(shape(str(either)))
 
 # An exception keeps it.
 try:
-    raise ValueError(e, "broken")
+    raise ValueError(Lost(), "broken")
 except ValueError as error:
     print(shape(str(error)))

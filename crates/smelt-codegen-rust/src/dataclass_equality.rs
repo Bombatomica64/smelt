@@ -1,0 +1,193 @@
+//! The `==` of a Python `@dataclass` stored behind a shared handle.
+//!
+//! The generated `__eq__` answers only for two instances of one class, and
+//! compares that class's fields in declaration order:
+//! `(self.a, self.b) == (other.a, other.b)`. A subclass inherits the method, so
+//! a plain subclass compares the fields of the dataclass above it, and a base
+//! and a subclass instance are never equal. A value dataclass derives the
+//! field-wise equality; a handle's is written here over the cells.
+//!
+//! A handle of a class with subclasses may hold any of their cells
+//! (`crate::class_polymorphism`), so its `==` finds the class both sides are of
+//! and compares as that class does.
+
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-private helpers, called from the class emitters"
+)]
+
+use std::collections::HashSet;
+
+use smelt_hir::Symbol;
+use smelt_mir::{Mir, MirField};
+
+use crate::EmitError;
+use crate::class_polymorphism::{concrete_classes, descendant_binding};
+use crate::classes::{effective_class_fields, find_class, type_param_idents};
+use crate::emitter::EmitContext;
+
+/// The fields `==` compares of two instances of exactly `class`: those of the
+/// nearest dataclass of its method resolution order that generates an
+/// `__eq__`, at the types `class` has them.
+///
+/// `None`, keeping identity, when no class of the order does and when a
+/// compared field's type has no value equality (a callable, an erased value).
+pub(crate) fn compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>> {
+    let names = mir
+        .class_mro(class)
+        .into_iter()
+        .filter_map(|name| find_class(mir, name))
+        .find_map(|found| match &found.kind {
+            smelt_hir::ClassKind::DataclassLike { compared, .. } => compared.as_ref(),
+            _ => None,
+        })?;
+    let fields = effective_class_fields(mir, find_class(mir, class)?);
+    let compared: Vec<MirField> = names
+        .iter()
+        .filter_map(|name| fields.iter().find(|field| field.name == *name).cloned())
+        .collect();
+    compared
+        .iter()
+        .all(|field| type_has_value_equality(mir, field.ty, 0))
+        .then_some(compared)
+}
+
+/// The `eq` body of the handle of class `class`, or `None` when every instance
+/// it can hold compares by identity.
+///
+/// `compare` writes the comparison of one field of `smelt_left` and
+/// `smelt_right`. The caller has already excluded the widened and view-target
+/// classes, whose handles may hold a view.
+pub(crate) fn contents_equality(
+    mir: &Mir,
+    context: &EmitContext,
+    class: Symbol,
+    compare: &dyn Fn(&MirField) -> String,
+) -> Result<Option<String>, EmitError> {
+    let compared = |concrete: Symbol| {
+        compared_fields(mir, concrete).map(|fields| {
+            if fields.is_empty() {
+                "true".to_owned()
+            } else {
+                fields.iter().map(compare).collect::<Vec<_>>().join(" && ")
+            }
+        })
+    };
+    if !context.is_polymorphic_class(class) {
+        return Ok(compared(class).map(|fields| {
+            format!(
+                "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow()); {fields} }}"
+            )
+        }));
+    }
+    let mut arms = String::new();
+    for concrete in concrete_classes(mir, context.polymorphic_classes(), class) {
+        let (Some(fields), Some(args)) = (
+            compared(concrete),
+            concrete_args(mir, context, concrete, class)?,
+        ) else {
+            continue;
+        };
+        let cell = format!(
+            "::std::cell::RefCell<{}Inner{args}>",
+            context.names().type_name(concrete)?.as_str()
+        );
+        arms.push_str(&format!(
+            "if let (Some(smelt_left), Some(smelt_right)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_left), ::std::cell::RefCell::borrow(smelt_right)); return {fields}; }} "
+        ));
+    }
+    if arms.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "if ::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&self.0), ::std::rc::Rc::as_ptr(&other.0)) {{ return true; }} let (smelt_left, smelt_right) = (self.0.clone().smelt_any(), other.0.clone().smelt_any()); {arms}false"
+    )))
+}
+
+/// The ` where` clause the `PartialEq` of polymorphic class `class` needs: its
+/// body compares the fields of every class below it, so each type parameter one
+/// of them mentions compares too.
+pub(crate) fn polymorphic_bounds(
+    mir: &Mir,
+    context: &EmitContext,
+    class: Symbol,
+    params: &[String],
+) -> String {
+    let generic = |field: &MirField| {
+        let mut mentioned = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(mir, field.ty, &mut mentioned);
+        !mentioned.is_empty()
+    };
+    let asks = concrete_classes(mir, context.polymorphic_classes(), class)
+        .into_iter()
+        .filter_map(|concrete| compared_fields(mir, concrete))
+        .flatten()
+        .any(|field| generic(&field));
+    if !asks || params.is_empty() {
+        return String::new();
+    }
+    let bounds: Vec<String> = params
+        .iter()
+        .map(|param| format!("{param}: PartialEq"))
+        .collect();
+    format!(" where {}", bounds.join(", "))
+}
+
+/// The type arguments of `concrete`, `class` itself or one below it, in terms
+/// of `class`'s own parameters, as `<A, B>` or nothing; `None` when they do not
+/// follow from them. An argument `concrete` fixes needs no check: the cell of
+/// another instantiation of `class` is no cell of `concrete`.
+fn concrete_args(
+    mir: &Mir,
+    context: &EmitContext,
+    concrete: Symbol,
+    class: Symbol,
+) -> Result<Option<String>, EmitError> {
+    let Some(found) = find_class(mir, class) else {
+        return Ok(None);
+    };
+    let idents = type_param_idents(mir, &found.type_params, "class")?;
+    let sources = if concrete == class {
+        (0..idents.len()).collect()
+    } else {
+        let Some(binding) = descendant_binding(mir, concrete, class) else {
+            return Ok(None);
+        };
+        binding.param_sources
+    };
+    let args: Vec<String> = sources
+        .iter()
+        .filter_map(|source| idents.get(*source).map(|(_, ident)| ident.clone()))
+        .collect();
+    let kept = context.type_param_elision().retain_carried(concrete, args);
+    Ok(Some(if kept.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", kept.join(", "))
+    }))
+}
+
+/// Whether values of `ty` compare by value with `==` in generated Rust: no
+/// callable and no erased value anywhere in the type. One of a type parameter
+/// compares as its type argument does, which the impl's `where` clause asks.
+fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool {
+    use smelt_hir::Type;
+    if depth > 32 {
+        return false;
+    }
+    match mir.types.get(ty) {
+        Some(Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. })
+        | None => false,
+        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
+            type_has_value_equality(mir, *item, depth.saturating_add(1))
+        }
+        Some(Type::Dict(key, value)) => {
+            type_has_value_equality(mir, *key, depth.saturating_add(1))
+                && type_has_value_equality(mir, *value, depth.saturating_add(1))
+        }
+        Some(Type::Tuple(items) | Type::Union(items)) => items
+            .iter()
+            .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
+        Some(_) => true,
+    }
+}

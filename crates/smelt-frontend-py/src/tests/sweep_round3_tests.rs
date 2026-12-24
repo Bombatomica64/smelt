@@ -126,8 +126,8 @@ from dataclasses import dataclass, field
 @dataclass
 class Item:
     name: str
-    tags: list[str] = field(default_factory=list, compare=False)
+    tags: list[str] = field(default_factory=list, hash=False)
 "#),
-        "not with this `compare`",
+        "not with this `hash`",
     )
 }

@@ -472,7 +472,18 @@ fn emit_class_type(
     let supports_partial_eq = fields
         .iter()
         .all(|field| type_supports_partial_eq(mir, context, field.ty, &mut Vec::new()));
-    let partial_eq_derive = if supports_partial_eq {
+    // A dataclass with an attribute its `__eq__` leaves out
+    // (`crate::dataclass_equality`) writes its `PartialEq` by hand.
+    let compared_names: Option<Vec<String>> =
+        crate::dataclass_equality::compared_fields(mir, class.name)
+            .filter(|compared| compared.len() != fields.len())
+            .map(|compared| {
+                compared
+                    .iter()
+                    .map(|field| context.names().field_text(mir, field.name))
+                    .collect()
+            });
+    let partial_eq_derive = if supports_partial_eq && compared_names.is_none() {
         ", PartialEq"
     } else {
         ""
@@ -618,6 +629,7 @@ fn emit_class_type(
     // `TrieRouter<T> { root: Node<T> }` needs `Node<T>: Clone`, which pulls
     // the whole generated bound set — a requirement of `Node`, not of
     // `TrieRouter`, and one only its own use sites can discharge.
+    let value_field_types = field_types.clone();
     if !derives_clone {
         let mut field_names = fields
             .iter()
@@ -637,7 +649,7 @@ fn emit_class_type(
             &impl_field_types,
             true,
         );
-        if supports_partial_eq {
+        if supports_partial_eq && compared_names.is_none() {
             emit_partial_eq_impl_for_value_class(
                 writer,
                 &name,
@@ -647,6 +659,22 @@ fn emit_class_type(
                 &impl_field_types,
             );
         }
+    }
+    if let Some(compared) = compared_names.filter(|_| supports_partial_eq) {
+        let compared_types: Vec<crate::rust::RustType> = fields
+            .iter()
+            .zip(value_field_types)
+            .filter(|(field, _)| compared.contains(&context.names().field_text(mir, field.name)))
+            .map(|(_, ty)| ty)
+            .collect();
+        emit_partial_eq_impl_for_value_class(
+            writer,
+            &name,
+            &type_params,
+            &type_params,
+            &compared,
+            &compared_types,
+        );
     }
     if !class.static_fields.is_empty() {
         writer.block(

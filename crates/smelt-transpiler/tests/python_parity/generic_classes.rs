@@ -1,7 +1,7 @@
 //! Classes and protocols with type parameters.
 
-use crate::common::{TestResult, ensure, generated_fn};
-use crate::{verified_program, verified_source};
+use crate::common::{TestResult, ensure, generated_fn, smelt, utf8_path};
+use crate::{python_fixtures, verified_program, verified_source};
 
 /// Generic classes in values of no static type: an `Any`, and a slot that names
 /// the class without its arguments.
@@ -112,4 +112,30 @@ fn generic_protocols() -> TestResult {
 #[test]
 fn the_members_of_a_generic_class_keep_its_type_arguments() -> TestResult {
     verified_program("generic_class_members").map(drop)
+}
+
+/// What a class takes from a generic base is typed in the class itself.
+///
+/// Rule: `class IntBox(Box[int])` calling `super().put(n)` has its own copy of
+/// `Box[T].put`, and every `T` in it is the `int` of `IntBox`. It was filed with
+/// the base's `T`, which the class does not declare, so what reads the program
+/// saw values of no known type. The constructor of a dataclass `Count(Box[int])`
+/// likewise takes the base's `value: T` as an `int`.
+#[test]
+fn what_a_generic_base_gives_has_the_types_of_the_class() -> TestResult {
+    for name in ["generic_class_members", "dataclass_equality_by_class"] {
+        let fixture = utf8_path(&python_fixtures()?.join(format!("{name}.py")))?;
+        let report = smelt(&["typedness-report", &fixture, "--format", "json"])?;
+        let report: serde_json::Value = serde_json::from_str(&report)?;
+        for kind in ["values", "reads", "calls"] {
+            let erased = report
+                .pointer(&format!("/total/{kind}/erased"))
+                .and_then(serde_json::Value::as_u64);
+            ensure(
+                erased == Some(0),
+                format!("{name}: {kind} without a static type: {erased:?}"),
+            )?;
+        }
+    }
+    Ok(())
 }

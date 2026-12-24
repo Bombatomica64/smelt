@@ -157,5 +157,11 @@ class Tagged(Base):
     tag: str = field(kw_only=True)
 
 
+@dataclass
+class Numbered(Marked):
+    number: int = 7
+
+
 print(Marked(1, second=3, third="q"), Marked(1).third)
+print(Numbered(1, 5), Numbered(1, 5, second=6))
 print(Tagged("k", tag="z"))

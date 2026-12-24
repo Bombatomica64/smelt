@@ -63,6 +63,28 @@ fn a_dataclass_keeps_its_own_init() -> TestResult {
     verified_program("dataclass_own_init").map(drop)
 }
 
+/// Such an `__init__` may leave a field unset, which reads as an
+/// `AttributeError`; `==` and `repr` are over the fields, and no `__post_init__`
+/// runs.
+#[test]
+fn the_fields_of_a_dataclass_with_its_own_init() -> TestResult {
+    verified_program("dataclass_own_init_fields").map(drop)
+}
+
+/// A dataclass below one that writes its `__init__` gets a constructor of its
+/// own, which runs the `default_factory`s and `__post_init__`.
+#[test]
+fn a_dataclass_below_one_with_its_own_init_gets_a_constructor() -> TestResult {
+    verified_program("dataclass_below_own_init").map(drop)
+}
+
+/// Two instances of one class are equal when their fields are, whatever type
+/// they are held at; those of a base and a subclass never are.
+#[test]
+fn dataclasses_compare_the_fields_of_one_class() -> TestResult {
+    verified_program("dataclass_equality_by_class").map(drop)
+}
+
 /// A plain class below a dataclass, and a dataclass over a plain class.
 #[test]
 fn dataclasses_and_plain_classes_inherit_from_each_other() -> TestResult {

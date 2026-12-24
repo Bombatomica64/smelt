@@ -36,7 +36,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type every one of `members` keeps the attribute `field` at.
-    fn common_attribute_type(&self, members: &[TypeId], field: Symbol) -> Option<TypeId> {
+    fn common_attribute_type(&mut self, members: &[TypeId], field: Symbol) -> Option<TypeId> {
         let mut types = members.iter().map(|member| self.field_type(*member, field).ok());
         let first = types.next()??;
         types.all(|found| found == Some(first)).then_some(first)

@@ -2540,6 +2540,9 @@ impl ModuleBuilder<'_> {
         {
             return Ok(equal);
         }
+        if let Some(compared) = self.compare_instances(op, lhs, rhs, span, body)? {
+            return Ok(compared);
+        }
         // A numeric union operand (`int | float`) compares as the member it
         // holds: `int` with `float` is Python's exact mixed comparison.
         let numeric_union = |this: &Self, ty: TypeId| {

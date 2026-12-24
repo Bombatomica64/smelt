@@ -67,7 +67,10 @@ impl ClassSketch {
             match stmt {
                 // A value for the constructor alone is no attribute.
                 Stmt::AnnAssign(StmtAnnAssign { annotation, .. }) if sketch.is_dataclass && is_init_only(annotation) => {}
-                Stmt::AnnAssign(StmtAnnAssign { target, value: Some(value), .. }) if sketch.is_dataclass && field_call_without_value(value).is_some() => {
+                // Nor is what the constructor `@dataclass` writes would make.
+                Stmt::AnnAssign(StmtAnnAssign { target, value: Some(value), .. })
+                    if sketch.is_dataclass && (field_call_without_value(value).is_some() || writes_init(class) && field_factory(value).is_some()) =>
+                {
                     let name = expr_simple_name(target).map(ToOwned::to_owned);
                     sketch.declared.extend(name);
                 }

@@ -434,7 +434,10 @@ fn dataclass_decorator_lowers_for_every_import_spelling() -> TestResult {
             let class = class_named(&ctx, "Point")?;
             ensure_eq(
                 &class.kind,
-                &smelt_hir::ClassKind::DataclassLike { frozen },
+                &smelt_hir::ClassKind::DataclassLike {
+                    frozen,
+                    compared: Some(class.fields.iter().map(|field| field.name).collect()),
+                },
                 &source,
             )?;
             ensure(class.constructor.is_some(), "synthesized __init__")?;

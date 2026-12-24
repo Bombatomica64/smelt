@@ -335,7 +335,13 @@ impl ModuleBuilder<'_> {
         if self.is_entry {
             return "__main__".to_owned();
         }
-        self.ctx.program_classes.module_names.get(&self.path).cloned().unwrap_or_else(|| module_name_from_path(&self.path))
+        self.program_module_name().unwrap_or_else(|| module_name_from_path(&self.path))
+    }
+
+    /// The name by which the program imports this module; `None` for a file
+    /// lowered by itself.
+    fn program_module_name(&self) -> Option<String> {
+        self.ctx.program_classes.module_names.get(&self.path).cloned()
     }
 
     /// Return the source-level value for supported module dunder variables.

@@ -589,13 +589,27 @@ pub(crate) fn emit_reference_record_storage(
     // identity, so `==`/`===`/`toBe` compare whether two handles share the same
     // cell (`Rc::ptr_eq`), never the cell contents. A Python dataclass is the
     // exception: its generated `__eq__` compares the fields
-    // (`dataclass_contents_equality`). This also avoids requiring
+    // (`crate::dataclass_equality`). This also avoids requiring
     // `Inner: PartialEq`, which a callback-storing inner record could not satisfy.
-    let contents = dataclass_contents_equality(mir, *declared_name, fields, &|field| {
+    let compare = |field: &smelt_mir::MirField| {
         let slot = context.names().field_text(mir, field.name);
         format!("smelt_left.{slot} == smelt_right.{slot}")
-    });
-    let compared_types = if contents.is_some() {
+    };
+    let contents = if context.is_widened_class(*declared_name) || view_target {
+        None
+    } else {
+        crate::dataclass_equality::contents_equality(mir, context, *declared_name, &compare)?
+    };
+    let compared = if contents.is_none() {
+        String::new()
+    } else if polymorphic {
+        crate::dataclass_equality::polymorphic_bounds(
+            mir,
+            context,
+            *declared_name,
+            &record_param_idents,
+        )
+    } else {
         let rust_type = |field: &smelt_mir::MirField| {
             FunctionEmitter::rust_type_with_scoped_type_params(
                 mir,
@@ -604,14 +618,12 @@ pub(crate) fn emit_reference_record_storage(
                 &TypeSubstitution::lexical(&scoped_type_params),
             )
         };
-        fields
+        let compared_types = fields
             .iter()
             .map(rust_type)
-            .collect::<Result<Vec<_>, _>>()?
-    } else {
-        Vec::new()
+            .collect::<Result<Vec<_>, _>>()?;
+        trait_where_clause_for_field_types(&compared_types, "PartialEq")
     };
-    let compared = trait_where_clause_for_field_types(&compared_types, "PartialEq");
     writer.block(
         format!("impl{impl_generics} PartialEq for {name}{type_args}{compared}"),
         |impl_writer| {
@@ -621,6 +633,8 @@ pub(crate) fn emit_reference_record_storage(
                     // object is the cell the view roots at
                     // (`crate::class_widening`, `crate::view_retarget`).
                     fn_writer.line("::std::ptr::eq(self.smelt_identity(), other.smelt_identity())");
+                } else if let Some(contents) = &contents {
+                    fn_writer.line(contents.clone());
                 } else if polymorphic || view_target {
                     // The address alone: a polymorphic handle's `Rc<dyn ..>`
                     // also carries a vtable, which is no part of identity.
@@ -632,8 +646,6 @@ pub(crate) fn emit_reference_record_storage(
                         "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let smelt_left = self.0.borrow().{field}.key(); smelt_left.is_some() && smelt_left == other.0.borrow().{field}.key() }}",
                         field = crate::function_identity::FUNCTION_IDENTITY_FIELD
                     ));
-                } else if let Some(contents) = &contents {
-                    fn_writer.line(contents.clone());
                 } else {
                     fn_writer.line("::std::rc::Rc::ptr_eq(&self.0, &other.0)");
                 }
@@ -1279,66 +1291,6 @@ fn emit_reference_class_into_smelt_unknown_impl(
         },
     );
     Ok(())
-}
-
-/// The `PartialEq::eq` body of a Python `@dataclass` emitted as a reference
-/// class: one object, or equal fields in declaration order, as the
-/// dataclass's generated `__eq__` compares `(self.a, self.b) == (other.a,
-/// other.b)`. A value dataclass derives the same field-wise equality; a
-/// reference one (shared by aliases the program mutates through) needs it
-/// written over the cell.
-///
-/// `compare` writes the comparison of one field of `smelt_left` and
-/// `smelt_right`. `None`, keeping identity, for any other class, for a
-/// dataclass with no fields, and for one with a field whose type has no value equality (a
-/// callable, an erased value). The caller has already excluded polymorphic,
-/// widened and view-target classes, whose handles may hold another class's
-/// cell.
-pub(crate) fn dataclass_contents_equality(
-    mir: &Mir,
-    class_name: smelt_hir::Symbol,
-    fields: &[smelt_mir::MirField],
-    compare: &dyn Fn(&smelt_mir::MirField) -> String,
-) -> Option<String> {
-    let class = classes::find_class(mir, class_name)?;
-    if !matches!(class.kind, smelt_hir::ClassKind::DataclassLike { .. }) || fields.is_empty() {
-        return None;
-    }
-    if fields
-        .iter()
-        .any(|field| !type_has_value_equality(mir, field.ty, 0))
-    {
-        return None;
-    }
-    let compared = fields.iter().map(compare).collect::<Vec<_>>().join(" && ");
-    Some(format!(
-        "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow()); {compared} }}"
-    ))
-}
-
-/// Whether values of `ty` compare by value with `==` in generated Rust: no
-/// callable and no erased value anywhere in the type. One of a type parameter
-/// compares as its type argument does, which the impl's `where` clause asks.
-fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool {
-    use smelt_hir::Type;
-    if depth > 32 {
-        return false;
-    }
-    match mir.types.get(ty) {
-        Some(Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. })
-        | None => false,
-        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-            type_has_value_equality(mir, *item, depth.saturating_add(1))
-        }
-        Some(Type::Dict(key, value)) => {
-            type_has_value_equality(mir, *key, depth.saturating_add(1))
-                && type_has_value_equality(mir, *value, depth.saturating_add(1))
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
-        Some(_) => true,
-    }
 }
 
 /// The record (object shape) whose rendered type name is `name`, if any.

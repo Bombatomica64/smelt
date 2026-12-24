@@ -81,6 +81,9 @@ pub enum ClassKind {
     DataclassLike {
         /// Whether the dataclass is frozen.
         frozen: bool,
+        /// The fields its generated `__eq__` compares, in order: those with no
+        /// `compare=False`. `None` when it generates none (`eq=False`).
+        compared: Option<Vec<Symbol>>,
     },
 }
 

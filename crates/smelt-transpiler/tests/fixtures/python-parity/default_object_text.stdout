@@ -9,4 +9,4 @@ named 4 <__main__.Named object at ADDR>
 <__main__.Engine object at ADDR> <__main__.Engine object at ADDR>
 <__main__.Turbo object at ADDR>
 [1, <__main__.Token object at ADDR>]
-(<__main__.Engine object at ADDR>, 'broken')
+(<__main__.Lost object at ADDR>, 'broken')

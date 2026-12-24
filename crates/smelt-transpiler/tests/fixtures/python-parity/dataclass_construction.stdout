@@ -17,4 +17,5 @@ Plain(name='j', log=['base j', 'plain'], size=1) 1
 Same(low=1, high=10) Empty()
 same: 20 > 10
 Marked(first=1, second=3) t
+Numbered(first=1, second=2, number=5) Numbered(first=1, second=6, number=5)
 Tagged(name='k', log=['base k', 'plain'], size=1, tag='z')
