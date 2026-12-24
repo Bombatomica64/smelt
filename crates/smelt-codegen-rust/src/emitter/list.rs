@@ -1733,6 +1733,29 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The Rust type of the positions a list of type `list_ty` holds, alone or
+    /// as the first of a pair: a loop's own count is an integer, and any other
+    /// position a JavaScript `number`.
+    fn listed_position(&self, list_ty: TypeId) -> Result<&'static str, EmitError> {
+        let Some(Type::List(item)) = self.mir.types.get(list_ty) else {
+            return Err(EmitError::new("array positions are listed in a list"));
+        };
+        self.position_type(*item)
+    }
+
+    /// The Rust type of the position `item_ty` is, or starts with.
+    pub(super) fn position_type(&self, item_ty: TypeId) -> Result<&'static str, EmitError> {
+        let position = match self.mir.types.get(item_ty) {
+            Some(Type::Tuple(parts)) => parts.first().and_then(|part| self.mir.types.get(*part)),
+            position => position,
+        };
+        match position {
+            Some(Type::Int) => Ok("i64"),
+            Some(Type::Float) => Ok("f64"),
+            _ => Err(EmitError::new("an array position must be a number")),
+        }
+    }
+
     /// Converts array keys, values, and entries projections to Rust text.
     pub(super) fn list_projection_expr(
         &self,
@@ -1750,12 +1773,9 @@ impl FunctionEmitter<'_> {
         ) {
             return match op {
                 smelt_hir::ListProjectionOp::Keys => {
-                    let int_ty = self.type_id(Type::Int)?;
-                    if self.mir.types.get(dest_ty) != Some(&Type::List(int_ty)) {
-                        return Err(EmitError::new("array keys destination must be int list"));
-                    }
+                    let number = self.listed_position(dest_ty)?;
                     Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "match {list_text} {{ SmeltUnknown::Array(smelt_values) => (0..smelt_values.len()).map(|smelt_idx| smelt_idx as i64).collect::<Vec<_>>(), _ => Vec::new() }}", list_text = list_text.cloned_value().tight()
+                        "match {list_text} {{ SmeltUnknown::Array(smelt_values) => (0..smelt_values.len()).map(|smelt_idx| smelt_idx as {number}).collect::<Vec<_>>(), _ => Vec::new() }}", list_text = list_text.cloned_value().tight()
                     ))))
                 }
                 smelt_hir::ListProjectionOp::Values => {
@@ -1774,21 +1794,16 @@ impl FunctionEmitter<'_> {
                     ))))
                 }
                 smelt_hir::ListProjectionOp::Entries => {
-                    let int_ty = self.type_id(Type::Int)?;
+                    let number = self.listed_position(dest_ty)?;
                     let Some(Type::List(tuple_ty)) = self.mir.types.get(dest_ty) else {
                         return Err(EmitError::new("array entries destination must be a list"));
                     };
                     let Some(Type::Tuple(items)) = self.mir.types.get(*tuple_ty) else {
                         return Err(EmitError::new("array entries item must be a tuple"));
                     };
-                    if items.first() != Some(&int_ty) || items.len() != 2 {
+                    let &[_, item_ty] = items.as_slice() else {
                         return Err(EmitError::new(
-                            "dynamic array entries destination must contain (int, item) tuples",
-                        ));
-                    }
-                    let Some(item_ty) = items.get(1).copied() else {
-                        return Err(EmitError::new(
-                            "dynamic array entries destination must contain an item type",
+                            "dynamic array entries destination must contain (position, item) tuples",
                         ));
                     };
                     let item_text = self.extract_rendered(
@@ -1797,7 +1812,7 @@ impl FunctionEmitter<'_> {
                         &self.render_scope(),
                     )?;
                     Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "match {list_text} {{ SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as i64, {item_text})).collect::<Vec<_>>(), _ => Vec::new() }}", list_text = list_text.cloned_value().tight(), item_text = item_text.delimited()
+                        "match {list_text} {{ SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as {number}, {item_text})).collect::<Vec<_>>(), _ => Vec::new() }}", list_text = list_text.cloned_value().tight(), item_text = item_text.delimited()
                     ))))
                 }
             };
@@ -1807,12 +1822,9 @@ impl FunctionEmitter<'_> {
         };
         match op {
             smelt_hir::ListProjectionOp::Keys => {
-                let int_ty = self.type_id(Type::Int)?;
-                if self.mir.types.get(dest_ty) != Some(&Type::List(int_ty)) {
-                    return Err(EmitError::new("array keys destination must be int list"));
-                }
+                let number = self.listed_position(dest_ty)?;
                 Ok(RustExpr::atom(format!(
-                    "(0..{list_text}.len()).map(|smelt_idx| smelt_idx as i64).collect::<Vec<_>>()",
+                    "(0..{list_text}.len()).map(|smelt_idx| smelt_idx as {number}).collect::<Vec<_>>()",
                     list_text = list_text.tight()
                 )))
             }
@@ -1825,23 +1837,23 @@ impl FunctionEmitter<'_> {
                 Ok(list_text.cloned_value())
             }
             smelt_hir::ListProjectionOp::Entries => {
-                let int_ty = self.type_id(Type::Int)?;
+                let number = self.listed_position(dest_ty)?;
                 let Some(Type::List(tuple_ty)) = self.mir.types.get(dest_ty) else {
                     return Err(EmitError::new("array entries destination must be a list"));
                 };
                 let Some(Type::Tuple(items)) = self.mir.types.get(*tuple_ty) else {
                     return Err(EmitError::new("array entries item must be a tuple"));
                 };
-                if items.as_slice() != [int_ty, *item_ty] {
+                if !matches!(items.as_slice(), [_, element] if element == item_ty) {
                     return Err(EmitError::new(
-                        "array entries destination must contain (int, item) tuples",
+                        "array entries destination must contain (position, item) tuples",
                     ));
                 }
                 if type_holds_function(self.mir, *item_ty, NominalStorage::Opaque) {
                     Ok(RustExpr::atom_on(
                         &list_text,
                         format!(
-                            "{list_text}.into_iter().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as i64, smelt_item)).collect::<Vec<_>>()",
+                            "{list_text}.into_iter().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as {number}, smelt_item)).collect::<Vec<_>>()",
                             list_text = list_text.tight()
                         ),
                     ))
@@ -1850,7 +1862,7 @@ impl FunctionEmitter<'_> {
                     Ok(RustExpr::atom_on(
                         &list_read,
                         format!(
-                            "{list_read}.iter().cloned().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as i64, smelt_item)).collect::<Vec<_>>()",
+                            "{list_read}.iter().cloned().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as {number}, smelt_item)).collect::<Vec<_>>()",
                             list_read = list_read.tight()
                         ),
                     ))

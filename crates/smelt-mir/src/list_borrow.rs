@@ -101,7 +101,7 @@ mod method_walk;
 mod record_stores;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
-pub use collection_walk::{CollectionStep, collection_walks_that_write};
+pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
 pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
@@ -360,6 +360,7 @@ impl Written {
                     | Rvalue::ListToSet { .. }
                     | Rvalue::ListPairsToDict { .. }
             ),
+            Self::Removals => Self::Lists.mints(value) || Self::Collections.mints(value),
         }
     }
 }
@@ -778,6 +779,9 @@ enum Written {
     Lists,
     /// Dicts and sets, and every other container that is not a list.
     Collections,
+    /// Containers of any kind, by the writes that can take a property away: a
+    /// store into an entry or an element leaves every key where it was.
+    Removals,
 }
 
 /// A verdict, and the requirements it still rests on.
@@ -1247,6 +1251,7 @@ impl<'mir> Analysis<'mir> {
         match self.written {
             Written::Lists => is_list,
             Written::Collections => !is_list,
+            Written::Removals => self.may_be_erased_list(ty),
         }
     }
 
@@ -1254,11 +1259,30 @@ impl<'mir> Analysis<'mir> {
     /// counts: a property of a record is an entry (`totals.sum = 1`), one of a
     /// class instance is its own field.
     fn counts_property(&self, ty: Option<TypeId>) -> bool {
-        self.written == Written::Collections
-            && !matches!(
+        match self.written {
+            Written::Lists => false,
+            Written::Collections => !matches!(
                 ty.and_then(|known| self.mir.types.get(known)),
                 Some(Type::Class { .. })
+            ),
+            Written::Removals => self.may_be_erased_list(ty),
+        }
+    }
+
+    /// Whether a value of type `ty` may be a list whose type does not say so: a
+    /// store into its `length` takes elements away.
+    fn may_be_erased_list(&self, ty: Option<TypeId>) -> bool {
+        !matches!(
+            ty.and_then(|known| self.mir.types.get(known)),
+            Some(
+                Type::Class { .. }
+                    | Type::Dict(..)
+                    | Type::JsMap(..)
+                    | Type::List(_)
+                    | Type::Set(_)
+                    | Type::Tuple(_)
             )
+        )
     }
 
     /// The operands whose container `value` writes in place, of those that
@@ -1273,6 +1297,23 @@ impl<'mir> Analysis<'mir> {
                     let ty = operand.local().and_then(|local| body.local_ty(local));
                     self.counts_store(ty)
                 })
+                .collect(),
+            Written::Removals => value
+                .mutated_receiver()
+                .filter(|_| {
+                    !matches!(
+                        value,
+                        Rvalue::SetAdd { .. }
+                            | Rvalue::DictSet { .. }
+                            | Rvalue::DictSetDefault { .. }
+                            | Rvalue::DictAssign { .. }
+                            | Rvalue::DictUpdate { .. }
+                            | Rvalue::ListPush { .. }
+                            | Rvalue::ListExtend { .. }
+                            | Rvalue::ListFill { .. }
+                    )
+                })
+                .into_iter()
                 .collect(),
         }
     }

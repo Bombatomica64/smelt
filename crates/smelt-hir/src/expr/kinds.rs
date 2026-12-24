@@ -59,6 +59,9 @@ pub enum PropertyLookup {
     Own,
     /// Own properties and everything inherited — the `in` operator.
     PrototypeChain,
+    /// The properties a `for...in` over the value lists, asked again before
+    /// each iteration: one deleted since the loop began is not visited.
+    Enumerated,
 }
 
 /// A replacement argument passed to array splice-style operations.

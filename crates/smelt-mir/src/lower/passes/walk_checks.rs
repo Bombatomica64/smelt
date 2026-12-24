@@ -12,12 +12,18 @@
 //!   where the entry is now. Entries stay where they are in a collection nobody
 //!   writes, so the walk steps over the storage itself (`unwritten`).
 //!
+//! A `for...in` lists the keys first and then visits those still there. The test
+//! before each iteration ([`PropertyLookup::Enumerated`]) stays only where the
+//! loop may delete a property ([`settle_enumerations`]).
+//!
 //! Which loops write is [`crate::list_borrow`]'s question: it follows the calls and
 //! callbacks of the loop and the collections they are handed.
 
 use std::collections::{HashMap, HashSet};
 
-use crate::list_borrow::{CollectionStep, collection_walks_that_write};
+use smelt_hir::PropertyLookup;
+
+use crate::list_borrow::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
 use crate::{
     BasicBlock, BlockId, BodyKey, BodyOwner, Callee, LocalId, Mir, Operand, Place, Rvalue,
     Statement, Terminator,
@@ -29,10 +35,7 @@ pub(in crate::lower) fn settle_unwritten_walks(mir: &mut Mir) {
     let walks: Vec<(CollectionStep, Walk)> = mir
         .bodies()
         .flat_map(|body| {
-            let key = match body.owner {
-                BodyOwner::Function(id) => BodyKey::Function(id),
-                BodyOwner::Closure(id) => BodyKey::Closure(id),
-            };
+            let key = body_key(body.owner);
             body.blocks
                 .iter()
                 .enumerate()
@@ -56,24 +59,91 @@ pub(in crate::lower) fn settle_unwritten_walks(mir: &mut Mir) {
         if written {
             continue;
         }
-        let blocks = match around.body {
-            BodyKey::Function(id) => mir
-                .functions
-                .iter_mut()
-                .find(|function| function.id == id)
-                .map(|function| &mut function.blocks),
-            BodyKey::Closure(id) => mir
-                .closures
-                .iter_mut()
-                .find(|closure| closure.id == id)
-                .map(|closure| &mut closure.blocks),
-        };
-        if let Some(found) = blocks {
+        if let Some(found) = blocks_of(mir, around.body) {
             if let Some(counts) = walk.counts {
                 drop_check(found, counts);
             }
             walk_the_storage(found, walk);
         }
+    }
+}
+
+/// Drops the test of whether a key is still there from every `for...in` whose
+/// loop cannot delete a property of the object (see the module docs).
+pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
+    let tests: Vec<(CollectionStep, usize)> = mir
+        .bodies()
+        .flat_map(|body| {
+            let key = body_key(body.owner);
+            body.blocks
+                .iter()
+                .enumerate()
+                .filter_map(move |(at, block)| {
+                    let object = block.statements.iter().find_map(enumerated_object)?;
+                    let around = CollectionStep {
+                        body: key,
+                        collection: object,
+                        blocks: loop_around(body.blocks, at)?,
+                    };
+                    Some((around, at))
+                })
+        })
+        .collect();
+    if tests.is_empty() {
+        return;
+    }
+    let loops: Vec<&CollectionStep> = tests.iter().map(|(around, _)| around).collect();
+    let deletes = enumerations_that_delete(mir, &loops);
+    for ((around, at), deleted) in tests.iter().zip(deletes) {
+        if deleted {
+            continue;
+        }
+        let block = blocks_of(mir, around.body).and_then(|blocks| blocks.get_mut(*at));
+        if let Some(block) = block
+            && let Some(Terminator::Switch { then_block, .. }) = block.terminator
+        {
+            block
+                .statements
+                .retain(|statement| enumerated_object(statement).is_none());
+            block.terminator = Some(Terminator::Goto(then_block));
+        }
+    }
+}
+
+/// The object whose keys `statement` tests, if it is a `for...in`'s test.
+fn enumerated_object(statement: &Statement) -> Option<LocalId> {
+    let Rvalue::DictContainsKey {
+        dict,
+        lookup: PropertyLookup::Enumerated,
+        ..
+    } = statement.value()?
+    else {
+        return None;
+    };
+    dict.local()
+}
+
+/// The key of the body `owner` owns.
+const fn body_key(owner: BodyOwner) -> BodyKey {
+    match owner {
+        BodyOwner::Function(id) => BodyKey::Function(id),
+        BodyOwner::Closure(id) => BodyKey::Closure(id),
+    }
+}
+
+/// The blocks of the body `key` names.
+fn blocks_of(mir: &mut Mir, key: BodyKey) -> Option<&mut Vec<BasicBlock>> {
+    match key {
+        BodyKey::Function(id) => mir
+            .functions
+            .iter_mut()
+            .find(|function| function.id == id)
+            .map(|function| &mut function.blocks),
+        BodyKey::Closure(id) => mir
+            .closures
+            .iter_mut()
+            .find(|closure| closure.id == id)
+            .map(|closure| &mut closure.blocks),
     }
 }
 
@@ -148,22 +218,70 @@ fn loop_blocks(blocks: &[BasicBlock], latch: usize, at: LocalId) -> Option<HashS
             )
         })
     })?;
-    let mut predecessors: HashMap<usize, Vec<usize>> = HashMap::new();
+    Some(blocks_between(&predecessors(blocks), header, vec![latch]))
+}
+
+/// The blocks of the loop whose iteration starts at block `at`, by index. The
+/// header is the nearest block above that is entered from more than one place;
+/// `None` where that is no loop around `at`.
+fn loop_around(blocks: &[BasicBlock], at: usize) -> Option<HashSet<usize>> {
+    let entered = predecessors(blocks);
+    let mut header = at;
+    let latches = loop {
+        match entered.get(&header)?.as_slice() {
+            [above] => header = *above,
+            all => break all,
+        }
+        if header == at {
+            return None;
+        }
+    };
+    // Every block an iteration may reach before the header is entered again.
+    let mut reached = HashSet::from([header]);
+    let mut pending = vec![at];
+    while let Some(block) = pending.pop() {
+        if reached.insert(block) {
+            let next = blocks.get(block)?.terminator.iter();
+            pending.extend(next.flat_map(Terminator::successors).filter_map(index_of));
+        }
+    }
+    let back: Vec<usize> = latches
+        .iter()
+        .copied()
+        .filter(|latch| reached.contains(latch))
+        .collect();
+    let around = blocks_between(&entered, header, back);
+    around.contains(&at).then_some(around)
+}
+
+/// The blocks that go to each block, by index.
+fn predecessors(blocks: &[BasicBlock]) -> HashMap<usize, Vec<usize>> {
+    let mut entered: HashMap<usize, Vec<usize>> = HashMap::new();
     for (from, block) in blocks.iter().enumerate() {
         for successor in block.terminator.iter().flat_map(Terminator::successors) {
             if let Some(to) = index_of(successor) {
-                predecessors.entry(to).or_default().push(from);
+                entered.entry(to).or_default().push(from);
             }
         }
     }
+    entered
+}
+
+/// The loop at `header` with the back edges from `latches`: the header, and the
+/// blocks that reach a latch without passing through it.
+fn blocks_between(
+    entered: &HashMap<usize, Vec<usize>>,
+    header: usize,
+    latches: Vec<usize>,
+) -> HashSet<usize> {
     let mut members = HashSet::from([header]);
-    let mut pending = vec![latch];
+    let mut pending = latches;
     while let Some(block) = pending.pop() {
         if members.insert(block) {
-            pending.extend(predecessors.get(&block).into_iter().flatten());
+            pending.extend(entered.get(&block).into_iter().flatten());
         }
     }
-    Some(members)
+    members
 }
 
 /// The index of block `id`.

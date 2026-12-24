@@ -838,7 +838,8 @@ impl ModuleBuilder<'_> {
 
     /// `iter`, a fresh iterator over an array (`xs.values()`, `xs.entries()`),
     /// as the projection of the array a loop over it reads item by item, with
-    /// no iterator object. `None` for any other iterable.
+    /// no iterator object, the positions being the loop's own count. `None` for
+    /// any other iterable.
     pub(in crate::lowering) fn list_walk(
         &mut self,
         iter: smelt_hir::ExprId,
@@ -858,7 +859,21 @@ impl ModuleBuilder<'_> {
             return Some(list);
         }
         let span = fresh.span;
-        let ty = self.sync_generator_list_ty(fresh.ty)?;
+        let list_ty = self.sync_generator_list_ty(fresh.ty)?;
+        let types = &mut self.ctx.krate.types;
+        let Some(&Type::List(item_ty)) = types.get(list_ty) else {
+            return None;
+        };
+        let count_ty = types.intern(Type::Int);
+        let item_ty = match (op, types.get(item_ty)) {
+            (smelt_hir::ListProjectionOp::Keys, _) => count_ty,
+            (smelt_hir::ListProjectionOp::Entries, Some(Type::Tuple(parts))) => {
+                let element_ty = *parts.last()?;
+                types.intern(Type::Tuple(vec![count_ty, element_ty]))
+            }
+            _ => item_ty,
+        };
+        let ty = types.intern(Type::List(item_ty));
         Some(body.push_expr(Expr {
             kind: ExprKind::ListProjection { op, list },
             ty,

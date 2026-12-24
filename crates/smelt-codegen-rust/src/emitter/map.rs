@@ -115,6 +115,15 @@ impl FunctionEmitter<'_> {
                 let helper = match lookup {
                     PropertyLookup::Own => "smelt_has_own_property",
                     PropertyLookup::PrototypeChain => "smelt_has_property",
+                    // `for...in` lists what an object inherits from a plain
+                    // prototype, and nothing of `Object.prototype`.
+                    PropertyLookup::Enumerated => {
+                        return Ok(RustExpr::chain(format!(
+                            "(smelt_has_own_property(&({dict_text}), &({key_value})) || matches!(&({dict_text}), SmeltUnknown::Object(smelt_map) if smelt_map.contains_key(&JsString::from(format!(\"{SMELT_PROTO}:{{}}\", {key_value})))))",
+                            dict_text = dict_text.delimited(),
+                            key_value = key_value.delimited()
+                        )));
+                    }
                 };
                 return Ok(RustExpr::chain(format!(
                     "{helper}(&({dict_text}), &({key_value}))",
@@ -164,6 +173,19 @@ impl FunctionEmitter<'_> {
         // making an O(n) pass O(n^2) in the accumulated map.
         Ok({
             let receiver = self.operand_borrow_expr(dict)?;
+            if lookup == PropertyLookup::Enumerated
+                && self.mir.types.get(*key_ty).is_some_and(Type::is_text)
+                && self.records_may_hold_markers(*key_ty)
+            {
+                let key_text = self.operand_expr(key)?;
+                let own = self.dict_key_reference_expr(key, *key_ty)?;
+                return Ok(RustExpr::chain(format!(
+                    "({receiver}.contains_key({own}) || {receiver}.contains_key(&JsString::from(format!(\"{SMELT_PROTO}:{{}}\", {key_text}))))",
+                    receiver = receiver.tight(),
+                    own = own.delimited(),
+                    key_text = key_text.delimited()
+                )));
+            }
             receiver.postfix(format!(
                 ".contains_key({})",
                 self.dict_key_reference_expr(key, *key_ty)?.delimited()
@@ -1490,13 +1512,15 @@ impl FunctionEmitter<'_> {
         };
         let step = match op {
             smelt_hir::ListProjectionOp::Keys => {
-                "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as i64))".to_owned()
+                let number = self.position_type(*yield_ty)?;
+                format!("(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as {number}))")
             }
             smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
                 let read = if erased { "get" } else { "get_index" };
                 let element = element.delimited();
                 let item = if op == smelt_hir::ListProjectionOp::Entries {
-                    format!("(smelt_at as i64, {element})")
+                    let number = self.position_type(*yield_ty)?;
+                    format!("(smelt_at as {number}, {element})")
                 } else {
                     element.to_owned()
                 };

@@ -105,3 +105,84 @@ for (const [key] of outer) {
   outer.delete(key);
 }
 console.log("nested", pairs, outer.size);
+
+// Code the loop does not name: a consumer between two steps of a generator, an
+// object's own `toJSON` and `toString`, a name typed `any`.
+function* keysOf(map: Map<string, number>): Generator<string> {
+  for (const [key] of map) yield key;
+}
+const consumed = filled(6);
+let steps = "";
+for (const key of keysOf(consumed)) {
+  steps += `${key} `;
+  consumed.delete("k0");
+  consumed.delete("k1");
+  consumed.delete("k4");
+}
+console.log("yield", steps, consumed.size);
+
+class Note {
+  map: Map<string, number>;
+  key: string;
+  constructor(map: Map<string, number>, key: string) {
+    this.map = map;
+    this.key = key;
+  }
+  toJSON(): string {
+    this.map.delete(this.key);
+    return "json";
+  }
+  toString(): string {
+    this.map.delete(this.key);
+    return "text";
+  }
+}
+function printed(map: Map<string, number>, note: Note): string {
+  let seen = "";
+  for (const [key] of map) seen += key + JSON.stringify(note);
+  return seen;
+}
+function templated(map: Map<string, number>, note: Note): string {
+  let seen = "";
+  for (const [key] of map) seen += `${key}${note} `;
+  return seen;
+}
+const json = filled(4);
+console.log(printed(json, new Note(json, "k0")), json.size);
+const text = filled(4);
+console.log(templated(text, new Note(text, "k0")), text.size);
+
+function untyped(map: Map<string, number>): string {
+  const other: any = map;
+  let seen = "";
+  for (const [key] of map) {
+    seen += `${key} `;
+    other.delete("k0");
+    other.delete("k3");
+  }
+  return seen;
+}
+const loose = filled(5);
+console.log("any", untyped(loose), loose.size);
+
+// And code that runs while the loop waits.
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+async function slowly(map: Map<string, number>): Promise<string> {
+  let seen = "";
+  for (const [key, value] of map) {
+    seen += `${key}${value} `;
+    await pause(40);
+  }
+  return seen;
+}
+async function main(): Promise<void> {
+  const shared = filled(6);
+  const walk = slowly(shared);
+  await pause(60);
+  shared.delete("k0");
+  shared.delete("k1");
+  shared.delete("k3");
+  shared.set("new", 9);
+  console.log("await", await walk, shared.size);
+}
+main();
