@@ -579,7 +579,7 @@ impl ModuleBuilder<'_> {
             own_methods: Vec::new(),
         }));
         self.items.insert(class_name_str.to_owned(), class_item_id);
-        let method_init = self.in_multiple_inheritance_hierarchy(class_name_str);
+        let method_init = self.has_method_init(class_name_str);
         if method_init && matches!(kind, ClassKind::DataclassLike { .. }) {
             return Err(SmeltError::unsupported(
                 span,
@@ -770,9 +770,9 @@ impl ModuleBuilder<'_> {
                         hir_module.items.push(mid);
                         continue;
                     }
-                    // Inside a multiple-inheritance hierarchy `__init__` is an
-                    // ordinary method the constructor calls, so `super()`
-                    // chains reach it along the instance's MRO.
+                    // Where `__init__` is an ordinary method the constructor
+                    // calls it, so `super()` chains reach it along the
+                    // instance's MRO.
                     if method_name == "__init__" && !method_init {
                         if matches!(kind, ClassKind::DataclassLike { .. }) {
                             return Err(SmeltError::unsupported(
@@ -996,7 +996,7 @@ impl ModuleBuilder<'_> {
                     .or_default()
                     .insert("__repr__".to_owned(), repr_id);
             }
-        } else if self.in_multiple_inheritance_hierarchy(class_name_str) {
+        } else if self.has_method_init(class_name_str) {
             // `__init__` is a method here: the constructor runs the one the
             // class's MRO resolves (`object.__init__` when none does).
             let init = method_ids
@@ -2119,8 +2119,8 @@ impl ModuleBuilder<'_> {
         struct SuperCalls(HashSet<String>);
         impl<'a> ruff_python_ast::visitor::Visitor<'a> for SuperCalls {
             fn visit_expr(&mut self, expr: &'a Expr) {
-                // `super().__init__` is collected too: inside a
-                // multiple-inheritance hierarchy it is an ordinary method call
+                // `super().__init__` is collected too: where `__init__` is a
+                // method it is an ordinary method call
                 // (`reserve_super_call_aliases`).
                 if let Expr::Call(call) = expr
                     && let Some(method) = ModuleBuilder::super_receiver_method(call)
@@ -2170,9 +2170,8 @@ impl ModuleBuilder<'_> {
     /// alias per class, `__smelt$super$f`, resolved to `B.f` itself on `C`
     /// and recursed forever.)
     ///
-    /// `super().__init__()` gets an alias only inside a multiple-inheritance
-    /// hierarchy, where `__init__` is a method; when no class after `D`
-    /// defines it, the alias is `object.__init__()`, which does nothing.
+    /// `super().__init__()` gets an alias only where `__init__` is a method;
+    /// when no class after `D` defines it, the alias is `object.__init__()`, which does nothing.
     fn reserve_super_call_aliases(
         &mut self,
         class_name: &str,
@@ -2180,7 +2179,7 @@ impl ModuleBuilder<'_> {
         class_ty: TypeId,
         span: Span,
     ) -> Vec<ItemId> {
-        let method_init = self.in_multiple_inheritance_hierarchy(class_name);
+        let method_init = self.has_method_init(class_name);
         let mut aliases = Vec::new();
         for definer_sym in self.class_mro(class_sym) {
             let Some(definer) = self.ctx.krate.symbols.source(definer_sym).map(ToOwned::to_owned) else {
@@ -2353,11 +2352,11 @@ impl ModuleBuilder<'_> {
         let span = self.span(func.range);
         let method_name_str = func.name.as_str();
         let method_sym = self.intern_name(method_name_str);
-        // Inside a multiple-inheritance hierarchy `__init__` is an ordinary
-        // method (`docs/design/python-multiple-inheritance.md` §4).
+        // `__init__` can be an ordinary method
+        // (`docs/design/python-multiple-inheritance.md` §4).
         let is_init = !is_static
             && method_name_str == "__init__"
-            && !self.in_multiple_inheritance_hierarchy(class_name_str);
+            && !self.has_method_init(class_name_str);
         let is_new = !is_static && method_name_str == "__new__";
         let is_classmethod = !is_static && self.is_classmethod(func)?;
 

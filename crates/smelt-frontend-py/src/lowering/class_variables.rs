@@ -45,6 +45,8 @@ pub struct ProgramClasses {
     context_managers: HashSet<String>,
     /// How the classes are related, worked out when first asked.
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
+    /// The answer of [`Self::method_init_classes`].
+    method_init: std::cell::OnceCell<HashSet<String>>,
     /// The answers of [`Self::may_be_unset`] so far, by class and attribute.
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
 }

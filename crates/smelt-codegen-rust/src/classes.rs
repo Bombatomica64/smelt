@@ -1099,6 +1099,35 @@ pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, Fun
     found
 }
 
+/// Whether `method` is a Python `__init__`.
+pub(crate) fn is_python_initializer(mir: &Mir, method: &MirFunction) -> bool {
+    matches!(method.origin, smelt_mir::HirOrigin::ClassMethod { method: name, .. }
+        if mir.symbols.source(name) == Some("__init__"))
+        && method.language == smelt_hir::Language::Python
+}
+
+/// Whether the program calls an `__init__` on an instance it did not just make
+/// (`self.__init__()` in a `reset`), so that an override may have to answer.
+/// A constructor's own call and a `super().__init__()` each name one body.
+pub(crate) fn initializes_again(mir: &Mir) -> bool {
+    let calls = |blocks: &[smelt_mir::BasicBlock]| {
+        blocks.iter().any(|block| {
+            matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Static(callee, _), .. })
+                if mir.function(*callee).is_some_and(|function| is_python_initializer(mir, function)))
+        })
+    };
+    mir.functions
+        .iter()
+        .filter(|function| {
+            !matches!(
+                function.origin,
+                smelt_mir::HirOrigin::ClassConstructor { .. }
+            )
+        })
+        .any(|function| calls(&function.blocks))
+        || mir.closures.iter().any(|closure| calls(&closure.blocks))
+}
+
 /// Whether `ancestor` is `class` or one of the classes it extends.
 pub(crate) fn is_self_or_ancestor(mir: &Mir, ancestor: Symbol, class: Symbol) -> bool {
     let mut current = Some(class);

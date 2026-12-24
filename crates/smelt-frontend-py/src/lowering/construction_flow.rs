@@ -51,8 +51,8 @@ enum AttributeUse {
 }
 
 /// One followed call: the class of the MRO that defines the function, its name,
-/// and what held when it was called.
-type FollowedCall<'a> = (usize, &'a str, Presence, bool);
+/// what held when it was called, and the class whose constructor made the call.
+type FollowedCall<'a> = (usize, &'a str, Presence, bool, usize);
 
 /// The construction of an instance of one class, as far as one attribute goes.
 struct Construction<'a> {
@@ -62,13 +62,16 @@ struct Construction<'a> {
     mro: Vec<&'a str>,
     /// The attribute.
     name: &'a str,
-    /// Whether Python may call a method of the instance on its own account
-    /// (`__repr__`, `__hash__`).
-    has_special_methods: bool,
     /// Whether something may have looked for the attribute before it was there.
     observed: bool,
     /// Whether something other than the constructor may hold the instance.
     shared: bool,
+    /// The class of the MRO whose `__init__` runs.
+    initializing: usize,
+    /// Whether an `__init__` the class inherits or calls does what only the
+    /// instance itself can answer: it hands it out, asks for its class, or
+    /// calls a method that a class below its own overrides.
+    needs_instance: bool,
     /// The calls followed so far, with what each left.
     followed: HashMap<FollowedCall<'a>, Option<Presence>>,
     /// The calls being followed.
@@ -138,10 +141,15 @@ impl<'a> Construction<'a> {
     /// The construction of an instance of `class`.
     fn new(program: &'a ProgramClasses, class: &'a str, name: &'a str) -> Self {
         let mro = program.hierarchy().mro(class).iter().map(String::as_str).collect();
-        let has_special_methods = program.sketches_above(class).any(|sketch| {
+        Self { program, mro, name, observed: false, shared: false, initializing: 0, needs_instance: false, followed: HashMap::new(), active: Vec::new() }
+    }
+
+    /// Whether something that keeps the instance may call its methods unseen
+    /// (`print` its `__repr__`).
+    fn has_special_methods(&self) -> bool {
+        self.mro.iter().filter_map(|class| self.program.sketches.get(*class)).any(|sketch| {
             sketch.functions.iter().any(|function| function.name.starts_with("__") && !matches!(function.name.as_str(), "__init__" | "__post_init__"))
-        });
-        Self { program, mro, name, has_special_methods, observed: false, shared: false, followed: HashMap::new(), active: Vec::new() }
+        })
     }
 
     /// The function of the MRO from `first` on that `wanted` accepts.
@@ -161,7 +169,10 @@ impl<'a> Construction<'a> {
                 continue;
             };
             if let Some(initializer) = sketch.initializer() {
-                return self.follow(owner, initializer, now);
+                let outer = std::mem::replace(&mut self.initializing, owner);
+                let left = self.follow(owner, initializer, now);
+                self.initializing = outer;
+                return left;
             }
             // A dataclass's own stores every field.
             if sketch.is_dataclass {
@@ -181,7 +192,7 @@ impl<'a> Construction<'a> {
         if self.active.contains(&(owner, name)) {
             return Some(now);
         }
-        let call = (owner, name, now, self.shared);
+        let call = (owner, name, now, self.shared, self.initializing);
         if let Some(&left) = self.followed.get(&call) {
             return left;
         }
@@ -221,10 +232,21 @@ impl<'a> FunctionFlow<'a, '_> {
         self.construction.observed |= self.now.is_some_and(|now| now != Presence::Set);
     }
 
+    /// Something may use the instance from now on.
+    fn keep(&mut self) {
+        self.construction.shared = true;
+        self.ask_instance();
+    }
+
+    /// Something depends on which object the instance is, or on its class.
+    fn ask_instance(&mut self) {
+        self.construction.needs_instance |= self.construction.initializing > 0;
+    }
+
     /// Something keeps the instance.
     fn share(&mut self) {
-        self.construction.shared = true;
-        if self.construction.has_special_methods {
+        self.keep();
+        if self.construction.has_special_methods() {
             self.observe();
         }
     }
@@ -243,6 +265,7 @@ impl<'a> FunctionFlow<'a, '_> {
 
     /// Call `function` of the class at `owner` on the instance.
     fn call_function(&mut self, owner: usize, function: &'a StmtFunctionDef) {
+        self.construction.needs_instance |= owner < self.construction.initializing;
         if ["staticmethod", "classmethod"].iter().any(|kind| is_decorated_with(&function.decorator_list, kind)) {
             self.run_unknown();
             return;
@@ -289,7 +312,9 @@ impl<'a> FunctionFlow<'a, '_> {
             let now = self.now;
             self.call_function(owner, method);
             self.now = now;
-            self.construction.shared = true;
+            self.keep();
+        } else if member == "__class__" {
+            self.ask_instance();
         }
     }
 
@@ -313,6 +338,9 @@ impl<'a> FunctionFlow<'a, '_> {
             ruff_python_ast::visitor::Visitor::visit_expr(self, &call.func);
             let is_given = self.visit_call_arguments(call);
             if expr_simple_name(&call.func).is_some_and(|name| matches!(name, "type" | "isinstance" | "issubclass" | "id" | "callable")) {
+                if is_given {
+                    self.ask_instance();
+                }
                 return;
             }
             if is_given {
@@ -499,7 +527,7 @@ impl<'a> FunctionFlow<'a, '_> {
         let mut search = NameSearch { name: self.receiver, found: false };
         visit(&mut search);
         if search.found {
-            self.construction.shared = true;
+            self.keep();
         }
     }
 }

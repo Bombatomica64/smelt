@@ -139,3 +139,15 @@ fn a_value_that_may_be_none_is_kept_in_a_tuple() -> TestResult {
     }
     Ok(())
 }
+
+/// An abstract method that a subclass overrides runs at construction like any
+/// other, here before the attribute is there.
+#[test]
+fn an_overridden_abstract_method_can_look_too_early() -> TestResult {
+    let source = "from abc import ABC, abstractmethod\n\n\nclass Step(ABC):\n    def __init__(self) -> None:\n        self.setup()\n\n    @abstractmethod\n    def setup(self) -> None: ...\n\n\nclass Late(Step):\n    def __init__(self, extra: int) -> None:\n        super().__init__()\n        self.extra = extra\n\n    def setup(self) -> None:\n        print(self.extra)\n";
+    let found = may_be_unset(source, "Late")?;
+    if found == ["extra"] {
+        return Ok(());
+    }
+    Err(format!("`Late` may be without {found:?}"))
+}

@@ -149,7 +149,7 @@ impl ProgramClasses {
         }
         // An abstract method nothing overrides: there are no instances.
         let is_abstract = |function: &StmtFunctionDef| {
-            let nearest = sketches.iter().find_map(|sketch| sketch.functions.iter().rev().find(|found| found.name == function.name));
+            let nearest = sketches.iter().find_map(|sketch| sketch.functions.iter().rev().find(|found| found.name.as_str() == function.name.as_str()));
             nearest.is_some_and(|found| is_decorated_with(&found.decorator_list, "abstractmethod"))
         };
         if sketches.iter().any(|sketch| sketch.functions.iter().any(is_abstract)) {

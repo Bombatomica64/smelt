@@ -158,9 +158,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     super_called_methods: HashMap<String, HashSet<String>>,
     /// Each class of this module with the names of its bases, in source order.
     module_class_bases: Vec<(String, Vec<String>)>,
-    /// The classes of this module in a multiple-inheritance hierarchy
-    /// (`collect_multiple_inheritance_classes`).
-    multiple_inheritance_classes: HashSet<String>,
     /// The attribute names a class's `__match_args__` lists (class patterns'
     /// positional sub-patterns, `lowering/match.rs`).
     class_match_args: HashMap<Symbol, Vec<String>>,
@@ -502,7 +499,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             subclassed_names: HashSet::new(),
             super_called_methods: HashMap::new(),
             module_class_bases: Vec::new(),
-            multiple_inheritance_classes: HashSet::new(),
             class_match_args: HashMap::new(),
             enum_classes: HashMap::new(),
             module_single_binding: HashSet::new(),
@@ -596,7 +592,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.collect_exception_classes(module);
         self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);
-        self.collect_multiple_inheritance_classes();
         self.collect_super_called_methods(&module.body, None);
 
         // Pass 1 — collect top-level function/class declarations so later
