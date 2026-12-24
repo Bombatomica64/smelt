@@ -18,3 +18,7 @@ console.log(join<number | undefined>([undefined], [1]), join([], [3]));
 // An empty list no other argument types: the call infers `never`.
 function pairs<T>(items: T[], size: number): T[][] { return size === 0 ? [[]] : items.map((item) => [item]); }
 console.log(pairs([], 0), pairs([], 1), pairs([[]], 1), pairs([[], [1]], 1));
+// A parameter that takes a function or a key, and a literal of the caller's own type.
+function ordered<T>(items: T[], by: (((item: T) => number) | keyof T)[]): string { return by.map((one) => typeof one === "function" ? String(one(items[0])) : String(one)).join(); }
+function listed<T>(value: T | readonly T[]): T[] { return Array.isArray(value) ? value : ([value] as T[]); }
+console.log(ordered([{ age: 3 }], ["age"]), ordered([{ age: 3 }], [(item) => item.age, "age"]), listed(1), listed([2, 3]), listed<string>("s"));

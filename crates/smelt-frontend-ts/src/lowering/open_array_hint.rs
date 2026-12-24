@@ -37,9 +37,9 @@
 //!
 //! A type parameter in scope where the literal is written fills a position as a
 //! concrete type does: `fill([a])` with `a: T` of the caller instantiates the
-//! callee at the caller's `T`, which is another parameter than its own. In a
-//! hint that spells the caller's `T` itself the fill is the identity, since
-//! `tsc` rejects a concrete element there (`const xs: T[] = [1]`).
+//! callee at the caller's `T`, which is another parameter than its own. A hint
+//! that spells only the caller's `T` is closed and stays: `tsc` rejects an
+//! element of another type there (`const xs: T[] = [1]`).
 
 use std::collections::HashMap;
 
@@ -67,7 +67,7 @@ impl ModuleBuilder<'_> {
         }
         match self.ctx.krate.types.get(hint).cloned() {
             Some(Type::List(hint_item)) => {
-                if !self.overload_constraint_contains_unresolved_type_param(hint_item) {
+                if !self.is_open_position(hint_item) {
                     return hint;
                 }
                 let Some(&first_item) = items.first() else {
@@ -103,9 +103,7 @@ impl ModuleBuilder<'_> {
                     .zip(items)
                     .map(|(&slot, &item)| {
                         let item_ty = Self::expr_ty(body, item);
-                        if self.overload_constraint_contains_unresolved_type_param(slot)
-                            && self.fills_open_slot(item_ty)
-                        {
+                        if self.is_open_position(slot) && self.fills_open_slot(item_ty) {
                             item_ty
                         } else {
                             slot
@@ -120,6 +118,17 @@ impl ModuleBuilder<'_> {
             }
             _ => hint,
         }
+    }
+
+    /// Whether `position` of a hint waits for a type: it spells a type parameter
+    /// that no scope around the literal declares.
+    fn is_open_position(&mut self, position: TypeId) -> bool {
+        let mut params = Vec::new();
+        self.collect_type_params(position, &mut params);
+        params.into_iter().any(|name| {
+            let param = self.ctx.krate.types.intern(Type::TypeParam { name });
+            self.type_param_is_out_of_scope(param)
+        })
     }
 
     /// The list a rest parameter of type `rest_ty` receives `items` as, in the
@@ -195,7 +204,13 @@ impl ModuleBuilder<'_> {
             }
             resolved.insert(param, bound);
         }
-        (!resolved.is_empty()).then(|| self.substitute_type_params(declared, &resolved))
+        if resolved.is_empty() {
+            return None;
+        }
+        // A union with a function in it (`((item: T) => unknown) | keyof T`) has
+        // no typed storage, which the elements' own type does.
+        let ty = self.substitute_type_params(declared, &resolved);
+        self.fills_open_slot(ty).then_some(ty)
     }
 
     /// Whether `expr` can be built at `target`: an array literal whose every
