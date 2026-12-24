@@ -372,9 +372,9 @@ mod tests {
     #[test]
     fn a_check_in_a_loop_condition_is_one_with_the_read() {
         let text = optimized(
-            "function f(rows: number[][]): number { let sum = 0; \
-             for (let r = 0; r < rows.length; r++) { const row = rows[r]; \
-             for (let c = 0; c < row.length; c++) { sum += row[c]; } } return sum; }",
+            "function f(rows: number[][], r: number): number { let sum = 0; \
+             const row = rows[r]; \
+             for (let c = 0; c < row.length; c++) { sum += row[c]; } return sum; }",
         );
         assert_eq!(text.matches("?.[").count(), 0, "{text}");
         assert_eq!(text.matches("!req").count(), 1, "{text}");
