@@ -529,7 +529,7 @@ impl FunctionEmitter<'_> {
         if let (base, true, true) =
             smelt_hir::type_normalize::peel_optional(&self.mir.types, optional_ty)
             && !self.is_bare_absent(base)
-            && !self.has_dynamic_shape(base)
+            && (!self.has_dynamic_shape(base) || self.concrete_union_members(base).is_some())
         {
             let present_text = self.rendered_at_type(
                 &RustExpr::path("smelt_value"),

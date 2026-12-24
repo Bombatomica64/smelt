@@ -15,21 +15,14 @@ fn main (FuncId(0)) -> None
     %4 = !move %1
     switch move %4 ? bb1 : bb2
   bb1:
-    %5 = copy %0
+    %5 = move %0
     goto bb3
   bb2:
     %5 = false
     goto bb3
   bb3:
-    switch move %5 ? bb4 : bb5
+    %6 = move %5 || false
+    %7 = call @console_log(move %6, move %2) -> bb4
   bb4:
-    %6 = move %0
-    goto bb6
-  bb5:
-    %6 = false
-    goto bb6
-  bb6:
-    %7 = call @console_log(move %6, move %2) -> bb7
-  bb7:
     return undefined
 
