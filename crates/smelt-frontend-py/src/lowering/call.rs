@@ -338,7 +338,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether the method being lowered belongs to a class whose `__init__`
-    /// is a method (a multiple-inheritance hierarchy).
+    /// is a method (`multiple_inheritance.rs`).
     fn enclosing_class_has_method_init(&self, body: &Body) -> bool {
         let Some(&self_local) = self.scope.locals.get("self") else {
             return false;
@@ -349,7 +349,7 @@ impl ModuleBuilder<'_> {
                 .krate
                 .symbols
                 .get(*name)
-                .is_some_and(|class| self.in_multiple_inheritance_hierarchy(class)),
+                .is_some_and(|class| self.has_method_init(class)),
             _ => false,
         }
     }

@@ -359,7 +359,7 @@ impl ModuleBuilder<'_> {
     /// `BaseException.__init__(*args)`, which stores its arguments, taken
     /// packed as the hidden parameter.
     fn synthesize_exception_root_init(&mut self, class_sym: Symbol, class_ty: TypeId, span: Span) -> Result<ItemId, SmeltError> {
-        let init = self.synthesize_default_init(class_sym, class_ty, span);
+        let init = self.synthesize_default_init(class_sym, class_ty, span)?;
         self.add_exception_args_param(init, class_ty, span)?;
         Ok(init)
     }

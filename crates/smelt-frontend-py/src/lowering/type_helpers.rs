@@ -5,11 +5,26 @@ impl ModuleBuilder<'_> {
     // Type helpers
     // -----------------------------------------------------------------------
 
-    /// Infer the element type of a field access on `receiver_ty`.
+    /// The type of the attribute `field` of a `receiver_ty`.
     fn field_type(&self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
+        let storage = self.field_storage_type(receiver_ty, field)?;
+        match self.ctx.krate.types.get(receiver_ty) {
+            Some(&Type::Class { name, .. }) if self.may_be_unset(name, field) => Ok(self.stored_value_type(storage)),
+            _ => Ok(storage),
+        }
+    }
+
+    /// The type of the attribute `field` of the class `class_name`.
+    fn field_type_on_class(&self, class_name: Symbol, field: Symbol) -> Option<TypeId> {
+        let storage = self.field_storage_on_class(class_name, field)?;
+        Some(if self.may_be_unset(class_name, field) { self.stored_value_type(storage) } else { storage })
+    }
+
+    /// The type the field `field` of a `receiver_ty` keeps its attribute as.
+    fn field_storage_type(&self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
         match self.ctx.krate.types.get(receiver_ty) {
             Some(Type::Class { name, .. }) => self
-                .field_type_on_class(*name, field)
+                .field_storage_on_class(*name, field)
                 .ok_or_else(|| {
                     let field_name = self.ctx.krate.symbols.get(field).unwrap_or("<unknown>");
                     SmeltError::unsupported(
@@ -24,8 +39,9 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Find a field on a class, walking its bases (first base first).
-    fn field_type_on_class(&self, class_name: Symbol, field: Symbol) -> Option<TypeId> {
+    /// Find a field on a class, walking its bases (first base first): the type
+    /// it keeps its attribute as.
+    fn field_storage_on_class(&self, class_name: Symbol, field: Symbol) -> Option<TypeId> {
         if let Some(class_name_text) = self.ctx.krate.symbols.get(class_name)
             && let Some(field_ty) = self
                 .class_fields
@@ -64,7 +80,7 @@ impl ModuleBuilder<'_> {
                     class
                         .program_bases()
                         .into_iter()
-                        .find_map(|base| self.field_type_on_class(base, field))
+                        .find_map(|base| self.field_storage_on_class(base, field))
                 })
         })
     }
