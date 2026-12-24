@@ -69,14 +69,10 @@ fn add (FuncId(2)) -> None
     %9 = copy %0.field8
     %10 = []
     %9[copy %4] = move %10
-    %0.field8 = move %9
     goto bb2
   bb2:
     %11 = copy %0.field8
-    %12 = present copy %11[copy %4] else "Cannot read properties of undefined (reading 'push')"
-    %0.field8 = copy %11
-    %13 = list_push copy %12, move %3
-    %11[copy %4] = move %12
+    %13 = dict_entry_push copy %11[copy %4], move %3 else "Cannot read properties of undefined (reading 'push')"
     return undefined
 
 fn count (FuncId(3)) -> Float
@@ -238,8 +234,7 @@ fn #register (FuncId(9)) -> Float throws
     throw move %4
   bb2:
     %5 = copy %0.field41
-    %6 = list_push copy %5, move %1
-    %0.field41 = move %5
+    %6 = list_push move %5, move %1
     %7 = copy %0.field41
     %8 = len move %7
     return move %8

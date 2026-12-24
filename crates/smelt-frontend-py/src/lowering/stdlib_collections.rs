@@ -26,7 +26,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let element_ty = *list_element_ty;
-        let item = self.expression(&call.arguments.args[0], body)?;
+        let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
         if Self::expr_ty(body, item) != element_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -160,7 +160,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression(&call.arguments.args[0], body)?;
+        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -236,7 +236,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression(&call.arguments.args[0], body)?;
+        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -286,7 +286,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression(&call.arguments.args[0], body)?;
+        let key = self.expression_with_hint(&call.arguments.args[0], body, Some(key_ty))?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -510,7 +510,12 @@ impl ModuleBuilder<'_> {
                 "set add/discard/remove require exactly one item argument",
             ));
         }
-        let item = self.expression(&call.arguments.args[0], body)?;
+        let item = if method == "add" {
+            let added = self.expression(&call.arguments.args[0], body)?;
+            self.bools_at_int_slots(added, element_ty, body)
+        } else {
+            self.compared_item(&call.arguments.args[0], element_ty, body)?
+        };
         if Self::expr_ty(body, item) != element_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
