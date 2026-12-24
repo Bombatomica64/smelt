@@ -1296,6 +1296,42 @@ fn function_value_params(
     }
 }
 
+/// Call `hand(argument, parameter type)` for every argument one body gives to a
+/// function value, called as an operation or, inside a `try`, as a call.
+pub(crate) fn for_each_function_value_argument(
+    mir: &Mir,
+    (locals, blocks): (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),
+    mut hand: impl FnMut(&Operand, smelt_hir::TypeId),
+) {
+    let mut call = |callee: &Operand, args: &[Operand]| {
+        for (argument, slot) in args.iter().zip(function_value_params(mir, locals, callee)) {
+            hand(argument, slot);
+        }
+    };
+    for block in blocks {
+        for statement in &block.statements {
+            if let Statement::Assign {
+                value: Rvalue::ClosureCall { callee, args },
+                ..
+            } = statement
+            {
+                call(callee, args);
+            }
+        }
+        if let Some(smelt_mir::Terminator::Call { callee, args, .. }) = &block.terminator {
+            match callee {
+                smelt_mir::Callee::Indirect(function) => call(function, args),
+                smelt_mir::Callee::Op(operation, _) => {
+                    if let Rvalue::ClosureCall { callee, args } = &**operation {
+                        call(callee, args);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The type, less its optionals, of the container `operand` names: a local or a
 /// record's field.
 fn container_type(

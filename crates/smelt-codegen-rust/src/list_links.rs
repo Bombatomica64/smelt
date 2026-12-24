@@ -135,7 +135,8 @@ pub(crate) fn program_links_lists(mir: &Mir) -> bool {
 /// The element types of every list the program hands to an erased-element
 /// slot: an `unknown[]` slot ([`program_links_lists`]), one of a union with no
 /// enum (`FunctionEmitter::list_items_are_erased`), or a `T[]` parameter of a
-/// call that erases its callee's `T` (see the module comment).
+/// call that erases its callee's `T` (see the module comment): a function's by
+/// its decision, a function value's always, since a closure has no Rust generic.
 fn elements_at_erased_slots(
     mir: &Mir,
     context: &EmitContext,
@@ -157,6 +158,34 @@ fn elements_at_erased_slots(
             }
         });
     });
+    let bodies = mir
+        .functions
+        .iter()
+        .map(|function| (&function.locals, &function.blocks))
+        .chain(
+            mir.closures
+                .iter()
+                .map(|closure| (&closure.locals, &closure.blocks)),
+        );
+    for (locals, blocks) in bodies {
+        crate::classify::for_each_function_value_argument(
+            mir,
+            (locals, blocks),
+            |argument, slot| {
+                let Some(source) = argument.local().and_then(|local| local_ty(locals, local))
+                else {
+                    return;
+                };
+                for_each_list_slot(mir, source, slot, &mut |from, _, to| {
+                    if matches!(mir.types.get(to), Some(Type::TypeParam { .. }))
+                        && emitter.links_element(from)
+                    {
+                        elements.insert(from);
+                    }
+                });
+            },
+        );
+    }
     for (callee_id, args) in crate::emitter::erased_calls(calls) {
         let Some(callee) = mir.function(callee_id) else {
             continue;
