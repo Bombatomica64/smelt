@@ -5,7 +5,6 @@
 //! `smelt-runtime`'s `crypto.rs` emits. Nothing here holds state, because `crypto`
 //! has none — see that module's `Why no SmeltCrypto type`.
 
-use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -245,7 +244,7 @@ impl FunctionEmitter<'_> {
                 return Ok(None);
             }
         }
-        let union_enum_name = union_name(ty);
+        let union_enum_name = self.union_name(ty);
         let arms = (0..members.len())
             .map(|index| format!("{union_enum_name}::M{index}(value) => value.to_bytes()"))
             .collect::<Vec<_>>();

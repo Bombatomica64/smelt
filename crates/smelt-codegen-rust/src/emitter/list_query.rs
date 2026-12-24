@@ -161,6 +161,21 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| smelt_item.same_js_key(&smelt_needle)).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}", item_text = item_text.delimited(), borrowed_list_text = borrowed_list_text.tight()
                 ))));
             }
+            // A needle built around a local (`Some(row)`) is built once: the
+            // closure runs for every element.
+            let found = match self.member_test(element_ty, false)? {
+                None if matches!(self.mir.types.get(element_ty), Some(Type::Optional(..))) => {
+                    Some("*smelt_item == smelt_needle".to_owned())
+                }
+                member => member,
+            };
+            if let Some(test) = found {
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_needle = {item_text}; {borrowed_list_text}.iter().{method_name}(|smelt_item| {test}).map_or(-1.0, |smelt_idx| smelt_idx as f64) }}",
+                    item_text = item_text.delimited(),
+                    borrowed_list_text = borrowed_list_text.tight()
+                )));
+            }
             return Ok(borrowed_list_text.postfix(format!(
                 ".iter().{method_name}(|smelt_item| smelt_item == &{item_text}).map_or(-1.0, |smelt_idx| smelt_idx as f64)", item_text = item_text.tight()
             )));
@@ -187,6 +202,8 @@ impl FunctionEmitter<'_> {
                     ),
                 )
             }
+        } else if let Some(test) = self.member_test(element_ty, false)? {
+            format!("|smelt_item: &{element_type_text}| {test}")
         } else {
             format!("|smelt_item: &{element_type_text}| *smelt_item == smelt_needle")
         };

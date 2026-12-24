@@ -239,6 +239,94 @@ fn a_generic_record_is_seen_at_the_sources_own_arguments() {
     );
 }
 
+/// The field `held` of a generic record declared `field`, as the program stores
+/// it, and the function that reads it at `instance`. `rest` is more program.
+fn union_field(field: &str, instance: &str, rest: &str) -> (String, String) {
+    let source = source_for(&format!(
+        "interface Box<T> {{ v: T }}\ninterface Dog {{ age: number }}\n\
+         interface Cell<T> {{ held: {field} }}\n{rest}\n\
+         function write(b: Box<number>, d: Dog): void {{ b.v = 2; d.age = 3; }}\n\
+         function read(c: Cell<{instance}>): unknown {{ const held = c.held; return held; }}\n"
+    ));
+    let read = rust_fn(&source, "read");
+    (source, read)
+}
+
+/// A union field of a generic record is the generic enum, and a read of it at
+/// the instance converts nothing.
+#[test]
+fn a_union_field_is_stored_in_the_generic_enum() {
+    for (field, instance) in [
+        ("T | string", "number"),
+        ("T | string", "Dog"),
+        ("T | string", "number[]"),
+        ("T | string", "Box<number>"),
+        ("T | string", "Map<string, number>"),
+        ("T | string", "Set<number>"),
+        ("T | string", "Record<string, number>"),
+        ("T | string", "() => number"),
+        ("T[] | string", "number"),
+        ("(T | string)[]", "number"),
+        ("Box<T> | Map<string, T>", "number"),
+        ("T | Map<string, T>", "number"),
+        ("T | Box<number>", "string"),
+    ] {
+        let (source, read) = union_field(field, instance, "");
+        assert!(
+            source.contains("held: SmeltUnion") || source.contains("held: SmeltList<SmeltUnion"),
+            "`{field}` at `{instance}`:\n{source}"
+        );
+        assert!(
+            !read.contains("from_smelt_unknown(") && !read.contains("smelt_narrow_linked_list("),
+            "`{field}` at `{instance}`:\n{read}"
+        );
+    }
+}
+
+/// A union field that stays erased, because the program also has the record at
+/// `unknown`, where the union dissolves, is read at the instance's type only
+/// where every arm stays the object that was stored: a primitive, a record
+/// without type parameters, a list. A generic record, a `Map`, a `Set`, a
+/// dictionary and a function would be built anew for a reader that is generic
+/// itself, whether the declaration names them or the instance brings them. A list
+/// of such a union would be a copy once the typed list it came from is gone.
+#[test]
+fn an_erased_union_field_is_converted_only_where_it_stays_one_object() {
+    let converts = |field: &str, instance: &str| {
+        let (source, read) = union_field(
+            field,
+            instance,
+            "function any(c: Cell<unknown>): unknown { return c.held; }",
+        );
+        assert!(
+            source.contains("held: SmeltUnknown,")
+                || source.contains("held: SmeltList<SmeltUnknown>,"),
+            "{field}:\n{source}"
+        );
+        read.contains("from_smelt_unknown(") || read.contains("smelt_narrow_linked_list(")
+    };
+    for (field, instance) in [
+        ("T | string", "number"),
+        ("T | string", "Dog"),
+        ("T | string", "number[]"),
+    ] {
+        assert!(converts(field, instance), "`{field}` at `{instance}`");
+    }
+    for (field, instance) in [
+        ("(T | string)[]", "number"),
+        ("T | Map<string, T>", "number"),
+        ("T | Box<number>", "string"),
+        ("T | string", "Box<number>"),
+        ("T | string", "Box<number>[]"),
+        ("T | string", "Map<string, number>"),
+        ("T | string", "Set<number>"),
+        ("T | string", "Record<string, number>"),
+        ("T | string", "() => number"),
+    ] {
+        assert!(!converts(field, instance), "`{field}` at `{instance}`");
+    }
+}
+
 /// Rule: a property may hold a value of another type when a view declares it
 /// wider AND the program writes or deletes it through that view. A view that
 /// only reads, or a write at the property's own type, leaves the record with
@@ -275,6 +363,103 @@ fn a_property_strays_when_a_wider_view_writes_it() {
     ] {
         assert_eq!(stray_properties(&program(rest)), expected, "{rest}");
     }
+}
+
+/// Rule: a property whose type is only an absence may hold a value when an
+/// operation handles its record beside an erased value, at any depth and in
+/// either direction, or through a generic function that converts one. A record the
+/// erased value does not reach has no trace of it, though the program has one.
+#[test]
+fn an_absent_property_strays_when_an_erased_value_reaches_its_record() {
+    let program = |rest: &str| {
+        format!(
+            "interface Done {{ n: number; v?: undefined }}\ninterface Cut {{ n: number; w: null }}\n\
+             interface Holder {{ list: Done[] }}\n{rest}\n"
+        )
+    };
+    for (rest, expected) in [
+        (
+            "function run(u: unknown): number { const d = u as Done; return d.n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(u: any): number { const c: Cut = u; return c.n; }",
+            vec!["Cut.w"],
+        ),
+        (
+            "function run(u: any): number { const h: Holder = u; return h.list.length; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(u: any): number { const c: Done | Cut = u; return c.n; }",
+            vec!["Cut.w", "Done.v"],
+        ),
+        (
+            "function set(o: any): void { o.v = 1; }\nfunction run(d: Done): number { set(d); return d.n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function like<T>(u: unknown, _shape: T): T { return u as T; }\nfunction run(u: unknown, d: Done): number { return like(u, d).n; }",
+            vec!["Done.v"],
+        ),
+        (
+            "function run(d: Done, u: unknown): number { return typeof u === 'string' ? d.n : 0; }",
+            vec![],
+        ),
+        (
+            "interface Next { n: number; v: unknown }\nfunction run(d: Done | Next): unknown { return d.v; }",
+            vec![],
+        ),
+    ] {
+        assert_eq!(stray_properties(&program(rest)), expected, "{rest}");
+    }
+}
+
+/// Rule: a use of a property that may hold what its type cannot reads it, so that
+/// it throws, also where the type alone answers the question; and a value written
+/// to it through an erased view is refused by the field and kept on the object.
+#[test]
+fn a_stray_absence_is_read_by_a_test_and_refused_by_the_field() {
+    let source = source_for(
+        "interface Done { n: number; v?: undefined }\n\
+         function test(u: any): number { const d: Done = u; return d.v ? 1 : 2; }\n",
+    );
+    let test = rust_fn(&source, "test");
+    assert!(
+        test.contains("smelt_typed_read(&d.0, \"v\", false)"),
+        "{test}"
+    );
+    assert!(
+        source.contains("if !matches!(value, SmeltUnknown::Undefined) { return Err(value); }"),
+        "{source}"
+    );
+}
+
+/// The same rule for `===` and `??`: the types answer them, so the read is there
+/// only for a property that may hold what its type cannot.
+#[test]
+fn an_equality_and_a_fallback_read_a_stray_absence() {
+    let program = |setup: &str| {
+        source_for(&format!(
+            "interface Done {{ n: number; v?: undefined; w: null }}\n\
+             function strict(d: Done): boolean {{ return d.w === null; }}\n\
+             function fallback(d: Done): number {{ return d.v ?? 3; }}\n\
+             function chained(d: Done, m: number | undefined): number {{ return m ?? d.v ?? 4; }}\n\
+             function kept(d: Done, m: number | undefined): number | null {{ return m ?? d.w; }}\n{setup}\n"
+        ))
+    };
+    let reads = |source: &str| {
+        ["strict", "fallback", "chained", "kept"]
+            .map(|name| rust_fn(source, name).contains("smelt_typed_read("))
+    };
+    let stray = program("function open(u: any): Done { const d: Done = u; return d; }");
+    assert_eq!(reads(&stray), [true; 4], "{stray}");
+    let typed = program("function open(n: number): Done { return { n, w: null }; }");
+    assert_eq!(reads(&typed), [false; 4], "{typed}");
+    assert!(
+        rust_fn(&typed, "fallback").contains("3.0"),
+        "the fallback is the answer: {typed}"
+    );
 }
 
 /// A class's objects may be read at any type of its hierarchy, so a property

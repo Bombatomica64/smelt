@@ -718,6 +718,38 @@ function run(): void {
     );
 }
 
+/// Rule: a type argument is stored by value where the shape stores the
+/// parameter by value, also when only a later turn of the shape's own recursion
+/// does (`Turn<A, B>` holds a `B` in its second level).
+#[test]
+fn a_parameter_held_a_turn_later_counts_as_held_by_value() {
+    let names = reference_class_names(
+        "interface Turn<A, B> { now: A; next: Turn<B, A>[]; other?: Swap<B, A> }
+interface Swap<A, B> { now: B; back?: Turn<A, B> }
+interface Doll { size: number; nested?: Turn<number, Doll> }
+function run(): void { const doll: Doll = { size: 1 }; }
+",
+    );
+    assert!(names.contains(&"Doll".to_owned()), "{names:?}");
+}
+
+/// The arms of a recursive union all refer to each other, so a walk of every
+/// path through them would take 30! steps.
+#[test]
+fn a_recursive_union_of_many_arms_is_classified() {
+    let arms: Vec<String> = (0..30_u8).map(|arm| format!("A{arm}")).collect();
+    let declared: Vec<String> = arms
+        .iter()
+        .map(|arm| format!("interface {arm} {{ k: '{arm}'; o: E }}"))
+        .collect();
+    let interfaces = declared.join("\n");
+    let union = arms.join(" | ");
+    let names = reference_class_names(&format!(
+        "interface Leaf {{ k: 'leaf'; v: number }}\n{interfaces}\ntype E = Leaf | {union};\nfunction run(e: E): void {{ console.log(e, JSON.stringify(e)); const back = JSON.parse('') as E; }}\n"
+    ));
+    assert_eq!(names.len(), 30, "every arm but the leaf holds the union");
+}
+
 // ---- Classification: an object shape handed to an erased or map slot ------
 
 /// Rule: an object shape whose value reaches a slot typed `unknown`, a type

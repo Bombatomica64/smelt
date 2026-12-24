@@ -284,7 +284,7 @@ pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option
         &declared,
         &stored,
         &record_type_params(mir, source).into_iter().collect(),
-        &|_| false,
+        &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
     );
     let args = params
         .iter()
@@ -1493,13 +1493,14 @@ fn widened_value_text(
             )
         }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
+            let arms = context.arms_as_stored(mir, wanted, items);
+            let arm = widened_arm(&mir.types, arms, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             format!(
                 "{}::M{arm}({})",
-                crate::emitter::union::union_name(wanted),
-                match items.get(arm) {
+                context.union_name(mir, wanted),
+                match arms.get(arm) {
                     Some(own) if counts_as_number(&mir.types, held, *own) =>
                         format!("{value} as f64"),
                     _ => value.to_owned(),
@@ -1546,14 +1547,15 @@ fn narrowed_value_text(
             narrowed_value_text(mir, context, "smelt_present", *inner, held, scope)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
+            let arms = context.arms_as_stored(mir, wanted, items);
+            let arm = widened_arm(&mir.types, arms, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
-            let own = items.get(arm).copied().unwrap_or(held);
+            let own = arms.get(arm).copied().unwrap_or(held);
             let kept = narrowed_value_text(mir, context, "smelt_present", own, held, scope)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         Some(Type::Float) => {
@@ -1591,14 +1593,15 @@ fn fitting_value_text(
             fitting_value_text(mir, context, "smelt_present", *inner, held)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
+            let arms = context.arms_as_stored(mir, wanted, items);
+            let arm = widened_arm(&mir.types, arms, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
-            let own = items.get(arm).copied().unwrap_or(held);
+            let own = arms.get(arm).copied().unwrap_or(held);
             let fits = fitting_value_text(mir, context, "smelt_present", own, held)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {fits}, smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         Some(Type::Float) if let Some(Type::FixedInt(width)) = mir.types.get(held) => format!(

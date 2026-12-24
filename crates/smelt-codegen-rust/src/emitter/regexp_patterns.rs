@@ -215,7 +215,7 @@ impl FunctionEmitter<'_> {
             .enumerate()
         {
             if let Some(arm) = self.regexp_arm(*member)? {
-                arms.push(format!("{}::M{index}({arm})", union::union_name(ty)));
+                arms.push(format!("{}::M{index}({arm})", self.union_name(ty)));
             }
         }
         Ok((!arms.is_empty()).then(|| arms.join(" | ")))

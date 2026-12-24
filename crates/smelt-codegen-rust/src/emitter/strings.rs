@@ -1188,7 +1188,7 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(layer) else {
             return Ok(None);
         };
-        let enum_name = union::union_name(layer);
+        let enum_name = self.union_name(layer);
         for (index, member) in members.iter().enumerate() {
             let Some(conversion) = self.union_arm_text(*member)? else {
                 return Ok(None);

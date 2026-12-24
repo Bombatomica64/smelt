@@ -270,7 +270,13 @@ impl ModuleBuilder<'_> {
         element_ty: smelt_hir::TypeId,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let item = self.argument(argument, body)?;
+        let item = match argument {
+            // A literal is an object of the collection's element type.
+            Argument::ObjectExpression(_) | Argument::ArrayExpression(_) => {
+                self.argument_with_hint(argument, body, Some(element_ty))?
+            }
+            _ => self.argument(argument, body)?,
+        };
         let item = self.present_at_slot(item, Some(element_ty), body);
         let types = &self.ctx.krate.types;
         if types.get(element_ty) != Some(&Type::Float)
@@ -1300,19 +1306,20 @@ impl ModuleBuilder<'_> {
     /// map or record arm (`{ input: new Map(..) }` where `input` is
     /// `string | Map<string, T> | ..`), under any absence the slot admits. Any
     /// other hint is returned unchanged.
-    fn map_arm_of_hint(&self, hint: smelt_hir::TypeId) -> smelt_hir::TypeId {
+    fn map_arm_of_hint(&mut self, hint: smelt_hir::TypeId) -> smelt_hir::TypeId {
         let (hint, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(hint) else {
+        if !matches!(self.ctx.krate.types.get(hint), Some(Type::Union(_))) {
             return hint;
-        };
-        let mut maps = arms.iter().filter(|arm| {
+        }
+        let arms = self.flatten_union_member_types(hint);
+        let mut maps = arms.into_iter().filter(|arm| {
             matches!(
-                self.ctx.krate.types.get(**arm),
+                self.ctx.krate.types.get(*arm),
                 Some(Type::Dict(..) | Type::JsMap(..))
             )
         });
         match (maps.next(), maps.next()) {
-            (Some(arm), None) => *arm,
+            (Some(arm), None) => arm,
             _ => hint,
         }
     }
@@ -1354,7 +1361,6 @@ impl ModuleBuilder<'_> {
                 (Vec::new(), ty)
             }
             [Argument::ArrayExpression(array)] => {
-                let mut entries = self.map_constructor_entries(array, body)?;
                 // Explicit `new Map<K, V>([..])` type arguments state the entry
                 // types the way an annotation does; inference from the entries
                 // is only the fallback.
@@ -1389,6 +1395,13 @@ impl ModuleBuilder<'_> {
                         )
                     })
                     .or(explicit);
+                let entry_types = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
+                    Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
+                        Some((*key_ty, *value_ty))
+                    }
+                    _ => None,
+                });
+                let mut entries = self.map_constructor_entries(array, entry_types, body)?;
                 let ty = if let Some(hint) = type_hint {
                     let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
                         self.ctx.krate.types.get(hint)
@@ -1636,11 +1649,16 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower the entry array passed to `new Map([[key, value], ...])`.
+    ///
+    /// `entry_types` are the declared key and value types, when the map has them:
+    /// a literal entry is lowered at them, as a literal in a typed slot is.
     pub(in crate::lowering) fn map_constructor_entries(
         &mut self,
         array: &oxc::ast::ast::ArrayExpression<'_>,
+        entry_types: Option<(smelt_hir::TypeId, smelt_hir::TypeId)>,
         body: &mut Body,
     ) -> Result<Vec<(smelt_hir::ExprId, smelt_hir::ExprId)>, SmeltError> {
+        let (key_hint, value_hint) = entry_types.unzip();
         let mut entries = Vec::new();
         for element in &array.elements {
             let ArrayExpressionElement::ArrayExpression(pair) = element else {
@@ -1655,8 +1673,8 @@ impl ModuleBuilder<'_> {
                     "new Map entries must contain exactly key and value",
                 ));
             };
-            let key = self.array_element(key_element, body)?;
-            let value = self.array_element(value_element, body)?;
+            let key = self.array_element_with_hint(key_element, body, key_hint)?;
+            let value = self.array_element_with_hint(value_element, body, value_hint)?;
             entries.push((key, value));
         }
         Ok(entries)

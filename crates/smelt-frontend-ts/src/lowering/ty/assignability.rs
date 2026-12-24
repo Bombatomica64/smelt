@@ -314,6 +314,19 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(expected), Some(Type::PropKey)) {
             return true;
         }
+        // A key that may be absent (`Map<Row | undefined, string>`) is looked up
+        // by an absence or by a present value, which codegen puts at the key type.
+        if matches!(self.ctx.krate.types.get(expected), Some(Type::Optional(..))) {
+            let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty).0;
+            let present = peel(actual);
+            return self
+                .ctx
+                .krate
+                .types
+                .get(present)
+                .is_some_and(Type::is_bare_absent)
+                || self.map_key_type_compatible(peel(expected), present);
+        }
         if let Some(Type::Union(items)) = self.ctx.krate.types.get(expected) {
             return items
                 .iter()

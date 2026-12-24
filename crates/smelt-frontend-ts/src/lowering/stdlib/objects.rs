@@ -938,7 +938,7 @@ impl ModuleBuilder<'_> {
                 "Object.fromEntries currently requires one array literal of [key, value] pairs",
             ));
         };
-        let entries = self.map_constructor_entries(entries_array, body)?;
+        let entries = self.map_constructor_entries(entries_array, None, body)?;
         let Some((first_key, first_value)) = entries.first().copied() else {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),

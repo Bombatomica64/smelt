@@ -378,7 +378,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(Type::Union(members)) = self.mir.types.get(dest_ty) else {
+        let Some(members) = self.concrete_union_members(dest_ty) else {
             return Ok(None);
         };
         let arm_of = |wanted: fn(&Type) -> bool| {

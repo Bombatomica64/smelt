@@ -379,7 +379,12 @@ impl FunctionEmitter<'_> {
         let text = if lhs_is_none && rhs_is_none {
             // Two bare absent values are loosely equal, and strictly equal
             // when they are the same absent value.
-            RustExpr::path((!strict_nullish || lhs_absence == rhs_absence).to_string())
+            let equal = !strict_nullish || lhs_absence == rhs_absence;
+            self.after_stray_reads(&[lhs, rhs], RustExpr::path(equal.to_string()))?
+        } else if lhs_is_none && self.is_never_absent(rhs_ty)
+            || rhs_is_none && self.is_never_absent(lhs_ty)
+        {
+            self.after_stray_reads(&[lhs, rhs], RustExpr::path("false"))?
         } else if lhs_is_erased && rhs_is_none {
             RustExpr::atom(format!(
                 "matches!({}, {})",
@@ -573,6 +578,14 @@ impl FunctionEmitter<'_> {
             } else {
                 rhs_text.postfix(".is_none()")
             }
+        } else if !strict_nullish
+            && let Some(text) = self.present_leaf_equality_expr(lhs, rhs, lhs_inner)?
+        {
+            text
+        } else if !strict_nullish
+            && let Some(text) = self.present_leaf_equality_expr(rhs, lhs, rhs_inner)?
+        {
+            text
         } else if let Some(inner) = lhs_inner
             && rhs_inner.is_none()
         {
@@ -597,6 +610,38 @@ impl FunctionEmitter<'_> {
         } else {
             text
         }))
+    }
+
+    /// Structural equality of `optional`, an `Option` of `inner`, and `present`,
+    /// a value of `inner`: the present case compares leaf by leaf, by the rule
+    /// two values of `inner` follow (`expect(maybe).toEqual([NaN])`).
+    ///
+    /// `===` is not structural: it compares two objects by identity, and `NaN`
+    /// is not itself, so the caller asks only for the deep operators.
+    ///
+    /// `None` for operands of other types, and for a type Rust's own `==`
+    /// compares as JavaScript does.
+    fn present_leaf_equality_expr(
+        &self,
+        optional: &Operand,
+        present: &Operand,
+        inner: Option<TypeId>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(leaf) = inner.filter(|held| self.has_js_equality_leaf(*held)) else {
+            return Ok(None);
+        };
+        if self.operand_ty(present)? != leaf {
+            return Ok(None);
+        }
+        let equal = self.structural_leaf_equality_expr(
+            &RustExpr::path("smelt_present"),
+            &self.operand_expr(present)?,
+            leaf,
+        )?;
+        Ok(Some(self.operand_expr(optional)?.postfix(format!(
+            ".as_ref().is_some_and(|smelt_present| {})",
+            equal.delimited()
+        ))))
     }
 
     /// Equality between a `null | undefined` value (`Option<()>`: present is
@@ -628,6 +673,19 @@ impl FunctionEmitter<'_> {
             (false, _) => RustExpr::path("true"),
             (true, true) => option_text.postfix(".is_some()"),
             (true, false) => option_text.postfix(".is_none()"),
+        })
+    }
+
+    /// Whether `ty` is a union stored in an enum none of whose arms has a value
+    /// for `null` or `undefined`. A number has one (the hole), and so may a type
+    /// parameter: those are asked at run time.
+    fn is_never_absent(&self, ty: TypeId) -> bool {
+        self.concrete_union_members(ty).is_some_and(|arms| {
+            arms.iter().all(|arm| {
+                !matches!(self.mir.types.get(*arm), Some(Type::Float))
+                    && self.static_tag_check(*arm, smelt_hir::UnknownKind::Undefined) == Some(false)
+                    && self.static_tag_check(*arm, smelt_hir::UnknownKind::Null) == Some(false)
+            })
         })
     }
 
@@ -1335,14 +1393,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let lhs_ty = self.operand_ty(lhs)?;
-        if lhs_ty != self.operand_ty(rhs)?
-            || !(self.type_nests_float(lhs_ty)
-                || self.type_holds_live_record(lhs_ty, 0)
-                || self
-                    .context
-                    .deep_equality()
-                    .holds_trait_record(self.mir, lhs_ty, 0))
-        {
+        if lhs_ty != self.operand_ty(rhs)? || !self.has_js_equality_leaf(lhs_ty) {
             return Ok(None);
         }
         let equal_text = self.structural_leaf_equality_expr(
@@ -1358,6 +1409,18 @@ impl FunctionEmitter<'_> {
         } else {
             equal_text
         }))
+    }
+
+    /// Whether a value of `ty` holds a leaf that Rust's `PartialEq` compares
+    /// otherwise than JavaScript's deep equality: a number (`NaN`), or a record
+    /// compared by its own properties.
+    fn has_js_equality_leaf(&self, ty: TypeId) -> bool {
+        self.type_nests_float(ty)
+            || self.type_holds_live_record(ty, 0)
+            || self
+                .context
+                .deep_equality()
+                .holds_trait_record(self.mir, ty, 0)
     }
 
     /// Returns whether `ty` holds a `Float` INSIDE a structure Smelt compares
@@ -1637,7 +1700,7 @@ impl FunctionEmitter<'_> {
         clippy::wildcard_enum_match_arm,
         reason = "single-shape recogniser: only class handles and the stdlib containers with an object id carry a JavaScript identity"
     )]
-    fn reference_identity_expr(&self, text: &RustExpr, ty: TypeId) -> Option<RustExpr> {
+    pub(super) fn reference_identity_expr(&self, text: &RustExpr, ty: TypeId) -> Option<RustExpr> {
         match self.mir.types.get(ty)? {
             Type::List(_) => Some(text.postfix(".id()")),
             // A generator is its state machine, or the hand-written iterator
@@ -1922,7 +1985,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(self
             .concrete_union_members(ty)
-            .map(|_| (kinds, Some(union::union_name(ty)))))
+            .map(|_| (kinds, Some(self.union_name(ty)))))
     }
 
     /// JavaScript `==` between two operands whose every value is a `number`,
@@ -2612,6 +2675,9 @@ impl FunctionEmitter<'_> {
         // An absence test of a lifted type parameter value reads its erased
         // copy (`emitter::generic_scrutinee`).
         if let Some(text) = self.lifted_param_absence_expr(op, lhs, rhs)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs)? {
             return Ok(text);
         }
         if let Some(text) = self.js_loose_equality_expr(op, lhs, rhs)? {

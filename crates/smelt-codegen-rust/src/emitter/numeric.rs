@@ -1,7 +1,6 @@
 //! Numeric emission helpers.
 
 use super::*;
-use crate::emitter::union::union_name;
 use crate::rust::RustExpr;
 use smelt_hir::NumericFormatMethod;
 
@@ -497,7 +496,7 @@ impl FunctionEmitter<'_> {
                 }
             };
             if let Some(members) = self.concrete_union_members(operand_ty) {
-                let union_enum_name = union_name(operand_ty);
+                let union_enum_name = self.union_name(operand_ty);
                 let number_arms = members
                     .iter()
                     .enumerate()

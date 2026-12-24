@@ -64,8 +64,8 @@ module examples/typescript/end-to-end/55_headers_init_union/input.ts (ModuleId(0
     #49: String = "headers"
     #50: String = "a"
     #51: String = "3"
-    #52: List<String> = [#50, #51]
-    #53: Optional<List<(String, String)> | Dict<String, String> | Headers> = [#52]
+    #52: (String, String) = (#50, #51)
+    #53: List<(String, String)> = [#52]
     #54: InitLike = {#49: #53}
     #55: fn(InitLike) -> String = @9(first_header)
     #56: String = call #55(#54)
@@ -143,5 +143,4 @@ interned types
   t14 = String | Unknown
   t15 = fn(List<(String, String)> | Dict<String, String> | Headers) -> String
   t16 = None
-  t17 = Optional<String | Unknown>
-  t18 = fn(InitLike) -> String
+  t17 = fn(InitLike) -> String

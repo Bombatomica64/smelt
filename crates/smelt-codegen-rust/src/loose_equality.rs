@@ -78,6 +78,15 @@ pub(crate) fn operand_kinds(mir: &Mir, ty: TypeId) -> Option<Vec<LooseKind>> {
     items.iter().map(|item| scalar_kind(mir, *item)).collect()
 }
 
+/// Whether `left` and `right` are one scalar type under the absences either may
+/// have, and at least one may be absent: `==` then compares the present values,
+/// and `null` equals `undefined`.
+pub(crate) fn is_optional_scalar_pair(mir: &Mir, left: TypeId, right: TypeId) -> bool {
+    let peel = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    let base = peel(left);
+    base == peel(right) && (base != left || base != right) && scalar_kind(mir, base).is_some()
+}
+
 /// The kind of a literal operand, if it is one [`LooseKind`] covers.
 #[expect(
     clippy::wildcard_enum_match_arm,

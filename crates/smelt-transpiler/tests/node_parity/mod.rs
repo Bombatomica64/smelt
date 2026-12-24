@@ -43,6 +43,7 @@ mod operand_order;
 mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
+mod recursive_aliases;
 mod refused_writes;
 mod regexp_patterns;
 mod repeated_container_arguments;
