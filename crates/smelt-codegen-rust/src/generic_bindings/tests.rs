@@ -40,6 +40,7 @@ fn function_with_params(
         is_generator: false,
         is_test: false,
         can_throw: false,
+        is_module_body: false,
         params: (0..param_types.len())
             .map(|index| LocalId(u32::try_from(index).expect("test parameter count")))
             .collect(),

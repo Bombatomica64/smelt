@@ -12,6 +12,10 @@
 //! * Several entries, or an entry not lowered as `main`: the crate's `main`
 //!   calls every body in order (`CrateBuilder::emit_main_fallback`).
 //!
+//! A body that does nothing (a module of functions and types only) is neither
+//! emitted nor called ([`is_left_out`]): nothing can observe that it ran. The
+//! order of the others does not change.
+//!
 //! A body that runs on the async runtime can only be `main` itself: any other
 //! async body in the order is a build error, never a silently skipped body.
 #![expect(
@@ -35,6 +39,13 @@ pub(crate) struct StartupBody {
     pub(crate) module: Option<String>,
 }
 
+/// Whether the crate has no Rust function for `function`: it is the body of a
+/// module whose evaluation does nothing. The entry module's body is the crate's
+/// `main`, which a binary needs even when it is empty.
+pub(crate) fn is_left_out(mir: &Mir, function: &MirFunction) -> bool {
+    function.is_idle_module_body() && mir.symbols.get(function.name) != Some("main")
+}
+
 /// The module body functions to run at start, in order (see the module docs).
 pub(crate) fn startup_functions(
     krate: &smelt_hir::Crate,
@@ -54,6 +65,7 @@ pub(crate) fn startup_functions(
                 .iter()
                 .find(|function| {
                     !function.is_test
+                        && !is_left_out(mir, function)
                         && matches!(function.origin, smelt_mir::HirOrigin::Body(owner) if owner == body)
                 })
                 .map(|function| StartupBody {

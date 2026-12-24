@@ -571,6 +571,7 @@ impl FunctionEmitter<'_> {
             is_generator: closure.is_generator,
             is_test: false,
             can_throw: closure.can_throw,
+            is_module_body: false,
             params: closure.params.clone(),
             rest: closure.rest,
             required_params: closure.required_params,
