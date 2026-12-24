@@ -79,7 +79,31 @@ def ordered() -> None:
     print(pairs, halves)
 
 
+def unpacked(path: tuple[int, ...], numbers: list[int]) -> None:
+    a, b, c = path
+    print(a, b, c)
+    a, b = numbers
+    print(a, b)
+    first, *rest = path
+    print(first, rest)
+    steps: list[tuple[int, ...]] = [(1, 2), (3, 4)]
+    for left, right in steps:
+        print(left + right)
+    print([left * right for left, right in steps])
+    seen = [0, 0]
+    try:
+        seen[0], b = path
+    except ValueError as error:
+        print(error, seen, b)
+    try:
+        x, y, z = numbers
+        print(x, y, z)
+    except ValueError as error:
+        print(error)
+
+
 known = primes(5)
+unpacked((3, 1, 2), [7, 8])
 slices(known)
 reads(known)
 compares()

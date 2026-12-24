@@ -432,14 +432,16 @@ impl ModuleBuilder<'_> {
     }
 
     /// The right side of `a, b = value`: a named tuple as the tuple it is, and
-    /// a container whose type does not say its length as a list, whose length
-    /// the assignment checks.
+    /// a list as the `tuple[T, ...]` of its items, whose number the assignment
+    /// checks.
     fn unpacked_operand(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Some(tuple) = self.named_tuple_as_tuple(value, body)? {
             return Ok(tuple);
         }
-        let span = Self::expr_span(body, value);
-        Ok(self.py_collection_iteration_list(value, span, body).unwrap_or(value))
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::List(_))) {
+            return Ok(self.immutable_of_list(PyCollectionClass::VarTuple, value, Self::expr_span(body, value), body));
+        }
+        Ok(value)
     }
 
     /// `iterable` lowered for a constructor that reads all of it, its items at

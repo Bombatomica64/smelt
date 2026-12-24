@@ -176,6 +176,10 @@ pub enum PyCollectionMethod {
     Slice,
     /// `t * n`: `[machine int]`.
     Repeat,
+    /// Item `i` of `t` as `a, b = t` reads it: `[machine int, machine int]`, the
+    /// position and how many targets there are; `ValueError` when `t` has
+    /// another number of items.
+    Unpacked,
     /// `a < b`: a tuple's order, a frozen set's proper subset. `[other]`, by
     /// reference, as for the three below.
     Less,
@@ -242,6 +246,7 @@ impl PyCollectionMethod {
             Self::PopItem => "popitem",
             Self::MoveToEnd => "move_to_end",
             Self::Slice => "slice",
+            Self::Unpacked => "unpacked",
             Self::Repeat => "repeat",
             Self::Less => "lt",
             Self::AtMost => "le",
@@ -273,6 +278,7 @@ impl PyCollectionMethod {
                 | Self::PopItem
                 | Self::MoveToEnd
                 | Self::Slice
+                | Self::Unpacked
         )
     }
 
@@ -337,6 +343,7 @@ impl PyCollectionMethod {
                 | Self::Minus
                 | Self::GetItem
                 | Self::Slice
+                | Self::Unpacked
                 | Self::Repeat
                 | Self::Less
                 | Self::AtMost

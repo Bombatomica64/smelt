@@ -188,7 +188,7 @@ impl ModuleBuilder<'_> {
     /// module variable, the attribute or the subscript it names, or a fresh
     /// local for a name not bound yet. A nested target unpacks its element
     /// the same way. The value is a tuple, whose elements' static types are
-    /// known one by one, or a list.
+    /// known one by one, or a `tuple[T, ...]`.
     fn destructuring_assign(
         &mut self,
         target: &Expr,
@@ -203,8 +203,8 @@ impl ModuleBuilder<'_> {
             Expr::List(list) => list.elts.iter().collect(),
             _ => return Err(SmeltError::unsupported(span, "internal error: expected a tuple or list target")),
         };
-        if let Some(&Type::List(item_ty)) = self.ctx.krate.types.get(value_ty) {
-            // A list has as many items as the run finds: each is bound to a
+        if let Some(item_ty) = self.var_tuple_item(value_ty) {
+            // It has as many items as the run finds: each is bound to a
             // name of its own first, which checks how many there are.
             let bound = elements.iter().map(|_| body.push_local(self.synthetic_local("__smelt_unpacked", item_ty, false, span))).collect::<Vec<_>>();
             let bindings = bound.iter().map(|local| body.push_pattern(HirPattern::Binding(*local))).collect();
@@ -252,7 +252,10 @@ impl ModuleBuilder<'_> {
         let span = self.span(element.range());
         let item_ty = Self::expr_ty(body, item);
         match element {
-            Expr::Tuple(_) | Expr::List(_) => self.destructuring_assign(element, item, body, block),
+            Expr::Tuple(_) | Expr::List(_) => {
+                let nested = self.unpacked_operand(item, body)?;
+                self.destructuring_assign(element, nested, body, block)
+            }
             Expr::Name(name) if self.scope.locals.contains_key(name.id.as_str()) => {
                 let target = self.expression(element, body)?;
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value: item });

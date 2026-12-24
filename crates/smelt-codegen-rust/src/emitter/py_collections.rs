@@ -194,7 +194,8 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::MoveToEnd => self.type_id(Type::UNDEFINED)?,
             PyCollectionMethod::DequePop
             | PyCollectionMethod::PopLeft
-            | PyCollectionMethod::GetIndex => first,
+            | PyCollectionMethod::GetIndex
+            | PyCollectionMethod::Unpacked => first,
             PyCollectionMethod::Len => self.type_id(Type::Int)?,
             PyCollectionMethod::Contains
             | PyCollectionMethod::Equals

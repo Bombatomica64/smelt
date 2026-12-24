@@ -48,6 +48,15 @@ impl<T: Clone> SmeltPyTuple<T> {
         let positions = smelt_py_slice_positions(self.items.len(), start, end, step.unwrap_or(1))?;
         Ok(positions.into_iter().filter_map(|at| self.items.get(at).cloned()).collect())
     }
+    //~ Item `index` of `t` in `a, b = t`, where `t` must have as many items as targets.
+    fn unpacked(&self, index: i64, targets: i64) -> Result<T, Box<dyn ::std::error::Error>> {
+        let problem = match self.len().cmp(&targets) {
+            ::std::cmp::Ordering::Equal => return self.get(index),
+            ::std::cmp::Ordering::Less => "not enough",
+            ::std::cmp::Ordering::Greater => "too many",
+        };
+        Err(smelt_py_value_error(&format!("{problem} values to unpack (expected {targets}, got {})", self.len())))
+    }
     //~ `t + u`.
     fn plus(&self, other: &Self) -> Self { self.items.iter().chain(other.items.iter()).cloned().collect() }
     //~ `t * n`: empty for a count below one.
