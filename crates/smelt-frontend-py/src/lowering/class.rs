@@ -1758,6 +1758,15 @@ impl ModuleBuilder<'_> {
                             .filter(|param| param.default.is_none())
                             .count(),
                     );
+                    // A defaulted parameter is an optional, as the methods of
+                    // the classes that conform declare it: a call that leaves
+                    // it out passes `None`, and the method reads its default.
+                    let defaulted = func.parameters.args.iter().skip(1).map(|param| param.default.is_some()).collect::<Vec<_>>();
+                    for (param, has_default) in sig.params.iter_mut().zip(defaulted) {
+                        if has_default && !self.type_admits_none(param.ty) {
+                            param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
+                        }
+                    }
                     let function_ty = self.intern_type(Type::Function(FunctionType {
                         params: sig.params.iter().map(|param| param.ty).collect(),
                         rest: None,
