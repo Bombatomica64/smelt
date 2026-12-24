@@ -13,15 +13,24 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         key: &str,
         field_ty: TypeId,
-    ) -> RustExpr {
+    ) -> Result<RustExpr, EmitError> {
+        if source_is_erased && record_coercion::is_int32_property(self.mir, field_ty) {
+            let held = self.rendered_type(field_ty)?;
+            return Ok(RustExpr::chain(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "<{held} as SmeltFromUnknown>::smelt_from_property(smelt_value, {key:?})"
+                ),
+            )));
+        }
         if !source_is_erased || !record_coercion::type_holds_generated_record(self.mir, field_ty) {
-            return mapped;
+            return Ok(mapped);
         }
         let record = json_decode::ts_type_text(self.mir, target);
-        RustExpr::atom(format!(
+        Ok(RustExpr::atom(format!(
             "{{ let _smelt_conv_frame = smelt_conv_enter({record:?}, {key:?}); {mapped} }}",
             mapped = mapped.delimited()
-        ))
+        )))
     }
 
     /// Returns true when a generated storage field is itself a callable value.
@@ -128,6 +137,15 @@ impl FunctionEmitter<'_> {
                 .any(|spelled_type| crate::class_widening::renders_placeholder(spelled_type)))
     }
 
+    /// Whether `ty` may be missing and holds no function.
+    fn is_optional_data(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Optional(inner, _))
+                if !matches!(self.mir.types.get(*inner), Some(Type::Function(_)))
+        )
+    }
+
     /// Emits a field-wise adapter between structurally compatible record types.
     pub(in crate::emitter) fn structural_record_adapter(
         &self,
@@ -167,7 +185,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some(adapter));
         }
         let Some(adapted_fields) = self.structural_record_adapter_fields(source, target) else {
-            return Ok(None);
+            return Ok(self.sibling_cast_expr(source, target));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
             return Ok(None);
@@ -340,10 +358,16 @@ impl FunctionEmitter<'_> {
                 } else {
                     adapted
                 }
+            } else if args.is_empty() && self.is_optional_data(target_field.ty) {
+                // The struct field names the type. A generic record may take
+                // its argument from this value, and a slot that is a function
+                // goes on to its declared ABI: both need the type spelled.
+                RustExpr::path("None")
             } else {
                 // No source field supplies this value, so nothing here can
                 // spell a type parameter: an explicitly empty environment.
-                self.default_value_with_scoped_type_params(
+                self.absent_member_value(
+                    target_field.name,
                     target_field.ty,
                     &TypeSubstitution::erased(),
                 )?
@@ -769,7 +793,7 @@ impl FunctionEmitter<'_> {
                         target,
                         field_key,
                         *inner,
-                    );
+                    )?;
                     if source_is_erased
                         && !matches!(
                             self.mir.types.get(*inner),
@@ -814,8 +838,13 @@ impl FunctionEmitter<'_> {
                     field.ty,
                     scope,
                 )?;
-                let mapped =
-                    self.conversion_framed(rendered, source_is_erased, target, field_key, field.ty);
+                let mapped = self.conversion_framed(
+                    rendered,
+                    source_is_erased,
+                    target,
+                    field_key,
+                    field.ty,
+                )?;
                 // See `emit_record_from_smelt_unknown_impl` for why `#private` is exempt.
                 let missing = (source_is_erased && !hidden)
                     .then(|| {
@@ -833,7 +862,8 @@ impl FunctionEmitter<'_> {
                 } else {
                     RustExpr::atom(lookup_value).postfix(format!(
                         ".map_or({}, |smelt_value| {mapped})",
-                        self.default_value_with_scoped_type_params(
+                        self.absent_member_value(
+                            field.name,
                             field.ty,
                             &TypeSubstitution::lexical_subset(&scoped_type_params),
                         )?
@@ -842,7 +872,7 @@ impl FunctionEmitter<'_> {
                     ))
                 }
             } else {
-                self.default_value_with_scoped_type_params(field.ty, &TypeSubstitution::erased())?
+                self.absent_member_value(field.name, field.ty, &TypeSubstitution::erased())?
             };
             if let Some(probe) = presence_probe {
                 field_text.push(format!(
@@ -921,10 +951,7 @@ impl FunctionEmitter<'_> {
                 // a subclass, as the same object (`crate::class_polymorphism`).
                 let subclass_origins = match crate::classes::find_class(self.mir, *name) {
                     Some(class) if self.context.is_polymorphic_class(*name) => {
-                        let arg_texts = args
-                            .iter()
-                            .map(|arg| Ok(self.rendered_type(*arg)?.as_str().to_owned()))
-                            .collect::<Result<Vec<_>, EmitError>>()?;
+                        let arg_texts = self.listed_args_here(*name, args)?;
                         let mut origins = crate::class_polymorphism::subclass_origins_at(
                             self.mir,
                             self.context,

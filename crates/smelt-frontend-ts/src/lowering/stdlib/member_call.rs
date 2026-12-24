@@ -135,6 +135,8 @@ impl ModuleBuilder<'_> {
             args =
                 self.pack_rest_arguments(args, &spread_positions, rest_index, &params, span, body);
         }
+        let span = self.span(call.span.start, call.span.end);
+        self.settle_list_arguments(&slots, &args, span, body);
         // A generic method's own type parameters are bound per call the way
         // a generic free function's are (from the arguments and the
         // checker's answer, `instantiated_call_return`): the method is
@@ -158,11 +160,7 @@ impl ModuleBuilder<'_> {
         };
         if method_item.0 == u32::MAX
             && self.ctx.krate.types.get(return_ty) == Some(&Type::Unknown)
-            && !self.receiver_declares_in_progress_method(
-                access_receiver_ty,
-                method,
-                member_span,
-            )?
+            && !self.receiver_declares_in_progress_method(access_receiver_ty, method)
         {
             // No declaration answers this method, so the value decides at run
             // time through the erased call ABI.
@@ -388,7 +386,7 @@ impl ModuleBuilder<'_> {
         ) {
             return Vec::new();
         }
-        let Ok(method_ty) = self.class_field_type(receiver_ty, method) else {
+        let Ok(method_ty) = self.member_type_at_receiver(receiver_ty, method) else {
             return Vec::new();
         };
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
@@ -420,7 +418,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -429,13 +427,31 @@ impl ModuleBuilder<'_> {
         Some((rest, function.params))
     }
 
+    /// Pass `undefined`, at the parameter's own type, for each parameter in
+    /// `fixed` that `args` does not reach: an omitted optional one before a
+    /// rest list.
+    pub(in crate::lowering) fn fill_omitted_arguments(
+        args: &mut Vec<smelt_hir::ExprId>,
+        fixed: Option<&[smelt_hir::TypeId]>,
+        span: Span,
+        body: &mut Body,
+    ) {
+        for param_ty in fixed.unwrap_or_default().iter().skip(args.len()) {
+            args.push(body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Undefined),
+                ty: *param_ty,
+                span,
+            }));
+        }
+    }
+
     /// Bind a rest parameter to the arguments from its position on.
     ///
     /// JavaScript collects them into one array. A single spread of a list in
     /// that position is that array already (`m(...xs)` into `m(...rest)`), so
     /// it is passed through; any other tail becomes a list literal.
     fn pack_rest_arguments(
-        &self,
+        &mut self,
         mut args: Vec<smelt_hir::ExprId>,
         spread_positions: &[bool],
         rest_index: usize,
@@ -443,16 +459,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Vec<smelt_hir::ExprId> {
-        // A missing fixed argument before the rest position is an omitted
-        // optional one: `undefined` at the parameter's own type, as the
-        // fixed-arity value-call path synthesizes.
-        for param_ty in params.iter().copied().take(rest_index).skip(args.len()) {
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Undefined),
-                ty: param_ty,
-                span,
-            }));
-        }
+        Self::fill_omitted_arguments(&mut args, params.get(..rest_index), span, body);
         let rest_ty = params[rest_index];
         let tail = args.split_off(rest_index);
         let single_list_spread = tail.len() == 1
@@ -464,11 +471,7 @@ impl ModuleBuilder<'_> {
         let packed = if single_list_spread {
             tail[0]
         } else {
-            body.push_expr(Expr {
-                kind: ExprKind::ListLit(tail),
-                ty: rest_ty,
-                span,
-            })
+            self.rest_argument_list(tail, rest_ty, span, body)
         };
         args.push(packed);
         args
@@ -498,7 +501,7 @@ impl ModuleBuilder<'_> {
     /// are spreads, by position. A callee with no list-typed rest keeps its
     /// arguments as they are.
     pub(in crate::lowering) fn pack_value_call_arguments(
-        &self,
+        &mut self,
         function: &FunctionType,
         args: Vec<smelt_hir::ExprId>,
         spread_positions: &[bool],
@@ -539,7 +542,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -674,18 +677,12 @@ impl ModuleBuilder<'_> {
         &self,
         receiver_ty: smelt_hir::TypeId,
         method: smelt_hir::Symbol,
-        span: oxc::span::Span,
-    ) -> Result<bool, SmeltError> {
-        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(receiver_ty).cloned()
-        else {
-            return Ok(false);
+    ) -> bool {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty) else {
+            return false;
         };
-        if self.class_by_symbol(name).is_some() {
-            return Ok(false);
-        }
-        Ok(self
-            .in_progress_class_method_return(name, &args, method, span)?
-            .is_some())
+        self.class_by_symbol(name).is_none()
+            && self.in_progress_class_method_return(name, method).is_some()
     }
 
     /// Lower `receiver[key]()` over a receiver whose member set is known.
@@ -969,6 +966,7 @@ impl ModuleBuilder<'_> {
             args =
                 self.pack_rest_arguments(args, &spread_positions, rest_index, &params, span, body);
         }
+        self.settle_list_arguments(&params, &args, span, body);
         let return_ty = if rest.is_none() && !method_type_params.is_empty() {
             self.instantiated_call_return(
                 &method_type_params,
@@ -1475,7 +1473,12 @@ impl ModuleBuilder<'_> {
             } else {
                 self.callee_as_function(callee, function_ty, call, body)
             };
-            let args = self.spread_closure_call_arguments(&function, Some(rest), call, body)?;
+            let args = self.spread_closure_call_arguments(
+                &function,
+                Some(rest),
+                (&call.arguments, call.span),
+                body,
+            )?;
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall {
                     callee: callable,

@@ -105,3 +105,18 @@ fn promise_arms() -> TestResult {
 fn start_up_promises() -> TestResult {
     verified_program("start_up_promises", &["other.ts"]).map(drop)
 }
+
+/// Behaviour, against Node: the elements of `Array.from({ length }, f)` are
+/// what `f` answers, a promise among them, so every `Promise` combinator takes
+/// the array; `race` and `any` over an array answer one entry's value.
+///
+/// Type preservation, on the same source: the promises keep their settled type.
+#[test]
+fn array_from_callback_results() -> TestResult {
+    let program = verified_program("array_from_callback_results", &[])?;
+    ensure(
+        program.contains("SmeltList<SmeltFuture<f64>>")
+            && program.contains("SmeltList<SmeltFuture<JsString>>"),
+        format!("the callback's promises keep their settled type:\n{program}"),
+    )
+}

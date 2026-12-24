@@ -72,7 +72,7 @@ build = true
     )?;
     fs::write(
         project_path.join("src/lib/main.ts"),
-        "export function add(a: number, b: number): number {\n  return a + b;\n}\n",
+        "export function add(a: number, b: number): number {\n  return a + b;\n}\nconsole.log(\"loaded\");\n",
     )?;
     fs::write(
         project_path.join("src/main.py"),
@@ -97,10 +97,15 @@ build = true
         dependency_module.contains("fn main_1()"),
         "dependency module body should be renamed away from main",
     )?;
+    // The dependency's own statement runs first.
     // `result` is a Python `float` printed by the Python entry, so CPython
     // prints `10.0`, not JavaScript's `10`.
     let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"10.0\n".to_owned(), "unexpected stdout")?;
+    ensure_eq(
+        &actual_stdout,
+        &"loaded\n10.0\n".to_owned(),
+        "unexpected stdout",
+    )?;
 
     Ok(())
 }

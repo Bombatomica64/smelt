@@ -22,9 +22,19 @@ use super::binary_ops::FunctionKeyForm;
 use super::slot_function_names::{FunctionSlot, SlotFunctions};
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::FunctionLength;
 
 /// How many `a = b` copies are followed back to a closure definition.
 const COPY_CHAIN_LIMIT: usize = 16;
+
+/// The function a record is built from.
+#[derive(Clone, Copy)]
+pub(super) enum FunctionValue<'a> {
+    /// An operand of the MIR.
+    Operand(&'a Operand),
+    /// A value already rendered.
+    Text(&'a RustExpr),
+}
 
 /// The function value an operand provably holds.
 enum StaticFunction<'m> {
@@ -43,13 +53,15 @@ enum StaticFunction<'m> {
 
 /// The `Function.prototype.length` a closure reports: its recorded length (a
 /// builtin's specified one), else its leading required parameters, else the
-/// parameters before a rest parameter.
+/// parameters before a rest parameter. A bound function's is its target's
+/// (`FunctionEmitter::static_length_of`); this is what its parameters imply.
 pub(super) fn closure_length(closure: &MirClosure) -> usize {
-    closure.length.unwrap_or_else(|| {
-        closure
+    match closure.length {
+        Some(FunctionLength::Declared(length)) => length,
+        Some(FunctionLength::Bound { .. }) | None => closure
             .required_params
-            .unwrap_or_else(|| closure.rest.unwrap_or(closure.params.len()))
-    })
+            .unwrap_or_else(|| closure.rest.unwrap_or(closure.params.len())),
+    }
 }
 
 /// The `Function.prototype.length` a static signature implies when the value
@@ -74,7 +86,7 @@ impl FunctionEmitter<'_> {
                     Some(Type::String) => {
                         RustExpr::atom(format!("JsString::from({})", read.delimited()))
                     }
-                    _ => RustExpr::atom(format!("{}.to_owned()", read.tight())),
+                    _ => read,
                 });
             }
             return Ok(match self.mir.types.get(dest_ty) {
@@ -94,36 +106,73 @@ impl FunctionEmitter<'_> {
     /// `FunctionEmitter::register_typed_function_name`), `""` for an anonymous
     /// function. `None` when the operand is not an `Rc<dyn Fn>` or `&dyn Fn`
     /// handle, or the program carries no name table.
-    fn dynamic_function_name_expr(&self, operand: &Operand) -> Result<Option<RustExpr>, EmitError> {
+    pub(super) fn dynamic_function_name_expr(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let ty = self.operand_ty(operand)?;
+        // The erased callable of an all-rest function holds its allocation.
+        if self.context.demand().has(Need::FunctionNames)
+            && matches!(self.mir.types.get(ty), Some(Type::Function(_)))
+            && self.callee_uses_erased_call_method(operand)?
+        {
+            return Ok(Some(RustExpr::atom(format!(
+                "smelt_typed_function_name(&*{}.callback)",
+                self.operand_expr(operand)?.tight()
+            ))));
+        }
+        self.registered_function_name(&self.operand_expr(operand)?, ty)
+    }
+
+    /// [`Self::dynamic_function_name_expr`] of a function of type `ty` already
+    /// rendered to `text`.
+    fn registered_function_name(
+        &self,
+        text: &RustExpr,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
         if !self.context.demand().has(Need::FunctionNames) {
             return Ok(None);
         }
-        let ty = self.operand_ty(operand)?;
-        if !matches!(self.mir.types.get(ty), Some(Type::Function(_)))
-            || !self
-                .rendered_type(ty)?
-                .to_string()
-                .starts_with("::std::rc::Rc<")
-        {
+        if !self.is_shared_function_type(ty)? {
             return Ok(None);
         }
         Ok(Some(RustExpr::atom(format!(
             "smelt_typed_function_name(&*{})",
-            self.operand_expr(operand)?.tight()
+            text.tight()
         ))))
+    }
+
+    /// Whether a value of the function type `ty` is a shared `'static` handle,
+    /// the only one whose allocation can carry a length and a name.
+    ///
+    /// The type is looked at, not emitted, so an `unknown` in the signature is
+    /// no use of the erased carrier: the generic trial must not count it.
+    pub(super) fn is_shared_function_type(&self, ty: TypeId) -> Result<bool, EmitError> {
+        if !matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
+            return Ok(false);
+        }
+        let shape = self
+            .without_erasure_records(|| self.lexical_rust_type(ty, false))?
+            .to_string();
+        Ok(shape.starts_with("::std::rc::Rc<") && !shape.contains('\''))
     }
 
     /// The name of the one function `operand` can hold, when that is known
     /// ([`Self::static_function_value`]).
-    fn static_function_name(&self, operand: &Operand) -> Result<Option<String>, EmitError> {
+    pub(super) fn static_function_name(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<String>, EmitError> {
         Ok(match self.static_function_value(operand)? {
-            Some(StaticFunction::Closure(closure)) => Some(self.closure_source_name(closure)),
+            Some(StaticFunction::Closure(closure)) => self.static_name_of(closure)?,
             Some(StaticFunction::Method { base, field }) => {
                 match self.method_value_name(base, field)? {
                     Some(name) => Some(name),
-                    None => self
-                        .field_slot_closure(base, field)?
-                        .map(|closure| self.closure_source_name(closure)),
+                    None => match self.field_slot_closure(base, field)? {
+                        Some(closure) => self.static_name_of(closure)?,
+                        None => None,
+                    },
                 }
             }
             None => None,
@@ -137,9 +186,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
     ) -> Result<Option<usize>, EmitError> {
         Ok(match self.static_function_value(operand)? {
-            Some(StaticFunction::Closure(closure)) => Some(closure_length(closure)),
+            Some(StaticFunction::Closure(closure)) => self.static_length_of(closure)?,
             Some(StaticFunction::Method { base, field }) => {
-                self.field_slot_closure(base, field)?.map(closure_length)
+                match self.field_slot_closure(base, field)? {
+                    Some(closure) => self.static_length_of(closure)?,
+                    None => None,
+                }
             }
             None => None,
         })
@@ -174,7 +226,17 @@ impl FunctionEmitter<'_> {
                         .ok_or_else(|| EmitError::new("function name read of a missing closure"))?;
                     return Ok(Some(StaticFunction::Closure(closure)));
                 }
-                Some(Rvalue::Use(Operand::Copy(source) | Operand::Move(source))) => {
+                // A receiver installed for its calls leaves it that function.
+                Some(
+                    Rvalue::Use(Operand::Copy(source) | Operand::Move(source))
+                    | Rvalue::BindThis {
+                        callee: Operand::Copy(source) | Operand::Move(source),
+                        ..
+                    }
+                    | Rvalue::BindOwnThis {
+                        callee: Operand::Copy(source) | Operand::Move(source),
+                    },
+                ) => {
                     place = source.clone();
                 }
                 Some(Rvalue::GlobalGet { global }) => {
@@ -226,7 +288,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// A closure's `Function.prototype.name` (`""` when anonymous).
-    fn closure_source_name(&self, closure: &MirClosure) -> String {
+    pub(super) fn closure_source_name(&self, closure: &MirClosure) -> String {
         closure
             .name
             .and_then(|name| self.symbol_source_name(name).ok())
@@ -257,7 +319,7 @@ impl FunctionEmitter<'_> {
     /// definite-assignment check rejects a read before the real assignment, so
     /// that write is never observed and does not count. Any other second write
     /// (`f = g` later) answers `None`, as does a write through a dict entry.
-    fn single_assigned_value(&self, local: LocalId) -> Option<&Rvalue> {
+    pub(super) fn single_assigned_value(&self, local: LocalId) -> Option<&Rvalue> {
         let writes: Vec<&Rvalue> = self
             .function
             .blocks
@@ -303,8 +365,9 @@ impl FunctionEmitter<'_> {
     /// `length` are read off the function and every other field takes its
     /// `undefined` (an optional member the function lacks). With the `operand`
     /// at hand the reads are the ones `f.name` and `f.length` emit (a static
-    /// name, the recorded arity); without it (a value already rendered to
-    /// text) the name is the anonymous `""` and the arity is the signature's.
+    /// name, the recorded arity). Of a value already rendered to `text` (the
+    /// payload of an optional function) the name is the registered one, the
+    /// arity the signature's, and the record is still that function.
     ///
     /// A `target` that may be absent holds the record as a present value.
     ///
@@ -313,7 +376,7 @@ impl FunctionEmitter<'_> {
     /// conversion.
     pub(super) fn function_record_expr(
         &self,
-        operand: Option<&Operand>,
+        value: FunctionValue<'_>,
         source: TypeId,
         target: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
@@ -321,7 +384,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         if let Some(&Type::Optional(present, _)) = self.mir.types.get(target) {
-            let record = self.function_record_expr(operand, source, present)?;
+            let record = self.function_record_expr(value, source, present)?;
             return Ok(record
                 .map(|value| RustExpr::atom(format!("Some({value})", value = value.delimited()))));
         }
@@ -340,25 +403,34 @@ impl FunctionEmitter<'_> {
             .required_params
             .unwrap_or_else(|| function.rest.unwrap_or(function.params.len()));
         let mut parts = Vec::new();
+        // Every read is of one evaluation of a rendered value.
+        let bound = RustExpr::path("smelt_function");
         for field in fields {
             let field_ty = self.mir.types.get(field.ty);
             let read = match (self.symbol_source_name(field.name)?, field_ty) {
-                ("name", Some(Type::String)) => Some(match operand {
-                    Some(function_value) => self.function_name_expr(function_value, field.ty)?,
-                    None => RustExpr::js_string_literal(""),
+                ("name", Some(Type::String)) => Some(match value {
+                    FunctionValue::Operand(operand) => {
+                        self.function_name_expr(operand, field.ty)?
+                    }
+                    FunctionValue::Text(_) => {
+                        self.registered_function_name(&bound, source)?.map_or_else(
+                            || RustExpr::js_string_literal(""),
+                            |name| RustExpr::atom(format!("JsString::from({})", name.delimited())),
+                        )
+                    }
                 }),
-                ("length", Some(Type::Float | Type::Int)) => Some(match operand {
-                    Some(function_value) => self.len_expr(function_value, field.ty)?,
-                    None if matches!(field_ty, Some(Type::Float)) => {
+                ("length", Some(Type::Float | Type::Int)) => Some(match value {
+                    FunctionValue::Operand(operand) => self.len_expr(operand, field.ty)?,
+                    FunctionValue::Text(_) if matches!(field_ty, Some(Type::Float)) => {
                         RustExpr::atom(format!("{signature_length}.0"))
                     }
-                    None => RustExpr::atom(format!("{signature_length}")),
+                    FunctionValue::Text(_) => RustExpr::atom(format!("{signature_length}")),
                 }),
                 _ => None,
             };
             let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *class, field.name);
             let presence = crate::presence_storage::is_presence_field(self.mir, *class, field.name);
-            let value = match read {
+            let stored = match read {
                 // A member the function owns is a present key; one it does
                 // not own is absent.
                 Some(own) if presence => crate::presence_storage::present_expr(&own),
@@ -381,25 +453,35 @@ impl FunctionEmitter<'_> {
                 None => return Ok(None),
             };
             let field_name = self.context.names().field_text(self.mir, field.name);
-            parts.push(format!("{field_name}: {value}", value = value.delimited()));
+            parts.push(format!(
+                "{field_name}: {stored}",
+                stored = stored.delimited()
+            ));
         }
         // The record IS the function in JavaScript: it carries the function's
         // identity, so `===` and `Object.is` still see one object
         // (`crate::function_identity`).
-        if self.context.carries_function_identity(*class)
-            && let Some(function_value) = operand
-        {
+        if self.context.carries_function_identity(*class) {
+            let token = match value {
+                FunctionValue::Operand(operand) => {
+                    self.function_identity_key_text(operand, FunctionKeyForm::Token)?
+                }
+                FunctionValue::Text(_) => self.function_reference_token(&bound, source)?,
+            };
             parts.push(format!(
-                "{}: {}",
-                crate::function_identity::FUNCTION_IDENTITY_FIELD,
-                self.function_identity_key_text(function_value, FunctionKeyForm::Token)?
+                "{}: {token}",
+                crate::function_identity::FUNCTION_IDENTITY_FIELD
             ));
         }
-        Ok(Some(self.finish_record_literal(
-            *class,
-            args.len(),
-            target,
-            parts,
-        )?))
+        let reads_bound = parts.iter().any(|part| part.contains("smelt_function)"));
+        let record = self.finish_record_literal(*class, args.len(), target, parts)?;
+        Ok(Some(match value {
+            FunctionValue::Text(text) if reads_bound => RustExpr::atom(format!(
+                "{{ let smelt_function = {}; {} }}",
+                text.cloned_value().delimited(),
+                record.delimited()
+            )),
+            _ => record,
+        }))
     }
 }

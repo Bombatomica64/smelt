@@ -22,7 +22,7 @@ pub(super) fn lowered(source: &str) -> Result<Mir, String> {
 }
 
 /// Lower TypeScript source to optimized MIR.
-fn mir_of(source: &str) -> Result<Mir, String> {
+pub(super) fn mir_of(source: &str) -> Result<Mir, String> {
     let mut mir = lowered(source)?;
     opt::optimize(&mut mir);
     Ok(mir)
@@ -321,12 +321,12 @@ fn an_element_local_across_a_callback_pushing_to_an_alias_is_released() {
 /// lives across it.
 #[test]
 fn an_element_local_across_a_write_to_its_list_is_released() {
-    let source = "export function rotate(items: { name: string }[]): string {\n\
+    let source = "export function rotate(items: string[]): string {\n\
          \x20 let out = \"\";\n\
          \x20 for (let i = 0; i < items.length; i++) {\n\
          \x20   const item = items[i];\n\
-         \x20   items[i] = { name: \"x\" };\n\
-         \x20   out += item.name;\n\
+         \x20   items[i] = \"x\";\n\
+         \x20   out += item;\n\
          \x20 }\n\
          \x20 return out;\n\
          }\n";

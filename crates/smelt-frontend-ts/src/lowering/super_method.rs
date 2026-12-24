@@ -24,6 +24,7 @@ use smelt_hir::{
 use std::collections::HashMap;
 
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::spread_arguments::CallArg;
@@ -80,16 +81,18 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let declared_return = function.return_ty;
-        // The item's parameters start with its receiver, as the arguments do.
-        let params: Vec<TypeId> = if function.rest.is_none() {
-            function.params.iter().map(|param| param.ty).collect()
-        } else {
-            Vec::new()
-        };
-        let params: Vec<TypeId> = params
-            .into_iter()
-            .map(|param| self.substitute_type_params(param, &at_base))
-            .collect();
+        // The item's parameters start with its receiver.
+        let rest = function.rest.and_then(|rest| rest.checked_sub(1));
+        let mut types = function
+            .params
+            .iter()
+            .skip(1)
+            .map(|param| param.ty)
+            .collect::<Vec<_>>();
+        for ty in &mut types {
+            *ty = self.substitute_type_params(*ty, &at_base);
+        }
+        let params = DeclaredParams { types, rest };
         let return_ty = self.substitute_type_params(declared_return, &at_base);
         let callee_ty = self.item_expr_type(item, span)?;
         let callee = body.push_expr(Expr {
@@ -97,19 +100,31 @@ impl ModuleBuilder<'_> {
             ty: callee_ty,
             span,
         });
-        let mut args = vec![this];
-        for argument in &call.arguments {
-            let slot = Self::asserted_slot(&CallArg::Source(argument), &params, args.len());
-            args.push(match slot {
-                Some(slot) => self.argument_with_hint(argument, body, Some(slot))?,
-                None => self.argument(argument, body)?,
-            });
-        }
-        Ok(Some(body.push_expr(Expr {
+        let hints = call
+            .arguments
+            .iter()
+            .enumerate()
+            .map(|(at, argument)| {
+                Self::asserted_slot(&CallArg::Source(argument), &params.types, at)
+                    .filter(|_| params.rest.is_none())
+            })
+            .collect::<Vec<_>>();
+        let mut args =
+            self.declared_arguments(&params, &call.arguments, &hints, call.span, body)?;
+        args.insert(0, this);
+        let answer = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
             ty: return_ty,
             span,
-        })))
+        });
+        let own_ty = Self::expr_ty(body, this);
+        let member_name = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(
+            answer,
+            own_ty,
+            member_name,
+            body,
+        )))
     }
 
     /// The member `name` of the nearest ancestor of the class `own` that
@@ -238,14 +253,22 @@ impl ModuleBuilder<'_> {
             ty: self.item_expr_type(getter, span)?,
             span,
         });
-        Ok(Some(body.push_expr(Expr {
+        let own_ty = Self::expr_ty(body, this);
+        let read = body.push_expr(Expr {
             kind: ExprKind::Call {
                 callee,
                 args: vec![this],
             },
             ty,
             span,
-        })))
+        });
+        let member_name = self.intern_source_name(name);
+        Ok(Some(self.super_at_this_type(
+            read,
+            own_ty,
+            member_name,
+            body,
+        )))
     }
 
     /// The base class `object` names when it is `super` in a static member:
@@ -320,7 +343,7 @@ impl ModuleBuilder<'_> {
                 span: param.span,
             }));
         }
-        let return_ty = self.substitute_type_params(function.return_ty, at_base);
+        let base_return_ty = self.substitute_type_params(function.return_ty, at_base);
         let callee = inner.push_expr(Expr {
             kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty: self.item_expr_type(item, span)?,
@@ -328,9 +351,11 @@ impl ModuleBuilder<'_> {
         });
         let call = inner.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
-            ty: return_ty,
+            ty: base_return_ty,
             span,
         });
+        let call = self.super_at_this_type(call, this_ty, function.name, &mut inner);
+        let return_ty = Self::expr_ty(&inner, call);
         inner.push_stmt(Stmt::Return(Some(call)));
         let inner = self.ctx.krate.push_body(inner);
         let rest = function.rest.map(|index| index.saturating_sub(1));
@@ -361,7 +386,7 @@ impl ModuleBuilder<'_> {
                 }],
                 body: inner,
                 name: None,
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: None,
                 this_binding: ClosureThis::Forwarded,
                 span,

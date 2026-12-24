@@ -312,6 +312,15 @@ pub struct RecordReadFacts {
     /// The values a type assertion (`x!`, `x as T`) types as present although
     /// `x` may be absent. An assertion does nothing at run time.
     pub asserted_present: HashSet<SourceSpan>,
+    /// The reads of a list element or a record entry a type assertion types as
+    /// present, by their own span.
+    pub asserted_reads: HashSet<SourceSpan>,
+    /// The declarations of the `number` locals given an asserted read: a missing
+    /// one is the number hole.
+    pub hole_locals: HashSet<SourceSpan>,
+    /// The declarations of the assertion views (`const view = erased as T`),
+    /// with the asserted type; see `lowering::assertion_views`.
+    pub assertion_views: HashMap<SourceSpan, TypeId>,
     /// The expressions used where JavaScript needs an object.
     pub object_positions: HashMap<SourceSpan, ObjectPosition>,
 }
@@ -330,6 +339,9 @@ pub enum ObjectUse {
     Destructure,
     /// `key in x`, with the key when the source spells it.
     Contains(Option<String>),
+    /// `f(x)`, `return x`, `{ name: x }`: `x`, asserted present, is handed on
+    /// where its type is required. Holds the source of `x`.
+    HandOver(String),
     /// Any other, whose message does not name the value.
     Other(String),
 }
@@ -354,6 +366,7 @@ impl ObjectUse {
                 format!("Cannot use 'in' operator to search for '{key}' in {value}")
             }
             Self::Contains(None) => format!("Cannot use 'in' operator to search in {value}"),
+            Self::HandOver(source) => format!("{source} is {value} where a value is required"),
             Self::Other(message) => message.clone(),
         }
     }
@@ -579,7 +592,17 @@ pub struct HirCtx {
     /// `class_type_params`. A `new C(..)` lowered while `C` is still pending
     /// (inside its own body, or earlier in an import cycle) types its
     /// arguments from these.
-    pub class_constructor_params: HashMap<smelt_hir::Symbol, Vec<TypeId>>,
+    pub class_constructor_params: HashMap<smelt_hir::Symbol, crate::lowering::DeclaredParams>,
+    /// The class each class names in its `extends` clause, and the type arguments
+    /// it gives it, recorded with its members before any class lowers.
+    pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// What a method's `this is T` or `asserts this is T` proves of its receiver:
+    /// `T`, by class, method and whether it asserts.
+    pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
+    /// The members each class itself declares, by class and member name: the
+    /// type with `this` as a type parameter, `None` for a member that does not
+    /// mention `this` (see `lowering/this_types.rs`).
+    pub this_members: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), Option<TypeId>>,
     /// The interface synthesized for a mapped utility over record `X` (see
     /// `ty/annotations/derived_records.rs`), keyed by `X`'s type and the
     /// derived property list. Crate-wide so every module spelling the same
@@ -901,6 +924,9 @@ impl HirCtx {
             class_type_params: HashMap::new(),
             recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
+            class_bases: HashMap::new(),
+            receiver_predicates: HashMap::new(),
+            this_members: HashMap::new(),
             derived_records: HashMap::new(),
             erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),

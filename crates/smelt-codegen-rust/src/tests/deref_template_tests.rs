@@ -35,13 +35,17 @@ const REVIEWED: &[(&str, &str)] = &[
     // An `Rc<dyn Fn ..>` callback handle, borrowed as `&dyn Fn`.
     ("function_adapter.rs", "&*{}"),
     ("proto_argument.rs", "&*({value})"),
+    ("bound_dispatch.rs", "&*smelt_arg_{index}"),
+    ("virtual_slots.rs", "&*({})"),
     ("callback_handle.rs", "&*({owned})"),
     ("callback_handle.rs", "&*{place_expr}"),
     ("function_name.rs", "&*{})"),
+    ("function_name.rs", "&*{}.callback)"),
     // A boxed error or panic payload (`Box<dyn Error>`, `Box<dyn Any>`).
     ("throw.rs", "&*{error_text})"),
     ("async_op.rs", "&*smelt_error)); }} }})); () }}"),
     ("async_op.rs", "&*{payload})"),
+    ("calls.rs", "&*__smelt_panic)"),
     ("thrown.rs", "&*{})"),
     ("thrown.rs", "&*{panic_text})"),
     // A `SmeltRegExp`'s `source` and `flags`, which are `String`s.

@@ -135,7 +135,6 @@ fn main (FuncId(10)) -> None
     %5 = list_push move %4, 1.0
     %6 = closure ClosureId(0) []
     %0 = move %6
-    %1 = "hello"
     %7 = global_get #3
     %8 = global_get #4
     %9 = global_set #1 = 10.0

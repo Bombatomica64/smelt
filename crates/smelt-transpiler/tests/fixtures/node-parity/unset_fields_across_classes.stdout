@@ -1,0 +1,11 @@
+sub true unset
+sub false set
+true other 1 true 1
+true low low
+1 true 1
+5
+true 2 2
+true b
+true c
+false true 2
+4 4

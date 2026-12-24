@@ -216,3 +216,23 @@ fn frozen_literals_keep_their_level_at_a_named_type() -> TestResult {
         format!("a frozen literal is built as a dictionary:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: `===`, `==`, `Object.is` and their negations,
+/// `includes`, `indexOf` and `lastIndexOf` between an interface, a class
+/// instance and a function, of which either side may be `undefined`, `null` or
+/// both. Representation: no operand is rebuilt as the other side's type.
+#[test]
+fn identity_across_types() -> TestResult {
+    let program = verified_program("identity_across_types", &[])?;
+    let compared = program
+        .split("fn all(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}").next())
+        .unwrap_or_default();
+    ensure(
+        !compared.is_empty()
+            && !compared.contains("KnotInner {")
+            && !compared.contains("LoopInner {"),
+        format!("a side is rebuilt to be compared:\n{compared}"),
+    )
+}

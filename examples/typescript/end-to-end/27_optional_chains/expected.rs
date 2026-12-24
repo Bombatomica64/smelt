@@ -831,14 +831,14 @@ fn main() {
     let score: Option<f64>;
     let label: Option<JsString>;
     let _smelt_tmp_11: Option<SmeltList<f64>>;
-    let _smelt_tmp_6: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
+    let _smelt_tmp_6: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items });
     let _smelt_tmp_7: User = User::new(JsString::from("Ada"), _smelt_tmp_6);
     present = Some(_smelt_tmp_7);
     missing = None::<User>;
     name = present.clone().as_ref().map(|_smelt_value| _smelt_value.name.clone());
     absent_name = missing.as_ref().map(|_smelt_value| _smelt_value.name.clone());
     _smelt_tmp_11 = present.clone().as_ref().map(|_smelt_value| _smelt_value.scores.clone());
-    score = _smelt_tmp_11.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned()));
+    score = _smelt_tmp_11.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value))));
     label = present.as_ref().map(|_smelt_value| _smelt_value.label());
     let _ = { smelt_console_log(format_args!("{}", match &name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &absent_name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
@@ -851,7 +851,7 @@ impl User {
     fn new(name: JsString, scores: SmeltList<f64>) -> Self {
     let mut this: Self = User { name: JsString::new(), scores: SmeltList::new(Vec::<f64>::new()) };
     this.name = name;
-    this.scores = Into::<SmeltList<_>>::into(scores);
+    this.scores = scores;
     return this;
     }
     fn label(&self) -> JsString {

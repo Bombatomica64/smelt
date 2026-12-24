@@ -97,7 +97,7 @@ impl ModuleBuilder<'_> {
     ///
     /// Two functions may each declare `class Data`: they are different classes,
     /// and the name means this one until the enclosing lexical scope ends.
-    fn shadow_outer_class(&mut self, class: &oxc::ast::ast::Class<'_>) {
+    pub(in crate::lowering) fn shadow_outer_class(&mut self, class: &oxc::ast::ast::Class<'_>) {
         let Some(id) = &class.id else {
             return;
         };
@@ -197,8 +197,8 @@ impl ModuleBuilder<'_> {
             }
             Statement::ClassDeclaration(class) => {
                 self.shadow_outer_class(class);
-                if !self.conditional_class_declaration(class)? {
-                    let item = self.class_declaration(class)?;
+                if !self.conditional_class_declaration(class, body)? {
+                    let item = self.class_declaration_in(class, body)?;
                     self.touch_class_static_initializers(item, body, block);
                     self.evaluate_class_statics(item, class, body)?;
                 }
@@ -238,7 +238,7 @@ impl ModuleBuilder<'_> {
                 let value = return_stmt
                     .argument
                     .as_ref()
-                    .map(|argument| self.expression_with_hint(argument, body, return_hint))
+                    .map(|argument| self.expression_at_slot(argument, body, return_hint))
                     .transpose()?
                     .map(|value| self.absent_static_at_slot(value, return_hint, body))
                     .transpose()?;
@@ -420,13 +420,15 @@ impl ModuleBuilder<'_> {
                     // A Map or Set, or a fresh iterator over one
                     // (`map.entries()`), is walked live by position: no
                     // iterator object, and entries added meanwhile are seen.
-                    if let Some((collection, op, set, item_ty)) =
-                        this.collection_for_of_source(iter, body)
-                    {
-                        this.lower_collection_for_of(
-                            for_stmt, collection, op, set, item_ty, body, block,
+                    if let Some(walk) = this.collection_walk(iter, body) {
+                        let (pat, loop_body) = this.for_binding_and_body(
+                            &for_stmt.left,
+                            for_stmt.r#await,
+                            &for_stmt.body,
+                            walk,
+                            body,
                         )?;
-                        return Ok(None);
+                        return Ok(Some((pat, walk, loop_body)));
                     }
                     // An object iterates through its `[Symbol.iterator]()`:
                     // a generator, or a hand-written iterator driven as one
@@ -513,6 +515,8 @@ impl ModuleBuilder<'_> {
                 // through the general `===` chain, in a labelled region its
                 // `break` leaves.
                 let scrutinee = self.expression(&switch_stmt.discriminant, body)?;
+                // A label is compared with the value the place holds now.
+                let scrutinee = body.unnarrowed(scrutinee);
                 let scrutinee = self.asserted_read_or_absent(scrutinee, body);
                 // The cases share one scope, which ends with the switch.
                 let saved = self.scope.snapshot_bindings();

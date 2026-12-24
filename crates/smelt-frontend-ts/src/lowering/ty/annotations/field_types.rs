@@ -424,17 +424,11 @@ impl ModuleBuilder<'_> {
             // imported base resolve back to the importing module's own
             // subclass and the chain walk below never terminated.
             .or_else(|| self.classes.base_of_symbol(name).cloned())
+            .or_else(|| self.types.class_base_ahead(name).cloned())
         {
-            let substitutions = self.type_argument_substitution(
-                &self
-                    .class_by_symbol(name)
-                    .map_or_default(|class| class.type_params.clone()),
-                args,
-                self.span(0, 0),
-            )?;
             let base_args: Vec<_> = base_args
                 .into_iter()
-                .map(|arg| self.substitute_type_params(arg, &substitutions))
+                .map(|arg| self.substitute_type_params(arg, &class_substitutions))
                 .collect();
             let base_ty = self.ctx.krate.types.intern(Type::Class {
                 name: base,

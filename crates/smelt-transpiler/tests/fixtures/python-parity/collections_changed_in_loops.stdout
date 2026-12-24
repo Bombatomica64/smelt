@@ -1,0 +1,62 @@
+keys 1 delete ['k0'] raised dictionary changed size during iteration
+keys 3 delete ['k0'] raised dictionary changed size during iteration
+keys 20 delete ['k0'] raised dictionary changed size during iteration
+keys 1 pop ['k0'] raised dictionary changed size during iteration
+keys 3 pop ['k0'] raised dictionary changed size during iteration
+keys 20 pop ['k0'] raised dictionary changed size during iteration
+keys 1 add ['k0'] raised dictionary changed size during iteration
+keys 3 add ['k0'] raised dictionary changed size during iteration
+keys 20 add ['k0'] raised dictionary changed size during iteration
+keys 1 clear ['k0'] raised dictionary changed size during iteration
+keys 3 clear ['k0'] raised dictionary changed size during iteration
+keys 20 clear ['k0'] raised dictionary changed size during iteration
+keys 1 update ['k0'] raised dictionary changed size during iteration
+keys 3 update ['k0'] raised dictionary changed size during iteration
+keys 20 update ['k0'] raised dictionary changed size during iteration
+keys 1 setdefault ['k0'] raised dictionary changed size during iteration
+keys 3 setdefault ['k0'] raised dictionary changed size during iteration
+keys 20 setdefault ['k0'] raised dictionary changed size during iteration
+keys 1 popitem ['k0'] raised dictionary changed size during iteration
+keys 3 popitem ['k0'] raised dictionary changed size during iteration
+keys 20 popitem ['k0'] raised dictionary changed size during iteration
+keys 1 replace ['k0'] {'k0': 100}
+keys 3 replace ['k0', 'k1', 'k2'] {'k0': 100, 'k1': 100, 'k2': 100}
+keys 20 replace ['k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k17', 'k18', 'k19'] {'k0': 100, 'k1': 100, 'k2': 100, 'k3': 100, 'k4': 100, 'k5': 100, 'k6': 100, 'k7': 100, 'k8': 100, 'k9': 100, 'k10': 100, 'k11': 100, 'k12': 100, 'k13': 100, 'k14': 100, 'k15': 100, 'k16': 100, 'k17': 100, 'k18': 100, 'k19': 100}
+keys 1 nothing ['k0'] {'k0': 0}
+keys 3 nothing ['k0', 'k1', 'k2'] {'k0': 0, 'k1': 1, 'k2': 2}
+keys 20 nothing ['k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k17', 'k18', 'k19'] {'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, 'k8': 8, 'k9': 9, 'k10': 10, 'k11': 11, 'k12': 12, 'k13': 13, 'k14': 14, 'k15': 15, 'k16': 16, 'k17': 17, 'k18': 18, 'k19': 19}
+k0 0
+k1 1
+k2 2
+items dictionary changed size during iteration
+values dictionary changed size during iteration
+keys dictionary changed size during iteration
+{'k2': 2, 'k3': 3, 'z': 1}
+1 ['k0'] dictionary keys changed during iteration
+2 ['k0', 'k1'] dictionary keys changed during iteration
+3 ['k0', 'k1', 'k2'] dictionary keys changed during iteration
+['k0'] dictionary keys changed during iteration
+ended | dictionary changed size during iteration
+discard Set changed size during iteration
+remove Set changed size during iteration
+add Set changed size during iteration
+clear Set changed size during iteration
+none ended
+{"k2'": 3, "k4'": 5}
+0
+['k0k0', 'k0k1', 'k0k2', 'k1k0', 'k1k1'] dictionary changed size during iteration
+['k1k1', 'k1k2'] dictionary changed size during iteration
+3 dictionary changed size during iteration {'b': 2}
+callback dictionary changed size during iteration
+alias dictionary changed size during iteration
+holder dictionary changed size during iteration
+list dictionary changed size during iteration 2
+dict dictionary changed size during iteration
+1
+generator dictionary changed size during iteration
+early dictionary changed size during iteration
+k0
+walk dictionary changed size during iteration
+{1: 'a', 2: 'c'}
+{0: '0', 60: '60', 120: '120', 180: '180', 240: 'replaced', 1: 'again'} False again 6
+(1, 'again') (240, 'replaced')

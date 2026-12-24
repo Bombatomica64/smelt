@@ -1,0 +1,4 @@
+class getter 1 1 true
+other name 2 2 true
+literal getter 4 4
+keys b a,b {"b":"y"} true

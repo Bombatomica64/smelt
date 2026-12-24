@@ -399,7 +399,6 @@ fn main (FuncId(11)) -> None throws
     %56 = closure_call move %6()
     %57 = call @console_log(move %56) -> bb18
   bb18:
-    %7 = ["get", "post"]
     %59 = call fn8() -> bb19
   bb19:
     %8 = move %59

@@ -1,4 +1,5 @@
-//! Removes a branch whose test has one possible answer.
+//! Removes a branch whose test has one possible answer, or whose answers do the
+//! same.
 //!
 //! ```ts
 //! function first(xs: string[]): string[] {
@@ -33,8 +34,15 @@
 //! * a tag test on an optional: `unknown_is Null` is `is_none()`, which holds for
 //!   `undefined` too, so nothing here answers it.
 //!
-//! Python bodies are left alone: an empty list, and an instance with `__bool__`,
+//! Python bodies ask these tests: an empty list, and an instance with `__bool__`,
 //! can be false there.
+//!
+//! # What makes a test pointless
+//!
+//! Both arms reach the same block through blocks that do nothing
+//! ([`Tests::is_pointless`]): `if (c) { n = 1 } else { n = 2 }` once nothing
+//! reads `n`. Asking whether a JavaScript value is truthy runs no source code;
+//! in Python only a `bool` is sure not to.
 //!
 //! The temporaries that computed a settled test have no other reader;
 //! [`super::MoveOnLastUse`] drops the ones whose computation does nothing else.
@@ -49,7 +57,8 @@ use super::Pass;
 use crate::definite_assignment::yield_edges;
 use crate::reachability::settle_body;
 use crate::{
-    BlockId, Body, Constant, LocalId, Mir, MirBodyMut, Operand, Rvalue, Statement, Terminator,
+    BlockId, Body, Constant, LocalId, LocalInit, Mir, MirBodyMut, Operand, Rvalue, Statement,
+    Terminator,
 };
 
 /// See the module docs.
@@ -62,23 +71,21 @@ impl Pass for DecidedBranch {
         let functions = mir
             .functions
             .iter_mut()
-            .filter(|function| function.language == Language::TypeScript)
-            .map(crate::MirFunction::as_mir_body_mut);
+            .map(|function| (function.language, function.as_mir_body_mut()));
         let closures = mir
             .closures
             .iter_mut()
-            .filter(|closure| closure.language == Language::TypeScript)
-            .map(crate::MirClosure::as_mir_body_mut);
+            .map(|closure| (closure.language, closure.as_mir_body_mut()));
         let mut changed = false;
-        for body in functions.chain(closures) {
-            changed |= run_body(body, types);
+        for (language, body) in functions.chain(closures) {
+            changed |= run_body(body, types, language);
         }
         changed
     }
 }
 
 /// Settles the decided branches of one body. Returns whether there were any.
-fn run_body(body: MirBodyMut<'_>, types: &TypeInterner) -> bool {
+fn run_body(body: MirBodyMut<'_>, types: &TypeInterner, language: Language) -> bool {
     let MirBodyMut {
         locals,
         blocks,
@@ -90,7 +97,22 @@ fn run_body(body: MirBodyMut<'_>, types: &TypeInterner) -> bool {
         blocks
             .iter()
             .filter_map(|block| match &block.terminator {
-                Some(Terminator::Switch { cond, .. }) => Some((block.id, tests.truth(cond)?)),
+                Some(Terminator::Switch {
+                    cond,
+                    then_block,
+                    else_block,
+                }) => {
+                    let javascript = language == Language::TypeScript;
+                    let answer = if tests.is_pointless(cond, [*then_block, *else_block], javascript)
+                    {
+                        true
+                    } else if javascript {
+                        tests.truth(cond)?
+                    } else {
+                        return None;
+                    };
+                    Some((block.id, answer))
+                }
                 _ => None,
             })
             .collect()
@@ -152,9 +174,7 @@ impl<'a> Tests<'a> {
             .flat_map(|block| {
                 let yields = block.statements.iter().flat_map(yield_edges);
                 let ends = block.terminator.iter().flat_map(Terminator::edges);
-                yields
-                    .filter_map(|(_, defines)| defines)
-                    .chain(ends.filter_map(|edge| edge.defines))
+                yields.chain(ends).filter_map(|edge| edge.defines)
             })
             .collect();
         let values = body
@@ -176,6 +196,37 @@ impl<'a> Tests<'a> {
             types,
             values,
         }
+    }
+
+    /// Whether both `arms` of a test of `cond` reach the same block without
+    /// doing anything, and asking runs no source code and cannot throw.
+    fn is_pointless(&self, cond: &Operand, arms: [BlockId; 2], javascript: bool) -> bool {
+        let [then_end, else_end] = arms.map(|arm| self.first_that_does_something(arm));
+        let asks_nothing = match cond {
+            Operand::Const(_) => true,
+            Operand::Copy(_) | Operand::Move(_) => cond
+                .local()
+                .and_then(|local| self.body.local_decl(local))
+                .is_some_and(|decl| {
+                    matches!(decl.init, LocalInit::Definite)
+                        && (javascript || self.types.get(decl.ty) == Some(&Type::Bool))
+                }),
+        };
+        asks_nothing && then_end == else_end
+    }
+
+    /// The block control reaches from `from` past the empty blocks that only
+    /// jump on.
+    fn first_that_does_something(&self, from: BlockId) -> BlockId {
+        let mut at = from;
+        for _ in self.body.blocks {
+            let next = self.body.blocks.iter().find(|block| block.id == at);
+            match next.map(|block| (block.statements.as_slice(), &block.terminator)) {
+                Some(([], Some(Terminator::Goto(target)))) => at = *target,
+                _ => break,
+            }
+        }
+        at
     }
 
     /// Whether `operand` is truthy, where that is the same on every run.

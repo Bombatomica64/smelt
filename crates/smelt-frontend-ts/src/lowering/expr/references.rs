@@ -466,7 +466,7 @@ impl ModuleBuilder<'_> {
         // value instead (see `lowering::assertion_views`).
         let ty = self
             .narrowed_type(name)
-            .or_else(|| self.scope.assertion_view(local, name))
+            .or_else(|| self.assertion_view(local, body))
             .unwrap_or(base_ty);
         let local_expr = body.push_expr(Expr {
             kind: ExprKind::Local(local),
@@ -2254,7 +2254,7 @@ impl ModuleBuilder<'_> {
                 name: None,
                 // The item's own `Function.length`, truncated wrapper included:
                 // capping the Rust arity does not change the JavaScript value.
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: if truncated { None } else { Some(item) },
                 // A function item's value wrapper forwards its call's receiver
                 // to the item: it is not a JavaScript function of its own.
@@ -2397,7 +2397,7 @@ impl ModuleBuilder<'_> {
                 captures: Vec::new(),
                 body: body_id,
                 name: None,
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: Some(item),
                 this_binding: smelt_hir::ClosureThis::Forwarded,
                 span,

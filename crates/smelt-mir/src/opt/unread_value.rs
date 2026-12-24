@@ -26,9 +26,11 @@
 //! The writes of a local nothing reads go together or not at all, so that no
 //! branch is left empty beside one that still writes.
 //!
-//! A source binding that names a constant, or the result of a computation that
-//! stays, keeps it: `const answer = ask();` computes nothing the bare call does
-//! not, and the generated code reads better with the name.
+//! A source binding that names the result of a computation that stays keeps it:
+//! `const answer = ask();` computes nothing the bare call does not, and the
+//! generated code reads better with the name. No other name is kept: a module's
+//! `const LIMIT = 10` its functions read is their constant or a global, and the
+//! module body binds a second one nothing reads.
 //!
 //! # What does nothing else
 //!
@@ -43,7 +45,21 @@
 //! * A read of a field **stored** by the class that declares it, where no getter
 //!   of that name exists in the program. A getter can be on a subclass, and an
 //!   interface can be answered by one, so the name alone decides.
-//! * A constant, or a list, tuple or record of constants, in a temporary.
+//! * A constant.
+//! * A list, tuple, set, map or record whose items *fit* ([`Effects::fits`]):
+//!   the emitter converts each item to the slot it goes in, so an item has the
+//!   slot's type, or the slot is an optional or a union that holds that type, or
+//!   an erased one a primitive goes in.
+//!   Python hashes a set's items and a map's keys, and only a number, a string
+//!   and a boolean are sure to have a hash that runs no source code.
+//! * A closure, whose captures fit in the same way. Making it runs none of its
+//!   body.
+//! * A copy of a list and two lists joined, at the same type; in TypeScript also
+//!   a set of a list's items. Spreading any other value runs its iterator.
+//! * In TypeScript, a new symbol, a date and an operator on numbers, strings and
+//!   booleans ([`Effects::is_js_scalar`]). `1n / 0n` and `"" + symbol` throw, an
+//!   object's `valueOf` runs, and Python's `1 / 0` raises.
+//! * A `RegExp` whose constant pattern and flags compile.
 //! * In TypeScript, a length and a test ([`Effects::only_tests`]) of locals
 //!   already read. Python's can call `__len__`, `__eq__` and `__bool__`.
 //!
@@ -52,9 +68,13 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{BinOp, Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner, UnaryOp};
+use smelt_hir::{
+    BinOp, Language, PrimitiveCastOp, Symbol, SymbolInterner, Type, TypeId, TypeInterner, UnaryOp,
+};
+use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 
-use super::liveness::{Liveness, LocalSet, Point};
+use crate::flow_graph::LocalSet;
+use crate::flow_graph::liveness::{Liveness, Point};
 use crate::{
     BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, MirClass, Operand, Place,
     Rvalue, Statement,
@@ -103,7 +123,7 @@ struct Uses {
     /// The locals a write that stays gives a value: a computation that does
     /// something, or the name of one's result.
     computed: LocalSet,
-    /// The locals that hold a constant or the result of a computation, which
+    /// The locals that hold the result of a computation that stays, which
     /// temporaries can hand on: `%4 = ask(); %3 = %4;`.
     results: LocalSet,
 }
@@ -124,11 +144,7 @@ impl Uses {
                     uses.reassigned.insert(dest);
                 }
                 match statement.value() {
-                    Some(value) if effects.none(dest, value) => {
-                        if is_constant(value) {
-                            uses.results.insert(dest);
-                        }
-                    }
+                    Some(value) if effects.none(dest, value) => {}
                     Some(_) | None => {
                         uses.computed.insert(dest);
                         uses.results.insert(dest);
@@ -192,8 +208,8 @@ impl Uses {
         (!some_write_stays && !names_result && effects.none(dest, value)).then_some(dest)
     }
 
-    /// Whether `value` is a temporary that holds a constant or the result of a
-    /// computation that stays.
+    /// Whether `value` is a temporary that holds the result of a computation
+    /// that stays.
     fn takes_result(&self, value: &Rvalue, effects: &Effects<'_>) -> bool {
         let Rvalue::Use(operand) = value else {
             return false;
@@ -230,6 +246,10 @@ impl StoredFields {
 pub(super) struct Effects<'a> {
     /// The type table.
     pub(super) types: &'a TypeInterner,
+    /// The program's names.
+    pub(super) symbols: &'a SymbolInterner,
+    /// By position in the program's closures, the types of their captures.
+    pub(super) captures: &'a [Vec<TypeId>],
     /// The fields a read of which only loads a value.
     pub(super) fields: &'a StoredFields,
     /// The body's locals.
@@ -258,9 +278,177 @@ impl Effects<'_> {
                 Place::Field { base, field } => self.loads_field(*base, *field),
                 Place::Index { .. } | Place::Global { .. } => false,
             },
-            _ if is_constant(value) => self.is_temp(dest),
-            _ => self.language == Language::TypeScript && self.only_tests(value),
+            Rvalue::Use(Operand::Const(_)) => true,
+            Rvalue::List(items) | Rvalue::Tuple(items) | Rvalue::Set(items) => {
+                are_constant(items) || self.items_fit(items, decl.ty, value)
+            }
+            Rvalue::Dict(entries) => self.entries_fit(entries, decl.ty),
+            Rvalue::Closure { id, captures } => {
+                self.captures.get(id.index()).is_some_and(|slots| {
+                    slots.len() == captures.len()
+                        && captures
+                            .iter()
+                            .zip(slots)
+                            .all(|(operand, slot)| self.fits(operand, *slot))
+                })
+            }
+            Rvalue::ListCopy { list } => self.is_list_of_type(list, decl.ty),
+            Rvalue::ListConcat { left, right } => {
+                self.is_list_of_type(left, decl.ty) && self.is_list_of_type(right, decl.ty)
+            }
+            _ => self.language == Language::TypeScript && self.only_makes_js(value, decl.ty),
         }
+    }
+
+    /// Whether `value` is one of the values only TypeScript makes without
+    /// running source code, assigned to a local of type `dest_ty`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an allowlist: a value not proven to do nothing stays"
+    )]
+    fn only_makes_js(&self, value: &Rvalue, dest_ty: TypeId) -> bool {
+        match value {
+            Rvalue::ListToSet { list } => {
+                let item = list
+                    .local()
+                    .and_then(|local| self.types.get(self.bound_type(local)?));
+                matches!(
+                    (item, self.types.get(dest_ty)),
+                    (Some(Type::List(from)), Some(Type::Set(to))) if from == to
+                )
+            }
+            Rvalue::SymbolUnique { .. } => true,
+            Rvalue::SymbolDescribed { description, .. } => self.is_js_scalar(description),
+            Rvalue::DateFromValue { value: time } => self.is_js_scalar(time),
+            Rvalue::Unary { operand, .. } if self.is_js_scalar(operand) => true,
+            Rvalue::Binary { lhs, rhs, .. } if self.is_js_scalar(lhs) && self.is_js_scalar(rhs) => {
+                true
+            }
+            Rvalue::ExternalClassInstance { class, args } => {
+                self.symbols.get(*class).and_then(typescript_stdlib_class)
+                    == Some(StdlibClass::RegExp)
+                    && is_valid_regexp(args)
+            }
+            _ => self.only_tests(value),
+        }
+    }
+
+    /// Whether every item of the list, tuple or set `value` fits its slot in a
+    /// value of type `ty`.
+    fn items_fit(&self, items: &[Operand], ty: TypeId, value: &Rvalue) -> bool {
+        match self.types.get(ty) {
+            Some(Type::Optional(inner, _)) => self.items_fit(items, *inner, value),
+            Some(Type::List(item) | Type::Set(item)) => {
+                let hashed = matches!(value, Rvalue::Set(_));
+                items.iter().all(|operand| {
+                    self.fits(operand, *item) && (!hashed || self.hashes_inertly(operand))
+                })
+            }
+            Some(Type::Tuple(slots)) => {
+                slots.len() == items.len()
+                    && items
+                        .iter()
+                        .zip(slots)
+                        .all(|(operand, slot)| self.fits(operand, *slot))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether every key and value of a map or record literal fits its slot in
+    /// a value of type `ty`.
+    fn entries_fit(&self, entries: &[(Operand, Operand)], ty: TypeId) -> bool {
+        let constant = entries
+            .iter()
+            .all(|(key, value)| is_constant(key) && is_constant(value));
+        constant
+            || match self.types.get(ty) {
+                Some(Type::Optional(inner, _)) => self.entries_fit(entries, *inner),
+                Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
+                    entries.iter().all(|(key, value)| {
+                        self.fits(key, *key_ty)
+                            && self.hashes_inertly(key)
+                            && self.fits(value, *value_ty)
+                    })
+                }
+                _ => false,
+            }
+    }
+
+    /// Whether `operand` goes into a slot of type `slot` without a conversion
+    /// that can throw: a constant, or a bound local of that type or of one the
+    /// optional, union or erased `slot` holds as it is.
+    fn fits(&self, operand: &Operand, slot: TypeId) -> bool {
+        is_constant(operand)
+            || operand
+                .local()
+                .and_then(|local| self.bound_type(local))
+                .is_some_and(|ty| self.holds(slot, ty))
+    }
+
+    /// Whether a slot of type `slot` holds a value of type `ty` as it is.
+    fn holds(&self, slot: TypeId, ty: TypeId) -> bool {
+        slot == ty
+            || match self.types.get(slot) {
+                Some(Type::Optional(inner, _)) => self.holds(*inner, ty),
+                Some(Type::Union(arms)) => arms.contains(&ty),
+                // Erasing a primitive only tags it.
+                Some(Type::Unknown) => matches!(
+                    self.types.get(ty),
+                    Some(Type::Bool | Type::Int | Type::Float | Type::String)
+                ),
+                _ => false,
+            }
+    }
+
+    /// Whether `operand` can be a set's item or a map's key without running
+    /// source code. JavaScript compares keys itself; Python asks the key's
+    /// `__hash__`, which a list does not have and a class can define.
+    fn hashes_inertly(&self, operand: &Operand) -> bool {
+        self.language == Language::TypeScript
+            || is_constant(operand)
+            || self.operand_type(operand).is_some_and(|ty| {
+                matches!(
+                    ty,
+                    Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr
+                )
+            })
+    }
+
+    /// Whether `operand` is a bound list of type `ty`.
+    fn is_list_of_type(&self, operand: &Operand, ty: TypeId) -> bool {
+        matches!(self.types.get(ty), Some(Type::List(_)))
+            && operand
+                .local()
+                .is_some_and(|local| self.bound_type(local) == Some(ty))
+    }
+
+    /// Whether `operand` is a JavaScript number, string, boolean or absent
+    /// value, on which no operator throws or runs source code.
+    fn is_js_scalar(&self, operand: &Operand) -> bool {
+        if let Operand::Const(constant) = operand {
+            return match constant {
+                Constant::Bool(_)
+                | Constant::Int(_)
+                | Constant::Float(_)
+                | Constant::String(_)
+                | Constant::StringUnits(_)
+                | Constant::Undefined
+                | Constant::None => true,
+                Constant::BigInt(_) | Constant::PyInt(_) | Constant::Symbol(_) => false,
+            };
+        }
+        self.operand_type(operand).is_some_and(|ty| {
+            matches!(
+                ty,
+                Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::String
+            )
+        })
+    }
+
+    /// The type of the bound local `operand` names directly.
+    fn operand_type(&self, operand: &Operand) -> Option<&Type> {
+        self.types.get(self.bound_type(operand.local()?)?)
     }
 
     /// Whether `value` measures or tests locals already read, in a way that
@@ -343,14 +531,38 @@ impl Effects<'_> {
     }
 }
 
-/// Whether `value` is a constant, or a list, tuple or record of constants.
-fn is_constant(value: &Rvalue) -> bool {
-    let mut constant = matches!(
-        value,
-        Rvalue::Use(_) | Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_)
-    );
-    value.reads(|operand| constant &= matches!(operand, Operand::Const(_)));
-    constant
+/// Whether `operand` is a constant.
+const fn is_constant(operand: &Operand) -> bool {
+    matches!(operand, Operand::Const(_))
+}
+
+/// Whether `items` are all constants.
+fn are_constant(items: &[Operand]) -> bool {
+    items.iter().all(is_constant)
+}
+
+/// Whether `new RegExp(..args)` is known not to throw a `SyntaxError`: its
+/// pattern and flags are constants the runtime's own engine compiles. A regex
+/// literal has the same form, and the parser has already checked it.
+fn is_valid_regexp(args: &[Operand]) -> bool {
+    let [Operand::Const(Constant::String(pattern)), rest @ ..] = args else {
+        return false;
+    };
+    let flags = match rest {
+        [] => "",
+        [Operand::Const(Constant::String(flags))] => flags.as_str(),
+        _ => return false,
+    };
+    are_valid_flags(flags) && regress::Regex::with_flags(pattern, flags).is_ok()
+}
+
+/// Whether `flags` is a flag string `RegExp` accepts: known flags, each at most
+/// once, and not both `u` and `v`.
+fn are_valid_flags(flags: &str) -> bool {
+    let distinct: HashSet<char> = flags.chars().collect();
+    distinct.len() == flags.chars().count()
+        && distinct.iter().all(|flag| "dgimsuvy".contains(*flag))
+        && !(distinct.contains(&'u') && distinct.contains(&'v'))
 }
 
 #[cfg(test)]

@@ -74,7 +74,7 @@ impl FunctionEmitter<'_> {
             Place::Local(_) => {}
         }
 
-        let dest_ty = self.place_ty(place)?;
+        let dest_ty = self.written_place_ty(place)?;
         // `place = place + piece` on a string, as `smelt_mir::opt::AppendInPlace`
         // leaves it.
         if let Rvalue::Binary {
@@ -107,7 +107,7 @@ impl FunctionEmitter<'_> {
         });
         let rendered_value = match place {
             Place::Field { base, field } => {
-                self.slot_write_at_declared_abi(rendered?, self.local_decl(*base)?.ty, *field)?
+                self.slot_write_at_declared_abi(rendered?, self.slot_record_ty(*base)?, *field)?
             }
             Place::Local(_) | Place::Index { .. } | Place::Global { .. } => rendered?,
         };

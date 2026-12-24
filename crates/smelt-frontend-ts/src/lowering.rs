@@ -9,7 +9,9 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod compound_operators;
 mod conditional_base;
+mod declared_arguments;
 mod early_reads;
 mod erasure;
 mod function_consts;
@@ -48,6 +50,8 @@ mod stdlib_dispatch;
 mod super_method;
 mod support;
 mod symbol_consts;
+mod this_types;
+mod to_primitive;
 mod tuple_rest;
 mod ty;
 mod type_args;
@@ -58,6 +62,7 @@ mod unchecked_params;
 mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
+mod unset_fields;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
@@ -390,6 +395,15 @@ pub struct RestParam {
     index: usize,
     /// Element type accepted by each extra source-language argument.
     item_ty: smelt_hir::TypeId,
+}
+
+/// The parameters of a constructor or method, as its callers see them.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredParams {
+    /// The parameter types; a rest parameter's is the type of its list.
+    pub types: Vec<smelt_hir::TypeId>,
+    /// The position of the rest parameter.
+    pub rest: Option<usize>,
 }
 
 /// A lowered `extends Parent<Args...>` edge kept for lazy interface field lookup.
@@ -777,6 +791,7 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
@@ -1413,6 +1428,8 @@ struct ModuleBuilder<'ctx> {
     types: state::type_scope::TypeScope,
     /// Currently processing class name, if any.
     current_class: Option<String>,
+    /// What `this` names in a type annotation, inside a class ([`this_types`]).
+    this_type: Option<this_types::ThisType>,
     /// The class whose static field initializer is being lowered, if any.
     ///
     /// JavaScript evaluates a static initializer with `this` bound to the
@@ -1497,11 +1514,10 @@ struct ModuleBuilder<'ctx> {
     /// counter before and after lowering one operand answers that exactly,
     /// without re-walking the argument's syntax looking for the spelling.
     asymmetric_matchers_lowered: usize,
-    /// Binding span starts of locals widened to `T | undefined` because the
-    /// function assigns them a keyed read and tests their presence; see
-    /// `presence_tested_locals`. The value is the strongest presence test the
-    /// binding saw.
-    presence_widened_bindings: HashMap<u32, presence_tested_locals::PresenceTest>,
+    /// What the module tests for presence: the locals widened to
+    /// `T | undefined` for it, and the reads that keep their absent case; see
+    /// `presence_tested_locals`.
+    presence_tests: presence_tested_locals::PresenceTests,
     /// Binding span starts of locals whose elements are written with an `any`
     /// value, which hold erased elements; see `any_written_locals`.
     any_written_bindings: HashSet<u32>,

@@ -1,0 +1,6 @@
+2
+records read key-b
+true undefined
+delete read
+true
+delete skipped read

@@ -854,13 +854,13 @@ impl Router {
     fn route(&self, path: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_10: JsString;
     let _smelt_tmp_11: JsString;
-    let before: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(path.clone()) };
+    let before: JsString = ({ let smelt_field = self.0.borrow().pick.clone(); smelt_field })(path.clone());
     let _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: JsString = JsString::from("fast:") + &closure_arg_0;
     _smelt_tmp_1
     });
     self.0.borrow_mut().pick = _smelt_tmp_5.clone();
-    let after: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(path.clone()) };
+    let after: JsString = ({ let smelt_field = self.0.borrow().pick.clone(); smelt_field })(path.clone());
     let _smelt_tmp_7: JsString = self.0.borrow().log.clone();
     let _smelt_tmp_8: JsString = self.describe(path);
     self.0.borrow_mut().log = _smelt_tmp_7;

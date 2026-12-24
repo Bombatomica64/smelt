@@ -62,8 +62,7 @@ impl ModuleBuilder<'_> {
             &self.module_key,
             &self.ctx.exported_literals,
         );
-        self.presence_widened_bindings =
-            super::presence_tested_locals::presence_tested_keyed_bindings(program);
+        self.presence_tests = super::presence_tested_locals::presence_tests(program);
         self.collect_object_positions(program);
         let any_written = super::any_written_locals::any_written_bindings(program);
         self.any_written_bindings = any_written.bindings;
@@ -614,7 +613,7 @@ impl ModuleBuilder<'_> {
         }
         module.items.append(&mut self.overload_body_items);
         self.close_unchecked_generic_returns(&module.items);
-        self.record_module_exports(&module, signatures);
+        self.record_module_exports(program, &module, signatures);
 
         self.fn_ctx = outer_fn_ctx;
         // The body needs the async runtime when it awaits, or when it starts

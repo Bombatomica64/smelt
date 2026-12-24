@@ -5,6 +5,16 @@ same object 7
 null 2{"size":2,"rest":3}
 null or undefined 2
 undefined 2
+null, stored 2{"size":2,"rest":3}size,rest
+null or undefined, stored 2{"size":2,"rest":3}
+undefined, stored 2{"size":2,"none":[4]}
+null, among others 2{"value":7,"error":"late","size":2,"rest":3,"none":[4]}value,error,size,rest,none
+null or undefined, among others 2{"value":7,"error":"late","size":2,"rest":3,"none":[4]}
+undefined, among others {"value":7,"error":"late","size":2,"rest":3,"none":[4]}
+typed write {"extra":1,"size":4,"rest":null}{"extra":1,"size":4,"rest":null}
+write through the any {"extra":1,"size":2,"rest":"in","more":true}{"extra":1,"size":2,"rest":"in","more":true}extra,size,rest,more
+in a list, one object [{"extra":1,"size":5,"rest":3},{"extra":1,"size":5,"rest":3}]5true
+with a function 2[{"extra":1,"id":6}]6true
 other arm's value ebad
 null where undefined is v3
 in a list ebad,v1

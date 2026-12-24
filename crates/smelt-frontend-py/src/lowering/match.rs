@@ -34,6 +34,48 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `iter`, the value of `source`, as what a `for` clause steps through: a
+    /// live walk over a `dict`, a `set` or a view of a `dict` (`d.items()`), and
+    /// [`Self::for_iterable`] for everything else.
+    ///
+    /// The walk copies nothing, and raises `RuntimeError` when the loop changes
+    /// the collection's size, as `CPython`'s iterators do. A view is one only
+    /// where the source writes the call: `list(d.items())` lowers to the same
+    /// projection, and is the copy a program makes in order to change `d`.
+    fn walked_iterable(&mut self, source: &Expr, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let Some(lowered) = usize::try_from(iter.0).ok().and_then(|index| body.exprs.get(index)) else {
+            return iter;
+        };
+        let span = lowered.span;
+        let is_view = matches!(source, Expr::Call(call) if matches!(
+            call.func.as_ref(),
+            Expr::Attribute(attr) if matches!(attr.attr.as_str(), "keys" | "values" | "items")
+        ));
+        let (op, collection) = match lowered.kind {
+            ExprKind::DictProjection { op, dict } if is_view => (op, dict),
+            _ => (DictProjectionOp::Keys, iter),
+        };
+        let (set, yield_ty) = match self.ctx.krate.types.get(Self::expr_ty(body, collection)) {
+            Some(Type::Set(item)) => (true, *item),
+            Some(Type::Dict(key, value)) => {
+                let entry = (*key, *value);
+                (false, match op {
+                    DictProjectionOp::Values => entry.1,
+                    DictProjectionOp::Entries => self.intern_type(Type::Tuple(vec![entry.0, entry.1])),
+                    _ => entry.0,
+                })
+            }
+            _ => return self.for_iterable(iter, body),
+        };
+        let none_ty = self.intern_type(Type::UNDEFINED);
+        let ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
+        body.push_expr(HirExpr {
+            kind: ExprKind::CollectionIterator { op, set, checked: true, collection },
+            ty,
+            span,
+        })
+    }
+
     /// `iter` as the list a builtin that materializes its iterable reads
     /// (`zip`, `enumerate`): [`Self::for_iterable`], and a `str` as the list
     /// of its code points, one-character strings in order, as iterating a

@@ -9,6 +9,14 @@
 //! `optional_scalar_equality`, `optional_reference_equality`). Type
 //! preservation: neither side is erased, a union compares arm by arm.
 //!
+//! Objects of two types (a record and a class instance it was not built from)
+//! compare by identity too, each read at its own type: neither is rebuilt as
+//! the other. A record that names what it was built from has its own rule
+//! (`emitter::function_identity_eq`).
+//!
+//! `==` between objects of which one may be `null` and the other `undefined`:
+//! `loose_absent_objects`.
+//!
 //! `BinOp::Eq` is not answered here: `toEqual` compares by it, and there `NaN`
 //! is equal to `NaN` and two objects are equal by their contents.
 
@@ -28,6 +36,32 @@ enum PresentEquality {
     /// One test per way both values can be equal: a pattern for each value,
     /// binding [`LEFT`] and [`RIGHT`], and the test of the bound values.
     Arms(Vec<(String, String, String)>),
+}
+
+/// How two present numbers compare.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NumberRule {
+    /// `===`: `NaN` equals nothing.
+    Strict,
+    /// `includes` (SameValueZero): `NaN` equals `NaN`.
+    ZeroesEqual,
+    /// `Object.is` (SameValue): `NaN` equals `NaN`, and `0` is not `-0`.
+    ZeroesApart,
+}
+
+impl NumberRule {
+    /// The test of the numbers bound to [`LEFT`] and [`RIGHT`]; `None` where
+    /// Rust's own `==` answers.
+    fn test(self) -> Option<String> {
+        let nan = format!("({LEFT}.is_nan() && {RIGHT}.is_nan())");
+        match self {
+            Self::Strict => None,
+            Self::ZeroesEqual => Some(format!("{LEFT} == {RIGHT} || {nan}")),
+            Self::ZeroesApart => Some(format!(
+                "{nan} || ({LEFT} == {RIGHT} && {LEFT}.is_sign_negative() == {RIGHT}.is_sign_negative())"
+            )),
+        }
+    }
 }
 
 /// Which absences a value may have: `undefined`, then `null`.
@@ -56,9 +90,16 @@ const PRESENT: Absences = (false, false);
 /// Both absences.
 const BOTH: Absences = (true, true);
 
+/// Whether two values with these absences may both be absent and yet differ, one
+/// being `null` and the other `undefined`.
+fn tell_absences_apart(left: Absences, right: Absences) -> bool {
+    left == BOTH || right == BOTH || (left != right && left != PRESENT && right != PRESENT)
+}
+
 impl FunctionEmitter<'_> {
-    /// `lhs === rhs` or `lhs == rhs` (or a negation) over an optional pair of one
-    /// type; `None` for any other operator or pair.
+    /// `lhs === rhs`, `lhs == rhs` or `Object.is(lhs, rhs)` (or a negation) over an
+    /// optional pair of one type; `None` for any other operator or pair, and for
+    /// an `Object.is` that has no two absences to tell apart.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "single-shape recogniser: only the four source equalities compare here"
@@ -68,10 +109,15 @@ impl FunctionEmitter<'_> {
         op: smelt_hir::BinOp,
         lhs: &Operand,
         rhs: &Operand,
+        dest_ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
+        let is_same_value = matches!(
+            op,
+            smelt_hir::BinOp::StrictEq | smelt_hir::BinOp::StrictNotEq
+        );
         let (strict, negated) = match op {
-            smelt_hir::BinOp::JsStrictEq => (true, false),
-            smelt_hir::BinOp::JsStrictNotEq => (true, true),
+            smelt_hir::BinOp::JsStrictEq | smelt_hir::BinOp::StrictEq => (true, false),
+            smelt_hir::BinOp::JsStrictNotEq | smelt_hir::BinOp::StrictNotEq => (true, true),
             smelt_hir::BinOp::JsLooseEq => (false, false),
             smelt_hir::BinOp::JsLooseNotEq => (false, true),
             _ => return Ok(None),
@@ -79,16 +125,40 @@ impl FunctionEmitter<'_> {
         let (left_ty, right_ty) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
         let ((left_base, left), (right_base, right)) =
             (self.peel_absences(left_ty), self.peel_absences(right_ty));
-        if left == PRESENT && right == PRESENT {
+        if left == PRESENT && right == PRESENT || is_same_value && !tell_absences_apart(left, right)
+        {
             return Ok(None);
         }
         let scalar = crate::loose_equality::is_optional_scalar_pair(self.mir, left_ty, right_ty);
-        // `==` between two unions crosses their arms (`1 == "1"`).
         if !strict && !scalar {
-            return Ok(None);
+            // `==` between two unions crosses their arms (`1 == "1"`).
+            if !crate::loose_equality::is_optional_object_pair(self.mir, left_ty, right_ty) {
+                return Ok(None);
+            }
+            if left_base != right_base
+                || self
+                    .present_equality(left_base, NumberRule::Strict)
+                    .is_none()
+            {
+                return self
+                    .loose_object_equality(lhs, rhs, negated, dest_ty)
+                    .map(Some);
+            }
         }
+        let erased = || {
+            if is_same_value {
+                let same = self.erased_equality_text(smelt_hir::BinOp::StrictEq, lhs, rhs)?;
+                Ok(Self::negated_if(negated, same))
+            } else {
+                self.erased_strict_equality(lhs, rhs, negated)
+            }
+        };
         // Two values that are erased already compare as they are.
-        if strict && self.renders_erased(left_base)? && self.renders_erased(right_base)? {
+        if strict
+            && !is_same_value
+            && self.renders_erased(left_base)?
+            && self.renders_erased(right_base)?
+        {
             return self
                 .carrier_pair_equality((lhs, left), (rhs, right), negated)
                 .map(Some);
@@ -109,51 +179,109 @@ impl FunctionEmitter<'_> {
             && (self.has_dynamic_shape(left_base) || self.has_dynamic_shape(right_base))
         {
             // An `unknown`, or another union, may hold any value of the other side.
-            return self.erased_strict_equality(lhs, rhs, negated).map(Some);
+            return erased().map(Some);
+        } else if strict && self.is_object_pair(left_base, right_base) {
+            if self.renders_erased(left_base)? || self.renders_erased(right_base)? {
+                return erased().map(Some);
+            }
+            let sides = [(lhs, left_base, left), (rhs, right_base, right)];
+            let equality = self.object_pair_equality(left_base, right_base);
+            return self
+                .sides_equality(sides, &equality, true, negated)
+                .map(Some);
         } else {
             return Ok(None);
         };
-        // Two functions compare by the keys of their own rule.
-        if matches!(self.mir.types.get(base), Some(Type::Function(_))) {
+        // A function that is there may be a borrowed parameter, with no handle to
+        // wrap: the two compare by the keys of their own rule.
+        if (left == PRESENT || right == PRESENT)
+            && matches!(self.mir.types.get(base), Some(Type::Function(_)))
+        {
             return Ok(None);
         }
-        let Some(equality) = self.present_equality(base, false) else {
+        let numbers = if is_same_value {
+            NumberRule::ZeroesApart
+        } else {
+            NumberRule::Strict
+        };
+        let Some(equality) = self.present_equality(base, numbers) else {
             if self.concrete_union_members(base).is_none() && !self.has_dynamic_shape(base) {
                 return Ok(None);
             }
             // A type parameter, or an arm without a typed test: the erased
             // values compare, as two present ones do.
-            return self.erased_strict_equality(lhs, rhs, negated).map(Some);
+            return erased().map(Some);
         };
+        let sides = [(lhs, base, left), (rhs, base, right)];
+        self.sides_equality(sides, &equality, strict, negated)
+            .map(Some)
+    }
+
+    /// Whether values of these two types, when present, are objects compared by
+    /// which object they are; two functions compare by their own rule.
+    fn is_object_pair(&self, left: TypeId, right: TypeId) -> bool {
+        let is_function = |ty| matches!(self.mir.types.get(ty), Some(Type::Function(_)));
+        self.is_reference_type(left)
+            && self.is_reference_type(right)
+            && !(is_function(left) && is_function(right))
+    }
+
+    /// How a present value of type `left` compares with one of type `right`, two
+    /// types of objects: by identity, each read at its own type. Types whose
+    /// values have no identity to read never hold one object.
+    fn object_pair_equality(&self, left: TypeId, right: TypeId) -> PresentEquality {
+        let test = match (
+            self.identity_against(&RustExpr::path(LEFT), left, right),
+            self.identity_against(&RustExpr::path(RIGHT), right, left),
+        ) {
+            (Some(one), Some(other)) => format!(
+                "{} == {}",
+                one.as_binary_operand(),
+                other.as_binary_operand()
+            ),
+            _ => "false".to_owned(),
+        };
+        PresentEquality::Arms(vec![(LEFT.to_owned(), RIGHT.to_owned(), test)])
+    }
+
+    /// The equality, or its negation, of two sides: each an operand with the
+    /// type it has when present and the absences it may have. Two present values
+    /// compare by `equality`.
+    fn sides_equality(
+        &self,
+        [lhs, rhs]: [(&Operand, TypeId, Absences); 2],
+        equality: &PresentEquality,
+        strict: bool,
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let (left, right) = (lhs.2, rhs.2);
         // Both sides take one spelling: `Option<Option<T>>`, whose `None` is
         // `undefined` and `Some(None)` is `null`, when `===` has to tell the two
         // apart, else `Option<T>`.
-        let apart = strict
-            && (left == BOTH
-                || right == BOTH
-                || (left != right && left != PRESENT && right != PRESENT));
-        let side = |operand: &Operand, held: Absences| -> Result<RustExpr, EmitError> {
-            if held == PRESENT {
-                let present = self.value_at_type(operand, base)?;
-                let value = present.delimited();
-                return Ok(RustExpr::chain(if apart {
-                    format!("Some(Some({value}))")
-                } else {
-                    format!("Some({value})")
-                }));
-            }
-            let value = self.operand_value_place_expr(operand)?;
-            Ok(match (apart, held) {
-                (true, (true, false)) => value.cloned_value().postfix(".map(Some)"),
-                (true, (false, true)) => {
-                    RustExpr::chain(format!("Some({})", value.cloned_value().delimited()))
+        let apart = strict && tell_absences_apart(left, right);
+        let side =
+            |(operand, base, held): (&Operand, TypeId, Absences)| -> Result<RustExpr, EmitError> {
+                if held == PRESENT {
+                    let present = self.value_at_type(operand, base)?;
+                    let value = present.delimited();
+                    return Ok(RustExpr::chain(if apart {
+                        format!("Some(Some({value}))")
+                    } else {
+                        format!("Some({value})")
+                    }));
                 }
-                (false, (true, true)) => value.cloned_value().postfix(".flatten()"),
-                _ => value,
-            })
-        };
-        let (left_text, right_text) = (side(lhs, left)?, side(rhs, right)?);
-        Ok(Some(match equality {
+                let value = self.operand_value_place_expr(operand)?;
+                Ok(match (apart, held) {
+                    (true, (true, false)) => value.cloned_value().postfix(".map(Some)"),
+                    (true, (false, true)) => {
+                        RustExpr::chain(format!("Some({})", value.cloned_value().delimited()))
+                    }
+                    (false, (true, true)) => value.cloned_value().postfix(".flatten()"),
+                    _ => value,
+                })
+            };
+        let (left_text, right_text) = (side(lhs)?, side(rhs)?);
+        Ok(match equality {
             PresentEquality::Native => {
                 let sign = if negated { "!=" } else { "==" };
                 RustExpr::loose(format!(
@@ -167,11 +295,43 @@ impl FunctionEmitter<'_> {
                 RustExpr::atom(Self::optional_match(
                     &format!("&{}", left_text.tight()),
                     &format!("&{}", right_text.tight()),
-                    &arms,
+                    arms,
                     apart,
                 )),
             ),
-        }))
+        })
+    }
+
+    /// `lhs == rhs`, or its negation, over two objects that may be absent and
+    /// have no one typed test: they are both absent, or `===` holds.
+    fn loose_object_equality(
+        &self,
+        lhs: &Operand,
+        rhs: &Operand,
+        negated: bool,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let absent = |operand: &Operand| -> Result<String, EmitError> {
+            let (_, held) = self.peel_absences(self.operand_ty(operand)?);
+            let value = self.operand_value_place_expr(operand)?;
+            Ok(if held == BOTH {
+                format!(
+                    "!matches!({value}, Some(Some(_)))",
+                    value = value.delimited()
+                )
+            } else {
+                format!("{value}.is_none()", value = value.tight())
+            })
+        };
+        let (left, right) = (absent(lhs)?, absent(rhs)?);
+        let same = self.binary_expr(smelt_hir::BinOp::JsStrictEq, lhs, rhs, dest_ty)?;
+        Ok(Self::negated_if(
+            negated,
+            RustExpr::loose(format!(
+                "({left} && {right}) || {same}",
+                same = same.as_binary_operand()
+            )),
+        ))
     }
 
     /// `lhs === rhs`, or its negation, over two values whose present form is the
@@ -276,13 +436,18 @@ impl FunctionEmitter<'_> {
             let (left, right) = (RustExpr::path("smelt_item"), RustExpr::path("smelt_needle"));
             return Ok(self.identity_test(base, &left, &right));
         }
-        let arms = match self.present_equality(base, nan_equal) {
+        let numbers = if nan_equal {
+            NumberRule::ZeroesEqual
+        } else {
+            NumberRule::Strict
+        };
+        let arms = match self.present_equality(base, numbers) {
             Some(PresentEquality::Native) => return Ok(None),
             Some(PresentEquality::Arms(arms)) => arms,
             None if self.list_item_uses_same_value_zero(base) => vec![(
                 LEFT.to_owned(),
                 RIGHT.to_owned(),
-                self.carrier_format(self.carrier()?, format_args!("{LEFT}.same_js_key({RIGHT})")),
+                self.same_value_zero(base, &RustExpr::path(LEFT), RIGHT)?,
             )],
             None => return Ok(None),
         };
@@ -292,6 +457,71 @@ impl FunctionEmitter<'_> {
             &arms,
             absences == BOTH,
         )))
+    }
+
+    /// The test that `left` and `right`, references to two values of `ty`, are
+    /// one value to `includes`.
+    ///
+    /// A type parameter has no key equality of its own unless the class keeps a
+    /// map by it, so two of its values meet erased.
+    pub(super) fn same_value_zero(
+        &self,
+        ty: TypeId,
+        left: &RustExpr,
+        right: &str,
+    ) -> Result<String, EmitError> {
+        let carrier = self.carrier()?;
+        if !self.is_lifted_type_param(ty) || self.has_key_equality(ty) {
+            return Ok(self.carrier_format(
+                carrier,
+                format_args!("{}.same_js_key({right})", left.parenthesized_if_needed()),
+            ));
+        }
+        self.meet_erased(ty, left, right, "same_js_key")
+    }
+
+    /// The test a search for `smelt_needle` applies to each item of type `ty`,
+    /// `smelt_item` being a reference to it; `strict` for JavaScript's `===`,
+    /// which `indexOf` asks and `NaN` never passes.
+    pub(super) fn item_is_needle(&self, ty: TypeId, strict: bool) -> Result<String, EmitError> {
+        let item = RustExpr::path("smelt_item");
+        if strict && self.is_lifted_type_param(ty) && !self.has_key_equality(ty) {
+            return self.meet_erased(ty, &item, "&smelt_needle", "js_strict_eq");
+        }
+        self.same_value_zero(ty, &item, "&smelt_needle")
+    }
+
+    /// `method` of the erased `left` and `right`, references to values of `ty`.
+    fn meet_erased(
+        &self,
+        ty: TypeId,
+        left: &RustExpr,
+        right: &str,
+        method: &str,
+    ) -> Result<String, EmitError> {
+        let own = self.erase_rendered(&left.cloned_value(), ty)?;
+        let other =
+            self.erase_rendered(&RustExpr::atom(format!("({right})")).cloned_value(), ty)?;
+        Ok(self.carrier_format(
+            self.carrier()?,
+            format_args!("({}).{method}(&{})", own.delimited(), other.tight()),
+        ))
+    }
+
+    /// Whether the type parameter `ty` is one the class of this method keeps a
+    /// map by, whose `impl` bounds it by `SmeltJsKeyEq`.
+    fn has_key_equality(&self, ty: TypeId) -> bool {
+        let Some(&Type::TypeParam { name }) = self.mir.types.get(ty) else {
+            return false;
+        };
+        let (HirOrigin::ClassMethod { class, .. } | HirOrigin::ClassConstructor { class, .. }) =
+            self.function.origin
+        else {
+            return false;
+        };
+        crate::classes::find_class(self.mir, class).is_some_and(|declared| {
+            crate::classes::class_type_param_used_as_map_key(self.mir, declared, name)
+        })
     }
 
     /// Whether a value of type `needle` is one a list of the optional type
@@ -311,19 +541,17 @@ impl FunctionEmitter<'_> {
         (base, (undefined, null))
     }
 
-    /// How two present values of type `ty` compare, `NaN` with itself as
-    /// `nan_equal` says; `None` for a type whose values have no typed test (an
+    /// How two present values of type `ty` compare, numbers by the rule
+    /// `numbers`; `None` for a type whose values have no typed test (an
     /// erased value, a tuple, a function).
     ///
     /// A union compares arm by arm. One object can be held in two arms of
     /// record types, which no pair of arms would find equal, so a union with
     /// more than one arm of objects has no typed test either.
-    fn present_equality(&self, ty: TypeId, nan_equal: bool) -> Option<PresentEquality> {
+    fn present_equality(&self, ty: TypeId, numbers: NumberRule) -> Option<PresentEquality> {
         let native = format!("{LEFT} == {RIGHT}");
         let test = |arm: TypeId| match operand_kinds(self.mir, arm).as_deref() {
-            Some([LooseKind::Number]) if nan_equal => Some(format!(
-                "{LEFT} == {RIGHT} || ({LEFT}.is_nan() && {RIGHT}.is_nan())"
-            )),
+            Some([LooseKind::Number]) => numbers.test().or_else(|| Some(native.clone())),
             Some([_]) => Some(native.clone()),
             _ if self.is_plain_handle(arm) => Some(native.clone()),
             _ => self.identity_test(arm, &RustExpr::path(LEFT), &RustExpr::path(RIGHT)),

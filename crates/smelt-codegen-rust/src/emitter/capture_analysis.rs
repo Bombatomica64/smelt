@@ -69,9 +69,26 @@ impl FunctionEmitter<'_> {
         if function.is_async || function.is_generator {
             return false;
         }
+        // The rest parameter is an array of the callee's own (`rest_list`).
+        if rest_list::rest_list_param(function) == Some(local) {
+            return false;
+        }
         if !self
             .function_local_decl(function, local)
             .is_ok_and(|decl| self.parameter_type_has_shared_mutation_semantics(decl.ty))
+        {
+            return false;
+        }
+        // An instance often keeps the collection it is constructed with, which a
+        // borrow could not be: a constructor takes another handle on it, and
+        // its writes through that reach the caller too.
+        if matches!(function.origin, HirOrigin::ClassConstructor { .. })
+            && self.function_local_decl(function, local).is_ok_and(|decl| {
+                matches!(
+                    self.mir.types.get(decl.ty),
+                    Some(Type::List(_) | Type::Set(_) | Type::Dict(..))
+                )
+            })
         {
             return false;
         }
@@ -476,11 +493,14 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let handle = self.place_expr(place)?.cloned_value();
-        Ok(Some(RustExpr::loose(if in_cell {
-            format!("&mut {{ {handle} }}", handle = handle.as_str())
-        } else {
-            format!("&mut {handle}", handle = handle.tight())
-        })))
+        // A read that ends its own borrow is a block already.
+        Ok(Some(RustExpr::loose(
+            if in_cell && !self.read_is_released(place) {
+                format!("&mut {{ {handle} }}", handle = handle.as_str())
+            } else {
+                format!("&mut {handle}", handle = handle.tight())
+            },
+        )))
     }
 
     /// Whether `place`, a local or a field, is read through a cell's guard: a

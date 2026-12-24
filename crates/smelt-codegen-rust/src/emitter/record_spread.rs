@@ -70,7 +70,17 @@ impl FunctionEmitter<'_> {
                     }
                 }
                 None if presence => RustExpr::path(presence_storage::ABSENT),
-                None => self.default_value(field.ty)?,
+                None => {
+                    let scope = self.current_function_type_params();
+                    match self.inherited_member_value(
+                        field.name,
+                        field.ty,
+                        &TypeSubstitution::lexical(&scope),
+                    )? {
+                        Some(inherited) => inherited,
+                        None => self.default_value(field.ty)?,
+                    }
+                }
             };
             for (_, source) in copies.iter().filter(|(copied, _)| *copied == field.name) {
                 value = self.spread_copy_expr(source, &field, presence, &value)?;

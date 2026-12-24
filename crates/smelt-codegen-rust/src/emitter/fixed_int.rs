@@ -9,15 +9,16 @@
 //! * `a + b`, `a - b` and the comparisons between `FixedInt` operands and
 //!   integer constants, as plain Rust integer operators (the analysis proved
 //!   the result stays in range, so no wrapping or checking is needed);
+//! * `*`, `/`, `%`, the bit operators and shifts, where the analysis proved that
+//!   Rust's operator gives JavaScript's result, or on `i32`s, where both wrap;
 //! * the exact `ToFloat` conversion the analysis inserts wherever the value
 //!   meets a `number` context (`i as f64`);
 //! * a `FixedInt` list index, which needs no `f64` round trip.
 //!
 //! Bun's `int32` slots (`FixedInt(I32)`, from `import type { int32 } from
 //! "bun"`) are storage only: the TypeScript frontend converts every read to a
-//! `number` (`ToFloat`) and every proven store to the slot (`ToInt32`), so an
-//! `i32` never takes part in arithmetic here. Integer-closed arithmetic is
-//! rendered only for the range-analysis widths (`usize`, `i64`).
+//! `number` (`ToFloat`) and every proven store to the slot (`ToInt32`). An `i32`
+//! takes part in an operation only in a temporary of the range analysis.
 
 use super::*;
 use crate::rust::RustExpr;
@@ -27,15 +28,17 @@ impl FunctionEmitter<'_> {
     ///
     /// Returns `None` unless at least one operand is a `FixedInt`; the other is
     /// then a `FixedInt` of the same width or an integer constant (rendered
-    /// unsuffixed, so Rust infers the width). Only `+`, `-` and comparisons are
-    /// produced by the range analysis; any other operator is left to the
-    /// general emitter, which sees the operands' declared types.
+    /// unsuffixed, so Rust infers the width). The range analysis only leaves an
+    /// operator between integers where Rust's own gives JavaScript's result.
     pub(super) fn fixed_int_binary_expr(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
         rhs: &Operand,
     ) -> Result<Option<RustExpr>, EmitError> {
+        if let Some(wrapped) = self.wrapping_int32_expr(op, lhs, rhs)? {
+            return Ok(Some(wrapped));
+        }
         let counter = |ty: TypeId| {
             matches!(
                 self.mir.types.get(ty),
@@ -59,6 +62,14 @@ impl FunctionEmitter<'_> {
             op,
             smelt_hir::BinOp::Add
                 | smelt_hir::BinOp::Sub
+                | smelt_hir::BinOp::Mul
+                | smelt_hir::BinOp::Div
+                | smelt_hir::BinOp::Rem
+                | smelt_hir::BinOp::BitAnd
+                | smelt_hir::BinOp::BitOr
+                | smelt_hir::BinOp::BitXor
+                | smelt_hir::BinOp::Shl
+                | smelt_hir::BinOp::Shr
                 | smelt_hir::BinOp::Lt
                 | smelt_hir::BinOp::Lte
                 | smelt_hir::BinOp::Gt
@@ -80,13 +91,72 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
+    /// Renders a bit operation between `i32`s, which wraps as JavaScript's does.
+    ///
+    /// Rust takes a constant count below 32 as it is; any other goes through the
+    /// shifts that use its low five bits.
+    fn wrapping_int32_expr(
+        &self,
+        op: smelt_hir::BinOp,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let is_int32 = |operand: &Operand| -> Result<bool, EmitError> {
+            Ok(matches!(
+                self.mir.types.get(self.operand_ty(operand)?),
+                Some(Type::FixedInt(smelt_hir::IntWidth::I32))
+            ))
+        };
+        if !is_int32(lhs)? && !is_int32(rhs)? {
+            return Ok(None);
+        }
+        let is_plain = matches!(
+            op,
+            smelt_hir::BinOp::BitAnd | smelt_hir::BinOp::BitOr | smelt_hir::BinOp::BitXor
+        ) || (matches!(op, smelt_hir::BinOp::Shl | smelt_hir::BinOp::Shr)
+            && matches!(rhs, Operand::Const(Constant::Int(0..=31))));
+        let method = if is_plain {
+            None
+        } else if op == smelt_hir::BinOp::Shl {
+            Some("wrapping_shl")
+        } else if op == smelt_hir::BinOp::Shr {
+            Some("wrapping_shr")
+        } else if op == smelt_hir::BinOp::IMul {
+            Some("wrapping_mul")
+        } else {
+            return Ok(None);
+        };
+        // A method needs a receiver whose type is known.
+        let receiver = if let Operand::Const(Constant::Int(value)) = lhs {
+            RustExpr::cast(format!("{value}_i32"))
+        } else {
+            self.operand_expr(lhs)?
+        };
+        let argument = self.operand_expr(rhs)?;
+        Ok(Some(match method {
+            None => RustExpr::loose(format!(
+                "{} {} {}",
+                receiver.delimited(),
+                smelt_hir::bin_op_text(op),
+                argument.delimited()
+            )),
+            Some("wrapping_mul") => {
+                receiver.postfix(format!(".wrapping_mul({})", argument.delimited()))
+            }
+            Some(shift) => {
+                receiver.postfix(format!(".{shift}({} as u32)", argument.as_cast_operand()))
+            }
+        }))
+    }
+
     /// Renders a primitive conversion into or out of a `FixedInt`, if this is one.
     ///
     /// Every `FixedInt` value is exactly representable as an `f64`, so the
     /// `ToFloat`/`ToJsNumber` conversion is the plain `as f64` cast (mapped
     /// over an `Option` for an optional int32 slot). `ToInt32` stores a value
     /// the frontend proved to be a whole number in the `i32` range, so its
-    /// `as i32` is exact as well.
+    /// `as i32` is exact as well. From another `FixedInt` it takes the low 32
+    /// bits, or widens an `i32`.
     pub(super) fn fixed_int_cast_expr(
         &self,
         op: smelt_hir::PrimitiveCastOp,
@@ -110,13 +180,15 @@ impl FunctionEmitter<'_> {
                 Type::Optional(to, _),
                 Type::Optional(from, _),
             ) if is_float(to) && is_fixed(from) => Some(operand_expr.postfix(".map(f64::from)")),
-            (smelt_hir::PrimitiveCastOp::ToInt32, Type::FixedInt(width), Type::Float) => {
-                Some(RustExpr::cast(format!(
-                    "{operand_expr} as {}",
-                    width.rust_name(),
-                    operand_expr = operand_expr.as_cast_operand()
-                )))
-            }
+            (
+                smelt_hir::PrimitiveCastOp::ToInt32,
+                Type::FixedInt(width),
+                Type::Float | Type::FixedInt(_),
+            ) => Some(RustExpr::cast(format!(
+                "{operand_expr} as {}",
+                width.rust_name(),
+                operand_expr = operand_expr.as_cast_operand()
+            ))),
             (
                 smelt_hir::PrimitiveCastOp::ToInt32,
                 Type::Optional(to, _),

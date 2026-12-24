@@ -33,15 +33,15 @@
 //! on the bound itself and on every implementor that is kept:
 //!
 //! * a method is synchronous, has no rest parameter, takes only plain value
-//!   parameters (no callbacks, see [`plain_member_type`]), and every
+//!   parameters and callbacks over them (see [`crosses_a_member`]), and every
 //!   implementor's own resolution of it (an override, an inherited method, or
 //!   a virtual slot) has the bound's exact parameter and return types;
 //! * a field is a stored field of identical type on every implementor;
 //! * no member name collides with a method of the bounds every generated type
 //!   parameter already carries (`clone`, `default`, ...).
 //!
-//! A member outside these rules (a `this`-typed result, which Smelt erases; a
-//! callback parameter) is left out of the trait, and a function reading it
+//! A member outside these rules (a `this`-typed result, which Smelt erases) is
+//! left out of the trait, and a function reading it
 //! through the bound keeps the erased parameter. An implementor that cannot
 //! implement a member is left out rather than
 //! sinking the trait: a call that instantiates the parameter with it is then
@@ -59,7 +59,7 @@ use std::collections::{HashMap, HashSet};
 use indexmap::IndexMap;
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{BasicBlock, Mir, MirClass, MirFunction, MirInterface, Rvalue, Statement};
+use smelt_mir::{BasicBlock, Mir, MirClass, MirFunction, MirInterface, Rvalue};
 
 use crate::EmitError;
 use crate::classes::{effective_class_fields, effective_interface_fields};
@@ -134,11 +134,21 @@ pub(crate) struct Implementor {
 
 /// How one implementor provides one member.
 #[derive(Debug, Clone)]
+#[expect(
+    variant_size_differences,
+    reason = "a method is an index and two flags, and a program has few implementors"
+)]
 pub(crate) enum MemberImpl {
     /// Call the class's own (possibly inherited) method.
     Method {
+        /// The method.
+        function: smelt_mir::FuncId,
         /// Whether that method returns a `Result`.
         throws: bool,
+        /// Whether the inherited method answers this class where its
+        /// declaration names the base
+        /// (`classes::inherited_copy_answers_its_class`).
+        answers_own_class: bool,
     },
     /// Call the function stored in a field: a class's virtual slot, or an
     /// interface's method property.
@@ -219,32 +229,17 @@ struct BoundUses {
 }
 
 /// Record every bound member read in one body.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "single-shape recogniser: only `Rvalue::BoundMethod`/`BoundField` read through a bound, and lowering only ever assigns them to a temporary"
-)]
 fn collect_uses(blocks: &[BasicBlock], uses: &mut IndexMap<Symbol, BoundUses>) {
-    for block in blocks {
-        for statement in &block.statements {
-            let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) =
-                statement
-            else {
-                continue;
-            };
-            match value {
-                Rvalue::BoundMethod { bound, method, .. } => {
-                    let entry = uses.entry(*bound).or_default();
-                    if !entry.methods.contains(method) {
-                        entry.methods.push(*method);
-                    }
-                }
-                Rvalue::BoundField { bound, field, .. } => {
-                    let entry = uses.entry(*bound).or_default();
-                    if !entry.fields.contains(field) {
-                        entry.fields.push(*field);
-                    }
-                }
-                _ => {}
+    for value in blocks.iter().flat_map(BasicBlock::values) {
+        if let Rvalue::BoundMethod { bound, method, .. } = value {
+            let entry = uses.entry(*bound).or_default();
+            if !entry.methods.contains(method) {
+                entry.methods.push(*method);
+            }
+        } else if let Rvalue::BoundField { bound, field, .. } = value {
+            let entry = uses.entry(*bound).or_default();
+            if !entry.fields.contains(field) {
+                entry.fields.push(*field);
             }
         }
     }
@@ -375,10 +370,7 @@ fn member(
 
 /// Whether a type can cross a trait method boundary unchanged: a primitive, a
 /// non-generic class or interface value, or a list/optional of one.
-///
-/// Callbacks are excluded on purpose: the emitter renders a callback parameter
-/// as a borrowed `&dyn Fn` or a generated `F: Fn` bound depending on the
-/// method's ownership analysis, which a shared trait signature cannot follow.
+/// A callback is no such type; [`crosses_a_member`] takes one as a parameter.
 fn plain_member_type(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Some(
@@ -394,6 +386,26 @@ fn plain_member_type(mir: &Mir, ty: TypeId) -> bool {
         Some(Type::List(item) | Type::Optional(item, _)) => plain_member_type(mir, *item),
         _ => false,
     }
+}
+
+/// Whether a trait method can take a parameter of type `ty`: a plain value
+/// ([`plain_member_type`]), or a synchronous callback over plain values.
+///
+/// The trait declares the callback as the owned handle its value type is; the
+/// implementor's own method may only borrow it, depending on what its body does
+/// with it, so each `impl` lends it as that method takes it
+/// (`emitter::bound_dispatch`).
+fn crosses_a_member(mir: &Mir, ty: TypeId) -> bool {
+    let Some(Type::Function(callback)) = mir.types.get(ty) else {
+        return plain_member_type(mir, ty);
+    };
+    !callback.is_async
+        && callback.rest.is_none()
+        && callback
+            .params
+            .iter()
+            .all(|param| plain_member_type(mir, *param))
+        && plain_member_type(mir, callback.return_ty)
 }
 
 /// The bound's own signature for `method`: parameter types (receiver
@@ -449,7 +461,7 @@ fn bound_method_signature(
             }
         }
     };
-    (params.iter().all(|param| plain_member_type(mir, *param)) && plain_member_type(mir, ret))
+    (params.iter().all(|param| crosses_a_member(mir, *param)) && plain_member_type(mir, ret))
         .then_some((params, ret))
 }
 
@@ -616,7 +628,11 @@ fn implement_member(
                 resolve_class_method(mir, crate::classes::find_class(mir, name)?, member.name)?;
             let (own_params, own_ret) = method_function_signature(function)?;
             (own_params == *params && own_ret == *ret).then_some(MemberImpl::Method {
+                function: function.id,
                 throws: function.can_throw,
+                answers_own_class: crate::classes::inherited_copy_answers_its_class(
+                    mir, function, name,
+                ),
             })
         }
     }

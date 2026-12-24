@@ -249,6 +249,23 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
+    /// Whether evaluating `expression` runs no source code: a value
+    /// [`Self::is_effect_free_read`] answers for, or an operator on such values.
+    pub(in crate::lowering) fn is_effect_free_operand(expression: &Expression<'_>) -> bool {
+        match expression {
+            Expression::BinaryExpression(binary) => {
+                Self::is_effect_free_operand(&binary.left)
+                    && Self::is_effect_free_operand(&binary.right)
+            }
+            Expression::UnaryExpression(unary) => Self::is_effect_free_operand(&unary.argument),
+            Expression::TemplateLiteral(template) => template
+                .expressions
+                .iter()
+                .all(Self::is_effect_free_operand),
+            _ => Self::is_effect_free_read(expression),
+        }
+    }
+
     /// Whether reading `expression` again has no effect and sees the same
     /// value: a name, `this`, a literal, or a property read of those.
     fn is_effect_free_read(expression: &Expression<'_>) -> bool {
@@ -256,6 +273,8 @@ impl ModuleBuilder<'_> {
             Expression::Identifier(_)
             | Expression::ThisExpression(_)
             | Expression::NumericLiteral(_)
+            | Expression::BooleanLiteral(_)
+            | Expression::NullLiteral(_)
             | Expression::StringLiteral(_) => true,
             Expression::StaticMemberExpression(member) => {
                 !member.optional && Self::is_effect_free_read(&member.object)

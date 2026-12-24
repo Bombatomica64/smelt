@@ -213,10 +213,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { args, .. }) = self.mir.types.get(target) else {
             return Ok(None);
         };
-        let target_args = args
-            .iter()
-            .map(|arg| Ok(self.rendered_type(*arg)?.as_str().to_owned()))
-            .collect::<Result<Vec<_>, EmitError>>()?;
+        let target_args = self.listed_args_here(to, args)?;
         let constructor = self.handle_constructor_path(target)?;
         let mut arms = Vec::new();
         for concrete in concrete_classes(self.mir, polymorphic, to) {
@@ -266,6 +263,31 @@ impl FunctionEmitter<'_> {
         }
         body.push_str("let _ = smelt_any; None");
         Ok(Some(format!("(|| {{ {body} }})()")))
+    }
+
+    /// The cast of an instance of `source` to `target`, two classes of one
+    /// polymorphic hierarchy that no object is an instance of both of; `None`
+    /// for any other pair.
+    ///
+    /// It is written where a base method narrows `this` to one of the base's
+    /// subclasses and a sibling of that subclass inherits the method: in the
+    /// sibling's copy the test never holds, so the narrowed branch never runs.
+    pub(super) fn sibling_cast_expr(&self, source: TypeId, target: TypeId) -> Option<RustExpr> {
+        let (from, to) = self.reference_class_pair(source, target)?;
+        let polymorphic = self.context.polymorphic_classes();
+        let above_target = polymorphic_ancestors(self.mir, polymorphic, to);
+        let shares_an_ancestor = polymorphic_ancestors(self.mir, polymorphic, from)
+            .iter()
+            .any(|ancestor| above_target.contains(ancestor));
+        let below_target = concrete_classes(self.mir, polymorphic, to);
+        let shares_an_instance = concrete_classes(self.mir, polymorphic, from)
+            .iter()
+            .any(|class| below_target.contains(class));
+        (shares_an_ancestor && !shares_an_instance).then(|| {
+            RustExpr::atom(
+                "panic!(\"a narrowed value is not an instance of its narrowed class\")".to_owned(),
+            )
+        })
     }
 
     /// The concrete class name of the polymorphic handle `value` (an
@@ -379,6 +401,9 @@ impl FunctionEmitter<'_> {
                     .get(*param)
                     .map(|name| crate::names::type_param(name).into_string())
                     .ok_or_else(|| EmitError::new("class type parameter has unknown symbol"))
+                    .and_then(|ident| {
+                        record_absence::listed_param(self.mir, self.context, owner, *param, ident)
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?;
         let own_throws = self.call_is_throwing(self.function);
@@ -517,8 +542,11 @@ impl FunctionEmitter<'_> {
         substitution: &HashMap<Symbol, TypeId>,
         scope: &RenderScope,
     ) -> Result<Option<String>, EmitError> {
+        let bindings =
+            CalleeTypeParamBindings::stated(substitution.iter().map(|(param, ty)| (*param, *ty)));
         let in_owner_scope = |ty: TypeId| {
-            crate::generic_bindings::substitute_existing_type(self.mir, ty, substitution)
+            crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &bindings)
+                .unwrap_or(ty)
         };
         let Some(target) = self.function_by_id(implementation) else {
             return Ok(None);
@@ -555,9 +583,10 @@ impl FunctionEmitter<'_> {
                 || matches!(self.mir.types.get(own_ty), Some(Type::Function(_)))
             {
                 args.push(name);
-            } else if own_params_mentioned
-                .iter()
-                .any(|mentioned| scope.spells(*mentioned))
+            } else if self.polymorphic_downcast_expr(own_ty, target_ty)?.is_none()
+                && own_params_mentioned
+                    .iter()
+                    .any(|mentioned| scope.spells(*mentioned))
             {
                 // A value typed at the owner's own parameters (`x: T` where
                 // the override takes `string`) is that type only at run time:

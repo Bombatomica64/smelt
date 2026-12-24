@@ -210,7 +210,7 @@ fn smelt_py_members_kept<T: SmeltPyTyped>(members: impl Iterator<Item = T>, op: 
 }
 // @smelt:if prim_set
 fn smelt_py_change_set<T: SmeltPyTyped + Eq + ::std::hash::Hash>(set: &SmeltPrimSet<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
-    let members = set.store.borrow().entries.clone();
+    let members = set.store.borrow().entries.to_vec();
     let kept = smelt_py_members_kept(members.into_iter(), op, right)?;
     let mut set = set.clone();
     set.clear();

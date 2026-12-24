@@ -787,6 +787,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: false,
+                checked: false,
                 collection: dict,
             },
             ty: iterator_ty,
@@ -955,6 +956,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: true,
+                checked: false,
                 collection: set,
             },
             ty,
@@ -1480,15 +1482,17 @@ impl ModuleBuilder<'_> {
                     for (key, value) in &mut entries {
                         *key = self.present_at_slot(*key, Some(key_ty), body);
                         *value = self.present_at_slot(*value, Some(value_ty), body);
-                        let entry_key_ty = Self::expr_ty(body, *key);
-                        let entry_value_ty = Self::expr_ty(body, *value);
-                        if !self.type_assignable_to(entry_key_ty, key_ty)
-                            || !self.type_assignable_to(entry_value_ty, value_ty)
-                        {
-                            return Err(SmeltError::unsupported(
-                                self.span(new_expr.span.start, new_expr.span.end),
-                                "new Map entry key and value types must match the Map<K, V> annotation",
-                            ));
+                        // tsc checked each entry against the annotation: one
+                        // of another type (a record with more properties) is
+                        // converted to the slot's, as `Map.set` does.
+                        for (entry, slot) in [(key, key_ty), (value, value_ty)] {
+                            if !self.type_assignable_to(Self::expr_ty(body, *entry), slot) {
+                                *entry = body.push_expr(Expr {
+                                    kind: ExprKind::TypeAssert { value: *entry },
+                                    ty: slot,
+                                    span: self.span(new_expr.span.start, new_expr.span.end),
+                                });
+                            }
                         }
                     }
                     // Preserve the source Map identity: even when the annotation

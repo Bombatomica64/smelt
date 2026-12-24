@@ -107,9 +107,7 @@ impl ModuleBuilder<'_> {
                     if self.class_symbol_declares_method(class_name, method) {
                         return true;
                     }
-                    current = self
-                        .class_by_symbol(class_name)
-                        .and_then(|class| class.base);
+                    current = self.declared_base(class_name).map(|(base, _)| base);
                 }
                 false
             }
@@ -349,6 +347,37 @@ impl ModuleBuilder<'_> {
     /// entries. Contextual object types provide the function parameter and
     /// return types when the function expression omits annotations.
     pub(in crate::lowering) fn function_expression_value(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        span: oxc::span::Span,
+        outer_body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // Its own type parameters are in scope as an arrow's are, at the types
+        // the contextual signature gives them.
+        let declared = function.type_parameters.as_deref();
+        let own = self.push_closure_type_parameter_scope(declared)?;
+        let contextual = type_hint
+            .map(|hint| self.contextual_function_member_type(hint).unwrap_or(hint))
+            .and_then(|hint| match self.ctx.krate.types.get(hint) {
+                Some(Type::Function(contextual)) => Some(contextual.clone()),
+                _ => None,
+            });
+        let instantiated = match (declared, contextual) {
+            (Some(params), Some(at)) => {
+                self.instantiate_closure_type_params_at((params, &own), &function.params, &at)
+            }
+            _ => Ok(()),
+        };
+        let value = instantiated.and_then(|()| {
+            self.function_expression_in_scope(function, type_hint, span, outer_body)
+        });
+        self.pop_type_parameter_scope();
+        value
+    }
+
+    /// [`Self::function_expression_value`] with its type parameters in scope.
+    fn function_expression_in_scope(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         type_hint: Option<smelt_hir::TypeId>,
@@ -851,7 +880,9 @@ impl ModuleBuilder<'_> {
                 name: self.closure_name_at(function.span.start),
                 // The SOURCE parameters' length, whatever the variadic rewrite
                 // above made of the lowered signature.
-                length: Some(Self::formal_parameters_function_length(&function.params)),
+                length: Some(smelt_hir::FunctionLength::Declared(
+                    Self::formal_parameters_function_length(&function.params),
+                )),
                 function_item: None,
                 this_binding: smelt_hir::ClosureThis::Own,
                 span: self.span(function.span.start, function.span.end),

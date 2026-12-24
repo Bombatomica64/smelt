@@ -11,7 +11,7 @@ use crate::lowering::resolve::HostGlobal;
 use oxc::ast::ast::{Expression, TSType, TSTypeName};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, UnaryOperator};
-use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp, UnknownKind};
+use smelt_hir::{Absence, BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp, UnknownKind};
 
 impl ModuleBuilder<'_> {
     /// Return whether a source constructor name resolves to a modeled TypeScript stdlib class.
@@ -468,7 +468,9 @@ impl ModuleBuilder<'_> {
         let argument_span = unary.argument.span();
         if kind_lit.value == "undefined" {
             let value = self.expression(&unary.argument, body)?;
+            let value = body.unnarrowed(value);
             self.keyed_read_as_lookup(value, body);
+            self.unset_read_as_optional(value, body);
             let value = self.inspected_value(body, value);
             let value_ty = Self::expr_ty(body, value);
             let bool_ty = self.ctx.krate.types.intern(Type::Bool);
@@ -540,11 +542,17 @@ impl ModuleBuilder<'_> {
             } else {
                 matches_kind
             };
-            return Ok(Some(body.push_expr(Expr {
+            let answer = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(result)),
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
-            })));
+            });
+            return Ok(Some(Self::after_named_operand(
+                value,
+                &unary.argument,
+                answer,
+                body,
+            )));
         }
         let expected = js_str_text(kind_lit.value);
         let Some(kind) = unknown_kind_from_typeof(&expected) else {
@@ -554,7 +562,10 @@ impl ModuleBuilder<'_> {
             ));
         };
         let value = self.expression(&unary.argument, body)?;
+        // The test asks what the place holds now, whatever one before it found.
+        let value = body.unnarrowed(value);
         self.keyed_read_as_lookup(value, body);
+        self.unset_read_as_optional(value, body);
         let value = self.inspected_value(body, value);
         let value_ty = Self::expr_ty(body, value);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
@@ -624,11 +635,17 @@ impl ModuleBuilder<'_> {
             } else {
                 matches_kind
             };
-            return Ok(Some(body.push_expr(Expr {
+            let answer = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(result)),
                 ty: bool_ty,
                 span: self.span(binary.span.start, binary.span.end),
-            })));
+            });
+            return Ok(Some(Self::after_named_operand(
+                value,
+                &unary.argument,
+                answer,
+                body,
+            )));
         }
         let check = body.push_expr(Expr {
             kind: ExprKind::UnknownIs { value, kind },
@@ -913,8 +930,8 @@ impl ModuleBuilder<'_> {
                 let present = self.static_typeof_match(inner, expected)?;
                 let absent = expected
                     == match absence {
-                        smelt_hir::Absence::Undefined => "undefined",
-                        smelt_hir::Absence::Null => "object",
+                        Absence::Undefined => "undefined",
+                        Absence::Null => "object",
                     };
                 (present == absent).then_some(present)
             }
@@ -1152,19 +1169,17 @@ impl ModuleBuilder<'_> {
         matches!(expression, Expression::Identifier(identifier) if identifier.name == "undefined")
     }
 
-    /// Whether an assertion's operand, under any further assertions, is the
-    /// literal `null` or `undefined`.
-    fn asserted_operand_is_nullish(expression: &Expression<'_>) -> bool {
+    /// The absent value an assertion's operand is, under any further assertions:
+    /// the literal `null` or `undefined`.
+    fn asserted_absence(expression: &Expression<'_>) -> Option<Absence> {
         match expression.without_parentheses() {
-            Expression::TSAsExpression(inner) => {
-                Self::asserted_operand_is_nullish(&inner.expression)
+            Expression::TSAsExpression(inner) => Self::asserted_absence(&inner.expression),
+            Expression::TSTypeAssertion(inner) => Self::asserted_absence(&inner.expression),
+            Expression::NullLiteral(_) => Some(Absence::Null),
+            Expression::Identifier(identifier) if identifier.name == "undefined" => {
+                Some(Absence::Undefined)
             }
-            Expression::TSTypeAssertion(inner) => {
-                Self::asserted_operand_is_nullish(&inner.expression)
-            }
-            Expression::NullLiteral(_) => true,
-            Expression::Identifier(identifier) => identifier.name == "undefined",
-            _ => false,
+            _ => None,
         }
     }
 
@@ -1240,19 +1255,28 @@ impl ModuleBuilder<'_> {
             })
             .unwrap_or(asserted);
         // `null as unknown as Options` is still `null` at runtime, and a record
-        // struct cannot hold it: the value keeps its absence as `Option`.
-        let target = if Self::asserted_operand_is_nullish(expression)
+        // struct cannot hold it: the value keeps its absence as `Option`, and a
+        // use of it as an object throws.
+        if let Some(absence) = Self::asserted_absence(expression)
             && matches!(
                 self.ctx.krate.types.get(asserted),
                 Some(Type::Class { .. } | Type::Dict(..))
-            ) {
-            self.ctx
+            )
+        {
+            let ty = self
+                .ctx
                 .krate
                 .types
-                .intern(Type::Optional(asserted, smelt_hir::Absence::Undefined))
-        } else {
-            asserted
-        };
+                .intern(Type::Optional(asserted, absence));
+            let absent = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::None),
+                ty,
+                span: self.span(span.start, span.end),
+            });
+            self.note_asserted_present(absent, body);
+            return Ok(absent);
+        }
+        let target = asserted;
         if let Some(parsed) = self.json_parse_call_with_target(expression, target, span, body)? {
             return Ok(parsed);
         }
@@ -1269,6 +1293,7 @@ impl ModuleBuilder<'_> {
         let value = self.expression_with_hint(expression, body, Some(target));
         self.asserted_call_return = previous;
         let value = value?;
+        self.note_asserted_read(value, body);
         if Self::expr_ty(body, value) == target {
             return Ok(value);
         }
@@ -1335,6 +1360,7 @@ impl ModuleBuilder<'_> {
         // The optionality kept is the operand's own: the absences its
         // optional layers admit (`T | null | undefined` stays both).
         let value_ty = Self::expr_ty(body, value);
+        let tested = self.keeps_tested_absence(self.span(span.start, span.end), target);
         let drops_absence = matches!(
             self.ctx.krate.types.get(value_ty),
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
@@ -1344,7 +1370,8 @@ impl ModuleBuilder<'_> {
             Some(Type::Optional(inner, _)) if !self.type_contains_unknown(*inner)
         ) && !self.is_nullishable_type(target)
             && (self.type_is_always_truthy_object_surface(target)
-                || self.record_read_may_miss(body, value))
+                || self.record_read_may_miss(body, value)
+                || tested)
         {
             let (_, undefined, null) =
                 smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
@@ -1368,6 +1395,7 @@ impl ModuleBuilder<'_> {
         };
         if drops_absence {
             self.note_asserted_present(assertion, body);
+            self.require_asserted(assertion, body);
         }
         Ok(assertion)
     }

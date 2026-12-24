@@ -1430,7 +1430,7 @@ fn declare_class<'a>(statement: Statement<'a>, allocator: &'a Allocator) -> Stat
 }
 
 /// `expression` without the parentheses and casts around it.
-fn inner_expression(expression: Expression<'_>) -> Expression<'_> {
+pub(crate) fn inner_expression(expression: Expression<'_>) -> Expression<'_> {
     match expression {
         Expression::ParenthesizedExpression(inner) => inner_expression(inner.unbox().expression),
         Expression::TSAsExpression(inner) => inner_expression(inner.unbox().expression),

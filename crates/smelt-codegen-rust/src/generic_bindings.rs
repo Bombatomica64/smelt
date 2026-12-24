@@ -94,6 +94,16 @@ impl CalleeTypeParamBindings {
         }
     }
 
+    /// A binding map declaring the parameters of `stated`, each bound to its type.
+    pub(crate) fn stated(stated: impl IntoIterator<Item = (Symbol, TypeId)>) -> Self {
+        Self {
+            bindings: stated
+                .into_iter()
+                .map(|(name, ty)| (name, TypeParamBinding::Concrete(ty)))
+                .collect(),
+        }
+    }
+
     /// Overwrite one declared parameter's binding outright.
     ///
     /// Test-only, and deliberately not a `merge`: a test wants the state it

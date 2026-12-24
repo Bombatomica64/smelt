@@ -429,6 +429,19 @@ impl FunctionEmitter<'_> {
                 bindings: None,
             });
         }
+        // Rung 6b: a record of the callee's own type parameters, which it erases:
+        // the caller's record has the types its object was made with.
+        if self.is_one_type_at_other_arguments(source_ty, target_ty)
+            && self.mentions_own_type_params(function, target_ty)
+            && !self.type_mentions_any(target_ty, free_function_type_params)
+            && let Some(erased) = crate::generic_bindings::substituted_type_id_interning(
+                self.mir,
+                target_ty,
+                &Self::erased_bindings(function).erased_pinned_to(self.type_id(Type::Unknown)?),
+            )
+        {
+            return Ok(StaticArgumentKind::AtType(erased));
+        }
         // Rung 7: the terminal split.
         if matches!(self.mir.types.get(source_ty), Some(Type::Function(_)))
             && !self.type_accepts_erased_function(target_ty)
@@ -436,6 +449,20 @@ impl FunctionEmitter<'_> {
             return Ok(StaticArgumentKind::ErasedFunctionDefault { target_ty });
         }
         Ok(StaticArgumentKind::Coerced { target_ty })
+    }
+
+    /// Whether `source` and `target` are one generic record or class, optional or
+    /// not, at different type arguments.
+    fn is_one_type_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
+        let named = |ty| match self.mir.types.get(self.flatten_optional_inner(ty)) {
+            Some(Type::Class { name, args }) => Some((*name, args.as_slice())),
+            _ => None,
+        };
+        named(source).zip(named(target)).is_some_and(
+            |((source_name, source_args), (target_name, target_args))| {
+                source_name == target_name && source_args != target_args
+            },
+        )
     }
 
     /// Whether `ty`, written in `function`'s signature, names a type parameter
@@ -567,7 +594,11 @@ impl FunctionEmitter<'_> {
             // its slot; any other target keeps its default.
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
-                if let Some(record) = self.function_record_expr(Some(arg), source_ty, *target_ty)? {
+                if let Some(record) = self.function_record_expr(
+                    crate::emitter::function_name::FunctionValue::Operand(arg),
+                    source_ty,
+                    *target_ty,
+                )? {
                     record
                 } else if let Some(wrapped) = self.callable_interface_from_function_expr(
                     Some(arg),
@@ -610,10 +641,17 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type parameters a `&mut` parameter's type may spell at a call.
-    fn mutable_target_scope(&self, function: &MirFunction, caller_side: bool) -> HashSet<Symbol> {
+    pub(super) fn mutable_target_scope(
+        &self,
+        function: &MirFunction,
+        caller_side: bool,
+    ) -> HashSet<Symbol> {
         if caller_side {
             self.current_function_type_params()
-        } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
+        } else if matches!(
+            function.origin,
+            HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+        ) {
             self.callee_class_type_params(function)
         } else {
             self.callee_free_function_type_params(function)

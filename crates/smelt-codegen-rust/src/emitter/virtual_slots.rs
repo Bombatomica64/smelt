@@ -133,6 +133,24 @@ impl FunctionEmitter<'_> {
         self.source_class_substituted_ty(source, inherited)
     }
 
+    /// What the method `source_function` answers when it is called on `source`:
+    /// its declared return there, or `source` itself for the inherited copy of a
+    /// method that answers its receiver.
+    pub(super) fn source_method_return_ty(
+        &self,
+        source: TypeId,
+        source_function: &MirFunction,
+    ) -> TypeId {
+        let own_copy = self.class_for_type(source).is_some_and(|class| {
+            crate::classes::inherited_copy_answers_its_class(self.mir, source_function, class.name)
+        });
+        if own_copy {
+            source
+        } else {
+            self.source_method_substituted_ty(source, source_function, source_function.return_ty)
+        }
+    }
+
     /// Instantiate a type declared inside `source`'s class at `source`'s own
     /// class arguments.
     ///
@@ -262,6 +280,27 @@ impl FunctionEmitter<'_> {
         Ok(Some(RustExpr::from(bindings.join(" "))))
     }
 
+    /// How the parameters of a slot closure are spelled in `scope`. The
+    /// struct the slot belongs to is written at the type parameters in scope
+    /// (`Tree<T>` inside `impl<T> Tree<T>`), so a slot that takes one of them
+    /// takes it as declared; every other parameter erases, as the field does.
+    fn slot_parameter_substitution<'scope>(
+        &self,
+        slot: &smelt_hir::FunctionType,
+        scope: &'scope RenderScope,
+    ) -> TypeSubstitution<'scope> {
+        let spelled = slot.params.iter().any(|param| {
+            crate::generic_bindings::visit_type_params(self.mir, *param, &mut |name| {
+                scope.spells(name)
+            })
+        });
+        if spelled {
+            scope.substitution()
+        } else {
+            TypeSubstitution::erased()
+        }
+    }
+
     /// The slot closure behind [`Self::virtual_method_storage_field_expr`],
     /// with the receiver it dispatches on chosen by `receiver`.
     fn virtual_method_slot_closure(
@@ -301,10 +340,8 @@ impl FunctionEmitter<'_> {
             "smelt_method_receiver"
         };
         if dispatches_to_source_field {
-            // The storage field's PARAMETER types erase while its return
-            // (below) uses the caller's lexical scope. Same split as
-            // `param_type`, threaded as a named empty substitution.
-            let field_substitution = TypeSubstitution::erased();
+            let lexical = self.render_scope();
+            let field_substitution = self.slot_parameter_substitution(&function_ty, &lexical);
             let params = self
                 .callback_arg_decls(&function_ty, &field_substitution, MutablePrefix::Apply)?
                 .join(", ");
@@ -400,17 +437,14 @@ impl FunctionEmitter<'_> {
                 )?,
             ));
         };
-        // Same deliberate erasure as the dispatches-to-source-field arm above,
-        // except for a class binding its OWN slots in its constructor: the
-        // slot field is declared at the class's own parameters
-        // (`Rc<dyn Fn(&T) -> ..>` inside `impl<T> Base<T>`), which are in
-        // scope there, so the closure takes them as declared rather than
-        // erased (`Fn(&SmeltUnknown)` did not coerce to the field's type).
+        // A class binding its OWN slots in its constructor stores them in fields
+        // declared at its own parameters (`Rc<dyn Fn(&T) -> ..>` inside
+        // `impl<T> Base<T>`), so the closure takes them as declared.
         let lexical = self.render_scope();
         let field_substitution = if matches!(receiver, SlotReceiver::WeakSelf { .. }) {
             lexical.substitution()
         } else {
-            TypeSubstitution::erased()
+            self.slot_parameter_substitution(&function_ty, &lexical)
         };
         let params = self
             .callback_arg_decls(&function_ty, &field_substitution, MutablePrefix::Apply)?
@@ -479,6 +513,14 @@ impl FunctionEmitter<'_> {
                         ));
                         Ok(RustExpr::loose(format!("&mut {local_name}")))
                     }
+                } else if !dispatches_to_source_field
+                    && let Some(source_local) =
+                        source_function.params.get(index.saturating_add(1)).copied()
+                    && matches!(self.mir.types.get(source_param), Some(Type::Function(_)))
+                    && !self.function_parameter_requires_owned_in(source_function, source_local)?
+                {
+                    // The method only borrows this callback.
+                    Ok(RustExpr::loose(format!("&*({})", arg_text.delimited())))
                 } else {
                     Ok(arg_text)
                 }
@@ -539,7 +581,7 @@ impl FunctionEmitter<'_> {
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
-            self.source_method_substituted_ty(source, source_function, source_function.return_ty)
+            self.source_method_return_ty(source, source_function)
         };
         let adjusted_call = if source_can_throw && function_ty.may_throw {
             call

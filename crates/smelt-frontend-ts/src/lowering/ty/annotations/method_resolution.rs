@@ -128,9 +128,16 @@ impl ModuleBuilder<'_> {
             return Ok((ty, smelt_hir::ItemId(u32::MAX)));
         };
         let Some(class) = self.class_by_symbol(name).cloned() else {
-            if let Some(return_ty) =
-                self.in_progress_class_method_return(name, &args, method, span)?
-            {
+            if let Some(return_ty) = self.in_progress_class_method_return(name, method) {
+                // Declared in the class's own type parameters, as a lowered
+                // class's method is: read at the receiver's arguments.
+                let at_args = self.class_parameters_at(name, &args).unwrap_or_default();
+                let return_ty = self.substitute_type_params(return_ty, &at_args);
+                return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
+            }
+            // A class whose own module, or declaration, lowers later: its
+            // methods are predeclared by its type symbol.
+            if let Some(return_ty) = self.predeclared_method_return(name, &args, method) {
                 return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
             // The class is still being lowered and does not DECLARE this method,
@@ -164,31 +171,6 @@ impl ModuleBuilder<'_> {
                         self.substitute_type_params(method_sig.return_ty, &substitutions);
                     return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
                 }
-            }
-            // A class whose own module, or declaration, lowers later: its
-            // methods are predeclared by its type symbol.
-            let predeclared = self.ctx.type_alias_fields.get(&name).and_then(|fields| {
-                fields.iter().find_map(|field| {
-                    match (field.name == method).then(|| self.ctx.krate.types.get(field.ty))? {
-                        Some(Type::Function(function)) => Some(function.return_ty),
-                        _ => None,
-                    }
-                })
-            });
-            if let Some(return_ty) = predeclared {
-                let type_params = self
-                    .ctx
-                    .class_type_params
-                    .get(&name)
-                    .cloned()
-                    .unwrap_or_default();
-                let substitutions = self.type_argument_substitution(
-                    &type_params,
-                    &args,
-                    self.span(span.start, span.end),
-                )?;
-                let return_ty = self.substitute_type_params(return_ty, &substitutions);
-                return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
             return Ok((receiver_ty, smelt_hir::ItemId(u32::MAX)));
         };
@@ -305,7 +287,11 @@ impl ModuleBuilder<'_> {
         // never terminates. The symbol-keyed map answers only for classes the
         // module currently being lowered declared, which is the only set whose
         // in-progress bases this recovery path is entitled to speak for.
-        let (base, base_args) = self.classes.base_of_symbol(class).cloned()?;
+        let (base, base_args) = self
+            .classes
+            .base_of_symbol(class)
+            .or_else(|| self.types.class_base_ahead(class))
+            .cloned()?;
         if base == class {
             return None;
         }
@@ -316,24 +302,18 @@ impl ModuleBuilder<'_> {
         self.resolve_method(base_ty, method, span).ok()
     }
 
-    /// Resolve a method return type from metadata collected before a class item exists.
+    /// The return type a class still being lowered declares for `method`, in the
+    /// class's own type parameters.
     pub(in crate::lowering) fn in_progress_class_method_return(
         &self,
         class: smelt_hir::Symbol,
-        args: &[smelt_hir::TypeId],
         method: smelt_hir::Symbol,
-        span: oxc::span::Span,
-    ) -> Result<Option<smelt_hir::TypeId>, SmeltError> {
-        let Some(class_name) = source_spelling(&self.ctx.krate, class).map(str::to_owned) else {
-            return Ok(None);
-        };
-        let Some(methods) = self.classes.methods(&class_name).cloned() else {
-            return Ok(None);
-        };
-        let Some(signature) = methods.into_iter().find(|item| item.name == method) else {
-            return Ok(None);
-        };
-        let _ = (args, span);
-        Ok(Some(signature.return_ty))
+    ) -> Option<smelt_hir::TypeId> {
+        let class_name = source_spelling(&self.ctx.krate, class)?.to_owned();
+        self.classes
+            .methods(&class_name)?
+            .iter()
+            .find(|item| item.name == method)
+            .map(|signature| signature.return_ty)
     }
 }

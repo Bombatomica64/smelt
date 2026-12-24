@@ -138,6 +138,32 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // `+` and the numeric operators ask an object for its primitive before
+        // they convert it (`smelt_object_to_primitive`).
+        if op.converts_objects() {
+            // The answer is read off the erased value, which a typed `T` that
+            // is missing does not have.
+            self.context.note_carrier_use();
+            let primitive = RustExpr::chain(format!(
+                "smelt_erased_to_primitive({value}, \"{hint}\")",
+                value = self.converted_operand_expr(operand)?.delimited(),
+                hint = if op == smelt_hir::PrimitiveCastOp::ToPrimitive {
+                    "default"
+                } else {
+                    "number"
+                },
+            ));
+            return if self.mir.types.get(dest_ty) == Some(&Type::String) {
+                self.js_string_coercion_match_expr(&primitive, self.absent_spelling(), true)
+            } else {
+                Ok(primitive)
+            };
+        }
+        if op == smelt_hir::PrimitiveCastOp::ToJsNumber
+            && let Some(number) = self.converted_number_expr(operand)?
+        {
+            return Ok(number);
+        }
         let to_js_text = self.mir.types.get(dest_ty) == Some(&Type::String);
         let operand_ty = self.operand_ty(operand)?;
         if to_js_text
@@ -190,14 +216,27 @@ impl FunctionEmitter<'_> {
                 text
             });
         }
-        // `Number(array)` is `ToNumber(ToPrimitive(array))`: the array's
-        // string form (`join(",")`) read as a number, so `[5]` is `5`, `[]` is
-        // `0` and `[1, 2]` is `NaN`.
+        // `Number(object)` is `ToNumber(ToPrimitive(object))`: the object's
+        // string form read as a number. An array's is `join(",")`, so `[5]` is
+        // `5`, `[]` is `0` and `[1, 2]` is `NaN`; `[object Object]` is `NaN`. A
+        // `Date` converts through its time value, and an object that converts
+        // itself has already answered its primitive.
         if op == smelt_hir::PrimitiveCastOp::ToJsNumber
             && matches!(
                 self.mir.types.get(operand_ty),
-                Some(Type::List(_) | Type::Tuple(_))
+                Some(
+                    Type::List(_)
+                        | Type::Tuple(_)
+                        | Type::Set(_)
+                        | Type::JsMap(..)
+                        | Type::Dict(..)
+                        | Type::Class { .. }
+                )
             )
+            && !self.is_erased_class_type(operand_ty)
+            && self
+                .date_handle_expr(&RustExpr::path("smelt_date"), operand_ty)
+                .is_none()
         {
             let joined = self.string_like_operand_rust_text(operand)?;
             let text = if self.indexes_utf16() {
@@ -611,6 +650,67 @@ pub(super) fn string_to_number_call(text: &RustExpr, js_text: bool) -> RustExpr 
 }
 
 impl FunctionEmitter<'_> {
+    /// `ToNumber` of `operand` when it may be an object of the program that
+    /// converts itself: the runtime asks it for its primitive. `None` for any
+    /// other operand, whose type says how it becomes a number.
+    pub(super) fn converted_number_expr(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.may_convert_itself(self.operand_ty(operand)?) {
+            return Ok(None);
+        }
+        let erased = self.converted_operand_expr(operand)?;
+        Ok(Some(RustExpr::chain(self.carrier_format(
+            self.carrier()?,
+            format_args!("smelt_unknown_to_number(&{})", erased.tight()),
+        ))))
+    }
+
+    /// The erased value of `operand`, for a conversion that may call a method
+    /// of the program. That method may write what `operand` was read from, so a
+    /// read that borrows its storage ends before the conversion starts.
+    pub(super) fn converted_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+        let erased = self.erase(operand)?;
+        let borrows = match operand {
+            Operand::Const(_) => false,
+            Operand::Copy(place) | Operand::Move(place) => match place {
+                Place::Local(local) => self.local_shared_cell(*local)?.is_some(),
+                Place::Field { base, .. } | Place::Index { base, .. } => {
+                    self.local_shared_cell(*base)?.is_some()
+                        || !self.renders_erased(self.local_decl(*base)?.ty)?
+                }
+                Place::Global { .. } => true,
+            },
+        };
+        if !borrows || !self.may_convert_itself(self.operand_ty(operand)?) {
+            return Ok(erased);
+        }
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_operand = {}; smelt_operand }}",
+            erased.delimited()
+        )))
+    }
+
+    /// Whether a value of `ty` may be an object only the running program knows
+    /// the conversion of, in a program where an object converts itself.
+    pub(super) fn may_convert_itself(&self, ty: TypeId) -> bool {
+        fn may_be_erased_object(emitter: &FunctionEmitter<'_>, ty: TypeId) -> bool {
+            match emitter.mir.types.get(emitter.mir.types.stored(ty)) {
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::IndexedAccess { .. }) => true,
+                Some(Type::Optional(inner, _)) => may_be_erased_object(emitter, *inner),
+                Some(Type::Union(arms)) => arms.iter().any(|arm| {
+                    matches!(emitter.mir.types.get(*arm), Some(Type::Class { .. }))
+                        || may_be_erased_object(emitter, *arm)
+                }),
+                _ => emitter.is_erased_class_type(ty),
+            }
+        }
+        self.mir.objects_convert_themselves
+            && self.indexes_utf16()
+            && may_be_erased_object(self, ty)
+    }
+
     /// `Number(value)` of an optional value of type `ty`: each absent layer is
     /// its own number (`null` is `0`, `undefined` is `NaN`), and the present
     /// value converts as its type does. `None` for a type that is not optional,

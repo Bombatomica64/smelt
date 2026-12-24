@@ -30,5 +30,6 @@ interned types
   t14 = Bool
   t15 = List<Point>
   t16 = fn(T) -> List<T>
-  t17 = fn(List<T>) -> T
-  t18 = fn() -> None
+  t17 = Optional<Point>
+  t18 = fn(List<T>) -> T
+  t19 = fn() -> None

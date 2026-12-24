@@ -372,35 +372,11 @@ impl ModuleBuilder<'_> {
             }
             TSType::TSFunctionType(function) => self.function_type_to_hir(function),
             TSType::TSConstructorType(constructor) => self.constructor_type_to_hir(constructor),
-            TSType::TSThisType(_this_ty) => {
-                let Some(class_name) = self.current_class.clone() else {
-                    return Ok(self.erase(ErasureReason::TypeLevel));
-                };
-                // `this` in a method/return position resolves to the enclosing
-                // class type. Prefer the fully lowered class item when it is
-                // already registered (it carries the canonical name symbol), but
-                // fall back to interning the enclosing class name directly. The
-                // class currently being lowered is not inserted into `classes`
-                // until its whole body finishes, so a `this` annotation on one of
-                // its own methods (`clear(): this`, `... as this`) would otherwise
-                // fail to resolve — this notably affects classes declared inside a
-                // function body (e.g. a test's `describe` callback), which are
-                // lowered inline without a forward-declaration pass. The interned
-                // symbol matches the class item's name because both come from
-                // `intern_type_name(class_text)`.
-                let name = self
-                    .classes
-                    .item(&class_name)
-                    .and_then(|class_item| match self.item_ref(class_item) {
-                        Item::Class(class) => Some(class.name),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| self.intern_type_name(&class_name));
-                Ok(self.ctx.krate.types.intern(Type::Class {
-                    name,
-                    args: Vec::new(),
-                }))
-            }
+            // `this` is the enclosing class at its own type parameters; a read
+            // through a subclass names the subclass (`lowering/this_types.rs`).
+            TSType::TSThisType(_this_ty) => Ok(self
+                .this_annotation_type()
+                .unwrap_or_else(|| self.erase(ErasureReason::TypeLevel))),
             _ => Err(SmeltError::unsupported(
                 self.span(ty.span().start, ty.span().end),
                 format!("type annotation is not lowered yet: {ty:?}"),

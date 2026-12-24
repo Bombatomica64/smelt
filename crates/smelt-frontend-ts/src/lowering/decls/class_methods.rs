@@ -38,7 +38,9 @@ impl ModuleBuilder<'_> {
             if method.kind != MethodDefinitionKind::Method || method.r#static {
                 continue;
             }
-            methods.push(self.abstract_class_method_sig(method)?);
+            methods.push(
+                self.method_signature_in_class(|class| class.abstract_class_method_sig(method))?,
+            );
         }
         Ok(methods)
     }
@@ -185,20 +187,20 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// [`Self::abstract_class_method_sig`] with the method's type parameters
-    /// already in scope.
-    fn abstract_class_method_sig_in_scope(
+    /// The declared or inferred return type of a class method's signature.
+    fn method_signature_return_type(
         &mut self,
         method: &oxc::ast::ast::MethodDefinition<'_>,
-    ) -> Result<MethodSig, SmeltError> {
-        let return_ty = method
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let declared = method
             .value
             .return_type
             .as_ref()
             .map(|annotation| {
                 self.function_return_annotation_type(&method.value, &annotation.type_annotation)
             })
-            .transpose()?
+            .transpose()?;
+        Ok(declared
             .or_else(|| self.checker_method_return_type(method))
             .unwrap_or_else(|| {
                 let unknown = self.erase(ErasureReason::MissingAnnotation);
@@ -207,7 +209,16 @@ impl ModuleBuilder<'_> {
                 } else {
                     unknown
                 }
-            });
+            }))
+    }
+
+    /// [`Self::abstract_class_method_sig`] with the method's type parameters
+    /// already in scope.
+    fn abstract_class_method_sig_in_scope(
+        &mut self,
+        method: &oxc::ast::ast::MethodDefinition<'_>,
+    ) -> Result<MethodSig, SmeltError> {
+        let return_ty = self.method_signature_return_type(method)?;
         let mut params = Vec::new();
         for (index, param) in method.value.params.items.iter().enumerate() {
             let ty = param
@@ -298,9 +309,9 @@ impl ModuleBuilder<'_> {
     /// Lower a `static NAME: T = <literal>` class field to a static field.
     ///
     /// Returns `None` when the initializer is missing or is not a concrete
-    /// literal, so the caller can reject unsupported static-field forms. The
-    /// field's type comes from the annotation when present, otherwise it is
-    /// inferred from the literal. It is resolvable via `Class.NAME` and lowers to
+    /// literal, and when a later write can store a value the literal's type does
+    /// not hold (`static size: number | string = 1`): the caller gives those
+    /// storage of the declared type. The field's type is the literal's. It is resolvable via `Class.NAME` and lowers to
     /// a receiver-free associated accessor in Rust codegen.
     pub(in crate::lowering) fn class_static_field(
         &mut self,
@@ -315,6 +326,9 @@ impl ModuleBuilder<'_> {
         let Some((literal, ty)) = self.static_field_literal(value_expr)? else {
             return Ok(None);
         };
+        if !property.readonly && self.static_declared_wider(property, ty)? {
+            return Ok(None);
+        }
         // See the instance-field comment above: `#name` is a private *name*
         // (never an own property), while `private`/`protected` is compile-time only.
         let visibility = if matches!(&property.key, PropertyKey::PrivateIdentifier(_)) {
@@ -332,6 +346,23 @@ impl ModuleBuilder<'_> {
             span: self.span(property.span.start, property.span.end),
             inherited: None,
         }))
+    }
+
+    /// Whether the static `property` is annotated with a type other than
+    /// `literal`, the type of its literal initializer.
+    fn static_declared_wider(
+        &mut self,
+        property: &oxc::ast::ast::PropertyDefinition<'_>,
+        literal: smelt_hir::TypeId,
+    ) -> Result<bool, SmeltError> {
+        let Some(annotation) = &property.type_annotation else {
+            return Ok(false);
+        };
+        // Only asked here: the field that gets the type records its erasures.
+        let records_before = self.ctx.krate.erasures.len();
+        let declared = self.ts_type_to_hir(&annotation.type_annotation);
+        self.ctx.krate.erasures.truncate(records_before);
+        Ok(declared? != literal)
     }
 
     /// Declare a `static NAME[: T] = <expression>` whose initializer is not a

@@ -321,6 +321,16 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Evaluate, in the statement sink, arguments that reach no parameter.
+    pub(in crate::lowering) fn evaluate_unpassed_arguments<'a>(
+        &mut self,
+        dropped: impl IntoIterator<Item = CallArg<'a>>,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let effectful = self.effectful_arguments(dropped, body)?;
+        self.push_dropped_arguments(effectful, body)
+    }
+
     /// The dropped arguments that could have an effect when evaluated.
     ///
     /// A literal, a name, a function literal, and an element read a spread
@@ -622,22 +632,28 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &FunctionType,
         rest: Option<RestParam>,
-        call: &oxc::ast::ast::CallExpression<'_>,
+        (arguments, source_span): (&[Argument<'_>], oxc::span::Span),
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let rest = rest.ok_or_else(|| {
             SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
+                self.span(source_span.start, source_span.end),
                 "spread closure calls require a rest-like list parameter",
             )
         })?;
         let fixed_param_count = rest.index;
         let mut args = Vec::new();
-        let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
+        // The list has the type the call resolves: `last(...items)` on the
+        // caller's `T[]` is that list, not one of the callee's own parameter.
+        let call_span = self.span(source_span.start, source_span.end);
+        let item_ty = self
+            .resolved_at_call(rest.item_ty, call_span)
+            .unwrap_or(rest.item_ty);
+        let rest_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut rest_items = Vec::new();
         let mut rest_list = None;
         let mut fixed_index = 0;
-        for argument in &call.arguments {
+        for argument in arguments {
             if fixed_index < fixed_param_count {
                 let Argument::SpreadElement(spread) = argument else {
                     args.push(self.argument(argument, body)?);
@@ -669,7 +685,7 @@ impl ModuleBuilder<'_> {
                         .copied()
                         .unwrap_or_else(|| {
                             self.index_type(Self::expr_ty(body, spread_list))
-                                .unwrap_or(rest.item_ty)
+                                .unwrap_or(item_ty)
                         });
                     let kind = if matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
                         ExprKind::OptionalIndex {
@@ -752,7 +768,7 @@ impl ModuleBuilder<'_> {
         }
         if fixed_index < fixed_param_count {
             return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
+                self.span(source_span.start, source_span.end),
                 "spread closure call does not provide enough fixed parameters",
             ));
         }
@@ -761,13 +777,13 @@ impl ModuleBuilder<'_> {
             &mut rest_list,
             rest_ty,
             body,
-            self.span(call.span.start, call.span.end),
+            self.span(source_span.start, source_span.end),
         );
         args.push(rest_list.unwrap_or_else(|| {
             body.push_expr(Expr {
                 kind: ExprKind::ListLit(Vec::new()),
                 ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
+                span: call_span,
             })
         }));
         Ok(args)

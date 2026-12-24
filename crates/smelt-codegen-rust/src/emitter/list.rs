@@ -36,7 +36,9 @@ impl FunctionEmitter<'_> {
             value_text = value_text.delimited()
         );
         if yield_ty == item_ty {
-            return Ok(Some(RustExpr::atom(format!("SmeltList::new({collected})"))));
+            return Ok(Some(
+                RustExpr::atom(format!("SmeltList::new({collected})")).smelt_list(),
+            ));
         }
         let item_text = self.rendered_at_type(
             &RustExpr::path("smelt_value"),
@@ -47,7 +49,7 @@ impl FunctionEmitter<'_> {
         Ok(Some(RustExpr::atom(format!(
             "SmeltList::new({collected}.into_iter().map(|smelt_value| {item_text}).collect::<Vec<_>>())",
             item_text = item_text.delimited()
-        ))))
+        )).smelt_list()))
     }
 
     /// Converts a list containment operation to Rust text.
@@ -71,6 +73,12 @@ impl FunctionEmitter<'_> {
                 list_text = list_text.tight()
             )));
         }
+        if let Some((needle, test)) = self.token_member_search(item_ty, item)? {
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {test}) }}",
+                list_text = list_text.tight()
+            )));
+        }
         // An element that may be absent (`(number | undefined)[]`): the needle is
         // looked for as a value of the element's type.
         if self.is_optional_item_value(item_ty, needle_ty) {
@@ -85,7 +93,7 @@ impl FunctionEmitter<'_> {
             if let Some(Type::Optional(opt_inner, _)) = self.mir.types.get(needle_ty) {
                 let inner = *opt_inner;
                 let compare = if inner == item_ty {
-                    self.list_element_match_predicate(item_ty).to_owned()
+                    self.list_element_match_predicate(item_ty)?
                 } else if matches!(
                     self.mir.types.get(inner),
                     Some(Type::Unknown | Type::TypeParam { .. })
@@ -102,6 +110,14 @@ impl FunctionEmitter<'_> {
                             erased_item = erased_item.delimited()
                         ),
                     )
+                } else if self.keeps_identity_at(inner, item_ty) {
+                    let seen = self.rendered_at_type(
+                        &RustExpr::path("smelt_needle").cloned_value(),
+                        inner,
+                        item_ty,
+                        &self.render_scope(),
+                    )?;
+                    format!("*smelt_item == {}", seen.as_binary_operand())
                 } else {
                     return Ok(RustExpr::path("false"));
                 };
@@ -127,9 +143,10 @@ impl FunctionEmitter<'_> {
                     "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
                 ))));
             }
-            // A record handed in as another record type its object is seen at
-            // (`crate::structural_views`) is searched for as that object.
-            if self.sees_in_place(needle_ty, item_ty) {
+            // A record handed in as another record type its object is seen at,
+            // or an instance whose interface record names it, is searched for
+            // as that object.
+            if self.keeps_identity_at(needle_ty, item_ty) {
                 let needle = self.rendered_at_type(
                     &self.operand_expr(item)?,
                     needle_ty,
@@ -161,9 +178,12 @@ impl FunctionEmitter<'_> {
                     list_text = list_text.tight()
                 )));
             }
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
-            ))));
+            let test = self.item_is_needle(item_ty, false)?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| {test}) }}",
+                item_text = item_text.delimited(),
+                list_text = list_text.tight()
+            )));
         }
         self.list_member_expr(&list_text, item_ty, &item_text)
     }
@@ -314,15 +334,18 @@ impl FunctionEmitter<'_> {
     /// SameValueZero / float-NaN / structural-identity semantics after the
     /// optional has been narrowed to `smelt_needle`. `smelt_item` is the closure
     /// binding for each `&element`.
-    fn list_element_match_predicate(&self, item_ty: TypeId) -> &'static str {
+    fn list_element_match_predicate(&self, item_ty: TypeId) -> Result<String, EmitError> {
         if self.list_item_uses_same_value_zero(item_ty) {
             if self.mir.types.get(item_ty) == Some(&Type::Float) {
-                "*smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())"
+                Ok(
+                    "*smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())"
+                        .to_owned(),
+                )
             } else {
-                "smelt_item.same_js_key(&smelt_needle)"
+                self.item_is_needle(item_ty, false)
             }
         } else {
-            "*smelt_item == smelt_needle"
+            Ok("*smelt_item == smelt_needle".to_owned())
         }
     }
 
@@ -485,12 +508,18 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(*left_item), Some(Type::Never))
             && self.is_empty_list_operand(left)?
         {
-            return Ok(self.operand_expr(right)?.postfix(".fresh_copy()"));
+            return Ok(self
+                .operand_expr(right)?
+                .postfix(".fresh_copy()")
+                .smelt_list());
         }
         if matches!(self.mir.types.get(*right_item), Some(Type::Never))
             && self.is_empty_list_operand(right)?
         {
-            return Ok(self.operand_expr(left)?.postfix(".fresh_copy()"));
+            return Ok(self
+                .operand_expr(left)?
+                .postfix(".fresh_copy()")
+                .smelt_list());
         }
         let has_never_item = matches!(self.mir.types.get(*left_item), Some(Type::Never))
             || matches!(self.mir.types.get(*right_item), Some(Type::Never));
@@ -677,7 +706,7 @@ impl FunctionEmitter<'_> {
     /// The elements of `operand`, a list of `source`s, as an iterator of
     /// `item`s: a new array takes them one by one, so the list they come from
     /// is only read.
-    fn concat_operand_items(
+    pub(super) fn concat_operand_items(
         &self,
         operand: &Operand,
         source: TypeId,
@@ -1284,7 +1313,7 @@ impl FunctionEmitter<'_> {
         if inner_ty != list_ty && matches!(self.mir.types.get(inner_ty), Some(Type::List(_))) {
             let present = self.use_expr(list, inner_ty)?;
             if inner_ty == dest_ty {
-                return Ok(present.postfix(".fresh_copy()"));
+                return Ok(present.postfix(".fresh_copy()").smelt_list());
             }
             let converted =
                 self.rendered_at_type(&present, inner_ty, dest_ty, &self.render_scope())?;
@@ -1337,9 +1366,13 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltList::from({}.into_owned_vec())",
                 owned.tight()
-            )));
+            ))
+            .smelt_list());
         }
-        Ok(self.operand_expr(list)?.postfix(".fresh_copy()"))
+        Ok(self
+            .operand_expr(list)?
+            .postfix(".fresh_copy()")
+            .smelt_list())
     }
 
     /// Converts an array `with` operation to Rust text.
@@ -1354,9 +1387,9 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("array with receiver must be a list"));
         };
-        if dest_ty != list_ty || self.operand_ty(value)? != *item_ty {
+        if dest_ty != list_ty {
             return Err(EmitError::new(
-                "array with value and destination must match the list type",
+                "array with destination must match the list type",
             ));
         }
         // The emitted body appends its own `.clone()` to the backing `Vec`: cloning
@@ -1372,7 +1405,7 @@ impl FunctionEmitter<'_> {
             ),
         };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
-        let value_text = self.operand_expr(value)?;
+        let value_text = self.value_at_type(value, *item_ty)?;
         Ok(RustExpr::atom(format!(
             "{{ let mut smelt_with_items = {items_text}; let smelt_with_len = smelt_with_items.len(); let smelt_with_index = if {index_text} < 0.0 {{ smelt_with_len.saturating_sub((-{index_text}) as usize) }} else {{ {index_text} as usize }}; if smelt_with_index >= smelt_with_len {{ panic!(\"array with index out of bounds\"); }} smelt_with_items[smelt_with_index] = {value_text}; smelt_with_items }}",
             value_text = value_text.delimited()

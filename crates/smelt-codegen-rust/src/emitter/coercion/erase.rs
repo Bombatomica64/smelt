@@ -956,7 +956,8 @@ impl FunctionEmitter<'_> {
                     let optional_read = if accessor {
                         accessor_read()
                     } else {
-                        field_place(field.name, &field_name)?.cloned_value()
+                        let stored = field_place(field.name, &field_name)?.cloned_value();
+                        self.slot_read_at_substituted_abi(stored, target, field.name)?
                     };
                     // A field stored with its presence keeps exactly the keys
                     // the record carries: an absent one is omitted, a present
@@ -1023,17 +1024,11 @@ impl FunctionEmitter<'_> {
                     {
                         self.erase_rendered(&value, field.ty)?
                     } else if accessor {
-                        self.erase_rendered(
-                            &RustExpr::atom(format!("({})", accessor_read().delimited())),
-                            field.ty,
-                        )?
+                        self.erase_rendered(&optional_read, field.ty)?
                     } else if self.is_reference_class_type(target) {
                         // Reading through `.0.borrow()` yields a `Ref` guard; the value
                         // must be cloned out rather than moved.
-                        self.erase_rendered(
-                            &field_place(field.name, &field_name)?.cloned_value(),
-                            field.ty,
-                        )?
+                        self.erase_rendered(&optional_read, field.ty)?
                     } else {
                         self.erase_rendered(
                             &RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight())),
@@ -1217,9 +1212,11 @@ impl FunctionEmitter<'_> {
         //
         // The reference view also holds the live handle, so narrowing it back
         // yields this instance rather than a rebuilt copy (`reference_origin`).
+        let object_id =
+            crate::function_identity::reference_object_id(self.context, name, "smelt_struct_value");
         let object_ctor = if self.is_reference_class_type(target) {
             crate::reference_origin::with_origin_expr(
-                "SmeltObject::with_id(smelt_reference_object_identity(&smelt_struct_value.0), smelt_object_entries)",
+                &format!("SmeltObject::with_id({object_id}, smelt_object_entries)"),
                 "smelt_struct_value",
             )
         } else if crate::json_extras::has_field(self.mir, self.context, name) {
@@ -1293,7 +1290,7 @@ impl FunctionEmitter<'_> {
             && self.rust_shape(target)? != RustShape::GenericClass
         {
             let lazy = crate::lazy_view::lazy_reference_object_expr(
-                &RustExpr::chain("smelt_reference_object_identity(&smelt_struct_value.0)"),
+                &RustExpr::chain(object_id),
                 &format!(
                     "{entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}",
                     write_through = write_through.delimited()

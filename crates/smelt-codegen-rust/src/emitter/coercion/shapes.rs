@@ -398,7 +398,7 @@ impl FunctionEmitter<'_> {
                 // writes and its calls adapt (`emitter::record_slot_abi`).
                 let is_slot = matches!(self.mir.types.get(field.ty), Some(Type::Function(_)));
                 if is_slot || !self.is_stored_as_declared(field.ty, &substitutions) {
-                    field.ty = substitute_existing_type(self.mir, field.ty, &substitutions);
+                    field.ty = self.substitute_type_params_late(field.ty, &substitutions);
                 } else if self.is_erased_union(field.ty)
                     && let Some(unknown) = self.existing_type_id(Type::Unknown)
                 {

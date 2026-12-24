@@ -218,7 +218,9 @@ impl ModuleBuilder<'_> {
             | ExprKind::DictContainsKey { .. }
             | ExprKind::DictRemoveKey { .. }
             | ExprKind::DictClear { .. }
-            | ExprKind::CollectionLen { .. }
+            | ExprKind::WalkGoesOn { .. }
+            | ExprKind::CollectionNext { .. }
+            | ExprKind::CheckedCollectionNext { .. }
             | ExprKind::Len { .. }
             | ExprKind::IsEmpty { .. }
             | ExprKind::StringJoin { .. } => read_rest(Vec::new()),

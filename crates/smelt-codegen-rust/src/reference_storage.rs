@@ -18,6 +18,7 @@ use crate::classes::{
 use crate::derive_impls::{
     derive_generics_text, emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
 };
+use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::record_field_unknown_expr;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
 use crate::rust::CodeWriter;
@@ -250,10 +251,12 @@ pub(crate) fn emit_reference_record_storage(
         type_param_names
             .iter()
             .map(|param| {
-                mir.symbols
+                let ident = mir
+                    .symbols
                     .get(*param)
                     .map(|param_name| crate::names::type_param(param_name).into_string())
-                    .ok_or_else(|| EmitError::new("record type parameter has unknown symbol"))
+                    .ok_or_else(|| EmitError::new("record type parameter has unknown symbol"))?;
+                listed_param(mir, context, *declared_name, *param, ident)
             })
             .collect::<Result<Vec<_>, _>>()?,
     );
@@ -634,6 +637,9 @@ pub(crate) fn emit_reference_record_storage(
             "None"
         } else if wrapped_view {
             "Some(smelt_js_hash_one(&(self.smelt_identity() as usize)))"
+        } else if function_token {
+            // Two records built from one object are equal, so they hash as it.
+            "Some(smelt_js_hash_one(&self.0.borrow()._smelt_function.key().unwrap_or(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         } else {
             "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         };
@@ -739,7 +745,10 @@ pub(crate) fn emit_reference_record_storage(
     if needs_unknown && emitter::live_view::is_live_record(mir, context, *declared_name) {
         // A live record erases to a view of itself and is recovered from one
         // (see `emitter::live_view`).
-        let live_view = "SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))";
+        let live_view = &format!(
+            "SmeltUnknown::Object(SmeltObject::smelt_live_view({}, self))",
+            crate::function_identity::reference_object_id(context, *declared_name, "self")
+        );
         if view_target {
             // The handle may hold another record's cell, which erases as that
             // record (all of its properties, its own identity): the trait
@@ -827,7 +836,7 @@ pub(crate) fn emit_reference_record_storage(
                 .as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     } else if needs_unknown {
         let view_accessors =
             view_target.then(|| crate::structural_views::accessor_names(mir, context, fields));
@@ -886,7 +895,7 @@ pub(crate) fn emit_reference_record_storage(
             view_accessors.as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     }
     writer.blank_line();
     Ok(())
@@ -1036,6 +1045,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
             "fn into_smelt_unknown(self) -> SmeltUnknown".to_owned(),
         )
     };
+    let slot_reads =
+        emitter::record_coercion::slot_reads(mir, context, scoped_type_params, class, fields)?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
     writer.block(
@@ -1052,9 +1063,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 // One shared cell is one JavaScript object, so the erased id is
                 // derived from the cell address rather than minted fresh; see
                 // `smelt_reference_object_identity` in the prelude.
-                fn_writer.line(
-                    "let __smelt_id = smelt_reference_object_identity(&self.0);",
-                );
+                fn_writer.line(format!(
+                    "let __smelt_id = {};",
+                    crate::function_identity::reference_object_id(context, class, "self")
+                ));
                 // The prototype members are collected BEFORE the cell is
                 // borrowed: each adapter clones the handle, and taking the
                 // `Ref` first would not conflict but reads worse than keeping
@@ -1089,9 +1101,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     None
                 };
                 let is_accessor = |field: &smelt_mir::MirField| {
-                    declared_record(mir, name).is_some_and(|record| {
-                        crate::accessor_prelude::is_accessor_field(mir, record, field.name)
-                    })
+                    crate::accessor_prelude::is_accessor_field(mir, class, field.name)
                 };
                 // A getter may write the record, so nothing borrows the cell
                 // while the fields of a record that has one are read: each
@@ -1143,9 +1153,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             false,
                         ),
                     };
-                    let presence = declared_record(mir, name).is_some_and(|record| {
-                        crate::presence_storage::is_presence_field(mir, record, field.name)
-                    });
+                    let presence =
+                        crate::presence_storage::is_presence_field(mir, class, field.name);
                     let read = if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
                     } else if is_accessor(field) {
@@ -1164,6 +1173,14 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     };
                     // A callback field erases to a callable that keeps the typed
                     // function as its origin, as in the value-record view.
+                    let read = match slot_reads.get(&field.name) {
+                        Some(adapted) => RustExpr::atom(format!(
+                            "{{ let smelt_slot = {read}; {adapted} }}",
+                            read = read.delimited(),
+                            adapted = adapted.delimited()
+                        )),
+                        None => read,
+                    };
                     let value = emitter::record_coercion::erased_function_field_expr(
                         mir,
                         context,
@@ -1203,7 +1220,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 }
                 // As in the value-record view: an optional field holding `None`
                 // has no key at all, which `Object.keys`, `in` and spread observe.
-                let declared = mir.interfaces.iter().find(|interface| mir.symbols.get(interface.name) == Some(name));
+                let declared = mir.interfaces.iter().find(|interface| interface.name == class);
                 for field in fields {
                     // A field stored with its presence, or as an accessor, drops its key exactly
                     // when the record lacks it.
@@ -1363,12 +1380,4 @@ fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool
             .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
         Some(_) => true,
     }
-}
-
-/// The record (object shape) whose rendered type name is `name`, if any.
-fn declared_record(mir: &Mir, name: &str) -> Option<smelt_hir::Symbol> {
-    mir.interfaces
-        .iter()
-        .find(|interface| mir.symbols.get(interface.name) == Some(name))
-        .map(|interface| interface.name)
 }

@@ -1,6 +1,8 @@
 //! Structural views (`crate::structural_views`): which record conversions are
 //! planned to share the object, and the Rust the pair is emitted as.
 
+use std::collections::HashSet;
+
 use super::*;
 use crate::structural_views::StructuralViews;
 
@@ -144,15 +146,286 @@ fn a_wider_property_type_plans_a_converting_view() {
     }
 }
 
+/// What a conversion to a slot with an optional property that the value's type
+/// does not declare is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    /// Another object.
+    Copy,
+    /// The same object, whose property has a type the slot answers.
+    View,
+    /// The same object, which may hold a value of any type there: the view keeps
+    /// it.
+    Kept,
+}
+
+/// What `source` seen as `target` is in the program `ts`, for the property `b`.
+fn slot_of(ts: &str, source: &str, target: &str) -> Option<Slot> {
+    let mut mir = optimized_mir(ts)?;
+    let mut symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
+    let (from, to, field) = (symbol(source)?, symbol(target)?, symbol("b")?);
+    let views = StructuralViews::plan(&mir);
+    let strays = crate::stray_storage::StrayPlan::of(&mir, &views);
+    Some(if !views.converts(from, to) {
+        Slot::Copy
+    } else if strays.may_be_undeclared(to, field) {
+        Slot::Kept
+    } else {
+        Slot::View
+    })
+}
+
+/// Rule: a slot with an optional property that the value's type does not declare
+/// is a view of the value, unless an object *built* or *seen* with the property at
+/// a type the slot cannot answer may arrive there: then this one conversion stays
+/// a copy, and the others of the program are views still. Where code without the
+/// object's type may have given it the property, the view keeps what it holds.
+#[test]
+fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote() {
+    let mut wrong = Vec::new();
+    for (arrival, expected) in [
+        // Only objects built without the property, or with it at a fitting type.
+        ("use({ a: 1 });", Slot::View),
+        ("const o: Text = { a: 1, b: 's' }; use(o);", Slot::View),
+        (
+            "const o: Both = { a: 1, b: 's' }; const t: Text = o; use(t);",
+            Slot::View,
+        ),
+        // One built with it at another type, whichever way it arrives.
+        ("const o: Own = { a: 1, b: 5 }; use(o);", Slot::Copy),
+        (
+            "const o: Own = { a: 1, b: 5 }; const m: Middle = o; use(m);",
+            Slot::Copy,
+        ),
+        (
+            "const all: Own[] = [{ a: 1, b: 5 }]; const bare: Bare[] = all; use(bare[0]!);",
+            Slot::Copy,
+        ),
+        (
+            "const o: Own = { a: 1, b: 5 }; const h: Holder = { it: o }; use(h.it);",
+            Slot::Copy,
+        ),
+        // Code that sees the object without its type may add the property.
+        ("const o: Bare = { a: 1 }; fill(o); use(o);", Slot::Kept),
+        // So may a generic function, which sees it as its type parameter.
+        ("const o: Own = { a: 1, b: 5 }; use(hand(o));", Slot::Kept),
+        (
+            "const o: Bare = { a: 1 }; const d: { [key: string]: unknown } = { o }; (d.o as { b: number }).b = 5; use(o);",
+            Slot::Kept,
+        ),
+        // One that comes from there may have had it all along.
+        (
+            "const o: Bare = JSON.parse('{\"a\":1,\"b\":5}'); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const w: any = { a: 1, b: 5 }; const o: Bare = w; use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const w: unknown = { a: 1, b: 5 }; use(w as Bare);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = Object.assign({ a: 0 }, { a: 1, b: 5 }); use(o);",
+            Slot::Kept,
+        ),
+        ("const o: Bare = new Held(1); use(o);", Slot::Copy),
+        // Containers and other ways between the two.
+        (
+            "const o: Bare = { a: 1 }; const all: unknown[] = []; all.push(o); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const m = new Map<string, unknown>(); m.set('k', o); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; try { throw o; } catch (e) { (e as { b: number }).b = 5; } use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const h: Loose = { it: 1 }; h.it = o; use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const h: Loose = { it: { a: 1, b: 5 } }; use(h.it as Bare);",
+            Slot::Kept,
+        ),
+        // What only passes by an untyped value, or is read, stays shared.
+        (
+            "const o: Bare = { a: 1 }; const all: Bare[] = []; all.push(o); use(all[0]!);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const m = new Map<string, Bare>([['k', o]]); use(m.get('k')!);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(JSON.stringify(o), o.a);",
+            Slot::View,
+        ),
+        (
+            "const h: Loose = { it: 1 }; const o: Bare = { a: 1 }; use(o); console.log(h.it);",
+            Slot::View,
+        ),
+        // Its keys are read, or its properties copied: nobody else has the object.
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(Object.keys(o).join(), 'b' in o);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log({ ...o });",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const u: unknown = 'u'; use(o); console.log(u, { ...o }, o);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; use(o); console.log(o as unknown);",
+            Slot::View,
+        ),
+        // A property is read, also of a union: that hands on what it holds.
+        (
+            "const o: Bare = { a: 1 }; const u = pick(o); if (typeof u !== 'number') { const x: unknown = u.it; console.log(x); } use(o);",
+            Slot::View,
+        ),
+        // The copy holds the objects in its properties.
+        (
+            "const h: Holder = { it: { a: 1 } }; const c = { ...h }; (c.it as { b?: unknown }).b = 5; use(h.it);",
+            Slot::Kept,
+        ),
+        // A literal is made of what it says, written or not.
+        (
+            "const h: Mixed = { it: { a: 1 }, name: 'n' }; use(h.it);",
+            Slot::View,
+        ),
+        ("use({ a: 1, b: 5 } as Bare);", Slot::Kept),
+        // Another view of the object is handed to such code, or widened and written.
+        (
+            "const o: Bare = { a: 1 }; const t: Same = o; fill(t); use(o);",
+            Slot::Kept,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const t: Same = o; const w: Broad = t; w.b = 5; use(o);",
+            Slot::View,
+        ),
+        (
+            "const o: Bare = { a: 1 }; const t: Never = o; const w: Count = t; w.b = 5; use(o);",
+            Slot::Copy,
+        ),
+        // Another view may give it at another type.
+        (
+            "const o: Bare = { a: 1 }; const c: Count = o; c.b = 5; use(o);",
+            Slot::Copy,
+        ),
+    ] {
+        let helper = if arrival.contains("hand(") {
+            "function hand<T extends Bare>(value: T): Bare { return value; }"
+        } else if arrival.contains("pick(") {
+            "function pick(value: Bare): { it: string; of: Bare } | { it: number; of: Bare } | number { return { it: 'i', of: value }; }"
+        } else if arrival.contains("fill(") {
+            "function fill(value: unknown): void { (value as { b: number }).b = 5; }"
+        } else {
+            ""
+        };
+        let program = format!(
+            "interface Bare {{ a: number }}\ninterface Slot {{ a: number; b?: string }}\n\
+             interface Own {{ a: number; b: number }}\ninterface Text {{ a: number; b: string }}\n\
+             interface Both {{ a: number; b: string; c?: number }}\ninterface Middle {{ a: number }}\n\
+             interface Count {{ a: number; b?: number }}\ninterface Holder {{ it: Bare }}\n\
+             interface Loose {{ it: unknown }}\ninterface Mixed {{ it: Bare; name: string }}\n\
+             interface Same {{ a: number; b?: string; s?: 1 }}\ninterface Broad {{ a: number; b?: string | number; s?: 1 }}\n\
+             interface Never {{ a: number; b?: undefined }}\n\
+             class Held {{ b = 5; constructor(public a: number) {{}} }}\n\
+             function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
+             {helper}\nfunction run(): void {{ {arrival} }}\n"
+        );
+        let found = slot_of(&program, "Bare", "Slot");
+        if found != Some(expected) {
+            wrong.push(format!("{expected:?}, not {found:?}: {arrival}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The cases that the model of this rule answers too (`proofs/src/View.antt`), each
+/// as a program: its records, a function for each view between two of them, and
+/// one that takes the type from each untyped record.
+#[test]
+fn a_view_is_decided_as_its_proof_says() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/views.json"))
+            .unwrap_or_default();
+    let texts = |value: &serde_json::Value| -> Vec<String> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| Some(item.as_str()?.to_owned()))
+            .collect()
+    };
+    let mut answers = HashSet::new();
+    let mut wrong = Vec::new();
+    for case in cases["cases"].as_array().into_iter().flatten() {
+        let views: Vec<Vec<String>> = case["views"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(texts)
+            .collect();
+        let mut program = String::new();
+        for (name, kinds) in case["records"].as_object().into_iter().flatten() {
+            // Only an object that nothing else is seen as has to have the property.
+            let viewed = views.iter().any(|view| view.last() == Some(name));
+            let property = match texts(kinds).join(" | ") {
+                none if none.is_empty() => String::new(),
+                ty if viewed => format!("; b?: {ty}"),
+                ty => format!("; b: {ty}"),
+            };
+            program.push_str(&format!("interface {name} {{ a: number{property} }}\n"));
+        }
+        for (index, view) in views.iter().enumerate() {
+            let [from, to] = view.as_slice() else {
+                continue;
+            };
+            program.push_str(&format!(
+                "export function view{index}(value: {from}): {to} {{ return value; }}\n"
+            ));
+        }
+        for name in texts(&case["untyped"]) {
+            program.push_str(&format!(
+                "export function loose{name}(value: {name}): unknown {{ return value; }}\n"
+            ));
+        }
+        let asked = texts(&case["asked"]);
+        let found = match asked.as_slice() {
+            [from, to] => slot_of(&program, from, to),
+            _ => None,
+        };
+        let answer = match found {
+            Some(Slot::Copy) => "copy",
+            Some(Slot::View) => "view",
+            Some(Slot::Kept) => "kept",
+            None => "no program",
+        };
+        answers.insert(answer);
+        if case["answer"] != answer {
+            wrong.push(format!("{}: {answer}\n{program}", case["name"]));
+        }
+    }
+    assert_eq!(answers, HashSet::from(["copy", "view", "kept"]));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Not a view, so the field-wise conversion is kept: the slot declares a
-/// property at a type the stored one does not widen to, an optional property
-/// the value lacks, or either side is a class or a generic shape. None of
-/// these lifts the records.
+/// property at a type the stored one does not widen to, or either side is a
+/// class or a generic shape. None of these lifts the records.
 #[test]
 fn a_pair_that_does_not_share_plans_no_view() {
     for (slot, call) in [
         ("type Slot = { x: string }", "take(a)"),
-        ("type Slot = { x: number; note?: string }", "take(a)"),
         ("class Slot { x: number = 0; }", "take(a)"),
         ("type Slot<T = number> = { x: T }", "take(a)"),
     ] {

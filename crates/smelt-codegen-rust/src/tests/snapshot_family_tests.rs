@@ -156,6 +156,7 @@ let joined = "";
 for (let ch: string of word) {
   joined = joined + ch;
 }
+console.log(joined);
 "#,
         Some("fn main"),
     );

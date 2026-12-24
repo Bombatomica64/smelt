@@ -839,14 +839,23 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
+    pub fn fresh(&self) -> Self {
+        Self { id: smelt_next_object_id(), last_index: ::std::rc::Rc::default(), ..self.clone() }
+    }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -996,6 +1005,15 @@ impl SmeltRegExp {
     }
 }
 
+/// A regex literal: its pattern is compiled once, and each evaluation is a new object.
+macro_rules! smelt_regex {
+    ($source:literal, $flags:literal) => {{
+        thread_local! { static LITERAL: SmeltRegExp = SmeltRegExp::new($source, $flags); }
+        LITERAL.with(SmeltRegExp::fresh)
+    }};
+}
+pub(crate) use smelt_regex;
+
 impl Default for SmeltRegExp {
     fn default() -> Self {
         Self::new(String::new(), String::new())
@@ -1124,37 +1142,37 @@ thread_local! {
     static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_6: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__26());
 }
 fn smelt_global_init__regexp__0() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^[0-9a-f]{4}$"), JsString::new());
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^[0-9a-f]{4}$", "");
     return _smelt_tmp_0;
 }
 
 fn smelt_global_init__regexp__3() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^[0-9a-f]{4}$"), JsString::new());
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^[0-9a-f]{4}$", "");
     return _smelt_tmp_0;
 }
 
 fn smelt_global_init__regexp__6() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("ab"), JsString::from("i"));
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("ab", "i");
     return _smelt_tmp_0;
 }
 
 fn smelt_global_init__regexp__9() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^a.c$"), JsString::from("s"));
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^a.c$", "s");
     return _smelt_tmp_0;
 }
 
 fn smelt_global_init__regexp__20() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^[ad]"), JsString::new());
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^[ad]", "");
     return _smelt_tmp_0;
 }
 
 fn smelt_global_init__regexp__23() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("a"), JsString::new());
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("a", "");
     return _smelt_tmp_0;
 }
 
 fn smelt_global_init__regexp__26() -> SmeltRegExp {
-    let _smelt_tmp_0: SmeltRegExp = SmeltRegExp::new(JsString::from("^z"), JsString::new());
+    let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^z", "");
     return _smelt_tmp_0;
 }
 
@@ -1211,22 +1229,22 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     _smelt_tmp_20 = SmeltRegExp::new(JsString::from("b"), String::new()).is_match(&JsString::from("abc"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    _smelt_tmp_22 = SmeltRegExp::new(JsString::from("^a+$"), JsString::from("i"));
+    _smelt_tmp_22 = smelt_regex!("^a+$", "i");
     _smelt_tmp_23 = _smelt_tmp_22.test(&JsString::from("AAA"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
-    global_re = SmeltRegExp::new(JsString::from("a"), JsString::from("g"));
+    global_re = smelt_regex!("a", "g");
     _smelt_tmp_26 = global_re.clone().test(&JsString::from("aa"));
     _smelt_tmp_27 = global_re.clone().test(&JsString::from("aa"));
     _smelt_tmp_28 = global_re.clone().test(&JsString::from("aa"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_26, _smelt_tmp_27, _smelt_tmp_28)); };
     _smelt_tmp_30 = global_re.test(&JsString::from("aa"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
-    sticky = SmeltRegExp::new(JsString::from("a"), JsString::from("y"));
+    sticky = smelt_regex!("a", "y");
     _smelt_tmp_33 = sticky.clone().test(&JsString::from("aa"));
     _smelt_tmp_34 = sticky.clone().test(&JsString::from("aa"));
     _smelt_tmp_35 = sticky.test(&JsString::from("aa"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_33, _smelt_tmp_34, _smelt_tmp_35)); };
-    built = SmeltRegExp::new(JsString::from("a"), JsString::from("g"));
+    built = smelt_regex!("a", "g");
     _smelt_tmp_38 = built.clone().test(&JsString::from("aa"));
     _smelt_tmp_39 = built.clone().test(&JsString::from("aa"));
     _smelt_tmp_40 = built.test(&JsString::from("aa"));
@@ -1236,7 +1254,7 @@ fn main() {
     loop {
     _smelt_tmp_42 = index < 3;
     if !(_smelt_tmp_42) { break; }
-    _smelt_tmp_43 = SmeltRegExp::new(JsString::from("a"), JsString::from("g"));
+    _smelt_tmp_43 = smelt_regex!("a", "g");
     _smelt_tmp_44 = _smelt_tmp_43.test(&JsString::from("aa"));
     if _smelt_tmp_44 {
     matched = matched + 1.0;
@@ -1246,7 +1264,7 @@ fn main() {
     continue;
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(matched))); };
-    words = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("alpha"), JsString::from("beta"), JsString::from("gamma"), JsString::from("delta")]; smelt_list_items }));
+    words = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("alpha"), JsString::from("beta"), JsString::from("gamma"), JsString::from("delta")]; smelt_list_items });
     _smelt_tmp_49 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);

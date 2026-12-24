@@ -268,7 +268,12 @@ impl ModuleBuilder<'_> {
         let rest = self.list_rest_param(&function);
         let fixed_param_count = rest.map_or(function.params.len(), |rest| rest.index);
         if rest.is_some() && Self::call_has_spread_arguments(call) {
-            let args = self.spread_closure_call_arguments(&function, rest, call, body)?;
+            let args = self.spread_closure_call_arguments(
+                &function,
+                rest,
+                (&call.arguments, call.span),
+                body,
+            )?;
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: call_return_ty,
@@ -405,11 +410,8 @@ impl ModuleBuilder<'_> {
                 .map(|arg| self.argument(arg, body))
                 .collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
+            let span = self.span(call.span.start, call.span.end);
+            args.push(self.rest_argument_list(rest_args, rest_ty, span, body));
         }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ClosureCall { callee, args },
@@ -631,11 +633,7 @@ impl ModuleBuilder<'_> {
                 let item = self.erase(ErasureReason::Unclassified);
                 self.ctx.krate.types.intern(Type::List(item))
             });
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_param_ty,
-                span,
-            }));
+            args.push(self.rest_argument_list(rest_args, rest_param_ty, span, body));
         } else {
             // No rest slot: surplus arguments are evaluated for their side
             // effects and discarded, exactly as JavaScript ignores extra call

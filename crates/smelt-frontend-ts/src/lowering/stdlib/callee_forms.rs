@@ -334,8 +334,16 @@ impl ModuleBuilder<'_> {
             None => self.call_expression(callee_call, body)?,
         };
         let callee_ty = Self::expr_ty(body, callee);
+        // A rest parameter of a known element type takes the spread as any
+        // function value's does, below.
+        let fills_typed_rest = match self.ctx.krate.types.get(callee_ty) {
+            Some(Type::Function(function)) => self
+                .list_rest_param(function)
+                .is_some_and(|rest| self.ctx.krate.types.get(rest.item_ty) != Some(&Type::Unknown)),
+            _ => false,
+        };
         // `f(x)(...args)`: the spread list is the argument list, not one argument.
-        if Self::call_has_spread_arguments(call) {
+        if Self::call_has_spread_arguments(call) && !fills_typed_rest {
             // not a new erasure: names the runtime call-ABI carrier type only.
             let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
             self.ctx.krate.types.intern(Type::List(unknown_ty));
@@ -471,13 +479,17 @@ impl ModuleBuilder<'_> {
         // Statically typed under-application: every omitted parameter is
         // optional or absorbed by the rest slot, so the call keeps its typed
         // ABI. Missing optional parameters become typed `None` values.
-        let args = self.typed_under_applied_closure_arguments(
-            &mut callee,
-            &function,
-            &call.arguments,
-            call.span,
-            body,
-        )?;
+        let args = if fills_typed_rest && Self::call_has_spread_arguments(call) {
+            self.value_call_arguments(&mut callee, &function, call, body)?
+        } else {
+            self.typed_under_applied_closure_arguments(
+                &mut callee,
+                &function,
+                &call.arguments,
+                call.span,
+                body,
+            )?
+        };
         Ok(body.push_expr(Expr {
             kind: ExprKind::ClosureCall { callee, args },
             ty: function.return_ty,
@@ -497,7 +509,12 @@ impl ModuleBuilder<'_> {
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let rest = self.list_rest_param(function);
         if rest.is_some() && Self::call_has_spread_arguments(call) {
-            return self.spread_closure_call_arguments(function, rest, call, body);
+            return self.spread_closure_call_arguments(
+                function,
+                rest,
+                (&call.arguments, call.span),
+                body,
+            );
         }
         let limit = if rest.is_some() {
             usize::MAX
@@ -553,6 +570,8 @@ impl ModuleBuilder<'_> {
             callee = self.callee_as_function(callee, present_ty, call, body);
             callee_ty = present_ty;
         }
+        let callee_span = self.expression_span(&call.callee);
+        callee = self.present_at_object_position(callee, callee_span, body);
         // A callee asserted out of a wider type (`(x as Fn)(..)` over a union)
         // is the assertion's type, so the cast itself is the callee.
         if !matches!(self.ctx.krate.types.get(callee_ty), Some(Type::Function(_)))
