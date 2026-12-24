@@ -165,7 +165,7 @@ console.log(pushBoxAsArgument(pushedBoxes), JSON.stringify(pushedBoxes));
 const popped = [1, 2, 3, 4, 5];
 addPopped(popped);
 console.log(popped.join(","));
-const poppedBoxes: Box[] = [{ v: 1 }, { v: 2 }, { v: 3 }, { v: 4 }, { v: 5 }, { v: 6 }];
+const poppedBoxes: Box[] = [{ v: 1 }, { v: 2 }, { v: 3 }, { v: 4 }, { v: 5 }];
 addPoppedBox(poppedBoxes);
 console.log(JSON.stringify(poppedBoxes));
 

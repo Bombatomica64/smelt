@@ -65,8 +65,7 @@ fn add (FuncId(3)) -> Float
     %3 = copy %0.field6
     %4 = [move %1]
     %5 = list_concat move %4, move %2
-    %6 = list_extend copy %3, move %5
-    %0.field6 = move %3
+    %6 = list_extend move %3, move %5
     %7 = len copy %0.field6
     return move %7
 

@@ -20,6 +20,7 @@ mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
 mod move_on_last_use;
+mod present_once;
 mod proven_unwrap;
 mod rest_call_fusion;
 pub mod shared_locals;
@@ -35,6 +36,7 @@ pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
 pub use move_on_last_use::MoveOnLastUse;
+pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
@@ -139,8 +141,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     ]
 }
 
-/// Optimizes the MIR: [`ProvenUnwrap`] once, on the reads as the source wrote
-/// them, the fixpoint passes until a round changes nothing, then
+/// Optimizes the MIR: [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as
+/// the source wrote them, the fixpoint passes until a round changes nothing, then
 /// [`IntegerRange`] once, and [`InBoundsReads`] once on the integers it found.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
@@ -163,9 +165,17 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// and test builds.
 pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
     check_after(mir, "lowering")?;
+    if crate::int_bools::settle(mir) {
+        after_pass(mir);
+        check_after(mir, "int_bools")?;
+    }
     if ProvenUnwrap.run(mir) {
         after_pass(mir);
         check_after(mir, ProvenUnwrap.name())?;
+    }
+    if PresentOnce.run(mir) {
+        after_pass(mir);
+        check_after(mir, PresentOnce.name())?;
     }
     run_fixpoint(mir, &fixpoint_passes())?;
     IntegerRange.run(mir);
