@@ -192,34 +192,63 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Project a UNION hint to the arm an array literal can be lowered at.
+    /// The type an array literal is lowered at in a slot of type `type_hint`.
     ///
-    /// Answers the hint unchanged when it is not a union, and `None` -> `None`.
-    /// A union contributes an arm only when exactly ONE of its members is a
-    /// list or a tuple: with two candidate arms (`string[] | number[]`) the
-    /// literal's own elements are the better evidence, which is what the
-    /// no-hint path already uses.
-    fn array_literal_union_arm_hint(
-        &self,
+    /// A literal is never absent, so an optional slot types it as its present
+    /// type does. One whose present type is erased, or is a list of erased
+    /// items, says nothing of the items, which keep their own types: the hint
+    /// stays the optional one.
+    fn array_literal_hint(
+        &mut self,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
         let hint = type_hint?;
-        let Some(Type::Union(items)) = self.ctx.krate.types.get(hint) else {
-            return type_hint;
+        let present = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0;
+        let arm = self.array_literal_union_arm_hint(present);
+        if present == hint {
+            return arm;
+        }
+        let arm = arm?;
+        let said = match self.ctx.krate.types.get(arm) {
+            Some(Type::List(item)) => *item,
+            _ => arm,
         };
+        Some(if self.is_erased_hint(said) { hint } else { arm })
+    }
+
+    /// Whether `ty` is the erased carrier, or a type parameter it stands for.
+    fn is_erased_hint(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(
+            self.ctx.krate.types.get(ty),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+        )
+    }
+
+    /// Project a UNION hint to the arm an array literal can be lowered at.
+    ///
+    /// Answers any other hint unchanged.
+    /// A union contributes an arm only when exactly ONE of its members is a
+    /// list or a tuple: with two candidate arms (`string[] | number[]`) the
+    /// literal's own elements are the better evidence, which is what the
+    /// no-hint path already uses. Arms are counted through a union that is
+    /// itself an arm, which a computed type may have (`[res] = pair` over a union
+    /// of tuples): a candidate it hides is a candidate.
+    fn array_literal_union_arm_hint(
+        &mut self,
+        hint: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        if !matches!(self.ctx.krate.types.get(hint), Some(Type::Union(_))) {
+            return Some(hint);
+        }
+        let items = self.flatten_union_member_types(hint);
         // A union with an ERASED arm (`unknown[] | unknown`) renders as the
         // erased carrier, so its arms are not distinguishable in Rust and
         // contextual typing at one of them buys nothing: the literal is erased
         // either way, and the erased spelling is the one that round-trips.
-        if items.iter().any(|item| {
-            matches!(
-                self.ctx.krate.types.get(*item),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
-            )
-        }) {
-            return type_hint;
+        if items.iter().any(|item| self.is_erased_hint(*item)) {
+            return Some(hint);
         }
-        let mut arms = items.iter().copied().filter(|item| {
+        let mut arms = items.into_iter().filter(|item| {
             matches!(
                 self.ctx.krate.types.get(*item),
                 Some(Type::List(_) | Type::Tuple(_))
@@ -227,9 +256,29 @@ impl ModuleBuilder<'_> {
         });
         let arm = arms.next()?;
         if arms.next().is_some() {
-            return type_hint;
+            return Some(hint);
         }
         Some(arm)
+    }
+
+    /// The element types of the list arms of a union hint, when it has several
+    /// (`A[] | B[]`), and otherwise nothing.
+    fn list_arm_elements(&self, hint: Option<smelt_hir::TypeId>) -> Vec<smelt_hir::TypeId> {
+        let Some(Type::Union(arms)) = hint.and_then(|hint| self.ctx.krate.types.get(hint)) else {
+            return Vec::new();
+        };
+        let elements = arms
+            .iter()
+            .filter_map(|arm| match self.ctx.krate.types.get(*arm) {
+                Some(Type::List(element)) => Some(*element),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if elements.len() > 1 {
+            elements
+        } else {
+            Vec::new()
+        }
     }
 
     /// Lower an array expression.
@@ -254,7 +303,7 @@ impl ModuleBuilder<'_> {
         // bound to a typed local first was injected as the union's arm. The arm
         // is the honest hint, and the existing union injection at the call
         // boundary then wraps the concretely typed value.
-        let type_hint = self.array_literal_union_arm_hint(type_hint);
+        let type_hint = self.array_literal_hint(type_hint);
         // An EMPTY literal in a record slot (`map.get(c) || []` where the map
         // holds `Record<number, string>`): TypeScript accepts it because an
         // array is an object of index properties, and the empty one has none,
@@ -286,6 +335,17 @@ impl ModuleBuilder<'_> {
             Some(Type::List(item)) => Some(*item),
             _ => None,
         });
+        // Several list arms (`A[] | B[]`): TypeScript types each element
+        // against the union of their elements, and the literal is a value of
+        // the arm that holds what the elements turned out to be, chosen once
+        // they are lowered (below). Only a literal element reads that hint: any
+        // other element has its own type.
+        let arm_elements = self.list_arm_elements(type_hint);
+        // A union Smelt cannot name says nothing of the element, which then has
+        // its own type.
+        let arm_element_hint = (!arm_elements.is_empty())
+            .then(|| self.union_of_member_types(&arm_elements))
+            .filter(|hint| self.hint_preserves_argument_shape(*hint));
         for (index, element) in array.elements.iter().enumerate() {
             if matches!(element, ArrayExpressionElement::SpreadElement(_)) {
                 return Err(SmeltError::unsupported(
@@ -296,7 +356,16 @@ impl ModuleBuilder<'_> {
             let element_hint = tuple_hints
                 .as_ref()
                 .and_then(|hints| hints.get(index).copied())
-                .or(list_element_hint);
+                .or(list_element_hint)
+                .or_else(|| {
+                    arm_element_hint.filter(|_| {
+                        matches!(
+                            element,
+                            ArrayExpressionElement::ObjectExpression(_)
+                                | ArrayExpressionElement::ArrayExpression(_)
+                        )
+                    })
+                });
             // Arity guard: a tuple hint applied to an inner array literal whose
             // element count differs (a ragged expected value such as
             // `cartesianProduct`'s rows) would force a wrong tuple shape, so drop
@@ -323,6 +392,16 @@ impl ModuleBuilder<'_> {
             };
             items.push(item);
         }
+        let type_hint = arm_elements
+            .iter()
+            .find(|element| {
+                !items.is_empty()
+                    && items
+                        .iter()
+                        .all(|item| Self::expr_ty(body, *item) == **element)
+            })
+            .map(|element| self.ctx.krate.types.intern(Type::List(*element)))
+            .or(type_hint);
         // Adopt the whole-literal hint unless it can never hold an array value.
         // A `Function` hint (e.g. a data-last overload's `Fn(...) -> ...` type
         // flowing in as a contextual hint from a deep-equality matcher) must not
@@ -388,8 +467,15 @@ impl ModuleBuilder<'_> {
         let Some(first_ty) = item_tys.first().copied() else {
             return self.erase_with(ErasureReason::MissingAnnotation, "empty array literal");
         };
-        if item_tys.iter().all(|item_ty| *item_ty == first_ty) {
-            return first_ty;
+        let shared = item_tys.iter().try_fold(first_ty, |shared, item_ty| {
+            if shared == *item_ty {
+                Some(shared)
+            } else {
+                self.record_holding_both(shared, *item_ty)
+            }
+        });
+        if let Some(shared) = shared {
+            return shared;
         }
         // One present type and absent values (`[2, null]`, `[2, undefined]`,
         // `[null, undefined]`): the optional of the present type with a layer
@@ -453,20 +539,23 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        match element {
+        let value = match element {
             ArrayExpressionElement::ArrayExpression(array) => {
-                self.array_expression(array, body, type_hint)
+                self.array_expression(array, body, type_hint)?
             }
             ArrayExpressionElement::ObjectExpression(object) => {
-                self.object_expression(object, body, type_hint)
+                self.object_expression(object, body, type_hint)?
             }
             // `[new Some(1)]` into an `Option<number | string>[]` constructs each
             // instance at the element type's, as a declaration's slot would.
             ArrayExpressionElement::NewExpression(new_expr) => {
-                self.new_expression_with_hint(new_expr, body, type_hint)
+                self.new_expression_with_hint(new_expr, body, type_hint)?
             }
-            _ => self.array_element(element, body),
-        }
+            _ => self.array_element(element, body)?,
+        };
+        let value = self.value_at_slot(value, type_hint, body);
+        self.class_at_object_slot(value, type_hint, body);
+        Ok(value)
     }
 
     /// Lower an array literal that contains one or more spread elements.
@@ -544,7 +633,15 @@ impl ModuleBuilder<'_> {
                         "array elisions are not lowered",
                     ));
                 }
-                _ => pieces.push(SpreadPiece::Item(self.array_element(element, body)?)),
+                _ => {
+                    let value = self.array_element(element, body)?;
+                    let slot = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
+                        Some(Type::List(item)) => Some(*item),
+                        _ => None,
+                    });
+                    self.class_at_object_slot(value, slot, body);
+                    pieces.push(SpreadPiece::Item(value));
+                }
             }
         }
         self.list_from_spread_pieces(&pieces, type_hint, array.span, body)
@@ -664,6 +761,24 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The record among two types of list items when the other is a dictionary
+    /// of its properties: one object type in two representations
+    /// (`[...points, ...drawn]`), which the record's list holds as the objects
+    /// they are.
+    fn record_holding_both(
+        &mut self,
+        left: smelt_hir::TypeId,
+        right: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        [(left, right), (right, left)]
+            .into_iter()
+            .find_map(|(record, dictionary)| {
+                (matches!(self.ctx.krate.types.get(dictionary), Some(Type::Dict(..)))
+                    && self.uniform_dictionary(record) == Some(dictionary))
+                .then_some(record)
+            })
+    }
+
     /// Infer the list item type for an array spread literal from its lowered
     /// pieces.
     ///
@@ -716,6 +831,11 @@ impl ModuleBuilder<'_> {
             match unified {
                 None => unified = Some(candidate),
                 Some(existing) if existing == candidate => {}
+                Some(existing)
+                    if let Some(record) = self.record_holding_both(existing, candidate) =>
+                {
+                    unified = Some(record);
+                }
                 // not a new erasure: one piece is already erased
                 Some(existing) if existing == unknown || candidate == unknown => return unknown,
                 Some(_) => {
@@ -756,6 +876,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op: smelt_hir::DictProjectionOp::Entries,
                 set: false,
+                checked: false,
                 collection: value,
             },
             ty,

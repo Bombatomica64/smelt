@@ -113,7 +113,7 @@ fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
-fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
+fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { /*@if py_print*/smelt_flush_print(); /*@end*/eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
 /// Report a Smelt error through the panic channel, keeping its identity.
 fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_panic_payload(&*error)) }
 /// Recover the message text a `catch` observes from a caught panic.
@@ -158,18 +158,6 @@ fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class
 #[cold]
 #[inline(never)]
 fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
-
-// @smelt:item-end
-
-// @smelt:item smelt_throw_union_copy when union_arm_copied
-/// Throw the `TypeError` of a union value that fits its target type but could
-/// only enter it as a copy.
-//~ JavaScript passes the object itself, so a copy would lose the writes made
-//~ through it and compare unequal to it, silently. `reason` says what keeps
-//~ the two types from sharing one object.
-#[cold]
-#[inline(never)]
-fn smelt_throw_union_copy(expected: &str, actual: &str, reason: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: {actual} would have to be copied to become {expected}: {reason}") }) }
 
 // @smelt:item-end
 

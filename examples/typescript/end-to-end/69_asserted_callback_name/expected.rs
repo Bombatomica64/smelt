@@ -171,24 +171,23 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        if pattern.is_empty() {
-            for unit in self.0 {
-                out.extend_from_slice(replacement.0);
-                out.push(*unit);
-            }
-            out.extend_from_slice(replacement.0);
-            return JsString::from(out);
-        }
-        let mut start = 0;
-        while let Some(at) = self.index_of_units(pattern, start) {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(replacement.0);
+            write(at, &mut out);
             start = at + pattern.len();
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
+    }
+
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+        self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
     fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
@@ -316,21 +315,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
-            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
-            out.extend_from_slice(&text.0[..at]);
-            out.extend_from_slice(replacement.0);
-            out.extend_from_slice(&text.0[at + pattern.len()..]);
-            JsString::from(out)
-        }))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+    }
+
+    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -815,6 +808,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -842,7 +866,7 @@ fn main() {
     let _smelt_tmp_29: ::std::rc::Rc<dyn Fn(JsString, i64, &SmeltList<JsString>) -> bool>;
     let _smelt_tmp_30: SmeltList<JsString>;
     let _smelt_tmp_31: JsString;
-    let words: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("abc"), JsString::from("ab"), JsString::from("abcd")]; smelt_list_items }));
+    let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("abc"), JsString::from("ab"), JsString::from("abcd")]; smelt_list_items });
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: bool = is_long(closure_arg_0);
     _smelt_tmp_1
@@ -852,7 +876,7 @@ fn main() {
     _smelt_tmp_1
     }); words.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone()) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>() });
     let _smelt_tmp_6: JsString = JsString::join(_smelt_tmp_5.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_6); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: bool = is_long(closure_arg_0);
     _smelt_tmp_1
@@ -862,7 +886,7 @@ fn main() {
     _smelt_tmp_1
     }); words.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone()) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>() });
     _smelt_tmp_10 = JsString::join(_smelt_tmp_9.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: bool = is_long(closure_arg_0);
     _smelt_tmp_1
@@ -872,7 +896,7 @@ fn main() {
     _smelt_tmp_1
     }); words.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone()) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>() });
     _smelt_tmp_14 = JsString::join(_smelt_tmp_13.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: bool = is_long(closure_arg_0);
     _smelt_tmp_1
@@ -882,7 +906,7 @@ fn main() {
     _smelt_tmp_1
     }); words.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone()) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>() });
     _smelt_tmp_18 = JsString::join(_smelt_tmp_17.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     _smelt_tmp_20 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: bool = is_long(closure_arg_0);
     _smelt_tmp_1
@@ -892,7 +916,7 @@ fn main() {
     _smelt_tmp_1
     }); words.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone()) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>() });
     _smelt_tmp_22 = JsString::join(_smelt_tmp_21.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_22); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_24 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: f64 = closure_arg_0.len() as f64;
     _smelt_tmp_1
@@ -902,7 +926,7 @@ fn main() {
     _smelt_tmp_1
     }); let smelt_array = words.clone(); let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_26 = JsString::join(lengths.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     let _smelt_tmp_28: Checker = Checker::new();
     checker = _smelt_tmp_28;
     _smelt_tmp_29 = ::std::rc::Rc::new({
@@ -920,7 +944,7 @@ fn main() {
     }
 }); let smelt_array = words; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_31 = JsString::join(_smelt_tmp_30.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_31); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     return;
 }
 
@@ -930,7 +954,6 @@ impl Checker {
     return this;
     }
     fn matches(&self, value: JsString) -> bool {
-    let _smelt_tmp_2: JsString = value.clone();
     let _smelt_tmp_3: JsString = JsString::from("ab");
     let _smelt_tmp_4: bool = value.starts_with(&_smelt_tmp_3);
     return _smelt_tmp_4;
@@ -945,7 +968,7 @@ impl Checker {
 use super::*;
 
 pub(crate) fn is_long(value: JsString) -> bool {
-    let _smelt_tmp_1: f64 = value.len() as f64;
-    let _smelt_tmp_2: bool = _smelt_tmp_1 > 2.0;
+    let _smelt_tmp_1: usize = value.len();
+    let _smelt_tmp_2: bool = _smelt_tmp_1 > 2;
     return _smelt_tmp_2;
 }

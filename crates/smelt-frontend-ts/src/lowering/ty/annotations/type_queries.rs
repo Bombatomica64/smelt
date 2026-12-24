@@ -340,7 +340,11 @@ impl ModuleBuilder<'_> {
     /// Whether JavaScript `+` over operands of these types is decided at run
     /// time: neither side is definitely a string, and one side is
     /// [`Self::add_operand_is_dynamic`].
-    fn addition_is_dynamic(&self, lhs_ty: smelt_hir::TypeId, rhs_ty: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn addition_is_dynamic(
+        &self,
+        lhs_ty: smelt_hir::TypeId,
+        rhs_ty: smelt_hir::TypeId,
+    ) -> bool {
         if self.add_operand_is_definitely_string(lhs_ty)
             || self.add_operand_is_definitely_string(rhs_ty)
         {
@@ -464,22 +468,6 @@ impl ModuleBuilder<'_> {
                     .is_some_and(Type::is_bare_absent)
                     || self.is_nullishable_type(item)
             }),
-            _ => false,
-        }
-    }
-
-    /// Return whether a union contains at least one string-compatible branch.
-    pub(in crate::lowering) fn union_has_string_compatible_member(
-        &self,
-        ty: smelt_hir::TypeId,
-    ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::String) => true,
-            Some(Type::Optional(item, _)) => self.union_has_string_compatible_member(*item),
-            Some(Type::Union(items)) => items
-                .iter()
-                .copied()
-                .any(|item| self.union_has_string_compatible_member(item)),
             _ => false,
         }
     }

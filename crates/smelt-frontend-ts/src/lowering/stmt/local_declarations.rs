@@ -140,6 +140,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
+        self.declare_body_classes_ahead(statements);
         self.predeclare_forward_referenced_locals_where(
             statements,
             body,
@@ -421,6 +422,7 @@ impl ModuleBuilder<'_> {
         // `new`/`instanceof`/`Foo.prototype.x = …` in this block are synthesized
         // into classes here, before the binding is treated as a function value.
         self.synthesize_const_constructor_functions(statements)?;
+        self.declare_body_classes_ahead(statements);
         // Which sibling functions the block constructs, in one scoped walk of
         // the block for all of them.
         let sibling_names: HashSet<&str> = statements
@@ -574,6 +576,9 @@ impl ModuleBuilder<'_> {
                 }
                 continue;
             }
+            if self.declares_shared_regexp(declarator) {
+                continue;
+            }
             // A pattern the module body stores in module slots is not evaluated
             // again where a test replays the declaration.
             let stored_pattern = self.is_stored_pattern(declarator);
@@ -595,7 +600,7 @@ impl ModuleBuilder<'_> {
             // binding held a placeholder instance and `new Foo()` erased into a
             // dynamic construction whose methods answered `null` (H68).
             if let Some((name, class)) = Self::const_class_expression(declarator) {
-                let item = self.class_declaration_named(class, Some(name))?;
+                let item = self.class_declaration_named(class, Some(name), Some(body))?;
                 // A per-evaluation class (`decls::evaluation_statics`) builds
                 // this evaluation's frame where it is declared, as a class
                 // declaration does; the name then stands for that frame.
@@ -1194,8 +1199,32 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The value of the module slot `item` where the program uses it: what the
+    /// slot holds, at the type it stands for when it is an assertion view
+    /// (`lowering::assertion_views`).
+    pub(in crate::lowering) fn module_binding_value(
+        &mut self,
+        item: smelt_hir::ItemId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = self.module_global_read(item, ty, span, body);
+        let Some(asserted) = self.ctx.assertion_view_slots.get(&item).copied() else {
+            return value;
+        };
+        body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::UnknownCast {
+                value,
+                target: asserted,
+            },
+            ty: asserted,
+            span,
+        })
+    }
+
     /// Whether a slot of type `slot` can hold an absent value.
-    fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
         self.is_nullishable_type(slot)
             || matches!(
                 self.ctx.krate.types.get(slot),

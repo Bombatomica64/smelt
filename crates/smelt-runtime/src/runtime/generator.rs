@@ -140,13 +140,15 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
     }
 }
 //~ A collection iterator (`map.keys()`, `set.values()`, `map.entries()`):
-//~ single-pass over the collection's live store, reading position `index`
-//~ through `at` until it answers `None`. It is a generator, so it has
+//~ single-pass over the collection's live store. `step` answers the first item
+//~ at or after a position, with the position it is at, until there is none. The
+//~ collection's positions outlive a deletion, so nothing is skipped. It is a
+//~ generator, so it has
 //~ `next()`, is consumed by `for...of`/spread/`Array.from`, and is its own
 //~ iterator, as JavaScript's is.
-fn smelt_live_iterator<Y: 'static>(mut at: impl FnMut(usize) -> Option<Y> + 'static) -> SmeltGenerator<Y, (), ()> {
-    let mut index = 0_usize;
-    SmeltGenerator::new(move |_command| Ok(at(index).map_or(SmeltGeneratorResult::Complete(()), |value| { index = index.saturating_add(1); SmeltGeneratorResult::Yielded(value) })))
+fn smelt_live_iterator<Y: 'static>(mut step: impl FnMut(usize) -> Option<(usize, Y)> + 'static) -> SmeltGenerator<Y, (), ()> {
+    let mut from = 0_usize;
+    SmeltGenerator::new(move |_command| Ok(step(from).map_or(SmeltGeneratorResult::Complete(()), |(position, value)| { from = position.saturating_add(1); SmeltGeneratorResult::Yielded(value) })))
 }
 impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
     //~ Drain the generator's remaining yields in order (`Array.from(gen)` / `[...gen]`).

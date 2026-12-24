@@ -61,6 +61,7 @@ pub mod op_table;
 pub mod language_view;
 /// C3 method resolution order over class bases.
 pub mod mro;
+pub mod record_views;
 /// Calls whose callee settles statically at the call site.
 pub mod static_calls;
 /// Symbol interning and original-name tracking.
@@ -95,17 +96,17 @@ pub use expr::{
     AbortSignalOp, AsyncOp, Base64Op, BigIntOp, BinOp, BlobOp, BoolFoldOp, ByteArrayOp,
     CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, CryptoOp, DatePart, DateStringStyle,
     DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp, Expr, ExprKind, FormDataOp,
-    GeneratorResumeKind, HashOp, HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp,
-    IntegrityOp, ListCallbackOp, ListProjectionOp, ListSearchOp, ListSpliceItem, ListWalk, Literal,
-    NumericExtremaOp, NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp,
-    Param, PathOp, PrimitiveCastOp, PropertyLookup, PyCollectionCtor, PyCollectionMethod,
-    PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueOp, PythonDivisionOp, RegexMatchOp,
-    RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp, ServerResponseOp, SetBinaryOp,
-    SetProjectionOp, SetRelationOp, SetRemoveOp, SqliteOp, StaticMember, StringAffixOp,
-    StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp,
-    UnaryOp, UnboundRead, UnknownKind, UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp,
-    bin_op_text, regex_replace_args_text,
+    FunctionLength, GeneratorResumeKind, GlobalPatternMethod, HashOp, HeadersOp, HostModuleOp,
+    HttpServerOp, IncomingMessageOp, IntegrityOp, ListCallbackOp, ListProjectionOp, ListSearchOp,
+    ListSpliceItem, ListWalk, Literal, NumericExtremaOp, NumericFormatMethod, NumericPredicateOp,
+    NumericRoundOp, NumericUnaryFuncOp, Param, PathOp, PrimitiveCastOp, PropertyLookup,
+    PyCollectionCtor, PyCollectionMethod, PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp,
+    PyValueOp, PythonDivisionOp, RecordMerge, RegexMatchOp, RegexReplaceArg, RequestInitMember,
+    RequestOp, ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp,
+    SetRemoveOp, SqliteOp, StaticMember, StringAffixOp, StringCaseOp, StringNormalizeForm,
+    StringPadOp, StringPredicateOp, StringReplaceOp, StringSearchOp, StringSliceKind,
+    StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp, UnaryOp, UnboundRead, UnknownKind,
+    UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp, bin_op_text, regex_replace_args_text,
 };
 pub use format::{format_compact, function_signature, string_units_text, type_display};
 pub use ids::{
@@ -119,9 +120,9 @@ pub use item::{
     TypeAlias, TypeDecodeFacts, TypeParamDef, Visibility,
 };
 pub use krate::{
-    BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_WRITE_SYMBOL, CONSOLE_LOG_SYMBOL,
-    CONSOLE_WRITE_SYMBOL, Crate, Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest,
-    SourceFile, TestPlan, TestScope,
+    BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_SYMBOL, CONSOLE_ERROR_WRITE_SYMBOL,
+    CONSOLE_LOG_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate, Import, Language, Module, PANIC_THROW_SYMBOL,
+    PlannedTest, SourceFile, TestPlan, TestScope,
 };
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.

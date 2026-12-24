@@ -397,6 +397,32 @@ fn erased_typeof_call_is_a_boundary() {
 }
 
 #[test]
+fn erased_number_conversion_call_is_a_boundary() {
+    // One operand, converted by the inline table and by the helper that also
+    // asks an object for its primitive: the report counts both alike.
+    let operand = "(match a.clone() { SmeltUnknown::Array(v) => SmeltUnknown::Number(v.len() as f64), other => other })";
+    let table = format!(
+        "    small = i < (match {operand} {{ SmeltUnknown::Number(n) => n, SmeltUnknown::Bool(b) => f64::from(b), SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }});"
+    );
+    let call = format!("    small = i < (smelt_unknown_to_number(&{operand}));");
+    for line in [table.as_str(), call.as_str()] {
+        assert_eq!(
+            line_category(line, false),
+            Category::LegitimateBoundary,
+            "the conversion reads the runtime tag of its operand: {line}"
+        );
+    }
+    // The conversion covers its own statement only.
+    let beside =
+        "    let n: f64 = smelt_unknown_to_number(&a); let kept: SmeltUnknown = b.clone();";
+    assert_eq!(
+        classify_occurrences(beside, false),
+        vec![Category::AvoidableErasure],
+        "erased storage beside a conversion must stay avoidable"
+    );
+}
+
+#[test]
 fn this_receiver_channel_is_a_boundary() {
     // One erased callable reached through two structurally unrelated
     // receivers. `capped` is created once, with one fixed Rust signature,

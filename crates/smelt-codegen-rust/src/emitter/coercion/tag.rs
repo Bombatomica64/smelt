@@ -270,7 +270,7 @@ impl FunctionEmitter<'_> {
             place.borrowed_value()
         };
         if let Some(members) = self.concrete_union_members(value_ty) {
-            let name = union::union_name(value_ty);
+            let name = self.union_name(value_ty);
             let arms = members
                 .iter()
                 .enumerate()

@@ -7,13 +7,13 @@ use std::fmt;
 
 use super::{
     AbortSignalOp, AsyncOp, BlobOp, BoolFoldOp, CryptoOp, DictProjectionOp, ErasedPatternMethod,
-    EventEmitterOp, FormDataOp, HeadersOp, HttpServerOp, IncomingMessageOp, ListCallbackOp,
-    ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericPredicateOp, NumericRoundOp,
-    NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RegexMatchOp, RequestOp, ResponseOp,
-    ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, StringAffixOp,
-    StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp,
-    UriTranscodeOp, UrlField, UrlSearchParamsOp,
+    EventEmitterOp, FormDataOp, GlobalPatternMethod, HeadersOp, HttpServerOp, IncomingMessageOp,
+    ListCallbackOp, ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericPredicateOp,
+    NumericRoundOp, NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RegexMatchOp, RequestOp,
+    ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
+    StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,
+    StringReplaceOp, StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp,
+    TextEncoderOp, UriTranscodeOp, UrlField, UrlSearchParamsOp,
 };
 
 impl NumericRoundOp {
@@ -116,6 +116,8 @@ impl PrimitiveCastOp {
             Self::FromCodePoints => "from_code_points",
             Self::ToJsNumber => "js_number",
             Self::ToString => "string",
+            Self::ToPrimitive => "primitive",
+            Self::ToNumericPrimitive => "numeric_primitive",
         }
     }
 }
@@ -366,6 +368,23 @@ impl ErasedPatternMethod {
 }
 
 impl fmt::Display for ErasedPatternMethod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.text())
+    }
+}
+
+impl GlobalPatternMethod {
+    /// The method's JavaScript name, which its `TypeError` and `dump` spell.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::ReplaceAll => "replaceAll",
+            Self::MatchAll => "matchAll",
+        }
+    }
+}
+
+impl fmt::Display for GlobalPatternMethod {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.text())
     }

@@ -454,6 +454,7 @@ mod namespace_value_tests;
 mod overload_bodies_tests;
 mod promise_resolution_tests;
 mod receiver_reuse_tests;
+mod recursive_alias_tests;
 mod source_facts_tests;
 mod specialization_tests;
 mod this_receiver_tests;

@@ -91,6 +91,13 @@ impl ModuleBuilder<'_> {
     fn shared_default(&mut self, name: &str, ty: TypeId, default: &Expr, span: Span) -> Result<ItemId, SmeltError> {
         let mut init_body = Body::new(None, span);
         let value = self.with_fn_scope(FnKind::Sync, |this| this.expression_with_hint(default, &mut init_body, Some(ty)))?;
+        Ok(self.shared_value(name, ty, (init_body, value), default.range()))
+    }
+
+    /// The module global of type `ty` holding the value `init` computes, written
+    /// at `written` for the parameter or class attribute `name`.
+    fn shared_value(&mut self, name: &str, ty: TypeId, (mut init_body, value): (Body, smelt_hir::ExprId), written: TextRange) -> ItemId {
+        let span = self.span(written);
         init_body.push_stmt(HirStmt::Return(Some(value)));
         let body_id = self.ctx.krate.push_body(init_body);
         let global_name = self.intern_synthesized_name(&format!("smelt_default${name}${}", self.ctx.krate.items.len()));
@@ -123,12 +130,13 @@ impl ModuleBuilder<'_> {
         }
         self.pending_module_items.push(init_item);
         self.pending_module_items.push(item);
-        self.shared_defaults.push((default.range(), item));
-        Ok(item)
+        self.shared_defaults.push((written, item));
+        item
     }
 
     /// The default values that the definition `stmt` evaluates by running code
-    /// (`def f(x: T = made())`, `= Config()`), in source order.
+    /// or reading a variable that changes (`def f(x: T = made())`, `= Config()`),
+    /// in source order.
     ///
     /// Each one's global initializes at the first read, which would be the
     /// first call that leaves the argument out; Python runs it when the module
@@ -182,8 +190,9 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Whether initializing the global `item` calls a function or a method, or
-    /// constructs an instance.
+    /// Whether when the global `item` initializes can be told: its value calls a
+    /// function or a method, constructs an instance, or reads a module variable
+    /// that is bound more than once.
     fn initializer_runs_code(&self, item: ItemId) -> bool {
         let Item::MutableGlobal(global) = self.item_ref(item) else {
             return false;
@@ -197,8 +206,26 @@ impl ModuleBuilder<'_> {
         self.ctx.krate.bodies.get(usize::try_from(body.0).unwrap_or(usize::MAX)).is_some_and(|lowered| {
             lowered.exprs.iter().any(|expr| {
                 matches!(expr.kind, ExprKind::Call { .. } | ExprKind::ClosureCall { .. } | ExprKind::Method { .. } | ExprKind::New { .. })
+                    || matches!(expr.kind, ExprKind::GlobalGet { item: read } if self.is_rebound_global(read))
             })
         })
+    }
+
+    /// Whether `item` is a module variable of this module bound more than once.
+    fn is_rebound_global(&self, item: ItemId) -> bool {
+        self.items.iter().any(|(name, bound)| *bound == item && !self.module_single_binding.contains(name))
+    }
+
+    /// The argument `optional`, or `fallback` when the caller left it out, at the
+    /// declared type `ty`. A type parameter's argument may be `None` itself, which
+    /// is not one left out.
+    pub(super) fn argument_or_default(&self, optional: smelt_hir::ExprId, fallback: smelt_hir::ExprId, ty: TypeId) -> ExprKind {
+        let (base, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. })) {
+            ExprKind::OptionalDefault { optional, fallback }
+        } else {
+            ExprKind::OptionalCoalesce { optional, fallback }
+        }
     }
 
     /// Rebind `name` at the top of the body to the argument, or the default
@@ -219,7 +246,7 @@ impl ModuleBuilder<'_> {
             None => self.expression_with_hint(default, body, Some(defaulted.declared_ty))?,
         };
         let value = body.push_expr(HirExpr {
-            kind: ExprKind::OptionalCoalesce { optional, fallback },
+            kind: self.argument_or_default(optional, fallback, defaulted.declared_ty),
             ty: defaulted.declared_ty,
             span,
         });

@@ -65,7 +65,7 @@ fn reduce (FuncId(3)) -> Float
     %8 = copy %6 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %4 = copy %5[copy %6]
+    %4 = copy %5[copy %6]!inb
     %9 = closure_call copy %1(move %3, move %4)
     %3 = move %9 + 1.0
     goto bb3
@@ -494,10 +494,8 @@ fn main (FuncId(28)) -> None
     %54 = call fn26() -> bb33
   bb33:
     %1 = move %54
-    %55 = copy %1.field37
     %56 = call fn20(copy %1.field37, 20.0) -> bb34
   bb34:
-    %57 = copy %1.field37
     %58 = call fn22(copy %1.field37, 21.0) -> bb35
   bb35:
     %59 = call fn0() -> bb36

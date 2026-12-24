@@ -76,6 +76,11 @@ impl FunctionEmitter<'_> {
         let list = operand.local()?;
         let index = lhs.local()?;
         let body = self.block(*then_block).ok()?;
+        // The item's own storage may start just before it is read.
+        let read = body
+            .statements
+            .iter()
+            .find(|statement| !matches!(statement, Statement::StorageLive(_)))?;
         let Statement::Assign {
             dest: item,
             value:
@@ -87,7 +92,7 @@ impl FunctionEmitter<'_> {
                         base, index: at, ..
                     }),
                 ),
-        } = body.statements.first()?
+        } = read
         else {
             return None;
         };
@@ -155,9 +160,7 @@ impl FunctionEmitter<'_> {
                         && (step == Some(block.id)
                             || (block.id == entry.id
                                 && std::ptr::eq(statement, entry.statements.last()?))))
-                    && !(id == *item
-                        && block.id == body.id
-                        && std::ptr::eq(statement, body.statements.first()?))
+                    && !(id == *item && block.id == body.id && std::ptr::eq(statement, read))
                 {
                     return None;
                 }

@@ -16,7 +16,7 @@ fn sum (FuncId(0)) -> Float
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %1 = move %1 + copy %0[copy %2]
+    %1 = move %1 + copy %0[copy %2]!inb
     goto bb3
   bb3:
     %2 = move %2 + 1
@@ -43,7 +43,7 @@ fn reversed (FuncId(1)) -> String
     %5 = copy %2 >= 0
     switch move %5 ? bb2 : bb4
   bb2:
-    %1 = move %1 + copy %0[copy %2]
+    %1 = move %1 + copy %0[copy %2]!inb
     goto bb3
   bb3:
     %2 = move %2 - 1
@@ -74,7 +74,7 @@ fn adjacent_products (FuncId(2)) -> Float
     switch move %5 ? bb2 : bb4
   bb2:
     %6 = copy %2 + 1
-    %7 = copy %0[copy %2] * copy %0[copy %6]
+    %7 = copy %0[copy %2]!inb * copy %0[copy %6]!inb
     %1 = move %1 + move %7
     goto bb3
   bb3:
@@ -106,7 +106,7 @@ fn labels (FuncId(3)) -> List<String>
     %7 = copy %2 < copy %3
     switch move %7 ? bb2 : bb4
   bb2:
-    %8 = "#" + copy %1[copy %2]
+    %8 = "#" + copy %1[copy %2]!inb
     %9 = list_push copy %0, move %8
     goto bb3
   bb3:
@@ -205,7 +205,6 @@ fn via_alias (FuncId(6)) -> String
     %11 temp: Float
     %12 temp: String
   bb0:
-    %1 = copy %0
     %2 = []
     %3 = 0
     goto bb1

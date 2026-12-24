@@ -52,6 +52,18 @@ pub(crate) fn dump_ast(file: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The classes of the whole program (`smelt_frontend_py::ProgramClasses`).
+#[cfg(feature = "python")]
+pub(crate) type PyProgramClasses = std::rc::Rc<smelt_frontend_py::ProgramClasses>;
+
+/// Reads the classes of the Python modules `sources`, before any is lowered.
+#[cfg(feature = "python")]
+pub(crate) fn read_program_classes(sources: &[&str]) -> PyProgramClasses {
+    std::rc::Rc::new(smelt_frontend_py::ProgramClasses::read(
+        sources.iter().copied(),
+    ))
+}
+
 /// Lowers one Python manifest entry, threading cross-file Python state through.
 #[cfg(feature = "python")]
 #[expect(
@@ -62,6 +74,7 @@ pub(crate) fn lower_manifest_source(
     krate: Crate,
     module_namespaces: PyModuleNamespaces,
     enum_members: PyEnumMembers,
+    program_classes: &PyProgramClasses,
     source: &str,
     file_id: FileId,
     file_string: &str,
@@ -77,6 +90,7 @@ pub(crate) fn lower_manifest_source(
         krate,
         module_namespaces,
         enum_members,
+        program_classes: std::rc::Rc::clone(program_classes),
     };
     let outcome = smelt_frontend_py::to_hir_with_options(
         source,
@@ -290,6 +304,14 @@ pub(crate) fn dump_ast(_file: &str) -> Result<(), Box<dyn std::error::Error>> {
     Err(PYTHON_NOT_COMPILED_MESSAGE.into())
 }
 
+/// Without the Python frontend no Python class is read.
+#[cfg(not(feature = "python"))]
+pub(crate) type PyProgramClasses = ();
+
+/// Without the Python frontend no Python class is read.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn read_program_classes(_sources: &[&str]) -> PyProgramClasses {}
+
 /// Returns the Python state unchanged with a "not compiled in" diagnostic.
 #[cfg(not(feature = "python"))]
 #[expect(
@@ -300,6 +322,7 @@ pub(crate) fn lower_manifest_source(
     krate: Crate,
     module_namespaces: PyModuleNamespaces,
     enum_members: PyEnumMembers,
+    _program_classes: &PyProgramClasses,
     _source: &str,
     _file_id: FileId,
     file_string: &str,

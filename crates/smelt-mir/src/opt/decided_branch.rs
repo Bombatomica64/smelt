@@ -1,4 +1,5 @@
-//! Removes a branch whose test has one possible answer.
+//! Removes a branch whose test has one possible answer, or whose answers do the
+//! same.
 //!
 //! ```ts
 //! function first(xs: string[]): string[] {
@@ -33,15 +34,18 @@
 //! * a tag test on an optional: `unknown_is Null` is `is_none()`, which holds for
 //!   `undefined` too, so nothing here answers it.
 //!
-//! Python bodies are left alone: an empty list, and an instance with `__bool__`,
+//! Python bodies ask these tests: an empty list, and an instance with `__bool__`,
 //! can be false there.
 //!
-//! # The test itself
+//! # What makes a test pointless
 //!
-//! The temporaries that computed a settled test have no other reader and go with
-//! it: every form `truth` looks through only reads its operands, so dropping it
-//! drops no effect. The exit test of an infinite loop stays, with its operands
-//! ([`crate::reachability::settle_body`]).
+//! Both arms reach the same block through blocks that do nothing
+//! ([`Tests::is_pointless`]): `if (c) { n = 1 } else { n = 2 }` once nothing
+//! reads `n`. Asking whether a JavaScript value is truthy runs no source code;
+//! in Python only a `bool` is sure not to.
+//!
+//! The temporaries that computed a settled test have no other reader;
+//! [`super::MoveOnLastUse`] drops the ones whose computation does nothing else.
 
 use std::collections::{HashMap, HashSet};
 
@@ -52,7 +56,10 @@ use smelt_hir::{
 use super::Pass;
 use crate::definite_assignment::yield_edges;
 use crate::reachability::settle_body;
-use crate::{Body, Constant, LocalId, Mir, MirBodyMut, Operand, Rvalue, Statement, Terminator};
+use crate::{
+    BlockId, Body, Constant, LocalId, LocalInit, Mir, MirBodyMut, Operand, Rvalue, Statement,
+    Terminator,
+};
 
 /// See the module docs.
 #[derive(Debug, Default)]
@@ -64,116 +71,53 @@ impl Pass for DecidedBranch {
         let functions = mir
             .functions
             .iter_mut()
-            .filter(|function| function.language == Language::TypeScript)
-            .map(crate::MirFunction::as_mir_body_mut);
+            .map(|function| (function.language, function.as_mir_body_mut()));
         let closures = mir
             .closures
             .iter_mut()
-            .filter(|closure| closure.language == Language::TypeScript)
-            .map(crate::MirClosure::as_mir_body_mut);
+            .map(|closure| (closure.language, closure.as_mir_body_mut()));
         let mut changed = false;
-        for mut body in functions.chain(closures) {
-            changed |= run_body(&mut body, types);
+        for (language, body) in functions.chain(closures) {
+            changed |= run_body(body, types, language);
         }
         changed
     }
 }
 
 /// Settles the decided branches of one body. Returns whether there were any.
-fn run_body(body: &mut MirBodyMut<'_>, types: &TypeInterner) -> bool {
-    let mut decided = HashMap::new();
-    let mut tested = Vec::new();
-    {
-        let view = Body {
-            locals: body.locals,
-            blocks: body.blocks,
-        };
-        let tests = Tests::of(view, types);
-        for block in view.blocks {
-            if let Some(Terminator::Switch { cond, .. }) = &block.terminator
-                && let Some(holds) = tests.truth(cond)
-            {
-                decided.insert(block.id, holds);
-                tested.extend(cond.local().map(|local| (block.id, local)));
-            }
-        }
-    }
-    if decided.is_empty()
-        || !settle_body(body.blocks, body.entry, |at, _| decided.get(&at).copied())
-    {
-        return false;
-    }
-    let mut unread: Vec<LocalId> = tested
-        .into_iter()
-        .filter(|(at, _)| {
-            body.blocks
-                .get(at.index())
-                .is_some_and(|block| matches!(block.terminator, Some(Terminator::Goto(_))))
-        })
-        .map(|(_, local)| local)
-        .collect();
-    while let Some(local) = unread.pop() {
-        drop_test(&mut unread, body.locals, body.blocks, local);
-    }
-    true
-}
-
-/// Removes the one assignment of the temporary `local` if it computed part of a
-/// test and nothing reads it now, and queues what it read in `unread`.
-fn drop_test(
-    unread: &mut Vec<LocalId>,
-    locals: &[crate::LocalDecl],
-    blocks: &mut [crate::BasicBlock],
-    local: LocalId,
-) {
-    let view = Body { locals, blocks };
-    if !view.is_temp(local) || view.assignment_count(local) != 1 || view.read_count(local) != 0 {
-        return;
-    }
-    for block in blocks {
-        let found = block
-            .statements
+fn run_body(body: MirBodyMut<'_>, types: &TypeInterner, language: Language) -> bool {
+    let MirBodyMut {
+        locals,
+        blocks,
+        entry,
+        ..
+    } = body;
+    let decided: HashMap<BlockId, bool> = {
+        let tests = Tests::of(Body { locals, blocks }, types);
+        blocks
             .iter()
-            .position(|statement| statement.defs() == Some(local));
-        let Some(position) = found else { continue };
-        let is_test = matches!(
-            block.statements.get(position),
-            Some(Statement::Assign { value, .. }) if only_tests(value)
-        );
-        if is_test {
-            block
-                .statements
-                .remove(position)
-                .read_locals(|read| unread.push(read));
-        }
-        return;
-    }
-}
-
-/// Whether `value` is one of the forms [`Tests::truth`] looks through, on
-/// values already read. Each only reads its operands: it cannot throw, allocate
-/// or run source code. An operand that reads a field or an element can, when a
-/// getter answers it.
-fn only_tests(value: &Rvalue) -> bool {
-    let mut read_already = true;
-    value.reads(|operand| {
-        read_already &= matches!(operand, Operand::Const(_)) || operand.local().is_some();
-    });
-    let looked_through = matches!(
-        value,
-        Rvalue::Use(_)
-            | Rvalue::UnknownIs { .. }
-            | Rvalue::Len { .. }
-            | Rvalue::Unary {
-                op: UnaryOp::Not,
-                ..
-            }
-            | Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToBool,
-                ..
-            }
-    ) || matches!(value, Rvalue::Binary { op, .. } if equality(*op).is_some());
-    read_already && looked_through
+            .filter_map(|block| match &block.terminator {
+                Some(Terminator::Switch {
+                    cond,
+                    then_block,
+                    else_block,
+                }) => {
+                    let javascript = language == Language::TypeScript;
+                    let answer = if tests.is_pointless(cond, [*then_block, *else_block], javascript)
+                    {
+                        true
+                    } else if javascript {
+                        tests.truth(cond)?
+                    } else {
+                        return None;
+                    };
+                    Some((block.id, answer))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    !decided.is_empty() && settle_body(blocks, entry, |at, _| decided.get(&at).copied())
 }
 
 /// Whether `op` is an equality (`Some(true)`) or an inequality (`Some(false)`)
@@ -230,9 +174,7 @@ impl<'a> Tests<'a> {
             .flat_map(|block| {
                 let yields = block.statements.iter().flat_map(yield_edges);
                 let ends = block.terminator.iter().flat_map(Terminator::edges);
-                yields
-                    .filter_map(|(_, defines)| defines)
-                    .chain(ends.filter_map(|edge| edge.defines))
+                yields.chain(ends).filter_map(|edge| edge.defines)
             })
             .collect();
         let values = body
@@ -254,6 +196,37 @@ impl<'a> Tests<'a> {
             types,
             values,
         }
+    }
+
+    /// Whether both `arms` of a test of `cond` reach the same block without
+    /// doing anything, and asking runs no source code and cannot throw.
+    fn is_pointless(&self, cond: &Operand, arms: [BlockId; 2], javascript: bool) -> bool {
+        let [then_end, else_end] = arms.map(|arm| self.first_that_does_something(arm));
+        let asks_nothing = match cond {
+            Operand::Const(_) => true,
+            Operand::Copy(_) | Operand::Move(_) => cond
+                .local()
+                .and_then(|local| self.body.local_decl(local))
+                .is_some_and(|decl| {
+                    matches!(decl.init, LocalInit::Definite)
+                        && (javascript || self.types.get(decl.ty) == Some(&Type::Bool))
+                }),
+        };
+        asks_nothing && then_end == else_end
+    }
+
+    /// The block control reaches from `from` past the empty blocks that only
+    /// jump on.
+    fn first_that_does_something(&self, from: BlockId) -> BlockId {
+        let mut at = from;
+        for _ in self.body.blocks {
+            let next = self.body.blocks.iter().find(|block| block.id == at);
+            match next.map(|block| (block.statements.as_slice(), &block.terminator)) {
+                Some(([], Some(Terminator::Goto(target)))) => at = *target,
+                _ => break,
+            }
+        }
+        at
     }
 
     /// Whether `operand` is truthy, where that is the same on every run.

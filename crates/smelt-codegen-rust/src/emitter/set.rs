@@ -1,5 +1,6 @@
 //! Set emission helpers.
 
+use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
 
@@ -53,6 +54,15 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(item)?.delimited()
             )));
         }
+        // A Python value of no static type is a member when some value of the
+        // item type equals it (`1.0 in {1}`); one of another type is not.
+        if self.is_untyped_key_of(item, item_ty)? {
+            return Ok(RustExpr::atom(format!(
+                "{{ match {}.as_key() {{ Some(smelt_needle) => {}.contains(&smelt_needle), None => false }} }}",
+                self.operand_borrow_expr(item)?.tight(),
+                self.operand_borrow_expr(set)?.tight()
+            )));
+        }
         // `shared_reference_argument_expr` parenthesizes a coerced needle, so the
         // reference wraps the whole cast (`&(x as f64)`) rather than casting a
         // reference (`&x as f64`, an invalid `&i64 as f64`), and hands over the
@@ -67,13 +77,20 @@ impl FunctionEmitter<'_> {
         // JS `Set.prototype.has` semantics — rather than `HashSet`'s structural
         // `Eq`.
         Ok({
-            let receiver = self.operand_expr(set)?;
+            let receiver = self.operand_borrow_expr(set)?;
             receiver.postfix(format!(
                 ".contains({})",
                 self.shared_reference_argument_expr(item, item_ty)?
                     .delimited()
             ))
         })
+    }
+
+    /// Whether `item` is a Python value of no static type looked up in a set
+    /// whose items have one.
+    fn is_untyped_key_of(&self, item: &Operand, item_ty: TypeId) -> Result<bool, EmitError> {
+        let needle_ty = self.operand_ty(item)?;
+        Ok(needle_ty != item_ty && matches!(self.mir.types.get(needle_ty), Some(Type::PyValue)))
     }
 
     /// Converts a set disjointness predicate to Rust text.
@@ -130,29 +147,35 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let set_ty = self.operand_ty(set)?;
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = set else {
-            return Err(EmitError::new(
-                "set add receiver must be a mutable local for now",
-            ));
+        let (Operand::Copy(place) | Operand::Move(place)) = set else {
+            return Err(EmitError::new("set add receiver must be a place operand"));
         };
-        let set_text = self.local_mut_value(*local)?;
+        let set_text = self.assignment_place_expr(place)?;
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set add receiver must be a set"));
         };
-        let item_text = self.value_at_type(item, *item_ty)?;
+        let EarlyArgument {
+            binding,
+            text: item_text,
+        } = Self::argument_before_guard(
+            place,
+            item,
+            self.value_at_type(item, *item_ty)?,
+            "smelt_item",
+        );
         // Both backings (`HashSet` for value-equality primitives, `SmeltJsSet`
         // for everything else) expose an `insert` that dedups, so a single
         // insertion shape works for every element type — including `f64`, whose
         // `SmeltJsSet` insert applies SameValueZero (`NaN` equals `NaN`).
         if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
             Ok(RustExpr::atom(format!(
-                "{{ {set_text}.insert({item_text}); () }}",
+                "{{ {binding}{set_text}.insert({item_text}); () }}",
                 set_text = set_text.tight(),
                 item_text = item_text.delimited()
             )))
         } else if dest_ty == set_ty {
             Ok(RustExpr::atom(format!(
-                "{{ {set_text}.insert({item_text}); {set_text_owned} }}",
+                "{{ {binding}{set_text}.insert({item_text}); {set_text_owned} }}",
                 set_text_owned = set_text.cloned_value().tight(),
                 set_text = set_text.tight(),
                 item_text = item_text.delimited()
@@ -176,35 +199,58 @@ impl FunctionEmitter<'_> {
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set remove receiver must be a set"));
         };
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = set else {
+        let (Operand::Copy(place) | Operand::Move(place)) = set else {
             return Err(EmitError::new(
-                "set remove receiver must be a mutable local for now",
+                "set remove receiver must be a place operand",
             ));
         };
-        let set_text = self.local_mut_value(*local)?;
+        let set_text = self.assignment_place_expr(place)?;
         // Coerce the removed item to the set's element type so removing a
         // concrete value (e.g. a `number`) from an erased `Set<unknown>` erases
         // the key the same way `set_add_expr` erases inserted items; the set
         // stores `SmeltUnknown`, so the lookup key must be erased to match.
-        let item_text = self.shared_reference_argument_expr(item, *item_ty)?;
+        // Whether the item was there. A Python value of no static type is
+        // looked up as in `set_contains_expr`.
+        let removed = if self.is_untyped_key_of(item, *item_ty)? {
+            let EarlyArgument { binding, text } =
+                Self::argument_before_guard(place, item, self.operand_expr(item)?, "smelt_key");
+            in_block(
+                &binding,
+                RustExpr::atom(format!(
+                    "(match {}.as_key() {{ Some(smelt_item) => {}.remove(&smelt_item), None => false }})",
+                    text.tight(),
+                    set_text.tight()
+                )),
+            )
+        } else {
+            let (binding, item_text) = if Self::is_read_early(place, item) {
+                let owned = self.value_at_type(item, *item_ty)?;
+                EarlyArgument::bound("smelt_item", &owned).by_reference()
+            } else {
+                (
+                    String::new(),
+                    self.shared_reference_argument_expr(item, *item_ty)?,
+                )
+            };
+            in_block(
+                &binding,
+                set_text.postfix(format!(".remove({})", item_text.delimited())),
+            )
+        };
         match op {
             smelt_hir::SetRemoveOp::Delete => {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
                     return Err(EmitError::new("set delete destination must be bool"));
                 }
-                Ok(set_text.postfix(format!(
-                    ".remove({item_text})",
-                    item_text = item_text.delimited()
-                )))
+                Ok(removed)
             }
             smelt_hir::SetRemoveOp::Discard => {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
                     return Err(EmitError::new("set discard destination must be None"));
                 }
                 Ok(RustExpr::atom(format!(
-                    "{{ {set_text}.remove({item_text}); () }}",
-                    set_text = set_text.tight(),
-                    item_text = item_text.delimited()
+                    "{{ {removed}; () }}",
+                    removed = removed.tight()
                 )))
             }
             smelt_hir::SetRemoveOp::Remove => {
@@ -212,9 +258,8 @@ impl FunctionEmitter<'_> {
                     return Err(EmitError::new("set remove destination must be None"));
                 }
                 Ok(RustExpr::atom(format!(
-                    "{{ if !{set_text}.remove({item_text}) {{ panic!(\"set remove missing item\"); }} () }}",
-                    set_text = set_text.tight(),
-                    item_text = item_text.delimited()
+                    "{{ if !{removed} {{ panic!(\"set remove missing item\"); }} () }}",
+                    removed = removed.tight()
                 )))
             }
         }

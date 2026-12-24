@@ -5,11 +5,26 @@ impl ModuleBuilder<'_> {
     // Type helpers
     // -----------------------------------------------------------------------
 
-    /// Infer the element type of a field access on `receiver_ty`.
+    /// The type of the attribute `field` of a `receiver_ty`.
     fn field_type(&self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
+        let storage = self.field_storage_type(receiver_ty, field)?;
+        match self.ctx.krate.types.get(receiver_ty) {
+            Some(&Type::Class { name, .. }) if self.may_be_unset(name, field) => Ok(self.stored_value_type(storage)),
+            _ => Ok(storage),
+        }
+    }
+
+    /// The type of the attribute `field` of the class `class_name`.
+    fn field_type_on_class(&self, class_name: Symbol, field: Symbol) -> Option<TypeId> {
+        let storage = self.field_storage_on_class(class_name, field)?;
+        Some(if self.may_be_unset(class_name, field) { self.stored_value_type(storage) } else { storage })
+    }
+
+    /// The type the field `field` of a `receiver_ty` keeps its attribute as.
+    fn field_storage_type(&self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
         match self.ctx.krate.types.get(receiver_ty) {
             Some(Type::Class { name, .. }) => self
-                .field_type_on_class(*name, field)
+                .field_storage_on_class(*name, field)
                 .ok_or_else(|| {
                     let field_name = self.ctx.krate.symbols.get(field).unwrap_or("<unknown>");
                     SmeltError::unsupported(
@@ -24,8 +39,9 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Find a field on a class, walking its bases (first base first).
-    fn field_type_on_class(&self, class_name: Symbol, field: Symbol) -> Option<TypeId> {
+    /// Find a field on a class, walking its bases (first base first): the type
+    /// it keeps its attribute as.
+    fn field_storage_on_class(&self, class_name: Symbol, field: Symbol) -> Option<TypeId> {
         if let Some(class_name_text) = self.ctx.krate.symbols.get(class_name)
             && let Some(field_ty) = self
                 .class_fields
@@ -64,7 +80,7 @@ impl ModuleBuilder<'_> {
                     class
                         .program_bases()
                         .into_iter()
-                        .find_map(|base| self.field_type_on_class(base, field))
+                        .find_map(|base| self.field_storage_on_class(base, field))
                 })
         })
     }
@@ -167,17 +183,31 @@ impl ModuleBuilder<'_> {
             .map_err(|_err| SmeltError::unsupported(span, "tuple index is out of range"))
     }
 
-    /// Infer one item type from a Python iterable type.
-    fn iter_item_type(&self, iter_ty: TypeId) -> Option<TypeId> {
-        match self.ctx.krate.types.get(iter_ty) {
+    /// The type of what a loop over an `iter_ty` binds, `None` for what has no
+    /// items. The items of a tuple may be of several types: it binds their
+    /// union, as a loop over a list of them does.
+    fn iter_item_type(&mut self, iter_ty: TypeId, span: Span) -> Result<Option<TypeId>, SmeltError> {
+        Ok(match self.ctx.krate.types.get(iter_ty) {
             Some(Type::List(elem) | Type::Set(elem)) => Some(*elem),
             Some(Type::Dict(key, _)) => Some(*key),
-            Some(Type::Tuple(items)) => items.first().copied(),
+            Some(Type::Tuple(items)) => {
+                let mut distinct = Vec::new();
+                for item in items {
+                    if !distinct.contains(item) {
+                        distinct.push(*item);
+                    }
+                }
+                match distinct.as_slice() {
+                    [] => None,
+                    [only] => Some(*only),
+                    _ => Some(self.union_from_types(distinct, span)?),
+                }
+            }
             Some(Type::PyStr) => Some(iter_ty),
             Some(Type::Generator { yield_ty, .. }) => Some(*yield_ty),
             Some(Type::Class { .. }) => self.py_collection_item_type(iter_ty),
             _ => None,
-        }
+        })
     }
 
     /// Return the indexed element type for fixed-size tuple hints.

@@ -11,6 +11,7 @@ mod callables;
 mod derived_records;
 mod fetch_init;
 mod field_types;
+mod filtered_arms;
 mod host_types;
 mod method_resolution;
 mod object_types;
@@ -146,63 +147,8 @@ impl ModuleBuilder<'_> {
             },
             TSType::TSUnionType(union) => {
                 let mut members = Vec::new();
-                // A direct object-literal arm of a union with another
-                // non-nullish arm may be a discriminated arm
-                // (`anonymous_record_literal_type`); nested literals are not,
-                // and `{ a: 1 } | undefined` discriminates nothing.
-                let value_arms = union
-                    .types
-                    .iter()
-                    .filter(|member| {
-                        !matches!(
-                            member,
-                            TSType::TSNullKeyword(_)
-                                | TSType::TSUndefinedKeyword(_)
-                                | TSType::TSVoidKeyword(_)
-                        )
-                    })
-                    .count();
-                // The union is discriminated when every object-literal arm
-                // has a literal-typed property and at least one has a REQUIRED
-                // one (`{ kind: "a"; .. } | { kind: "b"; .. }`, or
-                // `{ type?: "one"; .. } | { type: "two"; .. }`); then each such
-                // arm keeps its own record, and an optional discriminant is an
-                // optional field. A union of options bags whose literal fields
-                // are all optional (`{ width?: "narrow" } | { height?: "x" }`)
-                // discriminates nothing and keeps its dictionaries.
-                //
-                // Old requirement (#553): every arm needed a REQUIRED literal,
-                // so an optional discriminant kept every arm a dictionary
-                // (and a union mixing a `Dict` arm with record arms erased):
-                // an `Option` field stores an absent property and a present
-                // `undefined` alike as `None`, and pattern matchers tell `{}`
-                // from `{ type: undefined }` (ts-pattern's issue-#278 spec).
-                // New requirement (decision B1,
-                // `docs/design/optional-field-presence.md`): the arms stay
-                // typed; an optional field whose key presence the program
-                // observes is stored with its presence (`smelt_mir::presence`),
-                // so both values keep their keys, and every other optional
-                // field stays an `Option`.
-                let literal_arms = || {
-                    union.types.iter().filter_map(|member| match member {
-                        TSType::TSTypeLiteral(literal) => Some(literal),
-                        _ => None,
-                    })
-                };
-                let discriminated = value_arms > 1
-                    && literal_arms()
-                        .all(|literal| Self::type_literal_has_literal_property(literal, false))
-                    && literal_arms()
-                        .any(|literal| Self::type_literal_has_literal_property(literal, true));
                 for member in &union.types {
-                    let arm_literal = match member {
-                        TSType::TSTypeLiteral(literal) if discriminated => Some(literal.span.start),
-                        _ => None,
-                    };
-                    let previous_arm = std::mem::replace(&mut self.union_arm_literal, arm_literal);
-                    let member_ty = self.ts_type_to_hir(member);
-                    self.union_arm_literal = previous_arm;
-                    let mut member_ty = member_ty?;
+                    let mut member_ty = self.ts_type_to_hir(member)?;
                     if matches!(self.ctx.krate.types.get(member_ty), Some(Type::Function(_)))
                         && self.ts_type_is_known_callable_object_surface(member)
                     {
@@ -426,35 +372,11 @@ impl ModuleBuilder<'_> {
             }
             TSType::TSFunctionType(function) => self.function_type_to_hir(function),
             TSType::TSConstructorType(constructor) => self.constructor_type_to_hir(constructor),
-            TSType::TSThisType(_this_ty) => {
-                let Some(class_name) = self.current_class.clone() else {
-                    return Ok(self.erase(ErasureReason::TypeLevel));
-                };
-                // `this` in a method/return position resolves to the enclosing
-                // class type. Prefer the fully lowered class item when it is
-                // already registered (it carries the canonical name symbol), but
-                // fall back to interning the enclosing class name directly. The
-                // class currently being lowered is not inserted into `classes`
-                // until its whole body finishes, so a `this` annotation on one of
-                // its own methods (`clear(): this`, `... as this`) would otherwise
-                // fail to resolve — this notably affects classes declared inside a
-                // function body (e.g. a test's `describe` callback), which are
-                // lowered inline without a forward-declaration pass. The interned
-                // symbol matches the class item's name because both come from
-                // `intern_type_name(class_text)`.
-                let name = self
-                    .classes
-                    .item(&class_name)
-                    .and_then(|class_item| match self.item_ref(class_item) {
-                        Item::Class(class) => Some(class.name),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| self.intern_type_name(&class_name));
-                Ok(self.ctx.krate.types.intern(Type::Class {
-                    name,
-                    args: Vec::new(),
-                }))
-            }
+            // `this` is the enclosing class at its own type parameters; a read
+            // through a subclass names the subclass (`lowering/this_types.rs`).
+            TSType::TSThisType(_this_ty) => Ok(self
+                .this_annotation_type()
+                .unwrap_or_else(|| self.erase(ErasureReason::TypeLevel))),
             _ => Err(SmeltError::unsupported(
                 self.span(ty.span().start, ty.span().end),
                 format!("type annotation is not lowered yet: {ty:?}"),

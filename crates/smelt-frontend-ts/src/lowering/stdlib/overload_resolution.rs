@@ -9,7 +9,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::{OverloadSignature, SmeltError};
 use smelt_hir::{Type, TypeId};
-use smelt_ts_model::{OverloadCall, TsTypeId, TsTypeKind};
+use smelt_ts_model::{Instantiation, OverloadCall, TsTypeId, TsTypeKind};
 use std::collections::HashMap;
 
 impl ModuleBuilder<'_> {
@@ -49,11 +49,13 @@ impl ModuleBuilder<'_> {
 
     /// `overload` as `call` instantiated it, one parameter per argument, with
     /// no type parameter left; `None` when this module cannot name a type in
-    /// it, or it holds an erased one.
+    /// it, or it holds an erased one. `instance` is what the checker inferred
+    /// each of its type parameters as there.
     pub(in crate::lowering) fn overload_at_call(
         &mut self,
         overload: &OverloadSignature,
         call: &OverloadCall,
+        instance: Option<&Instantiation>,
     ) -> Option<OverloadSignature> {
         let arguments = call.arguments.as_ref()?;
         let mut slots = (0..arguments.len())
@@ -105,6 +107,13 @@ impl ModuleBuilder<'_> {
                 bindings.insert(name, bound);
             }
         }
+        let narrowed =
+            self.read_at_dictionary_bounds(&overload.type_params, instance, &mut bindings);
+        for ty in spelled.iter_mut().flatten() {
+            if let Some(dictionary) = narrowed.get(ty) {
+                *ty = *dictionary;
+            }
+        }
         // The declared type keeps the names its source gives it (an alias, an
         // interface), so it is preferred wherever the bindings close it.
         let mut types = Vec::with_capacity(slots.len());
@@ -128,6 +137,51 @@ impl ModuleBuilder<'_> {
             bindings: bindings.into_iter().collect(),
             ..overload.clone()
         })
+    }
+
+    /// Bind each type parameter that extends one bound to a dictionary to that
+    /// dictionary, where it was inferred as a record of the dictionary's
+    /// values, and answer the records replaced.
+    ///
+    /// `isEqual<T, S extends T>(data: T, other: S)` takes `table: Record<string,
+    /// number>` and `{ a: 1 }`: the literal is a `T`, and the body reads both
+    /// the one way it reads a `T`.
+    fn read_at_dictionary_bounds(
+        &mut self,
+        type_params: &[smelt_hir::TypeParamDef],
+        instance: Option<&Instantiation>,
+        bindings: &mut HashMap<smelt_hir::Symbol, TypeId>,
+    ) -> HashMap<TypeId, TypeId> {
+        let mut narrowed = HashMap::new();
+        for param in type_params {
+            let Some(Type::TypeParam { name: bound }) = param
+                .constraint
+                .and_then(|constraint| self.ctx.krate.types.get(constraint))
+            else {
+                continue;
+            };
+            let Some(&dictionary) = bindings.get(bound) else {
+                continue;
+            };
+            // A parameter only a conditional type names (`T extends U ? S :
+            // never`) is bound by no slot.
+            let record = bindings.get(&param.name).copied().or_else(|| {
+                let source = self.ctx.krate.symbols.get(param.name)?;
+                let (_, inferred) = instance?
+                    .arguments
+                    .iter()
+                    .find(|(name, _)| name.as_str() == source)?;
+                self.checker_type_spelled(*inferred)
+            });
+            let Some(record) = record else {
+                continue;
+            };
+            if self.uniform_dictionary(record) == Some(dictionary) {
+                bindings.insert(param.name, dictionary);
+                narrowed.insert(record, dictionary);
+            }
+        }
+        narrowed
     }
 
     /// The declared type `overload` gives the argument at `index`.
@@ -206,11 +260,34 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The dictionary a record `ty` of one value type is, optional where `ty`
+    /// is ([`Self::uniform_dictionary`]).
+    fn uniform_dictionary_slot(&mut self, ty: TypeId) -> Option<TypeId> {
+        if let Some(&Type::Optional(inner, absence)) = self.ctx.krate.types.get(ty) {
+            let dictionary = self.uniform_dictionary(inner)?;
+            return Some(
+                self.ctx
+                    .krate
+                    .types
+                    .intern(Type::Optional(dictionary, absence)),
+            );
+        }
+        self.uniform_dictionary(ty)
+    }
+
     /// The checker type `resolved`, in HIR, for a slot declared `declared`.
     fn checker_slot_type(&mut self, declared: TypeId, resolved: TsTypeId) -> Option<TypeId> {
         let ty = self.checker_type_spelled(resolved)?;
         if self.type_mentions_unknown(ty) || self.type_mentions_never(ty) {
             return None;
+        }
+        // The checker spells `Record<K, V>` at `K = "a" | "b"` with its keys,
+        // `{ a: V; b: V }`. The body reads a dictionary, by keys it computes.
+        let slot = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared).0;
+        if matches!(self.ctx.krate.types.get(slot), Some(Type::Dict(..)))
+            && let Some(dictionary) = self.uniform_dictionary_slot(ty)
+        {
+            return Some(dictionary);
         }
         Some(match self.ctx.krate.types.get(declared) {
             Some(Type::Tuple(_)) => ty,

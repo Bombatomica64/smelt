@@ -1,5 +1,5 @@
 // The slot declares an optional property the object has no place for, so the
-// object could only enter as a copy.
+// object enters as a copy.
 interface S1 { k: "s"; w: string }
 interface S2 { k: "s"; w: string; extra?: number }
 interface N { k: "n"; v: number }

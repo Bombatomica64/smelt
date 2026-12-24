@@ -129,3 +129,39 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
 // @smelt:item impl_SmeltJsKeyEq_for_SmeltList when unknown & smelt_list
 impl<T> SmeltJsKeyEq for SmeltList<T> { fn same_js_key(&self, other: &Self) -> bool { self.id() == other.id() } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } }
 // @smelt:item-end
+
+// A key that may be absent (`Map<Row | undefined, V>`, `dict[float | None, V]`):
+// an absence is one key, and a present value is a key by its own rule.
+// @smelt:item impl_SmeltJsKeyEq_for_Option when js_keyed & optional_keys
+impl<T: SmeltJsKeyEq> SmeltJsKeyEq for Option<T> {
+    fn same_js_key(&self, other: &Self) -> bool { match (self, other) { (Some(left), Some(right)) => left.same_js_key(right), (None, None) => true, _ => false } }
+    fn js_key_hash(&self) -> Option<u64> { self.as_ref().map_or_else(|| Some(smelt_js_hash_one(&0_u8)), SmeltJsKeyEq::js_key_hash) }
+}
+// @smelt:item-end
+
+// A Python tuple that is no `SmeltRecord` key (it holds a `float`, a union or an
+// `Any`) keys a `SmeltJsMap` by the rule it is a set member by.
+// @smelt:item impl_SmeltJsKeyEq_for_tuples when unknown & js_keyed & py_tuple_keys
+macro_rules! smelt_tuple_js_key {
+    ($($name:ident),+) => {
+        impl<$($name: IntoSmeltUnknown + Clone),+> SmeltJsKeyEq for ($($name,)+) {
+            fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }
+            fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }
+        }
+    };
+}
+smelt_tuple_js_key!(A);
+smelt_tuple_js_key!(A, B);
+// @smelt:if wide_tuple
+smelt_tuple_js_key!(A, B, C);
+smelt_tuple_js_key!(A, B, C, D);
+smelt_tuple_js_key!(A, B, C, D, E);
+smelt_tuple_js_key!(A, B, C, D, E, F);
+smelt_tuple_js_key!(A, B, C, D, E, F, G);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J, K);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J, K, L);
+// @smelt:end
+// @smelt:item-end

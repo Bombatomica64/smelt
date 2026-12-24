@@ -91,6 +91,13 @@ impl FunctionEmitter<'_> {
         None
     }
 
+    /// The static method `super.method(..)` runs in a static method of `class`:
+    /// the one the base class has.
+    fn super_static_method(&self, class: Symbol, method: Symbol) -> Option<&MirFunction> {
+        let base = crate::classes::find_class(self.mir, class)?.base?;
+        self.implementing_static_method(base, method)
+    }
+
     /// Where the static field named `field` of `class` lives: an inherited
     /// static's accessor pair on `class`, else the nearest declaration (whose
     /// storage `class` writes only when it is `class`'s own).
@@ -193,14 +200,17 @@ impl FunctionEmitter<'_> {
                     .ok_or_else(|| EmitError::new("`new this()` needs a constructor"))?;
                 self.function_member_signature("__smelt_static_construct".to_owned(), constructor)
             }
-            StaticMember::Call(method) => {
-                let target = self
-                    .implementing_static_method(class, method)
-                    .ok_or_else(|| {
-                        EmitError::new("a static method called through `this` is not declared")
-                    })?;
+            StaticMember::Call(_) | StaticMember::Super(_) => {
+                let target = self.static_dispatch_target(class, member).ok_or_else(|| {
+                    EmitError::new("a static method called through `this` is not declared")
+                })?;
+                let reach = if matches!(member, StaticMember::Super(_)) {
+                    "super"
+                } else {
+                    "call"
+                };
                 let name = format!(
-                    "__smelt_static_call_{}",
+                    "__smelt_static_{reach}_{}",
                     static_method_rust_name(self.context, target.id)?
                 );
                 self.function_member_signature(name, target)
@@ -414,12 +424,17 @@ impl FunctionEmitter<'_> {
                     self.rendered_at_type(&built, built_ty, signature.ret_ty, &scope)?;
                 format!("Ok({})", converted.delimited())
             }
-            StaticMember::Call(method) => {
-                let target = self
-                    .implementing_static_method(receiver, method)
-                    .ok_or_else(|| {
-                        EmitError::new("a static method called through `this` is not declared")
-                    })?;
+            StaticMember::Call(_) | StaticMember::Super(_) => {
+                // An override answers `this.m()`; `super.m()` is the base
+                // method of the class it is written in, whoever the receiver is.
+                let from = if matches!(member, StaticMember::Super(_)) {
+                    class
+                } else {
+                    receiver
+                };
+                let target = self.static_dispatch_target(from, member).ok_or_else(|| {
+                    EmitError::new("a static method called through `this` is not declared")
+                })?;
                 let HirOrigin::ClassStaticMethod { class: owner, .. } = target.origin else {
                     return Err(EmitError::new("a static method is not a static method"));
                 };
@@ -439,7 +454,6 @@ impl FunctionEmitter<'_> {
                     static_method_rust_name(self.context, target.id)?,
                     args.join(", ")
                 );
-                let _ = class;
                 if self.call_is_throwing(target) {
                     call
                 } else {
@@ -458,6 +472,7 @@ impl FunctionEmitter<'_> {
     ) -> Option<&MirFunction> {
         match member {
             StaticMember::Call(method) => self.implementing_static_method(class, method),
+            StaticMember::Super(method) => self.super_static_method(class, method),
             StaticMember::Construct => crate::classes::find_class(self.mir, class)
                 .and_then(|found| found.constructor)
                 .and_then(|id| self.function_by_id(id)),
@@ -508,18 +523,16 @@ impl FunctionEmitter<'_> {
         // class's own, called directly.
         if !self.context.static_receivers().has_trait(class) {
             return match member {
-                StaticMember::Call(method) => {
-                    let target =
-                        self.implementing_static_method(class, method)
-                            .ok_or_else(|| {
-                                EmitError::new(
-                                    "a static method called through `this` is not declared",
-                                )
-                            })?;
+                StaticMember::Call(_) | StaticMember::Super(_) => {
+                    let target = self.static_dispatch_target(class, member).ok_or_else(|| {
+                        EmitError::new("a static method called through `this` is not declared")
+                    })?;
                     let HirOrigin::ClassStaticMethod { class: owner, .. } = target.origin else {
                         return Err(EmitError::new("a static method is not a static method"));
                     };
-                    let call = self.class_static_method_call(site(target), owner, None)?;
+                    // The base's method runs with this class as its `this`.
+                    let run_as = matches!(member, StaticMember::Super(_)).then_some(class);
+                    let call = self.class_static_method_call(site(target), owner, run_as)?;
                     let source_ty = self
                         .call_monomorphization(site(target))?
                         .map_or(target.return_ty, |pinned| pinned.return_ty);
@@ -548,12 +561,14 @@ impl FunctionEmitter<'_> {
             rendered.join(", ")
         ));
         let source_ty = match member {
-            StaticMember::Call(method) => match self.implementing_static_method(class, method) {
-                Some(target) => self
-                    .call_monomorphization(site(target))?
-                    .map_or(signature.ret_ty, |pinned| pinned.return_ty),
-                None => signature.ret_ty,
-            },
+            StaticMember::Call(_) | StaticMember::Super(_) => {
+                match self.static_dispatch_target(class, member) {
+                    Some(target) => self
+                        .call_monomorphization(site(target))?
+                        .map_or(signature.ret_ty, |pinned| pinned.return_ty),
+                    None => signature.ret_ty,
+                }
+            }
             StaticMember::Get(_)
             | StaticMember::Set(_)
             | StaticMember::Construct
@@ -661,7 +676,7 @@ impl FunctionEmitter<'_> {
                 StaticMember::ClassValue => {
                     (self.class_value(class, None)?, self.type_id(Type::Unknown)?)
                 }
-                StaticMember::Construct | StaticMember::Call(_) => {
+                StaticMember::Construct | StaticMember::Call(_) | StaticMember::Super(_) => {
                     return Err(EmitError::new(
                         "a static construction or call reached the assignment path",
                     ));

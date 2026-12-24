@@ -61,6 +61,10 @@ pub(crate) struct AbsencePolicies {
     /// The type parameters given a `null` by some call that no body of their
     /// function was found to observe. Erasing one is a defect of this analysis.
     unobserved: HashSet<(FuncId, Symbol)>,
+    /// The type parameters that some call gives a type whose value can be
+    /// `null` or `undefined` itself: a `Some(value)` of an `Option<T>` can then
+    /// hold an absent value.
+    absent: HashSet<(FuncId, Symbol)>,
 }
 
 /// A type parameter of a function.
@@ -73,6 +77,8 @@ struct Uses {
     observed: HashSet<Param>,
     /// The parameters some call gives a type with a `null` of its own.
     given_null: HashSet<Param>,
+    /// The parameters some call gives a type that can be absent.
+    given_absent: HashSet<Param>,
     /// `(caller's, callee's)`: a call gives the callee's a type that mentions
     /// the caller's.
     handed: Vec<(Param, Param)>,
@@ -156,6 +162,7 @@ impl AbsencePolicies {
             .collect();
         let nullable = reached(uses.given_null, &given);
         let observed = reached(uses.observed, &asked);
+        let absent = reached(uses.given_absent, &given);
         let mut carried: HashMap<FuncId, Vec<Symbol>> = HashMap::new();
         for function in &mir.functions {
             let lifted = FunctionEmitter::new(mir, context, function)?
@@ -177,12 +184,21 @@ impl AbsencePolicies {
             carried,
             defined: BTreeSet::new(),
             unobserved: nullable.difference(&observed).copied().collect(),
+            absent,
         })
     }
 
     /// Whether the program has any.
     pub(super) fn is_empty(&self) -> bool {
         self.carried.is_empty()
+    }
+
+    /// The type parameters of `function` whose value can be absent itself.
+    fn absent_in(&self, function: FuncId) -> impl Iterator<Item = Symbol> {
+        self.absent
+            .iter()
+            .filter(move |(owner, _)| *owner == function)
+            .map(|(_, name)| *name)
     }
 
     /// The type parameters of `function` that carry one.
@@ -262,6 +278,33 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// The type parameters in scope here that some call gives a type whose
+    /// value can be absent itself.
+    pub(super) fn absent_params(&self) -> HashSet<Symbol> {
+        if let emit_role::EmitRole::Closure(scope) = &self.role {
+            return scope.absent_params.clone();
+        }
+        self.context.absences.absent_in(self.function.id).collect()
+    }
+
+    /// Whether a value of `ty` is a type parameter's that can be absent itself.
+    pub(super) fn may_hold_absent(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::TypeParam { name }) if self.absent_params().contains(name)
+        ) && self.is_lifted_type_param(ty)
+    }
+
+    /// Whether a value of `ty` can be `null` or `undefined`.
+    pub(super) fn can_be_absent(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown) | None => true,
+            Some(Type::Union(arms)) => arms.iter().any(|arm| self.can_be_absent(*arm)),
+            Some(&Type::Mapped(base)) => self.can_be_absent(base),
+            Some(_) => false,
+        }
+    }
+
     /// Whether `ty` mentions a type parameter that carries a policy here.
     pub(super) fn mentions_absence_param(&self, ty: TypeId) -> bool {
         self.absence_params()
@@ -299,22 +342,29 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// The erasure of `value`, a union with an arm of a type parameter that
-    /// carries a policy here: arm by arm, since the enum's own conversion reads
-    /// its `T` by the Rust type. `None` for any other union.
-    pub(super) fn erased_union_by_policy(
-        &self,
-        ty: TypeId,
-        value: &RustExpr,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.mentions_absence_param(ty) {
-            return Ok(None);
+    /// The erasure of `value`, a union its program stores in an enum.
+    ///
+    /// The enum's own conversion reads its type parameters by their Rust type.
+    /// Where that misreads an absent value (a `T` that carries a policy here,
+    /// or a `Chain<number | null>` stored in the enum of every `Chain<T>`), each
+    /// arm is erased at its source type instead.
+    pub(super) fn erased_union(&self, ty: TypeId, value: &RustExpr) -> Result<RustExpr, EmitError> {
+        if self.mentions_absence_param(ty) {
+            return self.erased_arms(ty, value);
         }
-        let Some(members) = self.concrete_union_members(ty) else {
-            return Ok(None);
-        };
-        let name = union::union_name(ty);
-        let arms = members
+        if let Some(erased) = self.hoisted_erasure(ty, value)? {
+            return Ok(erased);
+        }
+        Ok(value
+            .postfix(self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()"))))
+    }
+
+    /// The erasure of `value`, a union stored in an enum, arm by arm.
+    fn erased_arms(&self, ty: TypeId, value: &RustExpr) -> Result<RustExpr, EmitError> {
+        let name = self.union_name(ty);
+        let arms = self
+            .concrete_union_members(ty)
+            .ok_or_else(|| EmitError::new("erased union is not stored in an enum"))?
             .iter()
             .enumerate()
             .map(|(index, member)| {
@@ -326,8 +376,67 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        Ok(Some(RustExpr::atom(format!(
+        Ok(RustExpr::atom(format!(
             "match {} {{ {arms} }}",
+            value.delimited()
+        )))
+    }
+
+    /// Whether `ty` is stored in a generic enum at a type argument that holds a
+    /// typed callable, which has no conversion of its own: the enum's own one is
+    /// bounded by its parameters'.
+    fn is_enum_at_a_function(&self, ty: TypeId) -> bool {
+        self.context
+            .union_instance(self.mir, ty)
+            .is_some_and(|instance| {
+                instance
+                    .arguments()
+                    .any(|(_, argument)| self.holds_bare_function(argument))
+            })
+    }
+
+    /// `__smelt_erase_value_<n>(value)`: the erasure of `value`, a union or a
+    /// record, by its source type `ty`, registered on first use.
+    ///
+    /// `None` when the conversion of its Rust type reads it right, or when a
+    /// module-level function cannot name the type (it mentions a type parameter
+    /// in scope). A function, and not the inline text, because the type may hold
+    /// itself: the inner value calls the same function, so it is read by the
+    /// same rule at any depth.
+    pub(super) fn hoisted_erasure(
+        &self,
+        ty: TypeId,
+        value: &RustExpr,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.own_reading_differs(ty, 0) && !self.is_enum_at_a_function(ty) {
+            return Ok(None);
+        }
+        let scoped_text = self.rendered_type(ty)?.into_string();
+        let hoisted = HoistedModuleItemScope::enter(self);
+        let module_text = self.rendered_type(ty)?.into_string();
+        if module_text != scoped_text {
+            return Ok(None);
+        }
+        let helpers = &self.context.minted.value_erasure_helpers;
+        let key = (ty.0, module_text);
+        let existing = helpers.borrow().get(&key).map(|(ordinal, _)| *ordinal);
+        let ordinal = if let Some(ordinal) = existing {
+            ordinal
+        } else {
+            let reservation = helper_reservation::reserve(&self.context.minted, helpers, key);
+            let _outer = helper_reservation::suspend(&self.conversions.record_conversion_stack);
+            let whole = RustExpr::path("smelt_value");
+            let body = if self.concrete_union_members(ty).is_some() {
+                self.erased_arms(ty, &whole)?
+            } else {
+                self.concrete_class_unknown_object_expr(&whole, ty)?
+            };
+            reservation.commit(body.into_string())
+        };
+        drop(hoisted);
+        Ok(Some(RustExpr::atom(format!(
+            "{}{ordinal}({})",
+            crate::VALUE_ERASURE_HELPER_PREFIX,
             value.delimited()
         ))))
     }
@@ -447,7 +556,7 @@ impl FunctionEmitter<'_> {
     /// Whether the conversions of the Rust type of a `ty` read an absent value
     /// in it as another than the source type says: it holds a `T | null`, or a
     /// type parameter that carries a policy here.
-    fn own_reading_differs(&self, ty: TypeId, depth: usize) -> bool {
+    pub(super) fn own_reading_differs(&self, ty: TypeId, depth: usize) -> bool {
         self.holds_null_absent_in(ty, depth, &|nominal, level| {
             if let Some(Type::TypeParam { name }) = self.mir.types.get(nominal) {
                 return match self.role.closure_inherited_type_args().get(name) {
@@ -520,6 +629,7 @@ impl FunctionEmitter<'_> {
         let Uses {
             observed,
             given_null,
+            given_absent,
             handed,
         } = uses;
         let own: Vec<Symbol> = self
@@ -550,11 +660,17 @@ impl FunctionEmitter<'_> {
                     if self.own_reading_differs(ty, 0) {
                         given_null.insert(target);
                     }
+                    if self.can_be_absent(ty) {
+                        given_absent.insert(target);
+                    }
                     handed.extend(
                         mentions(ty)
                             .into_iter()
                             .map(|given| ((owner, given), target)),
                     );
+                } else {
+                    // The call passes erased values.
+                    given_absent.insert((call.function.id, *name));
                 }
             }
             for (index, arg) in call.args.iter().enumerate() {

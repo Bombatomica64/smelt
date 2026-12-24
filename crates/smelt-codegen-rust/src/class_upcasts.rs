@@ -15,7 +15,7 @@
 //! A flow is a pair of types, a value's and its slot's, and [`Upcasts::flow`]
 //! walks the two side by side: through optionals, containers, union arms,
 //! function signatures (parameters backwards), type arguments and the fields
-//! of records. The pairs come from every MIR position that names a slot
+//! of records, against a dictionary of them too. The pairs come from every MIR position that names a slot
 //! (assignments, literals, stores, arguments, answers, returns, captures,
 //! yields), and from every operation that names none ([`Body::operation`]): a
 //! value reaches the containers and callbacks beside it (`items.push(b)`) and
@@ -255,6 +255,28 @@ impl<'mir> Upcasts<'mir> {
             (Some(Type::Class { name, args }), Some(Type::Class { name: wanted, .. })) => {
                 let held: Vec<Scoped<'_>> = args.iter().map(|arg| from.part(*arg)).collect();
                 self.record_flow((*name, &held), (*wanted, to), deeper);
+            }
+            // A record and a dictionary of its properties are one object: a
+            // record literal reaches its slot as `Dict<String, B>`.
+            (Some(Type::Dict(_, value)), Some(Type::Class { name: wanted, .. })) => {
+                let scope = self.scope_of(to);
+                for (_, ty) in self.fields(*wanted) {
+                    let member_slot = Scoped {
+                        ty,
+                        scope: Some(&scope),
+                    };
+                    self.flow(from.part(*value), member_slot, deeper);
+                }
+            }
+            (Some(Type::Class { name, .. }), Some(Type::Dict(_, value))) => {
+                let scope = self.scope_of(from);
+                for (_, ty) in self.fields(*name) {
+                    let member = Scoped {
+                        ty,
+                        scope: Some(&scope),
+                    };
+                    self.flow(member, to.part(*value), deeper);
+                }
             }
             (Some(Type::Function(from_fn)), Some(Type::Function(to_fn))) => {
                 let (held, wanted) = (signature(from, from_fn), signature(to, to_fn));

@@ -218,8 +218,11 @@ impl ModuleBuilder<'_> {
             | ExprKind::DictContainsKey { .. }
             | ExprKind::DictRemoveKey { .. }
             | ExprKind::DictClear { .. }
-            | ExprKind::CollectionLen { .. }
+            | ExprKind::WalkGoesOn { .. }
+            | ExprKind::CollectionNext { .. }
+            | ExprKind::CheckedCollectionNext { .. }
             | ExprKind::Len { .. }
+            | ExprKind::IsEmpty { .. }
             | ExprKind::StringJoin { .. } => read_rest(Vec::new()),
             ExprKind::ListCallback { op, list, .. } => {
                 let given = vec![Some(item_of(*list)), None, Some(ty_of(*list))];

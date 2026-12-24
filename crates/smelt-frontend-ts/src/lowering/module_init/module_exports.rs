@@ -9,10 +9,12 @@
 use super::super::support::const_literal_from_item;
 use super::super::{AssertionNarrowing, ModuleBuilder};
 use crate::context::{ModuleKey, QualifiedExport};
+use crate::lowering::scoped_references::statement_name_uses;
 use crate::lowering::support::source_spelling;
 use crate::module_graph::{ExportResolution, ExportTarget};
 use oxc::ast::ast::{Declaration, Program, Statement, VariableDeclarator};
 use smelt_hir::{Item, Type};
+use std::collections::{HashMap, HashSet};
 
 impl ModuleBuilder<'_> {
     /// The crate-wide key of this module's binding `name`.
@@ -247,13 +249,57 @@ impl ModuleBuilder<'_> {
             return;
         };
         let ambient = record.is_ambient();
-        for name in record.exported_bindings() {
-            self.publish_binding(&name, items);
+        let exported = record.exported_bindings();
+        for name in &exported {
+            self.publish_binding(name, items);
         }
         if ambient {
             self.ctx.ambient_modules.insert(self.module_key.clone());
         }
         self.publish_global_object_aliases();
+    }
+
+    /// List the functions among `items` whose every call is in this module: it
+    /// publishes them neither by name nor as a static of another export, and
+    /// `program` only ever calls them. A function that is read as a value, for a
+    /// callback, an object member or `f.call(..)`, may be called with anything.
+    pub(super) fn record_private_functions(
+        &mut self,
+        program: &Program<'_>,
+        items: &[smelt_hir::ItemId],
+    ) {
+        let own: HashSet<smelt_hir::ItemId> = items.iter().copied().collect();
+        let functions: HashMap<&str, smelt_hir::ItemId> = self
+            .items
+            .iter()
+            .filter(|(_, item)| {
+                own.contains(*item) && matches!(self.item_ref(**item), Item::Function(_))
+            })
+            .map(|(name, item)| (name.as_str(), *item))
+            .collect();
+        let names: HashSet<&str> = functions.keys().copied().collect();
+        let mut public: HashSet<smelt_hir::ItemId> = self
+            .ctx
+            .module_bindings
+            .get(&self.module_key)
+            .into_iter()
+            .flat_map(std::collections::BTreeMap::values)
+            .copied()
+            .collect();
+        for statement in &program.body {
+            let uses = statement_name_uses(statement, &names);
+            public.extend(
+                uses.valued
+                    .iter()
+                    .filter_map(|name| functions.get(name.as_str())),
+            );
+        }
+        let bound: HashSet<smelt_hir::ItemId> = functions.values().copied().collect();
+        let private = items
+            .iter()
+            .filter(|item| bound.contains(*item) && !public.contains(*item));
+        let private: Vec<_> = private.copied().collect();
+        self.ctx.krate.private_functions.extend(private);
     }
 
     /// Publish the item of this module's binding `name`, if it has one, and of

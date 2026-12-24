@@ -1589,17 +1589,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "num-rational"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
-dependencies = [
- "num-bigint 0.4.8",
- "num-integer",
- "num-traits",
-]
-
-[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3113,10 +3102,13 @@ checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
 name = "smelt-codegen-rust"
 version = "0.1.1"
 dependencies = [
+ "elsa",
  "indexmap",
  "insta",
+ "proptest",
  "rustc-hash",
  "serde",
+ "serde_json",
  "smelt-frontend-py",
  "smelt-frontend-ts",
  "smelt-hir",
@@ -3179,25 +3171,12 @@ name = "smelt-mir"
 version = "0.1.1"
 dependencies = [
  "proptest",
+ "regress",
  "serde",
  "serde_json",
  "smelt-frontend-ts",
  "smelt-hir",
- "smelt-optimization",
  "smelt-stdlib",
- "workspace-hack",
-]
-
-[[package]]
-name = "smelt-optimization"
-version = "0.1.1"
-dependencies = [
- "num-bigint 0.4.8",
- "num-integer",
- "num-rational",
- "num-traits",
- "serde",
- "serde_json",
  "workspace-hack",
 ]
 

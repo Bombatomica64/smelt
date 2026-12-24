@@ -33,10 +33,9 @@ impl FunctionEmitter<'_> {
                 &replacement_text,
             ));
         }
-        let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
         let by_regexp = |receiver: &RustExpr, by: &RustExpr| {
             format!(
-                "{HELD_REGEXP}.replace_string(&{receiver}, &{by}, {force_all})",
+                "{HELD_REGEXP}.replace_string(&{receiver}, &{by})",
                 receiver = receiver.tight(),
                 by = by.tight()
             )
@@ -62,6 +61,33 @@ impl FunctionEmitter<'_> {
             by_regexp = by_regexp(&receiver, &by),
             by_text = by_text.delimited()
         )))
+    }
+
+    /// The pattern of `replaceAll` or `matchAll` as it is, or the `TypeError` of
+    /// a `RegExp` in it without the `g` flag (`smelt_global_regexp`).
+    pub(super) fn global_pattern_expr(
+        &self,
+        method: smelt_hir::GlobalPatternMethod,
+        pattern: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let held = self.operand_expr(pattern)?;
+        if self.is_regexp_type(self.operand_ty(pattern)?)? {
+            return Ok(RustExpr::atom(format!(
+                "smelt_global_regexp({held}, {method:?})",
+                held = held.cloned_value().delimited(),
+                method = method.text()
+            )));
+        }
+        let kept = held.cloned_value();
+        self.by_held_regexp(
+            pattern,
+            &format!(
+                "smelt_global_regexp({HELD_REGEXP}.clone(), {method:?}).map(|_| {kept})",
+                method = method.text(),
+                kept = kept.delimited()
+            ),
+            &RustExpr::chain(format!("Ok({})", kept.delimited())),
+        )
     }
 
     /// The statement that binds a receiver needing a conversion to text, or
@@ -215,7 +241,7 @@ impl FunctionEmitter<'_> {
             .enumerate()
         {
             if let Some(arm) = self.regexp_arm(*member)? {
-                arms.push(format!("{}::M{index}({arm})", union::union_name(ty)));
+                arms.push(format!("{}::M{index}({arm})", self.union_name(ty)));
             }
         }
         Ok((!arms.is_empty()).then(|| arms.join(" | ")))

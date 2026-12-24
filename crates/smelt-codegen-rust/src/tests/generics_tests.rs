@@ -273,7 +273,7 @@ export function main(): void {
         r#"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
-let _ = { println!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2)); };
+let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2))); };
 return a;
 }
 
@@ -527,7 +527,7 @@ export function usePair(): number[] {
         r"fn pair<T: Clone + Default + 'static>(xs: SmeltList<T>) -> SmeltList<T>
 
 fn use_pair() -> SmeltList<f64> {
-let data: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let data: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let _smelt_tmp_2: SmeltList<f64> = pair(data);
 return _smelt_tmp_2;
 }"
@@ -553,7 +553,7 @@ export function useWrap(): number[][] {
     assert_eq!(
         rust_items(&source, &["fn use_wrap"]),
         r"fn use_wrap() -> SmeltList<SmeltList<f64>> {
-let data: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+let data: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
 let _smelt_tmp_2: SmeltList<SmeltList<f64>> = wrap(data);
 return _smelt_tmp_2;
 }"
@@ -643,7 +643,7 @@ export function useMaybe(): number[] | string {
         r"fn maybe<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> SmeltUnion3<T>
 
 fn use_maybe() -> SmeltUnion7 {
-let xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items }));
+let xs: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
 let _smelt_tmp_2: SmeltUnion7 = match maybe(xs) { SmeltUnion3::M0(value) => SmeltUnion7::M1(value), SmeltUnion3::M1(value) => SmeltUnion7::M0(value) };
 return _smelt_tmp_2;
 }"
@@ -1292,8 +1292,8 @@ export function useSubset(): boolean {
     assert_eq!(
         rust_items(&source, &["fn use_subset"]),
         r"fn use_subset() -> bool {
-let xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items }));
-let ys: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![2.0]; smelt_list_items }));
+let xs: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
+let ys: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![2.0]; smelt_list_items });
 let _smelt_tmp_4: bool = is_subset(xs, ys);
 return _smelt_tmp_4;
 }"
@@ -1478,9 +1478,9 @@ let out: T;
 let touched: f64 = cb(1.0);
 let _smelt_tmp_5: bool = touched < 0.0;
 if _smelt_tmp_5 {
-return SmeltUnion4::M0(items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()));
+return SmeltUnion4::M0(items.borrow().get(0).cloned().unwrap_or_else(|| smelt_missing()));
 } else {
-out = items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
+out = items.borrow().get(0).cloned().unwrap_or_else(|| smelt_missing());
 return SmeltUnion4::M0(out);
 }
 }"
@@ -1646,10 +1646,12 @@ interface Sink<T> {
   add: (label: string, value: T) => void;
   size: () => number;
 }
-export function fill(raw: unknown): number {
-  const sink = raw as Sink<[string, number]>;
+function store(sink: Sink<[string, number]>): number {
   sink.add('first', ['x', 1]);
   return sink.size();
+}
+export function fill(raw: unknown): number {
+  return store(raw as Sink<[string, number]>);
 }
 ",
     );

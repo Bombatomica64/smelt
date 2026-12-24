@@ -185,241 +185,8 @@ impl ModuleBuilder<'_> {
                 }
             }
             Type::Class { name, args } => {
-                // `constructor` and `prototype` are universal members of any
-                // class/constructor value. `constructor` yields the class
-                // object and `prototype` yields the prototype object; both are
-                // dynamic property bags (es-toolkit mutates them through
-                // `Foo.prototype.a = 1`), so they lower to the `Unknown`
-                // dynamic boundary rather than a concrete shape.
-                if matches!(
-                    self.ctx.krate.symbols.get(field),
-                    Some("constructor" | "prototype")
-                ) {
-                    return Ok(self.erase(ErasureReason::ByName));
-                }
-                // `RegExp` is a builtin stdlib class backed by the generated
-                // `SmeltRegExp` runtime type, whose data properties have
-                // statically known concrete field types. Resolve them here so
-                // reads such as `re.source`, `re.flags`, and `re.lastIndex`
-                // type as the concrete Rust fields codegen actually emits
-                // (`regexp_field_expr`) instead of falling through to the
-                // erased `Unknown` boundary. Erasing them would make arg
-                // coercion into `RegExp::new`'s `String` params emit a
-                // stringify-of-`SmeltUnknown` match against an already-`String`
-                // scrutinee, and would drop the erasure adapter when the read
-                // flows into a `SmeltUnknown` slot.
-                if let Some(field_ty) = self.regexp_field_type_for(name, field) {
-                    return Ok(field_ty);
-                }
-                if let Some(field_ty) = self.host_data_property_type(receiver_ty, field) {
-                    return Ok(field_ty);
-                }
-                let class_item = self.class_by_symbol(name).cloned();
-                // The receiver's arguments instantiate the class's own
-                // parameters. Its item may not exist yet (an import cycle
-                // through a barrel lowers a consumer first), and then the
-                // declarations recorded crate-wide by the class prepass
-                // (`collect_class_type_parameter_defaults`) name them: each
-                // parameter is its own type, so a member spelled in `Ok<T>`'s
-                // scope must be instantiated, never read as the caller's `T`.
-                let class_substitutions = match &class_item {
-                    Some(class) => {
-                        self.type_argument_substitution(&class.type_params, &args, self.span(0, 0))?
-                    }
-                    None => match self.ctx.class_type_params.get(&name).cloned() {
-                        Some(type_params) if !args.is_empty() => {
-                            self.type_argument_substitution(&type_params, &args, self.span(0, 0))?
-                        }
-                        _ => HashMap::new(),
-                    },
-                };
-                if class_item.is_none()
-                    && let Some(ty) = self.in_progress_class_method_member_type(name, field)
-                {
-                    return Ok(self.substitute_type_params(ty, &class_substitutions));
-                }
-                let class_field = if let Some(class) = &class_item {
-                    let substitutions = self.type_argument_substitution(
-                        &class.type_params,
-                        &args,
-                        self.span(0, 0),
-                    )?;
-                    class
-                        .fields
-                        .iter()
-                        .find(|item| item.name == field)
-                        .map(|item| item.ty)
-                        .or_else(|| Self::class_getter_read_type(class, field))
-                        .map(|ty| self.substitute_type_params(ty, &substitutions))
-                } else {
-                    None
-                };
-                let class_name = source_spelling(&self.ctx.krate, name).map(str::to_owned);
-                let sidecar_field = class_name
-                    .as_deref()
-                    .and_then(|class_name| {
-                        self.classes.fields(class_name).and_then(|fields| {
-                            fields
-                                .iter()
-                                .find(|item| item.name == field)
-                                .map(|item| item.ty)
-                        })
-                    })
-                    .map(|ty| self.substitute_type_params(ty, &class_substitutions));
-                // A method's signature is spelled in its class's scope, so it is
-                // instantiated at the receiver's type arguments like a field is:
-                // `map(fn: (value: T) => string)` read off `Base<number>` takes
-                // a `(value: number) => string` callback. Reached through the
-                // base walk below, `args` are already the base's arguments in
-                // the receiver's scope.
-                let method_substitutions = class_substitutions.clone();
-                let sidecar_method = class_name.as_deref().and_then(|class_name| {
-                    let method = self
-                        .classes
-                        .methods(class_name)?
-                        .iter()
-                        .find(|item| item.name == field)?
-                        .clone();
-                    let params = method
-                        .params
-                        .iter()
-                        .map(|param| self.substitute_type_params(param.ty, &method_substitutions))
-                        .collect::<Vec<_>>();
-                    let return_ty =
-                        self.substitute_type_params(method.return_ty, &method_substitutions);
-                    let mutable_params =
-                        self.mutable_params_from_returned_tuple_state(&params, return_ty);
-                    Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                        params,
-                        rest: method.rest,
-                        required_params: None,
-                        mutable_params,
-                        return_ty,
-                        is_async: method.is_async,
-                        may_throw: false,
-                    })))
-                });
-                let interface = self.find_interface(name).cloned();
-                let interface_field = if let Some(interface) = interface {
-                    let substitutions = self.type_argument_substitution(
-                        &interface.type_params,
-                        &args,
-                        self.span(0, 0),
-                    )?;
-                    let field_data = interface
-                        .fields
-                        .iter()
-                        .find(|item| item.name == field)
-                        .map(|item| (item.ty, item.optional));
-                    field_data
-                        .map(|(ty, optional)| {
-                            self.instantiate_field_type(ty, optional, &substitutions)
-                        })
-                        .or_else(|| self.interfaces.index_value(name))
-                } else {
-                    None
-                };
-                let interface_method = self.find_interface(name).cloned().and_then(|iface| {
-                    let substitutions = self
-                        .type_argument_substitution(&iface.type_params, &args, self.span(0, 0))
-                        .ok()?;
-                    let method = iface.methods.iter().find(|item| item.name == field)?;
-                    let params = method
-                        .params
-                        .iter()
-                        .map(|param| self.substitute_type_params(param.ty, &substitutions))
-                        .collect::<Vec<_>>();
-                    let return_ty = self.substitute_type_params(method.return_ty, &substitutions);
-                    let mutable_params =
-                        self.mutable_params_from_returned_tuple_state(&params, return_ty);
-                    Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                        params,
-                        rest: None,
-                        required_params: None,
-                        mutable_params,
-                        return_ty,
-                        is_async: method.is_async,
-                        may_throw: false,
-                    })))
-                });
-                // The one field read, not a copy of every field: this runs
-                // for each member a literal or read names (#571).
-                let field_data = self
-                    .types
-                    .alias_fields(name)
-                    .and_then(|fields| fields.iter().find(|item| item.name == field))
-                    .map(|item| (item.ty, item.optional));
-                let spelling = source_spelling(&self.ctx.krate, name)
-                    .unwrap_or_default()
-                    .to_owned();
-                let alias_field =
-                    if let Some(alias) = self.visible_type_alias(name, &spelling).cloned() {
-                        let substitutions = self.type_argument_substitution(
-                            &alias.type_params,
-                            &args,
-                            self.span(0, 0),
-                        )?;
-                        field_data.map(|(ty, optional)| {
-                            self.instantiate_field_type(ty, optional, &substitutions)
-                        })
-                    } else {
-                        // A class's predeclared member surface, spelled in its
-                        // own scope like the sidecar members above.
-                        field_data.map(|(ty, optional)| {
-                            self.instantiate_field_type(ty, optional, &class_substitutions)
-                        })
-                    };
-                // A class string/number index signature contributes a keyed
-                // store whose value type is statically known. When no declared
-                // named field or method matches, resolve the access through the
-                // index signature's value type instead of erasing it. Named
-                // members are tried first (above) so declared fields keep their
-                // concrete types; this is only the dynamic-keyed fallback.
-                let class_index_field = self.classes.index_value(name);
-                if let Some(ty) = class_field
-                    .or(sidecar_field)
-                    .or(sidecar_method)
-                    .or(interface_field)
-                    .or(interface_method)
-                    .or(alias_field)
-                    .or(class_index_field)
-                {
-                    return Ok(ty);
-                }
-                if let Some(ty) = self.builtin_class_field_type(name, field) {
-                    return Ok(ty);
-                }
-                if let Some((base, base_args)) = class_item
-                    .and_then(|class| class.base.map(|base| (base, class.base_args)))
-                    // Symbol-keyed, not name-keyed: the source spelling of a
-                    // class renamed for a cross-module collision is shared with
-                    // the class that displaced it, so a by-name fallback made an
-                    // imported base resolve back to the importing module's own
-                    // subclass and the chain walk below never terminated.
-                    .or_else(|| self.classes.base_of_symbol(name).cloned())
-                {
-                    let substitutions = self.type_argument_substitution(
-                        &self
-                            .class_by_symbol(name)
-                            .map_or_default(|class| class.type_params.clone()),
-                        &args,
-                        self.span(0, 0),
-                    )?;
-                    let base_args = base_args
-                        .into_iter()
-                        .map(|arg| self.substitute_type_params(arg, &substitutions))
-                        .collect();
-                    let base_ty = self.ctx.krate.types.intern(Type::Class {
-                        name: base,
-                        args: base_args,
-                    });
-                    if let Ok(ty) = self.class_field_type(base_ty, field) {
-                        return Ok(ty);
-                    }
-                }
-                let mut visited = HashSet::new();
                 if let Some(ty) =
-                    self.inherited_interface_field_type(name, &args, field, &mut visited)?
+                    self.declared_class_member_type(receiver_ty, name, &args, field)?
                 {
                     return Ok(ty);
                 }
@@ -449,6 +216,234 @@ impl ModuleBuilder<'_> {
                 ),
             )),
         }
+    }
+
+    /// The type of the member `field` a class or interface type declares or
+    /// inherits: a field, a getter, a method, an index signature's value. `None`
+    /// is a name it does not have, as far as the types tell.
+    pub(in crate::lowering) fn declared_class_member_type(
+        &mut self,
+        receiver_ty: smelt_hir::TypeId,
+        name: smelt_hir::Symbol,
+        args: &[smelt_hir::TypeId],
+        field: smelt_hir::Symbol,
+    ) -> Result<Option<smelt_hir::TypeId>, SmeltError> {
+        // `constructor` and `prototype` are universal members of any
+        // class/constructor value. `constructor` yields the class
+        // object and `prototype` yields the prototype object; both are
+        // dynamic property bags (es-toolkit mutates them through
+        // `Foo.prototype.a = 1`), so they lower to the `Unknown`
+        // dynamic boundary rather than a concrete shape.
+        if matches!(
+            self.ctx.krate.symbols.get(field),
+            Some("constructor" | "prototype")
+        ) {
+            return Ok(Some(self.erase(ErasureReason::ByName)));
+        }
+        // `RegExp` is a builtin stdlib class backed by the generated
+        // `SmeltRegExp` runtime type, whose data properties have
+        // statically known concrete field types. Resolve them here so
+        // reads such as `re.source`, `re.flags`, and `re.lastIndex`
+        // type as the concrete Rust fields codegen actually emits
+        // (`regexp_field_expr`) instead of falling through to the
+        // erased `Unknown` boundary. Erasing them would make arg
+        // coercion into `RegExp::new`'s `String` params emit a
+        // stringify-of-`SmeltUnknown` match against an already-`String`
+        // scrutinee, and would drop the erasure adapter when the read
+        // flows into a `SmeltUnknown` slot.
+        if let Some(field_ty) = self.regexp_field_type_for(name, field) {
+            return Ok(Some(field_ty));
+        }
+        if let Some(field_ty) = self.host_data_property_type(receiver_ty, field) {
+            return Ok(Some(field_ty));
+        }
+        let class_item = self.class_by_symbol(name).cloned();
+        // The receiver's arguments instantiate the class's own
+        // parameters. Its item may not exist yet (an import cycle
+        // through a barrel lowers a consumer first), and then the
+        // declarations recorded crate-wide by the class prepass
+        // (`collect_class_type_parameter_defaults`) name them: each
+        // parameter is its own type, so a member spelled in `Ok<T>`'s
+        // scope must be instantiated, never read as the caller's `T`.
+        let class_substitutions = match &class_item {
+            Some(class) => {
+                self.type_argument_substitution(&class.type_params, args, self.span(0, 0))?
+            }
+            None => match self.ctx.class_type_params.get(&name).cloned() {
+                Some(type_params) if !args.is_empty() => {
+                    self.type_argument_substitution(&type_params, args, self.span(0, 0))?
+                }
+                _ => HashMap::new(),
+            },
+        };
+        if class_item.is_none()
+            && let Some(ty) = self.in_progress_class_method_member_type(name, field)
+        {
+            return Ok(Some(self.substitute_type_params(ty, &class_substitutions)));
+        }
+        let class_field = if let Some(class) = &class_item {
+            let substitutions =
+                self.type_argument_substitution(&class.type_params, args, self.span(0, 0))?;
+            class
+                .fields
+                .iter()
+                .find(|item| item.name == field)
+                .map(|item| item.ty)
+                .or_else(|| Self::class_getter_read_type(class, field))
+                .map(|ty| self.substitute_type_params(ty, &substitutions))
+        } else {
+            None
+        };
+        let class_name = source_spelling(&self.ctx.krate, name).map(str::to_owned);
+        let sidecar_field = class_name
+            .as_deref()
+            .and_then(|class_name| {
+                self.classes.fields(class_name).and_then(|fields| {
+                    fields
+                        .iter()
+                        .find(|item| item.name == field)
+                        .map(|item| item.ty)
+                })
+            })
+            .map(|ty| self.substitute_type_params(ty, &class_substitutions));
+        // A method's signature is spelled in its class's scope, so it is
+        // instantiated at the receiver's type arguments like a field is:
+        // `map(fn: (value: T) => string)` read off `Base<number>` takes
+        // a `(value: number) => string` callback. Reached through the
+        // base walk below, `args` are already the base's arguments in
+        // the receiver's scope.
+        let method_substitutions = class_substitutions.clone();
+        let sidecar_method = class_name.as_deref().and_then(|class_name| {
+            let method = self
+                .classes
+                .methods(class_name)?
+                .iter()
+                .find(|item| item.name == field)?
+                .clone();
+            let params = method
+                .params
+                .iter()
+                .map(|param| self.substitute_type_params(param.ty, &method_substitutions))
+                .collect::<Vec<_>>();
+            let return_ty = self.substitute_type_params(method.return_ty, &method_substitutions);
+            let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
+            Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
+                params,
+                rest: method.rest,
+                required_params: None,
+                mutable_params,
+                return_ty,
+                is_async: method.is_async,
+                may_throw: false,
+            })))
+        });
+        let interface = self.find_interface(name).cloned();
+        let interface_field = if let Some(interface) = interface {
+            let substitutions =
+                self.type_argument_substitution(&interface.type_params, args, self.span(0, 0))?;
+            let field_data = interface
+                .fields
+                .iter()
+                .find(|item| item.name == field)
+                .map(|item| (item.ty, item.optional));
+            field_data
+                .map(|(ty, optional)| self.instantiate_field_type(ty, optional, &substitutions))
+                .or_else(|| self.interfaces.index_value(name))
+        } else {
+            None
+        };
+        let interface_method = self.find_interface(name).cloned().and_then(|iface| {
+            let substitutions = self
+                .type_argument_substitution(&iface.type_params, args, self.span(0, 0))
+                .ok()?;
+            let method = iface.methods.iter().find(|item| item.name == field)?;
+            let params = method
+                .params
+                .iter()
+                .map(|param| self.substitute_type_params(param.ty, &substitutions))
+                .collect::<Vec<_>>();
+            let return_ty = self.substitute_type_params(method.return_ty, &substitutions);
+            let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
+            Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
+                params,
+                rest: None,
+                required_params: None,
+                mutable_params,
+                return_ty,
+                is_async: method.is_async,
+                may_throw: false,
+            })))
+        });
+        // The one field read, not a copy of every field: this runs
+        // for each member a literal or read names (#571).
+        let field_data = self
+            .types
+            .alias_fields(name)
+            .and_then(|fields| fields.iter().find(|item| item.name == field))
+            .map(|item| (item.ty, item.optional));
+        let spelling = source_spelling(&self.ctx.krate, name)
+            .unwrap_or_default()
+            .to_owned();
+        let alias_field = if let Some(alias) = self.visible_type_alias(name, &spelling).cloned() {
+            let substitutions =
+                self.type_argument_substitution(&alias.type_params, args, self.span(0, 0))?;
+            field_data
+                .map(|(ty, optional)| self.instantiate_field_type(ty, optional, &substitutions))
+        } else {
+            // A class's predeclared member surface, spelled in its
+            // own scope like the sidecar members above.
+            field_data.map(|(ty, optional)| {
+                self.instantiate_field_type(ty, optional, &class_substitutions)
+            })
+        };
+        // A class string/number index signature contributes a keyed
+        // store whose value type is statically known. When no declared
+        // named field or method matches, resolve the access through the
+        // index signature's value type instead of erasing it. Named
+        // members are tried first (above) so declared fields keep their
+        // concrete types; this is only the dynamic-keyed fallback.
+        let class_index_field = self.classes.index_value(name);
+        if let Some(ty) = class_field
+            .or(sidecar_field)
+            .or(sidecar_method)
+            .or(interface_field)
+            .or(interface_method)
+            .or(alias_field)
+            .or(class_index_field)
+        {
+            return Ok(Some(ty));
+        }
+        if let Some(ty) = self.builtin_class_field_type(name, field) {
+            return Ok(Some(ty));
+        }
+        if let Some((base, base_args)) = class_item
+            .and_then(|class| class.base.map(|base| (base, class.base_args)))
+            // Symbol-keyed, not name-keyed: the source spelling of a
+            // class renamed for a cross-module collision is shared with
+            // the class that displaced it, so a by-name fallback made an
+            // imported base resolve back to the importing module's own
+            // subclass and the chain walk below never terminated.
+            .or_else(|| self.classes.base_of_symbol(name).cloned())
+            .or_else(|| self.types.class_base_ahead(name).cloned())
+        {
+            let base_args: Vec<_> = base_args
+                .into_iter()
+                .map(|arg| self.substitute_type_params(arg, &class_substitutions))
+                .collect();
+            let base_ty = self.ctx.krate.types.intern(Type::Class {
+                name: base,
+                args: base_args.clone(),
+            });
+            if let Ok(Some(ty)) = self.declared_class_member_type(base_ty, base, &base_args, field)
+            {
+                return Ok(Some(ty));
+            }
+        }
+        let mut visited = HashSet::new();
+        if let Some(ty) = self.inherited_interface_field_type(name, args, field, &mut visited)? {
+            return Ok(Some(ty));
+        }
+        Ok(None)
     }
 
     /// Resolve an in-progress class method reference as a function-valued member type.

@@ -118,6 +118,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     references.extend(identity_keyed_classes(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
+    // A value such a property cannot hold is kept beside the object's cell.
+    references.extend(crate::absent_properties::kept_absences(mir).into_keys());
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its
@@ -127,6 +129,14 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         mir.classes
             .iter()
             .filter(|class| mir.in_multiple_inheritance_hierarchy(class.name))
+            .map(|class| class.name),
+    );
+    // A class value is one object, which every instance of the class and every
+    // name of it share (`crate::emitter`'s statics frames).
+    references.extend(
+        mir.classes
+            .iter()
+            .filter(|class| class.statics_of.is_some())
             .map(|class| class.name),
     );
     collect_thrown_class_triggers(mir, &mut references);
@@ -340,7 +350,7 @@ fn collect_thrown_class_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
 /// functions, promises), already holds its contents behind a shared handle and
 /// breaks the cycle, so `interface Tree { kids: Tree[] }` stays a value.
 fn collect_by_value_cycle_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
-    let mut shapes: HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)> = HashMap::new();
+    let mut shapes = Shapes::new();
     for interface in &mir.interfaces {
         let params = interface
             .type_params
@@ -363,112 +373,126 @@ fn collect_by_value_cycle_triggers(mir: &Mir, references: &mut HashSet<Symbol>) 
         // class's fields are its storage.
         shapes.insert(class.name, (params, fields));
     }
-    let graph = ByValueGraph {
-        mir,
-        shapes: &shapes,
-        references,
-    };
-    let mut on_cycle = Vec::new();
-    for name in shapes.keys() {
-        if references.contains(name) {
-            continue;
-        }
-        if graph.reaches(*name, *name) {
-            on_cycle.push(*name);
-        }
-    }
+    let on_cycle = ByValueGraph::new(mir, &shapes, references).on_a_cycle();
     references.extend(on_cycle);
 }
+
+/// Each shape's type parameter names and stored field types.
+type Shapes = HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>;
 
 /// The by-value containment graph over not-yet-lifted shapes.
 struct ByValueGraph<'a> {
     /// The crate.
     mir: &'a Mir,
-    /// Each shape's type parameter names and stored field types.
-    shapes: &'a HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>,
+    /// The shapes of the crate.
+    shapes: &'a Shapes,
     /// Shapes already emitted behind a handle (an indirection).
     references: &'a HashSet<Symbol>,
+    /// The type parameters each shape's fields store by value.
+    held: HashMap<Symbol, HashSet<Symbol>>,
 }
 
-impl ByValueGraph<'_> {
-    /// Whether `from`'s by-value storage reaches shape `target`.
-    fn reaches(&self, from: Symbol, target: Symbol) -> bool {
-        let mut seen = HashSet::new();
-        let mut stack = self.direct_shapes(from);
-        while let Some(next) = stack.pop() {
-            if next == target {
-                return true;
+impl<'a> ByValueGraph<'a> {
+    /// The graph of `shapes`.
+    ///
+    /// What a shape holds depends on what the shapes in its fields hold, and
+    /// they may refer to each other (`interface N<T> { next?: N<T> }`): the
+    /// table grows until no field adds a parameter. Following each path through
+    /// the shapes instead takes time factorial in the arms of a recursive union.
+    fn new(mir: &'a Mir, shapes: &'a Shapes, references: &'a HashSet<Symbol>) -> Self {
+        let mut graph = Self {
+            mir,
+            shapes,
+            references,
+            held: HashMap::new(),
+        };
+        loop {
+            let mut grown = false;
+            for (name, (declared, fields)) in shapes {
+                if declared.is_empty() {
+                    continue;
+                }
+                let mut params = Vec::new();
+                for ty in fields {
+                    graph.collect(*ty, &mut Vec::new(), &mut params);
+                }
+                let known = graph.held.entry(*name).or_default();
+                for param in params {
+                    grown |= known.insert(param);
+                }
             }
-            if seen.insert(next) {
-                stack.extend(self.direct_shapes(next));
+            if !grown {
+                return graph;
             }
         }
-        false
     }
 
-    /// The shapes `shape` stores by value in its own fields.
-    fn direct_shapes(&self, shape: Symbol) -> Vec<Symbol> {
-        let mut out = Vec::new();
-        if let Some((_, fields)) = self.shapes.get(&shape) {
-            for ty in fields {
-                self.collect(*ty, &mut out, &mut Vec::new(), &mut HashSet::new());
+    /// The shapes whose by-value storage reaches themselves.
+    fn on_a_cycle(&self) -> Vec<Symbol> {
+        let direct: HashMap<Symbol, HashSet<Symbol>> = self
+            .shapes
+            .iter()
+            .map(|(name, (_, fields))| {
+                let mut stored = Vec::new();
+                for ty in fields {
+                    self.collect(*ty, &mut stored, &mut Vec::new());
+                }
+                (*name, stored.into_iter().collect())
+            })
+            .collect();
+        let reaches_itself = |shape: Symbol| {
+            let mut seen = HashSet::new();
+            let mut stack = vec![shape];
+            while let Some(next) = stack.pop() {
+                for stored in direct.get(&next).into_iter().flatten() {
+                    if *stored == shape {
+                        return true;
+                    }
+                    if seen.insert(*stored) {
+                        stack.push(*stored);
+                    }
+                }
             }
-        }
-        out
+            false
+        };
+        self.shapes
+            .keys()
+            .copied()
+            .filter(|name| !self.references.contains(name) && reaches_itself(*name))
+            .collect()
     }
 
     /// Collect the by-value shapes of `ty` into `shapes`, and the type
-    /// parameters it holds by value into `params`. `active` guards the
-    /// recursion through generic shapes (`interface N<T> { next?: N<T> }`).
-    fn collect(
-        &self,
-        ty: smelt_hir::TypeId,
-        shapes: &mut Vec<Symbol>,
-        params: &mut Vec<Symbol>,
-        active: &mut HashSet<Symbol>,
-    ) {
+    /// parameters it holds by value into `params`.
+    fn collect(&self, ty: smelt_hir::TypeId, shapes: &mut Vec<Symbol>, params: &mut Vec<Symbol>) {
         match self.mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => self.collect(*inner, shapes, params, active),
+            Some(Type::Optional(inner, _)) => self.collect(*inner, shapes, params),
             Some(Type::Tuple(items) | Type::Union(items)) => {
                 for item in items {
-                    self.collect(*item, shapes, params, active);
+                    self.collect(*item, shapes, params);
                 }
             }
             Some(Type::TypeParam { name, .. }) => params.push(*name),
             Some(Type::Class { name, args }) => {
-                if !self.shapes.contains_key(name) || self.references.contains(name) {
+                let Some((declared, _)) = self.shapes.get(name) else {
+                    return;
+                };
+                if self.references.contains(name) {
                     return;
                 }
                 shapes.push(*name);
                 // A type argument is stored by value exactly where the shape
                 // stores its parameter by value (`Box<T> { v: T }`, not
                 // `Holder<T> { items: T[] }`).
-                let held = self.params_held_by_value(*name, active);
-                if let Some((declared, _)) = self.shapes.get(name) {
-                    for (param, arg) in declared.iter().zip(args) {
-                        if held.contains(param) {
-                            self.collect(*arg, shapes, params, active);
-                        }
+                let held = self.held.get(name);
+                for (param, arg) in declared.iter().zip(args) {
+                    if held.is_some_and(|stored| stored.contains(param)) {
+                        self.collect(*arg, shapes, params);
                     }
                 }
             }
             _ => {}
         }
-    }
-
-    /// The type parameters of `shape` its fields store by value.
-    fn params_held_by_value(&self, shape: Symbol, active: &mut HashSet<Symbol>) -> Vec<Symbol> {
-        if !active.insert(shape) {
-            return Vec::new();
-        }
-        let mut params = Vec::new();
-        if let Some((_, fields)) = self.shapes.get(&shape) {
-            for ty in fields {
-                self.collect(*ty, &mut Vec::new(), &mut params, active);
-            }
-        }
-        active.remove(&shape);
-        params
     }
 }
 
@@ -923,6 +947,12 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             viewed.push(name);
         }
     });
+    viewed.extend(
+        crate::dict_adoption::record_flows(mir)
+            .read_as_dictionaries
+            .into_iter()
+            .filter(|name| liftable(*name) || (writes_maps && is_map_viewable(mir, *name))),
+    );
     // A record seen through an erased view hands out the records its fields
     // hold through that same view: `merge(target, source)` reads
     // `target.a`, merges `source.a` into it and writes it back, and the
@@ -1171,8 +1201,8 @@ pub(crate) fn for_each_value_flow(
 
 /// [`for_each_value_flow`], and also the flows into a slot that is part of
 /// another value: a property of a record literal against the property's
-/// declared type, an element of an array literal against the array's element
-/// type, a store into a field (`holder.part = value`) or a module-level
+/// declared type, an element of an array literal or one put into a list
+/// (`push`, `unshift`, `splice`, `xs[i] = v`) against the list's element type, a store into a field (`holder.part = value`) or a module-level
 /// binding against its declared type.
 ///
 /// Read by `crate::structural_views` only, which pairs record types on both
@@ -1257,6 +1287,49 @@ pub(crate) enum SlotOwner {
     Declaration,
 }
 
+/// The parameter types a function value held in a local declares, empty when
+/// its type is not a function's.
+fn function_value_params(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    callee: &Operand,
+) -> Vec<smelt_hir::TypeId> {
+    let declared = callee
+        .local()
+        .and_then(|local| declared_local_type(locals, local))
+        .and_then(|ty| mir.types.get(strip_optionals(mir, ty)));
+    match declared {
+        Some(Type::Function(function)) => function.params.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The element type of the list `list` names: a local, or a record's field.
+fn list_element_type(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    list: &Operand,
+) -> Option<smelt_hir::TypeId> {
+    let (Operand::Copy(place) | Operand::Move(place)) = list else {
+        return None;
+    };
+    let holder = match place {
+        Place::Local(local) => declared_local_type(locals, *local)?,
+        Place::Field { base, field } => {
+            let owner = declared_local_type(locals, *base)?;
+            match mir.types.get(strip_optionals(mir, owner)) {
+                Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field)?,
+                _ => return None,
+            }
+        }
+        Place::Index { .. } | Place::Global { .. } => return None,
+    };
+    match mir.types.get(strip_optionals(mir, holder)) {
+        Some(Type::List(element)) => Some(*element),
+        _ => None,
+    }
+}
+
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
 /// with the slot's declared type.
 ///
@@ -1326,6 +1399,37 @@ pub(crate) fn for_each_operand_flow(
                         }
                     }
                 }
+                // What is put into a list lands in its element type, like an
+                // element written in a literal.
+                Statement::Assign {
+                    value: Rvalue::ListPush { list, item } | Rvalue::ListInsert { list, item, .. },
+                    ..
+                } => {
+                    if let Some(element) = list_element_type(mir, locals, list) {
+                        hand(item, element, SlotOwner::Body);
+                    }
+                }
+                Statement::Assign {
+                    value:
+                        Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. },
+                    ..
+                } => {
+                    if let Some(element) = list_element_type(mir, locals, list) {
+                        for item in items.iter().filter(|item| !item.spread) {
+                            hand(&item.value, element, SlotOwner::Body);
+                        }
+                    }
+                }
+                Statement::AssignPlace {
+                    place: Place::Index { base, .. },
+                    value: Rvalue::Use(operand),
+                } => {
+                    if let Some(Type::List(element) | Type::Dict(_, element)) =
+                        local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
+                    {
+                        hand(operand, *element, SlotOwner::Body);
+                    }
+                }
                 Statement::Assign {
                     value: Rvalue::GlobalSet { global, value },
                     ..
@@ -1335,6 +1439,32 @@ pub(crate) fn for_each_operand_flow(
                         .and_then(|index| mir.globals.get(index))
                     {
                         hand(value, slot.ty, SlotOwner::Declaration);
+                    }
+                }
+                // A call of a function value is a statement, not a
+                // terminator: its arguments land in the parameters the
+                // value's type declares, like an indirect call's.
+                Statement::Assign {
+                    value: Rvalue::ClosureCall { callee, args },
+                    ..
+                } => {
+                    let params = function_value_params(mir, locals, callee);
+                    for (operand, slot) in args.iter().zip(params) {
+                        hand(operand, slot, SlotOwner::Declaration);
+                    }
+                }
+                // The written elements of its one rest parameter's list.
+                Statement::Assign {
+                    value: Rvalue::ClosureCallRest { callee, items },
+                    ..
+                } => {
+                    let rest = function_value_params(mir, locals, callee);
+                    if let Some(Type::List(element)) =
+                        rest.last().and_then(|ty| mir.types.get(strip(*ty)))
+                    {
+                        for operand in items {
+                            hand(operand, *element, SlotOwner::Declaration);
+                        }
                     }
                 }
                 Statement::AssignPlace {
@@ -1377,15 +1507,7 @@ pub(crate) fn for_each_operand_flow(
                         (args.get(1..).unwrap_or_default(), static_params(function))
                     }
                     smelt_mir::Callee::Indirect(operand) => {
-                        let params = operand
-                            .local()
-                            .and_then(|local| local_ty(locals, local))
-                            .and_then(|ty| mir.types.get(strip(ty)));
-                        if let Some(Type::Function(function)) = params {
-                            (args, function.params.clone())
-                        } else {
-                            (args, Vec::new())
-                        }
+                        (args, function_value_params(mir, locals, operand))
                     }
                     // A builtin's or an op's operands are not parameters
                     // of a body: what they keep is read beside the

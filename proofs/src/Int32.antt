@@ -241,7 +241,7 @@ ushr none = range 𝟘 (of_nat 4294967295)
 ushr (some n) = range 𝟘 (of_nat 4294967295 / of_nat (2 ^ₙ up (n % of_nat 32)))
 
 -- ── They hold
-and_parts : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+pub and_parts : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
 and_parts true b h = (refl, h)
 and_parts false b h = absurd (grind_qf h)
 
@@ -600,7 +600,7 @@ counter_sound round r t i up down x w e h (fall {v = v} c s) =
     high false = e.1
 
 -- ── 32 bits
-bits_lt : (v : Number) → bits v <ₙ 4294967296
+pub bits_lt : (v : Number) → bits v <ₙ 4294967296
 unfolding bits
 bits_lt (whole x) = (mod_parts x 4294967296 omega).1
 bits_lt negative_zero = omega
@@ -626,11 +626,11 @@ pub to_int32_range : (v : Number) → to_int32 v ∈ int32
 unfolding to_int32
 to_int32_range v = signed_range (bits v) (bits_lt v)
 
-signed_small : (n : ℕ) → n <ₙ 2147483648 → signed n ≡ of_nat n
+pub signed_small : (n : ℕ) → n <ₙ 2147483648 → signed n ≡ of_nat n
 unfolding signed
 signed_small n h = rw ((Bool.ltb-eq-true_iff n 2147483648).1 h) refl
 
-small_bits : (x : ℤ) → 𝟘 ≤ x → x ≤ int32.hi → of_nat (bits (whole x)) ≡ x
+pub small_bits : (x : ℤ) → 𝟘 ≤ x → x ≤ int32.hi → of_nat (bits (whole x)) ≡ x
 unfolding bits
 small_bits x h k =
     let e : x % of_nat 4294967296 ≡ x = mod-eq_of_< h (omega (linear, k)) in rw e (of_nat-up h)
@@ -682,11 +682,11 @@ and_sound i j x y h k =
     masked_sound (mask i) (mask j) (bits x) (bits y) (bits_lt x) (mask_sound i x h)
       (mask_sound j y k)
 
-div_mono : (a b d : ℤ) → 𝟘 <ℤ d → a ≤ b → a / d ≤ b / d
+pub div_mono : (a b d : ℤ) → 𝟘 <ℤ d → a ≤ b → a / d ≤ b / d
 div_mono a b d p h = (≤-div_iff_mul-≤ p).1 (≤_trans ((≤-div_iff_mul-≤ p).0 (≤_refl (a / d))) h)
 
 -- a division by one or more leaves a value between ends that zero lies between
-shrink : (a b t d : ℤ) → a ≤ t → t ≤ b → a ≤ 𝟘 → 𝟘 ≤ b → 𝟘 <ℤ d → (a ≤ t / d) × (t / d ≤ b)
+pub shrink : (a b t d : ℤ) → a ≤ t → t ≤ b → a ≤ 𝟘 → 𝟘 ≤ b → 𝟘 <ℤ d → (a ≤ t / d) × (t / d ≤ b)
 shrink a b t d h k l m p =
     let n : neg a * 𝟙 ≤ neg a * d = mul-le-mul_left (omega (linear, p)) (omega (linear, l)) in
     let o : b * 𝟙 ≤ b * d = mul-le-mul_left (omega (linear, p)) m in
@@ -696,7 +696,7 @@ shrink a b t d h k l m p =
       subst (t / d ≤◌) (mul-div_cancel b λ z. omega (linear, z, p)) (div_mono t (b * d) d p v))
 
 -- the count that the prover reads off a constant is the one the operator takes
-count_mod : (n : ℤ) → bits (whole n) %ₙ 32 ≡ up (n % of_nat 32)
+pub count_mod : (n : ℤ) → bits (whole n) %ₙ 32 ≡ up (n % of_nat 32)
 unfolding bits
 count_mod n = omega (linear, mod_parts n 4294967296 omega, mod_parts n 32 omega)
 
@@ -705,7 +705,7 @@ abbrev pub Count : Option ℤ → Number → Type 0
 Count none n = Unit
 Count (some c) n = n ≡ whole c
 
-power_pos : (k : ℕ) → 𝟘 <ℤ of_nat (2 ^ₙ k)
+pub power_pos : (k : ℕ) → 𝟘 <ℤ of_nat (2 ^ₙ k)
 power_pos k = omega (linear, two-pow-pos k)
 
 pub shr_sound : (c : Option ℤ) (x n : Number) → Count c n → Holds (shr c) (js_shr x n)
@@ -737,7 +737,7 @@ ushr_sound (some c) x n h =
 unfoldable pub fits : Range → Bool
 fits i = within int32.lo int32.hi i.lo i.hi
 
-int32_bits : (x : ℤ) → x ∈ int32 → to_int32 (whole x) ≡ x
+pub int32_bits : (x : ℤ) → x ∈ int32 → to_int32 (whole x) ≡ x
 unfolding to_int32 bits signed
 int32_bits x h = go (Bool.ltb (up (x % of_nat 4294967296)) 2147483648) refl
   where

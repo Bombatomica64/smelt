@@ -1,0 +1,14 @@
+9 as
+[10,"b",5]
+{"k":5,"m":8,"t":"c","n":2}
+12
+5 7 9
+5
+anded true 5 false t
+picked 4 4 -1 t
+early 5 t
+looped 9 t
+exact 4 t
+assigned 12 12
+switched 4 t?
+[{"kind":"num","v":5},{"kind":"text","v":"t1"}]

@@ -173,7 +173,7 @@ impl FunctionEmitter<'_> {
         let erases_by_own_impl = matches!(
             self.mir.types.get(item),
             Some(Type::Bool | Type::Float | Type::String)
-        ) && !self.holds_null_absent(item);
+        );
         // The element erasure the emitter chose may itself be the impl
         // (a type parameter's bound, a symbol): the closure would only repeat it.
         let wrap_is_the_impl = matches!(
@@ -594,10 +594,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Function(function)) => self.erase_function_value(value_text, function, value),
             Some(Type::Union(_)) if self.concrete_union_members(ty).is_some() => {
-                if let Some(erased) = self.erased_union_by_policy(ty, value_text)? {
-                    return Ok(erased);
-                }
-                Ok(value_text.postfix(self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()"))))
+                self.erased_union(ty, value_text)
             }
             Some(Type::Union(_)) => Ok(value_text.to_owned()),
             Some(Type::Future(item)) => self.promise_future_unknown_expr(value_text, *item),
@@ -996,19 +993,13 @@ impl FunctionEmitter<'_> {
                         self.virtual_method_storage_field_expr(target, target, field.name)?
                     {
                         self.erase_rendered(&value, field.ty)?
+                    } else if accessor {
+                        self.erase_rendered(&optional_read, field.ty)?
                     } else if self.is_reference_class_type(target) {
                         // Reading through `.0.borrow()` yields a `Ref` guard; the value
                         // must be cloned out rather than moved.
                         self.erase_rendered(
                             &field_place(field.name, &field_name)?.cloned_value(),
-                            field.ty,
-                        )?
-                    } else if accessor {
-                        self.erase_rendered(
-                            &RustExpr::atom(format!(
-                                "({})",
-                                crate::accessor_prelude::read_expr(&RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()))).delimited()
-                            )),
                             field.ty,
                         )?
                     } else {
@@ -1038,14 +1029,18 @@ impl FunctionEmitter<'_> {
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
         // Re-entering the same record (`friends?: P[]`) cannot expand inline
-        // forever, and the value must not vanish: the struct's generated
-        // `IntoSmeltUnknown` impl erases the nested value.
+        // forever, and the value must not vanish: a function of its own erases
+        // the nested value, the struct's generated `IntoSmeltUnknown` impl
+        // unless its Rust type misreads an absent value it holds.
         if self
             .conversions
             .record_conversion_stack
             .borrow()
             .contains(&target)
         {
+            if let Some(erased) = self.hoisted_erasure(target, value_text)? {
+                return Ok(erased);
+            }
             return Ok(RustExpr::chain(format!(
                 "IntoSmeltUnknown::into_smelt_unknown({})",
                 value_text.delimited()

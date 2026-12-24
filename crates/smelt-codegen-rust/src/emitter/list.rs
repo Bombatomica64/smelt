@@ -1,6 +1,5 @@
 //! List emission helpers.
 
-use super::union::union_name;
 use super::*;
 use crate::emitter::binary_ops::FunctionKeyForm;
 use crate::rust::RustExpr;
@@ -37,7 +36,9 @@ impl FunctionEmitter<'_> {
             value_text = value_text.delimited()
         );
         if yield_ty == item_ty {
-            return Ok(Some(RustExpr::atom(format!("SmeltList::new({collected})"))));
+            return Ok(Some(
+                RustExpr::atom(format!("SmeltList::new({collected})")).smelt_list(),
+            ));
         }
         let item_text = self.rendered_at_type(
             &RustExpr::path("smelt_value"),
@@ -48,7 +49,7 @@ impl FunctionEmitter<'_> {
         Ok(Some(RustExpr::atom(format!(
             "SmeltList::new({collected}.into_iter().map(|smelt_value| {item_text}).collect::<Vec<_>>())",
             item_text = item_text.delimited()
-        ))))
+        )).smelt_list()))
     }
 
     /// Converts a list containment operation to Rust text.
@@ -71,6 +72,12 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {matches}) }}",
                 list_text = list_text.tight()
             )));
+        }
+        // An element that may be absent (`(number | undefined)[]`): the needle is
+        // looked for as a value of the element's type.
+        if self.is_optional_item_value(item_ty, needle_ty) {
+            let needle = self.value_at_type(item, item_ty)?;
+            return self.list_member_expr(&list_text, item_ty, &needle);
         }
         if needle_ty != item_ty {
             // A `T | undefined` needle (e.g. `array.includes(sample(array))`)
@@ -160,10 +167,25 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_needle = {item_text}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", item_text = item_text.delimited(), list_text = list_text.tight()
             ))));
         }
-        Ok(list_text.postfix(format!(
-            ".contains(&{item_text})",
-            item_text = item_text.tight()
-        )))
+        self.list_member_expr(&list_text, item_ty, &item_text)
+    }
+
+    /// Whether the list `list_text` holds `needle`, both at the element type
+    /// `item_ty`.
+    fn list_member_expr(
+        &self,
+        list_text: &RustExpr,
+        item_ty: TypeId,
+        needle: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(match self.member_test(item_ty, true)? {
+            Some(test) => RustExpr::atom(format!(
+                "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {test}) }}",
+                needle = needle.delimited(),
+                list_text = list_text.tight()
+            )),
+            None => list_text.postfix(format!(".contains(&{})", needle.tight())),
+        })
     }
 
     /// The search for the function `needle` among members of type
@@ -216,7 +238,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `union` is a union type with `member` among its members.
-    fn union_has_member(&self, union: TypeId, member: TypeId) -> bool {
+    pub(super) fn union_has_member(&self, union: TypeId, member: TypeId) -> bool {
         matches!(self.mir.types.get(union), Some(Type::Union(members)) if members.contains(&member))
     }
 
@@ -465,12 +487,18 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(*left_item), Some(Type::Never))
             && self.is_empty_list_operand(left)?
         {
-            return Ok(self.operand_expr(right)?.postfix(".fresh_copy()"));
+            return Ok(self
+                .operand_expr(right)?
+                .postfix(".fresh_copy()")
+                .smelt_list());
         }
         if matches!(self.mir.types.get(*right_item), Some(Type::Never))
             && self.is_empty_list_operand(right)?
         {
-            return Ok(self.operand_expr(left)?.postfix(".fresh_copy()"));
+            return Ok(self
+                .operand_expr(left)?
+                .postfix(".fresh_copy()")
+                .smelt_list());
         }
         let has_never_item = matches!(self.mir.types.get(*left_item), Some(Type::Never))
             || matches!(self.mir.types.get(*right_item), Some(Type::Never));
@@ -515,29 +543,13 @@ impl FunctionEmitter<'_> {
             // that covers both operands' members. `[...xs, ...ys]` over two
             // different concrete unions is exactly that shape.
             if let Some(list_ty) = self.narrowest_common_list_ty(*left_item, *right_item) {
-                let left_text = self.rendered_at_type(
-                    &self.operand_expr(left)?,
-                    left_ty,
-                    list_ty,
-                    &self.render_scope(),
-                )?;
-                let right_text = self.rendered_at_type(
-                    &self.operand_expr(right)?,
-                    right_ty,
-                    list_ty,
-                    &self.render_scope(),
-                )?;
-                return Ok({
-                    let receiver = list_read_expr(&left_text);
-                    RustExpr::atom_on(
-                        &receiver,
-                        format!(
-                            "{receiver}.iter().cloned().chain({}.iter().cloned()).collect::<Vec<_>>()",
-                            list_read_expr(&right_text).tight(),
-                            receiver = receiver.tight()
-                        ),
-                    )
-                });
+                let item = self.list_element_ty(list_ty)?;
+                let left_items = self.concat_operand_items(left, *left_item, item)?;
+                let right_items = self.concat_operand_items(right, *right_item, item)?;
+                return Ok(left_items.postfix(format!(
+                    ".chain({right_items}).collect::<Vec<_>>()",
+                    right_items = right_items.delimited()
+                )));
             }
             // Same rule as above: neither element type can absorb the other, so
             // there is no correct text — an empty list is a wrong answer, not a
@@ -625,7 +637,19 @@ impl FunctionEmitter<'_> {
     /// resort and only when the crate already interns `List<Unknown>`. Returns
     /// `None` when no interned type covers both — the caller then reports an
     /// emit error rather than guessing.
+    ///
+    /// A record type covers a dictionary of its properties, and the element
+    /// stays the object it is: the record adopts the dictionary
+    /// (`crate::dict_adoption`), where the erased list would hold copies. Only
+    /// a live record adopts one; beside any other (a class) the dictionary
+    /// covers the record, whose properties it can all hold.
     fn narrowest_common_list_ty(&self, left: TypeId, right: TypeId) -> Option<TypeId> {
+        for (dictionary, record) in [(left, right), (right, left)] {
+            if self.is_record_beside_dictionary(record, dictionary) {
+                let live = matches!(self.mir.types.get(record), Some(Type::Class { name, .. }) if self.context.is_live_record(*name));
+                return self.find_type_id(&Type::List(if live { record } else { dictionary }));
+            }
+        }
         let mut needed = self.type_union_members(left);
         needed.extend(self.type_union_members(right));
         needed.sort_unstable_by_key(|member| member.0);
@@ -656,6 +680,33 @@ impl FunctionEmitter<'_> {
         }
         let unknown_ty = self.find_type_id(&Type::Unknown)?;
         self.find_type_id(&Type::List(unknown_ty))
+    }
+
+    /// The elements of `operand`, a list of `source`s, as an iterator of
+    /// `item`s: a new array takes them one by one, so the list they come from
+    /// is only read.
+    fn concat_operand_items(
+        &self,
+        operand: &Operand,
+        source: TypeId,
+        item: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let items = list_read_expr(&self.operand_expr(operand)?).postfix(".iter().cloned()");
+        if source == item {
+            return Ok(items);
+        }
+        let element = self.list_element_at(source, item, &self.render_scope())?;
+        Ok(items.postfix(format!(
+            ".map(|smelt_value| {element})",
+            element = element.delimited()
+        )))
+    }
+
+    /// Whether `record` is a record type and `dictionary` a string-keyed
+    /// dictionary, two types one object can have.
+    fn is_record_beside_dictionary(&self, record: TypeId, dictionary: TypeId) -> bool {
+        matches!(self.mir.types.get(record), Some(Type::Class { .. }))
+            && matches!(self.mir.types.get(dictionary), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key))
     }
 
     /// Return a type's union members, or the type itself when it is not a union.
@@ -1241,7 +1292,7 @@ impl FunctionEmitter<'_> {
         if inner_ty != list_ty && matches!(self.mir.types.get(inner_ty), Some(Type::List(_))) {
             let present = self.use_expr(list, inner_ty)?;
             if inner_ty == dest_ty {
-                return Ok(present.postfix(".fresh_copy()"));
+                return Ok(present.postfix(".fresh_copy()").smelt_list());
             }
             let converted =
                 self.rendered_at_type(&present, inner_ty, dest_ty, &self.render_scope())?;
@@ -1294,9 +1345,13 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltList::from({}.into_owned_vec())",
                 owned.tight()
-            )));
+            ))
+            .smelt_list());
         }
-        Ok(self.operand_expr(list)?.postfix(".fresh_copy()"))
+        Ok(self
+            .operand_expr(list)?
+            .postfix(".fresh_copy()")
+            .smelt_list())
     }
 
     /// Converts an array `with` operation to Rust text.
@@ -1591,7 +1646,7 @@ impl FunctionEmitter<'_> {
         }
         if let Some(members) = self.concrete_union_members(ty) {
             let arm_types = members.to_vec();
-            let union = union_name(ty);
+            let union = self.union_name(ty);
             let mut arms = String::new();
             for (index, member) in arm_types.iter().enumerate() {
                 let name = fresh();

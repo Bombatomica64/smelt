@@ -80,6 +80,7 @@ impl<'mir> FunctionEmitter<'mir> {
             vec_list_locals: HashSet::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
+            statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
             union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),
@@ -168,6 +169,7 @@ impl<'mir> FunctionEmitter<'mir> {
         let scope = emit_role::ClosureScope {
             enclosing_type_params: self.current_function_type_params(),
             absence_params: self.absence_params(),
+            absent_params: self.absent_params(),
             trial_function: self.trial_generic_function(),
             inherited_type_args: self.role.closure_inherited_type_args().clone(),
             base_initializer,
@@ -201,6 +203,7 @@ impl<'mir> FunctionEmitter<'mir> {
         emitter.role = emit_role::EmitRole::Closure(emit_role::ClosureScope {
             enclosing_type_params: type_params,
             absence_params: HashSet::new(),
+            absent_params: HashSet::new(),
             trial_function: None,
             inherited_type_args: HashMap::new(),
             base_initializer: None,
@@ -563,7 +566,7 @@ pub(super) fn flow_successors(block: &BasicBlock) -> Vec<smelt_mir::BlockId> {
     let mut successors = block
         .terminator
         .as_ref()
-        .map_or_default(terminator_successors);
+        .map_or_default(Terminator::successors);
     for statement in &block.statements {
         if let Some(Rvalue::GeneratorYield {
             unwind, cleanup, ..
@@ -574,31 +577,6 @@ pub(super) fn flow_successors(block: &BasicBlock) -> Vec<smelt_mir::BlockId> {
         }
     }
     successors
-}
-
-/// Return all direct successor blocks of a terminator.
-pub(crate) fn terminator_successors(terminator: &Terminator) -> Vec<smelt_mir::BlockId> {
-    match terminator {
-        Terminator::Goto(target) => vec![*target],
-        Terminator::Call { target, unwind, .. } | Terminator::Await { target, unwind, .. } => {
-            unwind
-                .iter()
-                .map(|handler| handler.catch_block)
-                .chain(std::iter::once(*target))
-                .collect()
-        }
-        Terminator::Switch {
-            then_block,
-            else_block,
-            ..
-        } => vec![*then_block, *else_block],
-        Terminator::Match { arms, default, .. } => arms
-            .iter()
-            .map(|arm| arm.target)
-            .chain(default.iter().copied())
-            .collect(),
-        Terminator::Return(_) | Terminator::Throw(_) => Vec::new(),
-    }
 }
 
 /// A nested Rust local-declaration scope opened by

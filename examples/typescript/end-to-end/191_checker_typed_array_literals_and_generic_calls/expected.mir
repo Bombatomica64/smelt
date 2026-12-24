@@ -1,19 +1,21 @@
 fn chunk (FuncId(0)) -> List<List<T>>
   locals
     %0 param arr: List<T>
-    %1 param size: Float
+    %1 param size: usize
     %2 user out: List<List<T>>
-    %3 user i: Float
+    %3 user i: usize
     %4 temp: List<List<T>>
-    %5 temp: Float
+    %5 temp: usize
     %6 temp: Bool
-    %7 temp: Float
+    %7 temp: usize
     %8 temp: List<T>
     %9 temp: Float
     %10 temp: Float
+    %11 temp: Float
+    %12 temp: Float
   bb0:
     %2 = []
-    %3 = 0.0
+    %3 = 0
     goto bb1
   bb1:
     %5 = len copy %0
@@ -21,7 +23,9 @@ fn chunk (FuncId(0)) -> List<List<T>>
     switch move %6 ? bb2 : bb4
   bb2:
     %7 = copy %3 + copy %1
-    %8 = list_slice copy %0, copy %3, move %7
+    %11 = primitive_cast_float copy %3
+    %12 = primitive_cast_float copy %7
+    %8 = list_slice copy %0, move %11, move %12
     %9 = list_push copy %2, move %8
     goto bb3
   bb3:
@@ -63,7 +67,7 @@ fn keep (FuncId(2)) -> List<T>
     %7 = copy %5 < move %6
     switch move %7 ? bb2 : bb4
   bb2:
-    %3 = copy %0[copy %5]
+    %3 = copy %0[copy %5]!inb
     %8 = closure_call copy %1(copy %3)
     switch move %8 ? bb5 : bb6
   bb3:
@@ -134,7 +138,7 @@ fn main (FuncId(3)) -> None
     %52 temp: None
   bb0:
     %7 = [1.0, 2.0, 3.0, 4.0, 5.0]
-    %8 = call fn0<#2 = type 1>(move %7, 2.0) -> bb1
+    %8 = call fn0<#2 = type 1>(move %7, 2) -> bb1
   bb1:
     %0 = move %8
     %9 = len copy %0
@@ -143,7 +147,7 @@ fn main (FuncId(3)) -> None
     %12 = call @console_log(move %9, move %11) -> bb2
   bb2:
     %13 = ["a", "b", "c"]
-    %14 = call fn0<#2 = type 2>(move %13, 2.0) -> bb3
+    %14 = call fn0<#2 = type 2>(move %13, 2) -> bb3
   bb3:
     %1 = move %14
     %15 = string_join copy %1[0.0], "+"

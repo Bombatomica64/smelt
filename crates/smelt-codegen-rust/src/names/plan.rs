@@ -118,7 +118,11 @@ impl RustNames {
                 )
             } else if mir.has_class(symbol) {
                 // A class's statics trait (`crate::static_receiver`).
-                claim_with_companions(&mut types_scope, spelling, &["SmeltStatics"])
+                claim_with_companions(
+                    &mut types_scope,
+                    spelling,
+                    &["SmeltStatics", "SmeltStaticSide"],
+                )
             } else {
                 types_scope.claim(spelling)
             };
@@ -247,9 +251,11 @@ fn claim_with_companions(
     }
 }
 
-/// Whether `function` is emitted as a free function of the crate.
-const fn is_free_function(function: &MirFunction) -> bool {
-    matches!(function.origin, HirOrigin::Body(_))
+/// Whether `function` is emitted as a free function of the crate. The body of a
+/// module that does nothing is not, so its name is free for a function the
+/// source declares (`chunk` of `chunk.ts`).
+fn is_free_function(mir: &Mir, function: &MirFunction) -> bool {
+    matches!(function.origin, HirOrigin::Body(_)) && !crate::startup::is_left_out(mir, function)
 }
 
 /// Plan every free function's name in the crate value namespace.
@@ -264,7 +270,7 @@ fn plan_free_functions(mir: &Mir, none_ty: TypeId) -> Result<HashMap<FuncId, Rus
     for function in mir
         .functions
         .iter()
-        .filter(|function| is_free_function(function))
+        .filter(|function| is_free_function(mir, function))
     {
         let rendering = render(symbol_text(mir, function.name)?, NameSpace::Values);
         let count = renderings.entry(rendering).or_insert(0);
@@ -285,7 +291,7 @@ fn plan_free_functions(mir: &Mir, none_ty: TypeId) -> Result<HashMap<FuncId, Rus
     for function in mir
         .functions
         .iter()
-        .filter(|function| is_free_function(function))
+        .filter(|function| is_free_function(mir, function))
     {
         if names.contains_key(&function.id) {
             continue;
@@ -307,7 +313,7 @@ fn plan_free_functions(mir: &Mir, none_ty: TypeId) -> Result<HashMap<FuncId, Rus
 /// Whether `function` is the binary's entry point: a non-test nullary `main`
 /// returning nothing, which keeps the name `main`.
 fn is_entry_point(mir: &Mir, function: &MirFunction, none_ty: TypeId) -> bool {
-    is_free_function(function)
+    is_free_function(mir, function)
         && !function.is_test
         && function.return_ty == none_ty
         && mir.symbols.get(function.name) == Some("main")

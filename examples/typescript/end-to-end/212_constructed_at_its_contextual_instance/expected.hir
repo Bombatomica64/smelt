@@ -1,79 +1,81 @@
 module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance/input.ts (ModuleId(0))
   body BodyId(6)
   items
-    class Some fields [Public value: T] constructor Some(ItemId(5)) methods [ItemId(6)] implements []
-    class None fields [] constructor Some(ItemId(9)) methods [ItemId(8)] implements []
+    class Some fields [Public value: T] constructor Some(ItemId(6)) methods [ItemId(7)] implements []
+    class None fields [] constructor Some(ItemId(10)) methods [ItemId(9)] implements []
     type Option = Some<T> | None
     fn unwrap_or owner Module
   locals
-    %0 const slot: Dict<String, None | Some<String | Float>>
+    %0 const slot: SmeltRecord8a82cf4ec258a284
     %1 let other: None | Some<String | Float>
     %2 const options: List<None | Some<String | Float>>
   exprs
     #0: String = "option"
     #1: Float = 12.0
     #2: String | Float = assert_type #1
-    #3: Some<String | Float> = new Some<#12 = type 7>(#2)
-    #4: Dict<String, None | Some<String | Float>> = {#0: #3}
-    #5: Dict<String, None | Some<String | Float>> = %0
+    #3: Some<String | Float> = new Some<#13 = type 7>(#2)
+    #4: SmeltRecord8a82cf4ec258a284 = {#0: #3}
+    #5: SmeltRecord8a82cf4ec258a284 = %0
     #6: None | Some<String | Float> = #5.option
     #7: fn() -> String = #6.describe
-    #8: String = #6.describe()
-    #9: Dict<String, None | Some<String | Float>> = %0
-    #10: None | Some<String | Float> = #9.option
-    #11: String = "-"
-    #12: fn(None | Some<String | Float>, String) -> String = @4(unwrap_or)
-    #13: String = call #12(#10, #11)
-    #14: None = @12(console_log)
-    #15: None = call #14(#8, #13)
-    #16: String = "a"
-    #17: String | Float = assert_type #16
-    #18: Some<String | Float> = new Some<#12 = type 1>(#17)
-    #19: None | Some<String | Float> = %1
-    #20: fn() -> String = #19.describe
+    #8: SmeltRecord8a82cf4ec258a284 = %0
+    #9: None | Some<String | Float> = #8.option
+    #10: String = #9.describe()
+    #11: SmeltRecord8a82cf4ec258a284 = %0
+    #12: None | Some<String | Float> = #11.option
+    #13: String = "-"
+    #14: fn(None | Some<String | Float>, String) -> String = @5(unwrap_or)
+    #15: String = call #14(#12, #13)
+    #16: None = @13(console_log)
+    #17: None = call #16(#10, #15)
+    #18: String = "a"
+    #19: String | Float = assert_type #18
+    #20: Some<String | Float> = new Some<#13 = type 1>(#19)
     #21: None | Some<String | Float> = %1
-    #22: String = #21.describe()
-    #23: None = @13(console_log)
-    #24: None = call #23(#22)
-    #25: None | Some<String | Float> = %1
-    #26: None = new None()
-    #27: None = %1
-    #28: None = unknown_cast #27 as None
-    #29: fn() -> String = #28.describe
-    #30: None = %1
-    #31: None = unknown_cast #30 as None
-    #32: String = #31.describe()
-    #33: None = %1
-    #34: None = unknown_cast #33 as None
-    #35: String = "-"
-    #36: fn(None | Some<String | Float>, String) -> String = @4(unwrap_or)
-    #37: String = call #36(#34, #35)
-    #38: None = @14(console_log)
-    #39: None = call #38(#32, #37)
-    #40: Float = 1.0
-    #41: String | Float = assert_type #40
-    #42: Some<String | Float> = new Some<#12 = type 7>(#41)
-    #43: None = new None()
-    #44: String = "b"
-    #45: String | Float = assert_type #44
-    #46: Some<String | Float> = new Some<#12 = type 1>(#45)
-    #47: List<None | Some<String | Float>> = [#42, #43, #46]
-    #48: List<None | Some<String | Float>> = %2
-    #49: fn(None | Some<String | Float>, Int, List<None | Some<String | Float>>) -> String = closure BodyId(5) captures 0 -> String
-    #50: List<String> = list_map #48, #49
-    #51: String = " "
-    #52: String = string_join #50, #51
-    #53: None = @15(console_log)
-    #54: None = call #53(#52)
+    #22: fn() -> String = #21.describe
+    #23: None | Some<String | Float> = %1
+    #24: String = #23.describe()
+    #25: None = @14(console_log)
+    #26: None = call #25(#24)
+    #27: None | Some<String | Float> = %1
+    #28: None = new None()
+    #29: None | Some<String | Float> = %1
+    #30: None = unknown_cast #29 as None
+    #31: fn() -> String = #30.describe
+    #32: None | Some<String | Float> = %1
+    #33: None = unknown_cast #32 as None
+    #34: String = #33.describe()
+    #35: None | Some<String | Float> = %1
+    #36: None = unknown_cast #35 as None
+    #37: String = "-"
+    #38: fn(None | Some<String | Float>, String) -> String = @5(unwrap_or)
+    #39: String = call #38(#36, #37)
+    #40: None = @15(console_log)
+    #41: None = call #40(#34, #39)
+    #42: Float = 1.0
+    #43: String | Float = assert_type #42
+    #44: Some<String | Float> = new Some<#13 = type 7>(#43)
+    #45: None = new None()
+    #46: String = "b"
+    #47: String | Float = assert_type #46
+    #48: Some<String | Float> = new Some<#13 = type 1>(#47)
+    #49: List<None | Some<String | Float>> = [#44, #45, #48]
+    #50: List<None | Some<String | Float>> = %2
+    #51: fn(None | Some<String | Float>, Int, List<None | Some<String | Float>>) -> String = closure BodyId(5) captures 0 -> String
+    #52: List<String> = list_map #50, #51
+    #53: String = " "
+    #54: String = string_join #52, #53
+    #55: None = @16(console_log)
+    #56: None = call #55(#54)
   stmts
-    s0: let %0: Dict<String, None | Some<String | Float>> = #4
-    s1: #15
-    s2: let %1: None | Some<String | Float> = #18
-    s3: #24
-    s4: #25 = #26
-    s5: #39
-    s6: let %2: List<None | Some<String | Float>> = #47
-    s7: #54
+    s0: let %0: SmeltRecord8a82cf4ec258a284 = #4
+    s1: #17
+    s2: let %1: None | Some<String | Float> = #20
+    s3: #26
+    s4: #27 = #28
+    s5: #41
+    s6: let %2: List<None | Some<String | Float>> = #49
+    s7: #56
 
 interned types
   t0 = T
@@ -87,7 +89,7 @@ interned types
   t8 = String | Float
   t9 = Some<String | Float>
   t10 = None | Some<String | Float>
-  t11 = Dict<String, None | Some<String | Float>>
+  t11 = SmeltRecord8a82cf4ec258a284
   t12 = Unknown
   t13 = Optional<Unknown>
   t14 = List<Optional<Unknown>>

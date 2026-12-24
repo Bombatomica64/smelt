@@ -134,6 +134,17 @@ reach `object` instead of `Counted`), so inside an MI hierarchy `__init__` bodie
 call is `object.__init__()` and does nothing. An explicit `Base.__init__(self, ...)` (or `Base.f(self, ...)`) on
 a class in the MRO runs that class's body on `self` the same way.
 
+A hierarchy with single inheritance only takes the same constructors where the separate base object would be
+seen, because an `__init__` that a class inherits or calls depends on the object it runs on:
+- it calls, directly or through other methods, a method that a class below its own overrides (`self.setup()`);
+- it hands `self` out or keeps it (`registry.append(self)`, `self.on_done = self.finish`);
+- it asks for the class of `self` (`type(self)`, `isinstance(self, ..)`, `self.__class__`).
+
+`ProgramClasses::method_init_classes` reads this from the program's classes before any is lowered, following the
+constructor of each class along its MRO (`construction_flow.rs`). Related classes agree on the kind of their
+constructor. Every other class keeps the plain one, and storage stays that of single inheritance. A hierarchy with
+a dataclass, an exception, a generic class, `__new__` or a class decorator keeps the constructors of its kind.
+
 ## 5. Requirements
 
 Behavior (checked against `python3` by `fixtures/python-parity/multiple_inheritance.py`):
@@ -150,7 +161,7 @@ value is erased, no `SmeltUnknown` is introduced.
 
 - A class in an MI hierarchy that is generic, an exception class, a dataclass, or derives from a builtin class
   (`dict`, `int`, ...) other than `object`; a base that is not a class of the same module (the hierarchy is found
-  by a syntactic pre-scan of the module, `collect_multiple_inheritance_classes`, because a base is lowered before
+  by a syntactic scan of the program, `ProgramClasses::method_init_classes`, because a base is lowered before
   the subclass that makes its hierarchy one).
 - Bases without a consistent C3 linearization (a `TypeError` in CPython; `ty` reports it first).
 

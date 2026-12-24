@@ -29,9 +29,14 @@ use crate::{
 pub struct CapturedOperands;
 
 /// The declared type of each field and getter, by class or record.
-type FieldTypes = HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), TypeId>;
+pub(super) type FieldTypes = HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), TypeId>;
 
 impl Pass for CapturedOperands {
+    /// The emitted program borrows a cell twice without it.
+    fn is_required(&self) -> bool {
+        true
+    }
+
     fn run(&self, mir: &mut Mir) -> bool {
         let mut reads = captured_reads(mir);
         if reads.is_empty() {
@@ -158,7 +163,7 @@ fn bind_operand(
 }
 
 /// The type of what `place` reads, where the declaration alone says it.
-fn place_ty(
+pub(super) fn place_ty(
     types: &smelt_hir::TypeInterner,
     fields: &FieldTypes,
     locals: &[LocalDecl],
@@ -188,7 +193,7 @@ fn place_ty(
 /// The fields and getters of the classes and records without type parameters.
 /// A getter's answer is held like any operand: it may write a variable a later
 /// operand reads.
-fn plain_fields(mir: &Mir) -> FieldTypes {
+pub(super) fn plain_fields(mir: &Mir) -> FieldTypes {
     let getters = mir
         .classes
         .iter()

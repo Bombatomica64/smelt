@@ -520,6 +520,9 @@ pub struct HirCtx {
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
     pub reassignable_globals: HashSet<ItemId>,
+    /// The module slots that hold an assertion view (`const view = erased as
+    /// T`), with the `T` each stands for (`lowering::assertion_views`).
+    pub assertion_view_slots: HashMap<ItemId, TypeId>,
     /// Module bindings lifted from their declaration to a mutable global and
     /// written inside a container they hold (`conf.pair[0] = v`); see
     /// `lowering::module_init::tuple_writes`.
@@ -563,6 +566,10 @@ pub struct HirCtx {
     /// Keyed by the interned spelling of the declared name, which is what an
     /// unqualified type reference to it resolves to.
     pub class_type_params: HashMap<smelt_hir::Symbol, Vec<TypeParamDef>>,
+    /// The struct of each object type on the cycle of a recursive alias, by the
+    /// name its shape would have were it not on one
+    /// (`lowering::decls::anonymous_record`).
+    pub(crate) recursive_records: HashMap<String, TypeId>,
     /// Each class declaration's constructor parameter types, lowered in the
     /// class's own type-parameter scope by a prepass
     /// (`collect_class_constructor_param_types`), keyed like
@@ -570,6 +577,16 @@ pub struct HirCtx {
     /// (inside its own body, or earlier in an import cycle) types its
     /// arguments from these.
     pub class_constructor_params: HashMap<smelt_hir::Symbol, Vec<TypeId>>,
+    /// The class each class names in its `extends` clause, and the type arguments
+    /// it gives it, recorded with its members before any class lowers.
+    pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// What a method's `this is T` or `asserts this is T` proves of its receiver:
+    /// `T`, by class, method and whether it asserts.
+    pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
+    /// The members each class itself declares, by class and member name: the
+    /// type with `this` as a type parameter, `None` for a member that does not
+    /// mention `this` (see `lowering/this_types.rs`).
+    pub this_members: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), Option<TypeId>>,
     /// The interface synthesized for a mapped utility over record `X` (see
     /// `ty/annotations/derived_records.rs`), keyed by `X`'s type and the
     /// derived property list. Crate-wide so every module spelling the same
@@ -639,6 +656,10 @@ pub struct HirCtx {
     /// (`ExprKind::ObjectIntegrityGuard`), so a crate that never freezes
     /// keeps byte-identical output (pay-for-use).
     pub sets_integrity_levels: bool,
+    /// Whether any source of the crate names `stdout` or `stderr`: only then
+    /// does `process` read as a value carry its streams, which a program that
+    /// asks it for its version does not pay for.
+    pub names_process_streams: bool,
     /// Project source files that are NOT part of the crate being lowered.
     ///
     /// Canonical paths of files the manifest's source roots contain (excludes
@@ -718,6 +739,10 @@ pub struct HirCtx {
     /// built. Empty when a module is lowered on its own (a unit test,
     /// `dump-hir`), and then the path is used as before.
     pub module_identities: HashMap<String, String>,
+    /// The directory of the project's manifest. A name derived from where a
+    /// declaration is written spells its module from here
+    /// ([`Self::project_relative`]); empty when a module is lowered on its own.
+    pub project_dir: std::path::PathBuf,
     /// Module-level `const X = Symbol(..)` bindings, recorded crate-wide by
     /// [`crate::record_module_declarations`] before any module body is lowered:
     /// the symbol's value spelling.
@@ -730,6 +755,36 @@ pub struct HirCtx {
 }
 
 impl HirCtx {
+    /// `path` as seen from the project's directory, with `/` between its parts:
+    /// the same wherever the project lies. A file outside the project starts
+    /// with `..`.
+    pub(crate) fn project_relative(&self, path: &str) -> String {
+        let located = |place: &std::path::Path| {
+            let named = if place.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                place
+            };
+            std::fs::canonicalize(named)
+                .or_else(|_| std::path::absolute(named))
+                .unwrap_or_else(|_| named.to_path_buf())
+        };
+        let (from, to) = (
+            located(&self.project_dir),
+            located(std::path::Path::new(path)),
+        );
+        let shared = from
+            .components()
+            .zip(to.components())
+            .take_while(|(left, right)| left == right)
+            .count();
+        let up = from.components().skip(shared).map(|_| "..".to_owned());
+        let down = to
+            .components()
+            .skip(shared)
+            .map(|part| part.as_os_str().to_string_lossy().into_owned());
+        up.chain(down).collect::<Vec<_>>().join("/")
+    }
     /// Find which declarations a module lowered earlier imports, given the
     /// `paths` of the crate's modules in the order they lower.
     ///
@@ -838,6 +893,7 @@ impl HirCtx {
             identity_slot_log: Vec::new(),
             source_erased_consts: HashSet::new(),
             reassignable_globals: HashSet::new(),
+            assertion_view_slots: HashMap::new(),
             nested_written_globals: HashSet::new(),
             namespace_structs: HashMap::new(),
             object_value_collections: Published::default(),
@@ -849,7 +905,11 @@ impl HirCtx {
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),
             class_type_params: HashMap::new(),
+            recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
+            class_bases: HashMap::new(),
+            receiver_predicates: HashMap::new(),
+            this_members: HashMap::new(),
             derived_records: HashMap::new(),
             erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),
@@ -864,6 +924,7 @@ impl HirCtx {
             callable_object_aliases: Published::default(),
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
+            names_process_streams: false,
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),
@@ -871,6 +932,7 @@ impl HirCtx {
             declared_getter_names: HashSet::new(),
             local_class_expressions: HashSet::new(),
             module_identities: HashMap::new(),
+            project_dir: std::path::PathBuf::new(),
             predeclared_unique_symbols: HashMap::new(),
         }
     }
@@ -1025,6 +1087,7 @@ impl HirCtx {
         self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
+        self.assertion_view_slots.retain(|item, _| kept(item));
         self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
         self.erased_item_type_params.retain(|item, _| kept(item));

@@ -15,6 +15,7 @@ mod decided_branch;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
 mod dict_entry_update;
+mod empty_tests;
 mod index_bounds;
 mod integer_range;
 mod local_use;
@@ -24,12 +25,16 @@ mod list_ascending_fill;
 mod list_copy_elision;
 mod method_walk_bound;
 mod move_on_last_use;
+mod overwritten_undefined;
 mod present_once;
 mod proven_unwrap;
 mod rest_call_fusion;
 pub mod shared_locals;
 mod temp_copy_forwarding;
+#[cfg(test)]
+mod testing;
 mod unobserved_receiver_bind;
+mod unread_value;
 
 pub use append_in_place::AppendInPlace;
 pub use captured_operands::CapturedOperands;
@@ -37,15 +42,15 @@ pub use decided_branch::DecidedBranch;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
-pub use index_bounds::{
-    BoundsReport, Certificate, CertifiedBounds, LpSolver, ProvenRead, QueryStats,
-};
+pub use empty_tests::EmptyTests;
+pub use index_bounds::InBoundsReads;
 pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
+pub use overwritten_undefined::OverwrittenUndefined;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
@@ -65,6 +70,12 @@ pub trait Pass {
     /// The pass's name, for a validation or convergence diagnostic.
     fn name(&self) -> &'static str {
         std::any::type_name::<Self>()
+    }
+
+    /// Whether a program can fail to compile or behave otherwise than its source
+    /// without this pass, so [`try_optimize_limited`] never leaves it out.
+    fn is_required(&self) -> bool {
+        false
     }
 }
 
@@ -157,10 +168,17 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
-/// [`AppendInPlace`], [`IntegerRange`] and [`CapturedOperands`] once each.
+/// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
+/// [`CapturedOperands`], [`InBoundsReads`] and [`EmptyTests`] once each.
 ///
-/// [`AppendInPlace`] reads the settled shape of a text append, and splits a
-/// store in two where the fixpoint passes only remove statements.
+/// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
+/// fold a temporary into the assignment of a declared local, and it turns such
+/// assignments into the local's definitions. [`AppendInPlace`] reads the settled
+/// shape of a text append, and splits a store in two where the fixpoint passes
+/// only remove statements.
+/// [`InBoundsReads`] needs the integers [`IntegerRange`] found, and a mark holds
+/// only where the read stays, which [`CapturedOperands`] changes. [`EmptyTests`]
+/// is last: it moves no read, and it removes lengths the others learn from.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
 /// into the fixpoint is a type error. It reasons about the final shape of every
@@ -181,62 +199,148 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// rounds, in every build profile; [`OptimizeError::InvalidAfterPass`] in debug
 /// and test builds.
 pub fn try_optimize(mir: &mut Mir) -> Result<(), OptimizeError> {
+    run_pipeline(mir, &mut PassBudget::unlimited())
+}
+
+/// [`try_optimize`] stopped after `limit` changes made by optional passes: a
+/// pass run that leaves the MIR as it was costs nothing. Returns the pass behind
+/// each counted change, in order.
+///
+/// A test hook, for bisecting wrong output to the pass that introduced it
+/// (`smelt-codegen-rust`'s `random_programs` test). Any prefix of the pipeline
+/// must give a program that compiles and behaves as the source does; the passes
+/// that does not hold without ([`Pass::is_required`]) run whatever the limit.
+///
+/// # Errors
+///
+/// As [`try_optimize`].
+#[doc(hidden)]
+pub fn try_optimize_limited(
+    mir: &mut Mir,
+    limit: usize,
+) -> Result<Vec<&'static str>, OptimizeError> {
+    let mut budget = PassBudget {
+        limit: Some(limit),
+        applied: Vec::new(),
+    };
+    run_pipeline(mir, &mut budget)?;
+    Ok(budget.applied)
+}
+
+/// How many more changes the pipeline may make, and the ones it made.
+struct PassBudget {
+    /// The most changes to make; `None` for no limit.
+    limit: Option<usize>,
+    /// The pass behind each change made so far.
+    applied: Vec<&'static str>,
+}
+
+impl PassBudget {
+    /// The budget of every real compilation.
+    const fn unlimited() -> Self {
+        Self {
+            limit: None,
+            applied: Vec::new(),
+        }
+    }
+
+    /// Whether no further pass may run.
+    fn is_spent(&self) -> bool {
+        self.limit.is_some_and(|limit| self.applied.len() >= limit)
+    }
+
+    /// Runs `pass`: a required one always, an optional one unless the budget is
+    /// spent. Returns whether it changed the MIR.
+    fn run_pass(&mut self, mir: &mut Mir, pass: &dyn Pass) -> Result<bool, OptimizeError> {
+        let run = |program: &mut Mir| pass.run(program);
+        if pass.is_required() {
+            run_checked(mir, pass.name(), run)
+        } else {
+            self.run(mir, pass.name(), run)
+        }
+    }
+
+    /// Runs one optional pass, unless the budget is spent. Returns whether it
+    /// changed the MIR.
+    fn run(
+        &mut self,
+        mir: &mut Mir,
+        name: &'static str,
+        pass: impl FnOnce(&mut Mir) -> bool,
+    ) -> Result<bool, OptimizeError> {
+        if self.is_spent() {
+            return Ok(false);
+        }
+        let changed = run_checked(mir, name, pass)?;
+        if changed {
+            self.applied.push(name);
+        }
+        Ok(changed)
+    }
+}
+
+/// Runs one pass, then re-establishes and checks the MIR's invariants. Returns
+/// whether the pass changed the MIR.
+fn run_checked(
+    mir: &mut Mir,
+    name: &'static str,
+    pass: impl FnOnce(&mut Mir) -> bool,
+) -> Result<bool, OptimizeError> {
+    let changed = pass(mir);
+    if changed {
+        after_pass(mir);
+    }
+    check_after(mir, name)?;
+    Ok(changed)
+}
+
+/// The whole pipeline, as far as `budget` allows.
+fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeError> {
     check_after(mir, "lowering")?;
-    if crate::int_bools::settle(mir) {
-        after_pass(mir);
-        check_after(mir, "int_bools")?;
-    }
-    if MethodWalkBound.run(mir) {
-        after_pass(mir);
-        check_after(mir, MethodWalkBound.name())?;
-    }
-    if ProvenUnwrap.run(mir) {
-        after_pass(mir);
-        check_after(mir, ProvenUnwrap.name())?;
-    }
-    if PresentOnce.run(mir) {
-        after_pass(mir);
-        check_after(mir, PresentOnce.name())?;
-    }
-    run_fixpoint(mir, &fixpoint_passes())?;
-    if AppendInPlace.run(mir) {
-        after_pass(mir);
-        check_after(mir, AppendInPlace.name())?;
-    }
-    IntegerRange.run(mir);
-    after_pass(mir);
-    check_after(mir, "IntegerRange")?;
-    if CapturedOperands.run(mir) {
-        after_pass(mir);
-        check_after(mir, CapturedOperands.name())?;
-    }
+    // Part of what the MIR means, not an optimization, so no budget skips it.
+    run_checked(mir, "int_bools", crate::int_bools::settle)?;
+    budget.run_pass(mir, &MethodWalkBound)?;
+    budget.run_pass(mir, &ProvenUnwrap)?;
+    budget.run_pass(mir, &PresentOnce)?;
+    run_fixpoint(mir, &fixpoint_passes(), budget)?;
+    budget.run_pass(mir, &OverwrittenUndefined)?;
+    budget.run_pass(mir, &AppendInPlace)?;
+    budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
+    budget.run_pass(mir, &CapturedOperands)?;
+    budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
+    budget.run_pass(mir, &EmptyTests)?;
     Ok(())
 }
 
-/// Run `passes` in order until a whole round changes nothing, at most
-/// [`MAX_OPTIMIZE_ROUNDS`] rounds.
-fn run_fixpoint(mir: &mut Mir, passes: &[Box<dyn Pass>]) -> Result<(), OptimizeError> {
-    let mut converged = false;
+/// Run `passes` in order, over and over, until each has run without a change
+/// since the last change, for at most [`MAX_OPTIMIZE_ROUNDS`] rounds.
+fn run_fixpoint(
+    mir: &mut Mir,
+    passes: &[Box<dyn Pass>],
+    budget: &mut PassBudget,
+) -> Result<(), OptimizeError> {
     let mut changing = Vec::new();
+    let mut unchanged = 0;
+    after_pass(mir);
     for _ in 0..MAX_OPTIMIZE_ROUNDS {
         changing.clear();
         for pass in passes {
-            if pass.run(mir) {
+            let changed = budget.run_pass(mir, pass.as_ref())?;
+            if changed {
                 changing.push(pass.name());
+                unchanged = 0;
+            } else {
+                unchanged += 1;
             }
-            after_pass(mir);
-            check_after(mir, pass.name())?;
+            if unchanged == passes.len() {
+                return Ok(());
+            }
         }
         if changing.is_empty() {
-            converged = true;
-            break;
+            return Ok(());
         }
     }
-    if converged {
-        Ok(())
-    } else {
-        Err(OptimizeError::DidNotConverge { changing })
-    }
+    Err(OptimizeError::DidNotConverge { changing })
 }
 
 /// [`try_optimize`] for callers that treat a failure as a bug: the test
@@ -261,6 +365,8 @@ pub fn optimize(mir: &mut Mir) {
 fn after_pass(mir: &mut Mir) {
     // A pass that settles a branch strands the block it no longer takes.
     crate::reachability::remove_unreachable_blocks(mir);
+    // One that drops a closure's construction strands its table entry.
+    crate::remove_unconstructed_closures(mir);
     crate::sync_capture_sources(mir);
     mir.clear_index();
 }
@@ -281,7 +387,10 @@ fn check_after(mir: &Mir, pass: &'static str) -> Result<(), OptimizeError> {
 /// Propagates copies within a function. Returns true if the function was modified.
 ///
 /// `shared` are the locals a closure can write: a copy of one is a snapshot, not an
-/// alias, since the source can change at any later call.
+/// alias, since the source can change at any later call, and a copy into one is a
+/// variable of its own. So is a variable that starts anew on each iteration
+/// ([`Statement::StorageLive`]): closures keep the one they captured, where its
+/// source may be one variable for the whole loop.
 fn propagate_function(
     function: &mut MirFunction,
     shared: &HashSet<LocalId>,
@@ -291,6 +400,17 @@ fn propagate_function(
     let mutated = mutated_locals(function);
     let assigned_counts = function.assignment_counts();
     let unwind_written = unwind_written_locals(function);
+    let started: HashSet<LocalId> = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|stmt| match stmt {
+            Statement::StorageLive(local) => Some(*local),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. } => None,
+        })
+        .collect();
 
     for block in &function.blocks {
         for stmt in &block.statements {
@@ -301,6 +421,8 @@ fn propagate_function(
                 && !mutated.contains(dest)
                 && !mutated.contains(source)
                 && !shared.contains(source)
+                && !shared.contains(dest)
+                && !started.contains(dest)
                 && assigned_counts.get(dest) == Some(&1)
                 && !unwind_written.contains(dest)
                 && !function.is_temp(*source)
@@ -511,7 +633,7 @@ mod fixpoint_tests {
         BodyId, FileId, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeInterner,
     };
 
-    use super::{CopyPropagation, OptimizeError, Pass, run_fixpoint};
+    use super::{CopyPropagation, OptimizeError, Pass, PassBudget, run_fixpoint};
     use crate::{
         FuncId, HirOrigin, LocalDecl, LocalId, LocalKind, Mir, MirFunction, Operand, Place, Rvalue,
         Statement, Terminator,
@@ -565,7 +687,7 @@ mod fixpoint_tests {
     fn mutually_inverting_passes_do_not_hang() {
         let mut mir = program();
         let passes: Vec<Box<dyn Pass>> = vec![Box::new(Flip), Box::new(Unflip)];
-        let result = run_fixpoint(&mut mir, &passes);
+        let result = run_fixpoint(&mut mir, &passes, &mut PassBudget::unlimited());
         assert!(
             matches!(result, Err(OptimizeError::DidNotConverge { .. })),
             "{result:?}"

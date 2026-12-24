@@ -114,8 +114,8 @@ impl ModuleBuilder<'_> {
     /// `str`s joined by `sep` (default `" "`) and followed by `end` (default
     /// `"\n"`), written as one text with nothing added (`ExprKind::PyWrite`);
     /// `None` for `sep` or `end` is the default. `file=` may name `sys.stdout`
-    /// or `sys.stderr`; `flush=` changes nothing a program's output shows,
-    /// and is accepted when it is a literal (its evaluation cannot be seen).
+    /// or `sys.stderr`; `flush=` must be a literal, and `True` writes the text at
+    /// once.
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
         let none_ty = self.intern_type(Type::UNDEFINED);
@@ -123,6 +123,7 @@ impl ModuleBuilder<'_> {
         let mut sep = None;
         let mut end = None;
         let mut stderr = false;
+        let mut flush = false;
         for keyword in &call.arguments.keywords {
             let keyword_span = self.span(keyword.range);
             match keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str) {
@@ -147,7 +148,9 @@ impl ModuleBuilder<'_> {
                         _ => return Err(SmeltError::unsupported(keyword_span, "print()'s `file=` must be sys.stdout or sys.stderr")),
                     }
                 }
-                Some("flush") if matches!(keyword.value, Expr::BooleanLiteral(_) | Expr::NoneLiteral(_)) => {}
+                Some("flush") if matches!(keyword.value, Expr::BooleanLiteral(_) | Expr::NoneLiteral(_)) => {
+                    flush = matches!(&keyword.value, Expr::BooleanLiteral(literal) if literal.value);
+                }
                 _ => return Err(SmeltError::unsupported(keyword_span, "print() takes `sep=`, `end=`, `file=` and a literal `flush=`")),
             }
         }
@@ -170,7 +173,7 @@ impl ModuleBuilder<'_> {
         }
         let ending = end.unwrap_or_else(|| str_literal(self, "\n", body));
         let written = text.map_or(ending, |joined| concat(joined, ending, body));
-        Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr }, ty: none_ty, span }))
+        Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr, flush }, ty: none_ty, span }))
     }
 
     /// The static type of `receiver`, read without lowering it, when its
@@ -228,6 +231,38 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(call.range());
+        let (target, return_ty, receiver) = self.super_target(method, span, body)?;
+        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true }, body)?;
+        self.super_alias_call((receiver, span), (method, args), return_ty, body)
+    }
+
+    /// Lower `super().name` read as a value where the class after the
+    /// enclosing one defines `name` as a property: a call of that property's
+    /// getter on `self`, through the same alias a method call takes.
+    fn super_property_read(
+        &mut self,
+        attr: &ruff_python_ast::ExprAttribute,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(attr.range());
+        let getter = Self::super_getter_name(attr.attr.as_str());
+        let (_, return_ty, receiver) = self.super_target(&getter, span, body)?;
+        self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)
+    }
+
+    /// The method a property `name` read through `super()` calls.
+    fn super_getter_name(name: &str) -> String {
+        format!("__smelt_get_{name}")
+    }
+
+    /// What `super().method` reaches from the class whose body is being
+    /// lowered: the definition, its return type, and `self` as the receiver.
+    fn super_target(
+        &mut self,
+        method: &str,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<(Option<ItemId>, TypeId, smelt_hir::ExprId), SmeltError> {
         let Some(&self_local) = self.scope.locals.get("self") else {
             return Err(SmeltError::unsupported(
                 span,
@@ -260,9 +295,12 @@ impl ModuleBuilder<'_> {
             Some(Item::Function(function)) => function.return_ty,
             _ if method == "__init__" => self.intern_type(Type::UNDEFINED),
             _ => {
+                let (kind, member) = method
+                    .strip_prefix("__smelt_get_")
+                    .map_or(("method", method), |property| ("property", property));
                 return Err(SmeltError::unsupported(
                     span,
-                    format!("no class after `{class_name}` in its method resolution order has a method `{method}`"),
+                    format!("no class after `{class_name}` in its method resolution order has a {kind} `{member}`"),
                 ));
             }
         };
@@ -271,9 +309,23 @@ impl ModuleBuilder<'_> {
             ty: class_ty,
             span,
         });
-        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true }, body)?;
-        // The enclosing class's definer alias (`reserve_super_call_aliases`),
-        // resolved on whichever class runs this body.
+        Ok((target, return_ty, receiver))
+    }
+
+    /// The call of `method` on `receiver` (`self`) through the enclosing
+    /// class's definer alias (`reserve_super_call_aliases`), resolved on
+    /// whichever class runs this body.
+    fn super_alias_call(
+        &mut self,
+        (receiver, span): (smelt_hir::ExprId, Span),
+        (method, args): (&str, Vec<smelt_hir::ExprId>),
+        return_ty: TypeId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let class_sym = match self.ctx.krate.types.get(Self::expr_ty(body, receiver)) {
+            Some(Type::Class { name, .. }) => *name,
+            _ => return Err(SmeltError::unsupported(span, "super() class is not resolvable")),
+        };
         let Some(definer) = self.ctx.krate.symbols.source(class_sym).map(ToOwned::to_owned) else {
             return Err(SmeltError::unsupported(span, "super() class is not resolvable"));
         };
@@ -289,7 +341,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether the method being lowered belongs to a class whose `__init__`
-    /// is a method (a multiple-inheritance hierarchy).
+    /// is a method (`multiple_inheritance.rs`).
     fn enclosing_class_has_method_init(&self, body: &Body) -> bool {
         let Some(&self_local) = self.scope.locals.get("self") else {
             return false;
@@ -300,7 +352,7 @@ impl ModuleBuilder<'_> {
                 .krate
                 .symbols
                 .get(*name)
-                .is_some_and(|class| self.in_multiple_inheritance_hierarchy(class)),
+                .is_some_and(|class| self.has_method_init(class)),
             _ => false,
         }
     }
@@ -1568,7 +1620,7 @@ impl ModuleBuilder<'_> {
         if sources.is_empty() {
             return target;
         }
-        body.push_expr(HirExpr { kind: ExprKind::DictAssign { target, sources }, ty: dict_ty, span })
+        body.push_expr(HirExpr { kind: ExprKind::DictAssign { target, sources, merge: smelt_hir::RecordMerge::Assign }, ty: dict_ty, span })
     }
 
     /// Flushes pending named kwargs into one dictionary chunk for ordered merging.

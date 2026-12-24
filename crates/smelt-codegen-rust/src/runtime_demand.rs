@@ -31,7 +31,7 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::reachable_types::ReachableTypes;
-use crate::stdlib::{module_hash_set_key_safe, stdlib_class_of_class_symbol};
+use crate::stdlib::{has_python, module_hash_set_key_safe, stdlib_class_of_class_symbol};
 
 /// Declares [`Need`] and [`Need::ALL`] from one list, so the list of every
 /// variant cannot miss one: a variant added to the enum is in `ALL` by
@@ -66,12 +66,16 @@ declare_needs! {
     /// The containers whose keys compare by JavaScript's SameValueZero, which
     /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
     JsKeyed,
+    /// A `Map` whose key may be absent (`Map<Row | undefined, string>`).
+    OptionalKeys,
     /// The identity-bearing `SmeltList<T>`.
     SmeltList,
     /// The `smelt_next_object_id` reference-identity counter.
     ObjectIds,
     /// The insertion-ordered primitive-keyed `SmeltPrimSet<T>`.
     PrimSet,
+    /// `SmeltSlots`: the ordered entries every Map, Set, dict and record keeps.
+    Slots,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
     /// An error the runtime raises itself, with no thrown value behind it
@@ -86,9 +90,6 @@ declare_needs! {
     /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
     /// an arm ([`EMITTED_NEEDS`]), not by the scan.
     UnionArmExcluded,
-    /// The `TypeError` of a union value that could only enter its target type
-    /// as a copy (`smelt_throw_union_copy`), recorded like the one above.
-    UnionArmCopied,
     /// `xs.length = n` on a typed list (`smelt_array_length`).
     ListLength,
     /// The walks over a typed list that hold no borrow while a callback runs
@@ -114,6 +115,9 @@ declare_needs! {
     Timers,
     /// The `{ status, value | reason }` record of `Promise.allSettled`.
     AllSettled,
+    /// `ToPrimitive` through an object's own members: the program declares a
+    /// `toString`, a `valueOf` or a `[Symbol.toPrimitive]` somewhere.
+    ObjectToPrimitive,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -162,6 +166,10 @@ declare_needs! {
     ErasedPatternCall,
     /// `smelt_held_regexp`: the `RegExp` an erased pattern may hold.
     HeldRegexp,
+    /// `smelt_global_regexp`: a `RegExp` that must have the `g` flag.
+    GlobalRegexp,
+    /// `smelt_js_substitution`: the `$` patterns of a replacement text.
+    JsSubstitution,
     /// Mutable closure captures shared through the capture registry.
     SharedCaptures,
     /// `encodeURI` and friends.
@@ -232,6 +240,20 @@ declare_needs! {
     NodePath,
     /// `node:crypto` hashing.
     NodeHash,
+    /// The bytes of a string under a Node encoding name.
+    TextEncoding,
+    /// The text Python's `print` writes.
+    PyPrint,
+    /// The lines of JavaScript's `console`.
+    ConsoleLine,
+    /// Failed writes remembered until the turn of the event loop ends.
+    OutputErrors,
+    /// Text written to standard output or error as it is.
+    StreamWrite,
+    /// `process.stdout` and `process.stderr` as values.
+    ProcessStream,
+    /// The global `console` as a value.
+    ConsoleObject,
     /// `node:events`.
     EventEmitter,
     /// `node:http`.
@@ -248,6 +270,9 @@ declare_needs! {
     PythonDictRead,
     /// Python's raising `xs[i]` read.
     PythonListRead,
+    /// The steps of a loop over a Python `dict` or `set` that raise when it
+    /// changed size (`smelt_py_next_position`).
+    PyWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
@@ -256,6 +281,9 @@ declare_needs! {
     IntBools,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
+    /// The byte offset of a code point of a Python `str` (`py_str.rs`): its
+    /// indexing and slicing.
+    PyStrPositions,
     /// Python's format-spec mini-language (`py_format.rs`).
     PyFormat,
     /// `CPython`'s `list.sort` algorithm (`py_sort.rs`).
@@ -342,6 +370,8 @@ declare_needs! {
     Construct,
     /// `instanceof` through a function value.
     InstanceOfValue,
+    /// `x instanceof Object` on an erased value (`smelt_instance_of_object`).
+    InstanceOfObject,
     /// A reassigned host global.
     HostOverride,
     /// Host values retained in the erased record's origin slot.
@@ -357,12 +387,22 @@ declare_needs! {
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
+    /// A list converted to a slot whose elements are the same objects at
+    /// another record type (a `{ a: number }[]` at `Record<string, number>[]`),
+    /// linked to it rather than copied (`into_linked_list`,
+    /// `crate::list_links::shares_elements`).
+    RecordListLinks,
+    /// The link itself, whatever the two element types (`smelt_list_sync`).
+    LinkedLists,
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
     /// `emitter::absence_policy`).
     Absences,
     /// A `Set` that can hold both `null` and `undefined`
     /// (`Option<Option<T>>` members), which it tells apart by their layer.
     NestedAbsence,
+    /// `IntoSmeltUnknown::smelt_is_nullish`: whether a value of a type
+    /// parameter is `null` or `undefined`, for `??`.
+    NullishTest,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -420,6 +460,9 @@ declare_needs! {
     DepRegex,
     /// The `regress` crate: what the JavaScript `SmeltRegExp` runtime is gated on.
     DepRegress,
+    /// A value of type `RegExp`. The erased carrier brings the `SmeltRegExp`
+    /// runtime along by itself, for a method called on an erased text.
+    RegexpValues,
     /// A regex op both languages lower to. Its dialect is its body's source
     /// language: [`RuntimeDemand::scan_body_in`] resolves it to [`Need::DepRegex`]
     /// in a Python body and [`Need::DepRegress`] in a TypeScript one, and it is
@@ -470,6 +513,10 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    // The length a function was created with is on its identity.
+    (Need::FunctionLengths, &[Need::FunctionIdentity]),
+    // An adapter of a function takes the name with the identity.
+    (Need::FunctionNames, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
@@ -494,6 +541,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::SmeltList, &[Need::ObjectIds]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
@@ -505,12 +553,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::DepRegress, Need::HeldRegexp],
     ),
     (Need::PyException, &[Need::PyRepr]),
-    (Need::Record, &[Need::ObjectIds]),
+    (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
-    (Need::PyStrMethods, &[Need::PyException]),
+    (
+        Need::PyStrMethods,
+        &[Need::PyException, Need::PyStrPositions],
+    ),
+    (Need::PyStrPositions, &[Need::PyException]),
     (
         Need::PyValue,
         &[
@@ -543,13 +595,18 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::PyException, Need::PyInt, Need::PythonNumberFormat],
     ),
     (Need::PythonDictRead, &[Need::PyException]),
+    (Need::PyWalk, &[Need::PyException]),
     // A checked binding read raises through the error its language throws.
     (Need::BindingTdz, &[Need::Binding, Need::Unknown]),
     (Need::BindingPy, &[Need::Binding, Need::PyException]),
     // The checked read indexes the identity-bearing list it is handed.
     (Need::PythonListRead, &[Need::PyException, Need::SmeltList]),
-    (Need::PrimSet, &[Need::ObjectIds]),
-    (Need::DepRegress, &[Need::ObjectIds, Need::JsString]),
+    (Need::PrimSet, &[Need::ObjectIds, Need::Slots]),
+    (Need::GlobalRegexp, &[Need::Unknown]),
+    (
+        Need::DepRegress,
+        &[Need::ObjectIds, Need::JsString, Need::JsSubstitution],
+    ),
     (Need::Date, &[Need::ObjectIds, Need::HostOrigins]),
     (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
     (Need::DateLocalTime, &[Need::DepChrono]),
@@ -576,15 +633,17 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
-    (Need::UnionArmCopied, &[Need::PanicRaise]),
     (Need::ListLength, &[Need::PanicRaise]),
     (Need::PyListSort, &[Need::PyException]),
     // A typed list linked to an erased view throws a `TypeError` when it
     // would have to hold a value of another kind (`smelt_list_throw`).
     (
         Need::ListLinks,
-        &[Need::LiveArrays, Need::Unknown, Need::PanicRaise],
+        &[Need::LiveArrays, Need::Unknown, Need::LinkedLists],
     ),
+    // The two element types are a live record and its dictionary view.
+    (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
+    (Need::LinkedLists, &[Need::SmeltList, Need::PanicRaise]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
         Need::StructuredCloneThrows,
@@ -710,8 +769,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::HostOrigins,
             Need::DepSha,
             Need::DepMd5,
+            Need::TextEncoding,
         ],
     ),
+    (Need::TextEncoding, &[Need::Unknown, Need::ByteArray]),
+    (
+        Need::ProcessStream,
+        &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
+    ),
+    (Need::ConsoleObject, &[Need::Unknown, Need::ConsoleLine]),
+    (Need::StreamWrite, &[Need::ConsoleLine, Need::OutputErrors]),
     (
         Need::Sqlite,
         &[Need::Unknown, Need::ByteArray, Need::HostOrigins],
@@ -867,7 +934,6 @@ pub(crate) struct CarrierUse {
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
     Need::AbsentRead,
-    Need::UnionArmCopied,
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
@@ -950,6 +1016,9 @@ impl RuntimeDemand {
         generics: GenericsCarrier,
     ) -> Self {
         let mut demand = Self::default();
+        if mir.objects_convert_themselves {
+            demand.add(Need::ObjectToPrimitive);
+        }
         // A structural view that converts a property stores a value the
         // object's field cannot hold through the erased carrier's checked
         // extraction (`smelt_view_store`).
@@ -1059,10 +1128,17 @@ impl RuntimeDemand {
         // A record built from a typed dictionary adopts it as a live view
         // (`crate::dict_adoption::RecordFlows::adopters`), which the live-view
         // runtime does, over the erased carrier and JavaScript strings.
+        // A record a list or tuple hands to a dictionary slot crosses through
+        // its erasure as one handed on its own does.
+        let flows = crate::dict_adoption::record_flows(mir);
         if demand.has(Need::JsString)
-            && !crate::dict_adoption::record_flows(mir).adopters.is_empty()
+            && !(flows.adopters.is_empty() && flows.read_as_dictionaries.is_empty())
         {
             demand.add(Need::Unknown);
+        }
+        // A list of one at a slot of the other is the same array there.
+        if flows.links_lists {
+            demand.add(Need::RecordListLinks);
         }
         // A deep `==` over reference records reads them through their views
         // (`classify::deep_compares_a_reference_shape`), which only a program
@@ -1107,6 +1183,12 @@ impl RuntimeDemand {
             // The `collections` mappings and `Counter` keep their entries in
             // an `IndexMap` too.
             demand.add(Need::DepIndexMap);
+        }
+        // `console` absorbs the failed writes of one turn of the event loop
+        // (`SmeltOutputErrors`); a program without one has a single turn. A
+        // leaf need too.
+        if demand.has(Need::ConsoleLine) && demand.has(Need::Timers) {
+            demand.add(Need::OutputErrors);
         }
         demand
     }
@@ -1438,6 +1520,11 @@ impl RuntimeDemand {
             self.add(Need::NestedAbsence);
         }
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
+            if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
+                && matches!(mir.types.get(*key), Some(Type::Optional(..)))
+            {
+                self.add(Need::OptionalKeys);
+            }
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
                 // entries without interning `Unknown`. A deferred `T[K]` the
@@ -1445,6 +1532,16 @@ impl RuntimeDemand {
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
                     self.add(Need::Unknown);
+                    // A Python union of numbers is a key by its exact value
+                    // (`SmeltPyNumberKey`), an `int` whatever its arms are.
+                    if let Type::Union(arms) = ty
+                        && has_python(mir)
+                        && arms.iter().any(|arm| {
+                            matches!(mir.types.get(*arm), Some(Type::Bool | Type::Float))
+                        })
+                    {
+                        self.add(Need::PyInt);
+                    }
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
                 Type::Class { name, .. } => {
@@ -1596,7 +1693,10 @@ impl RuntimeDemand {
                 self.add(Need::DataView);
             }
             ClassRuntime::NodeHash => self.add(Need::NodeHash),
-            ClassRuntime::RegExp => self.add(Need::DepRegress),
+            ClassRuntime::RegExp => {
+                self.add(Need::DepRegress);
+                self.add(Need::RegexpValues);
+            }
             ClassRuntime::Carried => {}
         }
     }
@@ -1623,20 +1723,35 @@ impl RuntimeDemand {
                 self.scan_terminator(mir, locals, terminator);
                 if host_flow_coerces_to_collection(mir, locals, terminator, return_ty)
                     || logs_a_value_holding_a_function(mir, locals, terminator)
+                    || logs_a_match(mir, locals, terminator)
                 {
                     self.add(Need::Unknown);
                 }
                 // Python's `print` writes `str(value)` through `SmeltPyRepr`
                 // (`emitter::console_inspect`'s `console_value`).
                 if let Terminator::Call {
-                    callee:
-                        Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog {
-                            absent: smelt_mir::AbsentSpelling::None,
-                        }),
+                    callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { absent, .. }),
                     ..
                 } = terminator
                 {
-                    self.add(Need::PyRepr);
+                    if *absent == smelt_mir::AbsentSpelling::None {
+                        self.add(Need::PyRepr);
+                        self.add(Need::PyPrint);
+                    } else {
+                        self.add(Need::ConsoleLine);
+                    }
+                }
+                // What a decorator printed when Python ran it, written again.
+                if let Terminator::Call {
+                    callee:
+                        Callee::Builtin(
+                            smelt_mir::BuiltinFn::ConsoleWrite
+                            | smelt_mir::BuiltinFn::ConsoleErrorWrite,
+                        ),
+                    ..
+                } = terminator
+                {
+                    self.add(Need::PyPrint);
                 }
                 // A class value returned at `string` is its string conversion,
                 // which goes through the erased form.
@@ -1684,11 +1799,18 @@ impl RuntimeDemand {
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }
-        | Rvalue::StringReplace { pattern, .. } = value
+        | Rvalue::StringReplace { pattern, .. }
+        | Rvalue::GlobalPattern { pattern, .. } = value
             && crate::place_types::operand_ty(mir, locals, pattern)
                 .is_some_and(|ty| pattern_may_be_erased(mir, ty))
         {
             self.add(Need::HeldRegexp);
+        }
+        if let Rvalue::RegexReplaceCallback { pattern, .. } = value
+            && !crate::place_types::operand_ty(mir, locals, pattern)
+                .is_some_and(|ty| mir.types.get(ty).is_some_and(Type::is_text))
+        {
+            self.add(Need::RegexOps);
         }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
@@ -1709,22 +1831,39 @@ impl RuntimeDemand {
             );
             let mut reads_prototype = false;
             value.reads(|operand| {
-                reads_prototype |= operand_reads_erased_prototype(mir, locals, operand);
+                reads_prototype |= operand_reads_erased_field(mir, locals, operand, "prototype");
             });
             if reflects || reads_prototype {
                 self.add(Need::ClassPrototypeMethods);
             }
         }
-        // A `length` read off a function value may reach it through an adapter
-        // built for another signature, so such adapters record the length of
-        // the closure they wrap. A program that never reads one pays nothing.
+        // A `length` or `name` read off a function value may reach it through an
+        // adapter built for another signature, so the closure records its own.
+        // An erased value may be a function too. A program that never reads one
+        // pays nothing.
         if let Rvalue::Len { operand } = value
-            && operand
-                .local()
-                .and_then(|local| local_type(locals, local))
+            && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
         {
             self.add(Need::FunctionLengths);
+        }
+        // A type settles `x instanceof Object` for every value but an erased one.
+        if let Rvalue::InstanceOf { class, .. } = value
+            && !mir.has_class(*class)
+            && mir.symbols.get(*class) == Some("Object")
+        {
+            self.add(Need::InstanceOfObject);
+        }
+        let (mut reads_length, mut reads_name) = (false, false);
+        value.reads(|operand| {
+            reads_length |= operand_reads_erased_field(mir, locals, operand, "length");
+            reads_name |= operand_reads_erased_field(mir, locals, operand, "name");
+        });
+        if reads_length {
+            self.add(Need::FunctionLengths);
+        }
+        if reads_name {
+            self.add(Need::FunctionNames);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list
@@ -1749,10 +1888,30 @@ impl RuntimeDemand {
         {
             self.add(Need::JsonStringifyValue);
         }
+        if let Rvalue::OptionalCoalesce { optional, .. } = value
+            && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
+                let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
+                matches!(mir.types.get(base), Some(Type::TypeParam { .. }))
+            })
+        {
+            self.add(Need::NullishTest);
+        }
         if let Rvalue::DictAssign { target, .. } = value
             && operand_is_erased_local(mir, locals, target)
         {
             self.add(Need::UnknownAssign);
+        }
+        // `Object.assign(dictionary, source)` reads the keys of a source that
+        // is no dictionary through its erased object form
+        // (`map::dict_assign_expr`).
+        if let Rvalue::DictAssign { sources, .. } = value
+            && sources
+                .iter()
+                .filter_map(Operand::local)
+                .filter_map(|local| locals.get(usize::try_from(local.0).ok()?))
+                .any(|decl| !matches!(mir.types.get(decl.ty), Some(Type::Dict(..))))
+        {
+            self.add(Need::Unknown);
         }
         // A narrowing read of `T | undefined` at a type parameter that renders
         // erased goes through the same helper as one at `unknown`.
@@ -1895,7 +2054,12 @@ fn operand_may_read_prototype_method(mir: &Mir, locals: &[LocalDecl], operand: &
 
 /// Whether `operand` reads `prototype` off an erased value (`C.prototype`
 /// once `C` is a class value), which reaches a class prototype by name.
-fn operand_reads_erased_prototype(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
+fn operand_reads_erased_field(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    operand: &Operand,
+    name: &str,
+) -> bool {
     let (Operand::Copy(Place::Field { base, field }) | Operand::Move(Place::Field { base, field })) =
         operand
     else {
@@ -1905,7 +2069,7 @@ fn operand_reads_erased_prototype(mir: &Mir, locals: &[LocalDecl], operand: &Ope
         .ok()
         .and_then(|index| locals.get(index))
         .is_some_and(|local| matches!(mir.types.get(local.ty), Some(Type::Unknown)))
-        && mir.names.get(*field).or_else(|| mir.symbols.get(*field)) == Some("prototype")
+        && mir.names.get(*field).or_else(|| mir.symbols.get(*field)) == Some(name)
 }
 
 /// The word of [`RuntimeDemand`]'s bitset that holds a [`Need`]'s bit: the
@@ -2207,6 +2371,18 @@ impl RuntimeDemand {
         else {
             return;
         };
+        let local_ty = |operand: &Operand| match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                local_type(locals, *local)
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+        };
+        if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
+            && (crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+                || crate::loose_equality::is_optional_object_pair(mir, left, right))
+        {
+            return;
+        }
         let typed = |operand: &Operand| match operand {
             Operand::Const(constant) => crate::loose_equality::constant_kind(constant).is_some(),
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
@@ -2294,6 +2470,33 @@ fn logs_a_value_holding_a_function(
     locals: &[LocalDecl],
     terminator: &Terminator,
 ) -> bool {
+    logs_a_value_where(locals, terminator, |ty| {
+        crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
+    })
+}
+
+/// Whether `terminator` is a `console.log` of a regex match, which is printed
+/// through its erasure (`impl SmeltInspect for SmeltMatch`).
+fn logs_a_match(mir: &Mir, locals: &[LocalDecl], terminator: &Terminator) -> bool {
+    let is_match = |name: smelt_hir::Symbol| {
+        matches!(
+            mir.symbols
+                .get(name)
+                .and_then(smelt_stdlib::typescript_stdlib_class),
+            Some(StdlibClass::Match | StdlibClass::MatchGroups)
+        )
+    };
+    logs_a_value_where(locals, terminator, |ty| {
+        crate::classes::type_holds_class(mir, ty, is_match)
+    })
+}
+
+/// Whether `terminator` is a `console.log` of a local whose type `is_wanted`.
+fn logs_a_value_where(
+    locals: &[LocalDecl],
+    terminator: &Terminator,
+    is_wanted: impl Fn(smelt_hir::TypeId) -> bool,
+) -> bool {
     let Terminator::Call {
         callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { .. }),
         args,
@@ -2306,9 +2509,7 @@ fn logs_a_value_holding_a_function(
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = arg else {
             return false;
         };
-        local_type(locals, *local).is_some_and(|ty| {
-            crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
-        })
+        local_type(locals, *local).is_some_and(&is_wanted)
     })
 }
 

@@ -282,24 +282,40 @@ pub(crate) enum NominalStorage {
 /// handle under both policies: `SmeltGenerator` is `Clone` and `Debug` for any
 /// element type.
 pub(crate) fn type_holds_function(mir: &Mir, ty: TypeId, nominal: NominalStorage) -> bool {
-    type_holds_function_seen(mir, ty, nominal, &mut HashSet::new())
+    let is_function = |found: &Type| matches!(found, Type::Function(_));
+    type_holds_seen(mir, ty, nominal, &is_function, &mut HashSet::new())
 }
 
-/// [`type_holds_function`] with the cycle guard the class hop needs: a class
+/// Whether a value of type `ty` holds a value of the class `is_wanted` names,
+/// by the walk of [`type_holds_function`] that follows classes.
+pub(crate) fn type_holds_class(mir: &Mir, ty: TypeId, is_wanted: impl Fn(Symbol) -> bool) -> bool {
+    let is_class = |found: &Type| matches!(found, Type::Class { name, .. } if is_wanted(*name));
+    type_holds_seen(
+        mir,
+        ty,
+        NominalStorage::Followed,
+        &is_class,
+        &mut HashSet::new(),
+    )
+}
+
+/// The storage walk, with the cycle guard the class hop needs: a class
 /// may name itself through a field (`interface Node { next: Node }`), and the
 /// type graph is otherwise acyclic.
-fn type_holds_function_seen(
+fn type_holds_seen(
     mir: &Mir,
     ty: TypeId,
     nominal: NominalStorage,
+    is_wanted: &dyn Fn(&Type) -> bool,
     seen: &mut HashSet<TypeId>,
 ) -> bool {
     if !seen.insert(ty) {
         return false;
     }
-    let mut holds = |inner: TypeId| type_holds_function_seen(mir, inner, nominal, seen);
+    let mut holds = |inner: TypeId| type_holds_seen(mir, inner, nominal, is_wanted, seen);
     match mir.types.get(ty) {
-        Some(Type::Function(_)) => true,
+        Some(found) if is_wanted(found) => true,
+        Some(Type::Function(_)) => false,
         // `Type::Class` names either a class or an interface: both emit a Rust
         // struct that owns its fields.
         Some(Type::Class { name, args }) if nominal == NominalStorage::Followed => {
@@ -534,7 +550,7 @@ impl<V: Copy> ClassMemberMemo<V> {
 }
 
 /// The method names `class` answers, its own and inherited.
-fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
+pub(crate) fn class_method_names(mir: &Mir, class: &MirClass) -> HashSet<Symbol> {
     effective_class_methods(mir, class)
         .into_iter()
         .filter_map(|method| mir.functions.get(usize::try_from(method.0).ok()?))
@@ -729,6 +745,19 @@ pub(crate) fn substituted_inherited_member(
         }
     }
     Some(copy)
+}
+
+/// Whether the method of `function` that `class` inherits answers `class`
+/// itself: the copy in `class`'s `impl` of a method that answers its receiver.
+pub(crate) fn inherited_copy_answers_its_class(
+    mir: &Mir,
+    function: &MirFunction,
+    class: Symbol,
+) -> bool {
+    matches!(
+        function.origin,
+        smelt_mir::HirOrigin::ClassMethod { class: declaring, .. } if declaring != class
+    ) && returns_the_receiver_at_its_own_class(mir, function)
 }
 
 /// Whether a method uses its receiver (local 0) as a value: it returns, stores
@@ -1097,6 +1126,35 @@ pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, Fun
         }
     }
     found
+}
+
+/// Whether `method` is a Python `__init__`.
+pub(crate) fn is_python_initializer(mir: &Mir, method: &MirFunction) -> bool {
+    matches!(method.origin, smelt_mir::HirOrigin::ClassMethod { method: name, .. }
+        if mir.symbols.source(name) == Some("__init__"))
+        && method.language == smelt_hir::Language::Python
+}
+
+/// Whether the program calls an `__init__` on an instance it did not just make
+/// (`self.__init__()` in a `reset`), so that an override may have to answer.
+/// A constructor's own call and a `super().__init__()` each name one body.
+pub(crate) fn initializes_again(mir: &Mir) -> bool {
+    let calls = |blocks: &[smelt_mir::BasicBlock]| {
+        blocks.iter().any(|block| {
+            matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Static(callee, _), .. })
+                if mir.function(*callee).is_some_and(|function| is_python_initializer(mir, function)))
+        })
+    };
+    mir.functions
+        .iter()
+        .filter(|function| {
+            !matches!(
+                function.origin,
+                smelt_mir::HirOrigin::ClassConstructor { .. }
+            )
+        })
+        .any(|function| calls(&function.blocks))
+        || mir.closures.iter().any(|closure| calls(&closure.blocks))
 }
 
 /// Whether `ancestor` is `class` or one of the classes it extends.

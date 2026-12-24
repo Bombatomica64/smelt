@@ -17,7 +17,7 @@ fn make_record (FuncId(0)) -> Dict<String, String>
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %4]
+    %2 = copy %0[copy %4]!inb
     %7 = copy %2 + "!"
     %1[copy %2] = move %7
     goto bb3
@@ -51,7 +51,6 @@ async fn digest_length (FuncId(2)) -> Float
     %9 temp: ArrayBuffer
     %10 temp: Uint8Array
   bb0:
-    %1 = undefined
     %3 = unknown_is String copy %0
     switch move %3 ? bb1 : bb2
   bb1:
@@ -245,7 +244,7 @@ async fn main (FuncId(6)) -> None throws
   bb4:
     %21 = ("y", move %20)
     %1 = [move %18, move %21]
-    %23 = tuple_index copy %1[0.0], 1
+    %23 = tuple_index copy %1[0.0]!inb, 1
     %24 = move %23?.["id"]
     %25 = move %24 == undefined
     %26 = tuple_index copy %1[1.0], 1
@@ -255,7 +254,7 @@ async fn main (FuncId(6)) -> None throws
   bb5:
     %2 = ["q"]
     %31 = copy %2[3.0] == undefined
-    %32 = copy %2[0.0] == undefined
+    %32 = copy %2[0.0]!inb == undefined
     %33 = call @console_log(move %31, move %32) -> bb6
   bb6:
     %34 = [""]

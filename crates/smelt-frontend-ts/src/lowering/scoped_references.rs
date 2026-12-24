@@ -28,12 +28,13 @@ use std::collections::HashSet;
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BindingPattern,
-    BlockStatement, CatchClause, Class, Expression, ForInStatement, ForOfStatement, ForStatement,
-    ForStatementInit, ForStatementLeft, FormalParameters, Function, IdentifierReference,
-    NewExpression, Statement, StaticBlock, SwitchStatement, VariableDeclaration,
-    VariableDeclarationKind,
+    BlockStatement, CallExpression, CatchClause, Class, Expression, ForInStatement, ForOfStatement,
+    ForStatement, ForStatementInit, ForStatementLeft, FormalParameters, Function,
+    IdentifierReference, NewExpression, Statement, StaticBlock, SwitchStatement,
+    VariableDeclaration, VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
+use oxc::span::Span;
 use oxc::syntax::scope::ScopeFlags;
 
 /// How one statement uses the outer binding `name`.
@@ -64,6 +65,9 @@ pub(in crate::lowering) struct NameUses {
     /// Names referenced from inside a nested function, arrow or class: the
     /// references that capture the binding rather than read it in place.
     pub captured: HashSet<String>,
+    /// Names read as a value: referenced other than as what a call calls. Calls
+    /// of any other name are all in the source.
+    pub valued: HashSet<String>,
 }
 
 /// Scope-aware uses of every name of `names` in `statement`, in one walk.
@@ -75,6 +79,7 @@ pub(in crate::lowering) fn statement_name_uses(
         names,
         shadowed: Vec::new(),
         closure_depth: 0,
+        callee: None,
         uses: NameUses::default(),
     };
     visitor.visit_statement(statement);
@@ -120,6 +125,8 @@ struct ScopedUses<'names, 'name> {
     shadowed: Vec<Vec<String>>,
     /// How many functions, arrows and classes enclose the node being walked.
     closure_depth: usize,
+    /// The identifier that the call being walked calls.
+    callee: Option<Span>,
     /// What has been found so far.
     uses: NameUses,
 }
@@ -301,10 +308,21 @@ impl<'a> Visit<'a> for ScopedUses<'_, '_> {
     fn visit_identifier_reference(&mut self, identifier: &IdentifierReference<'a>) {
         if self.visible(identifier.name.as_str()) {
             self.uses.referenced.insert(identifier.name.to_string());
+            if self.callee != Some(identifier.span) {
+                self.uses.valued.insert(identifier.name.to_string());
+            }
             if self.closure_depth > 0 {
                 self.uses.captured.insert(identifier.name.to_string());
             }
         }
+    }
+
+    /// `name(..)` calls the binding, and does not read it as a value.
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if let Expression::Identifier(name) = call.callee.without_parentheses() {
+            self.callee = Some(name.span);
+        }
+        walk::walk_call_expression(self, call);
     }
 
     /// `new name(..)` constructs the binding.
@@ -467,6 +485,44 @@ mod tests {
         assert!(!uses("const apply = (g: number) => g * 2", "g").referenced);
         assert!(!uses("function h(g: number) { return g }", "g").referenced);
         assert!(uses("const apply = (x: number) => g(x)", "g").referenced);
+    }
+
+    /// Whether `source` reads `g` as a value anywhere.
+    fn is_valued(source: &str) -> bool {
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
+        let names = std::collections::HashSet::from(["g"]);
+        let mut statements = parsed.program.body.iter();
+        statements.any(|statement| {
+            super::statement_name_uses(statement, &names)
+                .valued
+                .contains("g")
+        })
+    }
+
+    #[test]
+    fn a_name_that_is_only_called_is_no_value() {
+        for called in [
+            "g(1); (g)(2); g?.(3); g(g(4));",
+            "function h(x: number) { return x ? g(x - 1) : 0 }",
+            "[1].map((g) => g); xs.map((x) => g(x));",
+        ] {
+            assert!(!is_valued(called), "{called}");
+        }
+        for valued in [
+            "xs.map(g)",
+            "g(g)",
+            "const api = { g }",
+            "export const held = [g]",
+            "export { g as other }",
+            "export default g",
+            "g.call(null, 1)",
+            "h.helper = g",
+            "new g(1)",
+            "g`1`",
+        ] {
+            assert!(is_valued(valued), "{valued}");
+        }
     }
 
     #[test]

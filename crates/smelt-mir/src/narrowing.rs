@@ -390,8 +390,8 @@ impl<'mir> Tests<'mir> {
     ) {
         for statement in &block.statements {
             visit(statement, &facts);
-            for (target, defines) in yield_edges(statement) {
-                edge(target, without(&facts, defines));
+            for left in yield_edges(statement) {
+                edge(left.target, without(&facts, left.defines));
             }
             let Some(dest) = statement.defs() else {
                 continue;

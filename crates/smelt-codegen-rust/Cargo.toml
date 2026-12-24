@@ -34,6 +34,8 @@ smelt-runtime = { path = "../smelt-runtime", version = "0.1.1", default-features
 # Fast, non-DoS-resistant hasher for the CFG reachability hot path: block/local
 # ids are dense `u32`s, so SipHash's per-key cost dominated `emit_crate`.
 rustc-hash = "2"
+# Answers kept for the whole emission and handed out by reference.
+elsa = "1"
 indexmap = "2"
 # Serializes the typedness measurement (`emitter::typedness`) for the
 # `smelt-typedness.json` sidecar and baselines.
@@ -49,6 +51,10 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 insta = "1.49"
+# Draws and shrinks the programs of `tests/random_programs`.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# The shared cases of the cycle collector's proof (`proofs/cases/cycles.json`).
+serde_json = { workspace = true }
 smelt-frontend-py = { path = "../smelt-frontend-py" }
 smelt-frontend-ts = { path = "../smelt-frontend-ts" }
 smelt-specialize = { path = "../smelt-specialize" }
