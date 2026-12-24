@@ -1172,10 +1172,10 @@ impl LoweringCtx<'_> {
         // `enumerate(xs)` and `zip(xs, ys)` read their lists as the loop goes on.
         let source = self.loop_source(iter, pat, body_hir)?;
         // The characters of a Python `str` are walked by byte offset.
-        if let (LoopSource::List { local: text, ty }, Some((character, _))) = (&source, item)
+        if let (LoopSource::List { local: text, ty }, Some(character)) = (&source, &bound_item)
             && self.krate.types.get(*ty) == Some(&smelt_hir::Type::PyStr)
         {
-            return self.lower_text_walk(*text, character, body_hir, iter_span);
+            return self.lower_text_walk(*text, character.local, body_hir, iter_span);
         }
         // The counter is synthesized here and read only as the iterable's
         // index and against its length, so its type is unobservable to the
