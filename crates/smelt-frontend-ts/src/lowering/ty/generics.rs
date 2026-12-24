@@ -693,11 +693,9 @@ impl ModuleBuilder<'_> {
                 .map(|param| {
                     let annotation = param.type_annotation.as_ref()?;
                     let ty = self.ts_type_to_hir(&annotation.type_annotation).ok()?;
+                    let ty = self.presence_widened_param_type(param, ty);
                     Some(if param.optional {
-                        self.ctx
-                            .krate
-                            .types
-                            .intern(Type::Optional(ty, smelt_hir::Absence::Undefined))
+                        smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
                     } else {
                         ty
                     })
@@ -708,10 +706,10 @@ impl ModuleBuilder<'_> {
             let symbol = self
                 .module_qualified_type_name(id.name.as_str())
                 .unwrap_or_else(|| self.intern_type_name(id.name.as_str()));
-            self.ctx
-                .class_constructor_params
-                .entry(symbol)
-                .or_insert(params);
+            // The module's own pass replaces what the predeclaration recorded:
+            // only by then is each record type declared, which decides the
+            // parameters that may hold an absent value.
+            self.ctx.class_constructor_params.insert(symbol, params);
         }
     }
 

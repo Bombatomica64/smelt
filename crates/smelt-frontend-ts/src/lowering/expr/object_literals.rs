@@ -52,6 +52,18 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // A literal is no absent value: a slot that tells `null` from
+        // `undefined` types it as one that admits either.
+        let type_hint = type_hint.map(|hint| {
+            match smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint) {
+                (record, true, true) => self
+                    .ctx
+                    .krate
+                    .types
+                    .intern(Type::Optional(record, smelt_hir::Absence::Undefined)),
+                _ => hint,
+            }
+        });
         // A literal in a slot of the iterator protocol is that protocol's
         // value: a step `{ value, done }`, or an iterator `{ next, return }`.
         if let Some(value) = self.iterator_protocol_literal(object, type_hint, body)? {
@@ -835,7 +847,7 @@ impl ModuleBuilder<'_> {
         if let Expression::FunctionExpression(function) = &property.value {
             return self.function_expression_value(function, type_hint, property.span, body);
         }
-        self.expression_with_hint(&property.value, body, type_hint)
+        self.expression_at_slot(&property.value, body, type_hint)
     }
 
     /// Lower an object property key to a dictionary key expression.

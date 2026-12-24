@@ -18,12 +18,11 @@ fn read_p (FuncId(1)) -> String
   bb0:
     %2 = global_get #2
     %1 = move %2?.[move %0]
-    %4 = present copy %1 else "Cannot read properties of undefined (reading '0')"
-    %5 = tuple_index move %4, 0
+    %4 = present move %1 else "Cannot read properties of undefined (reading '0')"
+    %5 = tuple_index copy %4, 0
     %6 = "" + move %5
     %7 = move %6 + ":"
-    %8 = present move %1 else "Cannot read properties of undefined (reading '1')"
-    %9 = tuple_index move %8, 1
+    %9 = tuple_index move %4, 1
     %10 = move %7 + move %9
     return move %10
 
