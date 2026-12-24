@@ -5080,7 +5080,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_15 = _smelt_tmp_13.len();
     _smelt_tmp_16 = _smelt_tmp_14 < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
-    line = _smelt_tmp_13.borrow().get(_smelt_tmp_14).cloned().unwrap_or_else(|| JsString::new());
+    line = _smelt_tmp_13.borrow()[_smelt_tmp_14].clone();
     let _ = { println!("{}", line); };
     _smelt_tmp_14 = _smelt_tmp_14 + 1;
     }
@@ -5117,7 +5117,7 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_7 = x == 2.0;
     if _smelt_tmp_7 {
@@ -5218,7 +5218,7 @@ pub(crate) fn nested_try() -> () {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_6 = false;
     smelt_pending_thrown_1 = SmeltUnknown::Undefined;
@@ -5317,7 +5317,7 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_3 = _smelt_tmp_1.len();
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    x = _smelt_tmp_1.get(_smelt_tmp_2).cloned().unwrap_or_else(|| smelt_number_hole());
+    x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_7 = x == 1.0;
     if _smelt_tmp_7 {

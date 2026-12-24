@@ -5136,7 +5136,7 @@ fn main() {
     _smelt_tmp_19 = keys.len();
     _smelt_tmp_20 = _smelt_tmp_18 < _smelt_tmp_19;
     if !(_smelt_tmp_20) { break; }
-    k = keys.get(_smelt_tmp_18).cloned().unwrap_or_else(|| smelt_number_hole());
+    k = keys[_smelt_tmp_18];
     _smelt_tmp_21 = JsString::from("xs[") + &JsString::from(smelt_number_to_string(k));
     _smelt_tmp_22 = _smelt_tmp_21 + &JsString::from("] = ");
     let _smelt_tmp_23: Option<f64> = read_at(xs.clone(), k);
@@ -5184,7 +5184,7 @@ fn main() {
     _smelt_tmp_54 = keys.len();
     _smelt_tmp_55 = _smelt_tmp_53 < _smelt_tmp_54;
     if !(_smelt_tmp_55) { break; }
-    k_1 = keys.get(_smelt_tmp_53).cloned().unwrap_or_else(|| smelt_number_hole());
+    k_1 = keys[_smelt_tmp_53];
     value = xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = k_1; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
     _smelt_tmp_56 = !(value.is_none());
     if _smelt_tmp_56 {

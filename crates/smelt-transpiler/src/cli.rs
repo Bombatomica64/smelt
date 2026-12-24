@@ -219,11 +219,9 @@ pub fn run() -> CliResult<()> {
             define,
             erasure,
             allow_type_errors,
-            bounds,
         } => {
             let mut config = load_config(&manifest_path)?;
             config.extend_defines(define.values);
-            let options = bounds.options(config.certified_bounds());
             let type_errors = TypeErrorPolicy::resolve(config.type_errors(), allow_type_errors);
             if let Some(mode) = hir.mode() {
                 let lowered = ManifestLowering::for_manifest(&config, &manifest_path)?
@@ -238,7 +236,6 @@ pub fn run() -> CliResult<()> {
                     &manifest_path,
                     &settings,
                     type_errors,
-                    options,
                 )?;
             }
         }
@@ -269,12 +266,12 @@ pub fn run() -> CliResult<()> {
             };
             pipeline::print_hir(&lowered.krate, &lowered.modules, mode);
         }
-        Command::DumpMir { file, bounds } => {
+        Command::DumpMir { file } => {
             let lowered = ManifestLowering::for_file(&file)?
                 .check()?
                 .into_measured()
                 .lower()?;
-            pipeline::print_mir(&lowered.krate, bounds.options(false))?;
+            pipeline::print_mir(&lowered.krate)?;
         }
         Command::DumpAst { file } => match SourceLang::from_path(&file)? {
             SourceLang::Python | SourceLang::PythonDeclaration => pipeline::dump_python_ast(&file)?,

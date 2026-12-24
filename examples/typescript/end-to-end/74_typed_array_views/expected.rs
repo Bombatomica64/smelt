@@ -6113,7 +6113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_84 = _smelt_tmp_82.len();
     _smelt_tmp_85 = _smelt_tmp_83 < _smelt_tmp_84;
     if !(_smelt_tmp_85) { break; }
-    element = _smelt_tmp_82.borrow().get(_smelt_tmp_83).cloned().unwrap_or_else(|| smelt_number_hole());
+    element = _smelt_tmp_82.borrow()[_smelt_tmp_83];
     _smelt_tmp_86 = { let smelt_push_item = element; collected.borrow_mut().push(smelt_push_item); collected.len() as f64 };
     _smelt_tmp_83 = _smelt_tmp_83 + 1;
     }

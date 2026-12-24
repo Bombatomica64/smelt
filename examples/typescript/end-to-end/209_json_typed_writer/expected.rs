@@ -6404,7 +6404,7 @@ fn main() {
     _smelt_tmp_52 = numbers.len();
     _smelt_tmp_53 = _smelt_tmp_51 < _smelt_tmp_52;
     if !(_smelt_tmp_53) { break; }
-    weight = numbers.borrow().get(_smelt_tmp_51).cloned().unwrap_or_else(|| smelt_number_hole());
+    weight = numbers.borrow()[_smelt_tmp_51];
     _smelt_tmp_54 = weights.len() as f64;
     _smelt_tmp_55 = JsString::from("n") + &JsString::from(smelt_number_to_string(_smelt_tmp_54));
     _smelt_tmp_56 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: _smelt_tmp_55, weight: weight })));

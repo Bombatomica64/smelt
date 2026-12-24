@@ -5727,8 +5727,8 @@ use super::*;
 
 pub(crate) fn keep<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, fallback: T) -> T {
     let mut _smelt_tmp_4: T;
-    let _smelt_tmp_2: f64 = items.len() as f64;
-    let _smelt_tmp_3: bool = _smelt_tmp_2 > 0.0;
+    let _smelt_tmp_2: usize = items.len();
+    let _smelt_tmp_3: bool = _smelt_tmp_2 > 0;
     let _smelt_tmp_4: T = if _smelt_tmp_3 { items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()) } else { fallback };
     return _smelt_tmp_4;
 }
@@ -5758,7 +5758,7 @@ pub(crate) fn tally(words: SmeltList<JsString>) -> SmeltRecord<JsString, f64> {
     _smelt_tmp_5 = words.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    word = words.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+    word = words.borrow()[_smelt_tmp_4].clone();
     { let mut smelt_slot = counts.entry_or_insert(word.clone(), || 0.0); let _smelt_tmp_7: f64 = (*smelt_slot).clone(); *smelt_slot = _smelt_tmp_7 + 1.0; }
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
