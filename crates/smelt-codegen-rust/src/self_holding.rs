@@ -44,7 +44,7 @@ use crate::classify::record_fields;
 pub(crate) fn self_holding_records(mir: &Mir) -> HashSet<Symbol> {
     let mut holding = on_a_cycle(&held_records(mir));
     if !holding.is_empty() {
-        let reached = crate::absent_properties::records_beside_erased_values(mir);
+        let reached = crate::absent_properties::erased_records(mir);
         holding.retain(|record| reached.contains(record));
     }
     holding

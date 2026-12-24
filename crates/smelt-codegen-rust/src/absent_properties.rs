@@ -50,14 +50,14 @@ pub(crate) fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
     if declared.is_empty() {
         return declared;
     }
-    let reached = records_beside_erased_values(mir);
+    let reached = erased_records(mir);
     declared.retain(|record, _| reached.contains(record));
     declared
 }
 
-/// The records some operation of `mir` handles beside an erased value (see the
-/// module docs): every record an erased value may be converted to is one.
-pub(crate) fn records_beside_erased_values(mir: &Mir) -> HashSet<Symbol> {
+/// The records one operation of the program handles beside an erased value: an
+/// object of one may have any property.
+pub(crate) fn erased_records(mir: &Mir) -> HashSet<Symbol> {
     Reached::of(mir).records
 }
 
