@@ -780,6 +780,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -852,7 +883,7 @@ fn main() {
     continue;
     }
     _smelt_tmp_29 = JsString::join(out.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_29); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
     total = 0.0;
     k = 0;
     loop {
@@ -876,11 +907,11 @@ fn main() {
     k = k + 1;
     continue;
     }
-    let _ = { println!("{}", smelt_console_number(total)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(total))); };
     x = JsString::from("outer");
     x_1 = JsString::from("inner");
-    let _ = { println!("{}", x_1); };
-    let _ = { println!("{}", x); };
+    let _ = { smelt_console_log(format_args!("{}", x_1)); };
+    let _ = { smelt_console_log(format_args!("{}", x)); };
     seen = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
     _smelt_tmp_43 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("*")]; smelt_list_items }));
     _smelt_tmp_44 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b")]; smelt_list_items }));
@@ -918,6 +949,6 @@ fn main() {
     r = r + 1;
     }
     _smelt_tmp_60 = JsString::join(seen.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_60); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_60)); };
     return;
 }

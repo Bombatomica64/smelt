@@ -2906,8 +2906,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5478,6 +5480,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5544,37 +5577,37 @@ fn main() {
     let _smelt_tmp_30: JsString;
     let _smelt_tmp_32: JsString;
     let _smelt_tmp_2: JsString = encode(SmeltUnion3::M0(7.0));
-    let _ = { println!("{}", _smelt_tmp_2); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
     let _smelt_tmp_4: JsString = encode(SmeltUnion3::M1(JsString::from("seven")));
-    let _ = { println!("{}", _smelt_tmp_4); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     _smelt_tmp_6 = SmeltRecord::from([(JsString::from("a"), 1.0), (JsString::from("b"), 2.5)]);
     let _smelt_tmp_7: JsString = encode(SmeltUnion3::M2(_smelt_tmp_6));
-    let _ = { println!("{}", _smelt_tmp_7); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     counts = SmeltRecord::from([(JsString::from("hits"), 3.0), (JsString::from("ratio"), 0.5)]);
     _smelt_tmp_10 = JsString::from(smelt_json_stringify(&counts.clone().into_smelt_unknown()).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = JsString::from(smelt_json_stringify(&SmeltUnknown::Number(4.0 as f64)).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     _smelt_tmp_14 = -0.0;
     _smelt_tmp_15 = JsString::from(smelt_json_text(&_smelt_tmp_14).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     _smelt_tmp_17 = 0.0 / 0.0;
     _smelt_tmp_18 = JsString::from(smelt_json_text(&_smelt_tmp_17).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     _smelt_tmp_20 = JsString::from(smelt_json_stringify(&SmeltUnknown::Number(1000000000000000000000.0 as f64)).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     _smelt_tmp_22 = 1.0 / 3.0;
     _smelt_tmp_23 = JsString::from(smelt_json_text(&_smelt_tmp_22).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_23); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
     ratios = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.5, 1000000000000000000000.0]; smelt_list_items }));
     _smelt_tmp_26 = JsString::from(smelt_json_text(&ratios).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     _smelt_tmp_28 = JsString::from(smelt_json_stringify(&SmeltUnknown::String("seven".into())).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_28); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     _smelt_tmp_30 = JsString::from(smelt_json_stringify(&SmeltUnknown::Bool(true)).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     _smelt_tmp_32 = JsString::from(smelt_json_stringify(&SmeltUnknown::Null).expect("JSON serialization failed"));
-    let _ = { println!("{}", _smelt_tmp_32); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };
     return;
 }
 

@@ -3062,8 +3062,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    smelt_check_output();
     loop {
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
         if done() { return true; }
         if smelt_fire_next_timers() {
@@ -4810,7 +4812,9 @@ fn smelt_fire_next_timers() -> bool {
         smelt_virtual_advance_to(exact_due);
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        smelt_check_output();
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
     }
     true
@@ -6123,6 +6127,79 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
+}
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -6284,7 +6361,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([(JsString::from("path"), JsString::from("/app"))]);
     let _smelt_tmp_3: JsString = with_defaults(Some(_smelt_tmp_2));
     let _smelt_tmp_4: JsString = with_defaults(None::<SmeltRecord<JsString, JsString>>);
-    let _ = { println!("{} {}", _smelt_tmp_3, _smelt_tmp_4); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_3, _smelt_tmp_4)); };
     let _smelt_tmp_6: (f64, Option<Accept>) = next_accept(JsString::from("json"));
     consumed = _smelt_tmp_6.0.clone();
     accept = _smelt_tmp_6.1.clone();
@@ -6292,12 +6369,12 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_10: (f64, Option<Accept>) = next_accept(JsString::new());
     _smelt_tmp_11 = _smelt_tmp_10.1.clone();
     _smelt_tmp_12 = _smelt_tmp_11.is_none();
-    let _ = { println!("{} {} {}", smelt_console_number(consumed), match &_smelt_tmp_9 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(consumed), match &_smelt_tmp_9 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_12)); };
     let _smelt_tmp_14: SmeltUnknown = smelt_json_parse(&JsString::from("{\"maxAge\": 12.7}"))?;
     _smelt_tmp_15 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((match smelt_get_unknown_field(&_smelt_tmp_14.clone(), "maxAge").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
     let _smelt_tmp_16: SmeltUnknown = smelt_json_parse(&JsString::from("{\"maxAge\": \"7\"}"))?;
     _smelt_tmp_17 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((match smelt_get_unknown_field(&_smelt_tmp_16.clone(), "maxAge").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_17)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_17))); };
     let _smelt_tmp_19 = finally_then_catch();
     _smelt_tmp_20 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_19.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
     let _smelt_tmp_21: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
@@ -6367,13 +6444,13 @@ pub(crate) fn finally_then_catch() -> SmeltFuture<()> {
     let _smelt_tmp_2: SmeltFuture<f64> = { let smelt_promise_callback = (_smelt_tmp_1).clone(); let smelt_reaction_source = _smelt_tmp_0; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_outcome = smelt_source.smelt_reaction_read().await; let smelt_callback_value = ({ let _ = (); (smelt_promise_callback)() }); let _ = smelt_callback_value; smelt_outcome })) };
     _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: f64| {
     let _smelt_tmp_1: f64 = SMELT_GLOBAL_CLEANUPS_0.with(::std::cell::Cell::get);
-    let _smelt_tmp_2: () = { println!("{} {} {}", JsString::from("finally kept"), smelt_console_number(closure_arg_0), smelt_console_number(_smelt_tmp_1)); };
+    let _smelt_tmp_2: () = { smelt_console_log(format_args!("{} {} {}", JsString::from("finally kept"), smelt_console_number(closure_arg_0), smelt_console_number(_smelt_tmp_1))); };
     let _smelt_tmp_3: SmeltFuture<JsString> = SmeltFuture::from_future_primed(Box::pin(caught()));
     _smelt_tmp_3
     });
     let _smelt_tmp_4: SmeltFuture<JsString> = { let smelt_promise_callback = (_smelt_tmp_3).clone(); let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value).await?; Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     _smelt_tmp_5 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: () = { println!("{}", closure_arg_0); };
+    let _smelt_tmp_1: () = { smelt_console_log(format_args!("{}", closure_arg_0)); };
     ()
     });
     let _smelt_tmp_6: SmeltFuture<()> = { let smelt_promise_callback = (_smelt_tmp_5).clone(); let smelt_reaction_source = _smelt_tmp_4; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };

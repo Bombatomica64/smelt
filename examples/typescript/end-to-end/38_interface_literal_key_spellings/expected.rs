@@ -725,6 +725,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -753,17 +784,17 @@ fn main() {
     let _smelt_tmp_6: Shape = Shape { plain: Some(2.0), camel_case: Some(JsString::from("deep")), snake_case: None::<JsString>, a_very_long_camel_name: None::<f64> };
     let nested: Wrapper = Wrapper { inner_shape: Some(_smelt_tmp_6) };
     let _smelt_tmp_8: JsString = number_of(full.plain.clone());
-    let _ = { println!("{}", _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _smelt_tmp_10: JsString = text_of(full.camel_case.clone());
-    let _ = { println!("{}", _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = text_of(full.snake_case.clone());
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _smelt_tmp_14: JsString = number_of(full.a_very_long_camel_name.clone());
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     let _smelt_tmp_16: JsString = text_of(partial.camel_case.clone());
-    let _ = { println!("{}", _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     let _smelt_tmp_18: JsString = text_of(partial.snake_case.clone());
-    let _ = { println!("{}", _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     inner = nested.inner_shape.clone();
     _smelt_tmp_20 = inner.is_none();
     if _smelt_tmp_20 {
@@ -773,7 +804,7 @@ fn main() {
     let _smelt_tmp_23: JsString = text_of(_smelt_tmp_22.camel_case.clone());
     _smelt_tmp_21 = _smelt_tmp_23;
     }
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_25 = inner.is_none();
     if _smelt_tmp_25 {
     _smelt_tmp_26 = JsString::from("no inner");
@@ -782,7 +813,7 @@ fn main() {
     let _smelt_tmp_28: JsString = number_of(_smelt_tmp_27.plain.clone());
     _smelt_tmp_26 = _smelt_tmp_28;
     }
-    let _ = { println!("{}", _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     return;
 }
 

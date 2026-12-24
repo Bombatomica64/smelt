@@ -638,16 +638,18 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
         }
         let throws = crate::startup::startup_throws(mir, self.context, None);
         let calls = crate::startup::startup_calls(mir, self.context, None, throws)?;
+        let check = crate::startup::output_check(self.context);
         if throws {
             self.out.push_str(&format!(
-                "\nfn main() -> Result<(), {}> {{\n{calls}Ok(())\n}}\n",
+                "\nfn main() -> Result<(), {}> {{\n{check}{calls}Ok(())\n}}\n",
                 crate::thrown::ERROR_BOX
             ));
         } else if calls.is_empty() {
             // A library: the manifest runs no module.
             self.out.push_str("\nfn main() {}\n");
         } else {
-            self.out.push_str(&format!("\nfn main() {{\n{calls}}}\n"));
+            self.out
+                .push_str(&format!("\nfn main() {{\n{check}{calls}}}\n"));
         }
         Ok(())
     }

@@ -1359,6 +1359,27 @@ macro_rules! op_group_transcribed {
             ProcessArgv
                 fresh(true)
                 => ("process_argv".to_owned());
+            /// The global `console` read as a value (`.catch(console.error)`),
+            /// one erased object for the whole run. A call written
+            /// `console.log(..)` is the console builtin instead.
+            ConsoleValue
+                => ("console_value".to_owned());
+            /// `process.stdout` or `process.stderr` read as a value, one erased
+            /// object each for the whole run.
+            ProcessStream {
+                /// Whether it is standard error.
+                stderr: [bool],
+            }
+                => (format!("process_stream stderr {stderr}"));
+            /// `process.stdout.write(text)` of a string: write it as it is, at
+            /// once, and answer `true`.
+            StreamWrite {
+                /// The text to write.
+                text: one @READ,
+                /// Whether it goes to standard error.
+                stderr: [bool],
+            }
+                => (format!("stream_write {text}, stderr {stderr}"));
             /// An `EventEmitter` member operation on a concrete emitter receiver.
             ///
             /// The receiver is any value whose class

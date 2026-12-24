@@ -808,6 +808,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -821,19 +852,19 @@ fn main() {
     let _smelt_tmp_23: SmeltList<f64>;
     let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items }));
     let _smelt_tmp_2: f64 = sum(_smelt_tmp_1);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_2)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_2))); };
     _smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
     let _smelt_tmp_5: JsString = reversed(_smelt_tmp_4);
-    let _ = { println!("{}", _smelt_tmp_5); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items }));
     let _smelt_tmp_8: f64 = adjacent_products(_smelt_tmp_7);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_8)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     let _smelt_tmp_10: SmeltList<JsString> = labels();
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from(" "));
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 6.0]; smelt_list_items }));
     let _smelt_tmp_14: f64 = inclusive(_smelt_tmp_13);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_14)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_14))); };
     smelt_capture_shrinking = ::std::rc::Rc::new(::std::cell::RefCell::new(Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items }))));
     _smelt_tmp_17 = ::std::rc::Rc::new({
     let smelt_capture_shrinking = smelt_capture_shrinking.clone();
@@ -844,13 +875,13 @@ fn main() {
     }
 });
     let _smelt_tmp_18: JsString = with_callback(((*smelt_capture_shrinking.borrow())).clone(), &*_smelt_tmp_17);
-    let _ = { println!("{}", _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![7.0, 8.0, 9.0, 10.0]; smelt_list_items }));
     let _smelt_tmp_21: JsString = via_alias(&mut _smelt_tmp_20);
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
     let _smelt_tmp_24: f64 = up_to(_smelt_tmp_23, 2.5);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_24)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_24))); };
     return;
 }
 

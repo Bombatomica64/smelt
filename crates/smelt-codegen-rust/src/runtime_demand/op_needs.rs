@@ -474,6 +474,9 @@ impl RuntimeDemand {
                 self.add(Need::UriEncode);
                 self.add(Need::UriDecode);
             }
+            Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
+            Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
+            Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
             Rvalue::HostModuleCall { op, .. } => {
                 if matches!(op, smelt_hir::HostModuleOp::Path(_)) {
                     self.add(Need::NodePath);

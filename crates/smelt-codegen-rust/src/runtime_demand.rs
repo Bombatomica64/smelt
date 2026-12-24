@@ -238,6 +238,18 @@ declare_needs! {
     NodePath,
     /// `node:crypto` hashing.
     NodeHash,
+    /// The bytes of a string under a Node encoding name.
+    TextEncoding,
+    /// The lines of JavaScript's `console`.
+    ConsoleLine,
+    /// Failed writes remembered until the turn of the event loop ends.
+    OutputErrors,
+    /// Text written to standard output or error as it is.
+    StreamWrite,
+    /// `process.stdout` and `process.stderr` as values.
+    ProcessStream,
+    /// The global `console` as a value.
+    ConsoleObject,
     /// `node:events`.
     EventEmitter,
     /// `node:http`.
@@ -745,8 +757,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::HostOrigins,
             Need::DepSha,
             Need::DepMd5,
+            Need::TextEncoding,
         ],
     ),
+    (Need::TextEncoding, &[Need::Unknown, Need::ByteArray]),
+    (
+        Need::ProcessStream,
+        &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
+    ),
+    (Need::ConsoleObject, &[Need::Unknown, Need::ConsoleLine]),
+    (Need::StreamWrite, &[Need::ConsoleLine, Need::OutputErrors]),
     (
         Need::Sqlite,
         &[Need::Unknown, Need::ByteArray, Need::HostOrigins],
@@ -1141,6 +1161,12 @@ impl RuntimeDemand {
             // The `collections` mappings and `Counter` keep their entries in
             // an `IndexMap` too.
             demand.add(Need::DepIndexMap);
+        }
+        // `console` absorbs the failed writes of one turn of the event loop
+        // (`SmeltOutputErrors`); a program without one has a single turn. A
+        // leaf need too.
+        if demand.has(Need::ConsoleLine) && demand.has(Need::Timers) {
+            demand.add(Need::OutputErrors);
         }
         demand
     }
@@ -1682,14 +1708,15 @@ impl RuntimeDemand {
                 // Python's `print` writes `str(value)` through `SmeltPyRepr`
                 // (`emitter::console_inspect`'s `console_value`).
                 if let Terminator::Call {
-                    callee:
-                        Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog {
-                            absent: smelt_mir::AbsentSpelling::None,
-                        }),
+                    callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { absent, .. }),
                     ..
                 } = terminator
                 {
-                    self.add(Need::PyRepr);
+                    self.add(if *absent == smelt_mir::AbsentSpelling::None {
+                        Need::PyRepr
+                    } else {
+                        Need::ConsoleLine
+                    });
                 }
                 // A class value returned at `string` is its string conversion,
                 // which goes through the erased form.

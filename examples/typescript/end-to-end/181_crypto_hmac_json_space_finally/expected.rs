@@ -3022,8 +3022,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    smelt_check_output();
     loop {
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
         if done() { return true; }
         if smelt_fire_next_timers() {
@@ -4518,7 +4520,9 @@ fn smelt_fire_next_timers() -> bool {
         smelt_virtual_advance_to(exact_due);
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        smelt_check_output();
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
     }
     true
@@ -6264,6 +6268,80 @@ fn smelt_crypto_verify(algorithm: &(impl SmeltHostText + ?Sized), key: &SmeltCry
     Ok(expected.len() == signature.len() && expected.iter().zip(signature).fold(0_u8, |acc, (left, right)| acc | (left ^ right)) == 0)
 }
 
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
+}
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone)]
@@ -6440,36 +6518,36 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_36: JsString;
     let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(sign__module_main(JsString::from("macha"), SmeltUnion7::M0(JsString::from("secret lucky charm")))));
     tag = _smelt_tmp_2.await?;
-    let _ = { println!("{}", tag); };
+    let _ = { smelt_console_log(format_args!("{}", tag)); };
     let _smelt_tmp_5 = SmeltFuture::from_future_primed(Box::pin(get_key__module_main(SmeltUnion7::M0(JsString::from("secret lucky charm")))));
     key = _smelt_tmp_5.await?;
     let _smelt_tmp_7 = SmeltFuture::from_future_primed(Box::pin(verify__module_main(JsString::from("macha"), JsString::from("macha"), key.clone())));
     _smelt_tmp_8 = _smelt_tmp_7.await?;
     let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(verify__module_main(JsString::from("macha"), JsString::from("other"), key)));
     _smelt_tmp_10 = _smelt_tmp_9.await?;
-    let _ = { println!("{} {}", _smelt_tmp_8, _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_8, _smelt_tmp_10)); };
     _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
     _smelt_tmp_13 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_12.to_vec());
     let _smelt_tmp_14 = SmeltFuture::from_future_primed(Box::pin(sign__module_main(JsString::from("macha"), SmeltUnion7::M1(_smelt_tmp_13))));
     _smelt_tmp_15 = _smelt_tmp_14.await?;
-    let _ = { println!("{}", _smelt_tmp_15); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     _smelt_tmp_17 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![72.0, 105.0]; smelt_list_items }));
     _smelt_tmp_18 = { let smelt_units: Vec<u16> = _smelt_tmp_17.borrow().iter().map(|smelt_code| { let smelt_code = *smelt_code; if smelt_code.is_finite() { smelt_code.trunc().rem_euclid(65536.0) as u16 } else { 0 } }).collect(); JsString::from(smelt_units) };
-    let _ = { println!("{}", _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
     _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
     _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
     _smelt_tmp_22 = SmeltRecord::from([(JsString::from("first"), _smelt_tmp_20), (JsString::from("second"), _smelt_tmp_21)]);
     _smelt_tmp_23 = JsString::from(smelt_json_stringify(&_smelt_tmp_22.clone().into_smelt_unknown_with(|smelt_value| SmeltList::clone(&smelt_value).into_live_smelt_unknown())).expect("JSON serialization failed"));
     _smelt_tmp_24 = JsString::from(smelt_json_indent(&_smelt_tmp_23, &{ let smelt_width = (2.0) as f64; if smelt_width >= 1.0 { " ".repeat(smelt_width.min(10.0) as usize) } else { String::new() } }));
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
     _smelt_tmp_27 = JsString::from(smelt_json_text(&_smelt_tmp_26).expect("JSON serialization failed"));
     _smelt_tmp_28 = JsString::from(smelt_json_indent(&_smelt_tmp_27, &(JsString::from("--")).slice(0, 10).to_string_lossy()));
-    let _ = { println!("{}", _smelt_tmp_28); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     _smelt_tmp_30 = __smelt_fn_typed_6_0();
     let _smelt_tmp_31 = SmeltFuture::from_future_primed(Box::pin(cleanup_after__module_main(_smelt_tmp_30.clone())));
     _smelt_tmp_32 = _smelt_tmp_31.await?;
-    let _ = { println!("{}", _smelt_tmp_32); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };
     _smelt_tmp_34 = ::std::rc::Rc::new(move || { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
     ()
@@ -6478,11 +6556,11 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<(), Box<dyn std::error::Error>>>>>) });
     let _smelt_tmp_35 = SmeltFuture::from_future_primed(Box::pin(cleanup_after__module_main(_smelt_tmp_34.clone())));
     _smelt_tmp_36 = _smelt_tmp_35.await?;
-    let _ = { println!("{}", _smelt_tmp_36); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_36)); };
     let _smelt_tmp_38: JsString = rethrow_through__module_main(0.0);
-    let _ = { println!("{}", _smelt_tmp_38); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_38)); };
     let _smelt_tmp_40: JsString = rethrow_through__module_main(1.0);
-    let _ = { println!("{}", _smelt_tmp_40); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_40)); };
     return Ok(());
 }
 
