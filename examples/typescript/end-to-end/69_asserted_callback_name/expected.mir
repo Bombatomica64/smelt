@@ -3,11 +3,11 @@ class Checker fields [] constructor Some(FuncId(2)) methods [FuncId(1)]
 fn is_long (FuncId(0)) -> Bool
   locals
     %0 param value: String
-    %1 temp: Float
+    %1 temp: usize
     %2 temp: Bool
   bb0:
     %1 = len move %0
-    %2 = move %1 > 2.0
+    %2 = move %1 > 2
     return move %2
 
 fn matches (FuncId(1)) -> Bool

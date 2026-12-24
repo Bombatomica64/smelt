@@ -37,9 +37,7 @@ pub use decided_branch::DecidedBranch;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
-pub use index_bounds::{
-    BoundsReport, Certificate, CertifiedBounds, LpSolver, ProvenRead, QueryStats,
-};
+pub use index_bounds::InBoundsReads;
 pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
@@ -163,10 +161,13 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
-/// [`AppendInPlace`], [`IntegerRange`] and [`CapturedOperands`] once each.
+/// [`AppendInPlace`], [`IntegerRange`], [`CapturedOperands`] and
+/// [`InBoundsReads`] once each.
 ///
 /// [`AppendInPlace`] reads the settled shape of a text append, and splits a
 /// store in two where the fixpoint passes only remove statements.
+/// [`InBoundsReads`] is last: it needs the integers [`IntegerRange`] found, and
+/// a mark holds only where the read stays, which [`CapturedOperands`] changes.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
 /// into the fixpoint is a type error. It reasons about the final shape of every
@@ -292,6 +293,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;
+    budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     Ok(())
 }
 

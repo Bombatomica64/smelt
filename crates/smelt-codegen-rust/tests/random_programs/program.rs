@@ -291,16 +291,3 @@ pub(crate) struct Program {
     /// Which variables in scope at the end are printed, one bit each.
     pub(crate) tail: u32,
 }
-
-/// Whether `statements` hold a `continue`, of any loop.
-pub(crate) fn continues(statements: &[Stmt]) -> bool {
-    statements.iter().any(|statement| match statement {
-        Stmt::Continue(_) => true,
-        Stmt::If(_, then, other) => continues(then) || continues(other),
-        Stmt::IfPresent(_, body) | Stmt::Loop(_, _, body) => continues(body),
-        Stmt::Try(body, handler, last) => {
-            continues(body) || continues(handler) || last.as_deref().is_some_and(continues)
-        }
-        _ => false,
-    })
-}
