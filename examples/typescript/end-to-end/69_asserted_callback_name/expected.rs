@@ -945,7 +945,7 @@ impl Checker {
 use super::*;
 
 pub(crate) fn is_long(value: JsString) -> bool {
-    let _smelt_tmp_1: f64 = value.len() as f64;
-    let _smelt_tmp_2: bool = _smelt_tmp_1 > 2.0;
+    let _smelt_tmp_1: usize = value.len();
+    let _smelt_tmp_2: bool = _smelt_tmp_1 > 2;
     return _smelt_tmp_2;
 }

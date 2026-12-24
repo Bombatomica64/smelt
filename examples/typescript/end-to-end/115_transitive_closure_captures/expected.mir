@@ -151,7 +151,7 @@ closure ClosureId(5) -> String
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %3 = copy %1[copy %4]
+    %3 = copy %1[copy %4]!inb
     %7 = copy %2 == ""
     switch move %7 ? bb5 : bb6
   bb3:
