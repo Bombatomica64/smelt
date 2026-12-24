@@ -1203,6 +1203,12 @@ impl FunctionEmitter<'_> {
         })))
     }
 
+    /// Whether a value of type `ty` may be `null` and may be `undefined`.
+    fn holds_both_absences(&self, ty: TypeId) -> bool {
+        let (_, undefined, null) = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        undefined && null
+    }
+
     /// The function type `operand` holds and whether it may be absent, or
     /// `None` when it is neither a function nor an optional one.
     pub(super) fn function_slot(
@@ -1210,15 +1216,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
     ) -> Result<Option<(TypeId, bool)>, EmitError> {
         let ty = self.operand_ty(operand)?;
-        Ok(match self.mir.types.get(ty) {
-            Some(Type::Function(_)) => Some((ty, false)),
-            Some(Type::Optional(inner, _))
-                if matches!(self.mir.types.get(*inner), Some(Type::Function(_))) =>
-            {
-                Some((*inner, true))
-            }
-            _ => None,
-        })
+        let (present, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        Ok(
+            matches!(self.mir.types.get(present), Some(Type::Function(_)))
+                .then_some((present, undefined || null)),
+        )
     }
 
     /// The identity key behind `reference`, a reference to a stored function
@@ -1251,8 +1254,14 @@ impl FunctionEmitter<'_> {
     pub(super) fn optional_function_key(&self, operand: &Operand) -> Result<String, EmitError> {
         let key = match self.function_slot(operand)? {
             Some((function_ty, true)) => format!(
-                "{text}.as_ref().map(|smelt_fn| {pointer})",
-                text = self.operand_expr(operand)?.tight(),
+                "{text}{present}.map(|smelt_fn| {pointer})",
+                text = self.operand_value_place_expr(operand)?.tight(),
+                // `null` beside `undefined` is a second `Option`.
+                present = if self.holds_both_absences(self.operand_ty(operand)?) {
+                    ".as_ref().and_then(Option::as_ref)"
+                } else {
+                    ".as_ref()"
+                },
                 pointer = self.function_reference_key(&RustExpr::path("smelt_fn"), function_ty)?
             ),
             _ => format!(
@@ -2626,7 +2635,7 @@ impl FunctionEmitter<'_> {
         if let Some(text) = self.lifted_param_absence_expr(op, lhs, rhs)? {
             return Ok(text);
         }
-        if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs)? {
+        if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs, dest_ty)? {
             return Ok(text);
         }
         if let Some(text) = self.js_loose_equality_expr(op, lhs, rhs)? {
