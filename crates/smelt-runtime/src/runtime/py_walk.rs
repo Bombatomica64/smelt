@@ -10,11 +10,11 @@
 //~ the start (`seen`). A set's order is by hash in `CPython`, so what its loop
 //~ sees then is not defined: this one stops after as many members as there were.
 #[allow(dead_code)]
-fn smelt_py_next_position(set: bool, next: usize, end: usize, len: usize, size: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> {
+fn smelt_py_next_position(set: bool, next: usize, len: usize, size: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> {
     let message = if len != size {
         if set { "Set changed size during iteration" } else { "dictionary changed size during iteration" }
-    } else if next < end && seen >= size {
-        if set { return Ok(end); }
+    } else if next != usize::MAX && seen >= size {
+        if set { return Ok(usize::MAX); }
         "dictionary keys changed during iteration"
     } else {
         return Ok(next);
@@ -25,14 +25,14 @@ fn smelt_py_next_position(set: bool, next: usize, end: usize, len: usize, size: 
 // @smelt:item-end
 // @smelt:item smelt_py_collection_iterator when py_walk & iterator_result
 /// An iterator over a `dict` or `set` that holds `size` entries now.
-//~ `probe` answers the first position at or after another, the end and the
+//~ `probe` answers the first position at or after another and the
 //~ length; `at` reads the entry at a position.
 #[allow(dead_code)]
-fn smelt_py_collection_iterator<Y: 'static>(set: bool, size: usize, probe: impl Fn(usize) -> (usize, usize, usize) + 'static, at: impl Fn(usize) -> Option<Y> + 'static) -> SmeltGenerator<Y, (), ()> {
+fn smelt_py_collection_iterator<Y: 'static>(set: bool, size: usize, probe: impl Fn(usize) -> (usize, usize) + 'static, at: impl Fn(usize) -> Option<Y> + 'static) -> SmeltGenerator<Y, (), ()> {
     let (mut from, mut seen) = (0_usize, 0_usize);
     SmeltGenerator::new(move |_command| {
-        let (next, end, len) = probe(from);
-        let position = smelt_py_next_position(set, next, end, len, size, seen)?;
+        let (next, len) = probe(from);
+        let position = smelt_py_next_position(set, next, len, size, seen)?;
         Ok(at(position).map_or(SmeltGeneratorResult::Complete(()), |value| { from = position.saturating_add(1); seen = seen.saturating_add(1); SmeltGeneratorResult::Yielded(value) }))
     })
 }

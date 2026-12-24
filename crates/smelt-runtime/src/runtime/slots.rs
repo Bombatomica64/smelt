@@ -260,19 +260,19 @@ impl<T> SmeltSlots<T> {
         self.values.clear();
     }
 
-    //~ The position after the last value: the bound of a loop over the
-    //~ values, read again at every step.
-    #[inline]
+    //~ The position after the last value, the one the next value takes.
     fn end(&self) -> usize { self.places.end(self.values.len()) }
-    //~ The position of the first value at or after `from`, else `end()`. A loop
-    //~ asks from the position after one that held a value, so never past `end()`.
+    //~ The position of the first value at or after `from`; `usize::MAX`, which
+    //~ no value ever takes, when there is none. So a loop knows it is done from
+    //~ the position alone.
     #[inline]
     fn next_position(&self, from: usize) -> usize {
         match &self.places {
-            SmeltSlotPlaces::Near { first, kept: 0 } => from.max(*first),
+            SmeltSlotPlaces::Near { first, kept: 0 } => { let position = from.max(*first); if position - first < self.values.len() { position } else { usize::MAX } }
             SmeltSlotPlaces::Near { first, kept } => {
                 let from = from.saturating_sub(*first).min(smelt_top_slot(*kept));
-                first + from + (kept >> from).trailing_zeros() as usize
+                let bit = from + (kept >> from).trailing_zeros() as usize;
+                if bit == smelt_top_slot(*kept) { usize::MAX } else { first + bit }
             }
             SmeltSlotPlaces::Far(moved) => self.next_far_position(moved, from),
         }
@@ -285,7 +285,7 @@ impl<T> SmeltSlots<T> {
             slot = slot.max(moved.leading);
             while moved.holed.get(slot).is_some_and(Option::is_none) { slot += 1; }
         }
-        if slot < count { moved.position(slot) } else { moved.end }
+        if slot < count { moved.position(slot) } else { usize::MAX }
     }
     //~ The value at a position `next_position` answered.
     #[inline]

@@ -290,10 +290,7 @@ impl<T> Clone for SmeltJsSet<T> { fn clone(&self) -> Self { Self { id: self.id, 
 impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsSet<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let mut smelt_debug = formatter.debug_struct("SmeltJsSet"); smelt_debug.field("id", &self.id); if self.weak { smelt_debug.field("weak", &self.weak); } smelt_debug.field("entries", &self.store.borrow().entries).finish() } }
 
 impl<T> SmeltJsSet<T> {
-    //~ The positions of the members, read live (see `SmeltJsMap::smelt_end`).
-    #[allow(dead_code)]
-    #[inline]
-    fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
+    //~ The positions of the members, read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
     #[inline]
     fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }

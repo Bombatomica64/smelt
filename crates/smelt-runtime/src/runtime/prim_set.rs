@@ -45,10 +45,7 @@ pub struct SmeltPrimSet<T> {
 }
 
 impl<T> SmeltPrimSet<T> {
-    //~ The positions of the members, read live (see `SmeltJsMap::smelt_end`).
-    #[allow(dead_code)]
-    #[inline]
-    fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
+    //~ The positions of the members, read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
     #[inline]
     fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }

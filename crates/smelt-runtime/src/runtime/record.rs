@@ -147,10 +147,7 @@ impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> 
 
 impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> {
     //~ The positions of the record's source keys (internal `__smelt` keys
-    //~ skipped), read live (see `SmeltJsMap::smelt_end`).
-    #[allow(dead_code)]
-    #[inline]
-    fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
+    //~ skipped), read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
     #[inline]
     fn smelt_next_position(&self, from: usize) -> usize { let store = self.store.borrow(); let mut position = store.entries.next_position(from); while store.entries.at(position).is_some_and(|entry| entry.key.smelt_is_internal_key()) { position = store.entries.next_position(position + 1); } position }

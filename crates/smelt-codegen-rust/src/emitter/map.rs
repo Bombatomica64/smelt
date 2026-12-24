@@ -1339,7 +1339,7 @@ impl FunctionEmitter<'_> {
         let source = collection_text.delimited();
         Ok(RustExpr::chain(if checked {
             format!(
-                "{{ let smelt_source = {source}.clone(); let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.smelt_end(), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
+                "{{ let smelt_source = {source}.clone(); let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
             )
         } else {
             format!(
@@ -1361,7 +1361,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Emit `Rvalue::CollectionNext`: the first position at or after the start,
-    /// or after `after`, that holds an entry.
+    /// or after `after`, that holds an entry; `usize::MAX` when none does.
     pub(super) fn collection_next_expr(
         &self,
         collection: &Operand,
@@ -1391,9 +1391,8 @@ impl FunctionEmitter<'_> {
         let size_text = self.operand_expr(size)?;
         let seen_text = self.operand_expr(seen)?;
         Ok(RustExpr::chain(format!(
-            "smelt_py_next_position({set}, {next}, {end}, {len}, {size}, {seen})",
+            "smelt_py_next_position({set}, {next}, {len}, {size}, {seen})",
             next = next.delimited(),
-            end = source.clone().postfix(".smelt_end()").delimited(),
             len = source.postfix(".len()").delimited(),
             size = size_text.delimited(),
             seen = seen_text.delimited(),
@@ -1402,8 +1401,7 @@ impl FunctionEmitter<'_> {
 
     /// Emit `Rvalue::CollectionAt`: the item at a position a walk is at, through
     /// the collection's typed accessor (see [`Self::collection_iterator_expr`]).
-    /// The loop reads it only after testing the position against
-    /// `CollectionEnd`.
+    /// The loop reads it only where the walk goes on (`Rvalue::WalkGoesOn`).
     pub(super) fn collection_at_expr(
         &self,
         op: smelt_hir::DictProjectionOp,

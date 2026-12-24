@@ -146,13 +146,10 @@ impl<K: SmeltJsKeyEq, V> SmeltJsMapStore<K, V> {
 impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsMap<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let mut smelt_debug = formatter.debug_struct("SmeltJsMap"); smelt_debug.field("id", &self.id); if self.weak { smelt_debug.field("weak", &self.weak); } smelt_debug.field("entries", &self.store.borrow().entries).finish() } }
 
 impl<K, V> SmeltJsMap<K, V> {
-    //~ What a loop or an iterator over the map steps through: the position
-    //~ after the last entry, the first entry's position at or after `from`, and
+    //~ What a loop or an iterator over the map steps through: the first
+    //~ entry's position at or after `from` (`usize::MAX` when none is left), and
     //~ the key, value or entry at a position that answered. All are read live,
     //~ and a position outlives any removal (`SmeltSlots`).
-    #[allow(dead_code)]
-    #[inline]
-    fn smelt_end(&self) -> usize { self.store.borrow().entries.end() }
     #[allow(dead_code)]
     #[inline]
     fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }

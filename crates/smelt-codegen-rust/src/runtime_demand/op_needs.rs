@@ -712,7 +712,7 @@ impl RuntimeDemand {
             | Rvalue::DictCopy { .. }
             | Rvalue::RecordSpread { .. }
             | Rvalue::DictProjection { .. }
-            | Rvalue::CollectionEnd { .. }
+            | Rvalue::WalkGoesOn { .. }
             | Rvalue::CollectionNext { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }

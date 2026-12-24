@@ -218,7 +218,7 @@ impl ModuleBuilder<'_> {
             | ExprKind::DictContainsKey { .. }
             | ExprKind::DictRemoveKey { .. }
             | ExprKind::DictClear { .. }
-            | ExprKind::CollectionEnd { .. }
+            | ExprKind::WalkGoesOn { .. }
             | ExprKind::CollectionNext { .. }
             | ExprKind::CheckedCollectionNext { .. }
             | ExprKind::Len { .. }

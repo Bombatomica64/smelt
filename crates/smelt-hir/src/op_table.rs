@@ -2068,20 +2068,18 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
-            /// The end of a walk over a `Map`, `Set` or `dict`: one past the last
-            /// position an entry was added at. A loop over the collection
-            /// re-reads it at every step, so it reaches entries added while it
-            /// runs (see `CollectionNext`).
-            CollectionEnd {
-                /// Whether the collection is a set rather than a map.
-                set: [bool],
-                /// The collection.
-                collection: one,
+            /// Whether a walk over a `Map`, `Set` or `dict` is at an entry:
+            /// `CollectionNext` answered a position, not that nothing is left.
+            /// It reads only the position, never the collection.
+            WalkGoesOn {
+                /// The position the walk is at.
+                position: one,
             }
-                => (format!("collection_end set={set} {collection}"));
+                => (format!("walk_goes_on {position}"));
             /// The first position after `after` that still holds an entry, or
-            /// the first one of all without it; the `CollectionEnd` or more when
-            /// there is none. A position is the number of entries added before
+            /// the first one of all without it. When there is none the answer is
+            /// a position no entry ever has (`WalkGoesOn`). A loop asks after its
+            /// body ran, so it reaches entries added while it runs. A position is the number of entries added before
             /// this one: deleting never changes it, so a loop that holds one
             /// skips nothing and repeats nothing when entries go away under it.
             CollectionNext {
@@ -2112,8 +2110,8 @@ macro_rules! op_group_transcribed {
                 => (format!("checked_collection_next set={set} {collection} after {after} size={size} seen={seen}"));
             /// The key, value or `[key, value]` entry at a position of a `Map`
             /// or `dict`, or the member of a set, read live. A loop reads its
-            /// items this way, at a position `CollectionNext` answered below the
-            /// `CollectionEnd`, with no iterator object or resume call.
+            /// items this way, at a position where the walk goes on
+            /// (`WalkGoesOn`), with no iterator object or resume call.
             CollectionAt {
                 /// What the item is: a key, a value or an entry.
                 op: [$crate::DictProjectionOp],

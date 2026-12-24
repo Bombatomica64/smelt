@@ -1029,21 +1029,11 @@ impl LoweringCtx<'_> {
         let header = self.function.push_block(self.block()?.span);
         self.terminate(Terminator::Goto(header))?;
         self.switch_to(header);
-        let end = self.assign_temp(
-            position_ty,
-            span,
-            Rvalue::CollectionEnd {
-                set,
-                collection: collection(),
-            },
-        )?;
         let cond = self.assign_temp(
             self.loop_bool_ty,
             span,
-            Rvalue::Binary {
-                op: smelt_hir::BinOp::Lt,
-                lhs: Operand::Copy(Place::Local(at)),
-                rhs: end,
+            Rvalue::WalkGoesOn {
+                position: Operand::Copy(Place::Local(at)),
             },
         )?;
         let body_mir = self.function.push_block(self.hir_block(body_hir)?.span);

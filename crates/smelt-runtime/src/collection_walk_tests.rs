@@ -57,7 +57,6 @@ trait Walked {
     fn count(&self) -> usize;
     /// How many slots the storage has.
     fn slots(&self) -> usize;
-    fn end(&self) -> usize;
     fn next(&self, from: usize) -> usize;
     fn read(&self, position: usize) -> Option<(u16, usize)>;
 }
@@ -99,9 +98,6 @@ impl Walked for SmeltJsMap<f64, usize> {
     fn slots(&self) -> usize {
         self.store.borrow().entries.slot_count()
     }
-    fn end(&self) -> usize {
-        self.smelt_end()
-    }
     fn next(&self, from: usize) -> usize {
         self.smelt_next_position(from)
     }
@@ -135,9 +131,6 @@ impl Walked for SmeltJsMap<JsString, usize> {
     fn slots(&self) -> usize {
         self.store.borrow().entries.slot_count()
     }
-    fn end(&self) -> usize {
-        self.smelt_end()
-    }
     fn next(&self, from: usize) -> usize {
         self.smelt_next_position(from)
     }
@@ -170,9 +163,6 @@ impl Walked for SmeltJsSet<f64> {
     fn slots(&self) -> usize {
         self.store.borrow().entries.slot_count()
     }
-    fn end(&self) -> usize {
-        self.smelt_end()
-    }
     fn next(&self, from: usize) -> usize {
         self.smelt_next_position(from)
     }
@@ -203,9 +193,6 @@ impl Walked for SmeltPrimSet<u16> {
     }
     fn slots(&self) -> usize {
         self.store.borrow().entries.slot_count()
-    }
-    fn end(&self) -> usize {
-        self.smelt_end()
     }
     fn next(&self, from: usize) -> usize {
         self.smelt_next_position(from)
@@ -241,9 +228,6 @@ impl Walked for SmeltRecord<JsString, usize> {
     }
     fn slots(&self) -> usize {
         self.store.borrow().entries.slot_count()
-    }
-    fn end(&self) -> usize {
-        self.smelt_end()
     }
     fn next(&self, from: usize) -> usize {
         self.smelt_next_position(from)
@@ -352,7 +336,7 @@ fn check<W: Walked>(mut walked: W, actions: &[Action]) -> Result<(), TestCaseErr
                 let (place, from, at) = &mut loops[index];
                 let expected = specified.step(place);
                 let position = walked.next(*from);
-                let found = if position < walked.end() {
+                let found = if position != usize::MAX {
                     walked.read(position)
                 } else {
                     None
@@ -413,17 +397,25 @@ fn a_queue_stays_small() {
 #[test]
 fn a_python_walk_raises_when_the_size_changed() {
     let step = |set, next, len, seen| {
-        smelt_py_next_position(set, next, 5, len, 3, seen).map_err(|error| error.to_string())
+        smelt_py_next_position(set, next, len, 3, seen).map_err(|error| error.to_string())
     };
     assert_eq!(step(false, 2, 3, 2), Ok(2), "same size: go on");
-    assert_eq!(step(false, 5, 3, 3), Ok(5), "nothing left: stop");
+    assert_eq!(
+        step(false, usize::MAX, 3, 3),
+        Ok(usize::MAX),
+        "nothing left: stop"
+    );
     assert_eq!(
         step(false, 4, 3, 3),
         Err("dictionary keys changed during iteration".to_owned())
     );
-    assert_eq!(step(true, 4, 3, 3), Ok(5), "a set stops after its members");
     assert_eq!(
-        step(false, 5, 2, 3),
+        step(true, 4, 3, 3),
+        Ok(usize::MAX),
+        "a set stops after its members"
+    );
+    assert_eq!(
+        step(false, usize::MAX, 2, 3),
         Err("dictionary changed size during iteration".to_owned()),
         "also at the end"
     );
