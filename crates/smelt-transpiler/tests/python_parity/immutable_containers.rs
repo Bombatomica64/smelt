@@ -23,3 +23,10 @@ fn variable_tuples() -> TestResult {
         "a set[tuple[int, ...]] should hold typed tuples",
     )
 }
+
+/// `str.join` reads any iterable of strings: a dict's keys, a set, a tuple, a
+/// `str`, a deque, a generator.
+#[test]
+fn join_iterables() -> TestResult {
+    verified_program("join_iterables").map(|_sources| ())
+}
