@@ -833,7 +833,7 @@ impl<T> SmeltSlotPlaces<T> {
     fn position(&self, slot: usize) -> usize { match self { Self::Plain => slot, Self::Near { first, kept: 0 } => first + slot, Self::Near { first, kept } => first + smelt_slot_bit(*kept, slot), Self::Far(moved) => moved.position(slot) } }
     fn forget(&mut self, slot: usize, count: usize) {
         if let Self::Far(moved) = self && slot + 1 == count { moved.truncate(slot); return; }
-        if let Self::Plain = self { *self = Self::Near { first: 0, kept: 0 }; }
+        if matches!(self, Self::Plain) { *self = Self::Near { first: 0, kept: 0 }; }
         let left = match &*self {
             Self::Near { first, kept } if *kept != 0 || count < 64 => {
                 let kept = if *kept == 0 { smelt_dense_slots(count) } else { *kept };

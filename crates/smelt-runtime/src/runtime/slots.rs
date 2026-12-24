@@ -128,7 +128,7 @@ impl<T> SmeltSlotPlaces<T> {
     //~ Forget `slot`, one of `count` slots without a hole.
     fn forget(&mut self, slot: usize, count: usize) {
         if let Self::Far(moved) = self && slot + 1 == count { moved.truncate(slot); return; }
-        if let Self::Plain = self { *self = Self::Near { first: 0, kept: 0 }; }
+        if matches!(self, Self::Plain) { *self = Self::Near { first: 0, kept: 0 }; }
         let left = match &*self {
             Self::Near { first, kept } if *kept != 0 || count < 64 => {
                 let kept = if *kept == 0 { smelt_dense_slots(count) } else { *kept };
