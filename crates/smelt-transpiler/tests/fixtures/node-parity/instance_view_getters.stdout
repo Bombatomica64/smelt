@@ -45,3 +45,13 @@ low -3 done 572
 2 3
 4 4
 11 12 true
+0
+2
+caught Error: tired
+caught Error: tired
+3
+caught Error: bad
+8
+[ 9, 3, 6 ]
+caught Error: bad
+4

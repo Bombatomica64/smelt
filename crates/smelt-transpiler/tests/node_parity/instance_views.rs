@@ -45,7 +45,13 @@ fn instance_view_writes() -> TestResult {
 fn instance_view_getters() -> TestResult {
     verify_node_parity_with(
         "instance_view_getters",
-        &["computed.ts", "order.ts", "direct.ts", "literals.ts"],
+        &[
+            "computed.ts",
+            "order.ts",
+            "direct.ts",
+            "literals.ts",
+            "guarded.ts",
+        ],
     )
 }
 

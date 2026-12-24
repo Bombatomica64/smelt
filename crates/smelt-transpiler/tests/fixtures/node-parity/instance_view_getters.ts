@@ -3,3 +3,4 @@ import "./computed.ts";
 import "./order.ts";
 import "./direct.ts";
 import "./literals.ts";
+import "./guarded.ts";
