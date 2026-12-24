@@ -4,7 +4,7 @@
 use super::*;
 use crate::emitter::local_binding::{CellUpgrade, LocalBinding, SharedCell};
 use crate::emitter::local_declaration::predeclared_locals_for_function;
-use crate::emitter::{typeof_str_locals, vec_list_locals};
+use crate::emitter::{code_unit_locals, typeof_str_locals, vec_list_locals};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use std::borrow::Cow;
@@ -41,6 +41,7 @@ impl<'mir> FunctionEmitter<'mir> {
             declared_locals: RefCell::new(declared_locals),
             predeclared_locals,
             static_typeof_str_locals: typeof_str_locals::static_typeof_str_locals(mir, function),
+            code_unit_locals: code_unit_locals::code_unit_locals(mir, function),
             vec_list_locals: context
                 .frame_owned_lists(mir, smelt_mir::BodyKey::Function(function.id))
                 .map_or_default(|owned| vec_list_locals::vec_list_locals(mir, function, owned)),
@@ -75,6 +76,7 @@ impl<'mir> FunctionEmitter<'mir> {
             deferred_capture_cells: RefCell::new(HashSet::new()),
             receiver_snapshot_slots: std::cell::OnceCell::new(),
             static_typeof_str_locals: HashSet::new(),
+            code_unit_locals: HashMap::new(),
             vec_list_locals: HashSet::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),

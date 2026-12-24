@@ -79,7 +79,7 @@ mod validate;
 pub mod value_flow;
 
 pub use closure_sites::{ClosureSite, SiteLookup, sync_capture_sources};
-pub use compile::{CompileError, CompileOptions, Compiled, compile, compile_observed};
+pub use compile::{CompileError, compile, compile_observed};
 pub use format::format_compact;
 pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,

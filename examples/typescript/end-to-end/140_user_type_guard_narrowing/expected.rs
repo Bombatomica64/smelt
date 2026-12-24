@@ -25,53 +25,28 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
 fn smelt_console_number<N: ::std::borrow::Borrow<f64>>(value: N) -> String { let value = *value.borrow(); if value == 0.0 && value.is_sign_negative() { return "-0".to_owned(); } smelt_number_to_string(value) }
+
+/// The shortest decimal digits that read back as `magnitude`, a finite number
+/// above zero, and the exponent that puts it at `d.ddd × 10^exponent`.
+fn smelt_shortest_digits(magnitude: f64) -> (String, i32) {
+    let mut buffer = ::ryu_js::Buffer::new();
+    let text = buffer.format_finite(magnitude);
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let written = [whole, fraction].concat();
+    let digits = written.trim_start_matches('0');
+    let point = i32::try_from(whole.len()).unwrap_or(0) - i32::try_from(written.len() - digits.len()).unwrap_or(0);
+    (digits.trim_end_matches('0').to_owned(), exponent.parse::<i32>().unwrap_or(0) + point - 1)
+}
 
 /// The digits of a positive finite `value` rounded to `count` significant
 /// digits the way `Number.prototype.toPrecision` rounds: to nearest, an
@@ -97,24 +72,8 @@ fn smelt_number_round_significant(value: f64, count: usize) -> (Vec<u8>, i32) {
 
 /// `Number.prototype.toFixed(digits)` with `digits` already checked to be in `0..=100`.
 fn smelt_number_to_fixed(value: f64, digits: usize) -> String {
-    if !value.is_finite() || value.abs() >= 1e21 { return smelt_number_to_string(value); }
-    let sign = if value < 0.0 { "-" } else { "" };
-    let magnitude = value.abs();
-    let probe = format!("{magnitude:.probe_digits$}", probe_digits = digits + 1);
-    if !probe.ends_with('5') { return format!("{sign}{magnitude:.digits$}"); }
-    let exact = format!("{magnitude:.1100}");
-    let (whole, fraction) = exact.split_once('.').unwrap_or((exact.as_str(), ""));
-    let mut kept: Vec<u8> = whole.bytes().chain(fraction.bytes().take(digits)).collect();
-    if fraction.as_bytes()[digits] >= b'5' {
-        let mut carry = true;
-        for digit in kept.iter_mut().rev() {
-            if *digit == b'9' { *digit = b'0'; } else { *digit += 1; carry = false; break; }
-        }
-        if carry { kept.insert(0, b'1'); }
-    }
-    let point = kept.len() - digits;
-    let text = String::from_utf8_lossy(&kept);
-    if digits == 0 { format!("{sign}{text}") } else { format!("{sign}{}.{}", &text[..point], &text[point..]) }
+    if !value.is_finite() { return smelt_number_to_string(value); }
+    ::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)).to_owned()
 }
 
 /// `Number.prototype.toExponential(digits)`, `digits` checked to be in `0..=100`;
@@ -128,9 +87,8 @@ fn smelt_number_to_exponential(value: f64, digits: Option<usize>) -> String {
     } else if let Some(digits) = digits {
         smelt_number_round_significant(magnitude, digits + 1)
     } else {
-        let text = smelt_shortest_exponential(magnitude);
-        let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-        (mantissa.bytes().filter(u8::is_ascii_digit).collect(), exponent.parse().unwrap_or(0))
+        let (digits, exponent) = smelt_shortest_digits(magnitude);
+        (digits.into_bytes(), exponent)
     };
     let mantissa = String::from_utf8_lossy(&mantissa);
     let point = if mantissa.len() > 1 { format!("{}.{}", &mantissa[..1], &mantissa[1..]) } else { mantissa.into_owned() };
@@ -5373,7 +5331,7 @@ pub(crate) fn length_or(value: SmeltUnion15, big: bool) -> f64 {
     let mut _smelt_tmp_3: bool;
     let mut _smelt_tmp_4: bool;
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_6: f64;
+    let _smelt_tmp_6: usize;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: f64;
     let _smelt_tmp_11: bool;
@@ -5384,8 +5342,8 @@ pub(crate) fn length_or(value: SmeltUnion15, big: bool) -> f64 {
     let mut _smelt_tmp_4: bool = false;
     if _smelt_tmp_3 {
     _smelt_tmp_5 = match value.clone() { SmeltUnion15::M0(value) => value, SmeltUnion15::M1(_) => smelt_throw_union_arm("string", "number") };
-    _smelt_tmp_6 = _smelt_tmp_5.len() as f64;
-    _smelt_tmp_4 = _smelt_tmp_6 > 2.0;
+    _smelt_tmp_6 = _smelt_tmp_5.len();
+    _smelt_tmp_4 = _smelt_tmp_6 > 2;
     } else {
     _smelt_tmp_4 = false;
     }

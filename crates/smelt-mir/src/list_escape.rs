@@ -1473,6 +1473,7 @@ macro_rules! define_list_facts {
                 | Rvalue::Closure { .. }
                 | Rvalue::GlobalGet { .. }
                 | Rvalue::GlobalSet { .. }
+                | Rvalue::GlobalTextPush { .. }
                 | Rvalue::Await(..) => false,
             }
         }
@@ -1511,6 +1512,7 @@ macro_rules! define_list_facts {
                 | Rvalue::Closure { .. }
                 | Rvalue::GlobalGet { .. }
                 | Rvalue::GlobalSet { .. }
+                | Rvalue::GlobalTextPush { .. }
                 | Rvalue::Await(..) => false,
             }
         }
@@ -1547,6 +1549,7 @@ macro_rules! define_list_facts {
                 // Scalar-producing inspections of arbitrary values.
                 Rvalue::Binary { lhs, rhs, .. } => vec![(lhs, READ), (rhs, READ)],
                 Rvalue::Unary { operand, .. } => vec![(operand, READ)],
+                Rvalue::GlobalTextPush { piece, .. } => vec![(piece, READ)],
                 // Genuine escapes, named explicitly so the reported reason distinguishes
                 // "really escapes" from "could not prove otherwise". The verdict would
                 // be the same without these arms; only the reason label would blur.

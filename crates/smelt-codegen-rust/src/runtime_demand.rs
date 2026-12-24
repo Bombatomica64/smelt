@@ -407,6 +407,8 @@ declare_needs! {
     Int32Values,
     /// Python's number formatting.
     PythonNumberFormat,
+    /// The shortest digits of a number, apart from any layout.
+    ShortestDigits,
     /// `Number.prototype`'s formatting methods (`toFixed`, `toPrecision`,
     /// `toExponential`, `toString(radix)`).
     NumberMethods,
@@ -499,6 +501,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
+    (Need::PythonNumberFormat, &[Need::ShortestDigits]),
+    (Need::NumberMethods, &[Need::ShortestDigits]),
     (Need::PyRepr, &[Need::PythonNumberFormat]),
     (
         Need::ErasedPatternCall,
@@ -882,6 +886,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PyException,
     Need::PyRepr,
     Need::PythonNumberFormat,
+    Need::ShortestDigits,
 ];
 
 /// The closed set of everything one program demands of the runtime.
@@ -2080,6 +2085,8 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
     ]
     .into_iter()
     .filter_map(|(need, dependency)| demand.has(need).then_some(dependency))
+    // The number helper has no need of its own: every crate holds it.
+    .chain([BackendDependency::RyuJs])
     .fold(Vec::new(), |mut dependencies, dependency| {
         // Two needs may link one crate (a JavaScript `bigint` and a Python
         // `int` both link `num-bigint`); the manifest names it once.

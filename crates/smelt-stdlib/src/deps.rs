@@ -110,6 +110,10 @@ pub enum BackendDependency {
     /// rather than hand-roll the unsafe list. A program with no bounded
     /// `lru_cache` pays for none of it.
     Lru,
+    /// `ryu-js` for the text of a number: the ECMA-262 `Number::toString` and
+    /// `toFixed` rules, which Rust's own float formatting does not follow. The
+    /// number helper is in every generated crate, so this one is too.
+    RyuJs,
 }
 
 /// One crate a generated manifest depends on, as the runtime text that uses it
@@ -210,7 +214,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
@@ -232,6 +236,7 @@ impl BackendDependency {
         Self::IndexMap,
         Self::IcuCollator,
         Self::Lru,
+        Self::RyuJs,
     ];
 
     /// The crates this dependency brings into a generated manifest.
@@ -366,6 +371,10 @@ impl BackendDependency {
             }
             Self::Lru => {
                 const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("lru", "0.18")];
+                CRATES
+            }
+            Self::RyuJs => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("ryu-js", "1")];
                 CRATES
             }
         }

@@ -343,7 +343,7 @@ impl FunctionEmitter<'_> {
         to: TypeId,
     ) -> Result<Option<Way>, EmitError> {
         let own = self.render_scope();
-        let held = value.delimited().to_string();
+        let held = value.delimited().to_owned();
         if self.rust_type(from, false, &own.substitution())?
             == self.rust_type(to, false, &own.substitution())?
         {
@@ -542,8 +542,8 @@ impl FunctionEmitter<'_> {
         };
         let undefined = absent(Absence::Undefined, to_undefined)?;
         let null = absent(Absence::Null, to_null)?;
-        let held = value.delimited().to_string();
-        let present = present.delimited().to_string();
+        let held = value.delimited().to_owned();
+        let present = present.delimited().to_owned();
         let text = match (from_undefined, from_null) {
             (false, false) => RustExpr::atom(present),
             (true, false) => RustExpr::atom(format!(

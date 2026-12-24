@@ -109,7 +109,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Bool | Type::Int | Type::Float | Type::String) => None,
             _ => Some(self.erase_rendered(&RustExpr::path("smelt_value"), item)?),
         };
-        Ok(Some((self.js_type_name(item).to_string(), erase)))
+        Ok(Some((self.js_type_name(item), erase)))
     }
 
     /// Whether a link carries a list of `item`s: `crate::list_links::links_source`,
@@ -344,7 +344,7 @@ impl FunctionEmitter<'_> {
                 } if *dest == local => Some((list, false)),
                 _ => None,
             });
-        let Some((list, last)) = taken else {
+        let Some((list, at_end)) = taken else {
             return Ok(None);
         };
         let (Some(base), Some(&Type::List(item))) =
@@ -355,7 +355,7 @@ impl FunctionEmitter<'_> {
         let text = self.local_value(base)?;
         Ok(self
             .writes_through_group(&text, item)?
-            .then(|| format!("{}.drop_item({last});", text.tight())))
+            .then(|| format!("{}.drop_item({at_end});", text.tight())))
     }
 
     /// The element of `list` at `index`, as an `Option`: read from its buffer,

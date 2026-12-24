@@ -28,7 +28,7 @@ use crate::emitter::EmitContext;
 
 /// Who holds a list at the place that takes it at another element type.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Holders {
+pub enum Holders {
     /// The callee, which only reads it, while the call runs.
     ReadOnly,
     /// The place it is moved to, and nobody else.
@@ -42,7 +42,7 @@ pub(crate) enum Holders {
 /// that holds the list and the type of the slot. Part of the representation
 /// plan (`emitter::plan`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ListHolders(HashMap<(BodyKey, LocalId, TypeId), Holders>);
+pub struct ListHolders(HashMap<(BodyKey, LocalId, TypeId), Holders>);
 
 impl ListHolders {
     /// Read them off every body of `mir`.

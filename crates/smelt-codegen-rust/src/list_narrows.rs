@@ -29,7 +29,7 @@ use crate::emitter::EmitContext;
 
 /// The element types of the lists read out of an erased value whose writes the
 /// erased value must see (see the module comment).
-pub(crate) fn written_elements(mir: &Mir, context: &EmitContext) -> HashSet<TypeId> {
+pub fn written_elements(mir: &Mir, context: &EmitContext) -> HashSet<TypeId> {
     let written = elements_written(mir, context);
     if written.is_empty() {
         return written;

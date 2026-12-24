@@ -1,0 +1,59 @@
+# In-bounds list reads
+
+A TypeScript list read `xs[i]` is total: an index outside `0..len` answers `undefined`. The Rust for
+that is `xs.borrow().get(i).cloned().unwrap_or_else(|| missing)`. A hand port writes `xs[i]` where the
+loop proves the index in range. The MIR pass `InBoundsReads` makes that proof, marks the read
+`IndexBounds::ProvenInBounds` (printed `xs[i]!inb`), and codegen emits `xs.borrow()[i]`, with
+`.clone()` when the element is not a number or a `bool`.
+
+| Concern | Where |
+| --- | --- |
+| Pass entry, requirements | `crates/smelt-mir/src/opt/index_bounds/mod.rs` |
+| Difference bounds: facts `x - y <= c`, closure, join, widening | `crates/smelt-mir/src/opt/index_bounds/zone.rs` |
+| MIR to facts, kill rules, guards (trusted) | `crates/smelt-mir/src/opt/index_bounds/transfer.rs` |
+| Fixpoint and marking | `crates/smelt-mir/src/opt/index_bounds/flow.rs` |
+| Proofs of the rules, on a model | `proofs/`, `docs/antt-proofs.md` |
+| Codegen | `crates/smelt-codegen-rust/src/emitter/in_bounds.rs` |
+| Example, with negative controls | `examples/typescript/end-to-end/207_certified_in_bounds/` |
+
+## Requirements
+
+- **Behavioral.** A read is marked only if on every run reaching it the index is an integer with
+  `0 <= index <= len - 1`. Then `get(i).cloned().unwrap_or_else(m)` and `[i].clone()` return the same
+  value (an in-range hole is the hole value both ways).
+- **Type preservation.** No type changes; only the spelling of the read does.
+- **Failure mode.** Codegen keeps Rust's checked `[]`, never `get_unchecked`: a wrong fact is a panic,
+  never a wrong value or undefined behavior.
+
+## Why it is sound
+
+1. **Variables are integers.** They are the `FixedInt` locals and one length per list local.
+   `IntegerRange` retypes a local only after proving every value it takes is an integer in
+   `[-2^53, 2^53]`, so `+`, `-` and comparisons on it are exact. A length and a `usize` are never
+   negative. An unproven `number` (`n = 2.5`) is never a variable.
+2. **Facts are true of every run.** `x = c`, `x = y + c` and `x = len xs` say exactly what `x` is.
+   `x = a + b` and `x = a - b` say what the bounds of one operand give between `x` and the other. A
+   guard `a < b` is `a - b <= -1` on the taken edge and its negation on the other; `!=` says nothing.
+   Any other definition forgets the variable.
+3. **Kill rules (whitelist).** A statement is neutral only if it is a copy, a constant, an operator or
+   primitive cast on primitive operands, a `len`, a fresh list literal, or an element read of a list.
+   Everything else forgets the length of every list that is not *confined* and of every list it
+   names: a call, an await, a callback, a field read (it may be a getter), a store (past the end it
+   grows the list), `xs.length = n` (it may cut or grow it), and any future `Rvalue` variant. A
+   confined list (`list_escape`: one name for its whole lifetime, no handle leaving the frame) can
+   only change length through a statement naming it. An alias `const ys = xs` makes both non-confined.
+4. **Merges and loops.** A merge keeps what every incoming state gives. A loop head keeps the facts of
+   its first entry that every iteration keeps, and weakens a broken one to `-1`, then `0`, then
+   nothing. The last round checked every fact against every incoming edge. A body that does not
+   settle in 40 rounds gets no marks. Exception handler entries start from what the types say.
+
+Not proved, and so trusted: points 1 to 3 as the Rust implements them, and that `zone.rs` does what the
+model does. The shared cases in `proofs/cases/zones.json` test the last.
+
+## What is not covered (left total)
+
+Python bodies (a miss must still raise `IndexError`), generators, string reads, element stores, reads
+with an unproven `number` or a constant index, `Math.floor` midpoints and multiplications (not integer
+forms `IntegerRange` proves), reads inside a fused dictionary update, and lists reached through a field
+or a global. A sum of two variables keeps only what their bounds say at that point: a guard after
+`end = n - k` that first bounds `k` says nothing about `end`.

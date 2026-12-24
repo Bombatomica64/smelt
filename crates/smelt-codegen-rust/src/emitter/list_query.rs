@@ -169,7 +169,7 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(RustExpr::atom(format!(
                     "{{ let smelt_needle = {needle}; {found} }}",
-                    found = scan(&matches.to_string()).delimited()
+                    found = scan(&matches).delimited()
                 )));
             }
             if self.list_item_uses_same_value_zero(element_ty) {
