@@ -406,13 +406,10 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         callee_emission_scope: Option<&HashSet<Symbol>>,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(argument) = args.get(index) else {
+        let Some(place) = args.get(index).and_then(Self::named_place) else {
             return Ok(None);
         };
-        let Some(place) = Self::named_place(argument) else {
-            return Ok(None);
-        };
-        let in_cell = self.operand_reads_through_ref_cell(argument);
+        let in_cell = self.place_is_in_cell(place)?;
         let mentions = args
             .iter()
             .filter(|arg| Self::named_place(arg) == Some(place))
@@ -435,6 +432,17 @@ impl FunctionEmitter<'_> {
         } else {
             format!("&mut {handle}", handle = handle.tight())
         })))
+    }
+
+    /// Whether `place`, a local or a field, is read through a cell's guard: a
+    /// binding that closures share, here or in the function around this one, or
+    /// a field of a reference class.
+    fn place_is_in_cell(&self, place: &Place) -> Result<bool, EmitError> {
+        let root = match place {
+            Place::Local(local) | Place::Field { base: local, .. } => *local,
+            Place::Index { .. } | Place::Global { .. } => return Ok(false),
+        };
+        Ok(self.place_is_reference_class_field(place) || self.local_shared_cell(root)?.is_some())
     }
 
     /// The local or field `operand` names.
