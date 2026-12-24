@@ -352,7 +352,7 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .map(|item| {
                     if let Some(set_item_ty) = item_ty {
-                        if matches!(self.mir.types.get(set_item_ty), Some(Type::Function(_))) {
+                        if self.holds_function(set_item_ty) {
                             return self.function_value_at_slot(item, set_item_ty);
                         }
                         self.value_at_type(item, set_item_ty)
@@ -425,7 +425,7 @@ impl FunctionEmitter<'_> {
                                 &self.operand_expr(key)?,
                                 self.operand_ty(key)?,
                             )?
-                        } else if matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
+                        } else if self.holds_function(key_ty) {
                             self.function_value_at_slot(key, key_ty)?
                         } else {
                             self.value_at_type(key, key_ty)?
@@ -434,7 +434,7 @@ impl FunctionEmitter<'_> {
                         self.operand_expr(key)?
                     };
                     let value_text = if let Some((_, value_ty)) = dict_types {
-                        if matches!(self.mir.types.get(value_ty), Some(Type::Function(_))) {
+                        if self.holds_function(value_ty) {
                             self.function_value_at_slot(entry_value, value_ty)?
                                 .into_string()
                         } else {

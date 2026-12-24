@@ -534,8 +534,9 @@ impl ModuleBuilder<'_> {
         }
         let iter = self.for_iterable(raw_iter, body);
         let iter_ty = Self::expr_ty(body, iter);
+        let span_of_iter = self.span(for_stmt.iter.range());
         let item_ty = self
-            .iter_item_type(iter_ty)
+            .iter_item_type(iter_ty, span_of_iter)?
             .unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
         // A loop variable a nested function or lambda reads is one variable
         // of the enclosing scope, assigned each iteration: the closure sees

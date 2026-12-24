@@ -473,6 +473,11 @@ impl FunctionEmitter<'_> {
         self.rendered_at_type(&selected, *inner, dest_ty, &self.render_scope())
     }
 
+    /// Whether every value of `ty` is `null` or `undefined`.
+    fn is_only_absent(&self, ty: TypeId) -> bool {
+        self.is_bare_absent(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
+    }
+
     /// Emits TypeScript nullish coalescing for optional operands.
     pub(super) fn optional_coalesce_expr(
         &self,
@@ -481,6 +486,10 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let optional_ty = self.operand_ty(optional)?;
+        // A value that can only be absent always takes the fallback.
+        if self.is_only_absent(optional_ty) {
+            return self.value_at_type(fallback, dest_ty);
+        }
         if self.has_dynamic_shape(optional_ty) {
             // The nullish `match` operates on the erased `SmeltUnknown` form. A
             // concrete-union operand stores a tagged enum, so both the scrutinee
@@ -623,6 +632,11 @@ impl FunctionEmitter<'_> {
                 // (`Some(value.unwrap_or(0.0))`), or dropped the value entirely
                 // for an inner type with no default (a function).
                 if matches!(self.mir.types.get(fallback_ty), Some(Type::None(_))) {
+                    return self.value_at_type(optional, dest_ty);
+                }
+                // The same for a fallback typed `undefined` under an absence of
+                // its own (`error?: undefined`).
+                if self.is_only_absent(fallback_ty) {
                     return self.value_at_type(optional, dest_ty);
                 }
                 if self.has_dynamic_shape(fallback_ty) {

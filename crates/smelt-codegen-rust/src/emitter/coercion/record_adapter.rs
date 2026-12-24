@@ -978,8 +978,13 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let target_name = self.type_rust_name(target)?;
+        let mut admitting =
+            crate::stray_storage::admitting_text(self.mir, self.context, source_value);
+        if !admitting.is_empty() {
+            admitting = format!("drop(smelt_record_map.clone(){admitting}); ");
+        }
         Ok(Some(RustExpr::atom(format!(
-            "match smelt_record_map.smelt_origin::<{target_name}>() {{ Some(smelt_origin) => smelt_origin, None => {{ let smelt_rebuilt = {rebuild}; smelt_record_map.smelt_adopt_typed(&smelt_rebuilt, move |smelt_value: SmeltUnknown| {wrap}, |smelt_typed| {unwrap}); smelt_rebuilt }} }}",
+            "match smelt_record_map.smelt_origin::<{target_name}>() {{ Some(smelt_origin) => smelt_origin, None => {{ let smelt_rebuilt = {rebuild}; smelt_record_map.smelt_adopt_typed(&smelt_rebuilt, move |smelt_value: SmeltUnknown| {wrap}, |smelt_typed| {unwrap}); {admitting}smelt_rebuilt }} }}",
             rebuild = rebuild.delimited(),
             wrap = wrap.delimited(),
             unwrap = unwrap.delimited()

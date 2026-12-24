@@ -5491,7 +5491,7 @@ pub(crate) fn lookup(value: SmeltUnion9) -> JsString {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: f64;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnion9::M1(_));
+    let _smelt_tmp_1: bool = match &value.clone() { SmeltUnion9::M1(smelt_instance) => !smelt_instance.is_weak(), _ => false };
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match value { SmeltUnion9::M1(value) => value, SmeltUnion9::M0(_) => smelt_throw_union_arm("object", "number") };
     _smelt_tmp_3 = _smelt_tmp_2.len() as f64;
