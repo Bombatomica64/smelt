@@ -26,7 +26,7 @@ fn super_runs_the_property_of_the_class_above() -> TestResult {
 
 /// Behaviour, against `CPython`: under `from __future__ import annotations` a
 /// property has the type its function is annotated with: an optional union of
-/// classes, a dictionary of lists, an optional integer with a setter.
+/// classes, a dictionary of lists, an optional integer.
 ///
 /// Type preservation: no property answers a class named after its annotation.
 #[test]
@@ -36,5 +36,19 @@ fn a_property_has_its_annotated_type() -> TestResult {
         program
             .contains("fn __smelt_get_names(&self) -> SmeltRecord<String, SmeltList<SmeltPyInt>>"),
         format!("`names` keeps its declared type:\n{program}"),
+    )
+}
+
+/// Behaviour, against `CPython`: a property with a setter keeps the annotated
+/// type on both sides, also read through `super()`.
+///
+/// Type preservation: the setter takes the optional integer it declares.
+#[test]
+fn a_property_setter_has_its_annotated_type() -> TestResult {
+    let program = verified_program("super_property_setters")?;
+    ensure(
+        program.contains("fn __smelt_set_size(&mut self, value: Option<SmeltPyInt>)")
+            || program.contains("fn __smelt_set_size(&self, value: Option<SmeltPyInt>)"),
+        format!("`size` is set at its declared type:\n{program}"),
     )
 }

@@ -10,10 +10,6 @@ class Base:
     def size(self) -> int:
         return self.raw
 
-    @size.setter
-    def size(self, value: int) -> None:
-        self.raw = value * 2
-
     def run(self, k: int) -> int:
         return self.raw * k
 

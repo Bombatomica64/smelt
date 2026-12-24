@@ -531,8 +531,8 @@ impl FunctionEmitter<'_> {
                         return Err(EmitError::new("a static method is not a static method"));
                     };
                     // The base's method runs with this class as its `this`.
-                    let receiver = matches!(member, StaticMember::Super(_)).then_some(class);
-                    let call = self.class_static_method_call(site(target), owner, receiver)?;
+                    let run_as = matches!(member, StaticMember::Super(_)).then_some(class);
+                    let call = self.class_static_method_call(site(target), owner, run_as)?;
                     let source_ty = self
                         .call_monomorphization(site(target))?
                         .map_or(target.return_ty, |pinned| pinned.return_ty);

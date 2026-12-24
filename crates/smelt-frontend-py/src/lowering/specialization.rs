@@ -464,7 +464,7 @@ impl ModuleBuilder<'_> {
     /// The function `item` when it is the `@property` (`half` `get`) or
     /// setter (`set`) method of the property `name`
     /// ([`Self::rename_materialized_descriptor_callable`]).
-    fn property_accessor(&self, item: ItemId, half: &str, name: &str) -> Option<&smelt_hir::Function> {
+    fn property_accessor(&self, item: ItemId, half: &str, name: &str) -> Option<&Function> {
         let Item::Function(function) = self.item_ref(item) else {
             return None;
         };
