@@ -134,7 +134,7 @@ async fn run (FuncId(7)) -> None
     %17 = copy %15 < move %16
     switch move %17 ? bb6 : bb8
   bb6:
-    %1 = copy %14[copy %15]
+    %1 = copy %14[copy %15]!inb
     %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
     %20 = "" + move %2
