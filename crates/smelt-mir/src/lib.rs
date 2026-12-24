@@ -39,6 +39,8 @@ mod compile;
 pub mod definite_assignment;
 /// Compact MIR formatting utilities.
 mod format;
+/// Which member reads can run a getter.
+mod getters;
 pub mod index;
 /// Which list element reads may hold the list's borrow across the code their statement runs.
 pub mod list_borrow;

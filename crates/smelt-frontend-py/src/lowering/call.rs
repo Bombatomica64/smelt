@@ -668,18 +668,18 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         if call.arguments.keywords.is_empty() {
-            return call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect();
+            let mut args = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+            for (arg, param) in args.iter_mut().zip(self.parameter_types(callee)) {
+                *arg = self.float_at_slot(*arg, param, body)?;
+            }
+            return Ok(args);
         }
         let label = callee.label;
         let span = self.span(call.range());
         let Some(Item::Function(function)) = callee.item.map(|item| self.item_ref(item).clone()) else {
             return Err(SmeltError::unsupported(span, format!("{label} takes no keyword arguments")));
         };
-        // The parameters no source argument binds: the receiver of a bound
-        // method, and the packed `args` of an exception's constructor.
-        let first = function.params.first().and_then(|param| self.ctx.krate.symbols.get(param.name));
-        let has_receiver = callee.is_bound && matches!(function.owner, FunctionOwner::ClassMethod { .. }) && first == Some("self");
-        let receiver = usize::from(has_receiver || first == Some("__smelt_args"));
+        let receiver = self.unwritten_parameters(&function, callee.is_bound);
         let declared = function.params.get(receiver..).unwrap_or_default();
         // The class's type parameters stand for the types this call passes.
         let type_params = self.member_type_params(&function);
@@ -715,13 +715,34 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// How many leading parameters of `function` no source argument binds: the
+    /// receiver of a bound method, and the packed `args` of an exception's
+    /// constructor.
+    fn unwritten_parameters(&self, function: &Function, is_bound: bool) -> usize {
+        let first = function.params.first().and_then(|param| self.ctx.krate.symbols.get(param.name));
+        let has_receiver = is_bound && matches!(function.owner, FunctionOwner::ClassMethod { .. }) && first == Some("self");
+        usize::from(has_receiver || first == Some("__smelt_args"))
+    }
+
+    /// The declared type of each parameter the arguments of a call bind.
+    pub(crate) fn parameter_types(&self, callee: MemberCallee<'_>) -> Vec<TypeId> {
+        let Some(Item::Function(function)) = callee.item.map(|item| self.item_ref(item)) else {
+            return Vec::new();
+        };
+        let unwritten = self.unwritten_parameters(function, callee.is_bound);
+        function.params.iter().skip(unwritten).map(|param| param.ty).collect()
+    }
+
     /// Keep the arguments of a call running in the order the source writes
     /// them (`written`, by parameter): `f(b=second(), a=first())` runs
     /// `second` before `first`, and the call takes them by parameter.
     ///
     /// The argument the call evaluates first binds every one of them, so the
     /// receiver still comes before them all. A name, a literal and a function
-    /// do nothing when evaluated and stay where they are.
+    /// do nothing when evaluated and stay where they are. For a name that holds
+    /// only while no argument can rebind a local: a `nonlocal` one or a walrus,
+    /// both refused today, would have to bind it here too
+    /// (`show(b=n, a=bump())` passes the `n` from before `bump`).
     ///
     /// This says the order only. What has to be held because a later operand
     /// changes it is the MIR lowering's to decide, as for every other operation
@@ -772,19 +793,22 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The method whose parameters the keywords of a call on a union bind.
+    /// The method whose parameters the arguments of a call on a union bind.
     ///
     /// One call passes one argument list to whichever arm it reaches, so every
-    /// arm must name its parameters alike.
-    fn union_keyword_callee(
+    /// arm must name its parameters alike for a keyword. Without one there is
+    /// no such method when the arms declare other types: the code generator
+    /// converts the arguments in each arm.
+    fn union_callee(
         &self,
         call: &ruff_python_ast::ExprCall,
         receiver_ty: TypeId,
         method: &str,
     ) -> Result<Option<ItemId>, SmeltError> {
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(receiver_ty).filter(|_| !call.arguments.keywords.is_empty()) else {
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(receiver_ty) else {
             return Ok(None);
         };
+        let by_name = !call.arguments.keywords.is_empty();
         let mut shared = None;
         for arm in arms {
             let Some(dispatch) = self.class_method_dispatch(*arm, method) else {
@@ -794,15 +818,22 @@ impl ModuleBuilder<'_> {
                 return Ok(None);
             };
             let names = function.params.iter().map(|param| param.name).collect::<Vec<_>>();
-            if shared.as_ref().is_some_and(|(_, first)| *first != names) {
+            let types = self.parameter_types(MemberCallee { item: Some(dispatch.item), label: method, is_bound: true });
+            let Some((_, first_names, first_types)) = &shared else {
+                shared = Some((dispatch.item, names, types));
+                continue;
+            };
+            if by_name && *first_names != names {
                 return Err(SmeltError::unsupported(
                     self.span(call.range()),
                     format!("keyword arguments of '{method}' need every class of the union to name its parameters alike"),
                 ));
             }
-            shared = Some((dispatch.item, names));
+            if !by_name && *first_types != types {
+                return Ok(None);
+            }
         }
-        Ok(shared.map(|(item, _)| item))
+        Ok(shared.map(|(item, ..)| item))
     }
 
     /// The type parameters a member's signature may name: its own and its
@@ -1339,7 +1370,7 @@ impl ModuleBuilder<'_> {
         self.callback_arguments(&mut args, signature, &mut instantiation, body)?;
         if let Some((item_ty, packed)) = packed_args {
             let item = self.instantiate(item_ty, &instantiation);
-            let packed = packed.into_iter().map(|arg| self.bools_at_int_slots(arg, item, body)).collect();
+            let packed = packed.into_iter().map(|arg| self.numbers_at_slot(arg, item, body)).collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.intern_type(Type::List(item));
             args.push(body.push_expr(HirExpr {
                 kind: ExprKind::ListLit(packed),
@@ -1402,8 +1433,9 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            if self.holds_python_value(*expected) || self.holds_python_value(supplied) || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) {
-                *arg = self.at_dynamic_slot(*arg, *expected, body);
+            let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied);
+            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) {
+                *arg = self.at_dynamic_slot(*arg, *expected, body)?;
                 continue;
             }
             // An argument for a parameter that mentions `T` enters the call at
@@ -1502,7 +1534,7 @@ impl ModuleBuilder<'_> {
             if let Some(arg) = &keyword.arg {
                 let key = self.string_literal_expr(arg.as_str(), keyword.range, body);
                 let passed = self.expression(&keyword.value, body)?;
-                let value = self.bools_at_int_slots(passed, value_ty, body);
+                let value = self.numbers_at_slot(passed, value_ty, body)?;
                 entries.push((key, value));
             } else {
                 Self::flush_kwargs_entries(&mut chunks, &mut entries, dict_ty, span, body);
@@ -1614,7 +1646,7 @@ impl ModuleBuilder<'_> {
         // A union receiver dispatches statically when every arm declares the
         // method; see `union_method_return_ty`.
         if let Some((return_ty, method_sym)) = self.union_method_return_ty(receiver_ty, method) {
-            let callee = self.union_keyword_callee(call, receiver_ty, method)?;
+            let callee = self.union_callee(call, receiver_ty, method)?;
             let args = self.member_call_args(call, MemberCallee { item: callee, label: &format!("method '{method}'"), is_bound: true }, body)?;
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::Method {

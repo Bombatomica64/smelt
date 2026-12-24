@@ -36,6 +36,7 @@ mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
 mod refused_writes;
+mod repeated_container_arguments;
 mod selected_callbacks;
 mod shared_lists;
 mod stated_type_arguments;
