@@ -1760,6 +1760,7 @@ impl ModuleBuilder<'_> {
         limit: Option<smelt_hir::ExprId>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let separator = self.present_union_operand(separator, body);
         let haystack_ty = Self::expr_ty(body, haystack);
         let separator_ty = Self::expr_ty(body, separator);
         if !(self.is_string_compatible_type(haystack_ty)

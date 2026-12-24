@@ -549,7 +549,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(start, end),
             }));
         }
-        // Narrowing an OPTIONAL UNION local to fewer of its arms takes two
+        // Narrowing an OPTIONAL UNION local to one CONCRETE arm takes two
         // steps, and only both together are a value the backend can operate on.
         // `string | File | undefined` narrowed to `File`, the shape a `FormData`
         // entry read has after a null check and a `typeof === "string"` check,
@@ -558,11 +558,7 @@ impl ModuleBuilder<'_> {
         // unwrap the backend renders as `.expect(..)`, and an `UnknownCast` off
         // the payload is the arm projection.
         //
-        // Several surviving arms are a union of their own (`RegExp | string` off
-        // `RegExp | number | string | undefined`), which `text.split(by)` tells
-        // apart at run time: it has to be handed that union, not the `Option`.
-        //
-        // Of single arms, only a NOMINAL CLASS takes this path here. A class member is
+        // Only a NOMINAL CLASS arm takes this path here. A class member is
         // rendered as an INHERENT Rust method call on the raw receiver text
         // (`blob_op_expr` is `format!("{receiver}.file_name()")`), so the value
         // has to already BE the arm. Other arm shapes reach their members
@@ -576,10 +572,7 @@ impl ModuleBuilder<'_> {
             && ty != inner
             && ty != base_ty
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && matches!(
-                self.ctx.krate.types.get(ty),
-                Some(Type::Class { .. } | Type::Union(_))
-            )
+            && matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
         {
             return Ok(Self::projected_optional_arm(
                 local,
@@ -721,6 +714,39 @@ impl ModuleBuilder<'_> {
                 ty: present_ty,
                 span,
             }),
+        })
+    }
+
+    /// The value a builtin that tells the arms of a union apart at run time
+    /// takes as its argument: `operand`, or the present value of an optional
+    /// union a narrowing left several arms of.
+    ///
+    /// `text.split(by)` after `typeof by === "number" || by === undefined` takes
+    /// a `RegExp | string` off a `RegExp | number | string | undefined`. Like a
+    /// receiver ([`Self::narrowed_receiver`]) it stands as it is, so a read that
+    /// only carries the narrowed type would hand over the `Option`.
+    pub(in crate::lowering) fn present_union_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((local, ty, span)) = body.expr_at(operand).and_then(|expr| match expr.kind {
+            ExprKind::Local(local) => Some((local, expr.ty, expr.span)),
+            _ => None,
+        }) else {
+            return operand;
+        };
+        let types = &self.ctx.krate.types;
+        let local_ty = Self::local_ty(body, local);
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(types, local_ty);
+        let several_arms = |ty| matches!(types.get(ty), Some(Type::Union(_)));
+        if payload == local_ty || !several_arms(payload) || !several_arms(ty) {
+            return operand;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: payload,
+            span,
         })
     }
 
