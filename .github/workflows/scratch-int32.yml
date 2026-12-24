@@ -13,11 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: main, run: "51561130839", set: programs, shard: 0, of: 3 }
-          - { who: main, run: "51561130839", set: programs, shard: 1, of: 3 }
-          - { who: main, run: "51561130839", set: programs, shard: 2, of: 3 }
-          - { who: main, run: "51561130839", set: forms, shard: 0, of: 1 }
-          - { who: pr874, run: "51561425781", set: forms, shard: 0, of: 1 }
+          - { who: pr883, run: "51562599889", set: programs, shard: 0, of: 3 }
+          - { who: pr883, run: "51562599889", set: programs, shard: 1, of: 3 }
+          - { who: pr883, run: "51562599889", set: programs, shard: 2, of: 3 }
+          - { who: pr883, run: "51562599889", set: forms, shard: 0, of: 1 }
     steps:
       - uses: actions/checkout@v4
       - id: node-pin
