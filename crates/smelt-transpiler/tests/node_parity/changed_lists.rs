@@ -45,13 +45,18 @@ fn conversions_change_their_list() -> TestResult {
 /// two or three parameters.
 ///
 /// Type preservation, on the same source: a named callback is called with the
-/// value and the key at their own types.
+/// value and the key at their own types, and a generic function that walks a
+/// `Map<string, T>` keeps its `T`.
 #[test]
 fn callbacks_change_their_collection() -> TestResult {
     let program = verified_program("callbacks_change_their_collection", &[])?;
     ensure(
         program.contains("let mut __for_each_entry: (JsString, f64)"),
         format!("the entries of a `Map<string, number>` are not typed:\n{program}"),
+    )?;
+    ensure(
+        program.contains("(m: SmeltJsMap<JsString, T>, keep: &F0) -> SmeltList<T>"),
+        format!("the generic walk of a `Map` lost its type parameter:\n{program}"),
     )
 }
 
