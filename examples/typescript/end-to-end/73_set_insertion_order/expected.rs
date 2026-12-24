@@ -5216,17 +5216,14 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 // @smelt:prelude-end — generated program below
 fn main() {
     let mut seen: SmeltList<JsString>;
-    let __smelt_collection: SmeltPrimSet<JsString>;
     let mut __smelt_index: f64;
     let mut value: JsString;
     let mut iterated: SmeltList<JsString>;
-    let mut __smelt_collection_1: SmeltPrimSet<JsString>;
     let mut __smelt_index_1: f64;
     let mut value_1: JsString;
     let mut letter_list: SmeltPrimSet<JsString>;
     let mut numbers: SmeltJsSet<f64>;
     let mut flags: SmeltPrimSet<bool>;
-    let mut same: SmeltPrimSet<JsString>;
     let mut _smelt_tmp_19: f64;
     let mut _smelt_tmp_20: bool;
     let mut _smelt_tmp_22: f64;
@@ -5263,7 +5260,6 @@ fn main() {
     let _smelt_tmp_16: JsString = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_16); };
     seen = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    __smelt_collection = letters.clone();
     __smelt_index = 0.0;
     loop {
     _smelt_tmp_19 = (letters.clone().smelt_live_len() as f64);
@@ -5276,7 +5272,6 @@ fn main() {
     _smelt_tmp_24 = JsString::join(seen.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_24); };
     iterated = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    __smelt_collection_1 = letters.clone();
     __smelt_index_1 = 0.0;
     loop {
     _smelt_tmp_27 = (letters.clone().smelt_live_len() as f64);
@@ -5332,7 +5327,6 @@ fn main() {
     }); let smelt_array = _smelt_tmp_57; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_60 = JsString::join(_smelt_tmp_59.borrow().iter(), &JsString::from("|"));
     let _ = { println!("{}", _smelt_tmp_60); };
-    same = letters.clone();
     _smelt_tmp_62 = letters.clone().id == letters.clone().id;
     let _ = { println!("{}", _smelt_tmp_62); };
     _smelt_tmp_64 = Into::<SmeltList<_>>::into(JsString::from("hello").code_point_strings());

@@ -6611,7 +6611,6 @@ pub(crate) fn append_slash(url: SmeltUrl) -> SmeltUrl {
 }
 
 pub(crate) fn move_through_alias(target: SmeltUrl) -> () {
-    let alias: SmeltUrl = target.clone();
     let _smelt_tmp_2: JsString = JsString::from({ let smelt_url_value: JsString = JsString::from("/moved"); target.set_pathname(&smelt_url_value); smelt_url_value });
     let _smelt_tmp_3: JsString = JsString::from({ let smelt_url_value: JsString = JsString::new(); target.set_hash(&smelt_url_value); smelt_url_value });
     return;

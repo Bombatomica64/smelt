@@ -5457,7 +5457,6 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let back_1: Context;
     let p: Point;
     let q: Point;
-    let alias: Point;
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_13: bool;
     let _smelt_tmp_19: JsString;
@@ -5516,7 +5515,6 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     p = _smelt_tmp_23;
     let _smelt_tmp_24: Point = Point::new(1.0, 2.0);
     q = _smelt_tmp_24;
-    alias = p.clone();
     _smelt_tmp_25 = (::std::rc::Rc::as_ptr(&(p.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(p.clone()).0) as *const () as usize);
     _smelt_tmp_26 = (::std::rc::Rc::as_ptr(&(p.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(q.clone()).0) as *const () as usize);
     _smelt_tmp_27 = !((::std::rc::Rc::as_ptr(&(p).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(q).0) as *const () as usize));

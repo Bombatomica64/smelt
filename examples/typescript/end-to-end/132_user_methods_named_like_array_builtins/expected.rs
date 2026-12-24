@@ -880,8 +880,6 @@ fn main() {
     let _smelt_tmp_47: Stack;
     let _smelt_tmp_49: Stack;
     let _smelt_tmp_51: Stack;
-    let _smelt_tmp_55: Stack;
-    let _smelt_tmp_57: Stack;
     let _smelt_tmp_65: Stack;
     let _smelt_tmp_66: JsString;
     let _smelt_tmp_69: ::std::rc::Rc<dyn Fn(f64, f64, i64, &SmeltList<f64>) -> f64>;
@@ -952,9 +950,7 @@ fn main() {
     let _ = { println!("{} {} {} {} {} {} {}", _smelt_tmp_40, _smelt_tmp_42, _smelt_tmp_44, _smelt_tmp_46, _smelt_tmp_48, _smelt_tmp_50, _smelt_tmp_52); };
     let _smelt_tmp_54: Holder = Holder::new();
     h = _smelt_tmp_54;
-    _smelt_tmp_55 = h.stack.clone();
     let _smelt_tmp_56: JsString = h.stack.join(20.0);
-    _smelt_tmp_57 = h.stack.clone();
     let _smelt_tmp_58: JsString = h.stack.reverse(21.0);
     let _smelt_tmp_59: Stack = make();
     let _smelt_tmp_60: JsString = _smelt_tmp_59.pop(22.0);

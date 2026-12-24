@@ -967,7 +967,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let words: Track<JsString>;
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_9: Chain<f64>;
-    let _smelt_tmp_13: Chain<JsString>;
     let _smelt_tmp_17: Chain<JsString>;
     let _smelt_tmp_19: Chain<JsString>;
     let _smelt_tmp_2: Chain<f64> = Chain::new(1.0);
@@ -982,7 +981,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_11: Chain<JsString> = Chain::new(JsString::from("a"));
     let _smelt_tmp_12: Track<JsString> = Track::new(_smelt_tmp_11);
     words = _smelt_tmp_12;
-    _smelt_tmp_13 = words.chain.clone();
     let _smelt_tmp_14: Chain<JsString> = words.chain.push(JsString::from("b"));
     let _smelt_tmp_15: JsString = words.latest();
     let _ = { println!("{}", _smelt_tmp_15); };

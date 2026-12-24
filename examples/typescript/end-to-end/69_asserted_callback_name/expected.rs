@@ -923,7 +923,6 @@ impl Checker {
     return this;
     }
     fn matches(&self, value: JsString) -> bool {
-    let _smelt_tmp_2: JsString = value.clone();
     let _smelt_tmp_3: JsString = JsString::from("ab");
     let _smelt_tmp_4: bool = value.starts_with(&_smelt_tmp_3);
     return _smelt_tmp_4;

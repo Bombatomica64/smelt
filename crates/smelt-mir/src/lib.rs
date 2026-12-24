@@ -864,7 +864,7 @@ export function groupBy<T, K extends PropertyKey>(
                 .push(Statement::Assign {
                     dest: extra,
                     value: Rvalue::Unary {
-                        op: smelt_hir::UnaryOp::Not,
+                        op: smelt_hir::UnaryOp::Neg,
                         operand: Operand::Copy(Place::Local(probe)),
                     },
                 });
@@ -1079,7 +1079,10 @@ export function countBy<T, K extends PropertyKey>(
                 .statements
                 .push(Statement::Assign {
                     dest: extra,
-                    value: Rvalue::Use(Operand::Copy(Place::Local(dest))),
+                    value: Rvalue::Unary {
+                        op: smelt_hir::UnaryOp::Neg,
+                        operand: Operand::Copy(Place::Local(dest)),
+                    },
                 });
             return;
         }

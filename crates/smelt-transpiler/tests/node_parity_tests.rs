@@ -5065,7 +5065,7 @@ fn purry_folding() -> TestResult {
 /// the dictionary, and `Object.assign` onto an empty literal, a record literal
 /// and a dictionary, each of which gains the keys.
 ///
-/// Type preservation, on the same source: `plain` and its alias are the one
+/// Type preservation, on the same source: `plain` is the one
 /// empty record struct, `holder` is a struct whose `inner` field is that
 /// record, the literals `Object.assign` grows are record structs too (open
 /// records, `open_record_growth`), and the spread keeps the dictionary.
@@ -5088,10 +5088,6 @@ fn empty_object_literal() -> TestResult {
         program.contains(&format!("struct {empty}Inner {{\n}}"))
             || program.contains(&format!("struct {empty} {{\n}}")),
         format!("`{empty}` is not a record with no field"),
-    )?;
-    ensure(
-        declared("alias").as_deref() == Some(empty.as_str()),
-        "`alias` is not the empty record",
     )?;
     let holder = declared("holder").ok_or("missing `holder`")?;
     ensure(
