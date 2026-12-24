@@ -99,6 +99,23 @@ fn the_literals_of_one_call_share_its_type_parameter() -> TestResult {
     )
 }
 
+/// Rule: a variable's object literal of one value type is a typed dictionary
+/// when a callee takes it as a bare `T` and answers a `T`, which may lack keys.
+///
+/// Behaviour, against Node: the empty object prints, serializes and is written
+/// to. Type preservation: the variable and the answer are typed dictionaries.
+#[test]
+fn a_literal_may_be_answered_by_an_empty_object() -> TestResult {
+    let program = verified_program("literals_answered_empty", &[])?;
+    for name in ["s", "m", "mut e"] {
+        ensure(
+            program.contains(&format!("let {name}: SmeltRecord<JsString, f64>")),
+            format!("`{name}` is a typed dictionary"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Rule: a generic record at other type arguments than it was made at, which no
 /// converting view reaches (one of its properties is a function over a type
 /// parameter), has its fields converted.

@@ -621,14 +621,17 @@ impl ModuleBuilder<'_> {
                     // One whose values share a type and that is handed to a
                     // dictionary (`Record<K, V>`, `T extends Record<K, V>`)
                     // is declared at that dictionary, as one handed to a
-                    // record is declared at the record. One a callee grows
+                    // record is declared at the record; so is one a callee
+                    // takes as an object of any keys and answers one of its
+                    // type (`literal_answered_alone`). One a callee grows
                     // or widens with values of another type is the record
                     // that is typed for them, above.
                     if chosen == own
                         && merged.is_empty()
                         && !self.literal_slots_grown(&slots)
                         && targets.is_empty()
-                        && self.literal_fills_dictionary(&slots)
+                        && (self.literal_fills_dictionary(&slots)
+                            || self.literal_answered_alone(&slots))
                         && let Some(dictionary) = self.uniform_dictionary(own)
                     {
                         chosen = dictionary;
@@ -908,6 +911,35 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .any(|parameter| function_type_names(facts, parameter.ty, name, &mut walked))
             })
+    }
+
+    /// Whether some argument in `slots` hands the literal to a callee that
+    /// takes it as an object of any keys
+    /// ([`Self::literal_value_stands_alone`]) and answers a `T` as it does:
+    /// `make<T>(value: T): T` may answer an object that lacks a property,
+    /// where the `Omit<T, K>` of another callee is a record of its own.
+    fn literal_answered_alone(&mut self, slots: &[SlotUse]) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        slots.iter().any(|slot| {
+            let SlotUse::Argument(argument) = slot else {
+                return false;
+            };
+            let callee = facts.type_id_at(
+                self.slot_path(argument.file),
+                argument.callee_start,
+                argument.callee_end,
+            );
+            callee
+                .and_then(|callee| callee_signatures(facts, callee, argument.construct, 0))
+                .is_some_and(|signatures| {
+                    signatures.iter().any(|signature| {
+                        signature_parameter(facts, signature, argument.index)
+                            .is_some_and(|slot| slot == signature.return_type)
+                    }) && self.literal_value_stands_alone(argument, &signatures)
+                })
+        })
     }
 
     /// Whether some declared slot in `slots` is a dictionary parameter
