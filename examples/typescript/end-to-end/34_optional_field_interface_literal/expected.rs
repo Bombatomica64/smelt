@@ -784,7 +784,6 @@ pub(crate) fn count_plus_one(config: Config) -> f64 {
     let _smelt_tmp_5: f64;
     let count: Option<f64> = config.count.clone();
     let _smelt_tmp_2: bool = count.is_none();
-    let mut _smelt_tmp_3: f64 = 0.0;
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -1.0;
     } else {

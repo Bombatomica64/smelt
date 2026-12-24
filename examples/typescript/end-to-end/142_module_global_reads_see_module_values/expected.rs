@@ -1159,7 +1159,7 @@ fn smelt_global_init__p__2() -> SmeltRecord<JsString, (f64, JsString)> {
 }
 
 fn smelt_global_init__zs__0() -> SmeltList<f64> {
-    let _smelt_tmp_0: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
+    let _smelt_tmp_0: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
     return _smelt_tmp_0;
 }
 
@@ -1182,10 +1182,10 @@ fn main() {
     let _smelt_tmp_12: f64;
     SMELT_GLOBAL_P_2.with(|_| ());
     SMELT_GLOBAL_ZS_0.with(|_| ());
-    let mut _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ZS_0.with(|smelt_value| smelt_value.borrow().clone()));
+    let mut _smelt_tmp_4: SmeltList<f64> = SMELT_GLOBAL_ZS_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_5: f64 = { let smelt_push_item = 1.0; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
     let _smelt_tmp_6 = ::std::rc::Rc::new(|| {
-    let _smelt_tmp_0: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ZS_0.with(|smelt_value| smelt_value.borrow().clone()));
+    let _smelt_tmp_0: SmeltList<f64> = SMELT_GLOBAL_ZS_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: f64 = _smelt_tmp_0.len() as f64;
     _smelt_tmp_1
     });

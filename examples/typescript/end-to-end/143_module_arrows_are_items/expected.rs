@@ -5650,7 +5650,7 @@ impl Counter {
     let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(self.0.borrow().total.clone()));
     let _smelt_tmp_2: f64 = fact__module_main(4.0);
     _smelt_tmp_3 = JsString::from(smelt_number_to_string(_smelt_tmp_2));
-    _smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_1.clone(), _smelt_tmp_3.clone()]; smelt_list_items }));
+    _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_1.clone(), _smelt_tmp_3.clone()]; smelt_list_items });
     let _smelt_tmp_5: JsString = join(JsString::from("c"), _smelt_tmp_4);
     return _smelt_tmp_5;
     }
@@ -5697,7 +5697,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_12 = _smelt_tmp_11.await?;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_10), _smelt_tmp_12); };
     let _smelt_tmp_14: f64 = fact__module_main(5.0);
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b"), JsString::from("c")]; smelt_list_items }));
+    _smelt_tmp_15 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_16: JsString = join(JsString::from("a"), _smelt_tmp_15);
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_14), _smelt_tmp_16); };
     let _smelt_tmp_18: Option<JsString> = scan__module_main(JsString::from("http://x/?a=1&b"), Some(JsString::from("a")), None::<bool>);
@@ -5790,7 +5790,6 @@ pub(crate) fn scan__module_main(url: JsString, key: Option<JsString>, multiple: 
     let encoded: bool = { let smelt_lhs: f64 = _smelt_tmp_8; let smelt_rhs: f64 = _smelt_tmp_9; !(smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
     let _smelt_tmp_11: bool = !(matches!(multiple, Some(true)));
     let _smelt_tmp_12: bool = if _smelt_tmp_11 { key.as_ref().is_some_and(|value| !value.is_empty()) } else { false };
-    let mut _smelt_tmp_14: bool = false;
     if _smelt_tmp_12 {
     _smelt_tmp_15 = key.expect("optional value was absent after narrowing");
     _smelt_tmp_16 = _smelt_tmp_15.index_of(&JsString::from("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);

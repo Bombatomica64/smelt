@@ -817,11 +817,11 @@ fn main() {
     _smelt_tmp_5
     });
     let scaled = _smelt_tmp_3.clone();
-    let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items }));
+    let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items });
     let _smelt_tmp_5: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(cluster(_smelt_tmp_4, None::<f64>));
     _smelt_tmp_6 = _smelt_tmp_5.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
-    _smelt_tmp_8 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items }));
+    _smelt_tmp_8 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items });
     let _smelt_tmp_9: Vec<SmeltList<f64>> = Into::<Vec<_>>::into(cluster(_smelt_tmp_8, Some(5.0)));
     _smelt_tmp_10 = _smelt_tmp_9.len() as f64;
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_10)); };

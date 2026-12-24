@@ -5715,7 +5715,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     }
     });
     scored = _smelt_tmp_22.clone();
-    _smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aab"), JsString::from("c")]; smelt_list_items }));
+    _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aab"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_24: Vec<SmeltRecord<JsString, f64>> = Into::<Vec<_>>::into(map_all(_smelt_tmp_23, &mut { let _smelt_adapted_callback = scored.clone(); move |smelt_arg0: &JsString| -> SmeltRecord<JsString, f64> { (_smelt_adapted_callback)(smelt_arg0.clone()) } }));
     tallies = _smelt_tmp_24;
     _smelt_tmp_25 = tallies.len() as f64;

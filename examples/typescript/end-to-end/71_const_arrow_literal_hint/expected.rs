@@ -871,7 +871,7 @@ fn main() {
     total = _smelt_tmp_19.clone();
     _smelt_tmp_20 = Opts { status: Some(1.0), label: None::<JsString> };
     _smelt_tmp_21 = Opts { status: Some(2.0), label: Some(JsString::from("two")) };
-    _smelt_tmp_22 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Opts> = vec![_smelt_tmp_20.clone(), _smelt_tmp_21.clone()]; smelt_list_items }));
+    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<Opts> = vec![_smelt_tmp_20.clone(), _smelt_tmp_21.clone()]; smelt_list_items });
     _smelt_tmp_23 = (total)(&_smelt_tmp_22);
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_23)); };
     return;

@@ -964,15 +964,15 @@ fn main() {
     _smelt_tmp_2.clone()
     });
     let make_counter = _smelt_tmp_7.clone();
-    let _smelt_tmp_8: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
+    let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_9 = ((make_walker)(&_smelt_tmp_8)).clone();
     let _smelt_tmp_10: JsString = (_smelt_tmp_9)(JsString::from("end"));
     let _ = { println!("{}", _smelt_tmp_10); };
-    _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_13 = ((make_walker)(&_smelt_tmp_12)).clone();
     _smelt_tmp_14 = (_smelt_tmp_13)(JsString::from("only"));
     let _ = { println!("{}", _smelt_tmp_14); };
-    _smelt_tmp_16 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y"), JsString::from("z")]; smelt_list_items }));
+    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y"), JsString::from("z")]; smelt_list_items });
     _smelt_tmp_17 = ((make_joiner)(&_smelt_tmp_16)).clone();
     _smelt_tmp_18 = (_smelt_tmp_17)(JsString::from("-"));
     let _ = { println!("{}", _smelt_tmp_18); };

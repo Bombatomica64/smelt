@@ -4787,7 +4787,7 @@ fn overload_through_barrel() -> TestResult {
     let program = verified_program("overload_through_barrel", &["partition.ts", "index.ts"])?;
     for line in [
         "fn split_active(list: SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
-        ": (SmeltList<Account>, SmeltList<Account>) = partition_",
+        ": (SmeltList<Account>, SmeltList<Account>) = partition(",
         ": (SmeltList<f64>, ",
     ] {
         ensure(
@@ -5672,8 +5672,8 @@ fn erased_alias_record_literal() -> TestResult {
 fn assignment_narrows_optional() -> TestResult {
     let program = verified_program("assignment_narrows_optional", &[])?;
     for expected in [
-        "let mut words: Option<SmeltList<JsString>>",
-        "let mut list: Option<SmeltList<f64>>",
+        "let words: Option<SmeltList<JsString>>",
+        "let list: Option<SmeltList<f64>>",
         "fn local() -> JsString",
     ] {
         ensure(

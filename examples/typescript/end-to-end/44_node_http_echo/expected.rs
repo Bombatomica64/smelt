@@ -7006,7 +7006,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     let address: Option<AddressInfo> = server.clone().address().map(|(smelt_address, smelt_family, smelt_port)| AddressInfo { address: JsString::from(smelt_address), family: JsString::from(smelt_family), port: smelt_port });
     _smelt_tmp_12 = address.is_none();
     _smelt_tmp_11 = !(_smelt_tmp_12);
-    let mut port: f64 = 0.0;
     if _smelt_tmp_11 {
     _smelt_tmp_15 = address.expect("optional value was absent after narrowing");
     port = _smelt_tmp_15.port;

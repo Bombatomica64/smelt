@@ -6027,7 +6027,7 @@ pub(crate) fn identity<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown 
 }
 
 pub(crate) fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> SmeltList<T> {
-    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone(), value.clone()]; smelt_list_items }));
+    let _smelt_tmp_1: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone(), value.clone()]; smelt_list_items });
     return _smelt_tmp_1;
 }
 
@@ -6053,7 +6053,7 @@ pub(crate) fn main__3() -> () {
     same.0.borrow_mut().x = 30.0;
     let _ = { println!("{}", smelt_console_number(point.0.borrow().x.clone())); };
     let _smelt_tmp_8: SmeltList<Point> = pair(point.clone());
-    both = Into::<SmeltList<_>>::into(_smelt_tmp_8);
+    both = _smelt_tmp_8;
     _smelt_tmp_9 = both.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_9.0.borrow_mut().label = JsString::from("first");
     _smelt_tmp_10 = both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| Default::default());

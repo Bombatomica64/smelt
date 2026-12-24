@@ -15,11 +15,11 @@ const X: LocalId = LocalId(0);
 const CONDITION: LocalId = LocalId(1);
 const CLOSURE: LocalId = LocalId(2);
 
-/// Three `Float` locals, `x` initialized as `init` says.
-fn locals(init: LocalInit) -> Vec<LocalDecl> {
+/// Three `Float` locals, `x` initialized as `declared` says.
+fn locals(declared: LocalInit) -> Vec<LocalDecl> {
     let mut types = TypeInterner::default();
     let ty = types.intern(Type::Float);
-    [init, LocalInit::Definite, LocalInit::Definite]
+    [declared, LocalInit::Definite, LocalInit::Definite]
         .into_iter()
         .map(|init| LocalDecl {
             ty,
@@ -82,16 +82,15 @@ fn branch(then_block: u32, else_block: u32) -> Terminator {
 
 /// Runs the pass on `blocks`; answers how many `x = undefined` it left.
 fn remaining(init: LocalInit, captured: &[LocalId], mut blocks: Vec<BasicBlock>) -> usize {
-    let count = |blocks: &[BasicBlock]| {
-        blocks
-            .iter()
+    let count = |of: &[BasicBlock]| {
+        of.iter()
             .flat_map(|block| &block.statements)
             .filter(|statement| super::undefined_store(statement).is_some())
             .count()
     };
     let before = count(&blocks);
-    let captured: HashSet<LocalId> = captured.iter().copied().collect();
-    let changed = run_body(&locals(init), &mut blocks, &captured);
+    let shared: HashSet<LocalId> = captured.iter().copied().collect();
+    let changed = run_body(&locals(init), &mut blocks, &shared);
     let after = count(&blocks);
     assert_eq!(changed, after != before, "the pass reports what it did");
     after
@@ -183,13 +182,15 @@ fn the_assignments_left_define_the_local() {
         value: Rvalue::Use(Operand::Const(Constant::Float(value))),
     };
     let mut blocks = declared_then_branch(vec![assign(2.0_f64)]);
-    blocks[1].statements = vec![assign(1.0_f64)];
+    if let Some(then_block) = blocks.get_mut(1) {
+        then_block.statements = vec![assign(1.0_f64)];
+    }
     assert!(run_body(
         &locals(LocalInit::Definite),
         &mut blocks,
         &HashSet::new()
     ));
-    for arm in &blocks[1..=2] {
+    for arm in blocks.iter().skip(1).take(2) {
         assert!(
             matches!(
                 arm.statements.as_slice(),

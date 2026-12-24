@@ -771,7 +771,7 @@ fn module_behind_an_idle_one_throws_at_load() -> TestResult {
     };
     let report = failure.to_string();
     ensure(
-        report.contains("stdout:\nbefore 2\nstderr:") && report.contains("module failed"),
+        report.contains("stdout:\nbefore 2\n\nstderr:") && report.contains("module failed"),
         format!("the first line printed, then the error: {report}"),
     )
 }

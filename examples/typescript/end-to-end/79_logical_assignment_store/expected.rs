@@ -1261,7 +1261,6 @@ fn main() {
     _smelt_tmp_56 = _smelt_tmp_53 + &_smelt_tmp_55;
     let _ = { println!("{}", _smelt_tmp_56); };
     falsy_local = 0.0;
-    __smelt_logical_7 = smelt_number_hole();
     _smelt_tmp_58 = falsy_local != 0.0;
     _smelt_tmp_59 = falsy_local.is_nan();
     _smelt_tmp_60 = !(_smelt_tmp_59);
@@ -1282,7 +1281,6 @@ fn main() {
     _smelt_tmp_67 = _smelt_tmp_65 + &_smelt_tmp_66;
     let _ = { println!("{}", _smelt_tmp_67); };
     falsy_holder = SmeltRecord::from([(JsString::from("field"), 0.0)]);
-    __smelt_logical_11 = smelt_number_hole();
     _smelt_tmp_70 = falsy_holder.get(&JsString::from("field")).expect("missing field") != 0.0;
     _smelt_tmp_71 = falsy_holder.get(&JsString::from("field")).expect("missing field").is_nan();
     _smelt_tmp_72 = !(_smelt_tmp_71);
@@ -1303,7 +1301,6 @@ fn main() {
     _smelt_tmp_79 = _smelt_tmp_77 + &_smelt_tmp_78;
     let _ = { println!("{}", _smelt_tmp_79); };
     leaves = SmeltRecord::from([]);
-    __smelt_logical_15 = Default::default();
     _smelt_tmp_82 = leaves.contains_key(&JsString::from("a"));
     _smelt_tmp_83 = !(_smelt_tmp_82);
     if _smelt_tmp_83 {
@@ -1321,7 +1318,6 @@ fn main() {
     _smelt_tmp_88 = JsString::join(_smelt_tmp_87.borrow().iter(), &JsString::from(","));
     _smelt_tmp_89 = _smelt_tmp_86 + &_smelt_tmp_88;
     let _ = { println!("{}", _smelt_tmp_89); };
-    __smelt_logical_18 = Default::default();
     _smelt_tmp_91 = leaves.contains_key(&JsString::from("a"));
     _smelt_tmp_92 = !(_smelt_tmp_91);
     if _smelt_tmp_92 {

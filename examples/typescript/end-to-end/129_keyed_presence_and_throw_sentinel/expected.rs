@@ -5914,7 +5914,6 @@ impl TrieNode {
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
     token = tokens.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| JsString::new());
-    next = None::<TrieNode>;
     next = node.0.borrow().children.clone().get(&token.clone());
     _smelt_tmp_10 = !(next.clone().is_some());
     if _smelt_tmp_10 {
@@ -5977,8 +5976,8 @@ impl Router {
     _smelt_tmp_3 = SmeltRecord::from([]);
     _smelt_tmp_4 = SmeltRecord::from([(JsString::from("ALL"), _smelt_tmp_3)]);
     this.0.borrow_mut().routes = _smelt_tmp_4;
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().log = Into::<SmeltList<_>>::into(_smelt_tmp_5);
+    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut().log = _smelt_tmp_5;
     return this;
     }
     fn _insert_path(&self, method: JsString, path: JsString) -> Result<(), Box<dyn std::error::Error>> {
@@ -6096,10 +6095,10 @@ impl Router {
     _smelt_tmp_20 = self.0.borrow().routes.clone();
     _smelt_tmp_21 = _smelt_tmp_20.get(&JsString::from("ALL")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
     _smelt_tmp_22 = Into::<SmeltList<_>>::into(_smelt_tmp_21.get(&p).unwrap_or_else(|| smelt_throw_absent("undefined is not iterable")));
-    _smelt_tmp_23 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_24 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_23.into_owned_vec(); let mut smelt_concat = _smelt_tmp_22.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_25 = _smelt_tmp_19.unwrap_or_else(|| smelt_throw_absent("Cannot set properties of undefined"));
-    _smelt_tmp_25.insert(p.clone(), Into::<SmeltList<_>>::into(_smelt_tmp_24));
+    _smelt_tmp_25.insert(p.clone(), _smelt_tmp_24);
     let _ = self._insert_path(method.clone(), p)?;
     _smelt_tmp_15 = _smelt_tmp_15 + 1;
     }
@@ -6118,13 +6117,13 @@ impl Router {
     let _ = self._insert_path(method.clone(), path.clone())?;
     _smelt_tmp_35 = self.0.borrow().routes.clone();
     _smelt_tmp_36 = _smelt_tmp_35.get(&method).unwrap_or_else(|| smelt_throw_absent("Cannot set properties of undefined"));
-    _smelt_tmp_37 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_36.insert(path.clone(), Into::<SmeltList<_>>::into(_smelt_tmp_37));
+    _smelt_tmp_37 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    _smelt_tmp_36.insert(path.clone(), _smelt_tmp_37);
     }
     _smelt_tmp_38 = self.0.borrow().routes.clone();
     _smelt_tmp_39 = _smelt_tmp_38.get(&method).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
     _smelt_tmp_41 = { let smelt_push_item = handler; let smelt_slot = _smelt_tmp_39.entry_or_insert(path.clone(), || smelt_throw_absent("Cannot read properties of undefined (reading 'push')")); smelt_slot.borrow_mut().push(smelt_push_item); smelt_slot.len() as f64 };
-    _smelt_tmp_42 = Into::<SmeltList<_>>::into(self.0.borrow().log.clone());
+    _smelt_tmp_42 = self.0.borrow().log.clone();
     _smelt_tmp_43 = method + &JsString::from(" ");
     _smelt_tmp_44 = _smelt_tmp_43 + &path;
     _smelt_tmp_45 = { let smelt_push_item = _smelt_tmp_44; _smelt_tmp_42.borrow_mut().push(smelt_push_item); _smelt_tmp_42.len() as f64 };

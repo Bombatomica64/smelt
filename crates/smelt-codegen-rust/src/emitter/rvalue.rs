@@ -61,7 +61,7 @@ impl FunctionEmitter<'_> {
                 self.operand_ty(operand)?
             }
             Rvalue::GlobalGet { global } => match self.mir.global(*global) {
-                Some(global) => global.ty,
+                Some(slot) => slot.ty,
                 None => return Ok(false),
             },
             _ => return Ok(false),

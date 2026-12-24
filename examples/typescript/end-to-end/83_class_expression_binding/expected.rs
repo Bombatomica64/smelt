@@ -962,7 +962,7 @@ fn main() {
     _smelt_tmp_16 = JsString::from(smelt_number_to_string(_smelt_tmp_15));
     _smelt_tmp_17 = JsString::from("generic: ") + &_smelt_tmp_16;
     _smelt_tmp_18 = _smelt_tmp_17 + &JsString::from(" ");
-    _smelt_tmp_19 = Into::<SmeltList<_>>::into(numbers.0.borrow().items.clone());
+    _smelt_tmp_19 = numbers.0.borrow().items.clone();
     _smelt_tmp_20 = JsString::from(smelt_number_to_string(_smelt_tmp_19.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole())));
     _smelt_tmp_21 = _smelt_tmp_18 + &_smelt_tmp_20;
     let _ = { println!("{}", _smelt_tmp_21); };
@@ -982,12 +982,12 @@ fn main() {
 impl Counter {
     fn new() -> Self {
     let mut this: Self = Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner { _hits: SmeltList::new(Vec::<JsString>::new()) })));
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut()._hits = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut()._hits = _smelt_tmp_1;
     return this;
     }
     fn add(&self, key: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow()._hits.clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow()._hits.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     return;
     }
@@ -1006,12 +1006,12 @@ impl Reporting {
     }
     fn __smelt_init_Counter(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut()._hits = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut()._hits = _smelt_tmp_1;
     return this;
     }
     fn add(&self, key: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow()._hits.clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow()._hits.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     return;
     }
@@ -1034,12 +1034,12 @@ impl DeclaredReporting {
     }
     fn __smelt_init_Counter(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut()._hits = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut()._hits = _smelt_tmp_1;
     return this;
     }
     fn add(&self, key: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow()._hits.clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow()._hits.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = key; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     return;
     }
@@ -1056,12 +1056,12 @@ impl DeclaredReporting {
 impl<T: Clone + Default + 'static> Boxed<T> {
     fn new() -> Self {
     let mut this: Self = Boxed(::std::rc::Rc::new(::std::cell::RefCell::new(BoxedInner { items: SmeltList::new(Vec::<T>::new()), _smelt_phantom: ::std::marker::PhantomData })));
-    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn push(&self, item: T) -> f64 {
-    let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_2: SmeltList<T> = self.0.borrow().items.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = item; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_4: f64 = self.0.borrow().items.clone().len() as f64;
     return _smelt_tmp_4;

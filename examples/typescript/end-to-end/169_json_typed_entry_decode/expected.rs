@@ -6804,7 +6804,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_36 = pair.1.clone();
     let _ = { println!("{} {}", _smelt_tmp_35, _smelt_tmp_36); };
     let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_9(&JsString::from("[3,1,2]"))?;
-    counts = Into::<SmeltList<_>>::into(_smelt_tmp_38);
+    counts = _smelt_tmp_38;
     _smelt_tmp_39 = counts.len() as f64;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(counts.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()))); };
     let _smelt_tmp_41 = SmeltFuture::from_future_primed(Box::pin(read_bodies()));
@@ -6874,7 +6874,7 @@ pub(crate) fn count_nodes(tree: Tree) -> f64 {
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
     let mut total: f64 = 1.0;
-    let _smelt_tmp_3: SmeltList<Tree> = Into::<SmeltList<_>>::into(tree.children.clone());
+    let _smelt_tmp_3: SmeltList<Tree> = tree.children.clone();
     let mut _smelt_tmp_4: usize = 0;
     loop {
     _smelt_tmp_5 = _smelt_tmp_3.len();

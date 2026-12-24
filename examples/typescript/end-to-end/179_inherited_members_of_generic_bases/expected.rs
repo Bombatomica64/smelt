@@ -5623,9 +5623,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_20: JsString;
     let _smelt_tmp_4: Leaf = Leaf::new();
     leaf = _smelt_tmp_4;
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
+    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_6: f64 = leaf.push(_smelt_tmp_5);
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items }));
+    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_8: f64 = leaf.push(_smelt_tmp_7);
     let _smelt_tmp_9: f64 = leaf.total();
     let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_9)); };
@@ -5637,7 +5637,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_4
     });
     let _smelt_tmp_12: SmeltList<JsString> = leaf.map(&*_smelt_tmp_11);
-    joined = Into::<SmeltList<_>>::into(_smelt_tmp_12);
+    joined = _smelt_tmp_12;
     _smelt_tmp_13 = JsString::join(joined.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_13); };
     let _smelt_tmp_15: Nums = Nums::new();
@@ -5662,13 +5662,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T> {
     fn new() -> Self {
     let mut this: Self = Base(::std::rc::Rc::new(::std::cell::RefCell::new(BaseInner { items: SmeltList::new(Vec::<T>::new()), _smelt_phantom: ::std::marker::PhantomData })));
-    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn push(&self, value: T) -> f64 {
     let mut _smelt_tmp_7: f64;
-    let mut _smelt_tmp_3: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_3: SmeltList<T> = self.0.borrow().items.clone();
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<T> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
@@ -5713,13 +5713,13 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     }
     fn __smelt_init_Base(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_1: SmeltList<SmeltList<T>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<T>> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<SmeltList<T>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<T>> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn push(&self, value: SmeltList<T>) -> f64 {
     let mut _smelt_tmp_7: f64;
-    let mut _smelt_tmp_3: SmeltList<SmeltList<T>> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_3: SmeltList<SmeltList<T>> = self.0.borrow().items.clone();
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<SmeltList<T>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
@@ -5774,13 +5774,13 @@ impl Leaf {
     }
     fn __smelt_init_Base(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_1: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn push(&self, value: SmeltList<JsString>) -> f64 {
     let mut _smelt_tmp_7: f64;
-    let mut _smelt_tmp_3: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_3: SmeltList<SmeltList<JsString>> = self.0.borrow().items.clone();
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<SmeltList<JsString>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
@@ -5829,13 +5829,13 @@ impl Nums {
     }
     fn __smelt_init_Base(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn push(&self, value: f64) -> f64 {
     let mut _smelt_tmp_7: f64;
-    let mut _smelt_tmp_3: SmeltList<f64> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_3: SmeltList<f64> = self.0.borrow().items.clone();
     let _smelt_tmp_4: f64 = { let smelt_push_item = value; _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<f64> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);

@@ -5299,7 +5299,6 @@ impl Ctx {
     let _smelt_tmp_11: JsString;
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_3: bool = matches!(detail, SmeltUnion2::M1(_));
-    let mut _smelt_tmp_4: JsString = JsString::new();
     if _smelt_tmp_3 {
     _smelt_tmp_5 = JsString::new() + &data;
     _smelt_tmp_6 = _smelt_tmp_5 + &JsString::from(":");

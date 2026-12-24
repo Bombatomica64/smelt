@@ -1339,12 +1339,12 @@ impl<T: Clone + Default + 'static> ListRouter<T> {
     fn new() -> Self {
     let mut this: Self = ListRouter(::std::rc::Rc::new(::std::cell::RefCell::new(ListRouterInner { name: JsString::new(), items: SmeltList::new(Vec::<T>::new()), _smelt_phantom: ::std::marker::PhantomData })));
     this.0.borrow_mut().name = JsString::from("list");
-    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn add(&self, method: JsString, path: JsString, handler: T) -> () {
-    let mut _smelt_tmp_4: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_4: SmeltList<T> = self.0.borrow().items.clone();
     let _smelt_tmp_5: f64 = { let smelt_push_item = handler; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
     return;
     }

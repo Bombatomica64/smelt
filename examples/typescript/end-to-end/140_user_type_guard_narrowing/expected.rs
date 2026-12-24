@@ -5339,7 +5339,6 @@ pub(crate) fn length_or(value: SmeltUnion15, big: bool) -> f64 {
     let _smelt_tmp_13: f64;
     let _smelt_tmp_2: bool = is_string(value.clone());
     let _smelt_tmp_3: bool = if _smelt_tmp_2 { big } else { false };
-    let mut _smelt_tmp_4: bool = false;
     if _smelt_tmp_3 {
     _smelt_tmp_5 = match value.clone() { SmeltUnion15::M0(value) => value, SmeltUnion15::M1(_) => smelt_throw_union_arm("string", "number") };
     _smelt_tmp_6 = _smelt_tmp_5.len() as f64;

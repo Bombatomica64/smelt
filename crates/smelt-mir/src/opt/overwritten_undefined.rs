@@ -134,23 +134,23 @@ fn run_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], captured: &HashSet<
 
 /// The local `statement` sets to the constant `undefined`.
 const fn undefined_store(statement: &Statement) -> Option<LocalId> {
-    match statement {
-        Statement::Assign {
-            dest,
-            value: Rvalue::Use(Operand::Const(Constant::Undefined)),
-        } => Some(*dest),
-        _ => None,
+    if let Statement::Assign {
+        dest,
+        value: Rvalue::Use(Operand::Const(Constant::Undefined)),
+    } = statement
+    {
+        Some(*dest)
+    } else {
+        None
     }
 }
 
 /// Whether a closure capturing `local` may have been built when the statement
 /// at `index` of block `position` runs.
 fn capture_reaches(blocks: &[BasicBlock], local: LocalId, position: usize, index: usize) -> bool {
-    let captures = |statement: &Statement| match statement.value() {
-        Some(Rvalue::Closure { captures, .. }) => captures
-            .iter()
-            .any(|operand| operand.local() == Some(local)),
-        _ => false,
+    let shares = |statement: &Statement| {
+        matches!(statement.value(), Some(Rvalue::Closure { captures, .. })
+            if captures.iter().any(|operand| operand.local() == Some(local)))
     };
     let Some(target) = blocks.get(position).map(|block| block.id) else {
         return true;
@@ -161,7 +161,7 @@ fn capture_reaches(blocks: &[BasicBlock], local: LocalId, position: usize, index
             .iter()
             .enumerate()
             .any(|(site, statement)| {
-                captures(statement)
+                shares(statement)
                     && ((at == position && site < index) || leads_to(blocks, block.id, target))
             })
     })

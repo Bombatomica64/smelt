@@ -5298,7 +5298,6 @@ pub(crate) fn pick(sync: bool) -> SmeltUnion4 {
 
 pub(crate) fn pick_number(sync: bool) -> SmeltUnion7 {
     let mut _smelt_tmp_1: SmeltUnion7;
-    let mut _smelt_tmp_1: SmeltUnion7 = SmeltUnion7::M0(0.0);
     if sync {
     _smelt_tmp_1 = SmeltUnion7::M0(10.0);
     } else {

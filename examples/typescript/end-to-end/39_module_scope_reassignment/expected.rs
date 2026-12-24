@@ -786,11 +786,9 @@ fn main() {
     let mut _smelt_tmp_40: f64;
     let _smelt_tmp_42: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_45: f64;
-    let mut annotated: Option<f64> = None::<f64>;
-    annotated = Some(5.0);
+    let annotated: Option<f64> = Some(5.0);
     let mut initialized: f64 = 1.0;
     initialized = 6.0;
-    let mut via_iife: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
     let _smelt_tmp_8 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 10.0;
     let _smelt_tmp_1 = ::std::rc::Rc::new({
@@ -804,7 +802,7 @@ fn main() {
     _smelt_tmp_1.clone()
     });
     let _smelt_tmp_9 = ((_smelt_tmp_8)()).clone();
-    via_iife = Some(_smelt_tmp_9.clone());
+    let via_iife: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_9.clone());
     let mut via_or_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
     let _smelt_tmp_10: bool = !(via_or_assign.is_none());
     let _smelt_tmp_11: bool = !(_smelt_tmp_10);
@@ -865,7 +863,6 @@ fn main() {
     let _ = { println!("{}", smelt_console_number(initialized)); };
     _smelt_tmp_26 = via_iife.clone().expect("optional value was absent after narrowing");
     _smelt_tmp_27 = false;
-    let mut _smelt_tmp_28: f64 = 0.0;
     if _smelt_tmp_27 {
     _smelt_tmp_28 = -1.0;
     } else {
@@ -874,7 +871,6 @@ fn main() {
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_28)); };
     _smelt_tmp_33 = via_or_assign.is_none();
-    let mut _smelt_tmp_34: f64 = 0.0;
     if _smelt_tmp_33 {
     _smelt_tmp_34 = -1.0;
     } else {
@@ -883,7 +879,6 @@ fn main() {
     }
     let _ = { println!("{}", smelt_console_number(_smelt_tmp_34)); };
     _smelt_tmp_39 = via_nullish_assign.is_none();
-    let mut _smelt_tmp_40: f64 = 0.0;
     if _smelt_tmp_39 {
     _smelt_tmp_40 = -1.0;
     } else {
@@ -910,8 +905,7 @@ pub(crate) fn inside_a_function() -> JsString {
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: JsString;
-    let mut local: Option<f64> = None::<f64>;
-    local = Some(7.0);
+    let local: Option<f64> = Some(7.0);
     let mut seeded: f64 = 2.0;
     seeded = 8.0;
     let _smelt_tmp_2: f64 = local.clone().expect("optional value was absent after narrowing");

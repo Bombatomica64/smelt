@@ -6264,7 +6264,7 @@ impl Tile {
 impl Counter {
     fn push(&self, value: f64) -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_5: f64;
-    let mut _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_2: SmeltList<f64> = self.0.borrow().items.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().accept.clone()); (smelt_callable)(value) };
     let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
@@ -6295,13 +6295,13 @@ impl Plain {
     }
     fn __smelt_init_Counter(smelt_receiver: Self) -> Self {
     let mut this: Self = smelt_receiver;
-    let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn push(&self, value: f64) -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_5: f64;
-    let mut _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_2: SmeltList<f64> = self.0.borrow().items.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().accept.clone()); (smelt_callable)(value) };
     let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
@@ -6454,10 +6454,10 @@ impl StrictYear {
 impl Lists {
     fn new() -> Self {
     let mut this: Self = Lists { items: SmeltList::new(Vec::<SmeltList<JsString>>::new()) };
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
-    let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items }));
-    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1.clone(), _smelt_tmp_2.clone()]; smelt_list_items }));
-    this.items = Into::<SmeltList<_>>::into(_smelt_tmp_3);
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
+    let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items });
+    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1.clone(), _smelt_tmp_2.clone()]; smelt_list_items });
+    this.items = _smelt_tmp_3;
     return this;
     }
     fn map(&self, fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> SmeltList<JsString> {
@@ -6501,7 +6501,7 @@ pub(crate) fn make_pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown
 }
 
 pub(crate) fn apply(fn_: &dyn Fn(&SmeltList<JsString>) -> JsString) -> JsString {
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items }));
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items });
     let _smelt_tmp_2: JsString = fn_(&_smelt_tmp_1);
     return _smelt_tmp_2;
 }

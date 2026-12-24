@@ -1642,7 +1642,7 @@ build = false
     )?;
     fs::write(
         project_path.join("src/types.ts"),
-        "export interface Shape { size?: number }\n",
+        "export interface Shape { size?: number }\nexport function unit(): Shape { return { size: 1 }; }\n",
     )?;
     fs::write(
         project_path.join("src/nested/use.ts"),

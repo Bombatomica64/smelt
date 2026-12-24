@@ -5187,7 +5187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { println!("{}", _smelt_tmp_6); };
     let _smelt_tmp_8: JsString = registry.label();
     let _ = { println!("{}", _smelt_tmp_8); };
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
+    _smelt_tmp_10 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_11: SmeltList<JsString> = registry.tagged(_smelt_tmp_10);
     _smelt_tmp_12 = JsString::join(_smelt_tmp_11.borrow().iter(), &JsString::from(","));
     let _ = { println!("{}", _smelt_tmp_12); };
@@ -5210,8 +5210,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl Registry {
     fn new() -> Self {
     let mut this: Self = Registry(::std::rc::Rc::new(::std::cell::RefCell::new(RegistryInner { slots: SmeltList::new(Vec::<JsString>::new()) })));
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().slots = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut().slots = _smelt_tmp_1;
     return this;
     }
     fn __smelt_get_first(&self) -> Result<JsString, Box<dyn std::error::Error>> {
@@ -5221,11 +5221,11 @@ impl Registry {
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("registry is empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());
+    _smelt_tmp_5 = self.0.borrow().slots.clone();
     return Ok(_smelt_tmp_5.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()));
     }
     fn add(&self, name: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow().slots.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = name; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     return;
     }

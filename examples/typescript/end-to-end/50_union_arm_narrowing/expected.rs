@@ -5891,7 +5891,7 @@ fn main() {
     let _smelt_tmp_17: JsString = label(chosen);
     let _ = { println!("{}", _smelt_tmp_17); };
     form = SmeltFormData::new();
-    _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items }));
+    _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
     _smelt_tmp_21 = SmeltBlob::from_string_parts((_smelt_tmp_20).clone().into(), (JsString::from("text/plain")).clone(), Some((JsString::from("note.txt")).clone()), None);
     _smelt_tmp_22 = form.clone().append(&JsString::from("doc"), smelt_form_data_file_value((_smelt_tmp_21).clone(), None::<String>));
     _smelt_tmp_23 = form.clone().append(&JsString::from("text"), SmeltFormDataValue::Text((JsString::from("plain")).to_string()));

@@ -96,7 +96,6 @@ fn insert (FuncId(2)) -> None throws
     switch move %8 ? bb2 : bb4
   bb2:
     %3 = copy %1[copy %6]
-    %4 = undefined
     %4 = copy %2.field4?.[copy %3]
     %10 = !copy %4
     switch move %10 ? bb5 : bb6
