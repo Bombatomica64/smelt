@@ -7,7 +7,12 @@ use crate::verified_program;
 /// Runs `fixture` against Node and checks that its program holds every one of
 /// `typed`.
 fn verified_with(fixture: &str, typed: &[&str]) -> TestResult {
-    let program = verified_program(fixture, &[])?;
+    verified_modules_with(fixture, &[], typed)
+}
+
+/// [`verified_with`] for a fixture that imports `modules`.
+fn verified_modules_with(fixture: &str, modules: &[&str], typed: &[&str]) -> TestResult {
+    let program = verified_program(fixture, modules)?;
     for expected in typed {
         ensure(
             program.contains(expected),
@@ -79,5 +84,9 @@ fn a_covariant_override_of_a_generic_class() -> TestResult {
 /// The base class, the subclass and the caller are in three modules.
 #[test]
 fn this_across_modules() -> TestResult {
-    verified_with("this_across_modules", &[": Paged = "])
+    verified_modules_with(
+        "this_across_modules",
+        &["query.ts", "select.ts"],
+        &[": Paged = "],
+    )
 }
