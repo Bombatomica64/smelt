@@ -138,6 +138,10 @@ impl FunctionEmitter<'_> {
         // as `set`/`get` do via `dict_key_operand_expr`. Comparing the concrete
         // key type against the erased `key_ty` for exact equality would fold this
         // to the literal `false`, silently corrupting the lookup for object keys.
+        if let Some(property) = self.number_property_key(key, dict_ty, *key_ty)? {
+            let receiver = self.operand_borrow_expr(dict)?;
+            return Ok(receiver.postfix(format!(".contains_key(&{})", property.tight())));
+        }
         if !self.dict_key_operand_is_compatible(key, *key_ty)? {
             // An erased key probing a string-keyed record goes through
             // `ToPropertyKey` first, as JavaScript's `in` does: remeda's
@@ -191,6 +195,25 @@ impl FunctionEmitter<'_> {
                 self.dict_key_reference_expr(key, *key_ty)?.delimited()
             ))
         })
+    }
+
+    /// The property a number names in a JavaScript record, `r[7]` being
+    /// `r["7"]`; `None` for any other key, and for a `Map`, whose `7` and `"7"`
+    /// are two keys.
+    fn number_property_key(
+        &self,
+        key: &Operand,
+        dict_ty: TypeId,
+        key_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let record = matches!(self.mir.types.get(dict_ty), Some(Type::Dict(..)))
+            && matches!(self.mir.types.get(key_ty), Some(Type::String));
+        let source_key = self.operand_ty(key)?;
+        if !record || !matches!(self.mir.types.get(source_key), Some(Type::Int | Type::Float)) {
+            return Ok(None);
+        }
+        self.property_key_to_string_expr(&self.operand_expr(key)?, source_key)
+            .map(Some)
     }
 
     /// The declared data field of interface/shape `ty` whose JavaScript key is
@@ -864,7 +887,8 @@ impl FunctionEmitter<'_> {
         // key type instead of dropping the removal — mirrors `dict_set_expr`.
         // `delete out[key]` lowers here with `key` erased even though `out` is
         // keyed by `String` (omit) or a union (intersection's `Map.delete`).
-        if !self.dict_key_operand_is_compatible(key, *key_ty)? {
+        let property = self.number_property_key(key, dict_ty, *key_ty)?;
+        if property.is_none() && !self.dict_key_operand_is_compatible(key, *key_ty)? {
             return Ok(RustExpr::path("false"));
         }
         if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
@@ -880,7 +904,9 @@ impl FunctionEmitter<'_> {
         };
         Ok({
             let receiver = self.assignment_place_expr(dict_place)?;
-            let (binding, key_text) = if Self::is_read_early(dict_place, key) {
+            let (binding, key_text) = if let Some(property) = property {
+                EarlyArgument::bound("smelt_key", &property).by_reference()
+            } else if Self::is_read_early(dict_place, key) {
                 let owned = self.dict_key_operand_expr(key, *key_ty)?;
                 EarlyArgument::bound("smelt_key", &owned).by_reference()
             } else {

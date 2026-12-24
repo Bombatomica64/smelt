@@ -1015,8 +1015,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// The list an array pattern destructures when its source `value` is an
-    /// iterable other than a list: a synchronous generator, or an instance
-    /// iterated through `[Symbol.iterator]()`. With `count` (no rest element)
+    /// iterable other than a list: a synchronous generator, a `Set`, a `Map`, or
+    /// an instance iterated through `[Symbol.iterator]()`. With `count` (no rest element)
     /// the pattern takes at most that many values and then closes the
     /// iterator, as JavaScript's destructuring does, so an infinite iterator
     /// is fine; with a rest element it drains it. Any other value is
@@ -1044,7 +1044,19 @@ impl ModuleBuilder<'_> {
         {
             return Ok(list);
         }
-        let generator = self.iterated_value(value, span, body)?;
+        let collection = matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(Type::Set(_) | Type::JsMap(..))
+        );
+        let members = if collection {
+            self.fresh_iterator(value, span, body)?
+        } else {
+            None
+        };
+        let generator = match members {
+            Some(members) => members,
+            None => self.iterated_value(value, span, body)?,
+        };
         let Some(Type::Generator {
             is_async: false,
             yield_ty,

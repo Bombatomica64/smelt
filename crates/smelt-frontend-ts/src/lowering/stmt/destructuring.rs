@@ -534,6 +534,20 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = default.span;
+        let null = value.and_then(|value| {
+            let types = &self.ctx.krate.types;
+            let value_ty = Self::expr_ty(body, value);
+            let (base, undefined, null) = smelt_hir::type_normalize::peel_optional(types, value_ty);
+            let nullable = null && types.get(base) != Some(&Type::Unknown);
+            nullable.then_some((value, base, undefined))
+        });
+        if let Some((value, base, undefined)) = null {
+            if undefined {
+                return self.default_beside_null(value, base, default, body);
+            }
+            // Never `undefined`: the default never applies.
+            return Ok(value);
+        }
         let fallback = self.expression_with_hint(default.value, body, default.hint)?;
         let fallback_ty = Self::expr_ty(body, fallback);
         let Some(value) = value else {
@@ -623,17 +637,7 @@ impl ModuleBuilder<'_> {
         // `String` element would leave a runtime `f64` statically typed as
         // `String`; unify into the union instead and let the coercion seam
         // inject each arm.
-        let same =
-            fallback_ty == non_null_ty || self.numeric_type_compatible(non_null_ty, fallback_ty);
-        let (fallback, ty) = if same {
-            (fallback, non_null_ty)
-        } else if matches!(self.ctx.krate.types.get(non_null_ty), Some(Type::Union(_))) {
-            let asserted = Self::fallback_at_type(fallback, fallback_ty, non_null_ty, body);
-            (asserted, non_null_ty)
-        } else {
-            let unified = Type::Union(vec![non_null_ty, fallback_ty]);
-            (fallback, self.ctx.krate.types.intern(unified))
-        };
+        let (fallback, ty) = self.default_joined(fallback, non_null_ty, body);
         Ok(body.push_expr(Expr {
             kind: ExprKind::OptionalCoalesce {
                 optional: value,
@@ -641,6 +645,69 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span,
+        }))
+    }
+
+    /// `fallback` beside a present value of type `present_ty`, and the type
+    /// that holds either.
+    fn default_joined(
+        &mut self,
+        fallback: smelt_hir::ExprId,
+        present_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> (smelt_hir::ExprId, smelt_hir::TypeId) {
+        let fallback_ty = Self::expr_ty(body, fallback);
+        if fallback_ty == present_ty || self.numeric_type_compatible(present_ty, fallback_ty) {
+            return (fallback, present_ty);
+        }
+        if matches!(self.ctx.krate.types.get(present_ty), Some(Type::Union(_))) {
+            let asserted = Self::fallback_at_type(fallback, fallback_ty, present_ty, body);
+            return (asserted, present_ty);
+        }
+        let unified = Type::Union(vec![present_ty, fallback_ty]);
+        (fallback, self.ctx.krate.types.intern(unified))
+    }
+
+    /// The default of a `base | null | undefined` value: `null` is kept, as it
+    /// is a value like any other, and only `undefined` takes the default.
+    fn default_beside_null(
+        &mut self,
+        value: smelt_hir::ExprId,
+        base: smelt_hir::TypeId,
+        default: &PatternDefault<'_, '_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let types = &mut self.ctx.krate.types;
+        let kept_ty = smelt_hir::type_normalize::rebuild_optional(types, base, false, true);
+        let optional_ty = smelt_hir::type_normalize::admit_undefined(types, kept_ty);
+        let value_ty = Self::expr_ty(body, value);
+        let optional = if value_ty == optional_ty {
+            value
+        } else {
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty: optional_ty,
+                span: Self::body_expr_span(body, value),
+            })
+        };
+        let fallback = self.expression_with_hint(default.value, body, Some(kept_ty))?;
+        let fallback_base = self.non_nullish_type(Self::expr_ty(body, fallback));
+        let ty = match fallback_base {
+            Some(other)
+                if other != base
+                    && !self.numeric_type_compatible(base, other)
+                    && !matches!(self.ctx.krate.types.get(base), Some(Type::Union(_))) =>
+            {
+                let types = &mut self.ctx.krate.types;
+                let unified = types.intern(Type::Union(vec![base, other]));
+                smelt_hir::type_normalize::rebuild_optional(types, unified, false, true)
+            }
+            _ => kept_ty,
+        };
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::OptionalDefault { optional, fallback },
+            ty,
+            span: default.span,
         }))
     }
     /// Whether the TS7 checker gives the binding or target at `span` a type

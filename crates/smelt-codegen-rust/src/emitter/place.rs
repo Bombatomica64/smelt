@@ -566,12 +566,24 @@ impl<'mir> FunctionEmitter<'mir> {
                             index,
                             *negative,
                         )?;
+                        // Python's index counts from the end, so it reads the
+                        // length while the list is held, and the list can only
+                        // be held shared: the element, a handle on its
+                        // collection, is taken out.
+                        let held_shared =
+                            *negative == NegativeIndex::FromEnd && !base_mut.is_plain_vec();
+                        let held = if held_shared {
+                            list_read_expr(&base_read)
+                        } else {
+                            list_write_expr(&base_mut)
+                        };
                         self.place_target_through(
                             *base,
                             format!(
-                                "{base_mut}[{index_text}]",
-                                base_mut = base_mut.tight(),
-                                index_text = index_text.delimited()
+                                "{held}[{index_text}]{handle}",
+                                held = held.tight(),
+                                index_text = index_text.delimited(),
+                                handle = if held_shared { ".clone()" } else { "" }
                             ),
                         )
                     }

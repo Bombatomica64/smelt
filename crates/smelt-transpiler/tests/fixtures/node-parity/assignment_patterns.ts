@@ -218,3 +218,20 @@ stored([5]);
 console.log(first, second, others.length);
 stored([5, 6, 7]);
 console.log(first, second, others.join());
+
+// Declarations read their value the same way.
+function declared(xs: (string | null)[], o: { a?: string | null; b: number | null }): string {
+  const [a = "d"] = xs;
+  const { a: c = "e", b = 5 } = o;
+  const [k, ...r] = new Set([1, 2, 3]);
+  const [[key, value]] = new Map([["p", 4]]);
+  return `${a} ${c} ${b} ${k} ${r} ${key} ${value}`;
+}
+console.log(declared([null], { a: null, b: null }), declared([], { b: 1 }), declared(["x"], { a: "y", b: 2 }));
+function both(xs: (string | null | undefined)[]): string {
+  const [a = "d"] = xs;
+  let b: string | null = "";
+  [b = "f"] = xs;
+  return `${a} ${b}`;
+}
+console.log(both([null]), both([undefined]), both([]), both(["x"]));

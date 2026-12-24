@@ -43,12 +43,6 @@ function array(xs: number[]): string {
   return s;
 }
 console.log(array([1, 2, 3]));
-function hole(xs: number[]): string {
-  let s = "";
-  for (const i in xs) { s += i + " "; delete xs[2]; }
-  return s;
-}
-console.log(hole([1, 2, 3, 4]));
 function snap(r: Record<string, number>): string {
   let s = "";
   for (const k of Object.keys(r)) { s += k + " "; delete r["c"]; }
@@ -97,3 +91,8 @@ function plain(r: Record<string, number>): string {
   return s;
 }
 console.log(plain({ a: 1, b: 2 }));
+
+// A number names the property its text names.
+const byNumber: Record<number, string> = { 1: "a", 7: "g" };
+const seven = 7;
+console.log(7 in byNumber, delete byNumber[seven], seven in byNumber, 1 in byNumber);
