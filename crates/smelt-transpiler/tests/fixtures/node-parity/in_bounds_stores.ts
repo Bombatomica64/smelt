@@ -123,6 +123,47 @@ function grid(rows: number[][]): string {
   return rows.map((row) => show(row)).join(" ");
 }
 
+// `Array(n)` has the length `n`, and no element yet.
+function columns(rows: number[][], width: number[]): string {
+  const out = new Array<number[]>(width.length);
+  for (let j = 0; j < width.length; j++) {
+    const column = new Array<number>(rows.length);
+    for (let i = 0; i < rows.length; i++) column[i] = rows[i][j];
+    out[j] = column;
+  }
+  return out.map((column) => show(column)).join(" ");
+}
+
+function madeAndPast(xs: number[]): string {
+  const out = new Array<number>(xs.length);
+  for (let i = 0; i <= xs.length; i++) out[i] = i;
+  return show(out);
+}
+
+function madeAndCut(xs: number[]): string {
+  const out = new Array<number>(xs.length);
+  out.pop();
+  for (let i = 0; i < xs.length; i++) out[i] = i;
+  return show(out);
+}
+
+function madeTooSmall(length: number): string {
+  try {
+    const out = new Array<number>(length);
+    out[0] = 1;
+    return show(out);
+  } catch (error) {
+    return (error as Error).name;
+  }
+}
+
+// `Array.from` takes a negative length as 0.
+function madeFromNegative(xs: number[]): string {
+  const out: number[] = Array.from({ length: xs.length - 3 }, () => 0);
+  for (let i = 0; i < xs.length; i++) out[i] = i;
+  return show(out);
+}
+
 console.log(fill([1, 2, 3]), fill([]));
 console.log(reverse([1, 2, 3, 4]), reverse([1, 2, 3]), reverse([1]), reverse([]));
 console.log(shift([1, 2, 3]), shift([]));
@@ -137,3 +178,6 @@ console.log(valuePops([1, 2, 3, 4]), valuePops([1]));
 console.log(runningSum([1, 2, 3]));
 console.log(texts(["a", "b"]));
 console.log(grid([[1, 2], [3]]));
+console.log(columns([[1, 2], [3, 4], [5, 6]], [0, 0]), columns([], []));
+console.log(madeAndPast([1, 2]), madeAndCut([1, 2]), madeFromNegative([1]));
+console.log(madeTooSmall(2 - 3), madeTooSmall(0.5), madeTooSmall(0));

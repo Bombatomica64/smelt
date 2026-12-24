@@ -36,7 +36,8 @@ every length known, so reads after it are marked too.
 1. **Variables are integers.** They are the `FixedInt` locals and one length per list local.
    `IntegerRange` retypes a local only after proving every value it takes is an integer in
    `[-2^53, 2^53]`, so `+`, `-` and comparisons on it are exact. A length and a `usize` are never
-   negative. An unproven `number` (`n = 2.5`) is never a variable.
+   negative. A `number` temporary that only ever holds one of these or an integral constant is a
+   variable too: that is what `Array(n)` is given. An unproven `number` (`n = 2.5`) is never one.
 2. **Facts are true of every run.** `x = c`, `x = y + c` and `x = len xs` say exactly what `x` is.
    `x = a + b` and `x = a - b` say what the bounds of one operand give between `x` and the other. A
    guard `a < b` is `a - b <= -1` on the taken edge and its negation on the other. `a != b` is `a < b`
@@ -47,6 +48,7 @@ every length known, so reads after it are marked too.
    `0 <= r <= t` for each operand `t >= 0`, whatever the other is. These are about the operators between
    `FixedInt`s, which `IntegerRange` leaves only where Rust's give JavaScript's result: a `NaN`, a `-0` or a
    fraction never gets there. A cast to `i32` is a copy where the value is known to be an int32.
+   `Array(n)` has the length `n`; where a negative `n` does not throw, only if `n >= 0` is known.
    Any other definition forgets the variable.
 3. **Kill rules (whitelist).** A statement is neutral only if it is a copy, a constant, an operator or
    primitive cast on primitive operands, a `len`, a fresh list literal, or an element read of a list.

@@ -150,6 +150,11 @@ fn in_bounds_stores() -> TestResult {
             ("fn running_sum", 3),
             ("fn texts", 2),
             ("fn grid", 2),
+            ("fn columns", 3),
+            ("fn made_and_past", 0),
+            ("fn made_and_cut", 0),
+            ("fn made_too_small", 0),
+            ("fn made_from_negative", 0),
         ],
     )
 }

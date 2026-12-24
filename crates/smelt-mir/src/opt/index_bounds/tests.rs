@@ -649,3 +649,44 @@ fn operators_that_do_not_shrink_stay_total() {
         assert_marks(body, 0, 0);
     }
 }
+
+/// A list made with a length has it, so a loop up to that length stores into it.
+#[test]
+fn list_made_with_a_length_has_it() {
+    for (body, reads, stores) in [
+        (
+            "const zs = new Array<number>(xs.length); for (let i = 0; i < xs.length; i++) zs[i] = xs[i];",
+            1,
+            1,
+        ),
+        (
+            "const k = ys.length; const zs: number[] = Array(k); for (let i = 0; i < k; i++) zs[i] = i;",
+            0,
+            1,
+        ),
+        (
+            "const zs = new Array<number>(2); zs[0] = 1; zs[1] = 2;",
+            0,
+            2,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: one past that length, a length that may be a fraction or
+/// negative, and a list that is cut after it is made.
+#[test]
+fn list_made_with_another_length_stays_total() {
+    for body in [
+        "const zs = new Array<number>(2); zs[2] = 1;",
+        "const zs = new Array<number>(n); zs[0] = 1;",
+        "const zs = new Array<number>(n); for (let i = 0; i < n; i++) zs[i] = 1;",
+        "const zs = new Array<number>(xs.length); for (let i = 0; i <= xs.length; i++) zs[i] = 1;",
+        "const zs = new Array<number>(xs.length); zs.pop(); for (let i = 0; i < xs.length; i++) zs[i] = 1;",
+        "const zs = new Array<number>(xs.length); xs.push(1); for (let i = 0; i < xs.length; i++) zs[i] = 1;",
+        "const zs: number[] = Array.from({ length: xs.length - 3 }); for (let i = 3; i < xs.length; i++) zs[i] = 1;",
+    ] {
+        assert_marks(body, 0, 0);
+    }
+}

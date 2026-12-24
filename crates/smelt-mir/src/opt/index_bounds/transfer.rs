@@ -10,6 +10,8 @@
 //!   every value it takes is an integer in `[-2^53, 2^53]`, so the generated
 //!   Rust holds it in a machine integer and `+`, `-` and comparisons on it are
 //!   exact integer operations;
+//! * every `number` temporary that only ever holds such an integer, a length or an
+//!   integral constant ([`whole_temporaries`]): what `Array(n)` is given;
 //! * one length per list-typed local `xs`: the `Vec` length of the buffer `xs`
 //!   names right now.
 //!
@@ -38,8 +40,8 @@
 //! Integer definitions: `x = c`, `x = y`, `x = a ± b` and `x = len xs` say what
 //! `x` is. `x = a % b`, `a / b`, `a >> b` and `a & b` between machine integers say
 //! what it is not above ([`shrink`](super::shrink)), and a cast between them that
-//! `x` is the same number if that fits. Any other definition of a variable forgets
-//! it.
+//! `x` is the same number if that fits. A list made by `Array(n)` has the length
+//! `n`. Any other definition of a variable forgets it.
 //!
 //! # Branches
 //!
@@ -63,8 +65,8 @@ use super::Reach;
 use super::shrink::{self, Operation};
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
 use crate::{
-    BasicBlock, BlockId, Constant, LocalDecl, LocalId, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalKind, Operand, Place, Rvalue,
+    Statement, Terminator,
 };
 
 /// Largest magnitude of an integer constant used in a fact.
@@ -114,7 +116,7 @@ struct Column {
 
 /// The tracked locals of one body.
 pub(super) struct Vars {
-    /// `FixedInt` locals (their value) and list locals (their length) of the
+    /// Integer locals (their value) and list locals (their length) of the
     /// groups that have a list read or store.
     columns: HashMap<LocalId, Column>,
     /// Per group: which variables are never negative.
@@ -130,8 +132,8 @@ pub(super) struct Vars {
     primitive: Vec<bool>,
     /// List locals whose element type is such a primitive.
     primitive_elements: HashSet<LocalId>,
-    /// The `i32` locals: any wider integer holds all their values.
-    narrow: HashSet<LocalId>,
+    /// The width of each `FixedInt` local.
+    widths: HashMap<LocalId, IntWidth>,
 }
 
 /// `local + offset`, or `offset` alone: an operand of the integer forms.
@@ -152,6 +154,14 @@ enum Definition {
     Shrunk(Operation, Term, Term),
     /// The low 32 bits of a wider integer.
     Cut(Term),
+    /// The length of `Array(term)`. Where it is `checked`, a negative one throws,
+    /// and otherwise it gives an empty list.
+    Allocated {
+        /// The length asked for.
+        term: Term,
+        /// Whether a length no list has throws.
+        checked: bool,
+    },
 }
 
 /// `left + right` or `left - right`.
@@ -176,21 +186,28 @@ const fn constant_term(offset: i64) -> Term {
     }
 }
 
-impl Definition {
-    /// `x = term`.
+impl Sum {
+    /// `left + 0`.
     const fn copy(left: Term) -> Self {
-        Self::Sum(Sum {
+        Self {
             left,
             right: constant_term(0),
             subtract: false,
-        })
+        }
+    }
+}
+
+impl Definition {
+    /// `x = term`.
+    const fn copy(term: Term) -> Self {
+        Self::Sum(Sum::copy(term))
     }
 
     /// The terms it reads.
     fn terms(self) -> Vec<Term> {
         match self {
             Self::Sum(Sum { left, right, .. }) | Self::Shrunk(_, left, right) => vec![left, right],
-            Self::Cut(term) => vec![term],
+            Self::Cut(term) | Self::Allocated { term, .. } => vec![term],
         }
     }
 }
@@ -225,7 +242,7 @@ impl Vars {
             captured,
             primitive: Vec::with_capacity(locals.len()),
             primitive_elements: HashSet::new(),
-            narrow: HashSet::new(),
+            widths: HashMap::new(),
         };
         let is_primitive = |ty: Option<&Type>| {
             matches!(
@@ -250,9 +267,7 @@ impl Vars {
             match ty {
                 Some(Type::FixedInt(width)) => {
                     tracked.push((local, *width == IntWidth::Usize));
-                    if *width == IntWidth::I32 {
-                        vars.narrow.insert(local);
-                    }
+                    vars.widths.insert(local, *width);
                 }
                 Some(Type::List(item)) => {
                     tracked.push((local, true));
@@ -264,6 +279,7 @@ impl Vars {
                 _ => {}
             }
         }
+        tracked.extend(whole_temporaries(locals, blocks, types, &vars));
         // While the groups are made, every tracked local is in `columns`, for
         // `term` to know it.
         for (local, _) in &tracked {
@@ -377,10 +393,13 @@ impl Vars {
         Facts { zones }
     }
 
-    /// An integer index into a tracked list: a tracked local or a constant.
+    /// An integer index into a tracked list: a `FixedInt` local or a constant.
     fn index_term(&self, base: LocalId, index: &Operand) -> Option<Term> {
         self.local_term(base, true)?;
-        self.term(index)
+        self.term(index).filter(|at| {
+            at.local
+                .is_none_or(|local| self.widths.contains_key(&local))
+        })
     }
 
     /// Whether `facts` prove `0 <= index < len(base)`.
@@ -465,20 +484,39 @@ impl Vars {
                 let operation = Operation::of(*op)?;
                 let (left, right) = (self.term(lhs)?, self.term(rhs)?);
                 // Between two constants it is still an operator on `number`s.
-                (left.local.is_some() || right.local.is_some())
-                    .then_some(Definition::Shrunk(operation, left, right))
+                let is_machine = |term: Term| {
+                    term.local
+                        .is_none_or(|local| self.widths.contains_key(&local))
+                };
+                ((left.local.is_some() || right.local.is_some())
+                    && is_machine(left)
+                    && is_machine(right))
+                .then_some(Definition::Shrunk(operation, left, right))
             }
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToInt32,
                 operand,
             } => {
                 let term = self.local_term(operand.local()?, false)?;
-                Some(if self.narrow.contains(&term.local?) {
-                    Definition::copy(term)
-                } else {
-                    Definition::Cut(term)
+                Some(match self.widths.get(&term.local?)? {
+                    IntWidth::I32 => Definition::copy(term),
+                    IntWidth::I64 | IntWidth::Usize => Definition::Cut(term),
                 })
             }
+            // Exact: an integer local is within 2^53.
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToFloat | PrimitiveCastOp::ToJsNumber,
+                operand,
+            } => self
+                .local_term(operand.local()?, false)
+                .map(Definition::copy),
+            Rvalue::ListFromLength {
+                length,
+                length_checked,
+            } => Some(Definition::Allocated {
+                term: self.term(length)?,
+                checked: *length_checked,
+            }),
             _ => None,
         }
     }
@@ -495,6 +533,8 @@ impl Vars {
             Rvalue::Unary { operand, .. } | Rvalue::PrimitiveCast { operand, .. } => {
                 self.is_primitive(operand)
             }
+            // A fresh list, or an error; no getter runs.
+            Rvalue::ListFromLength { length, .. } => self.is_primitive(length),
             // The `Vec` or string length; no getter runs.
             Rvalue::Len { operand } => operand
                 .local()
@@ -579,6 +619,13 @@ impl Vars {
                 (self.var(right), right.offset),
             ),
             Definition::Cut(term) => shrink::cut(zone, var, (self.var(term), term.offset)),
+            Definition::Allocated { term, checked } => {
+                if checked || zone.implies(ZERO, self.var(term), term.offset) {
+                    return self.set(zone, var, Sum::copy(term));
+                }
+                zone.forget(var);
+                Ok(())
+            }
         })
     }
 
@@ -883,6 +930,88 @@ impl Vars {
                 _ => return None,
             }
         }
+    }
+}
+
+/// The `number` temporaries that only ever hold an integer within `2^53`, and
+/// whether it is never negative: every definition is a `FixedInt` local, a length
+/// or an integral constant. One a closure shares is left out.
+fn whole_temporaries(
+    locals: &[LocalDecl],
+    blocks: &[BasicBlock],
+    types: &TypeInterner,
+    vars: &Vars,
+) -> Vec<(LocalId, bool)> {
+    // What each temporary has been seen to hold: `None` when it may be anything.
+    let mut seen: HashMap<LocalId, Option<bool>> = HashMap::new();
+    let mut define = |local: LocalId, never_negative: Option<bool>| {
+        let known = seen.entry(local).or_insert(Some(true));
+        *known = known.zip(never_negative).map(|(one, other)| one && other);
+    };
+    for block in blocks {
+        for statement in &block.statements {
+            let Some(dest) = statement.defs() else {
+                continue;
+            };
+            let assigned = match statement {
+                Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
+                    whole_value(value, vars)
+                }
+                Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => None,
+            };
+            define(dest, assigned);
+        }
+        if let Some(terminator) = &block.terminator {
+            if let Some(dest) = terminator.defs() {
+                define(dest, None);
+            }
+            if let Terminator::Call {
+                unwind: Some(handler),
+                ..
+            }
+            | Terminator::Await {
+                unwind: Some(handler),
+                ..
+            } = terminator
+                && let Some(local) = handler.exception_local
+            {
+                define(local, None);
+            }
+        }
+    }
+    let mut whole: Vec<(LocalId, bool)> = seen
+        .into_iter()
+        .filter_map(|(local, held)| Some((local, held?)))
+        .filter(|(local, _)| {
+            !vars.captured.contains(local)
+                && locals.get(local.index()).is_some_and(|decl| {
+                    matches!(decl.kind, LocalKind::Temp) && types.get(decl.ty) == Some(&Type::Float)
+                })
+        })
+        .collect();
+    whole.sort_by_key(|(local, _)| local.0);
+    whole
+}
+
+/// Whether `value` is an integer within `2^53`: then whether it is never negative.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the listed forms are integers; any other or future Rvalue may be any number"
+)]
+fn whole_value(value: &Rvalue, vars: &Vars) -> Option<bool> {
+    match value {
+        Rvalue::Len { .. } => Some(true),
+        Rvalue::Use(Operand::Const(constant)) => {
+            integral_constant(constant).map(|integer| integer >= 0)
+        }
+        Rvalue::PrimitiveCast {
+            op: PrimitiveCastOp::ToFloat | PrimitiveCastOp::ToJsNumber,
+            operand,
+        } => vars
+            .widths
+            .get(&operand.local()?)
+            .map(|width| *width == IntWidth::Usize),
+        _ => None,
     }
 }
 
