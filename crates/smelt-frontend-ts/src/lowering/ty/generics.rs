@@ -713,14 +713,15 @@ impl ModuleBuilder<'_> {
                 types.push(list_ty);
                 index
             });
-            let params = DeclaredParams { types, rest };
             let symbol = self
                 .module_qualified_type_name(id.name.as_str())
                 .unwrap_or_else(|| self.intern_type_name(id.name.as_str()));
             // The module's own pass replaces what the predeclaration recorded:
             // only by then is each record type declared, which decides the
             // parameters that may hold an absent value.
-            self.ctx.class_constructor_params.insert(symbol, params);
+            self.ctx
+                .class_constructor_params
+                .insert(symbol, DeclaredParams { types, rest });
         }
     }
 

@@ -90,10 +90,9 @@ impl ModuleBuilder<'_> {
                 is_async: false,
                 may_throw: false,
             };
-            let rest = RestParam { index, item_ty };
             return self.spread_closure_call_arguments(
                 &function,
-                Some(rest),
+                Some(RestParam { index, item_ty }),
                 (arguments, source_span),
                 body,
             );
