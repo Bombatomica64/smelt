@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "total": {
+    "values": {
+      "concrete": 27,
+      "generic": 0,
+      "erased": 10
+    },
+    "reads": {
+      "concrete": 5,
+      "generic": 0,
+      "erased": 1
+    },
+    "calls": {
+      "concrete": 6,
+      "generic": 0,
+      "erased": 4
+    }
+  },
+  "test_files": [],
+  "programs": {
+    "src/main.ts": {
+      "values": {
+        "concrete": 27,
+        "generic": 0,
+        "erased": 10
+      },
+      "reads": {
+        "concrete": 5,
+        "generic": 0,
+        "erased": 1
+      },
+      "calls": {
+        "concrete": 6,
+        "generic": 0,
+        "erased": 4
+      }
+    }
+  }
+}

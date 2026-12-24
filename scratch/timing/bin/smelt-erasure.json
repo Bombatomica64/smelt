@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "files": {
+    "src/main.ts": "library"
+  },
+  "totals": {
+    "dynamic-operator": 2,
+    "explicit-any": 3
+  },
+  "records": [
+    {
+      "file": "src/main.ts",
+      "line": 3,
+      "column": 18,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of leaf: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/main.ts",
+      "line": 4,
+      "column": 18,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of tree: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/main.ts",
+      "line": 6,
+      "column": 26,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/main.ts",
+      "line": 6,
+      "column": 49,
+      "reason": "dynamic-operator",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "heterogeneous object literal",
+      "severity": "allow"
+    },
+    {
+      "file": "src/main.ts",
+      "line": 10,
+      "column": 68,
+      "reason": "dynamic-operator",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "heterogeneous object literal",
+      "severity": "allow"
+    }
+  ]
+}
