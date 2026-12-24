@@ -23,7 +23,6 @@ pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
-mod liveness;
 mod method_walk_bound;
 mod move_on_last_use;
 mod present_once;

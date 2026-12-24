@@ -41,10 +41,11 @@
 //! The same liveness answers which assignments nothing reads, so the pass also
 //! drops those: see [`super::unread_value`].
 
+use crate::flow_graph::LocalSet;
+use crate::flow_graph::liveness::{Liveness, Point, private_locals};
 use crate::{BasicBlock, LocalId, Mir, Operand, Place};
 
 use super::Pass;
-use super::liveness::{Liveness, LocalSet, Point, private_locals};
 use super::unread_value::{Effects, StoredFields, drop_unread};
 
 /// Rewrites the last `Copy` use of an owned local into a `Move`, and drops the

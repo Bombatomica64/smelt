@@ -54,7 +54,8 @@ use std::collections::HashSet;
 
 use smelt_hir::{BinOp, Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner, UnaryOp};
 
-use super::liveness::{Liveness, LocalSet, Point};
+use crate::flow_graph::LocalSet;
+use crate::flow_graph::liveness::{Liveness, Point};
 use crate::{
     BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, MirClass, Operand, Place,
     Rvalue, Statement,
