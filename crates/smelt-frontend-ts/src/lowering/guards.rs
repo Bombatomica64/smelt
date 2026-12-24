@@ -1232,11 +1232,17 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower TypeScript type assertions against `unknown` as checked extractions.
+    ///
+    /// `slot` is the type of the place the value fills. An assertion changes no
+    /// value, so where the slot is the asserted type with room for an absent
+    /// value, the assertion takes the slot's type and an absent value gets
+    /// there (`part(json as Part)` with a `null` in `json`).
     pub(super) fn type_assertion_expression(
         &mut self,
         expression: &Expression<'_>,
         annotation: &TSType<'_>,
         span: oxc::span::Span,
+        slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if self.fn_ctx.preserve_receiver && matches!(expression, Expression::ThisExpression(_)) {
@@ -1272,6 +1278,11 @@ impl ModuleBuilder<'_> {
             // remain rejected by their declaration and literal checks.
             return self.expression(expression, body);
         }
+        let asserted = slot
+            .filter(|slot| {
+                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, *slot).0 == asserted
+            })
+            .unwrap_or(asserted);
         // `null as unknown as Options` is still `null` at runtime, and a record
         // struct cannot hold it: the value keeps its absence as `Option`.
         let target = if Self::asserted_operand_is_nullish(expression)

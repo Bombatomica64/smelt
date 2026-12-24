@@ -124,8 +124,17 @@ impl FunctionEmitter<'_> {
         ) || self.is_erased_class_type(target_base);
         if source_layers == 2 && target_layers == 0 && !target_erased {
             // A read narrowed to the payload is present by construction, as
-            // the one-layer narrowing asserts (`expect`).
-            let present = value.postfix(".flatten()").postfix(PRESENT_AFTER_NARROWING);
+            // the one-layer narrowing asserts (`expect`). A record may also be
+            // a parameter that an unchecked `null` reached: storing it where
+            // only a record fits is a use of it.
+            let present = if matches!(
+                self.mir.types.get(source_base),
+                Some(Type::Class { .. } | Type::Dict(..))
+            ) {
+                self.present_record(value)
+            } else {
+                value.postfix(".flatten()").postfix(PRESENT_AFTER_NARROWING)
+            };
             if source_base == target {
                 return Ok(Some(present));
             }
@@ -287,6 +296,15 @@ impl FunctionEmitter<'_> {
                 return Ok(value_text);
             }
             return self.optional_value_map_expr(&value_text, *source_inner, *target_inner, scope);
+        }
+        // A union asserted to be one of its arms (`raw as string`) fills the
+        // slot with that arm.
+        if let Some(projected) = self.optional_union_cast_expr(
+            &self.operand_expr(operand)?,
+            self.operand_ty(operand)?,
+            target,
+        )? {
+            return Ok(projected);
         }
         if matches!(self.mir.types.get(target), Some(Type::Optional(..)))
             && matches!(
