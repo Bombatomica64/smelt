@@ -5373,7 +5373,7 @@ impl Ctx {
     _smelt_tmp_6
     }
 });
-    return Respond { __smelt_call: _smelt_tmp_1 };
+    return Respond { __smelt_call: _smelt_tmp_1.clone() };
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]

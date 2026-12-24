@@ -993,7 +993,7 @@ impl Ctx {
     _smelt_tmp_9
     }
 });
-    return Respond { __smelt_call: _smelt_tmp_1 };
+    return Respond { __smelt_call: _smelt_tmp_1.clone() };
     }
 }
 

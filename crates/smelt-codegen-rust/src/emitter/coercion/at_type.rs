@@ -616,9 +616,8 @@ impl FunctionEmitter<'_> {
     /// bare function has no value for a required data member; those records
     /// keep the `Object.assign` construction path).
     ///
-    /// In a program that reads a function's length, the slot takes the `operand`
-    /// as any function-typed place does: the adapter still knows its closure and
-    /// so its length. A `target`
+    /// With the `operand` at hand the slot takes it as any function-typed place
+    /// does, so the adapter still knows the closure and its length. A `target`
     /// that may be absent holds the record as a present value.
     pub(in crate::emitter) fn callable_interface_from_function_expr(
         &self,
@@ -660,9 +659,8 @@ impl FunctionEmitter<'_> {
         for field in &fields {
             let raw_name = self.symbol_name(field.name)?;
             let value = if raw_name == SMELT_CALL {
-                let reads_lengths = self.context.demand().has(Need::FunctionLengths);
                 match operand {
-                    Some(function) if reads_lengths && !self.is_erased_slot(call_slot_ty) => {
+                    Some(function) if !self.is_erased_slot(call_slot_ty) => {
                         self.value_at_type_in(function, call_slot_ty, scope)?
                     }
                     _ => {
