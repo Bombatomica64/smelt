@@ -11,6 +11,10 @@ const HELD_REGEXP: &str = "smelt_regexp";
 impl FunctionEmitter<'_> {
     /// `haystack.replace(pattern, replacement)`, or `replaceAll`, where the
     /// pattern may hold a `RegExp` or a text.
+    ///
+    /// JavaScript converts the receiver, then the pattern, then the replacement,
+    /// and a conversion can run a `toString` of the program. Each is written
+    /// once: an operand both branches read is bound before them, in that order.
     pub(super) fn pattern_replace_expr(
         &self,
         op: smelt_hir::StringReplaceOp,
@@ -19,16 +23,68 @@ impl FunctionEmitter<'_> {
         replacement: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let haystack_text = self.string_like_operand_expr(haystack, "string replace")?;
-        let replacement_text = self.string_like_operand_expr(replacement, "string replace")?;
-        let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
-        let by_regexp = format!(
-            "{HELD_REGEXP}.replace_string(&{haystack}, &{replacement}, {force_all})",
-            haystack = haystack_text.tight(),
-            replacement = replacement_text.tight()
-        );
         let pattern_text = self.pattern_text_expr(pattern, "string replace")?;
-        let by_text = self.text_replace_expr(op, &haystack_text, &pattern_text, &replacement_text);
-        self.by_held_regexp(pattern, &by_regexp, by_text)
+        let replacement_text = self.string_like_operand_expr(replacement, "string replace")?;
+        if !self.may_hold_regexp(pattern)? {
+            return Ok(self.text_replace_expr(
+                op,
+                &haystack_text,
+                &pattern_text,
+                &replacement_text,
+            ));
+        }
+        let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
+        let by_regexp = |receiver: &RustExpr, by: &RustExpr| {
+            format!(
+                "{HELD_REGEXP}.replace_string(&{receiver}, &{by}, {force_all})",
+                receiver = receiver.tight(),
+                by = by.tight()
+            )
+        };
+        let (bound, receiver) = self.bound_receiver(haystack, haystack_text)?;
+        if self.is_text_operand(replacement)? {
+            let by_text = self.text_replace_expr(op, &receiver, &pattern_text, &replacement_text);
+            let answer =
+                self.by_held_regexp(pattern, &by_regexp(&receiver, &replacement_text), &by_text)?;
+            return Ok(after_binding(&bound, answer));
+        }
+        let held = self.by_held_regexp(
+            pattern,
+            &format!("Ok({HELD_REGEXP})"),
+            &RustExpr::chain(format!("Err({})", pattern_text.delimited())),
+        )?;
+        let by = RustExpr::path("smelt_replacement");
+        let by_text = self.text_replace_expr(op, &receiver, &RustExpr::path("smelt_text"), &by);
+        Ok(RustExpr::atom(format!(
+            "{{ {bound}let smelt_pattern = {held}; let smelt_replacement = {converted}; match smelt_pattern {{ Ok({HELD_REGEXP}) => {by_regexp}, Err(smelt_text) => {by_text} }} }}",
+            held = held.delimited(),
+            converted = replacement_text.delimited(),
+            by_regexp = by_regexp(&receiver, &by),
+            by_text = by_text.delimited()
+        )))
+    }
+
+    /// The statement that binds a receiver needing a conversion to text, or
+    /// nothing, and the expression both branches then read it by.
+    fn bound_receiver(
+        &self,
+        haystack: &Operand,
+        haystack_text: RustExpr,
+    ) -> Result<(String, RustExpr), EmitError> {
+        if self.is_text_operand(haystack)? {
+            return Ok((String::new(), haystack_text));
+        }
+        Ok((
+            format!("let smelt_haystack = {}; ", haystack_text.delimited()),
+            RustExpr::path("smelt_haystack"),
+        ))
+    }
+
+    /// Whether `operand` is a string already, so that reading it converts
+    /// nothing.
+    fn is_text_operand(&self, operand: &Operand) -> Result<bool, EmitError> {
+        let ty = self.operand_ty(operand)?;
+        Ok(self.mir.types.get(ty).is_some_and(Type::is_text))
     }
 
     /// The pieces of `haystack.split(separator)` where the separator may hold a
@@ -39,18 +95,21 @@ impl FunctionEmitter<'_> {
         separator: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let haystack_text = self.string_like_operand_expr(haystack, "string split")?;
+        let (bound, receiver) = self.bound_receiver(haystack, haystack_text)?;
         let separator_ty = self.operand_ty(separator)?;
-        let whole = format!("vec![{}]", haystack_text.delimited());
+        let whole = format!("vec![{}]", receiver.delimited());
         let undefined = self.indexes_utf16()
             && self.optional_absence(separator_ty) == smelt_hir::Absence::Undefined;
         let by_text = match self.mir.types.get(separator_ty) {
-            Some(Type::None(_)) if undefined => return Ok(RustExpr::atom(whole)),
+            Some(Type::None(_)) if undefined => {
+                return Ok(after_binding(&bound, RustExpr::atom(whole)));
+            }
             Some(Type::Optional(inner, _)) if undefined && self.is_regexp_type(*inner)? => {
                 RustExpr::atom(whole)
             }
             separator_type => {
                 let separator_text = self.pattern_text_expr(separator, "string split")?;
-                let pieces = self.text_split_expr(&haystack_text, &separator_text);
+                let pieces = self.text_split_expr(&receiver, &separator_text);
                 if undefined && matches!(separator_type, Some(Type::Optional(..))) {
                     RustExpr::atom(format!(
                         "if {place}.is_none() {{ {whole} }} else {{ {pieces} }}",
@@ -63,10 +122,24 @@ impl FunctionEmitter<'_> {
             }
         };
         let by_regexp = format!(
-            "{HELD_REGEXP}.split_string(&{haystack})",
-            haystack = haystack_text.tight()
+            "{HELD_REGEXP}.split_string(&{receiver})",
+            receiver = receiver.tight()
         );
-        self.by_held_regexp(separator, &by_regexp, by_text)
+        let answer = self.by_held_regexp(separator, &by_regexp, &by_text)?;
+        Ok(after_binding(&bound, answer))
+    }
+
+    /// Whether `pattern` can hold a `RegExp`, in a declared arm or erased.
+    fn may_hold_regexp(&self, pattern: &Operand) -> Result<bool, EmitError> {
+        let pattern_ty = self.operand_ty(pattern)?;
+        if self.regexp_arm(pattern_ty)?.is_some() {
+            return Ok(true);
+        }
+        let value_ty = match self.mir.types.get(pattern_ty) {
+            Some(Type::Optional(inner, _)) => *inner,
+            _ => pattern_ty,
+        };
+        Ok(self.renders_erased(value_ty)? && self.context.demand().has(Need::DepRegress))
     }
 
     /// `by_regexp` when `pattern` holds a `RegExp`, else `by_text`.
@@ -79,7 +152,7 @@ impl FunctionEmitter<'_> {
         &self,
         pattern: &Operand,
         by_regexp: &str,
-        by_text: RustExpr,
+        by_text: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
         let pattern_ty = self.operand_ty(pattern)?;
         let place = self.operand_borrow_expr(pattern)?;
@@ -90,13 +163,10 @@ impl FunctionEmitter<'_> {
                 by_text = by_text.delimited()
             )));
         }
-        let (value_ty, optional) = match self.mir.types.get(pattern_ty) {
-            Some(Type::Optional(inner, _)) => (*inner, true),
-            _ => (pattern_ty, false),
-        };
-        if !self.renders_erased(value_ty)? || !self.context.demand().has(Need::DepRegress) {
-            return Ok(by_text);
+        if !self.may_hold_regexp(pattern)? {
+            return Ok(by_text.clone());
         }
+        let optional = matches!(self.mir.types.get(pattern_ty), Some(Type::Optional(..)));
         let held = if optional {
             format!("{}.as_ref().and_then(smelt_held_regexp)", place.tight())
         } else {
@@ -150,4 +220,12 @@ impl FunctionEmitter<'_> {
             _ => Ok(false),
         }
     }
+}
+
+/// `answer` after the statement `bound`, or alone when nothing is bound.
+fn after_binding(bound: &str, answer: RustExpr) -> RustExpr {
+    if bound.is_empty() {
+        return answer;
+    }
+    RustExpr::atom(format!("{{ {bound}{} }}", answer.delimited()))
 }

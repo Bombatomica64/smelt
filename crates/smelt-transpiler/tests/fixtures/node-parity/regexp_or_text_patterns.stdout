@@ -9,3 +9,6 @@ xn|||1 xn---1 xn---1 xnu||1 xnu-l1 xnu--1 x|1 x-1 x-1 xnull1 xnull1 xnull1 xnull
 a|b
 [ 'a', 'b' ] [ 'a,b', 'c' ] [ 'a' ] [ 'a' ]
 a-a-a+a+3 a-aba+ab3
+cot c|t receiver,pattern,replacement,receiver,pattern
+cot c|t receiver,replacement,receiver
+no text receiver,refuses
