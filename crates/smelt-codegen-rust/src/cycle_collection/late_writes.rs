@@ -76,7 +76,7 @@ impl LateWrites {
 
     /// Whether the field `name` can be written late.
     pub(super) fn reaches(&self, mir: &Mir, name: Symbol) -> bool {
-        self.any_field || source_name(mir, name).is_none_or(|name| self.names.contains(name))
+        self.any_field || source_name(mir, name).is_none_or(|source| self.names.contains(source))
     }
 
     /// Notes what `statement` writes; `is_shared` says whether something may
@@ -136,7 +136,7 @@ impl LateWrites {
     /// Notes a store under a key into a value of type `ty`: into a list or a
     /// map, whose elements are always late, or possibly into a record.
     fn keyed_store(&mut self, mir: &Mir, ty: Option<TypeId>) {
-        let record = match ty.and_then(|ty| mir.types.get(ty)) {
+        let record = match ty.and_then(|id| mir.types.get(id)) {
             Some(Type::List(_) | Type::JsMap(..) | Type::Set(_) | Type::Tuple(_)) => false,
             // A dictionary can be a live view of a record
             // (`crate::dict_adoption`).
@@ -177,6 +177,10 @@ fn source_name(mir: &Mir, symbol: Symbol) -> Option<&str> {
 
 /// Whether `value` is a constant or a primitive held by a local: storing it
 /// adds no reference.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only a plain copy has a known type; every other value may be a reference"
+)]
 fn stores_no_reference(mir: &Mir, body: Body<'_>, value: &Rvalue) -> bool {
     match value {
         Rvalue::Use(Operand::Const(_)) => true,
@@ -307,6 +311,10 @@ impl SharedRecords {
     }
 
     /// `dest = value`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the listed values are new records or copies of a local; every other one may be shared"
+    )]
     fn definition(&mut self, body: usize, dest: LocalId, value: &Rvalue) {
         self.defined.insert((body, dest));
         match value {

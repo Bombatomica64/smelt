@@ -453,8 +453,8 @@ impl TypeGraph {
             .filter(|node| {
                 is_mutable(mir, *node)
                     // An order that does not hold proves nothing: trace all.
-                    && traced.as_ref().is_none_or(|traced| {
-                        components.get(node).is_none_or(|own| traced.contains(own))
+                    && traced.as_ref().is_none_or(|numbers| {
+                        components.get(node).is_none_or(|own| numbers.contains(own))
                     })
             })
             .collect()
@@ -770,44 +770,50 @@ mod tests {
 
     use super::{TypeEdge, traced_components};
 
+    /// The member `name` of `value`, read as a `T`.
+    fn member<T: serde::de::DeserializeOwned>(value: &serde_json::Value, name: &str) -> T {
+        let found = value.get(name).expect("the member is there").clone();
+        serde_json::from_value(found).expect("the member has its shape")
+    }
+
     #[test]
     fn the_shared_cases_hold() {
         let text = include_str!("../../../proofs/cases/cycles.json");
         let file: serde_json::Value = serde_json::from_str(text).expect("the cases are JSON");
-        let list = |value: &serde_json::Value| value.as_array().expect("a list").clone();
-        let word = |value: &serde_json::Value| value.as_str().expect("a word").to_owned();
-        let cases = list(&file["cases"]);
+        let cases: Vec<serde_json::Value> = member(&file, "cases");
         assert_ne!(cases, Vec::<serde_json::Value>::new());
         for case in &cases {
-            let component: HashMap<String, usize> = list(&case["components"])
-                .iter()
+            let components: Vec<Vec<String>> = member(case, "components");
+            let number_of: HashMap<String, usize> = components
+                .into_iter()
                 .enumerate()
-                .flat_map(|(number, names)| {
-                    list(names)
-                        .into_iter()
-                        .map(move |name| (name.as_str().expect("a type").to_owned(), number))
-                })
+                .flat_map(|(number, names)| names.into_iter().map(move |name| (name, number)))
                 .collect();
-            let edges: Vec<TypeEdge> = list(&case["edges"])
+            let component = |name: &str| *number_of.get(name).expect("a type of the case");
+            let links: Vec<(String, String, String)> = member(case, "edges");
+            let edges: Vec<TypeEdge> = links
                 .iter()
-                .map(|edge| TypeEdge {
-                    from: component[&word(&edge[0])],
-                    to: component[&word(&edge[1])],
-                    late: match word(&edge[2]).as_str() {
+                .map(|(from, to, when)| TypeEdge {
+                    from: component(from),
+                    to: component(to),
+                    late: match when.as_str() {
                         "late" => true,
                         "early" => false,
                         other => panic!("unknown kind of edge `{other}`"),
                     },
                 })
                 .collect();
+            let asked: String = member(case, "type");
             let answer = traced_components(&edges).map_or("malformed", |traced| {
-                if traced.contains(&component[&word(&case["type"])]) {
+                if traced.contains(&component(&asked)) {
                     "traced"
                 } else {
                     "plain"
                 }
             });
-            assert_eq!(answer, word(&case["answer"]), "case {}", case["name"]);
+            let stated: String = member(case, "answer");
+            let name: String = member(case, "name");
+            assert_eq!(answer, stated, "case {name}");
         }
     }
 }
