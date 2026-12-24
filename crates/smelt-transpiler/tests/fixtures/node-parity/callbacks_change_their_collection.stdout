@@ -16,3 +16,5 @@ set forEach named 121112
 map forEach all a12
 map forEach early b
 map forEach expression a1b2
+map forEach rest 1a23c24d2
+set forEach rest 112332442

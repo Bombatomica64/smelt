@@ -83,9 +83,11 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+mod captured_reads;
 mod element_local;
 mod method_walk;
 
+pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
@@ -97,8 +99,8 @@ use crate::list_escape::{
     rvalue_passed_through_operands, rvalue_runs_source_code,
 };
 use crate::{
-    BasicBlock, BuiltinFn, Callee, ClosureId, FuncId, GlobalProjection, LocalDecl, LocalId, Mir,
-    Operand, Place, Read, Rvalue, Statement, Terminator,
+    BasicBlock, BuiltinFn, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl,
+    LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How codegen may read an element of one list local in one body.
@@ -319,6 +321,8 @@ struct Effect {
     /// Anything else the code may do, by route: it is treated as writing any
     /// list it can reach.
     top: BTreeSet<HazardRoute>,
+    /// Whether the code calls a closure this analysis followed.
+    calls_closure: bool,
 }
 
 impl Effect {
@@ -340,6 +344,7 @@ impl Effect {
         self.inv_params.extend(other.inv_params);
         self.inv_captures.extend(other.inv_captures);
         self.top.extend(other.top);
+        self.calls_closure |= other.calls_closure;
     }
 }
 
@@ -1373,8 +1378,15 @@ impl<'mir> Analysis<'mir> {
         let base_ty = |base: &LocalId| body.local_ty(*base).and_then(|ty| self.mir.types.get(ty));
         match place {
             Place::Local(local) => body.local_ty(*local),
-            Place::Index { base, .. } => match base_ty(base)? {
+            Place::Index { base, index, .. } => match base_ty(base)? {
                 Type::List(item) | Type::Dict(_, item) => Some(*item),
+                Type::Tuple(items) => match **index {
+                    Operand::Const(Constant::Int(position)) => usize::try_from(position)
+                        .ok()
+                        .and_then(|position| items.get(position))
+                        .copied(),
+                    _ => None,
+                },
                 _ => None,
             },
             Place::Field { base, field } => match base_ty(base)? {
@@ -1493,6 +1505,7 @@ impl<'mir> Analysis<'mir> {
             return;
         };
         effect.top.extend(callee.top.iter().copied());
+        effect.calls_closure |= callee.calls_closure;
         for param in &callee.mut_params {
             // An omitted argument takes its default, which no caller names.
             if let Some(arg) = args.get(*param) {
@@ -1599,6 +1612,7 @@ impl<'mir> Analysis<'mir> {
         args: Option<Bound<'_, '_>>,
         effect: &mut Effect,
     ) {
+        effect.calls_closure = true;
         let Some(closure) = self.effects.get(&BodyKey::Closure(created.id)) else {
             return;
         };

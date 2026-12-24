@@ -27,6 +27,15 @@ enum LoopSource {
     List(LocalId),
     /// The count of turns taken, as `enumerate` hands it out.
     Counter(LocalId),
+    /// `xs.keys()`: the positions of a list.
+    Positions {
+        /// The count of turns taken.
+        counter: LocalId,
+        /// One, in the count's type.
+        step: Constant,
+        /// The list whose positions they are.
+        inner: Box<Self>,
+    },
     /// `enumerate(inner)`: the count and the item.
     Enumerated {
         /// The count, in the type the pair holds it.
@@ -55,7 +64,7 @@ impl LoopSource {
         match self {
             Self::List(list) => vec![*list],
             Self::Counter(_) => Vec::new(),
-            Self::Enumerated { inner, .. } => inner.lists(),
+            Self::Positions { inner, .. } | Self::Enumerated { inner, .. } => inner.lists(),
             Self::Zipped { left, right, .. } => {
                 let mut lists = left.lists();
                 lists.extend(right.lists());
@@ -68,7 +77,12 @@ impl LoopSource {
     fn counters(&self) -> Vec<(LocalId, Constant)> {
         match self {
             Self::List(_) | Self::Counter(_) => Vec::new(),
-            Self::Enumerated {
+            Self::Positions {
+                counter,
+                step,
+                inner,
+            }
+            | Self::Enumerated {
                 counter,
                 step,
                 inner,
@@ -1055,12 +1069,41 @@ impl LoweringCtx<'_> {
         Ok(())
     }
 
-    /// Whether `iter` pairs the items of lists (`enumerate(xs)`, `zip(xs, ys)`).
+    /// Whether the items of `iter` are made from lists as the loop goes on:
+    /// `enumerate(xs)`, `zip(xs, ys)`, `xs.entries()`, `xs.keys()`.
     fn pairs_lists(&self, iter: ExprId) -> Result<bool, LowerError> {
+        Ok(match self.hir_expr(iter)?.kind {
+            ExprKind::ListEnumerate { .. } | ExprKind::ListZip { .. } => true,
+            ExprKind::ListProjection { op, list } => {
+                op != smelt_hir::ListProjectionOp::Values && self.is_list_expr(list)?
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether `expr` is typed as a list.
+    fn is_list_expr(&self, expr: ExprId) -> Result<bool, LowerError> {
         Ok(matches!(
-            self.hir_expr(iter)?.kind,
-            ExprKind::ListEnumerate { .. } | ExprKind::ListZip { .. }
+            self.krate.types.get(self.hir_expr(expr)?.ty),
+            Some(smelt_hir::Type::List(_))
         ))
+    }
+
+    /// A count that starts at zero, and one, in the type `ty` holds it in.
+    fn loop_counter(&mut self, ty: TypeId, span: Span) -> Result<(LocalId, Constant), LowerError> {
+        let (zero, step) = match self.krate.types.get(ty) {
+            Some(smelt_hir::Type::PyInt) => {
+                (Constant::PyInt("0".into()), Constant::PyInt("1".into()))
+            }
+            Some(smelt_hir::Type::Float) => (Constant::Float(0.0), Constant::Float(1.0)),
+            _ => (Constant::Int(0), Constant::Int(1)),
+        };
+        let counter = self.push_temp(ty, span);
+        self.block_mut()?.statements.push(Statement::Assign {
+            dest: counter,
+            value: Rvalue::Use(Operand::Const(zero)),
+        });
+        Ok((counter, step))
     }
 
     /// What a `for` loop over `iter` reads its items from. The lists of
@@ -1076,7 +1119,31 @@ impl LoweringCtx<'_> {
         let iter_span = iter_expr.span;
         let iter_ty = iter_expr.ty;
         match iter_expr.kind {
-            ExprKind::ListEnumerate { list } => {
+            ExprKind::ListProjection {
+                op: smelt_hir::ListProjectionOp::Values,
+                list,
+            } if self.is_list_expr(list)? => self.loop_source(list, pat, body_hir),
+            ExprKind::ListProjection {
+                op: smelt_hir::ListProjectionOp::Keys,
+                list,
+            } if self.is_list_expr(list)? => {
+                let inner = self.loop_source(list, pat, body_hir)?;
+                let index_ty = match self.krate.types.get(iter_ty) {
+                    Some(smelt_hir::Type::List(item)) => *item,
+                    _ => return Err(self.error("keys yields a list", Some(iter_span))),
+                };
+                let (counter, step) = self.loop_counter(index_ty, iter_span)?;
+                Ok(LoopSource::Positions {
+                    counter,
+                    step,
+                    inner: Box::new(inner),
+                })
+            }
+            ExprKind::ListEnumerate { list }
+            | ExprKind::ListProjection {
+                op: smelt_hir::ListProjectionOp::Entries,
+                list,
+            } if self.is_list_expr(list)? => {
                 let inner = self.loop_source(list, pat, body_hir)?;
                 let item_ty = match self.krate.types.get(iter_ty) {
                     Some(smelt_hir::Type::List(item)) => *item,
@@ -1086,18 +1153,7 @@ impl LoweringCtx<'_> {
                     Some(smelt_hir::Type::Tuple(parts)) if parts.len() == 2 => parts[0],
                     _ => return Err(self.error("enumerate yields pairs", Some(iter_span))),
                 };
-                let (zero, step) = match self.krate.types.get(index_ty) {
-                    Some(smelt_hir::Type::PyInt) => {
-                        (Constant::PyInt("0".into()), Constant::PyInt("1".into()))
-                    }
-                    Some(smelt_hir::Type::Float) => (Constant::Float(0.0), Constant::Float(1.0)),
-                    _ => (Constant::Int(0), Constant::Int(1)),
-                };
-                let counter = self.push_temp(index_ty, iter_span);
-                self.block_mut()?.statements.push(Statement::Assign {
-                    dest: counter,
-                    value: Rvalue::Use(Operand::Const(zero)),
-                });
+                let (counter, step) = self.loop_counter(index_ty, iter_span)?;
                 Ok(LoopSource::Enumerated {
                     counter,
                     step,
@@ -1163,7 +1219,7 @@ impl LoweringCtx<'_> {
                     self.bind_loop_source(*first, left, idx, span)?;
                     return self.bind_loop_source(*second, right, idx, span);
                 }
-                LoopSource::List(_) | LoopSource::Counter(_) => {}
+                LoopSource::List(_) | LoopSource::Counter(_) | LoopSource::Positions { .. } => {}
             }
         }
         let value = self.loop_source_item(source, idx, span)?;
@@ -1194,7 +1250,9 @@ impl LoweringCtx<'_> {
             LoopSource::Enumerated { item_ty, .. } | LoopSource::Zipped { item_ty, .. } => {
                 Ok(*item_ty)
             }
-            LoopSource::Counter(counter) => Ok(self.mir_local(*counter)?.ty),
+            LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
+                Ok(self.mir_local(*counter)?.ty)
+            }
             LoopSource::List(list) => {
                 let list_ty = self.mir_local(*list)?.ty;
                 match self.krate.types.get(list_ty) {
@@ -1213,7 +1271,7 @@ impl LoweringCtx<'_> {
         span: Span,
     ) -> Result<Rvalue, LowerError> {
         let (first, second) = match source {
-            LoopSource::Counter(counter) => {
+            LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
                 return Ok(Rvalue::Use(Operand::Copy(Place::Local(*counter))));
             }
             LoopSource::List(list) => {

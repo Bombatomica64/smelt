@@ -317,12 +317,14 @@ impl ModuleBuilder<'_> {
             // the closure-body path) handles it instead of failing here.
             return Ok(false);
         };
-        // A parameter default only the closure-body path applies.
-        if arrow
-            .params
-            .items
-            .iter()
-            .any(|param| param.initializer.is_some())
+        // A parameter default and a rest parameter after the item only the
+        // closure-body path applies.
+        if arrow.params.rest.is_some()
+            || arrow
+                .params
+                .items
+                .iter()
+                .any(|param| param.initializer.is_some())
         {
             return Ok(false);
         }

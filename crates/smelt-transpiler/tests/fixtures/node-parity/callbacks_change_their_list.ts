@@ -368,3 +368,30 @@ run("findLast gone", () => {
   });
   return String(r) + s;
 });
+run("keys", () => {
+  const xs = [1, 2];
+  let s = "";
+  for (const i of xs.keys()) {
+    s += String(i);
+    if (xs.length < 4) xs.push(8);
+  }
+  return s;
+});
+run("values", () => {
+  const xs = [1, 2, 3, 4];
+  let s = "";
+  for (const x of xs.values()) {
+    s += String(x);
+    xs.pop();
+  }
+  return s;
+});
+run("forEach rest", () => {
+  const xs = [1, 2, 3];
+  let s = "";
+  xs.forEach((x, ...rest) => {
+    s += String(x) + String(rest.length);
+    xs.pop();
+  });
+  return s;
+});

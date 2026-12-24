@@ -12,3 +12,11 @@ use crate::verified_program;
 fn callbacks_change_their_list() -> TestResult {
     verified_program("callbacks_change_their_list").map(drop)
 }
+
+/// Behaviour, against `CPython`: a nested function that rebinds (`nonlocal`) or
+/// changes a variable of the function that calls it with that variable. The
+/// argument is the value from before the call.
+#[test]
+fn callbacks_change_captured_variables() -> TestResult {
+    verified_program("callbacks_change_captured_variables").map(drop)
+}

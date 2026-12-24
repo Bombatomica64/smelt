@@ -173,3 +173,23 @@ run("map forEach expression", () => {
   });
   return o;
 });
+run("map forEach rest", () => {
+  const m = new Map([["a", 1], ["b", 2], ["c", 3]]);
+  let o = "";
+  m.forEach((v, ...rest) => {
+    o += String(v) + rest[0] + String(rest.length);
+    m.delete("b");
+    if (v === 1) m.set("d", 4);
+  });
+  return o;
+});
+run("set forEach rest", () => {
+  const s = new Set([1, 2, 3]);
+  let o = "";
+  s.forEach((x, ...rest) => {
+    o += String(x) + String(rest[0]) + String(rest.length);
+    s.delete(2);
+    if (x === 1) s.add(4);
+  });
+  return o;
+});

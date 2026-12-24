@@ -55,6 +55,21 @@ fn callbacks_change_their_collection() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a function that assigns or changes a variable of
+/// its caller, called with that variable, a field or an element of it, on it,
+/// or through it. The argument is the value from before the call.
+///
+/// Type preservation, on the same source: the value read before the call is
+/// bound at the variable's own type.
+#[test]
+fn callbacks_change_captured_variables() -> TestResult {
+    let program = verified_program("callbacks_change_captured_variables", &[])?;
+    ensure(
+        program.contains(": f64 = (*smelt_capture_n.borrow());"),
+        format!("the variable is not read before the call:\n{program}"),
+    )
+}
+
 /// A callback that cannot reach the list keeps the walk that borrows it once
 /// for the whole method, and the program carries none of the walks that do not.
 #[test]
@@ -62,9 +77,10 @@ fn callbacks_that_only_read_keep_the_borrow() -> TestResult {
     let program = verified_program("callbacks_read_their_list", &[])?;
     for expected in [
         ".iter().enumerate().map(",
-        ".iter().enumerate().filter_map(",
-        ".iter().enumerate().find",
-        ".iter().enumerate().any(",
+        ".filter_map(|(smelt_index, smelt_item)|",
+        ".iter().enumerate().fold(",
+        ".iter().enumerate().find_map(",
+        ".any(|(smelt_index, smelt_item)|",
     ] {
         ensure(
             program.contains(expected),

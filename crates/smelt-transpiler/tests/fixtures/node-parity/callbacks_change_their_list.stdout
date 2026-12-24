@@ -40,3 +40,6 @@ join last 1,2,3
 find gone undefined1021undefined2
 findIndex gone 21021undefined2
 findLast gone undefined32undefined1undefined0
+keys 0123
+values 12
+forEach rest 1222
