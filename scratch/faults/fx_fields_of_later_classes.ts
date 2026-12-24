@@ -92,10 +92,19 @@ function inBody(): string {
       below.count += 1;
       below.typed += 1;
       below.shared += 1;
-      return below.count + below.typed + below.shared + below.given + below.twice() + below.thrice();
+      below.root += 1;
+      below.held.depth += 1;
+      return below.count + below.typed + below.shared + below.given + below.twice() + below.thrice() + below.root + below.held.depth;
     }
   }
-  class Shared {
+  class Root {
+    root = 7;
+  }
+  class Held {
+    depth = 3;
+  }
+  class Shared extends Root {
+    held = new Held();
     shared = 100;
     thrice(): number {
       return this.shared * 3;

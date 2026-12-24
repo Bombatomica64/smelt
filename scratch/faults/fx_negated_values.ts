@@ -1,4 +1,4 @@
-// Unary minus on values whose type allows more than a number.
+// Unary minus and `~` on values whose type allows more than a number.
 
 const numbers = new Set([1, 2]).values();
 const first = numbers.next();
@@ -16,10 +16,10 @@ interface Row {
 }
 
 function fields(row: Row): void {
-  if (row.n !== undefined) console.log(-row.n, -row.n * 2, 1 - -row.n);
+  if (row.n !== undefined) console.log(-row.n, -row.n * 2, 1 - -row.n, ~row.n);
   if (row.big !== undefined) console.log(-row.big, ~row.big);
-  if (typeof row.either === "number") console.log(-row.either);
-  if (row.nullable !== null) console.log(-row.nullable);
+  if (typeof row.either === "number") console.log(-row.either, ~row.either);
+  if (row.nullable !== null) console.log(-row.nullable, ~row.nullable);
 }
 
 class Held {
@@ -54,8 +54,9 @@ const lookup = new Map([["a", 2]]);
 const found = lookup.get("a");
 const list = [1, 2];
 const record: Record<string, number> = { a: 9 };
-if (found !== undefined) console.log(-found, -list[0]!, -record["a"]!);
+if (found !== undefined) console.log(-found, -list[0]!, -record["a"]!, ~found, ~list[0]!);
 
 const text = "3";
 const flag = list.length > 1;
 console.log(-text, -flag, -new Date(5), -"x");
+console.log(~text, ~flag, ~~2.7);
