@@ -58,7 +58,6 @@ fn main (FuncId(1)) -> None
     %15 = "count=" + move %3
     %16 = call @console_log(move %15) -> bb6
   bb6:
-    %4 = none
     %17 = "" + "null"
     %18 = call @console_log(move %17) -> bb7
   bb7:

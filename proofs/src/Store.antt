@@ -1,0 +1,61 @@
+-- `xs[i] = v`. A store to an element changes no length; one at the end or past it, whose gap is filled, does.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb, eqb-eq-true_iff
+from native.Int use linear, ltb, ltb-eq-false_iff, ltb-eq-true_iff, ℤ, 𝟘, 𝟙, ◌+◌, ◌<◌ as ◌<ℤ◌, ◌≤◌
+from smelt.Closure use State
+from smelt.Point use At, Point, constant_in_bounds, constant_in_bounds_sound, in_bounds, in_bounds_sound
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, ◌≡◌
+
+-- the length of a list after a store at i, which is not negative
+unfoldable pub longer : ℤ → ℤ → ℤ
+longer len i = cond (ltb i len) len (i + 𝟙)
+
+-- the lengths of all lists after a store at i into the list `at`. Several names may be of one list.
+unfoldable pub stored : (ℕ → ℤ) → ℕ → ℤ → ℕ → ℤ
+stored lens at i list = cond (eqb list at) (longer (lens list) i) (lens list)
+
+pub longer_same : (len i : ℤ) → i <ℤ len → longer len i ≡ len
+unfolding longer
+longer_same len i h = rw ((ltb-eq-true_iff i len).1 h) refl
+
+same_lengths : (lens : ℕ → ℤ) (at : ℕ) (i : ℤ)
+    → i <ℤ lens at
+    → (list : ℕ) → stored lens at i list ≡ lens list
+unfolding stored
+same_lengths lens at i h list = go (eqb list at) refl
+  where
+    go : (c : Bool) → eqb list at ≡ c → cond c (longer (lens list) i) (lens list) ≡ lens list
+    go false e = refl
+    go true e = longer_same (lens list) i (rw ((eqb-eq-true_iff list at).0 e) h)
+
+-- Where the point gives that i is in the list, no list has another length after the store. So a fact
+-- about the lengths that held before it holds after it, whatever the other names are of.
+pub store_keeps : (n : ℕ) (p : Point) (i xs : ℕ) (σ : State) (lens : ℕ → ℤ) (at : ℕ)
+    → i < n
+    → xs < n
+    → σ 0 ≡ 𝟘
+    → σ xs ≡ lens at
+    → in_bounds p i xs ≡ true
+    → At n p σ
+    → (list : ℕ) → stored lens at (σ i) list ≡ lens list
+store_keeps n p i xs σ lens at l m z s e h =
+    let q = in_bounds_sound n p i xs σ l m z e h in
+    same_lengths lens at (σ i) (omega (linear, q.1, s))
+
+pub constant_store_keeps : (n : ℕ) (p : Point) (c : ℤ) (xs : ℕ) (σ : State) (lens : ℕ → ℤ) (at : ℕ)
+    → xs < n
+    → σ 0 ≡ 𝟘
+    → σ xs ≡ lens at
+    → constant_in_bounds p c xs ≡ true
+    → At n p σ
+    → (list : ℕ) → stored lens at c list ≡ lens list
+constant_store_keeps n p c xs σ lens at m z s e h =
+    let q = constant_in_bounds_sound n p c xs σ m z e h in
+    same_lengths lens at c (omega (linear, q.1, s))
+
+-- a store at the length or past it always makes the list longer, so `i ≤ len` is not enough
+pub store_grows : (lens : ℕ → ℤ) (at : ℕ) (i : ℤ) → lens at ≤ i → lens at <ℤ stored lens at i at
+unfolding stored longer
+store_grows lens at i h =
+    rw ((eqb-eq-true_iff at at).1 refl, (ltb-eq-false_iff i (lens at)).1 h) (omega linear)

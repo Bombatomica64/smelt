@@ -716,7 +716,7 @@ fn async_callback_return_binds_type_parameter() -> TestResult {
     let (generated, stdout) = build_and_run("async_callback_return_binds_type_parameter", &source)?;
     for line in [
         r"pub(crate) async fn map_async<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, R: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>, f: ::std::rc::Rc<dyn Fn(&T, f64) -> SmeltFuture<R>>) -> Result<SmeltList<R>, Box<dyn std::error::Error>> {",
-        r"pub(crate) async fn retry<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(run: ::std::rc::Rc<dyn Fn() -> SmeltFuture<T>>, attempts: f64) -> Result<T, Box<dyn std::error::Error>> {",
+        r"pub(crate) async fn retry<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(run: ::std::rc::Rc<dyn Fn() -> SmeltFuture<T>>, attempts: usize) -> Result<T, Box<dyn std::error::Error>> {",
         "let lengths: SmeltList<f64>;",
         "let tagged: SmeltList<JsString>;",
         "let doubled: SmeltList<f64>;",

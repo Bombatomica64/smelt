@@ -64,8 +64,9 @@ impl ModuleBuilder<'_> {
                 self.ctx.computed_base_classes.insert(binding);
                 continue;
             }
-            let declared = self
-                .declare_class_shell(name, |this| this.class_declaration_named(class, Some(name)));
+            let declared = self.declare_class_shell(name, |this| {
+                this.class_declaration_named(class, Some(name), None)
+            });
             errors.extend(declared.err());
         }
     }

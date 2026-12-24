@@ -1,0 +1,9 @@
+number 3 3 false false false true 3
+empty 7 7 true false true false 7
+zero 0 0 false false false false 7
+null 7 7 true false true false 7
+empty 7 7 true false true false 7
+undefined 7 7 false true true false 7
+empty 7 7 true false true false 7
+both-null 7 7 true false true false 7
+both-undef 7 7 false true true false 7

@@ -287,15 +287,16 @@ fn captured (FuncId(8)) -> Float
 
 fn from_start (FuncId(9)) -> Float
   locals
-    %0 param start: Float
+    %0 param start: usize
     %1 param xs: List<Float>
-    %2 user i: Float
+    %2 user i: usize
     %3 user acc: Float
-    %4 temp: Float
+    %4 temp: usize
     %5 temp: Bool
     %6 temp: Float
     %7 temp: Float
     %8 temp: Float
+    %9 temp: Float
   bb0:
     %2 = move %0
     %3 = 0.0
@@ -305,11 +306,12 @@ fn from_start (FuncId(9)) -> Float
     %5 = copy %2 < move %4
     switch move %5 ? bb2 : bb3
   bb2:
-    %3 = move %3 + copy %1[copy %2]
-    %2 = move %2 + 1.0
+    %3 = move %3 + copy %1[copy %2]!inb
+    %2 = move %2 + 1
     goto bb1
   bb3:
-    %8 = move %3 + move %2
+    %9 = primitive_cast_float copy %2
+    %8 = move %3 + move %9
     return move %8
 
 fn below_bound (FuncId(10)) -> Float
@@ -471,7 +473,7 @@ fn main (FuncId(11)) -> None
     %41 = call @console_log(move %36, move %37, move %38, move %40) -> bb23
   bb23:
     %42 = [1.0, 2.0, 3.0]
-    %43 = call fn9(1.0, move %42) -> bb24
+    %43 = call fn9(1, move %42) -> bb24
   bb24:
     %44 = call fn10(2.5) -> bb25
   bb25:

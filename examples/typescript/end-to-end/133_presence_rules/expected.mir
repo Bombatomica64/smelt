@@ -117,7 +117,6 @@ fn buckets (FuncId(3)) -> String
     %1 = copy %11[copy %12]!inb
     %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
-    %4 = undefined
     %17 = copy %0?.[copy %2]
     %18 = move %17 != none
     %19 = !move %18

@@ -56,7 +56,7 @@ return;
     assert_eq!(
         rust_fn(&source, "use_fill"),
         r"fn use_fill() -> SmeltList<f64> {
-let mut nums: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+let mut nums: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64| {
 let _smelt_tmp_1: f64 = closure_arg_0 + 10.0;
 _smelt_tmp_1
@@ -92,7 +92,7 @@ return _smelt_tmp_2;
     assert_eq!(
         rust_fn(&source, "use_apply"),
         r"fn use_apply() -> SmeltList<f64> {
-let nums: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let nums: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64| {
 let _smelt_tmp_1: f64 = closure_arg_0 + 1.0;
 _smelt_tmp_1
@@ -138,7 +138,7 @@ console.log(total);
         r#"fn collect(&self) -> f64 {
 let _smelt_tmp_5: SmeltRecord<JsString, f64>;
 let _smelt_tmp_7: f64;
-let mut sink: SmeltList<Row> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Row> = vec![]; smelt_list_items }));
+let mut sink: SmeltList<Row> = SmeltList::from({ let smelt_list_items: Vec<Row> = vec![]; smelt_list_items });
 let _smelt_tmp_3: SmeltRecord<JsString, f64> = SmeltRecord::from([(JsString::from("id"), 1.0)]);
 let _ = self._add_row(&mut sink, { let smelt_record_map = _smelt_tmp_3.clone(); Row { id: smelt_record_map.get_text("id").cloned().map_or(0.0, |smelt_value| smelt_value) } }, None::<JsString>);
 _smelt_tmp_5 = SmeltRecord::from([(JsString::from("id"), 5.0)]);

@@ -42,6 +42,8 @@
 //!   dictionary type (see [`collect_view_flow_triggers`]), or
 //! - it is an object shape converted to, or from, another object shape that
 //!   shares its properties (see `crate::structural_views`), or
+//! - its instances are converted to an interface compared by identity (see
+//!   [`collect_compared_instance_triggers`]), or
 //! - its instances are THROWN (see [`collect_thrown_class_triggers`]), or it
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
@@ -114,10 +116,14 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         collect_self_capture_triggers(mir, function, &mut references);
     }
     collect_bound_receiver_triggers(mir, &mut references);
-    references.extend(crate::record_identity::identity_compared_records(mir));
-    references.extend(identity_keyed_classes(mir));
+    let mut compared = crate::record_identity::identity_compared_records(mir);
+    compared.extend(identity_keyed_classes(mir));
+    collect_compared_instance_triggers(mir, &compared, &mut references);
+    references.extend(compared);
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
+    // A value such a property cannot hold is kept beside the object's cell.
+    references.extend(crate::absent_properties::kept_absences(mir).into_keys());
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its
@@ -127,6 +133,14 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         mir.classes
             .iter()
             .filter(|class| mir.in_multiple_inheritance_hierarchy(class.name))
+            .map(|class| class.name),
+    );
+    // A class value is one object, which every instance of the class and every
+    // name of it share (`crate::emitter`'s statics frames).
+    references.extend(
+        mir.classes
+            .iter()
+            .filter(|class| class.statics_of.is_some())
             .map(|class| class.name),
     );
     collect_thrown_class_triggers(mir, &mut references);
@@ -169,6 +183,25 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     // regression from prior behavior.
     references.retain(|name| !class_has_index_store(mir, *name));
     references
+}
+
+/// The classes whose instances become a record in `compared`, the record types
+/// told apart by identity.
+///
+/// The interface's record is another Rust value that stands for the instance,
+/// and it names it by the address of the instance's cell
+/// (`crate::function_identity`). A by-value instance has no cell, so two records
+/// built from one instance would be two objects.
+fn collect_compared_instance_triggers(
+    mir: &Mir,
+    compared: &HashSet<Symbol>,
+    references: &mut HashSet<Symbol>,
+) {
+    crate::class_getter_slots::for_each_instance_into_interface(mir, |class, record| {
+        if compared.contains(&record) {
+            references.insert(class);
+        }
+    });
 }
 
 /// The subclasses Python's `isinstance` or `type(x).__name__` can find in a
@@ -340,7 +373,7 @@ fn collect_thrown_class_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
 /// functions, promises), already holds its contents behind a shared handle and
 /// breaks the cycle, so `interface Tree { kids: Tree[] }` stays a value.
 fn collect_by_value_cycle_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
-    let mut shapes: HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)> = HashMap::new();
+    let mut shapes = Shapes::new();
     for interface in &mir.interfaces {
         let params = interface
             .type_params
@@ -363,112 +396,126 @@ fn collect_by_value_cycle_triggers(mir: &Mir, references: &mut HashSet<Symbol>) 
         // class's fields are its storage.
         shapes.insert(class.name, (params, fields));
     }
-    let graph = ByValueGraph {
-        mir,
-        shapes: &shapes,
-        references,
-    };
-    let mut on_cycle = Vec::new();
-    for name in shapes.keys() {
-        if references.contains(name) {
-            continue;
-        }
-        if graph.reaches(*name, *name) {
-            on_cycle.push(*name);
-        }
-    }
+    let on_cycle = ByValueGraph::new(mir, &shapes, references).on_a_cycle();
     references.extend(on_cycle);
 }
+
+/// Each shape's type parameter names and stored field types.
+type Shapes = HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>;
 
 /// The by-value containment graph over not-yet-lifted shapes.
 struct ByValueGraph<'a> {
     /// The crate.
     mir: &'a Mir,
-    /// Each shape's type parameter names and stored field types.
-    shapes: &'a HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>,
+    /// The shapes of the crate.
+    shapes: &'a Shapes,
     /// Shapes already emitted behind a handle (an indirection).
     references: &'a HashSet<Symbol>,
+    /// The type parameters each shape's fields store by value.
+    held: HashMap<Symbol, HashSet<Symbol>>,
 }
 
-impl ByValueGraph<'_> {
-    /// Whether `from`'s by-value storage reaches shape `target`.
-    fn reaches(&self, from: Symbol, target: Symbol) -> bool {
-        let mut seen = HashSet::new();
-        let mut stack = self.direct_shapes(from);
-        while let Some(next) = stack.pop() {
-            if next == target {
-                return true;
+impl<'a> ByValueGraph<'a> {
+    /// The graph of `shapes`.
+    ///
+    /// What a shape holds depends on what the shapes in its fields hold, and
+    /// they may refer to each other (`interface N<T> { next?: N<T> }`): the
+    /// table grows until no field adds a parameter. Following each path through
+    /// the shapes instead takes time factorial in the arms of a recursive union.
+    fn new(mir: &'a Mir, shapes: &'a Shapes, references: &'a HashSet<Symbol>) -> Self {
+        let mut graph = Self {
+            mir,
+            shapes,
+            references,
+            held: HashMap::new(),
+        };
+        loop {
+            let mut grown = false;
+            for (name, (declared, fields)) in shapes {
+                if declared.is_empty() {
+                    continue;
+                }
+                let mut params = Vec::new();
+                for ty in fields {
+                    graph.collect(*ty, &mut Vec::new(), &mut params);
+                }
+                let known = graph.held.entry(*name).or_default();
+                for param in params {
+                    grown |= known.insert(param);
+                }
             }
-            if seen.insert(next) {
-                stack.extend(self.direct_shapes(next));
+            if !grown {
+                return graph;
             }
         }
-        false
     }
 
-    /// The shapes `shape` stores by value in its own fields.
-    fn direct_shapes(&self, shape: Symbol) -> Vec<Symbol> {
-        let mut out = Vec::new();
-        if let Some((_, fields)) = self.shapes.get(&shape) {
-            for ty in fields {
-                self.collect(*ty, &mut out, &mut Vec::new(), &mut HashSet::new());
+    /// The shapes whose by-value storage reaches themselves.
+    fn on_a_cycle(&self) -> Vec<Symbol> {
+        let direct: HashMap<Symbol, HashSet<Symbol>> = self
+            .shapes
+            .iter()
+            .map(|(name, (_, fields))| {
+                let mut stored = Vec::new();
+                for ty in fields {
+                    self.collect(*ty, &mut stored, &mut Vec::new());
+                }
+                (*name, stored.into_iter().collect())
+            })
+            .collect();
+        let reaches_itself = |shape: Symbol| {
+            let mut seen = HashSet::new();
+            let mut stack = vec![shape];
+            while let Some(next) = stack.pop() {
+                for stored in direct.get(&next).into_iter().flatten() {
+                    if *stored == shape {
+                        return true;
+                    }
+                    if seen.insert(*stored) {
+                        stack.push(*stored);
+                    }
+                }
             }
-        }
-        out
+            false
+        };
+        self.shapes
+            .keys()
+            .copied()
+            .filter(|name| !self.references.contains(name) && reaches_itself(*name))
+            .collect()
     }
 
     /// Collect the by-value shapes of `ty` into `shapes`, and the type
-    /// parameters it holds by value into `params`. `active` guards the
-    /// recursion through generic shapes (`interface N<T> { next?: N<T> }`).
-    fn collect(
-        &self,
-        ty: smelt_hir::TypeId,
-        shapes: &mut Vec<Symbol>,
-        params: &mut Vec<Symbol>,
-        active: &mut HashSet<Symbol>,
-    ) {
+    /// parameters it holds by value into `params`.
+    fn collect(&self, ty: smelt_hir::TypeId, shapes: &mut Vec<Symbol>, params: &mut Vec<Symbol>) {
         match self.mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => self.collect(*inner, shapes, params, active),
+            Some(Type::Optional(inner, _)) => self.collect(*inner, shapes, params),
             Some(Type::Tuple(items) | Type::Union(items)) => {
                 for item in items {
-                    self.collect(*item, shapes, params, active);
+                    self.collect(*item, shapes, params);
                 }
             }
             Some(Type::TypeParam { name, .. }) => params.push(*name),
             Some(Type::Class { name, args }) => {
-                if !self.shapes.contains_key(name) || self.references.contains(name) {
+                let Some((declared, _)) = self.shapes.get(name) else {
+                    return;
+                };
+                if self.references.contains(name) {
                     return;
                 }
                 shapes.push(*name);
                 // A type argument is stored by value exactly where the shape
                 // stores its parameter by value (`Box<T> { v: T }`, not
                 // `Holder<T> { items: T[] }`).
-                let held = self.params_held_by_value(*name, active);
-                if let Some((declared, _)) = self.shapes.get(name) {
-                    for (param, arg) in declared.iter().zip(args) {
-                        if held.contains(param) {
-                            self.collect(*arg, shapes, params, active);
-                        }
+                let held = self.held.get(name);
+                for (param, arg) in declared.iter().zip(args) {
+                    if held.is_some_and(|stored| stored.contains(param)) {
+                        self.collect(*arg, shapes, params);
                     }
                 }
             }
             _ => {}
         }
-    }
-
-    /// The type parameters of `shape` its fields store by value.
-    fn params_held_by_value(&self, shape: Symbol, active: &mut HashSet<Symbol>) -> Vec<Symbol> {
-        if !active.insert(shape) {
-            return Vec::new();
-        }
-        let mut params = Vec::new();
-        if let Some((_, fields)) = self.shapes.get(&shape) {
-            for ty in fields {
-                self.collect(*ty, &mut Vec::new(), &mut params, active);
-            }
-        }
-        active.remove(&shape);
-        params
     }
 }
 
@@ -1213,6 +1260,19 @@ pub(crate) fn record_field_type(
         .map(|candidate| candidate.ty)
 }
 
+/// The type a read of the property `property` answers on the record type named
+/// `record`: a field's declared type, or what an instance getter returns.
+pub(crate) fn property_read_type(
+    mir: &Mir,
+    record: Symbol,
+    property: Symbol,
+) -> Option<smelt_hir::TypeId> {
+    record_field_type(mir, record, property).or_else(|| {
+        crate::class_getter_slots::instance_getter(mir, record, property)
+            .map(|getter| getter.read_ty)
+    })
+}
+
 /// The property spelled `key` in source of the record type named `record`.
 pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_mir::MirField> {
     let fields = match crate::classes::find_class(mir, record) {
@@ -1529,7 +1589,9 @@ fn scan_value_flows(
                     // element, handed on without a local of its own.
                     Place::Field { base, field } if parts => {
                         match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
+                            Some(Type::Class { name, .. }) => {
+                                property_read_type(mir, *name, *field)
+                            }
                             _ => None,
                         }
                     }

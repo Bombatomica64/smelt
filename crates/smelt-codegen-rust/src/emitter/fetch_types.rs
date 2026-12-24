@@ -115,7 +115,7 @@ impl FunctionEmitter<'_> {
                     .concrete_union_members(init_ty)
                     .unwrap_or_default()
                     .to_vec();
-                let union = union::union_name(init_ty);
+                let union = self.union_name(init_ty);
                 let arms = members
                     .iter()
                     .enumerate()
@@ -246,7 +246,8 @@ impl FunctionEmitter<'_> {
             | smelt_hir::HeadersOp::GetSetCookie => {
                 let list_ty = self.type_id(Type::List(string_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -256,7 +257,8 @@ impl FunctionEmitter<'_> {
                 let pair_ty = self.type_id(Type::Tuple(Vec::from([string_ty, string_ty])))?;
                 let list_ty = self.type_id(Type::List(pair_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -379,7 +381,8 @@ impl FunctionEmitter<'_> {
             | smelt_hir::UrlSearchParamsOp::Values => {
                 let list_ty = self.type_id(Type::List(string_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -389,7 +392,8 @@ impl FunctionEmitter<'_> {
                 let pair_ty = self.type_id(Type::Tuple(Vec::from([string_ty, string_ty])))?;
                 let list_ty = self.type_id(Type::List(pair_ty))?;
                 self.rendered_at_type(
-                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited())),
+                    &RustExpr::atom(format!("SmeltList::new({text})", text = text.delimited()))
+                        .smelt_list(),
                     list_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -872,7 +876,7 @@ impl FunctionEmitter<'_> {
         // patterns does not type-check, and erasing the value first would throw
         // away the static arm the source already decided.
         if let Some(members) = self.concrete_union_members(body_ty) {
-            let union = union::union_name(body_ty);
+            let union = self.union_name(body_ty);
             let mut arms = Vec::with_capacity(members.len());
             for (index, member) in members.iter().copied().enumerate() {
                 let arm = self.body_conversion_expr(&RustExpr::path("smelt_body_arm"), member)?;

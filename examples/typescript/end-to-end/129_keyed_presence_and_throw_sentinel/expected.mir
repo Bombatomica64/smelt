@@ -33,7 +33,7 @@ fn try_add (FuncId(0)) -> None
   bb5:
     goto bb2
   bb6:
-    %8 = instanceof copy %3, class17
+    %8 = instanceof copy %3, class1
     %9 = "" + copy %3.field20
     %10 = move %9 + ":"
     %11 = move %10 + copy %3.field19
@@ -96,17 +96,16 @@ fn insert (FuncId(2)) -> None throws
     switch move %8 ? bb2 : bb4
   bb2:
     %3 = copy %1[copy %6]!inb
-    %4 = undefined
-    %4 = copy %2.field4?.[copy %3]
+    %4 = copy %2.field5?.[copy %3]
     %10 = !copy %4
     switch move %10 ? bb5 : bb6
   bb3:
     %6 = copy %6 + 1
     goto bb1
   bb4:
-    switch copy %2.field5 ? bb14 : bb15
+    switch copy %2.field6 ? bb14 : bb15
   bb5:
-    %11 = dict_for_in_keys copy %2.field4
+    %11 = dict_for_in_keys copy %2.field5
     %12 = 0
     goto bb7
   bb6:
@@ -128,7 +127,7 @@ fn insert (FuncId(2)) -> None throws
     %12 = copy %12 + 1
     goto bb7
   bb10:
-    %22 = copy %2.field4
+    %22 = copy %2.field5
     %23 = call fn3() -> bb13
   bb11:
     throw symbol("Symbol()@237")
@@ -141,7 +140,7 @@ fn insert (FuncId(2)) -> None throws
   bb14:
     throw symbol("Symbol()@237")
   bb15:
-    %2.field5 = true
+    %2.field6 = true
     return undefined
 
 fn new (FuncId(3)) -> TrieNode
@@ -149,10 +148,10 @@ fn new (FuncId(3)) -> TrieNode
     %0 user this: TrieNode
     %1 temp: Dict<String, TrieNode>
   bb0:
-    %0 = struct1 {}
+    %0 = struct2 {}
     %1 = {}
-    %0.field4 = move %1
-    %0.field5 = false
+    %0.field5 = move %1
+    %0.field6 = false
     return move %0
 
 fn #insert_path (FuncId(4)) -> None throws
@@ -174,7 +173,7 @@ fn #insert_path (FuncId(4)) -> None throws
   bb0:
     goto bb1
   bb1:
-    %4 = copy %0.field12?.[move %1]
+    %4 = copy %0.field13?.[move %1]
     %5 = copy %4 != none
     switch move %5 ? bb4 : bb5
   bb2:
@@ -260,11 +259,11 @@ fn add (FuncId(6)) -> None throws
     %44 temp: String
     %45 temp: Float
   bb0:
-    %5 = dict_contains_key copy %0.field13, copy %1, own
+    %5 = dict_contains_key copy %0.field14, copy %1, own
     %6 = !move %5
     switch move %6 ? bb1 : bb2
   bb1:
-    %7 = copy %0.field12
+    %7 = copy %0.field13
     %8 = call fn3() -> bb3
   bb2:
     %27 = global_get #0
@@ -272,10 +271,10 @@ fn add (FuncId(6)) -> None throws
     switch move %28 ? bb9 : bb10
   bb3:
     %7[copy %1] = move %8
-    %9 = copy %0.field13
+    %9 = copy %0.field14
     %10 = {}
     %9[copy %1] = move %10
-    %11 = copy %0.field13?.["ALL"]
+    %11 = copy %0.field14?.["ALL"]
     %12 = {}
     %13 = move %11 ?? move %12
     %14 = dict_for_in_keys move %13
@@ -287,8 +286,8 @@ fn add (FuncId(6)) -> None throws
     switch move %17 ? bb5 : bb7
   bb5:
     %4 = copy %14[copy %15]!inb
-    %19 = copy %0.field13?.[copy %1]
-    %20 = copy %0.field13
+    %19 = copy %0.field14?.[copy %1]
+    %20 = copy %0.field14
     %21 = present copy %20["ALL"] else "Cannot read properties of undefined"
     %22 = present copy %21[copy %4] else "undefined is not iterable"
     %23 = []
@@ -306,7 +305,7 @@ fn add (FuncId(6)) -> None throws
   bb9:
     %29 = call fn1(move %2) -> bb11
   bb10:
-    %30 = copy %0.field13
+    %30 = copy %0.field14
     %31 = present copy %30[copy %1] else "Cannot read properties of undefined"
     %32 = dict_contains_key move %31, copy %2, own
     %33 = !move %32
@@ -316,16 +315,16 @@ fn add (FuncId(6)) -> None throws
   bb12:
     %34 = call fn4(copy %0, copy %1, copy %2) -> bb14
   bb13:
-    %38 = copy %0.field13
+    %38 = copy %0.field14
     %39 = present copy %38[copy %1] else "Cannot read properties of undefined"
     %41 = dict_entry_push copy %39[copy %2], move %3 else "Cannot read properties of undefined (reading 'push')"
-    %42 = copy %0.field14
+    %42 = copy %0.field15
     %43 = move %1 + " "
     %44 = move %43 + move %2
     %45 = list_push move %42, move %44
     return undefined
   bb14:
-    %35 = copy %0.field13
+    %35 = copy %0.field14
     %36 = present copy %35[copy %1] else "Cannot set properties of undefined"
     %37 = []
     %36[copy %2] = move %37
@@ -340,16 +339,16 @@ fn new (FuncId(7)) -> Router
     %4 temp: Dict<String, Dict<String, List<String>>>
     %5 temp: List<String>
   bb0:
-    %0 = struct6 {}
+    %0 = struct7 {}
     %1 = call fn3() -> bb1
   bb1:
     %2 = {"ALL": move %1}
-    %0.field12 = move %2
+    %0.field13 = move %2
     %3 = {}
     %4 = {"ALL": move %3}
-    %0.field13 = move %4
+    %0.field14 = move %4
     %5 = []
-    %0.field14 = move %5
+    %0.field15 = move %5
     return move %0
 
 fn main (FuncId(8)) -> None
@@ -368,7 +367,6 @@ fn main (FuncId(8)) -> None
     %11 temp: String
     %12 temp: None
   bb0:
-    %0 = symbol_unique symbol("Symbol()@237")
     %3 = call fn7() -> bb1
   bb1:
     %1 = move %3
@@ -382,10 +380,10 @@ fn main (FuncId(8)) -> None
   bb5:
     %8 = call fn0(copy %1, "GET", "/users/(a|b)") -> bb6
   bb6:
-    %9 = string_join copy %1.field14, ", "
+    %9 = string_join copy %1.field15, ", "
     %10 = call @console_log(move %9) -> bb7
   bb7:
-    %11 = json_stringify copy %1.field13
+    %11 = json_stringify copy %1.field14
     %12 = call @console_log(move %11) -> bb8
   bb8:
     return undefined

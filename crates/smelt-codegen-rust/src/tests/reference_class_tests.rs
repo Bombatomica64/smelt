@@ -736,6 +736,38 @@ function run(): void {
     );
 }
 
+/// Rule: a type argument is stored by value where the shape stores the
+/// parameter by value, also when only a later turn of the shape's own recursion
+/// does (`Turn<A, B>` holds a `B` in its second level).
+#[test]
+fn a_parameter_held_a_turn_later_counts_as_held_by_value() {
+    let names = reference_class_names(
+        "interface Turn<A, B> { now: A; next: Turn<B, A>[]; other?: Swap<B, A> }
+interface Swap<A, B> { now: B; back?: Turn<A, B> }
+interface Doll { size: number; nested?: Turn<number, Doll> }
+function run(): void { const doll: Doll = { size: 1 }; }
+",
+    );
+    assert!(names.contains(&"Doll".to_owned()), "{names:?}");
+}
+
+/// The arms of a recursive union all refer to each other, so a walk of every
+/// path through them would take 30! steps.
+#[test]
+fn a_recursive_union_of_many_arms_is_classified() {
+    let arms: Vec<String> = (0..30_u8).map(|arm| format!("A{arm}")).collect();
+    let declared: Vec<String> = arms
+        .iter()
+        .map(|arm| format!("interface {arm} {{ k: '{arm}'; o: E }}"))
+        .collect();
+    let interfaces = declared.join("\n");
+    let union = arms.join(" | ");
+    let names = reference_class_names(&format!(
+        "interface Leaf {{ k: 'leaf'; v: number }}\n{interfaces}\ntype E = Leaf | {union};\nfunction run(e: E): void {{ console.log(e, JSON.stringify(e)); const back = JSON.parse('') as E; }}\n"
+    ));
+    assert_eq!(names.len(), 30, "every arm but the leaf holds the union");
+}
+
 // ---- Classification: an object shape handed to an erased or map slot ------
 
 /// Rule: an object shape whose value reaches a slot typed `unknown`, a type
@@ -814,4 +846,26 @@ fn a_shape_that_stays_at_its_own_type_is_a_value_record() {
         "type Size = { width: number; height: number };\nfunction area(size: Size): number { return size.width * size.height; }\nfunction run(): number { const size: Size = { width: 1, height: 2 }; return area(size); }\n",
     );
     assert!(names.is_empty(), "{names:?}");
+}
+
+/// A class whose instances are compared as the interface they answer is shared,
+/// however the comparison reaches them: read through a getter, or converted to
+/// two of the interface's records. The record names the instance by its cell.
+#[test]
+fn an_instance_compared_as_its_interface_is_shared() {
+    let program = |body: &str| {
+        reference_class_names(&format!(
+            "interface Ring {{ next: Ring; n: number }}\nclass Link {{ constructor(public n: number) {{}} get next(): Ring {{ return this; }} }}\nfunction run(link: Link): void {{ {body} }}\n"
+        ))
+    };
+    for body in [
+        "console.log(link.next === link);",
+        "const left: Ring = link; const right: Ring = link; console.log(left === right);",
+        "const rings: Ring[] = [link]; console.log(rings.includes(link));",
+    ] {
+        let names = program(body);
+        assert!(names.contains(&"Link".to_owned()), "{body}: {names:?}");
+    }
+    let names = program("console.log(link.next.n);");
+    assert!(!names.contains(&"Link".to_owned()), "{names:?}");
 }

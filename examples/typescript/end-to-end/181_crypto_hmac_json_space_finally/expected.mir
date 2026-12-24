@@ -213,7 +213,6 @@ async fn cleanup_after__module_main (FuncId(4)) -> String
     %1 = "no"
     goto bb1
   bb1:
-    %2 = undefined
     %3 = false
     goto bb4
   bb2:
@@ -245,7 +244,7 @@ async fn failing__module_main (FuncId(5)) -> None throws
 fn rethrow_through__module_main (FuncId(6)) -> String
   locals
     %0 param kind: Float
-    %1 user ran: usize
+    %1 user ran: Float
     %2 user smelt_pending_thrown: Unknown
     %3 temp: Bool
     %4 temp: Bool
@@ -253,34 +252,26 @@ fn rethrow_through__module_main (FuncId(6)) -> String
     %6 temp: String
     %7 temp: String
     %8 temp: String
-    %9 temp: Float
   bb0:
-    %1 = 0
+    %1 = 0.0
     goto bb1
   bb1:
-    %2 = undefined
     goto bb3
   bb2:
     %6 = "kind " + move %0
     %7 = move %6 + " caught, finally ran "
-    %9 = primitive_cast_float move %1
-    %8 = move %7 + move %9
+    %8 = move %7 + move %1
     return move %8
   bb3:
-    %4 = copy %0 == 0.0
-    switch move %4 ? bb6 : bb7
+    goto bb6
   bb4:
-    %1 = move %1 + 1
-    goto bb8
+    %1 = move %1 + 1.0
+    goto bb7
   bb5:
     goto bb4
   bb6:
-    %2 = "first"
     goto bb5
   bb7:
-    %2 = "second"
-    goto bb5
-  bb8:
     goto bb2
 
 fn smelt_global_init__algorithm__0 (FuncId(7)) -> Dict<String, String>

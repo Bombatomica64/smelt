@@ -105,24 +105,26 @@ fn callee_reads_captured_variable (FuncId(3)) -> Float
 
 fn indexed_read (FuncId(4)) -> Float
   locals
-    %0 param n: Float
+    %0 param n: usize
     %1 user values: List<Float>
-    %2 user i: Float
-    %3 user __smelt_update_tmp: Float
+    %2 user i: usize
+    %3 user __smelt_update_tmp: usize
     %4 user v: Float
     %5 temp: List<Float>
     %6 temp: Float
     %7 temp: Float
     %8 temp: Float
     %9 temp: Float
+    %10 temp: Float
   bb0:
     %1 = [10.0, 20.0, 30.0, 40.0]
     %2 = move %0
     %3 = copy %2
-    %2 = move %2 + 1.0
-    %4 = copy %1[move %3] + copy %1[copy %2]
+    %2 = move %2 + 1
+    %4 = copy %1[copy %3] + copy %1[copy %2]
     %8 = move %4 * 100.0
-    %9 = move %8 + move %2
+    %10 = primitive_cast_float copy %2
+    %9 = move %8 + move %10
     return move %9
 
 fn later_element_read (FuncId(5)) -> Float
@@ -183,8 +185,8 @@ fn new (FuncId(8)) -> Echo
 
 fn main (FuncId(9)) -> None
   locals
-    %0 user g: usize
-    %1 user __smelt_update_tmp: usize
+    %0 user g: Float
+    %1 user __smelt_update_tmp: Float
     %2 user top: Float
     %3 temp: Float
     %4 temp: Echo
@@ -205,20 +207,15 @@ fn main (FuncId(9)) -> None
     %19 temp: Float
     %20 temp: None
     %21 temp: None
-    %22 temp: Float
-    %23 temp: Float
-    %24 temp: Float
   bb0:
-    %0 = 5
+    %0 = 5.0
     %1 = copy %0
-    %0 = move %0 + 1
+    %0 = move %0 + 1.0
     %4 = call fn8() -> bb1
   bb1:
-    %22 = primitive_cast_float copy %0
-    %5 = call fn7(move %4, move %22) -> bb2
+    %5 = call fn7(move %4, copy %0) -> bb2
   bb2:
-    %23 = primitive_cast_float move %1
-    %2 = move %23 + move %5
+    %2 = move %1 + move %5
     %7 = call fn0(5.0) -> bb3
   bb3:
     %8 = call @console_log(move %7) -> bb4
@@ -235,7 +232,7 @@ fn main (FuncId(9)) -> None
   bb9:
     %14 = call @console_log(move %13) -> bb10
   bb10:
-    %15 = call fn4(1.0) -> bb11
+    %15 = call fn4(1) -> bb11
   bb11:
     %16 = call @console_log(move %15) -> bb12
   bb12:
@@ -247,8 +244,7 @@ fn main (FuncId(9)) -> None
   bb15:
     %20 = call @console_log(move %19) -> bb16
   bb16:
-    %24 = primitive_cast_float move %0
-    %21 = call @console_log(move %2, move %24) -> bb17
+    %21 = call @console_log(move %2, move %0) -> bb17
   bb17:
     return undefined
 

@@ -35,7 +35,7 @@ impl FunctionEmitter<'_> {
                 let row = self.direct_record(*arm, true)?;
                 body.push_str(&format!(
                     "if smelt_tag.eq_str({tag:?}) {{ return Some({}::M{index}({row})); }}\n",
-                    union::union_name(*item)
+                    self.union_name(*item)
                 ));
             }
             body.push_str("None");

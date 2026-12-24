@@ -532,6 +532,30 @@ pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String,
     run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
 }
 
+/// Replaces `from`, which must be there once, in the generated `main.rs` of
+/// the crate in `dist`.
+pub(crate) fn edit_generated_main(dist: &Path, from: &str, to: &str) -> TestResult {
+    let main = dist.join("src/main.rs");
+    let text = fs::read_to_string(&main)?;
+    ensure_eq(
+        &text.matches(from).count(),
+        &1,
+        format!("`{from}` in {}", main.display()),
+    )?;
+    fs::write(main, text.replacen(from, to, 1))?;
+    Ok(())
+}
+
+/// Makes the thread that writes waiting Python prints sleep for a minute, so
+/// that a print the program itself should have written stays unwritten.
+pub(crate) fn hold_print_flusher_back(dist: &Path) -> TestResult {
+    edit_generated_main(
+        dist,
+        "::std::time::Duration = ::std::time::Duration::from_millis(1);",
+        "::std::time::Duration = ::std::time::Duration::from_secs(60);",
+    )
+}
+
 /// Builds the generated crate `manifest` and hands the path of its binary to
 /// `check`, for a test that runs it in more than one way.
 pub(crate) fn with_generated_binary(

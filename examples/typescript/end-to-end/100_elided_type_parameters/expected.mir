@@ -60,14 +60,15 @@ fn new (FuncId(6)) -> Pair<Carried, Dropped>
     %2 param path: String
     %3 temp: Cell<Carried>
     %4 temp: Route<Dropped>
+    %5 temp: Cell<Carried>
+    %6 temp: Route<Dropped>
   bb0:
-    %0 = struct13 {}
     %3 = call fn4<#10 = type 10>(move %1) -> bb1
   bb1:
-    %0.field17 = move %3
+    %5 = move %3
     %4 = call fn0<#1 = type 11>(move %2) -> bb2
   bb2:
-    %0.field18 = move %4
+    %0 = struct13 {field17: move %5, field18: move %4}
     return move %0
 
 fn carried (FuncId(7)) -> Carried

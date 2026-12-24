@@ -817,9 +817,7 @@ impl FunctionEmitter<'_> {
                     .concrete_union_members(self.operand_ty(operand)?)
                     .is_some() =>
             {
-                Ok(smelt_owned_text.postfix(
-                    self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-                ))
+                self.erased_union(ty, &smelt_owned_text)
             }
             // A `SmeltFuture` is a shared handle, so erasing it takes another
             // handle on the same promise rather than moving the local: the
@@ -943,6 +941,13 @@ impl FunctionEmitter<'_> {
             return self.extract_rendered(&erased, target, scope);
         }
         let text = self.operand_expr(value)?;
+        // A union whose enum misreads an absent value it holds likewise erases
+        // by its source type before the extraction reads it.
+        if self.concrete_union_members(source_ty).is_some()
+            && let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())?
+        {
+            return self.extract_rendered(&erased, target, scope);
+        }
         self.extract_rendered(&text, target, scope)
     }
 
@@ -1024,6 +1029,12 @@ impl FunctionEmitter<'_> {
                 "match {smelt_owned_text} {{ SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::Int) => self.extract_int(&smelt_owned_text),
+            // Throws for a value that is no `int32`: nothing is cut to fit.
+            Some(Type::FixedInt(smelt_hir::IntWidth::I32)) => {
+                Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
+                    "<i32 as SmeltFromUnknown>::smelt_from_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
+                ))))
+            }
             // A Python `int` read back out of the carrier (a `json.loads`
             // result, a value through an erased generic): the runtime's adapter.
             Some(Type::PyValue) => {
@@ -1239,7 +1250,7 @@ impl FunctionEmitter<'_> {
             // here the source is a wider (non-concrete) union still stored erased.
             Some(Type::Union(_)) if self.concrete_union_members(target).is_some() => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{}::from_smelt_unknown(({text}).into_smelt_unknown())",
-                union::union_name(target), text = text.delimited()
+                self.union_name(target), text = text.delimited()
             )))),
             Some(Type::Never | Type::Union(_)) => Ok(text.to_owned()),
             Some(Type::Optional(inner, absence)) => {
@@ -1321,7 +1332,7 @@ impl FunctionEmitter<'_> {
                 let items = self.extract_rendered(&RustExpr::path("smelt_erased_iterable.clone()"), items_ty, scope)?;
                 let thunk_ty = self.rendered_type(target)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_erased_iterable = ({text}).into_smelt_unknown(); ::std::rc::Rc::new(move || {{ let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_index| smelt_items.get_index(smelt_index)) }}) as {thunk_ty} }}",
+                    "{{ let smelt_erased_iterable = ({text}).into_smelt_unknown(); ::std::rc::Rc::new(move || {{ let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_at| smelt_items.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item))) }}) as {thunk_ty} }}",
                     text = text.delimited(), items = items.delimited()
                 ))))
             }

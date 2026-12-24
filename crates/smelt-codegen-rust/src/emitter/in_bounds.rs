@@ -39,7 +39,6 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(*element),
             Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
         );
-        let clone = if copied { "" } else { ".clone()" };
         // The fact says that a signed index is not negative, so the cast keeps its
         // value. If the fact were wrong, a negative one would wrap past any
         // length, which `[]` refuses with a panic.
@@ -55,9 +54,12 @@ impl FunctionEmitter<'_> {
             _ => return Ok(None),
         };
         let base_text = self.local_value(base)?;
-        Ok(Some(
-            list_read_expr(&base_text).postfix(format!("[{index_text}]{clone}")),
-        ))
+        let element_text = list_read_expr(&base_text).postfix(format!("[{index_text}]"));
+        Ok(Some(if copied {
+            element_text
+        } else {
+            element_text.cloned_value()
+        }))
     }
 }
 

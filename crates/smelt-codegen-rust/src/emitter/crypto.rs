@@ -5,7 +5,6 @@
 //! `smelt-runtime`'s `crypto.rs` emits. Nothing here holds state, because `crypto`
 //! has none — see that module's `Why no SmeltCrypto type`.
 
-use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -79,8 +78,8 @@ impl FunctionEmitter<'_> {
                 let algorithm_text = self.value_at_type(algorithm, string_ty)?;
                 let data_text = self.crypto_bytes_expr(data)?;
                 Ok(RustExpr::atom(format!(
-                    "{{ let smelt_algorithm = ({algorithm_text}).clone(); let smelt_data = {data_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_digest(&smelt_algorithm, &smelt_data) }})) }}",
-                    algorithm_text = algorithm_text.delimited(),
+                    "{{ let smelt_algorithm = {algorithm_text}; let smelt_data = {data_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_digest(&smelt_algorithm, &smelt_data) }})) }}",
+                    algorithm_text = algorithm_text.cloned_value().delimited(),
                     data_text = data_text.delimited()
                 )))
             }
@@ -102,11 +101,11 @@ impl FunctionEmitter<'_> {
                 let key_text = self.crypto_bytes_expr(key_data)?;
                 let usages_text = self.crypto_usages_expr(usages)?;
                 Ok(RustExpr::atom(format!(
-                    "{{ let smelt_format = ({format_text}).clone(); let smelt_key = {key_text}; let smelt_name = ({name_text}).clone(); let smelt_hash = ({hash_text}).clone(); let smelt_extractable = {extractable_text}; let smelt_usages = {usages_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_import_key(&smelt_format, smelt_key, &smelt_name, &smelt_hash, smelt_extractable, smelt_usages) }})) }}",
-                    format_text = format_text.delimited(),
+                    "{{ let smelt_format = {format_text}; let smelt_key = {key_text}; let smelt_name = {name_text}; let smelt_hash = {hash_text}; let smelt_extractable = {extractable_text}; let smelt_usages = {usages_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_import_key(&smelt_format, smelt_key, &smelt_name, &smelt_hash, smelt_extractable, smelt_usages) }})) }}",
+                    format_text = format_text.cloned_value().delimited(),
                     key_text = key_text.delimited(),
-                    name_text = name_text.delimited(),
-                    hash_text = hash_text.delimited(),
+                    name_text = name_text.cloned_value().delimited(),
+                    hash_text = hash_text.cloned_value().delimited(),
                     extractable_text = extractable_text.delimited(),
                     usages_text = usages_text.delimited()
                 )))
@@ -122,8 +121,8 @@ impl FunctionEmitter<'_> {
                 let key_text = self.crypto_key_expr(key)?;
                 let data_text = self.crypto_bytes_expr(data)?;
                 Ok(RustExpr::atom(format!(
-                    "{{ let smelt_algorithm = ({algorithm_text}).clone(); let smelt_key = {key_text}; let smelt_data = {data_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_sign(&smelt_algorithm, &smelt_key, &smelt_data) }})) }}",
-                    algorithm_text = algorithm_text.delimited(),
+                    "{{ let smelt_algorithm = {algorithm_text}; let smelt_key = {key_text}; let smelt_data = {data_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_sign(&smelt_algorithm, &smelt_key, &smelt_data) }})) }}",
+                    algorithm_text = algorithm_text.cloned_value().delimited(),
                     key_text = key_text.delimited(),
                     data_text = data_text.delimited()
                 )))
@@ -140,8 +139,8 @@ impl FunctionEmitter<'_> {
                 let signature_text = self.crypto_bytes_expr(signature)?;
                 let data_text = self.crypto_bytes_expr(data)?;
                 Ok(RustExpr::atom(format!(
-                    "{{ let smelt_algorithm = ({algorithm_text}).clone(); let smelt_key = {key_text}; let smelt_signature = {signature_text}; let smelt_data = {data_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_verify(&smelt_algorithm, &smelt_key, &smelt_signature, &smelt_data) }})) }}",
-                    algorithm_text = algorithm_text.delimited(),
+                    "{{ let smelt_algorithm = {algorithm_text}; let smelt_key = {key_text}; let smelt_signature = {signature_text}; let smelt_data = {data_text}; SmeltFuture::from_future(Box::pin(async move {{ smelt_crypto_verify(&smelt_algorithm, &smelt_key, &smelt_signature, &smelt_data) }})) }}",
+                    algorithm_text = algorithm_text.cloned_value().delimited(),
                     key_text = key_text.delimited(),
                     signature_text = signature_text.delimited(),
                     data_text = data_text.delimited()
@@ -245,7 +244,7 @@ impl FunctionEmitter<'_> {
                 return Ok(None);
             }
         }
-        let union_enum_name = union_name(ty);
+        let union_enum_name = self.union_name(ty);
         let arms = (0..members.len())
             .map(|index| format!("{union_enum_name}::M{index}(value) => value.to_bytes()"))
             .collect::<Vec<_>>();

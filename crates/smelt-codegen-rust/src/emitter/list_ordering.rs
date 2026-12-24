@@ -266,8 +266,8 @@ impl FunctionEmitter<'_> {
                 &self.render_scope(),
             )?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {}.clone() {{ SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_idx, smelt_item)| ({index_text}, {item_text})).collect::<Vec<_>>(), _ => Vec::new() }}",
-                self.operand_expr(list)?.tight(), item_text = item_text.delimited()
+                "match {} {{ SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_idx, smelt_item)| ({index_text}, {item_text})).collect::<Vec<_>>(), _ => Vec::new() }}",
+                self.operand_expr(list)?.cloned_value().delimited(), item_text = item_text.delimited()
             ))));
         }
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {

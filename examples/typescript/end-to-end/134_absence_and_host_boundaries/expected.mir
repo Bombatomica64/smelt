@@ -51,7 +51,6 @@ async fn digest_length (FuncId(2)) -> Float
     %9 temp: ArrayBuffer
     %10 temp: Uint8Array
   bb0:
-    %1 = undefined
     %3 = unknown_is String copy %0
     switch move %3 ? bb1 : bb2
   bb1:

@@ -1,0 +1,2491 @@
+3 on && o.n || "x": number 3
+3 o.n || "x": number 3
+3 o.n ?? "x": number 3
+3 on && o.n: number 3
+3 on ? o.n : "x": number 3
+3 on ? "x" : o.n: string x
+3 o.n && "x": string x
+3 text || o.n: string t
+3 maybe || o.n: number 3
+3 maybe ?? o.n: number 3
+3 text && o.n: number 3
+3 (on && text) || o.n: string t
+3 (on && maybe) || o.n: number 3
+3 u || "x": number 3
+3 u ?? "x": number 3
+3 on && u: number 3
+3 on ? u : "x": number 3
+3 const one: number 3
+3 const two: number 3
+3 const three: number 3
+3 const four: number 3
+3 const five: number 3
+3 on && o.n || "x": number 3
+3 o.n || "x": number 3
+3 o.n ?? "x": number 3
+3 on && o.n: number 3
+3 on ? o.n : "x": number 3
+3 on ? "x" : o.n: string x
+3 o.n && "x": string x
+3 text || o.n: number 3
+3 maybe || o.n: string m
+3 maybe ?? o.n: string m
+3 text && o.n: string 
+3 (on && text) || o.n: number 3
+3 (on && maybe) || o.n: string m
+3 u || "x": number 3
+3 u ?? "x": number 3
+3 on && u: number 3
+3 on ? u : "x": number 3
+3 const one: number 3
+3 const two: number 3
+3 const three: number 3
+3 const four: number 3
+3 const five: number 3
+3 (on && o.n) || 7: number 3
+3 o.n || 7: number 3
+3 o.n ?? 7: number 3
+3 on ? o.n : 7: number 3
+3 n || o.n: number 2
+3 n && o.n: number 3
+3 (on && n) || o.n: number 2
+3 o.n && 7: number 7
+3 (on && o.n) || flag: number 3
+3 o.n || flag: number 3
+3 flag || o.n: boolean true
+3 o.n ?? flag: number 3
+3 on ? o.n : flag: number 3
+3 (on && o.n) || named: number 3
+3 o.n || named: number 3
+3 o.n ?? named: number 3
+3 on ? o.n : named: number 3
+3 (on && o.n) || point: number 3
+3 o.n || point: number 3
+3 on ? o.n : point: number 3
+3 (on && o.n) || list: number 3
+3 o.n || list: number 3
+3 o.n ?? list: number 3
+3 on ? o.n : list: number 3
+3 (on && o.n) || null: number 3
+3 o.n || null: number 3
+3 on ? o.n : null: number 3
+3 (on && o.n) || 7: number 3
+3 o.n || 7: number 3
+3 o.n ?? 7: number 3
+3 on ? o.n : 7: number 3
+3 n || o.n: number 3
+3 n && o.n: number 0
+3 (on && n) || o.n: number 3
+3 o.n && 7: number 7
+3 (on && o.n) || flag: number 3
+3 o.n || flag: number 3
+3 flag || o.n: number 3
+3 o.n ?? flag: number 3
+3 on ? o.n : flag: number 3
+3 (on && o.n) || named: number 3
+3 o.n || named: number 3
+3 o.n ?? named: number 3
+3 on ? o.n : named: number 3
+3 (on && o.n) || point: number 3
+3 o.n || point: number 3
+3 on ? o.n : point: number 3
+3 (on && o.n) || list: number 3
+3 o.n || list: number 3
+3 o.n ?? list: number 3
+3 on ? o.n : list: number 3
+3 (on && o.n) || null: number 3
+3 o.n || null: number 3
+3 on ? o.n : null: number 3
+0 on && o.n || "x": string x
+0 o.n || "x": string x
+0 o.n ?? "x": number 0
+0 on && o.n: number 0
+0 on ? o.n : "x": number 0
+0 on ? "x" : o.n: string x
+0 o.n && "x": number 0
+0 text || o.n: string t
+0 maybe || o.n: number 0
+0 maybe ?? o.n: number 0
+0 text && o.n: number 0
+0 (on && text) || o.n: string t
+0 (on && maybe) || o.n: number 0
+0 u || "x": string x
+0 u ?? "x": number 0
+0 on && u: number 0
+0 on ? u : "x": number 0
+0 const one: string x
+0 const two: string x
+0 const three: number 0
+0 const four: number 0
+0 const five: string x
+0 on && o.n || "x": string x
+0 o.n || "x": string x
+0 o.n ?? "x": number 0
+0 on && o.n: number 0
+0 on ? o.n : "x": number 0
+0 on ? "x" : o.n: string x
+0 o.n && "x": number 0
+0 text || o.n: number 0
+0 maybe || o.n: string m
+0 maybe ?? o.n: string m
+0 text && o.n: string 
+0 (on && text) || o.n: number 0
+0 (on && maybe) || o.n: string m
+0 u || "x": string x
+0 u ?? "x": number 0
+0 on && u: number 0
+0 on ? u : "x": number 0
+0 const one: string x
+0 const two: string x
+0 const three: number 0
+0 const four: number 0
+0 const five: string x
+0 (on && o.n) || 7: number 7
+0 o.n || 7: number 7
+0 o.n ?? 7: number 0
+0 on ? o.n : 7: number 0
+0 n || o.n: number 2
+0 n && o.n: number 0
+0 (on && n) || o.n: number 2
+0 o.n && 7: number 0
+0 (on && o.n) || flag: boolean true
+0 o.n || flag: boolean true
+0 flag || o.n: boolean true
+0 o.n ?? flag: number 0
+0 on ? o.n : flag: number 0
+0 (on && o.n) || named: object {"name":"a"}
+0 o.n || named: object {"name":"a"}
+0 o.n ?? named: number 0
+0 on ? o.n : named: number 0
+0 (on && o.n) || point: object {"x":1}
+0 o.n || point: object {"x":1}
+0 on ? o.n : point: number 0
+0 (on && o.n) || list: object [9]
+0 o.n || list: object [9]
+0 o.n ?? list: number 0
+0 on ? o.n : list: number 0
+0 (on && o.n) || null: object null
+0 o.n || null: object null
+0 on ? o.n : null: number 0
+0 (on && o.n) || 7: number 7
+0 o.n || 7: number 7
+0 o.n ?? 7: number 0
+0 on ? o.n : 7: number 0
+0 n || o.n: number 0
+0 n && o.n: number 0
+0 (on && n) || o.n: number 0
+0 o.n && 7: number 0
+0 (on && o.n) || flag: boolean false
+0 o.n || flag: boolean false
+0 flag || o.n: number 0
+0 o.n ?? flag: number 0
+0 on ? o.n : flag: number 0
+0 (on && o.n) || named: object {"name":"a"}
+0 o.n || named: object {"name":"a"}
+0 o.n ?? named: number 0
+0 on ? o.n : named: number 0
+0 (on && o.n) || point: object {"x":1}
+0 o.n || point: object {"x":1}
+0 on ? o.n : point: number 0
+0 (on && o.n) || list: object [9]
+0 o.n || list: object [9]
+0 o.n ?? list: number 0
+0 on ? o.n : list: number 0
+0 (on && o.n) || null: object null
+0 o.n || null: object null
+0 on ? o.n : null: number 0
+NaN on && o.n || "x": string x
+NaN o.n || "x": string x
+NaN o.n ?? "x": number NaN
+NaN on && o.n: number NaN
+NaN on ? o.n : "x": number NaN
+NaN on ? "x" : o.n: string x
+NaN o.n && "x": number NaN
+NaN text || o.n: string t
+NaN maybe || o.n: number NaN
+NaN maybe ?? o.n: number NaN
+NaN text && o.n: number NaN
+NaN (on && text) || o.n: string t
+NaN (on && maybe) || o.n: number NaN
+NaN u || "x": string x
+NaN u ?? "x": number NaN
+NaN on && u: number NaN
+NaN on ? u : "x": number NaN
+NaN const one: string x
+NaN const two: string x
+NaN const three: number NaN
+NaN const four: number NaN
+NaN const five: string x
+NaN on && o.n || "x": string x
+NaN o.n || "x": string x
+NaN o.n ?? "x": number NaN
+NaN on && o.n: number NaN
+NaN on ? o.n : "x": number NaN
+NaN on ? "x" : o.n: string x
+NaN o.n && "x": number NaN
+NaN text || o.n: number NaN
+NaN maybe || o.n: string m
+NaN maybe ?? o.n: string m
+NaN text && o.n: string 
+NaN (on && text) || o.n: number NaN
+NaN (on && maybe) || o.n: string m
+NaN u || "x": string x
+NaN u ?? "x": number NaN
+NaN on && u: number NaN
+NaN on ? u : "x": number NaN
+NaN const one: string x
+NaN const two: string x
+NaN const three: number NaN
+NaN const four: number NaN
+NaN const five: string x
+NaN (on && o.n) || 7: number 7
+NaN o.n || 7: number 7
+NaN o.n ?? 7: number NaN
+NaN on ? o.n : 7: number NaN
+NaN n || o.n: number 2
+NaN n && o.n: number NaN
+NaN (on && n) || o.n: number 2
+NaN o.n && 7: number NaN
+NaN (on && o.n) || flag: boolean true
+NaN o.n || flag: boolean true
+NaN flag || o.n: boolean true
+NaN o.n ?? flag: number NaN
+NaN on ? o.n : flag: number NaN
+NaN (on && o.n) || named: object {"name":"a"}
+NaN o.n || named: object {"name":"a"}
+NaN o.n ?? named: number NaN
+NaN on ? o.n : named: number NaN
+NaN (on && o.n) || point: object {"x":1}
+NaN o.n || point: object {"x":1}
+NaN on ? o.n : point: number NaN
+NaN (on && o.n) || list: object [9]
+NaN o.n || list: object [9]
+NaN o.n ?? list: number NaN
+NaN on ? o.n : list: number NaN
+NaN (on && o.n) || null: object null
+NaN o.n || null: object null
+NaN on ? o.n : null: number NaN
+NaN (on && o.n) || 7: number 7
+NaN o.n || 7: number 7
+NaN o.n ?? 7: number NaN
+NaN on ? o.n : 7: number NaN
+NaN n || o.n: number NaN
+NaN n && o.n: number 0
+NaN (on && n) || o.n: number NaN
+NaN o.n && 7: number NaN
+NaN (on && o.n) || flag: boolean false
+NaN o.n || flag: boolean false
+NaN flag || o.n: number NaN
+NaN o.n ?? flag: number NaN
+NaN on ? o.n : flag: number NaN
+NaN (on && o.n) || named: object {"name":"a"}
+NaN o.n || named: object {"name":"a"}
+NaN o.n ?? named: number NaN
+NaN on ? o.n : named: number NaN
+NaN (on && o.n) || point: object {"x":1}
+NaN o.n || point: object {"x":1}
+NaN on ? o.n : point: number NaN
+NaN (on && o.n) || list: object [9]
+NaN o.n || list: object [9]
+NaN o.n ?? list: number NaN
+NaN on ? o.n : list: number NaN
+NaN (on && o.n) || null: object null
+NaN o.n || null: object null
+NaN on ? o.n : null: number NaN
+true on && o.n || "x": boolean true
+true o.n || "x": boolean true
+true o.n ?? "x": boolean true
+true on && o.n: boolean true
+true on ? o.n : "x": boolean true
+true on ? "x" : o.n: string x
+true o.n && "x": string x
+true text || o.n: string t
+true maybe || o.n: boolean true
+true maybe ?? o.n: boolean true
+true text && o.n: boolean true
+true (on && text) || o.n: string t
+true (on && maybe) || o.n: boolean true
+true u || "x": boolean true
+true u ?? "x": boolean true
+true on && u: boolean true
+true on ? u : "x": boolean true
+true const one: boolean true
+true const two: boolean true
+true const three: boolean true
+true const four: boolean true
+true const five: boolean true
+true on && o.n || "x": boolean true
+true o.n || "x": boolean true
+true o.n ?? "x": boolean true
+true on && o.n: boolean true
+true on ? o.n : "x": boolean true
+true on ? "x" : o.n: string x
+true o.n && "x": string x
+true text || o.n: boolean true
+true maybe || o.n: string m
+true maybe ?? o.n: string m
+true text && o.n: string 
+true (on && text) || o.n: boolean true
+true (on && maybe) || o.n: string m
+true u || "x": boolean true
+true u ?? "x": boolean true
+true on && u: boolean true
+true on ? u : "x": boolean true
+true const one: boolean true
+true const two: boolean true
+true const three: boolean true
+true const four: boolean true
+true const five: boolean true
+true (on && o.n) || 7: boolean true
+true o.n || 7: boolean true
+true o.n ?? 7: boolean true
+true on ? o.n : 7: boolean true
+true n || o.n: number 2
+true n && o.n: boolean true
+true (on && n) || o.n: number 2
+true o.n && 7: number 7
+true (on && o.n) || flag: boolean true
+true o.n || flag: boolean true
+true flag || o.n: boolean true
+true o.n ?? flag: boolean true
+true on ? o.n : flag: boolean true
+true (on && o.n) || named: boolean true
+true o.n || named: boolean true
+true o.n ?? named: boolean true
+true on ? o.n : named: boolean true
+true (on && o.n) || point: boolean true
+true o.n || point: boolean true
+true on ? o.n : point: boolean true
+true (on && o.n) || list: boolean true
+true o.n || list: boolean true
+true o.n ?? list: boolean true
+true on ? o.n : list: boolean true
+true (on && o.n) || null: boolean true
+true o.n || null: boolean true
+true on ? o.n : null: boolean true
+true (on && o.n) || 7: boolean true
+true o.n || 7: boolean true
+true o.n ?? 7: boolean true
+true on ? o.n : 7: boolean true
+true n || o.n: boolean true
+true n && o.n: number 0
+true (on && n) || o.n: boolean true
+true o.n && 7: number 7
+true (on && o.n) || flag: boolean true
+true o.n || flag: boolean true
+true flag || o.n: boolean true
+true o.n ?? flag: boolean true
+true on ? o.n : flag: boolean true
+true (on && o.n) || named: boolean true
+true o.n || named: boolean true
+true o.n ?? named: boolean true
+true on ? o.n : named: boolean true
+true (on && o.n) || point: boolean true
+true o.n || point: boolean true
+true on ? o.n : point: boolean true
+true (on && o.n) || list: boolean true
+true o.n || list: boolean true
+true o.n ?? list: boolean true
+true on ? o.n : list: boolean true
+true (on && o.n) || null: boolean true
+true o.n || null: boolean true
+true on ? o.n : null: boolean true
+false on && o.n || "x": string x
+false o.n || "x": string x
+false o.n ?? "x": boolean false
+false on && o.n: boolean false
+false on ? o.n : "x": boolean false
+false on ? "x" : o.n: string x
+false o.n && "x": boolean false
+false text || o.n: string t
+false maybe || o.n: boolean false
+false maybe ?? o.n: boolean false
+false text && o.n: boolean false
+false (on && text) || o.n: string t
+false (on && maybe) || o.n: boolean false
+false u || "x": string x
+false u ?? "x": boolean false
+false on && u: boolean false
+false on ? u : "x": boolean false
+false const one: string x
+false const two: string x
+false const three: boolean false
+false const four: boolean false
+false const five: string x
+false on && o.n || "x": string x
+false o.n || "x": string x
+false o.n ?? "x": boolean false
+false on && o.n: boolean false
+false on ? o.n : "x": boolean false
+false on ? "x" : o.n: string x
+false o.n && "x": boolean false
+false text || o.n: boolean false
+false maybe || o.n: string m
+false maybe ?? o.n: string m
+false text && o.n: string 
+false (on && text) || o.n: boolean false
+false (on && maybe) || o.n: string m
+false u || "x": string x
+false u ?? "x": boolean false
+false on && u: boolean false
+false on ? u : "x": boolean false
+false const one: string x
+false const two: string x
+false const three: boolean false
+false const four: boolean false
+false const five: string x
+false (on && o.n) || 7: number 7
+false o.n || 7: number 7
+false o.n ?? 7: boolean false
+false on ? o.n : 7: boolean false
+false n || o.n: number 2
+false n && o.n: boolean false
+false (on && n) || o.n: number 2
+false o.n && 7: boolean false
+false (on && o.n) || flag: boolean true
+false o.n || flag: boolean true
+false flag || o.n: boolean true
+false o.n ?? flag: boolean false
+false on ? o.n : flag: boolean false
+false (on && o.n) || named: object {"name":"a"}
+false o.n || named: object {"name":"a"}
+false o.n ?? named: boolean false
+false on ? o.n : named: boolean false
+false (on && o.n) || point: object {"x":1}
+false o.n || point: object {"x":1}
+false on ? o.n : point: boolean false
+false (on && o.n) || list: object [9]
+false o.n || list: object [9]
+false o.n ?? list: boolean false
+false on ? o.n : list: boolean false
+false (on && o.n) || null: object null
+false o.n || null: object null
+false on ? o.n : null: boolean false
+false (on && o.n) || 7: number 7
+false o.n || 7: number 7
+false o.n ?? 7: boolean false
+false on ? o.n : 7: boolean false
+false n || o.n: boolean false
+false n && o.n: number 0
+false (on && n) || o.n: boolean false
+false o.n && 7: boolean false
+false (on && o.n) || flag: boolean false
+false o.n || flag: boolean false
+false flag || o.n: boolean false
+false o.n ?? flag: boolean false
+false on ? o.n : flag: boolean false
+false (on && o.n) || named: object {"name":"a"}
+false o.n || named: object {"name":"a"}
+false o.n ?? named: boolean false
+false on ? o.n : named: boolean false
+false (on && o.n) || point: object {"x":1}
+false o.n || point: object {"x":1}
+false on ? o.n : point: boolean false
+false (on && o.n) || list: object [9]
+false o.n || list: object [9]
+false o.n ?? list: boolean false
+false on ? o.n : list: boolean false
+false (on && o.n) || null: object null
+false o.n || null: object null
+false on ? o.n : null: boolean false
+null on && o.n || "x": string x
+null o.n || "x": string x
+null o.n ?? "x": string x
+null on && o.n: object null
+null on ? o.n : "x": object null
+null on ? "x" : o.n: string x
+null o.n && "x": object null
+null text || o.n: string t
+null maybe || o.n: object null
+null maybe ?? o.n: object null
+null text && o.n: object null
+null (on && text) || o.n: string t
+null (on && maybe) || o.n: object null
+null u || "x": string x
+null u ?? "x": string x
+null on && u: object null
+null on ? u : "x": object null
+null const one: string x
+null const two: string x
+null const three: string x
+null const four: object null
+null const five: string x
+null on && o.n || "x": string x
+null o.n || "x": string x
+null o.n ?? "x": string x
+null on && o.n: object null
+null on ? o.n : "x": object null
+null on ? "x" : o.n: string x
+null o.n && "x": object null
+null text || o.n: object null
+null maybe || o.n: string m
+null maybe ?? o.n: string m
+null text && o.n: string 
+null (on && text) || o.n: object null
+null (on && maybe) || o.n: string m
+null u || "x": string x
+null u ?? "x": string x
+null on && u: object null
+null on ? u : "x": object null
+null const one: string x
+null const two: string x
+null const three: string x
+null const four: object null
+null const five: string x
+null (on && o.n) || 7: number 7
+null o.n || 7: number 7
+null o.n ?? 7: number 7
+null on ? o.n : 7: object null
+null n || o.n: number 2
+null n && o.n: object null
+null (on && n) || o.n: number 2
+null o.n && 7: object null
+null (on && o.n) || flag: boolean true
+null o.n || flag: boolean true
+null flag || o.n: boolean true
+null o.n ?? flag: boolean true
+null on ? o.n : flag: object null
+null (on && o.n) || named: object {"name":"a"}
+null o.n || named: object {"name":"a"}
+null o.n ?? named: object {"name":"a"}
+null on ? o.n : named: object null
+null (on && o.n) || point: object {"x":1}
+null o.n || point: object {"x":1}
+null on ? o.n : point: object null
+null (on && o.n) || list: object [9]
+null o.n || list: object [9]
+null o.n ?? list: object [9]
+null on ? o.n : list: object null
+null (on && o.n) || null: object null
+null o.n || null: object null
+null on ? o.n : null: object null
+null (on && o.n) || 7: number 7
+null o.n || 7: number 7
+null o.n ?? 7: number 7
+null on ? o.n : 7: object null
+null n || o.n: object null
+null n && o.n: number 0
+null (on && n) || o.n: object null
+null o.n && 7: object null
+null (on && o.n) || flag: boolean false
+null o.n || flag: boolean false
+null flag || o.n: object null
+null o.n ?? flag: boolean false
+null on ? o.n : flag: object null
+null (on && o.n) || named: object {"name":"a"}
+null o.n || named: object {"name":"a"}
+null o.n ?? named: object {"name":"a"}
+null on ? o.n : named: object null
+null (on && o.n) || point: object {"x":1}
+null o.n || point: object {"x":1}
+null on ? o.n : point: object null
+null (on && o.n) || list: object [9]
+null o.n || list: object [9]
+null o.n ?? list: object [9]
+null on ? o.n : list: object null
+null (on && o.n) || null: object null
+null o.n || null: object null
+null on ? o.n : null: object null
+undefined on && o.n || "x": string x
+undefined o.n || "x": string x
+undefined o.n ?? "x": string x
+undefined on && o.n: undefined undefined
+undefined on ? o.n : "x": undefined undefined
+undefined on ? "x" : o.n: string x
+undefined o.n && "x": undefined undefined
+undefined text || o.n: string t
+undefined maybe || o.n: undefined undefined
+undefined maybe ?? o.n: undefined undefined
+undefined text && o.n: undefined undefined
+undefined (on && text) || o.n: string t
+undefined (on && maybe) || o.n: undefined undefined
+undefined u || "x": string x
+undefined u ?? "x": string x
+undefined on && u: undefined undefined
+undefined on ? u : "x": undefined undefined
+undefined const one: string x
+undefined const two: string x
+undefined const three: string x
+undefined const four: undefined undefined
+undefined const five: string x
+undefined on && o.n || "x": string x
+undefined o.n || "x": string x
+undefined o.n ?? "x": string x
+undefined on && o.n: undefined undefined
+undefined on ? o.n : "x": undefined undefined
+undefined on ? "x" : o.n: string x
+undefined o.n && "x": undefined undefined
+undefined text || o.n: undefined undefined
+undefined maybe || o.n: string m
+undefined maybe ?? o.n: string m
+undefined text && o.n: string 
+undefined (on && text) || o.n: undefined undefined
+undefined (on && maybe) || o.n: string m
+undefined u || "x": string x
+undefined u ?? "x": string x
+undefined on && u: undefined undefined
+undefined on ? u : "x": undefined undefined
+undefined const one: string x
+undefined const two: string x
+undefined const three: string x
+undefined const four: undefined undefined
+undefined const five: string x
+undefined (on && o.n) || 7: number 7
+undefined o.n || 7: number 7
+undefined o.n ?? 7: number 7
+undefined on ? o.n : 7: undefined undefined
+undefined n || o.n: number 2
+undefined n && o.n: undefined undefined
+undefined (on && n) || o.n: number 2
+undefined o.n && 7: undefined undefined
+undefined (on && o.n) || flag: boolean true
+undefined o.n || flag: boolean true
+undefined flag || o.n: boolean true
+undefined o.n ?? flag: boolean true
+undefined on ? o.n : flag: undefined undefined
+undefined (on && o.n) || named: object {"name":"a"}
+undefined o.n || named: object {"name":"a"}
+undefined o.n ?? named: object {"name":"a"}
+undefined on ? o.n : named: undefined undefined
+undefined (on && o.n) || point: object {"x":1}
+undefined o.n || point: object {"x":1}
+undefined on ? o.n : point: undefined undefined
+undefined (on && o.n) || list: object [9]
+undefined o.n || list: object [9]
+undefined o.n ?? list: object [9]
+undefined on ? o.n : list: undefined undefined
+undefined (on && o.n) || null: object null
+undefined o.n || null: object null
+undefined on ? o.n : null: undefined undefined
+undefined (on && o.n) || 7: number 7
+undefined o.n || 7: number 7
+undefined o.n ?? 7: number 7
+undefined on ? o.n : 7: undefined undefined
+undefined n || o.n: undefined undefined
+undefined n && o.n: number 0
+undefined (on && n) || o.n: undefined undefined
+undefined o.n && 7: undefined undefined
+undefined (on && o.n) || flag: boolean false
+undefined o.n || flag: boolean false
+undefined flag || o.n: undefined undefined
+undefined o.n ?? flag: boolean false
+undefined on ? o.n : flag: undefined undefined
+undefined (on && o.n) || named: object {"name":"a"}
+undefined o.n || named: object {"name":"a"}
+undefined o.n ?? named: object {"name":"a"}
+undefined on ? o.n : named: undefined undefined
+undefined (on && o.n) || point: object {"x":1}
+undefined o.n || point: object {"x":1}
+undefined on ? o.n : point: undefined undefined
+undefined (on && o.n) || list: object [9]
+undefined o.n || list: object [9]
+undefined o.n ?? list: object [9]
+undefined on ? o.n : list: undefined undefined
+undefined (on && o.n) || null: object null
+undefined o.n || null: object null
+undefined on ? o.n : null: undefined undefined
+"s" on && o.n || "x": string s
+"s" o.n || "x": string s
+"s" o.n ?? "x": string s
+"s" on && o.n: string s
+"s" on ? o.n : "x": string s
+"s" on ? "x" : o.n: string x
+"s" o.n && "x": string x
+"s" text || o.n: string t
+"s" maybe || o.n: string s
+"s" maybe ?? o.n: string s
+"s" text && o.n: string s
+"s" (on && text) || o.n: string t
+"s" (on && maybe) || o.n: string s
+"s" u || "x": string s
+"s" u ?? "x": string s
+"s" on && u: string s
+"s" on ? u : "x": string s
+"s" const one: string s
+"s" const two: string s
+"s" const three: string s
+"s" const four: string s
+"s" const five: string s
+"s" on && o.n || "x": string s
+"s" o.n || "x": string s
+"s" o.n ?? "x": string s
+"s" on && o.n: string s
+"s" on ? o.n : "x": string s
+"s" on ? "x" : o.n: string x
+"s" o.n && "x": string x
+"s" text || o.n: string s
+"s" maybe || o.n: string m
+"s" maybe ?? o.n: string m
+"s" text && o.n: string 
+"s" (on && text) || o.n: string s
+"s" (on && maybe) || o.n: string m
+"s" u || "x": string s
+"s" u ?? "x": string s
+"s" on && u: string s
+"s" on ? u : "x": string s
+"s" const one: string s
+"s" const two: string s
+"s" const three: string s
+"s" const four: string s
+"s" const five: string s
+"s" (on && o.n) || 7: string s
+"s" o.n || 7: string s
+"s" o.n ?? 7: string s
+"s" on ? o.n : 7: string s
+"s" n || o.n: number 2
+"s" n && o.n: string s
+"s" (on && n) || o.n: number 2
+"s" o.n && 7: number 7
+"s" (on && o.n) || flag: string s
+"s" o.n || flag: string s
+"s" flag || o.n: boolean true
+"s" o.n ?? flag: string s
+"s" on ? o.n : flag: string s
+"s" (on && o.n) || named: string s
+"s" o.n || named: string s
+"s" o.n ?? named: string s
+"s" on ? o.n : named: string s
+"s" (on && o.n) || point: string s
+"s" o.n || point: string s
+"s" on ? o.n : point: string s
+"s" (on && o.n) || list: string s
+"s" o.n || list: string s
+"s" o.n ?? list: string s
+"s" on ? o.n : list: string s
+"s" (on && o.n) || null: string s
+"s" o.n || null: string s
+"s" on ? o.n : null: string s
+"s" (on && o.n) || 7: string s
+"s" o.n || 7: string s
+"s" o.n ?? 7: string s
+"s" on ? o.n : 7: string s
+"s" n || o.n: string s
+"s" n && o.n: number 0
+"s" (on && n) || o.n: string s
+"s" o.n && 7: number 7
+"s" (on && o.n) || flag: string s
+"s" o.n || flag: string s
+"s" flag || o.n: string s
+"s" o.n ?? flag: string s
+"s" on ? o.n : flag: string s
+"s" (on && o.n) || named: string s
+"s" o.n || named: string s
+"s" o.n ?? named: string s
+"s" on ? o.n : named: string s
+"s" (on && o.n) || point: string s
+"s" o.n || point: string s
+"s" on ? o.n : point: string s
+"s" (on && o.n) || list: string s
+"s" o.n || list: string s
+"s" o.n ?? list: string s
+"s" on ? o.n : list: string s
+"s" (on && o.n) || null: string s
+"s" o.n || null: string s
+"s" on ? o.n : null: string s
+"" on && o.n || "x": string x
+"" o.n || "x": string x
+"" o.n ?? "x": string 
+"" on && o.n: string 
+"" on ? o.n : "x": string 
+"" on ? "x" : o.n: string x
+"" o.n && "x": string 
+"" text || o.n: string t
+"" maybe || o.n: string 
+"" maybe ?? o.n: string 
+"" text && o.n: string 
+"" (on && text) || o.n: string t
+"" (on && maybe) || o.n: string 
+"" u || "x": string x
+"" u ?? "x": string 
+"" on && u: string 
+"" on ? u : "x": string 
+"" const one: string x
+"" const two: string x
+"" const three: string 
+"" const four: string 
+"" const five: string x
+"" on && o.n || "x": string x
+"" o.n || "x": string x
+"" o.n ?? "x": string 
+"" on && o.n: string 
+"" on ? o.n : "x": string 
+"" on ? "x" : o.n: string x
+"" o.n && "x": string 
+"" text || o.n: string 
+"" maybe || o.n: string m
+"" maybe ?? o.n: string m
+"" text && o.n: string 
+"" (on && text) || o.n: string 
+"" (on && maybe) || o.n: string m
+"" u || "x": string x
+"" u ?? "x": string 
+"" on && u: string 
+"" on ? u : "x": string 
+"" const one: string x
+"" const two: string x
+"" const three: string 
+"" const four: string 
+"" const five: string x
+"" (on && o.n) || 7: number 7
+"" o.n || 7: number 7
+"" o.n ?? 7: string 
+"" on ? o.n : 7: string 
+"" n || o.n: number 2
+"" n && o.n: string 
+"" (on && n) || o.n: number 2
+"" o.n && 7: string 
+"" (on && o.n) || flag: boolean true
+"" o.n || flag: boolean true
+"" flag || o.n: boolean true
+"" o.n ?? flag: string 
+"" on ? o.n : flag: string 
+"" (on && o.n) || named: object {"name":"a"}
+"" o.n || named: object {"name":"a"}
+"" o.n ?? named: string 
+"" on ? o.n : named: string 
+"" (on && o.n) || point: object {"x":1}
+"" o.n || point: object {"x":1}
+"" on ? o.n : point: string 
+"" (on && o.n) || list: object [9]
+"" o.n || list: object [9]
+"" o.n ?? list: string 
+"" on ? o.n : list: string 
+"" (on && o.n) || null: object null
+"" o.n || null: object null
+"" on ? o.n : null: string 
+"" (on && o.n) || 7: number 7
+"" o.n || 7: number 7
+"" o.n ?? 7: string 
+"" on ? o.n : 7: string 
+"" n || o.n: string 
+"" n && o.n: number 0
+"" (on && n) || o.n: string 
+"" o.n && 7: string 
+"" (on && o.n) || flag: boolean false
+"" o.n || flag: boolean false
+"" flag || o.n: string 
+"" o.n ?? flag: string 
+"" on ? o.n : flag: string 
+"" (on && o.n) || named: object {"name":"a"}
+"" o.n || named: object {"name":"a"}
+"" o.n ?? named: string 
+"" on ? o.n : named: string 
+"" (on && o.n) || point: object {"x":1}
+"" o.n || point: object {"x":1}
+"" on ? o.n : point: string 
+"" (on && o.n) || list: object [9]
+"" o.n || list: object [9]
+"" o.n ?? list: string 
+"" on ? o.n : list: string 
+"" (on && o.n) || null: object null
+"" o.n || null: object null
+"" on ? o.n : null: string 
+{"k":1} on && o.n || "x": object {"k":1}
+{"k":1} o.n || "x": object {"k":1}
+{"k":1} o.n ?? "x": object {"k":1}
+{"k":1} on && o.n: object {"k":1}
+{"k":1} on ? o.n : "x": object {"k":1}
+{"k":1} on ? "x" : o.n: string x
+{"k":1} o.n && "x": string x
+{"k":1} text || o.n: string t
+{"k":1} maybe || o.n: object {"k":1}
+{"k":1} maybe ?? o.n: object {"k":1}
+{"k":1} text && o.n: object {"k":1}
+{"k":1} (on && text) || o.n: string t
+{"k":1} (on && maybe) || o.n: object {"k":1}
+{"k":1} u || "x": object {"k":1}
+{"k":1} u ?? "x": object {"k":1}
+{"k":1} on && u: object {"k":1}
+{"k":1} on ? u : "x": object {"k":1}
+{"k":1} const one: object {"k":1}
+{"k":1} const two: object {"k":1}
+{"k":1} const three: object {"k":1}
+{"k":1} const four: object {"k":1}
+{"k":1} const five: object {"k":1}
+{"k":1} on && o.n || "x": object {"k":1}
+{"k":1} o.n || "x": object {"k":1}
+{"k":1} o.n ?? "x": object {"k":1}
+{"k":1} on && o.n: object {"k":1}
+{"k":1} on ? o.n : "x": object {"k":1}
+{"k":1} on ? "x" : o.n: string x
+{"k":1} o.n && "x": string x
+{"k":1} text || o.n: object {"k":1}
+{"k":1} maybe || o.n: string m
+{"k":1} maybe ?? o.n: string m
+{"k":1} text && o.n: string 
+{"k":1} (on && text) || o.n: object {"k":1}
+{"k":1} (on && maybe) || o.n: string m
+{"k":1} u || "x": object {"k":1}
+{"k":1} u ?? "x": object {"k":1}
+{"k":1} on && u: object {"k":1}
+{"k":1} on ? u : "x": object {"k":1}
+{"k":1} const one: object {"k":1}
+{"k":1} const two: object {"k":1}
+{"k":1} const three: object {"k":1}
+{"k":1} const four: object {"k":1}
+{"k":1} const five: object {"k":1}
+{"k":1} (on && o.n) || 7: object {"k":1}
+{"k":1} o.n || 7: object {"k":1}
+{"k":1} o.n ?? 7: object {"k":1}
+{"k":1} on ? o.n : 7: object {"k":1}
+{"k":1} n || o.n: number 2
+{"k":1} n && o.n: object {"k":1}
+{"k":1} (on && n) || o.n: number 2
+{"k":1} o.n && 7: number 7
+{"k":1} (on && o.n) || flag: object {"k":1}
+{"k":1} o.n || flag: object {"k":1}
+{"k":1} flag || o.n: boolean true
+{"k":1} o.n ?? flag: object {"k":1}
+{"k":1} on ? o.n : flag: object {"k":1}
+{"k":1} (on && o.n) || named: object {"k":1}
+{"k":1} o.n || named: object {"k":1}
+{"k":1} o.n ?? named: object {"k":1}
+{"k":1} on ? o.n : named: object {"k":1}
+{"k":1} (on && o.n) || point: object {"k":1}
+{"k":1} o.n || point: object {"k":1}
+{"k":1} on ? o.n : point: object {"k":1}
+{"k":1} (on && o.n) || list: object {"k":1}
+{"k":1} o.n || list: object {"k":1}
+{"k":1} o.n ?? list: object {"k":1}
+{"k":1} on ? o.n : list: object {"k":1}
+{"k":1} (on && o.n) || null: object {"k":1}
+{"k":1} o.n || null: object {"k":1}
+{"k":1} on ? o.n : null: object {"k":1}
+{"k":1} (on && o.n) || 7: object {"k":1}
+{"k":1} o.n || 7: object {"k":1}
+{"k":1} o.n ?? 7: object {"k":1}
+{"k":1} on ? o.n : 7: object {"k":1}
+{"k":1} n || o.n: object {"k":1}
+{"k":1} n && o.n: number 0
+{"k":1} (on && n) || o.n: object {"k":1}
+{"k":1} o.n && 7: number 7
+{"k":1} (on && o.n) || flag: object {"k":1}
+{"k":1} o.n || flag: object {"k":1}
+{"k":1} flag || o.n: object {"k":1}
+{"k":1} o.n ?? flag: object {"k":1}
+{"k":1} on ? o.n : flag: object {"k":1}
+{"k":1} (on && o.n) || named: object {"k":1}
+{"k":1} o.n || named: object {"k":1}
+{"k":1} o.n ?? named: object {"k":1}
+{"k":1} on ? o.n : named: object {"k":1}
+{"k":1} (on && o.n) || point: object {"k":1}
+{"k":1} o.n || point: object {"k":1}
+{"k":1} on ? o.n : point: object {"k":1}
+{"k":1} (on && o.n) || list: object {"k":1}
+{"k":1} o.n || list: object {"k":1}
+{"k":1} o.n ?? list: object {"k":1}
+{"k":1} on ? o.n : list: object {"k":1}
+{"k":1} (on && o.n) || null: object {"k":1}
+{"k":1} o.n || null: object {"k":1}
+{"k":1} on ? o.n : null: object {"k":1}
+[1,2] on && o.n || "x": object [1,2]
+[1,2] o.n || "x": object [1,2]
+[1,2] o.n ?? "x": object [1,2]
+[1,2] on && o.n: object [1,2]
+[1,2] on ? o.n : "x": object [1,2]
+[1,2] on ? "x" : o.n: string x
+[1,2] o.n && "x": string x
+[1,2] text || o.n: string t
+[1,2] maybe || o.n: object [1,2]
+[1,2] maybe ?? o.n: object [1,2]
+[1,2] text && o.n: object [1,2]
+[1,2] (on && text) || o.n: string t
+[1,2] (on && maybe) || o.n: object [1,2]
+[1,2] u || "x": object [1,2]
+[1,2] u ?? "x": object [1,2]
+[1,2] on && u: object [1,2]
+[1,2] on ? u : "x": object [1,2]
+[1,2] const one: object [1,2]
+[1,2] const two: object [1,2]
+[1,2] const three: object [1,2]
+[1,2] const four: object [1,2]
+[1,2] const five: object [1,2]
+[1,2] on && o.n || "x": object [1,2]
+[1,2] o.n || "x": object [1,2]
+[1,2] o.n ?? "x": object [1,2]
+[1,2] on && o.n: object [1,2]
+[1,2] on ? o.n : "x": object [1,2]
+[1,2] on ? "x" : o.n: string x
+[1,2] o.n && "x": string x
+[1,2] text || o.n: object [1,2]
+[1,2] maybe || o.n: string m
+[1,2] maybe ?? o.n: string m
+[1,2] text && o.n: string 
+[1,2] (on && text) || o.n: object [1,2]
+[1,2] (on && maybe) || o.n: string m
+[1,2] u || "x": object [1,2]
+[1,2] u ?? "x": object [1,2]
+[1,2] on && u: object [1,2]
+[1,2] on ? u : "x": object [1,2]
+[1,2] const one: object [1,2]
+[1,2] const two: object [1,2]
+[1,2] const three: object [1,2]
+[1,2] const four: object [1,2]
+[1,2] const five: object [1,2]
+[1,2] (on && o.n) || 7: object [1,2]
+[1,2] o.n || 7: object [1,2]
+[1,2] o.n ?? 7: object [1,2]
+[1,2] on ? o.n : 7: object [1,2]
+[1,2] n || o.n: number 2
+[1,2] n && o.n: object [1,2]
+[1,2] (on && n) || o.n: number 2
+[1,2] o.n && 7: number 7
+[1,2] (on && o.n) || flag: object [1,2]
+[1,2] o.n || flag: object [1,2]
+[1,2] flag || o.n: boolean true
+[1,2] o.n ?? flag: object [1,2]
+[1,2] on ? o.n : flag: object [1,2]
+[1,2] (on && o.n) || named: object [1,2]
+[1,2] o.n || named: object [1,2]
+[1,2] o.n ?? named: object [1,2]
+[1,2] on ? o.n : named: object [1,2]
+[1,2] (on && o.n) || point: object [1,2]
+[1,2] o.n || point: object [1,2]
+[1,2] on ? o.n : point: object [1,2]
+[1,2] (on && o.n) || list: object [1,2]
+[1,2] o.n || list: object [1,2]
+[1,2] o.n ?? list: object [1,2]
+[1,2] on ? o.n : list: object [1,2]
+[1,2] (on && o.n) || null: object [1,2]
+[1,2] o.n || null: object [1,2]
+[1,2] on ? o.n : null: object [1,2]
+[1,2] (on && o.n) || 7: object [1,2]
+[1,2] o.n || 7: object [1,2]
+[1,2] o.n ?? 7: object [1,2]
+[1,2] on ? o.n : 7: object [1,2]
+[1,2] n || o.n: object [1,2]
+[1,2] n && o.n: number 0
+[1,2] (on && n) || o.n: object [1,2]
+[1,2] o.n && 7: number 7
+[1,2] (on && o.n) || flag: object [1,2]
+[1,2] o.n || flag: object [1,2]
+[1,2] flag || o.n: object [1,2]
+[1,2] o.n ?? flag: object [1,2]
+[1,2] on ? o.n : flag: object [1,2]
+[1,2] (on && o.n) || named: object [1,2]
+[1,2] o.n || named: object [1,2]
+[1,2] o.n ?? named: object [1,2]
+[1,2] on ? o.n : named: object [1,2]
+[1,2] (on && o.n) || point: object [1,2]
+[1,2] o.n || point: object [1,2]
+[1,2] on ? o.n : point: object [1,2]
+[1,2] (on && o.n) || list: object [1,2]
+[1,2] o.n || list: object [1,2]
+[1,2] o.n ?? list: object [1,2]
+[1,2] on ? o.n : list: object [1,2]
+[1,2] (on && o.n) || null: object [1,2]
+[1,2] o.n || null: object [1,2]
+[1,2] on ? o.n : null: object [1,2]
+3 on && o.n || "x": string x
+3 o.n || "x": number 3
+3 o.n ?? "x": number 3
+3 on && o.n: boolean false
+3 on ? o.n : "x": string x
+3 on ? "x" : o.n: number 3
+3 o.n && "x": string x
+3 text || o.n: string t
+3 maybe || o.n: number 3
+3 maybe ?? o.n: number 3
+3 text && o.n: number 3
+3 (on && text) || o.n: number 3
+3 (on && maybe) || o.n: number 3
+3 u || "x": number 3
+3 u ?? "x": number 3
+3 on && u: boolean false
+3 on ? u : "x": string x
+3 const one: string x
+3 const two: number 3
+3 const three: number 3
+3 const four: string x
+3 const five: number 3
+3 on && o.n || "x": string x
+3 o.n || "x": number 3
+3 o.n ?? "x": number 3
+3 on && o.n: boolean false
+3 on ? o.n : "x": string x
+3 on ? "x" : o.n: number 3
+3 o.n && "x": string x
+3 text || o.n: number 3
+3 maybe || o.n: string m
+3 maybe ?? o.n: string m
+3 text && o.n: string 
+3 (on && text) || o.n: number 3
+3 (on && maybe) || o.n: number 3
+3 u || "x": number 3
+3 u ?? "x": number 3
+3 on && u: boolean false
+3 on ? u : "x": string x
+3 const one: string x
+3 const two: number 3
+3 const three: number 3
+3 const four: string x
+3 const five: number 3
+3 (on && o.n) || 7: number 7
+3 o.n || 7: number 3
+3 o.n ?? 7: number 3
+3 on ? o.n : 7: number 7
+3 n || o.n: number 2
+3 n && o.n: number 3
+3 (on && n) || o.n: number 3
+3 o.n && 7: number 7
+3 (on && o.n) || flag: boolean true
+3 o.n || flag: number 3
+3 flag || o.n: boolean true
+3 o.n ?? flag: number 3
+3 on ? o.n : flag: boolean true
+3 (on && o.n) || named: object {"name":"a"}
+3 o.n || named: number 3
+3 o.n ?? named: number 3
+3 on ? o.n : named: object {"name":"a"}
+3 (on && o.n) || point: object {"x":1}
+3 o.n || point: number 3
+3 on ? o.n : point: object {"x":1}
+3 (on && o.n) || list: object [9]
+3 o.n || list: number 3
+3 o.n ?? list: number 3
+3 on ? o.n : list: object [9]
+3 (on && o.n) || null: object null
+3 o.n || null: number 3
+3 on ? o.n : null: object null
+3 (on && o.n) || 7: number 7
+3 o.n || 7: number 3
+3 o.n ?? 7: number 3
+3 on ? o.n : 7: number 7
+3 n || o.n: number 3
+3 n && o.n: number 0
+3 (on && n) || o.n: number 3
+3 o.n && 7: number 7
+3 (on && o.n) || flag: boolean false
+3 o.n || flag: number 3
+3 flag || o.n: number 3
+3 o.n ?? flag: number 3
+3 on ? o.n : flag: boolean false
+3 (on && o.n) || named: object {"name":"a"}
+3 o.n || named: number 3
+3 o.n ?? named: number 3
+3 on ? o.n : named: object {"name":"a"}
+3 (on && o.n) || point: object {"x":1}
+3 o.n || point: number 3
+3 on ? o.n : point: object {"x":1}
+3 (on && o.n) || list: object [9]
+3 o.n || list: number 3
+3 o.n ?? list: number 3
+3 on ? o.n : list: object [9]
+3 (on && o.n) || null: object null
+3 o.n || null: number 3
+3 on ? o.n : null: object null
+0 on && o.n || "x": string x
+0 o.n || "x": string x
+0 o.n ?? "x": number 0
+0 on && o.n: boolean false
+0 on ? o.n : "x": string x
+0 on ? "x" : o.n: number 0
+0 o.n && "x": number 0
+0 text || o.n: string t
+0 maybe || o.n: number 0
+0 maybe ?? o.n: number 0
+0 text && o.n: number 0
+0 (on && text) || o.n: number 0
+0 (on && maybe) || o.n: number 0
+0 u || "x": string x
+0 u ?? "x": number 0
+0 on && u: boolean false
+0 on ? u : "x": string x
+0 const one: string x
+0 const two: string x
+0 const three: number 0
+0 const four: string x
+0 const five: string x
+0 on && o.n || "x": string x
+0 o.n || "x": string x
+0 o.n ?? "x": number 0
+0 on && o.n: boolean false
+0 on ? o.n : "x": string x
+0 on ? "x" : o.n: number 0
+0 o.n && "x": number 0
+0 text || o.n: number 0
+0 maybe || o.n: string m
+0 maybe ?? o.n: string m
+0 text && o.n: string 
+0 (on && text) || o.n: number 0
+0 (on && maybe) || o.n: number 0
+0 u || "x": string x
+0 u ?? "x": number 0
+0 on && u: boolean false
+0 on ? u : "x": string x
+0 const one: string x
+0 const two: string x
+0 const three: number 0
+0 const four: string x
+0 const five: string x
+0 (on && o.n) || 7: number 7
+0 o.n || 7: number 7
+0 o.n ?? 7: number 0
+0 on ? o.n : 7: number 7
+0 n || o.n: number 2
+0 n && o.n: number 0
+0 (on && n) || o.n: number 0
+0 o.n && 7: number 0
+0 (on && o.n) || flag: boolean true
+0 o.n || flag: boolean true
+0 flag || o.n: boolean true
+0 o.n ?? flag: number 0
+0 on ? o.n : flag: boolean true
+0 (on && o.n) || named: object {"name":"a"}
+0 o.n || named: object {"name":"a"}
+0 o.n ?? named: number 0
+0 on ? o.n : named: object {"name":"a"}
+0 (on && o.n) || point: object {"x":1}
+0 o.n || point: object {"x":1}
+0 on ? o.n : point: object {"x":1}
+0 (on && o.n) || list: object [9]
+0 o.n || list: object [9]
+0 o.n ?? list: number 0
+0 on ? o.n : list: object [9]
+0 (on && o.n) || null: object null
+0 o.n || null: object null
+0 on ? o.n : null: object null
+0 (on && o.n) || 7: number 7
+0 o.n || 7: number 7
+0 o.n ?? 7: number 0
+0 on ? o.n : 7: number 7
+0 n || o.n: number 0
+0 n && o.n: number 0
+0 (on && n) || o.n: number 0
+0 o.n && 7: number 0
+0 (on && o.n) || flag: boolean false
+0 o.n || flag: boolean false
+0 flag || o.n: number 0
+0 o.n ?? flag: number 0
+0 on ? o.n : flag: boolean false
+0 (on && o.n) || named: object {"name":"a"}
+0 o.n || named: object {"name":"a"}
+0 o.n ?? named: number 0
+0 on ? o.n : named: object {"name":"a"}
+0 (on && o.n) || point: object {"x":1}
+0 o.n || point: object {"x":1}
+0 on ? o.n : point: object {"x":1}
+0 (on && o.n) || list: object [9]
+0 o.n || list: object [9]
+0 o.n ?? list: number 0
+0 on ? o.n : list: object [9]
+0 (on && o.n) || null: object null
+0 o.n || null: object null
+0 on ? o.n : null: object null
+NaN on && o.n || "x": string x
+NaN o.n || "x": string x
+NaN o.n ?? "x": number NaN
+NaN on && o.n: boolean false
+NaN on ? o.n : "x": string x
+NaN on ? "x" : o.n: number NaN
+NaN o.n && "x": number NaN
+NaN text || o.n: string t
+NaN maybe || o.n: number NaN
+NaN maybe ?? o.n: number NaN
+NaN text && o.n: number NaN
+NaN (on && text) || o.n: number NaN
+NaN (on && maybe) || o.n: number NaN
+NaN u || "x": string x
+NaN u ?? "x": number NaN
+NaN on && u: boolean false
+NaN on ? u : "x": string x
+NaN const one: string x
+NaN const two: string x
+NaN const three: number NaN
+NaN const four: string x
+NaN const five: string x
+NaN on && o.n || "x": string x
+NaN o.n || "x": string x
+NaN o.n ?? "x": number NaN
+NaN on && o.n: boolean false
+NaN on ? o.n : "x": string x
+NaN on ? "x" : o.n: number NaN
+NaN o.n && "x": number NaN
+NaN text || o.n: number NaN
+NaN maybe || o.n: string m
+NaN maybe ?? o.n: string m
+NaN text && o.n: string 
+NaN (on && text) || o.n: number NaN
+NaN (on && maybe) || o.n: number NaN
+NaN u || "x": string x
+NaN u ?? "x": number NaN
+NaN on && u: boolean false
+NaN on ? u : "x": string x
+NaN const one: string x
+NaN const two: string x
+NaN const three: number NaN
+NaN const four: string x
+NaN const five: string x
+NaN (on && o.n) || 7: number 7
+NaN o.n || 7: number 7
+NaN o.n ?? 7: number NaN
+NaN on ? o.n : 7: number 7
+NaN n || o.n: number 2
+NaN n && o.n: number NaN
+NaN (on && n) || o.n: number NaN
+NaN o.n && 7: number NaN
+NaN (on && o.n) || flag: boolean true
+NaN o.n || flag: boolean true
+NaN flag || o.n: boolean true
+NaN o.n ?? flag: number NaN
+NaN on ? o.n : flag: boolean true
+NaN (on && o.n) || named: object {"name":"a"}
+NaN o.n || named: object {"name":"a"}
+NaN o.n ?? named: number NaN
+NaN on ? o.n : named: object {"name":"a"}
+NaN (on && o.n) || point: object {"x":1}
+NaN o.n || point: object {"x":1}
+NaN on ? o.n : point: object {"x":1}
+NaN (on && o.n) || list: object [9]
+NaN o.n || list: object [9]
+NaN o.n ?? list: number NaN
+NaN on ? o.n : list: object [9]
+NaN (on && o.n) || null: object null
+NaN o.n || null: object null
+NaN on ? o.n : null: object null
+NaN (on && o.n) || 7: number 7
+NaN o.n || 7: number 7
+NaN o.n ?? 7: number NaN
+NaN on ? o.n : 7: number 7
+NaN n || o.n: number NaN
+NaN n && o.n: number 0
+NaN (on && n) || o.n: number NaN
+NaN o.n && 7: number NaN
+NaN (on && o.n) || flag: boolean false
+NaN o.n || flag: boolean false
+NaN flag || o.n: number NaN
+NaN o.n ?? flag: number NaN
+NaN on ? o.n : flag: boolean false
+NaN (on && o.n) || named: object {"name":"a"}
+NaN o.n || named: object {"name":"a"}
+NaN o.n ?? named: number NaN
+NaN on ? o.n : named: object {"name":"a"}
+NaN (on && o.n) || point: object {"x":1}
+NaN o.n || point: object {"x":1}
+NaN on ? o.n : point: object {"x":1}
+NaN (on && o.n) || list: object [9]
+NaN o.n || list: object [9]
+NaN o.n ?? list: number NaN
+NaN on ? o.n : list: object [9]
+NaN (on && o.n) || null: object null
+NaN o.n || null: object null
+NaN on ? o.n : null: object null
+true on && o.n || "x": string x
+true o.n || "x": boolean true
+true o.n ?? "x": boolean true
+true on && o.n: boolean false
+true on ? o.n : "x": string x
+true on ? "x" : o.n: boolean true
+true o.n && "x": string x
+true text || o.n: string t
+true maybe || o.n: boolean true
+true maybe ?? o.n: boolean true
+true text && o.n: boolean true
+true (on && text) || o.n: boolean true
+true (on && maybe) || o.n: boolean true
+true u || "x": boolean true
+true u ?? "x": boolean true
+true on && u: boolean false
+true on ? u : "x": string x
+true const one: string x
+true const two: boolean true
+true const three: boolean true
+true const four: string x
+true const five: boolean true
+true on && o.n || "x": string x
+true o.n || "x": boolean true
+true o.n ?? "x": boolean true
+true on && o.n: boolean false
+true on ? o.n : "x": string x
+true on ? "x" : o.n: boolean true
+true o.n && "x": string x
+true text || o.n: boolean true
+true maybe || o.n: string m
+true maybe ?? o.n: string m
+true text && o.n: string 
+true (on && text) || o.n: boolean true
+true (on && maybe) || o.n: boolean true
+true u || "x": boolean true
+true u ?? "x": boolean true
+true on && u: boolean false
+true on ? u : "x": string x
+true const one: string x
+true const two: boolean true
+true const three: boolean true
+true const four: string x
+true const five: boolean true
+true (on && o.n) || 7: number 7
+true o.n || 7: boolean true
+true o.n ?? 7: boolean true
+true on ? o.n : 7: number 7
+true n || o.n: number 2
+true n && o.n: boolean true
+true (on && n) || o.n: boolean true
+true o.n && 7: number 7
+true (on && o.n) || flag: boolean true
+true o.n || flag: boolean true
+true flag || o.n: boolean true
+true o.n ?? flag: boolean true
+true on ? o.n : flag: boolean true
+true (on && o.n) || named: object {"name":"a"}
+true o.n || named: boolean true
+true o.n ?? named: boolean true
+true on ? o.n : named: object {"name":"a"}
+true (on && o.n) || point: object {"x":1}
+true o.n || point: boolean true
+true on ? o.n : point: object {"x":1}
+true (on && o.n) || list: object [9]
+true o.n || list: boolean true
+true o.n ?? list: boolean true
+true on ? o.n : list: object [9]
+true (on && o.n) || null: object null
+true o.n || null: boolean true
+true on ? o.n : null: object null
+true (on && o.n) || 7: number 7
+true o.n || 7: boolean true
+true o.n ?? 7: boolean true
+true on ? o.n : 7: number 7
+true n || o.n: boolean true
+true n && o.n: number 0
+true (on && n) || o.n: boolean true
+true o.n && 7: number 7
+true (on && o.n) || flag: boolean false
+true o.n || flag: boolean true
+true flag || o.n: boolean true
+true o.n ?? flag: boolean true
+true on ? o.n : flag: boolean false
+true (on && o.n) || named: object {"name":"a"}
+true o.n || named: boolean true
+true o.n ?? named: boolean true
+true on ? o.n : named: object {"name":"a"}
+true (on && o.n) || point: object {"x":1}
+true o.n || point: boolean true
+true on ? o.n : point: object {"x":1}
+true (on && o.n) || list: object [9]
+true o.n || list: boolean true
+true o.n ?? list: boolean true
+true on ? o.n : list: object [9]
+true (on && o.n) || null: object null
+true o.n || null: boolean true
+true on ? o.n : null: object null
+false on && o.n || "x": string x
+false o.n || "x": string x
+false o.n ?? "x": boolean false
+false on && o.n: boolean false
+false on ? o.n : "x": string x
+false on ? "x" : o.n: boolean false
+false o.n && "x": boolean false
+false text || o.n: string t
+false maybe || o.n: boolean false
+false maybe ?? o.n: boolean false
+false text && o.n: boolean false
+false (on && text) || o.n: boolean false
+false (on && maybe) || o.n: boolean false
+false u || "x": string x
+false u ?? "x": boolean false
+false on && u: boolean false
+false on ? u : "x": string x
+false const one: string x
+false const two: string x
+false const three: boolean false
+false const four: string x
+false const five: string x
+false on && o.n || "x": string x
+false o.n || "x": string x
+false o.n ?? "x": boolean false
+false on && o.n: boolean false
+false on ? o.n : "x": string x
+false on ? "x" : o.n: boolean false
+false o.n && "x": boolean false
+false text || o.n: boolean false
+false maybe || o.n: string m
+false maybe ?? o.n: string m
+false text && o.n: string 
+false (on && text) || o.n: boolean false
+false (on && maybe) || o.n: boolean false
+false u || "x": string x
+false u ?? "x": boolean false
+false on && u: boolean false
+false on ? u : "x": string x
+false const one: string x
+false const two: string x
+false const three: boolean false
+false const four: string x
+false const five: string x
+false (on && o.n) || 7: number 7
+false o.n || 7: number 7
+false o.n ?? 7: boolean false
+false on ? o.n : 7: number 7
+false n || o.n: number 2
+false n && o.n: boolean false
+false (on && n) || o.n: boolean false
+false o.n && 7: boolean false
+false (on && o.n) || flag: boolean true
+false o.n || flag: boolean true
+false flag || o.n: boolean true
+false o.n ?? flag: boolean false
+false on ? o.n : flag: boolean true
+false (on && o.n) || named: object {"name":"a"}
+false o.n || named: object {"name":"a"}
+false o.n ?? named: boolean false
+false on ? o.n : named: object {"name":"a"}
+false (on && o.n) || point: object {"x":1}
+false o.n || point: object {"x":1}
+false on ? o.n : point: object {"x":1}
+false (on && o.n) || list: object [9]
+false o.n || list: object [9]
+false o.n ?? list: boolean false
+false on ? o.n : list: object [9]
+false (on && o.n) || null: object null
+false o.n || null: object null
+false on ? o.n : null: object null
+false (on && o.n) || 7: number 7
+false o.n || 7: number 7
+false o.n ?? 7: boolean false
+false on ? o.n : 7: number 7
+false n || o.n: boolean false
+false n && o.n: number 0
+false (on && n) || o.n: boolean false
+false o.n && 7: boolean false
+false (on && o.n) || flag: boolean false
+false o.n || flag: boolean false
+false flag || o.n: boolean false
+false o.n ?? flag: boolean false
+false on ? o.n : flag: boolean false
+false (on && o.n) || named: object {"name":"a"}
+false o.n || named: object {"name":"a"}
+false o.n ?? named: boolean false
+false on ? o.n : named: object {"name":"a"}
+false (on && o.n) || point: object {"x":1}
+false o.n || point: object {"x":1}
+false on ? o.n : point: object {"x":1}
+false (on && o.n) || list: object [9]
+false o.n || list: object [9]
+false o.n ?? list: boolean false
+false on ? o.n : list: object [9]
+false (on && o.n) || null: object null
+false o.n || null: object null
+false on ? o.n : null: object null
+null on && o.n || "x": string x
+null o.n || "x": string x
+null o.n ?? "x": string x
+null on && o.n: boolean false
+null on ? o.n : "x": string x
+null on ? "x" : o.n: object null
+null o.n && "x": object null
+null text || o.n: string t
+null maybe || o.n: object null
+null maybe ?? o.n: object null
+null text && o.n: object null
+null (on && text) || o.n: object null
+null (on && maybe) || o.n: object null
+null u || "x": string x
+null u ?? "x": string x
+null on && u: boolean false
+null on ? u : "x": string x
+null const one: string x
+null const two: string x
+null const three: string x
+null const four: string x
+null const five: string x
+null on && o.n || "x": string x
+null o.n || "x": string x
+null o.n ?? "x": string x
+null on && o.n: boolean false
+null on ? o.n : "x": string x
+null on ? "x" : o.n: object null
+null o.n && "x": object null
+null text || o.n: object null
+null maybe || o.n: string m
+null maybe ?? o.n: string m
+null text && o.n: string 
+null (on && text) || o.n: object null
+null (on && maybe) || o.n: object null
+null u || "x": string x
+null u ?? "x": string x
+null on && u: boolean false
+null on ? u : "x": string x
+null const one: string x
+null const two: string x
+null const three: string x
+null const four: string x
+null const five: string x
+null (on && o.n) || 7: number 7
+null o.n || 7: number 7
+null o.n ?? 7: number 7
+null on ? o.n : 7: number 7
+null n || o.n: number 2
+null n && o.n: object null
+null (on && n) || o.n: object null
+null o.n && 7: object null
+null (on && o.n) || flag: boolean true
+null o.n || flag: boolean true
+null flag || o.n: boolean true
+null o.n ?? flag: boolean true
+null on ? o.n : flag: boolean true
+null (on && o.n) || named: object {"name":"a"}
+null o.n || named: object {"name":"a"}
+null o.n ?? named: object {"name":"a"}
+null on ? o.n : named: object {"name":"a"}
+null (on && o.n) || point: object {"x":1}
+null o.n || point: object {"x":1}
+null on ? o.n : point: object {"x":1}
+null (on && o.n) || list: object [9]
+null o.n || list: object [9]
+null o.n ?? list: object [9]
+null on ? o.n : list: object [9]
+null (on && o.n) || null: object null
+null o.n || null: object null
+null on ? o.n : null: object null
+null (on && o.n) || 7: number 7
+null o.n || 7: number 7
+null o.n ?? 7: number 7
+null on ? o.n : 7: number 7
+null n || o.n: object null
+null n && o.n: number 0
+null (on && n) || o.n: object null
+null o.n && 7: object null
+null (on && o.n) || flag: boolean false
+null o.n || flag: boolean false
+null flag || o.n: object null
+null o.n ?? flag: boolean false
+null on ? o.n : flag: boolean false
+null (on && o.n) || named: object {"name":"a"}
+null o.n || named: object {"name":"a"}
+null o.n ?? named: object {"name":"a"}
+null on ? o.n : named: object {"name":"a"}
+null (on && o.n) || point: object {"x":1}
+null o.n || point: object {"x":1}
+null on ? o.n : point: object {"x":1}
+null (on && o.n) || list: object [9]
+null o.n || list: object [9]
+null o.n ?? list: object [9]
+null on ? o.n : list: object [9]
+null (on && o.n) || null: object null
+null o.n || null: object null
+null on ? o.n : null: object null
+undefined on && o.n || "x": string x
+undefined o.n || "x": string x
+undefined o.n ?? "x": string x
+undefined on && o.n: boolean false
+undefined on ? o.n : "x": string x
+undefined on ? "x" : o.n: undefined undefined
+undefined o.n && "x": undefined undefined
+undefined text || o.n: string t
+undefined maybe || o.n: undefined undefined
+undefined maybe ?? o.n: undefined undefined
+undefined text && o.n: undefined undefined
+undefined (on && text) || o.n: undefined undefined
+undefined (on && maybe) || o.n: undefined undefined
+undefined u || "x": string x
+undefined u ?? "x": string x
+undefined on && u: boolean false
+undefined on ? u : "x": string x
+undefined const one: string x
+undefined const two: string x
+undefined const three: string x
+undefined const four: string x
+undefined const five: string x
+undefined on && o.n || "x": string x
+undefined o.n || "x": string x
+undefined o.n ?? "x": string x
+undefined on && o.n: boolean false
+undefined on ? o.n : "x": string x
+undefined on ? "x" : o.n: undefined undefined
+undefined o.n && "x": undefined undefined
+undefined text || o.n: undefined undefined
+undefined maybe || o.n: string m
+undefined maybe ?? o.n: string m
+undefined text && o.n: string 
+undefined (on && text) || o.n: undefined undefined
+undefined (on && maybe) || o.n: undefined undefined
+undefined u || "x": string x
+undefined u ?? "x": string x
+undefined on && u: boolean false
+undefined on ? u : "x": string x
+undefined const one: string x
+undefined const two: string x
+undefined const three: string x
+undefined const four: string x
+undefined const five: string x
+undefined (on && o.n) || 7: number 7
+undefined o.n || 7: number 7
+undefined o.n ?? 7: number 7
+undefined on ? o.n : 7: number 7
+undefined n || o.n: number 2
+undefined n && o.n: undefined undefined
+undefined (on && n) || o.n: undefined undefined
+undefined o.n && 7: undefined undefined
+undefined (on && o.n) || flag: boolean true
+undefined o.n || flag: boolean true
+undefined flag || o.n: boolean true
+undefined o.n ?? flag: boolean true
+undefined on ? o.n : flag: boolean true
+undefined (on && o.n) || named: object {"name":"a"}
+undefined o.n || named: object {"name":"a"}
+undefined o.n ?? named: object {"name":"a"}
+undefined on ? o.n : named: object {"name":"a"}
+undefined (on && o.n) || point: object {"x":1}
+undefined o.n || point: object {"x":1}
+undefined on ? o.n : point: object {"x":1}
+undefined (on && o.n) || list: object [9]
+undefined o.n || list: object [9]
+undefined o.n ?? list: object [9]
+undefined on ? o.n : list: object [9]
+undefined (on && o.n) || null: object null
+undefined o.n || null: object null
+undefined on ? o.n : null: object null
+undefined (on && o.n) || 7: number 7
+undefined o.n || 7: number 7
+undefined o.n ?? 7: number 7
+undefined on ? o.n : 7: number 7
+undefined n || o.n: undefined undefined
+undefined n && o.n: number 0
+undefined (on && n) || o.n: undefined undefined
+undefined o.n && 7: undefined undefined
+undefined (on && o.n) || flag: boolean false
+undefined o.n || flag: boolean false
+undefined flag || o.n: undefined undefined
+undefined o.n ?? flag: boolean false
+undefined on ? o.n : flag: boolean false
+undefined (on && o.n) || named: object {"name":"a"}
+undefined o.n || named: object {"name":"a"}
+undefined o.n ?? named: object {"name":"a"}
+undefined on ? o.n : named: object {"name":"a"}
+undefined (on && o.n) || point: object {"x":1}
+undefined o.n || point: object {"x":1}
+undefined on ? o.n : point: object {"x":1}
+undefined (on && o.n) || list: object [9]
+undefined o.n || list: object [9]
+undefined o.n ?? list: object [9]
+undefined on ? o.n : list: object [9]
+undefined (on && o.n) || null: object null
+undefined o.n || null: object null
+undefined on ? o.n : null: object null
+"s" on && o.n || "x": string x
+"s" o.n || "x": string s
+"s" o.n ?? "x": string s
+"s" on && o.n: boolean false
+"s" on ? o.n : "x": string x
+"s" on ? "x" : o.n: string s
+"s" o.n && "x": string x
+"s" text || o.n: string t
+"s" maybe || o.n: string s
+"s" maybe ?? o.n: string s
+"s" text && o.n: string s
+"s" (on && text) || o.n: string s
+"s" (on && maybe) || o.n: string s
+"s" u || "x": string s
+"s" u ?? "x": string s
+"s" on && u: boolean false
+"s" on ? u : "x": string x
+"s" const one: string x
+"s" const two: string s
+"s" const three: string s
+"s" const four: string x
+"s" const five: string s
+"s" on && o.n || "x": string x
+"s" o.n || "x": string s
+"s" o.n ?? "x": string s
+"s" on && o.n: boolean false
+"s" on ? o.n : "x": string x
+"s" on ? "x" : o.n: string s
+"s" o.n && "x": string x
+"s" text || o.n: string s
+"s" maybe || o.n: string m
+"s" maybe ?? o.n: string m
+"s" text && o.n: string 
+"s" (on && text) || o.n: string s
+"s" (on && maybe) || o.n: string s
+"s" u || "x": string s
+"s" u ?? "x": string s
+"s" on && u: boolean false
+"s" on ? u : "x": string x
+"s" const one: string x
+"s" const two: string s
+"s" const three: string s
+"s" const four: string x
+"s" const five: string s
+"s" (on && o.n) || 7: number 7
+"s" o.n || 7: string s
+"s" o.n ?? 7: string s
+"s" on ? o.n : 7: number 7
+"s" n || o.n: number 2
+"s" n && o.n: string s
+"s" (on && n) || o.n: string s
+"s" o.n && 7: number 7
+"s" (on && o.n) || flag: boolean true
+"s" o.n || flag: string s
+"s" flag || o.n: boolean true
+"s" o.n ?? flag: string s
+"s" on ? o.n : flag: boolean true
+"s" (on && o.n) || named: object {"name":"a"}
+"s" o.n || named: string s
+"s" o.n ?? named: string s
+"s" on ? o.n : named: object {"name":"a"}
+"s" (on && o.n) || point: object {"x":1}
+"s" o.n || point: string s
+"s" on ? o.n : point: object {"x":1}
+"s" (on && o.n) || list: object [9]
+"s" o.n || list: string s
+"s" o.n ?? list: string s
+"s" on ? o.n : list: object [9]
+"s" (on && o.n) || null: object null
+"s" o.n || null: string s
+"s" on ? o.n : null: object null
+"s" (on && o.n) || 7: number 7
+"s" o.n || 7: string s
+"s" o.n ?? 7: string s
+"s" on ? o.n : 7: number 7
+"s" n || o.n: string s
+"s" n && o.n: number 0
+"s" (on && n) || o.n: string s
+"s" o.n && 7: number 7
+"s" (on && o.n) || flag: boolean false
+"s" o.n || flag: string s
+"s" flag || o.n: string s
+"s" o.n ?? flag: string s
+"s" on ? o.n : flag: boolean false
+"s" (on && o.n) || named: object {"name":"a"}
+"s" o.n || named: string s
+"s" o.n ?? named: string s
+"s" on ? o.n : named: object {"name":"a"}
+"s" (on && o.n) || point: object {"x":1}
+"s" o.n || point: string s
+"s" on ? o.n : point: object {"x":1}
+"s" (on && o.n) || list: object [9]
+"s" o.n || list: string s
+"s" o.n ?? list: string s
+"s" on ? o.n : list: object [9]
+"s" (on && o.n) || null: object null
+"s" o.n || null: string s
+"s" on ? o.n : null: object null
+"" on && o.n || "x": string x
+"" o.n || "x": string x
+"" o.n ?? "x": string 
+"" on && o.n: boolean false
+"" on ? o.n : "x": string x
+"" on ? "x" : o.n: string 
+"" o.n && "x": string 
+"" text || o.n: string t
+"" maybe || o.n: string 
+"" maybe ?? o.n: string 
+"" text && o.n: string 
+"" (on && text) || o.n: string 
+"" (on && maybe) || o.n: string 
+"" u || "x": string x
+"" u ?? "x": string 
+"" on && u: boolean false
+"" on ? u : "x": string x
+"" const one: string x
+"" const two: string x
+"" const three: string 
+"" const four: string x
+"" const five: string x
+"" on && o.n || "x": string x
+"" o.n || "x": string x
+"" o.n ?? "x": string 
+"" on && o.n: boolean false
+"" on ? o.n : "x": string x
+"" on ? "x" : o.n: string 
+"" o.n && "x": string 
+"" text || o.n: string 
+"" maybe || o.n: string m
+"" maybe ?? o.n: string m
+"" text && o.n: string 
+"" (on && text) || o.n: string 
+"" (on && maybe) || o.n: string 
+"" u || "x": string x
+"" u ?? "x": string 
+"" on && u: boolean false
+"" on ? u : "x": string x
+"" const one: string x
+"" const two: string x
+"" const three: string 
+"" const four: string x
+"" const five: string x
+"" (on && o.n) || 7: number 7
+"" o.n || 7: number 7
+"" o.n ?? 7: string 
+"" on ? o.n : 7: number 7
+"" n || o.n: number 2
+"" n && o.n: string 
+"" (on && n) || o.n: string 
+"" o.n && 7: string 
+"" (on && o.n) || flag: boolean true
+"" o.n || flag: boolean true
+"" flag || o.n: boolean true
+"" o.n ?? flag: string 
+"" on ? o.n : flag: boolean true
+"" (on && o.n) || named: object {"name":"a"}
+"" o.n || named: object {"name":"a"}
+"" o.n ?? named: string 
+"" on ? o.n : named: object {"name":"a"}
+"" (on && o.n) || point: object {"x":1}
+"" o.n || point: object {"x":1}
+"" on ? o.n : point: object {"x":1}
+"" (on && o.n) || list: object [9]
+"" o.n || list: object [9]
+"" o.n ?? list: string 
+"" on ? o.n : list: object [9]
+"" (on && o.n) || null: object null
+"" o.n || null: object null
+"" on ? o.n : null: object null
+"" (on && o.n) || 7: number 7
+"" o.n || 7: number 7
+"" o.n ?? 7: string 
+"" on ? o.n : 7: number 7
+"" n || o.n: string 
+"" n && o.n: number 0
+"" (on && n) || o.n: string 
+"" o.n && 7: string 
+"" (on && o.n) || flag: boolean false
+"" o.n || flag: boolean false
+"" flag || o.n: string 
+"" o.n ?? flag: string 
+"" on ? o.n : flag: boolean false
+"" (on && o.n) || named: object {"name":"a"}
+"" o.n || named: object {"name":"a"}
+"" o.n ?? named: string 
+"" on ? o.n : named: object {"name":"a"}
+"" (on && o.n) || point: object {"x":1}
+"" o.n || point: object {"x":1}
+"" on ? o.n : point: object {"x":1}
+"" (on && o.n) || list: object [9]
+"" o.n || list: object [9]
+"" o.n ?? list: string 
+"" on ? o.n : list: object [9]
+"" (on && o.n) || null: object null
+"" o.n || null: object null
+"" on ? o.n : null: object null
+{"k":1} on && o.n || "x": string x
+{"k":1} o.n || "x": object {"k":1}
+{"k":1} o.n ?? "x": object {"k":1}
+{"k":1} on && o.n: boolean false
+{"k":1} on ? o.n : "x": string x
+{"k":1} on ? "x" : o.n: object {"k":1}
+{"k":1} o.n && "x": string x
+{"k":1} text || o.n: string t
+{"k":1} maybe || o.n: object {"k":1}
+{"k":1} maybe ?? o.n: object {"k":1}
+{"k":1} text && o.n: object {"k":1}
+{"k":1} (on && text) || o.n: object {"k":1}
+{"k":1} (on && maybe) || o.n: object {"k":1}
+{"k":1} u || "x": object {"k":1}
+{"k":1} u ?? "x": object {"k":1}
+{"k":1} on && u: boolean false
+{"k":1} on ? u : "x": string x
+{"k":1} const one: string x
+{"k":1} const two: object {"k":1}
+{"k":1} const three: object {"k":1}
+{"k":1} const four: string x
+{"k":1} const five: object {"k":1}
+{"k":1} on && o.n || "x": string x
+{"k":1} o.n || "x": object {"k":1}
+{"k":1} o.n ?? "x": object {"k":1}
+{"k":1} on && o.n: boolean false
+{"k":1} on ? o.n : "x": string x
+{"k":1} on ? "x" : o.n: object {"k":1}
+{"k":1} o.n && "x": string x
+{"k":1} text || o.n: object {"k":1}
+{"k":1} maybe || o.n: string m
+{"k":1} maybe ?? o.n: string m
+{"k":1} text && o.n: string 
+{"k":1} (on && text) || o.n: object {"k":1}
+{"k":1} (on && maybe) || o.n: object {"k":1}
+{"k":1} u || "x": object {"k":1}
+{"k":1} u ?? "x": object {"k":1}
+{"k":1} on && u: boolean false
+{"k":1} on ? u : "x": string x
+{"k":1} const one: string x
+{"k":1} const two: object {"k":1}
+{"k":1} const three: object {"k":1}
+{"k":1} const four: string x
+{"k":1} const five: object {"k":1}
+{"k":1} (on && o.n) || 7: number 7
+{"k":1} o.n || 7: object {"k":1}
+{"k":1} o.n ?? 7: object {"k":1}
+{"k":1} on ? o.n : 7: number 7
+{"k":1} n || o.n: number 2
+{"k":1} n && o.n: object {"k":1}
+{"k":1} (on && n) || o.n: object {"k":1}
+{"k":1} o.n && 7: number 7
+{"k":1} (on && o.n) || flag: boolean true
+{"k":1} o.n || flag: object {"k":1}
+{"k":1} flag || o.n: boolean true
+{"k":1} o.n ?? flag: object {"k":1}
+{"k":1} on ? o.n : flag: boolean true
+{"k":1} (on && o.n) || named: object {"name":"a"}
+{"k":1} o.n || named: object {"k":1}
+{"k":1} o.n ?? named: object {"k":1}
+{"k":1} on ? o.n : named: object {"name":"a"}
+{"k":1} (on && o.n) || point: object {"x":1}
+{"k":1} o.n || point: object {"k":1}
+{"k":1} on ? o.n : point: object {"x":1}
+{"k":1} (on && o.n) || list: object [9]
+{"k":1} o.n || list: object {"k":1}
+{"k":1} o.n ?? list: object {"k":1}
+{"k":1} on ? o.n : list: object [9]
+{"k":1} (on && o.n) || null: object null
+{"k":1} o.n || null: object {"k":1}
+{"k":1} on ? o.n : null: object null
+{"k":1} (on && o.n) || 7: number 7
+{"k":1} o.n || 7: object {"k":1}
+{"k":1} o.n ?? 7: object {"k":1}
+{"k":1} on ? o.n : 7: number 7
+{"k":1} n || o.n: object {"k":1}
+{"k":1} n && o.n: number 0
+{"k":1} (on && n) || o.n: object {"k":1}
+{"k":1} o.n && 7: number 7
+{"k":1} (on && o.n) || flag: boolean false
+{"k":1} o.n || flag: object {"k":1}
+{"k":1} flag || o.n: object {"k":1}
+{"k":1} o.n ?? flag: object {"k":1}
+{"k":1} on ? o.n : flag: boolean false
+{"k":1} (on && o.n) || named: object {"name":"a"}
+{"k":1} o.n || named: object {"k":1}
+{"k":1} o.n ?? named: object {"k":1}
+{"k":1} on ? o.n : named: object {"name":"a"}
+{"k":1} (on && o.n) || point: object {"x":1}
+{"k":1} o.n || point: object {"k":1}
+{"k":1} on ? o.n : point: object {"x":1}
+{"k":1} (on && o.n) || list: object [9]
+{"k":1} o.n || list: object {"k":1}
+{"k":1} o.n ?? list: object {"k":1}
+{"k":1} on ? o.n : list: object [9]
+{"k":1} (on && o.n) || null: object null
+{"k":1} o.n || null: object {"k":1}
+{"k":1} on ? o.n : null: object null
+[1,2] on && o.n || "x": string x
+[1,2] o.n || "x": object [1,2]
+[1,2] o.n ?? "x": object [1,2]
+[1,2] on && o.n: boolean false
+[1,2] on ? o.n : "x": string x
+[1,2] on ? "x" : o.n: object [1,2]
+[1,2] o.n && "x": string x
+[1,2] text || o.n: string t
+[1,2] maybe || o.n: object [1,2]
+[1,2] maybe ?? o.n: object [1,2]
+[1,2] text && o.n: object [1,2]
+[1,2] (on && text) || o.n: object [1,2]
+[1,2] (on && maybe) || o.n: object [1,2]
+[1,2] u || "x": object [1,2]
+[1,2] u ?? "x": object [1,2]
+[1,2] on && u: boolean false
+[1,2] on ? u : "x": string x
+[1,2] const one: string x
+[1,2] const two: object [1,2]
+[1,2] const three: object [1,2]
+[1,2] const four: string x
+[1,2] const five: object [1,2]
+[1,2] on && o.n || "x": string x
+[1,2] o.n || "x": object [1,2]
+[1,2] o.n ?? "x": object [1,2]
+[1,2] on && o.n: boolean false
+[1,2] on ? o.n : "x": string x
+[1,2] on ? "x" : o.n: object [1,2]
+[1,2] o.n && "x": string x
+[1,2] text || o.n: object [1,2]
+[1,2] maybe || o.n: string m
+[1,2] maybe ?? o.n: string m
+[1,2] text && o.n: string 
+[1,2] (on && text) || o.n: object [1,2]
+[1,2] (on && maybe) || o.n: object [1,2]
+[1,2] u || "x": object [1,2]
+[1,2] u ?? "x": object [1,2]
+[1,2] on && u: boolean false
+[1,2] on ? u : "x": string x
+[1,2] const one: string x
+[1,2] const two: object [1,2]
+[1,2] const three: object [1,2]
+[1,2] const four: string x
+[1,2] const five: object [1,2]
+[1,2] (on && o.n) || 7: number 7
+[1,2] o.n || 7: object [1,2]
+[1,2] o.n ?? 7: object [1,2]
+[1,2] on ? o.n : 7: number 7
+[1,2] n || o.n: number 2
+[1,2] n && o.n: object [1,2]
+[1,2] (on && n) || o.n: object [1,2]
+[1,2] o.n && 7: number 7
+[1,2] (on && o.n) || flag: boolean true
+[1,2] o.n || flag: object [1,2]
+[1,2] flag || o.n: boolean true
+[1,2] o.n ?? flag: object [1,2]
+[1,2] on ? o.n : flag: boolean true
+[1,2] (on && o.n) || named: object {"name":"a"}
+[1,2] o.n || named: object [1,2]
+[1,2] o.n ?? named: object [1,2]
+[1,2] on ? o.n : named: object {"name":"a"}
+[1,2] (on && o.n) || point: object {"x":1}
+[1,2] o.n || point: object [1,2]
+[1,2] on ? o.n : point: object {"x":1}
+[1,2] (on && o.n) || list: object [9]
+[1,2] o.n || list: object [1,2]
+[1,2] o.n ?? list: object [1,2]
+[1,2] on ? o.n : list: object [9]
+[1,2] (on && o.n) || null: object null
+[1,2] o.n || null: object [1,2]
+[1,2] on ? o.n : null: object null
+[1,2] (on && o.n) || 7: number 7
+[1,2] o.n || 7: object [1,2]
+[1,2] o.n ?? 7: object [1,2]
+[1,2] on ? o.n : 7: number 7
+[1,2] n || o.n: object [1,2]
+[1,2] n && o.n: number 0
+[1,2] (on && n) || o.n: object [1,2]
+[1,2] o.n && 7: number 7
+[1,2] (on && o.n) || flag: boolean false
+[1,2] o.n || flag: object [1,2]
+[1,2] flag || o.n: object [1,2]
+[1,2] o.n ?? flag: object [1,2]
+[1,2] on ? o.n : flag: boolean false
+[1,2] (on && o.n) || named: object {"name":"a"}
+[1,2] o.n || named: object [1,2]
+[1,2] o.n ?? named: object [1,2]
+[1,2] on ? o.n : named: object {"name":"a"}
+[1,2] (on && o.n) || point: object {"x":1}
+[1,2] o.n || point: object [1,2]
+[1,2] on ? o.n : point: object {"x":1}
+[1,2] (on && o.n) || list: object [9]
+[1,2] o.n || list: object [1,2]
+[1,2] o.n ?? list: object [1,2]
+[1,2] on ? o.n : list: object [9]
+[1,2] (on && o.n) || null: object null
+[1,2] o.n || null: object [1,2]
+[1,2] on ? o.n : null: object null
+(on && named) || text: object {"name":"a"}
+named || text: object {"name":"a"}
+(on && point) || text: object {"x":1}
+(on && id) || text: number 5
+id || text: number 5
+id ?? text: number 5
+on ? id : text: number 5
+on ? named : text: object {"name":"a"}
+on ? point : text: object {"x":1}
+(on && maybe) || text: object {"x":2}
+maybe || text: object {"x":2}
+maybe ?? text: object {"x":2}
+on && point: object {"x":1}
+(on && named) || text: object {"name":"a"}
+named || text: object {"name":"a"}
+(on && point) || text: object {"x":1}
+(on && id) || text: string five
+id || text: string five
+id ?? text: string five
+on ? id : text: string five
+on ? named : text: object {"name":"a"}
+on ? point : text: object {"x":1}
+(on && maybe) || text: string x
+maybe || text: string x
+maybe ?? text: string x
+on && point: object {"x":1}
+(on && named) || text: object {"name":"a"}
+named || text: object {"name":"a"}
+(on && point) || text: object {"x":1}
+(on && id) || text: string x
+id || text: string x
+id ?? text: number 0
+on ? id : text: number 0
+on ? named : text: object {"name":"a"}
+on ? point : text: object {"x":1}
+(on && maybe) || text: string x
+maybe || text: string x
+maybe ?? text: string x
+on && point: object {"x":1}
+(on && value) || fallback: number 5
+value || fallback: number 5
+value ?? fallback: number 5
+on ? value : fallback: number 5
+on && value: number 5
+(on && value) || fallback: string f
+value || fallback: string f
+value ?? fallback: number 0
+on ? value : fallback: number 0
+on && value: number 0
+(on && value) || fallback: boolean true
+value || fallback: boolean true
+value ?? fallback: boolean true
+on ? value : fallback: boolean true
+on && value: boolean true
+(on && value) || fallback: string f
+value || fallback: string f
+value ?? fallback: string f
+on ? value : fallback: object null
+on && value: object null
+(on && value) || fallback: object {"x":3}
+value || fallback: object {"x":3}
+value ?? fallback: object {"x":3}
+on ? value : fallback: object {"x":3}
+on && value: object {"x":3}
+(on && value) || fallback: string g
+value || fallback: string g
+value ?? fallback: string g
+on ? value : fallback: string g
+on && value: string g
+on && id
+id && on
+on && mixed
+!on || id
+on && id
+id && on
+on && mixed
+!on || id
+on && id
+id && on
+on && mixed
+!on || id
+origin: string here
+origin length: number 4
+absent: string none
+empty: string none
+absent ??: string none
+on && origin: string here
+on ? origin: undefined undefined
+4 p?.name ?? u: string n
+4 p?.name ?? o.n: string n
+4 p?.twice ?? u: string t
+4 p?.part ?? u: object {"name":"a"}
+4 held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+4 p?.name ?? u: number 4
+4 p?.name ?? o.n: number 4
+4 p?.twice ?? u: number 4
+4 p?.part ?? u: number 4
+4 held: number 4
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
+null p?.name ?? u: string n
+null p?.name ?? o.n: string n
+null p?.twice ?? u: string t
+null p?.part ?? u: object {"name":"a"}
+null held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+null p?.name ?? u: object null
+null p?.name ?? o.n: object null
+null p?.twice ?? u: object null
+null p?.part ?? u: object null
+null held: object null
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
+undefined p?.name ?? u: string n
+undefined p?.name ?? o.n: string n
+undefined p?.twice ?? u: string t
+undefined p?.part ?? u: object {"name":"a"}
+undefined held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+undefined p?.name ?? u: undefined undefined
+undefined p?.name ?? o.n: undefined undefined
+undefined p?.twice ?? u: undefined undefined
+undefined p?.part ?? u: undefined undefined
+undefined held: undefined undefined
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
+{"k":1} p?.name ?? u: string n
+{"k":1} p?.name ?? o.n: string n
+{"k":1} p?.twice ?? u: string t
+{"k":1} p?.part ?? u: object {"name":"a"}
+{"k":1} held: string n
+p?.name ?? part: string n
+p?.part ?? text: object {"name":"a"}
+p?.list ?? numbers: object ["l"]
+one list false 1
+{"k":1} p?.name ?? u: object {"k":1}
+{"k":1} p?.name ?? o.n: object {"k":1}
+{"k":1} p?.twice ?? u: object {"k":1}
+{"k":1} p?.part ?? u: object {"k":1}
+{"k":1} held: object {"k":1}
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: string a
+asked: string own
+asked empty: string none
+asked number: number 4
+(on && named) || text: string x
+named || text: object {"name":"a"}
+(on && point) || text: string x
+(on && id) || text: string x
+id || text: number 5
+id ?? text: number 5
+on ? id : text: string x
+on ? named : text: string x
+on ? point : text: string x
+(on && maybe) || text: string x
+maybe || text: object {"x":2}
+maybe ?? text: object {"x":2}
+on && point: boolean false
+(on && named) || text: string x
+named || text: object {"name":"a"}
+(on && point) || text: string x
+(on && id) || text: string x
+id || text: string five
+id ?? text: string five
+on ? id : text: string x
+on ? named : text: string x
+on ? point : text: string x
+(on && maybe) || text: string x
+maybe || text: string x
+maybe ?? text: string x
+on && point: boolean false
+(on && named) || text: string x
+named || text: object {"name":"a"}
+(on && point) || text: string x
+(on && id) || text: string x
+id || text: string x
+id ?? text: number 0
+on ? id : text: string x
+on ? named : text: string x
+on ? point : text: string x
+(on && maybe) || text: string x
+maybe || text: string x
+maybe ?? text: string x
+on && point: boolean false
+(on && value) || fallback: string f
+value || fallback: number 5
+value ?? fallback: number 5
+on ? value : fallback: string f
+on && value: boolean false
+(on && value) || fallback: string f
+value || fallback: string f
+value ?? fallback: number 0
+on ? value : fallback: string f
+on && value: boolean false
+(on && value) || fallback: string f
+value || fallback: boolean true
+value ?? fallback: boolean true
+on ? value : fallback: string f
+on && value: boolean false
+(on && value) || fallback: string f
+value || fallback: string f
+value ?? fallback: string f
+on ? value : fallback: string f
+on && value: boolean false
+(on && value) || fallback: string f
+value || fallback: object {"x":3}
+value ?? fallback: object {"x":3}
+on ? value : fallback: string f
+on && value: boolean false
+(on && value) || fallback: string f
+value || fallback: string g
+value ?? fallback: string g
+on ? value : fallback: string f
+on && value: boolean false
+!on || id
+!on || id
+!on || id
+!on || id
+!on || id
+!on || id
+origin: string here
+origin length: number 4
+absent: string none
+empty: string none
+absent ??: string none
+on && origin: string none
+on ? origin: string none
+4 p?.name ?? u: number 4
+4 p?.name ?? o.n: number 4
+4 p?.twice ?? u: number 4
+4 p?.part ?? u: number 4
+4 held: number 4
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+4 p?.name ?? u: number 4
+4 p?.name ?? o.n: number 4
+4 p?.twice ?? u: number 4
+4 p?.part ?? u: number 4
+4 held: number 4
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: number 4
+null p?.name ?? u: object null
+null p?.name ?? o.n: object null
+null p?.twice ?? u: object null
+null p?.part ?? u: object null
+null held: object null
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+null p?.name ?? u: object null
+null p?.name ?? o.n: object null
+null p?.twice ?? u: object null
+null p?.part ?? u: object null
+null held: object null
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: object null
+undefined p?.name ?? u: undefined undefined
+undefined p?.name ?? o.n: undefined undefined
+undefined p?.twice ?? u: undefined undefined
+undefined p?.part ?? u: undefined undefined
+undefined held: undefined undefined
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+undefined p?.name ?? u: undefined undefined
+undefined p?.name ?? o.n: undefined undefined
+undefined p?.twice ?? u: undefined undefined
+undefined p?.part ?? u: undefined undefined
+undefined held: undefined undefined
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: undefined undefined
+{"k":1} p?.name ?? u: object {"k":1}
+{"k":1} p?.name ?? o.n: object {"k":1}
+{"k":1} p?.twice ?? u: object {"k":1}
+{"k":1} p?.part ?? u: object {"k":1}
+{"k":1} held: object {"k":1}
+p?.name ?? part: object {"name":"b"}
+p?.part ?? text: string x
+p?.list ?? numbers: object [1,2]
+one list true 3
+{"k":1} p?.name ?? u: object {"k":1}
+{"k":1} p?.name ?? o.n: object {"k":1}
+{"k":1} p?.twice ?? u: object {"k":1}
+{"k":1} p?.part ?? u: object {"k":1}
+{"k":1} held: object {"k":1}
+p?.name ?? part: object null
+p?.part ?? text: object null
+p?.list ?? numbers: object []
+one list true 1
+texts[at] ?? o.n: object {"k":1}
+asked: string none
+asked empty: string none
+asked number: number 7
+in place 0 x 1
+in place number 2 2 7 3
+not reached false 3
+in a loop 2,none,1
+record miss [ true, false, false ] [ false, true, true ] [ false, false, false ]
+false 1
+kept abcdef

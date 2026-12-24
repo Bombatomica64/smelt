@@ -65,6 +65,8 @@
 
 mod records;
 
+use std::collections::HashSet;
+
 use super::*;
 use crate::rust::RustExpr;
 
@@ -175,6 +177,15 @@ struct PropertyFacts {
     literals: Vec<smelt_hir::Literal>,
 }
 
+/// Where a type stands in the target of a strict parse.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DecodePosition {
+    /// The target itself, or a part of it outside every record.
+    Top,
+    /// Inside a property of a record.
+    Property,
+}
+
 impl FunctionEmitter<'_> {
     /// The type a source-declared `JSON.parse` target decodes into, if any.
     ///
@@ -184,19 +195,25 @@ impl FunctionEmitter<'_> {
     /// parse (the erased value, coerced by the destination as before).
     pub(super) fn json_decode_target(&self, target: Option<TypeId>) -> Option<TypeId> {
         let declared = target?;
-        self.json_decodable(declared, &mut Vec::new())
+        self.json_decodable(declared, DecodePosition::Top, &mut HashSet::new())
             .then_some(declared)
     }
 
     /// Whether `ty` has a Rust shape a strict decoder can build.
     ///
-    /// `visiting` holds the interfaces on the current path, so a recursive
+    /// `judged` holds the interfaces this query has met, so a recursive
     /// interface (`interface Tree { children: Tree[] }`) answers by its
-    /// non-recursive parts.
-    fn json_decodable(&self, ty: TypeId, visiting: &mut Vec<TypeId>) -> bool {
+    /// non-recursive parts, and each is judged once: every part must be
+    /// decodable, so one that is not has already made the whole query a no.
+    fn json_decodable(
+        &self,
+        ty: TypeId,
+        position: DecodePosition,
+        judged: &mut HashSet<TypeId>,
+    ) -> bool {
         match self.mir.types.get(ty) {
             // A mapped type is stored and rendered as its base.
-            Some(Type::Mapped(base)) => self.json_decodable(*base, visiting),
+            Some(Type::Mapped(base)) => self.json_decodable(*base, position, judged),
             Some(
                 Type::Bool
                 | Type::Int
@@ -219,24 +236,24 @@ impl FunctionEmitter<'_> {
             // a record, which the dict arm reads.
             Some(Type::Symbol | Type::PropKey) => false,
             Some(Type::List(item) | Type::Optional(item, _)) => {
-                self.json_decodable(*item, visiting)
+                self.json_decodable(*item, position, judged)
             }
             Some(Type::Tuple(items)) => items
                 .iter()
-                .all(|item| self.json_decodable(*item, visiting)),
+                .all(|item| self.json_decodable(*item, position, judged)),
             Some(Type::Dict(key, value)) => {
                 matches!(self.mir.types.get(*key), Some(Type::String | Type::PyStr))
                     && self.dict_uses_smelt_record(*key)
-                    && self.json_decodable(*value, visiting)
+                    && self.json_decodable(*value, position, judged)
             }
             Some(Type::Union(items)) => {
                 items.len() >= 2
                     && items
                         .iter()
-                        .all(|item| self.json_decodable(*item, visiting))
+                        .all(|item| self.json_decodable(*item, position, judged))
             }
             Some(Type::Class { .. }) => {
-                if visiting.contains(&ty) {
+                if judged.contains(&ty) {
                     return true;
                 }
                 let Some(interface) = self.json_decode_interface(ty) else {
@@ -247,15 +264,14 @@ impl FunctionEmitter<'_> {
                     // path stores it, so one such property does not switch
                     // the checks off for the whole target. At the top level
                     // there is nothing to check, so the parse stays dynamic.
-                    return !visiting.is_empty() && self.json_decode_passes_through(ty);
+                    return position == DecodePosition::Property
+                        && self.json_decode_passes_through(ty);
                 };
-                visiting.push(ty);
-                let decodable = interface.fields.iter().all(|field| {
+                judged.insert(ty);
+                interface.fields.iter().all(|field| {
                     !matches!(self.mir.types.get(field.ty), Some(Type::Function(_)))
-                        && self.json_decodable(field.ty, visiting)
-                });
-                visiting.pop();
-                decodable
+                        && self.json_decodable(field.ty, DecodePosition::Property, judged)
+                })
             }
             Some(
                 Type::Never
@@ -329,10 +345,20 @@ impl FunctionEmitter<'_> {
             _ => None,
         };
         if let Some(helper) = primitive {
-            return format!(
+            let call = format!(
                 "{helper}({value_text}, path)",
                 value_text = value_text.delimited()
             );
+            // A slot typed exactly `null` holds a `JsNull`, not a unit.
+            return match self.mir.types.get(ty) {
+                Some(Type::None(smelt_hir::Absence::Null)) => {
+                    format!(
+                        "{call}.map(|()| {null})",
+                        null = RustExpr::js_null().as_str()
+                    )
+                }
+                _ => call,
+            };
         }
         if !deps.contains(&ty) {
             deps.push(ty);
@@ -417,13 +443,14 @@ impl FunctionEmitter<'_> {
                 ))
             }
             Some(Type::Union(items)) => {
-                let concrete = self.concrete_union_members(ty).is_some();
+                let stored = self.concrete_union_members(ty);
+                let concrete = stored.is_some();
                 let mut text =
                     "let mark = path.len();\n    let mut issues = Vec::new();\n".to_owned();
-                for (index, item) in items.iter().enumerate() {
+                for (index, item) in stored.unwrap_or(&items).iter().enumerate() {
                     let item_call = self.json_decode_call(*item, &RustExpr::path("value"), deps);
                     let success = if concrete {
-                        format!("return Ok({}::M{index}(decoded))", union::union_name(ty))
+                        format!("return Ok({}::M{index}(decoded))", self.union_name(ty))
                     } else {
                         // The union's storage is already the dynamic value
                         // (a member such as `null` keeps it out of the tagged

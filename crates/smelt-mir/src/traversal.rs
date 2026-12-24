@@ -387,6 +387,14 @@ impl Operand {
         }
     }
 
+    /// The place this operand reads, in rewritable form; see [`Self::place`].
+    pub const fn place_mut(&mut self) -> Option<&mut Place> {
+        match self {
+            Self::Copy(place) | Self::Move(place) => Some(place),
+            Self::Const(_) => None,
+        }
+    }
+
     /// The local this operand reads directly, ignoring projections.
     #[must_use]
     pub const fn local(&self) -> Option<LocalId> {
@@ -585,6 +593,17 @@ impl Statement {
             }
             | Self::DictEntryUpdate { current: local, .. } => Some(*local),
             Self::AssignPlace { .. } | Self::StorageLive(_) => None,
+        }
+    }
+
+    /// The local that holds [`Self::value`] once the statement ran, whichever
+    /// of the two assignments stores it. A dictionary update defines
+    /// `current` but stores its value in the entry, so it answers `None`.
+    #[must_use]
+    pub const fn assigned_local(&self) -> Option<LocalId> {
+        match self {
+            Self::Assign { .. } | Self::AssignPlace { .. } => self.defs(),
+            Self::DictEntryUpdate { .. } | Self::StorageLive(_) => None,
         }
     }
 

@@ -180,11 +180,13 @@ impl ModuleBuilder<'_> {
             ty: param.ty,
             span: param.span,
         });
-        // `x: T | null = d`, or an erased `x` that may hold a `null`: `??`
-        // would replace the `null` too, and only `undefined` selects a default.
+        // `x: T | null = d`, or an erased or generic `x` that may hold a `null`:
+        // `??` would replace the `null` too, and only `undefined` selects a default.
         let (base, _, admits_null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, param.ty);
-        let keeps_null = admits_null || self.holds_undefined(base);
+        let keeps_null = admits_null
+            || self.holds_undefined(base)
+            || matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. }));
         let kind = if keeps_null {
             ExprKind::OptionalDefault { optional, fallback }
         } else {

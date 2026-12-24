@@ -91,9 +91,9 @@ use std::collections::HashMap;
 
 use crate::{
     BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
-    ExprId, ExprKind, FileId, FunctionType, Item, ItemId, Language, Literal, LocalDecl, LocalId,
-    MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument, TypeArgumentValue,
-    TypeArguments, TypeId, UnresolvedTypeArgument,
+    ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
+    LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument,
+    TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
 };
 
 /// How many nested helper calls one rewritten call may evaluate through.
@@ -271,7 +271,7 @@ pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
         mentions_unknown(krate, node.ty)
             || match &node.kind {
                 ExprKind::Closure(closure) => body_mentions_erased(krate, closure.body),
-                ExprKind::Block(_) | ExprKind::Lambda { .. } => true,
+                ExprKind::Lambda { .. } => true,
                 _ => false,
             }
     })
@@ -295,7 +295,35 @@ impl Reached {
         let mut stack = Vec::new();
         let mut let_types = Vec::new();
         let mut returns = Vec::new();
+        let mut exprs = Vec::new();
         let mut blocks = vec![body.root];
+        while !blocks.is_empty() {
+            Self::statements_of(body, &mut blocks, &mut stack, &mut let_types, &mut returns)?;
+            while let Some(expr) = stack.pop() {
+                let node = body.exprs.get(expr.0 as usize)?;
+                exprs.push(expr);
+                if let ExprKind::Block(block) = node.kind {
+                    blocks.push(block);
+                }
+                stack.extend(node.kind.child_exprs());
+            }
+        }
+        Some(Self {
+            exprs,
+            let_types,
+            returns,
+        })
+    }
+
+    /// Drain `blocks`, and the blocks their statements run, into what the
+    /// statements evaluate, declare and return.
+    fn statements_of(
+        body: &Body,
+        blocks: &mut Vec<BlockId>,
+        stack: &mut Vec<ExprId>,
+        let_types: &mut Vec<TypeId>,
+        returns: &mut Vec<ExprId>,
+    ) -> Option<()> {
         while let Some(block) = blocks.pop() {
             let block = body.blocks.get(block.0 as usize)?;
             stack.extend(block.tail);
@@ -369,21 +397,7 @@ impl Reached {
                 }
             }
         }
-        let mut exprs = Vec::new();
-        while let Some(expr) = stack.pop() {
-            let node = body.exprs.get(expr.0 as usize)?;
-            exprs.push(expr);
-            // Mapped only to visit the children; the copy is dropped.
-            drop(node.kind.clone().try_map_child_exprs(&mut |child| {
-                stack.push(child);
-                Ok::<_, ()>(child)
-            }));
-        }
-        Some(Self {
-            exprs,
-            let_types,
-            returns,
-        })
+        Some(())
     }
 }
 
@@ -925,21 +939,21 @@ impl Evaluator<'_> {
         let Some(Item::Function(function)) = self.krate.items.get(item.0 as usize) else {
             return None;
         };
-        let length = wrapper.map_or_else(
-            || {
-                function
+        let length = match wrapper {
+            None => function
+                .required_params
+                .or(function.rest)
+                .unwrap_or(function.params.len()),
+            Some(closure) => match closure.length {
+                Some(FunctionLength::Declared(length)) => length,
+                // Not a wrapper of the item: its length is its target's to say.
+                Some(FunctionLength::Bound { .. }) => return None,
+                None => closure
                     .required_params
-                    .or(function.rest)
-                    .unwrap_or(function.params.len())
-            },
-            |closure| {
-                closure
-                    .length
-                    .or(closure.required_params)
                     .or(closure.rest)
-                    .unwrap_or(closure.params.len())
+                    .unwrap_or(closure.params.len()),
             },
-        );
+        };
         Some(Value::Function { item, length, ty })
     }
 

@@ -18,6 +18,8 @@ Rules:
   blocker-report  every tracked report in blocker-logs/ is listed in its README
   library-name    the compiler names a probed library only in the host-module
                   registry, so no rule fires for one library's spelling
+  hand-clone      the emitter copies an operand only through
+                  `RustExpr::cloned_value`, which knows when it is owned already
 """
 
 import os
@@ -73,6 +75,17 @@ AMBIGUOUS_LIBRARY_NAMES = {"result", "returns"}
 EXTRA_LIBRARY_NAMES = {"lodash", "lodash-es"}
 # The one place a package spelling belongs: the table of modeled host modules.
 HOST_MODULE_REGISTRY = "crates/smelt-stdlib/src/host_modules.rs"
+
+# Rust templates of the emitter that append `.clone()` to a spliced operand: a
+# positional `{}` or a `{.._text}`, bare or in its own parentheses. A field, a
+# call on the operand and a named binding (`{name}`) are not the operand.
+EMITTER = "crates/smelt-codegen-rust/src/"
+CLONE_CALL = "crates/smelt-codegen-rust/src/rust.rs"  # `cloned_value` lives here
+HAND_CLONE = re.compile(
+    r"(?<![.&\w}])\{(?:\w*_text)?\}\.clone\(\)"
+    r"|(?<!\w)\((?:\{(?:\w*_text)?\})\)\.clone\(\)"
+    r'|"\.clone\(\)'
+)
 
 
 def is_test_source(path):
@@ -255,6 +268,22 @@ def library_name_violations(sources, libraries: set[str]):
     return found
 
 
+def hand_clone_violations(sources):
+    """An emitter template that spells the copy of an operand itself."""
+    found = []
+    for path, text in sorted(sources.items()):
+        if not path.startswith(EMITTER) or path == CLONE_CALL or is_test_source(path):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if not line.lstrip().startswith("//") and HAND_CLONE.search(line):
+                found.append(
+                    f"{path}:{number}: appends `.clone()` to an operand's text, which copies a "
+                    f"value MIR gives up here. Splice `operand.cloned_value()`: it answers the "
+                    f"owned text, with a copy only when one is needed."
+                )
+    return found
+
+
 def tracked_files():
     """Every file git tracks, by repo-relative path."""
     listing = subprocess.run(
@@ -322,6 +351,7 @@ def main():
             tracked, (ROOT / "blocker-logs/README.md").read_text(encoding="utf-8")
         )
         + library_name_violations(sources, probed_libraries())
+        + hand_clone_violations(sources)
     )
     for violation in violations:
         print(violation)

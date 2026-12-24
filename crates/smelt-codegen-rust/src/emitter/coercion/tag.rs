@@ -270,7 +270,7 @@ impl FunctionEmitter<'_> {
             place.borrowed_value()
         };
         if let Some(members) = self.concrete_union_members(value_ty) {
-            let name = union::union_name(value_ty);
+            let name = self.union_name(value_ty);
             let arms = members
                 .iter()
                 .enumerate()
@@ -312,7 +312,12 @@ impl FunctionEmitter<'_> {
                 reference = reference.delimited()
             )));
         }
-        if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
+        // So does an instance: an object with a call signature is a `"function"`.
+        if matches!(
+            self.mir.types.get(value_ty),
+            Some(Type::Optional(..) | Type::Class { .. })
+        ) && !self.is_erased_class_type(value_ty)
+        {
             let erased = self.erase(value)?;
             return Ok(RustExpr::chain(format!(
                 "smelt_typeof(&{erased})",

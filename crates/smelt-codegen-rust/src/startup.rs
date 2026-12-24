@@ -12,6 +12,10 @@
 //! * Several entries, or an entry not lowered as `main`: the crate's `main`
 //!   calls every body in order (`CrateBuilder::emit_main_fallback`).
 //!
+//! A body that does nothing (a module of functions and types only) is neither
+//! emitted nor called ([`is_left_out`]): nothing can observe that it ran. The
+//! order of the others does not change.
+//!
 //! A body that runs on the async runtime can only be `main` itself: any other
 //! async body in the order is a build error, never a silently skipped body.
 #![expect(
@@ -35,6 +39,13 @@ pub(crate) struct StartupBody {
     pub(crate) module: Option<String>,
 }
 
+/// Whether the crate has no Rust function for `function`: it is the body of a
+/// module whose evaluation does nothing. The entry module's body is the crate's
+/// `main`, which a binary needs even when it is empty.
+pub(crate) fn is_left_out(mir: &Mir, function: &MirFunction) -> bool {
+    function.is_idle_module_body() && mir.symbols.get(function.name) != Some("main")
+}
+
 /// The module body functions to run at start, in order (see the module docs).
 pub(crate) fn startup_functions(
     krate: &smelt_hir::Crate,
@@ -54,6 +65,7 @@ pub(crate) fn startup_functions(
                 .iter()
                 .find(|function| {
                     !function.is_test
+                        && !is_left_out(mir, function)
                         && matches!(function.origin, smelt_mir::HirOrigin::Body(owner) if owner == body)
                 })
                 .map(|function| StartupBody {
@@ -76,6 +88,40 @@ pub(crate) fn output_check(context: &EmitContext) -> &'static str {
     } else {
         ""
     }
+}
+
+/// The first statement of a `main` that runs Python's `print`: from here on
+/// printed text may wait, until [`print_end`] or an error writes it.
+pub(crate) fn print_scope(context: &EmitContext) -> &'static str {
+    if prints(context) {
+        "let _print_scope = SmeltPrintScope::start();\n"
+    } else {
+        ""
+    }
+}
+
+/// The last statement of such a `main` before it returns with no error.
+pub(crate) fn print_end(context: &EmitContext) -> &'static str {
+    if prints(context) {
+        "smelt_end_print();\n"
+    } else {
+        ""
+    }
+}
+
+/// What comes before a write to standard error in such a program, so that both
+/// streams keep the program's order.
+pub(crate) fn print_flush(context: &EmitContext) -> &'static str {
+    if prints(context) {
+        "smelt_flush_print(); "
+    } else {
+        ""
+    }
+}
+
+/// Whether the program has a Python `print`.
+fn prints(context: &EmitContext) -> bool {
+    context.demand().has(crate::runtime_demand::Need::PyPrint)
 }
 
 /// The statements calling the start-up bodies of `context` other than
@@ -119,7 +165,8 @@ pub(crate) fn startup_calls(
             out.push_str(&format!("{name}()?;\n"));
         } else {
             out.push_str(&format!(
-                "if let Err(smelt_error) = {name}() {{ eprintln!(\"Uncaught {{smelt_error}}\"); ::std::process::exit(1); }}\n"
+                "if let Err(smelt_error) = {name}() {{ {}eprintln!(\"Uncaught {{smelt_error}}\"); ::std::process::exit(1); }}\n",
+                print_flush(context)
             ));
         }
     }

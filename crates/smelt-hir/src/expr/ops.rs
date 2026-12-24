@@ -117,12 +117,30 @@ pub enum PrimitiveCastOp {
     ToJsNumber,
     /// Convert to string.
     ToString,
+    /// JavaScript `ToPrimitive` of an erased value under the `default` hint, as
+    /// `+` applies it: an object with a `[Symbol.toPrimitive]`, `valueOf` or
+    /// `toString` of its own answers that member's primitive. Any other value
+    /// is unchanged. MIR lowering drops it where no object of the program
+    /// declares such a member.
+    ToPrimitive,
+    /// [`Self::ToPrimitive`] under the `number` hint, as `Number(x)`, `x * y`
+    /// and `x < y` apply it.
+    ToNumericPrimitive,
     /// `String.fromCharCode(...codes)`: the operand is a list of numbers, each
     /// taken through `ToUint16` as one UTF-16 code unit.
     FromCharCodes,
     /// `String.fromCodePoint(...points)`: the operand is a list of numbers,
     /// each one Unicode code point.
     FromCodePoints,
+}
+
+impl PrimitiveCastOp {
+    /// Whether the cast only asks an object for its primitive, and leaves every
+    /// other value unchanged.
+    #[must_use]
+    pub const fn converts_objects(self) -> bool {
+        matches!(self, Self::ToPrimitive | Self::ToNumericPrimitive)
+    }
 }
 
 /// A JavaScript `bigint` operation that can THROW a catchable error.
@@ -1957,6 +1975,35 @@ pub enum ListWalk {
     /// comprehensions): it goes on while there is an element at the next
     /// index, so an element added meanwhile is visited.
     Iterator,
+}
+
+/// How a merge of records (`ExprKind::DictAssign`) writes what it copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RecordMerge {
+    /// An object literal with a spread, `{ ...a, b, ...c }`: every property is
+    /// defined on the new object, replacing one of the same name.
+    Literal {
+        /// The positions in `sources` of the literal's own properties. They
+        /// are defined as written, an accessor included. Any other source is a
+        /// spread, which reads its properties: a getter's value is copied.
+        own: Vec<usize>,
+    },
+    /// `Object.assign(target, a, b)`, and a merge of Python dictionaries: every
+    /// source is read, and each value is written to the target as an
+    /// assignment writes it, through a setter the target has.
+    Assign,
+}
+
+impl std::fmt::Display for RecordMerge {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Literal { own } => {
+                let own: Vec<_> = own.iter().map(ToString::to_string).collect();
+                write!(formatter, "literal with own [{}]", own.join(", "))
+            }
+            Self::Assign => formatter.write_str("assign"),
+        }
+    }
 }
 
 /// A directly lowered list projection operation.
