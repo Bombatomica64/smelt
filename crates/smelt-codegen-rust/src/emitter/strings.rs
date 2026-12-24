@@ -1258,11 +1258,7 @@ impl FunctionEmitter<'_> {
                 | Type::Unknown
                 | Type::Union(_)
                 | Type::TypeParam { .. }
-                | Type::Never
-                | Type::Future(_)
-                | Type::Function(_)
-                | Type::Generator { .. }
-                | Type::GeneratorResult { .. },
+                | Type::Never,
             )
             | None => true,
             Some(Type::Optional(inner, _)) => self.mir.types.get(*inner).is_some_and(Type::is_text),
@@ -1367,6 +1363,17 @@ impl FunctionEmitter<'_> {
                 RustExpr::chain("\"[object Object]\".to_owned()")
             }
             Some(Type::JsMap(_, _)) => RustExpr::chain("\"[object Map]\".to_owned()"),
+            Some(Type::Future(_)) => RustExpr::chain("\"[object Promise]\".to_owned()"),
+            Some(Type::Generator { is_async, .. }) => RustExpr::string_literal(if *is_async {
+                "[object AsyncGenerator]"
+            } else {
+                "[object Generator]"
+            }),
+            Some(Type::GeneratorResult { .. }) => RustExpr::chain("\"[object Object]\".to_owned()"),
+            // The source of a function is not kept: the text of an erased one.
+            Some(Type::Function(_)) => {
+                RustExpr::chain("\"function () { [native code] }\".to_owned()")
+            }
             _ => return Ok(None),
         };
         Ok(Some(text))
@@ -1474,7 +1481,11 @@ impl FunctionEmitter<'_> {
                 | Type::Tuple(_)
                 | Type::Set(_)
                 | Type::Dict(..)
-                | Type::JsMap(..),
+                | Type::JsMap(..)
+                | Type::Future(_)
+                | Type::Function(_)
+                | Type::Generator { .. }
+                | Type::GeneratorResult { .. },
             ) => self
                 .object_string_text(&self.operand_expr(operand)?, self.operand_ty(operand)?)?
                 .ok_or_else(|| EmitError::new("object type without a string form")),
@@ -1591,9 +1602,7 @@ impl FunctionEmitter<'_> {
                     self.absent_text_of(self.operand_ty(operand)?)
                 ))
             }),
-            Some(Type::Future(_)) => Ok(RustExpr::atom(self.text_empty())),
-            Some(Type::Function(_) | Type::Generator { .. } | Type::GeneratorResult { .. })
-            | None => Ok(RustExpr::atom(self.text_empty())),
+            None => Ok(RustExpr::atom(self.text_empty())),
         }
     }
 

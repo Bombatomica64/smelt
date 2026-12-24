@@ -38,7 +38,8 @@ fn a_reassigned_place_reads_as_what_it_holds() -> TestResult {
 /// JavaScript (`"4" + 1` is `"41"`, `"4" - 1` is `3`).
 #[test]
 fn a_compound_write_uses_the_member_the_place_holds() -> TestResult {
-    verify_node_parity("narrowed_compound_operators")
+    verify_node_parity("narrowed_compound_operators")?;
+    verify_node_parity("narrowed_object_appends")
 }
 
 /// `static size: number | string = 1` has storage of its declared type: it had
