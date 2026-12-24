@@ -197,10 +197,14 @@ macro_rules! op_group_transcribed {
                 value: opt,
                 /// Protocol method used for this resumption.
                 kind: [$crate::GeneratorResumeKind],
+                /// Whether the iterator is one of the language's own, an array's,
+                /// a `Map`'s or a `Set`'s, known where it is stepped.
+                builtin: [bool],
             }
                 // The generator's body may throw, and a `try` around the
-                // `.next()` that resumed it must see the throw.
-                fallible(true)
+                // `.next()` that resumed it must see the throw. A built-in
+                // iterator runs no program code, so its step cannot.
+                fallible(!*builtin)
                 call(format!("@generator_{kind:?}"))
                 => (
                     value.map_or_else(
@@ -214,22 +218,27 @@ macro_rules! op_group_transcribed {
             GeneratorCollect {
                 /// Generator handle to drain.
                 generator: one,
+                /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
+                builtin: [bool],
             }
-                fallible(true)
+                fallible(!*builtin)
                 call("@generator_collect".to_owned())
                 => (format!("generator_collect {generator}"));
             /// Take up to `count` values from a synchronous generator into a
             /// fresh list, then close it (`IteratorClose`, its `return()`):
             /// array destructuring without a rest element (`const [a, b] =
             /// it`) reads only the elements it binds. A throw from the body or
-            /// from the close reaches the enclosing `try`.
+            /// from the close reaches the enclosing `try`. A built-in iterator
+            /// has no `return()`: it stays open, and a later read goes on.
             GeneratorTake {
                 /// Generator handle to take from.
                 generator: one,
                 /// How many values the pattern binds.
                 count: [usize],
+                /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
+                builtin: [bool],
             }
-                fallible(true)
+                fallible(!*builtin)
                 call("@generator_take".to_owned())
                 => (format!("generator_take {generator} {count}"));
             /// A hand-written iterator object as the generator carrier

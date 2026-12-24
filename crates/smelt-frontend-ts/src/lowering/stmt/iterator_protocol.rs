@@ -421,6 +421,7 @@ impl ModuleBuilder<'_> {
                         generator,
                         value: args.first().copied(),
                         kind: call.resume_kind(),
+                        builtin: false,
                     },
                     ty: step_ty,
                     span,
@@ -1044,9 +1045,14 @@ impl ModuleBuilder<'_> {
             return Ok(value);
         };
         let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));
+        let builtin = Self::builtin_iterator(generator, body);
         Ok(match count {
             Some(count) => body.push_expr(Expr {
-                kind: ExprKind::GeneratorTake { generator, count },
+                kind: ExprKind::GeneratorTake {
+                    generator,
+                    count,
+                    builtin,
+                },
                 ty: items_ty,
                 span,
             }),

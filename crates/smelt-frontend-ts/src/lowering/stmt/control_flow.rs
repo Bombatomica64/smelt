@@ -584,6 +584,23 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             span: iter_span,
         });
+        // A built-in iterator has no `return()` for `IteratorClose` to call, so
+        // leaving the loop early only stops stepping it.
+        if Self::builtin_iterator(iter, body) {
+            let update_value =
+                self.generator_resume_expr(generator_local, generator_ty, iter_span, body);
+            body.push_stmt_to_block(
+                block,
+                Stmt::WhileUpdate {
+                    cond,
+                    body: loop_body,
+                    update_target,
+                    update_value,
+                },
+            );
+            return Ok(());
+        }
+
         // Whether the loop is inside its body: cleared around each resume, so
         // a `next()` that throws leaves the iterator unclosed, as
         // `IteratorClose` specifies (only an abrupt exit of the body closes
@@ -726,6 +743,7 @@ impl ModuleBuilder<'_> {
                 generator: generator_expr,
                 value: None,
                 kind: smelt_hir::GeneratorResumeKind::Return,
+                builtin: false,
             },
             ty: result_ty,
             span: iter_span,
@@ -791,6 +809,9 @@ impl ModuleBuilder<'_> {
         let ExprKind::ListIterator { op, list } = fresh.kind else {
             return None;
         };
+        if op == ListProjectionOp::Values && Self::is_fresh_snapshot(list, body) {
+            return Some(list);
+        }
         let span = fresh.span;
         let ty = self.sync_generator_list_ty(fresh.ty)?;
         Some(body.push_expr(Expr {
@@ -913,15 +934,37 @@ impl ModuleBuilder<'_> {
             ty: generator_ty,
             span,
         });
+        let builtin = Self::builtin_iterator(generator_expr, body);
         body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
                 generator: generator_expr,
                 value: None,
                 kind: smelt_hir::GeneratorResumeKind::Next,
+                builtin,
             },
             ty: result_ty,
             span,
         })
+    }
+
+    /// Whether `iterator` is one of the language's own iterators, an array's, a
+    /// `Map`'s or a `Set`'s: one made right here, or held by a constant of this
+    /// body made as one.
+    ///
+    /// Such an iterator runs no program code, so stepping it cannot throw, and
+    /// it has no `return()`, so there is nothing to close. Any other iterator,
+    /// one reached through a parameter or a field for instance, answers `false`
+    /// and keeps the full protocol, which is right for a built-in one too.
+    pub(in crate::lowering) fn builtin_iterator(iterator: smelt_hir::ExprId, body: &Body) -> bool {
+        match body.expr_at(iterator).map(|expr| &expr.kind) {
+            // A `checked` one is Python's, which raises when resized.
+            Some(
+                ExprKind::ListIterator { .. } | ExprKind::CollectionIterator { checked: false, .. },
+            ) => true,
+            Some(ExprKind::Local(local)) => Self::const_initializer(body, *local)
+                .is_some_and(|made| Self::builtin_iterator(made, body)),
+            _ => false,
+        }
     }
 
     /// Adapt TypeScript for-of iterables whose Rust representation is not indexable.

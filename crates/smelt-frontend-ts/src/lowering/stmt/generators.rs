@@ -408,11 +408,13 @@ impl ModuleBuilder<'_> {
         );
         let step = local(self, body, "__smelt_delegate_step", step_ty, true);
         let first_receiver = read(body, delegate, generator_ty);
+        let builtin = Self::builtin_iterator(first_receiver, body);
         let first = body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
                 generator: first_receiver,
                 value: None,
                 kind: GeneratorResumeKind::Next,
+                builtin,
             },
             ty: step_ty,
             span,
@@ -580,11 +582,15 @@ impl ModuleBuilder<'_> {
                 "generator throw requires an error value",
             ));
         }
+        // A built-in iterator has no `throw`, and calling it does throw.
+        let builtin =
+            !matches!(kind, GeneratorResumeKind::Throw) && Self::builtin_iterator(generator, body);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
                 generator,
                 value,
                 kind,
+                builtin,
             },
             ty,
             span: self.span(call.span.start, call.span.end),

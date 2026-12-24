@@ -114,8 +114,8 @@ let _smelt_tmp_5: bool;
 let _smelt_tmp_7: Option<(i64, JsString)>;
 let _smelt_tmp_8: (i64, JsString);
 let _smelt_tmp_9: JsString;
-let mut iterator: SmeltList<(i64, JsString)> = Into::<SmeltList<_>>::into(values.borrow().iter().cloned().enumerate().map(|(smelt_idx, smelt_item)| (smelt_idx as i64, smelt_item)).collect::<Vec<_>>());
-let result: SmeltGeneratorResult<(i64, JsString), ()> = if iterator.is_empty() { SmeltGeneratorResult::Complete(()) } else { SmeltGeneratorResult::Yielded(iterator.borrow_mut().remove(0)) };
+let iterator: SmeltGenerator<(i64, JsString), (), ()> = smelt_live_iterator({ let smelt_source = values.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, (smelt_at as i64, smelt_item))) });
+let result: SmeltGeneratorResult<(i64, JsString), ()> = iterator.resume(SmeltGeneratorCommand::Next(None));
 _smelt_tmp_5 = matches!(result.clone(), SmeltGeneratorResult::Complete(_));
 if _smelt_tmp_5 {
 return None::<JsString>;

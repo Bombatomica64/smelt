@@ -96,5 +96,6 @@ console.log(track.advance(), track.advance(), track.advance(), track.advance(), 
 
 // An array read straight off a literal, a set and a map made from iterators.
 console.log([7, 8, 9].values().next().value);
-console.log(new Set(numbers.values()).size, new Map(letters.entries()).get(1));
+const byPosition: Map<number, string> = new Map(letters.entries());
+console.log(new Set(numbers.values()).size, byPosition.get(1));
 console.log(Math.max(...numbers.values()), [...numbers.keys(), ...numbers.values()].length);

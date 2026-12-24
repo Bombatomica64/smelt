@@ -734,10 +734,10 @@ impl FunctionEmitter<'_> {
                 key,
                 index,
             } => self.integrity_guard_call(object, *change, key, index)?,
-            Rvalue::GeneratorCollect { generator } => self.generator_collect_call(generator)?,
-            Rvalue::GeneratorTake { generator, count } => {
-                self.generator_take_call(generator, *count)?
-            }
+            Rvalue::GeneratorCollect { generator, .. } => self.generator_collect_call(generator)?,
+            Rvalue::GeneratorTake {
+                generator, count, ..
+            } => self.generator_take_call(generator, *count)?,
             Rvalue::GeneratorDelegate { generator } => {
                 self.generator_delegate_call(generator, dest_ty)?
             }
@@ -745,6 +745,7 @@ impl FunctionEmitter<'_> {
                 generator,
                 value,
                 kind,
+                ..
             } => self.generator_next_call(generator, value.as_ref(), *kind)?,
             Rvalue::StaticDispatch {
                 receiver,

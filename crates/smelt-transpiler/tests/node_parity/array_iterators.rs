@@ -20,6 +20,22 @@ fn array_iterators() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: `URLSearchParams`, `Headers`, `FormData` and
+/// `matchAll` answer iterators with a position, and a variable that holds an
+/// array's iterator and later a generator closes only the generator.
+///
+/// On the same source: the loop over a constant that holds a built-in iterator
+/// has nothing to close and nothing to catch, so the function cannot throw.
+#[test]
+fn builtin_iterator_steps() -> TestResult {
+    let program = verified_program("builtin_iterator_steps", &[])?;
+    let walk = generated_fn(&program, "sum_after_first")?;
+    ensure(
+        !walk.contains("Result<") && !walk.contains("catch_unwind"),
+        format!("stepping an array's iterator cannot throw:\n{walk}"),
+    )
+}
+
 /// Behaviour, against Node: the iterators of arrays, maps, sets and strings
 /// have no `return()`, so a loop left early, a throw or a destructuring leaves
 /// them where they are, while a generator is closed. An array made from an

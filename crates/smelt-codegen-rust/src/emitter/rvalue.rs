@@ -1028,6 +1028,12 @@ impl FunctionEmitter<'_> {
                 collection,
             } => self.collection_iterator_expr(*op, *set, *checked, collection),
             Rvalue::ListIterator { op, list } => self.list_iterator_expr(*op, list, dest_ty),
+            // The steps of a built-in iterator, which cannot throw.
+            Rvalue::GeneratorNext { builtin: true, .. }
+            | Rvalue::GeneratorCollect { builtin: true, .. }
+            | Rvalue::GeneratorTake { builtin: true, .. } => {
+                self.builtin_iterator_step_expr(value, dest_ty)
+            }
             Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
                 "{} != usize::MAX",
                 self.operand_expr(position)?.as_binary_operand()

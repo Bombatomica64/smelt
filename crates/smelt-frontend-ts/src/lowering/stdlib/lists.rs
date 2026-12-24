@@ -863,6 +863,39 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The iterator a host object answers (`params.keys()`, `text.matchAll(re)`)
+    /// over `items`, the fresh list of everything it will yield.
+    pub(in crate::lowering) fn snapshot_iterator(
+        &mut self,
+        items: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(&Type::List(item_ty)) = self.ctx.krate.types.get(Self::expr_ty(body, items))
+        else {
+            return items;
+        };
+        let Some(span) = body.expr_at(items).map(|expr| expr.span) else {
+            return items;
+        };
+        self.list_iterator(ListProjectionOp::Values, items, item_ty, span, body)
+    }
+
+    /// Whether `list` is a list made for the iterator over it (a
+    /// [`Self::snapshot_iterator`]'s, a string's characters), which nothing
+    /// else holds: whoever reads the whole iterator can take the list itself.
+    pub(in crate::lowering) fn is_fresh_snapshot(list: smelt_hir::ExprId, body: &Body) -> bool {
+        matches!(
+            body.expr_at(list).map(|expr| &expr.kind),
+            Some(
+                ExprKind::HeadersOp { .. }
+                    | ExprKind::UrlSearchParamsOp { .. }
+                    | ExprKind::FormDataOp { .. }
+                    | ExprKind::RegexMatchAll { .. }
+                    | ExprKind::StringChars { .. }
+            )
+        )
+    }
+
     /// Infer the output item type for JavaScript `Array.prototype.flatMap`.
     fn flat_map_callback_item_type(
         &mut self,

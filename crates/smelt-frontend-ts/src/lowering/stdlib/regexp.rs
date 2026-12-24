@@ -173,7 +173,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// The initializer of a local that is never assigned again.
-    fn const_initializer(body: &Body, local: smelt_hir::LocalId) -> Option<smelt_hir::ExprId> {
+    pub(in crate::lowering) fn const_initializer(
+        body: &Body,
+        local: smelt_hir::LocalId,
+    ) -> Option<smelt_hir::ExprId> {
         let declared = body.locals.get(usize::try_from(local.0).ok()?)?;
         (!declared.mutable)
             .then(|| Self::local_initializer(body, local))

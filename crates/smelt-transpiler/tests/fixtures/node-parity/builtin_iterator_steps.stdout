@@ -1,0 +1,22 @@
+a b a true
+a 1
+b 2
+a 3
+1|2|3 3
+x-a x-b true
+x-a 1
+x-b 2
+k v,w
+a1 1 0
+b22 2
+c333 5
+true
+1,2
+0 100 114
+stop 2, then 3, then 4,5 / stop 2, then -1, then  / all
+array 8
+9
+generator 0
+closed
+true
+5,6,0,1

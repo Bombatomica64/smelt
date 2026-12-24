@@ -334,10 +334,14 @@ impl ModuleBuilder<'_> {
             });
         }
         // So is an array's (`Array.from(xs.keys())`). The elements themselves
-        // are copied: the result is an array of its own.
+        // are copied: the result is an array of its own. A list no one else
+        // holds (`[...params.keys()]`) already is.
         if let Some(ExprKind::ListIterator { op, list }) =
             body.expr_at(generator).map(|expr| expr.kind.clone())
         {
+            if op == ListProjectionOp::Values && Self::is_fresh_snapshot(list, body) {
+                return list;
+            }
             let kind = match op {
                 ListProjectionOp::Values => ExprKind::ListCopy { list },
                 ListProjectionOp::Keys | ListProjectionOp::Entries => {
@@ -350,8 +354,9 @@ impl ModuleBuilder<'_> {
                 span,
             });
         }
+        let builtin = Self::builtin_iterator(generator, body);
         body.push_expr(Expr {
-            kind: ExprKind::GeneratorCollect { generator },
+            kind: ExprKind::GeneratorCollect { generator, builtin },
             ty: list_ty,
             span,
         })

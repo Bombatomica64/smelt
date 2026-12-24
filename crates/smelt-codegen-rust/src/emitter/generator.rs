@@ -319,6 +319,49 @@ impl FunctionEmitter<'_> {
         Ok((call::RenderedCall::propagating(resume), result_ty))
     }
 
+    /// A step of a built-in iterator, or the values left in one, at `dest_ty`:
+    /// the resumes above for an iterator that runs no program code, whose steps
+    /// answer the value itself where the others answer a `Result`.
+    pub(super) fn builtin_iterator_step_expr(
+        &self,
+        step: &Rvalue,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let (Rvalue::GeneratorNext { generator, .. }
+        | Rvalue::GeneratorCollect { generator, .. }
+        | Rvalue::GeneratorTake { generator, .. }) = step
+        else {
+            return Err(EmitError::new("a step needs an iterator to take it of"));
+        };
+        let Some(Type::Generator {
+            yield_ty,
+            return_ty,
+            ..
+        }) = self.mir.types.get(self.operand_ty(generator)?).cloned()
+        else {
+            return Err(EmitError::new("an iterator step needs an iterator"));
+        };
+        let list = |method: String| -> Result<(RustExpr, TypeId), EmitError> {
+            let items = self.operand_expr(generator)?.postfix(method);
+            Ok((
+                RustExpr::atom(format!("SmeltList::new({items})")),
+                self.type_id(Type::List(yield_ty))?,
+            ))
+        };
+        let (answer, answer_ty) = match step {
+            Rvalue::GeneratorTake { count, .. } => list(format!(".take_yields({count})"))?,
+            Rvalue::GeneratorNext { value, kind, .. } => (
+                self.generator_next_expr(generator, value.as_ref(), *kind, "resume")?,
+                self.type_id(Type::GeneratorResult {
+                    yield_ty,
+                    return_ty,
+                })?,
+            ),
+            _ => list(".collect_yields()".to_owned())?,
+        };
+        self.rendered_at_type(&answer, answer_ty, dest_ty, &self.render_scope())
+    }
+
     /// Whether a generator step result is the completed one.
     pub(super) fn generator_done_expr(&self, result: &Operand) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(format!(

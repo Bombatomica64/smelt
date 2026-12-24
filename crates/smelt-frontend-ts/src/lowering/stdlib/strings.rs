@@ -632,11 +632,12 @@ impl ModuleBuilder<'_> {
         // accessors instead of the erased `SmeltUnknown` boundary.
         let match_ty = self.match_result_type();
         let ty = self.ctx.krate.types.intern(Type::List(match_ty));
-        Ok(Some(body.push_expr(Expr {
+        let matches = body.push_expr(Expr {
             kind: ExprKind::RegexMatchAll { regex, haystack },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(self.snapshot_iterator(matches, body)))
     }
 
     /// Lower direct TypeScript literal string replacement.

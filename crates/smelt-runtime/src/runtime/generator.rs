@@ -170,6 +170,10 @@ impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
     //~ not closed. A throw from the body or the close is returned.
     #[allow(dead_code)]
     fn try_take_yields(&self, count: usize) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while items.len() < count { match self.try_resume(SmeltGeneratorCommand::Next(None))? { SmeltGeneratorResult::Yielded(value) => items.push(value), SmeltGeneratorResult::Complete(_) => return Ok(items) } } self.try_resume(SmeltGeneratorCommand::Return(None))?; Ok(items) }
+    //~ At most `count` yields of a built-in iterator, which has no `return()`
+    //~ and so stays open.
+    #[allow(dead_code)]
+    fn take_yields(&self, count: usize) -> Vec<Y> { let mut items = Vec::new(); while items.len() < count && let SmeltGeneratorResult::Yielded(value) = self.resume(SmeltGeneratorCommand::Next(None)) { items.push(value); } items }
     #[allow(dead_code)]
     fn try_collect_yields(&self) -> Result<Vec<Y>, Box<dyn ::std::error::Error>> { let mut items = Vec::new(); while let SmeltGeneratorResult::Yielded(value) = self.try_resume(SmeltGeneratorCommand::Next(None))? { items.push(value); } Ok(items) }
 }
