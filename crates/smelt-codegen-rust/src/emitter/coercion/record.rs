@@ -375,6 +375,7 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
         Some(
             Type::Bool
             | Type::Int
+            | Type::FixedInt(smelt_hir::IntWidth::I32)
             | Type::Float
             | Type::String
             | Type::PyStr
@@ -555,6 +556,8 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                         format!(
                                             "{{ let _smelt_conv_frame = smelt_conv_enter({record_text:?}, {key:?}); SmeltFromUnknown::smelt_from_unknown(smelt_field) }}"
                                         )
+                                    } else if is_int32_property(mir, field.ty) {
+                                        format!("SmeltFromUnknown::smelt_from_property(smelt_field, {key:?})")
                                     } else {
                                         "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
                                     };
@@ -687,6 +690,13 @@ pub(crate) fn type_holds_generated_record(mir: &Mir, ty: TypeId) -> bool {
             .any(|item| type_holds_generated_record(mir, *item)),
         _ => false,
     }
+}
+
+/// Whether a property of type `ty` holds an `int32`, absent or not: the error
+/// of reading any other number there names the property.
+pub(crate) fn is_int32_property(mir: &Mir, ty: TypeId) -> bool {
+    let held = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    mir.types.get(held) == Some(&Type::FixedInt(smelt_hir::IntWidth::I32))
 }
 
 /// The call that throws for a required field absent from an erased object, or

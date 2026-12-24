@@ -390,7 +390,7 @@ impl ModuleBuilder<'_> {
 
     /// The pairs of `value` when it is an accessor marker: a map literal of
     /// one getter (`__smelt_get`), one setter (`__smelt_setter`) or both.
-    fn accessor_marker_pairs(
+    pub(in crate::lowering) fn accessor_marker_pairs(
         body: &Body,
         value: smelt_hir::ExprId,
     ) -> Option<&[(smelt_hir::ExprId, smelt_hir::ExprId)]> {
@@ -1551,7 +1551,7 @@ impl ModuleBuilder<'_> {
     /// parameter at the call, as any other value reaching an erased slot is.
     /// Type preservation: a literal at such a slot is never typed more
     /// erased than its own type.
-    fn alias_body_erased(&self, candidate: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn alias_body_erased(&self, candidate: smelt_hir::TypeId) -> bool {
         let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(candidate) else {
             return false;
         };

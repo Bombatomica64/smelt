@@ -259,6 +259,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
         ),
+        // The error of a typed read that its value does not fit.
+        "refuses_held_values" => Some(
+            demand.has(Need::Strays)
+                || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
+        ),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(
