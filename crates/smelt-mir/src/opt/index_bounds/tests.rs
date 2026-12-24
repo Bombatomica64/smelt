@@ -15,8 +15,8 @@ use crate::{format_compact, lower_hir, opt, validate};
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
-/// Asserts the function `name` of `source` has exactly `expected` proven reads.
-fn assert_proven(source: &str, name: &str, expected: usize) {
+/// The MIR text of the function `name` of `source`, optimized.
+fn optimized_function(source: &str, name: &str) -> String {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
         .unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
@@ -31,6 +31,12 @@ fn assert_proven(source: &str, name: &str, expected: usize) {
         .split("\n\n")
         .find(|chunk| chunk.trim_start().starts_with(&header))
         .unwrap_or_else(|| panic!("no function {name} in:\n{text}"));
+    body.to_owned()
+}
+
+/// Asserts the function `name` of `source` has exactly `expected` proven reads.
+fn assert_proven(source: &str, name: &str, expected: usize) {
+    let body = optimized_function(source, name);
     assert_eq!(body.matches("!inb").count(), expected, "{body}");
 }
 
@@ -326,16 +332,33 @@ fn call_given_a_record_keeps_a_list_that_is_not_in_it() {
 /// The list methods that call back into the program between two elements.
 const CALLBACK_METHODS: [&str; 5] = ["filter", "some", "find", "forEach", "map"];
 
-/// Asserts that the loop of `run` proves `expected` reads of `xs`, where
-/// `prologue` names the lists and each callback of `receiver` runs `write`
-/// between the guard and the read, for every method of [`CALLBACK_METHODS`].
-fn assert_read_after_callbacks(prologue: &str, receiver: &str, write: &str, expected: usize) {
+/// Asserts whether `s += xs[i]` is proven after a method of `receiver` whose
+/// callback runs `write`, between the guard and that read, for every method of
+/// [`CALLBACK_METHODS`]. An inlined callback brings reads of its own, which do
+/// not count here.
+fn assert_read_after_callbacks(
+    signature: &str,
+    prologue: &str,
+    receiver: &str,
+    write: &str,
+    proven: bool,
+) {
     for method in CALLBACK_METHODS {
         let source = format!(
             "function cut(list: number[]): void {{ list.pop(); }}\n\
-             export function run(ps: number[]): number {{ let s = 0; {prologue} for (let i = 0; i < xs.length; i++) {{ {receiver}.{method}((x) => {{ {write} return x > 1; }}); s += xs[i]; }} return s; }}\n"
+             export function run({signature}): number {{ let s = 0; {prologue} for (let i = 0; i < xs.length; i++) {{ {receiver}.{method}((x) => {{ {write} return x > 1; }}); s += xs[i]; }} return s; }}\n"
         );
-        assert_proven(&source, "run", expected);
+        let body = optimized_function(&source, "run");
+        let sums: Vec<&str> = body
+            .lines()
+            .filter(|line| line.contains("%1 = move %1 + "))
+            .collect();
+        assert_eq!(sums.len(), 1, "one read is summed:\n{body}");
+        assert_eq!(
+            sums.iter().any(|sum| sum.ends_with("!inb")),
+            proven,
+            "{method}, {write}:\n{body}"
+        );
     }
 }
 
@@ -343,8 +366,10 @@ fn assert_read_after_callbacks(prologue: &str, receiver: &str, write: &str, expe
 /// another name it captured, or through a second function.
 #[test]
 fn callback_that_shortens_its_list_forgets_the_length() {
-    for list in ["ps", "[1, 2, 3]"] {
-        let prologue = format!("const xs = {list}; const same = xs;");
+    for (signature, prologue) in [
+        ("xs: number[]", "const same = xs;"),
+        ("", "const xs = [1, 2, 3]; const same = xs;"),
+    ] {
         for write in [
             "xs.pop();",
             "xs.splice(1, 2);",
@@ -355,7 +380,7 @@ fn callback_that_shortens_its_list_forgets_the_length() {
             "cut(xs);",
             "cut(same);",
         ] {
-            assert_read_after_callbacks(&prologue, "xs", write, 0);
+            assert_read_after_callbacks(signature, prologue, "xs", write, false);
         }
     }
 }
@@ -365,6 +390,6 @@ fn callback_that_shortens_its_list_forgets_the_length() {
 #[test]
 fn callback_that_shortens_another_list_keeps_the_length() {
     for write in ["ps.pop();", "ps.length = 0;", "cut(ps);"] {
-        assert_read_after_callbacks("const xs = [1, 2, 3];", "ps", write, 1);
+        assert_read_after_callbacks("ps: number[]", "const xs = [1, 2, 3];", "ps", write, true);
     }
 }
