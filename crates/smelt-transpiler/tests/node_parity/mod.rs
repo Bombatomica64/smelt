@@ -9,6 +9,7 @@ mod absent_instances;
 mod absent_members;
 mod absent_object_parameters;
 mod absent_values;
+mod asserted_literals;
 mod asserted_values;
 mod async_functions;
 mod bounded_members;

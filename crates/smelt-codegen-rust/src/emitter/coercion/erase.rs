@@ -988,6 +988,13 @@ impl FunctionEmitter<'_> {
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Null }}));", optional_read = optional_read.delimited(), field_value = field_value.delimited()
                             )));
                         }
+                        // A class instance owns the fields it declares, one no
+                        // value was written to as well.
+                        if crate::classes::find_class(self.mir, *name).is_some() {
+                            return Ok(self.carrier_format(self.carrier()?, format_args!(
+                                "smelt_object_entries.push(({source_name:?}.to_owned(), match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }}));", optional_read = optional_read.delimited(), field_value = field_value.delimited()
+                            )));
+                        }
                         return Ok(format!(
                             "if let Some(smelt_value) = {optional_read} {{ smelt_object_entries.push(({source_name:?}.to_owned(), {field_value})); }}", optional_read = optional_read.delimited(), field_value = field_value.delimited()
                         ));
