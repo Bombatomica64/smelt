@@ -5375,7 +5375,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_9 = _smelt_tmp_10 + &JsString::from("-tail");
     } else {
     let _smelt_tmp_12: SmeltFuture<JsString> = match __smelt_held { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
-    _smelt_tmp_13 = JsString::new();
+    _smelt_tmp_13 = JsString::from("[object Promise]".to_owned());
     _smelt_tmp_9 = _smelt_tmp_13 + &JsString::from("-tail");
     }
     { let smelt_assign_index = { let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = SmeltUnion2::M0(_smelt_tmp_9); let smelt_assign_len = buffer.len(); if smelt_assign_index < smelt_assign_len { buffer.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { buffer.borrow_mut().resize_with(smelt_assign_index, || SmeltUnion2::M0(JsString::new())); } buffer.borrow_mut().push(smelt_assign_value); } }
@@ -5387,7 +5387,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_16 = _smelt_tmp_17 + &JsString::from("!");
     } else {
     let _smelt_tmp_19: SmeltFuture<JsString> = match __smelt_held_1 { SmeltUnion2::M0(value) => SmeltFuture::<JsString>::resolved(value), SmeltUnion2::M1(value) => value };
-    _smelt_tmp_20 = JsString::new();
+    _smelt_tmp_20 = JsString::from("[object Promise]".to_owned());
     _smelt_tmp_16 = _smelt_tmp_20 + &JsString::from("!");
     }
     { let smelt_assign_index = { let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).expect("array write to a key that is not an array index") }; let smelt_assign_value = SmeltUnion2::M0(_smelt_tmp_16); let smelt_assign_len = buffer.len(); if smelt_assign_index < smelt_assign_len { buffer.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { buffer.borrow_mut().resize_with(smelt_assign_index, || SmeltUnion2::M0(JsString::new())); } buffer.borrow_mut().push(smelt_assign_value); } }
