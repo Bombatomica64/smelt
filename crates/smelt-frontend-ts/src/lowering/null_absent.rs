@@ -323,6 +323,8 @@ impl ModuleBuilder<'_> {
     /// conversions agree.
     ///
     /// `operand` is the lowered expression and `start..end` its source span.
+    /// - A union asserted to some of its arms is the text of the arm it holds
+    ///   (`asserted_union_text`).
     /// - A value only ever absent (`null`, `undefined`) is its word.
     /// - A class instance whose class has a `toString` method of its own (or
     ///   inherited) is converted by calling it, as `ToPrimitive` does: the
@@ -342,6 +344,9 @@ impl ModuleBuilder<'_> {
         end: u32,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        if let Some(text) = self.asserted_union_text(operand, start, end, body) {
+            return text;
+        }
         let operand = self.inspected_value(body, operand);
         let operand_ty = Self::expr_ty(body, operand);
         // A value that is only ever absent is the word for which absent

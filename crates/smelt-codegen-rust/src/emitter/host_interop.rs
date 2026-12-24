@@ -277,12 +277,16 @@ impl FunctionEmitter<'_> {
         let name = crate::globals::global_static_name(self.mir, global);
         let ty = self.global_ty(global)?;
         let value_text = self.value_at_type(value, ty)?;
-        let result_text = self.rendered_at_type(
-            &RustExpr::path("smelt_global_value"),
-            ty,
-            dest_ty,
-            &self.render_scope(),
-        )?;
+        // `n = null` is `null`, whatever the global can hold.
+        let result_text = match self.mir.types.get(dest_ty) {
+            Some(&Type::None(absence)) => self.absent_value_at(dest_ty, absence)?,
+            _ => self.rendered_at_type(
+                &RustExpr::path("smelt_global_value"),
+                ty,
+                dest_ty,
+                &self.render_scope(),
+            )?,
+        };
         let stored = if Self::global_uses_copy_cell(self.mir.types.get(ty)) {
             "smelt_global_value"
         } else {

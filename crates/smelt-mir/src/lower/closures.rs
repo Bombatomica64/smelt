@@ -198,9 +198,14 @@ impl LoweringCtx<'_> {
             closures: nested_closures,
             handler_marks,
             closure_handler_marks,
+            narrowed_reads,
+            closure_narrowed_reads,
         } = closure_ctx.lower()?;
         self.closure_handler_marks.push((closure_id, handler_marks));
         self.closure_handler_marks.extend(closure_handler_marks);
+        self.closure_narrowed_reads
+            .push((closure_id, narrowed_reads));
+        self.closure_narrowed_reads.extend(closure_narrowed_reads);
         // Carry the function-item identity tag from HIR so codegen can cache one
         // runtime wrapper per named function item. The `ItemId` index is a
         // crate-unique, stable cache key shared by every reference to the item.

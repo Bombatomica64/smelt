@@ -592,7 +592,7 @@ impl ModuleBuilder<'_> {
             }
             Expression::AssignmentExpression(assign) => {
                 if let Some(expr) = self.try_global_assignment_expression(assign, body)? {
-                    return Ok(expr);
+                    return Ok(self.written_value(assign, expr, body));
                 }
                 self.assignment_expression_value(assign, body)
             }

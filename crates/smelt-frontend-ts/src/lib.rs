@@ -51,6 +51,7 @@
     reason = "lowering helpers keep Result return types for call-site uniformity while diagnostics evolve"
 )]
 
+mod asserted_targets;
 mod context;
 mod error;
 mod ident;

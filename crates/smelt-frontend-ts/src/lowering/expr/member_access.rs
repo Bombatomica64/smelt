@@ -4,6 +4,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::MemberRead;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_text;
 use oxc::ast::ast::{Argument, ChainElement, Expression};
@@ -496,13 +497,19 @@ impl ModuleBuilder<'_> {
         }
         match self.static_member_with_absent_fallback(member, body, true, true, false) {
             Ok(read) => {
-                let read = self.checker_narrowed_member_read(
-                    member.span,
-                    member.object.span(),
-                    member.property.name.as_str(),
-                    read,
-                    body,
-                );
+                // An optional property keeps its declared type, as an element,
+                // an entry and a private field do: only a write narrows those.
+                let declared = self.ctx.krate.types.get(Self::expr_ty(body, read));
+                let read = if matches!(declared, Some(Type::Optional(..))) {
+                    read
+                } else {
+                    self.checker_narrowed_read(
+                        member.span,
+                        Some(MemberRead::of_static(member)),
+                        read,
+                        body,
+                    )
+                };
                 Ok(self.erase_prototype_method_receiver(read, body))
             }
             Err(error) => self.detached_prototype_method(member, body)?.ok_or(error),
