@@ -44,6 +44,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Fact` | guards, length facts | `guard_taken`, `guard_not_taken`: the facts on each edge of `<`, `<=`, `>`, `>=`, `==`, `!=`. `comparison_exact`: they say no less than the comparison, `!=` apart. `nonnegative_fact`: `0 <= len` |
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
+| `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
@@ -56,7 +57,8 @@ There is no axiom and no hole. Notes on the edges:
 
 - `Flow` checks a candidate and does not find one, so candidate selection, widening and iteration
   order need no trust. Nothing is proved about termination. A known trap: closing a table again
-  after widening it can undo the widening for ever.
+  after widening it can undo the widening for ever, so `Zone::widen` works on the table as it was
+  before it was closed.
 - `loop_head` takes a body that is one straight list of steps. `invariant` is the rule for the rest;
   it asks for a proof that each edge preserves the facts, which `run_sound` and `covers_sound` give.
 - `mul` is ahead of the Rust, which has no `Interval::mul`. It is the hull of the four products of
@@ -112,7 +114,7 @@ checked `[]`. A wrong range in `Int32` costs a **wrong value**: the emitted `as 
 ## Shared cases
 
 `proofs/cases/*.json` hold questions with their answers. AnTT runs the model on each, and the Rust
-tests are to run the prover on the same files. When either side changes its mind, its own check fails.
+tests run the prover on the same files (`index_bounds/cases.rs`, `integer_range.rs`). When either side changes its mind, its own check fails.
 
 ### `zones.json`
 
