@@ -351,7 +351,7 @@ impl ModuleBuilder<'_> {
 
     /// The classes lowered so far that extend the class `base`, however far.
     fn classes_extending(&mut self, base: Symbol) -> Vec<Symbol> {
-        let classes: Vec<Symbol> = self
+        let mut classes: Vec<Symbol> = self
             .ctx
             .krate
             .items
@@ -363,14 +363,12 @@ impl ModuleBuilder<'_> {
                 _ => None,
             })
             .collect();
+        classes.retain(|class| {
+            self.record_ancestors(*class, Vec::new(), Heritage::Stored)
+                .iter()
+                .any(|(ancestor, _)| *ancestor == base)
+        });
         classes
-            .into_iter()
-            .filter(|class| {
-                self.record_ancestors(*class, Vec::new(), Heritage::Stored)
-                    .iter()
-                    .any(|(ancestor, _)| *ancestor == base)
-            })
-            .collect()
     }
 
     /// The properties the interface `name` declares at type arguments `args`, a
@@ -471,7 +469,10 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .all(|arm| self.holds_record(slot, *arm) || self.adapts(slot, *arm));
             }
-            Type::Class { name, args } => (name, args),
+            Type::Class {
+                name: class_name,
+                args: given,
+            } => (class_name, given),
             _ => return false,
         };
         if self.find_class(name).is_some() || self.find_class(class).is_none() {

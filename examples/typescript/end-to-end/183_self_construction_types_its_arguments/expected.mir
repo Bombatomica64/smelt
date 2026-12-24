@@ -42,11 +42,10 @@ fn new (FuncId(3)) -> App<E>
     %1 param options: Options<E>
     %2 temp: Optional<Router<String>>
     %3 temp: Bool
-    %4 temp: Router<String>
+    %4 temp: Optional<Router<String>>
     %5 temp: ListRouter<String>
-    %6 temp: Router<String>
-    %7 temp: fn(String) -> String
-    %8 temp: fn(String, Optional<Dict<String, Optional<E>>>) -> String
+    %6 temp: fn(String) -> String
+    %7 temp: fn(String, Optional<Dict<String, Optional<E>>>) -> String
   bb0:
     %0 = struct8 {}
     %2 = copy %1.field11
@@ -62,9 +61,9 @@ fn new (FuncId(3)) -> App<E>
     goto bb4
   bb4:
     %0.field11 = move %4
-    %7 = closure ClosureId(0) []
-    %8 = copy %1.field13 ?? move %7
-    %0.field13 = move %8
+    %6 = closure ClosureId(0) []
+    %7 = copy %1.field13 ?? move %6
+    %0.field13 = move %7
     return move %0
 
 fn clone (FuncId(4)) -> App<E>
