@@ -452,13 +452,7 @@ impl FunctionEmitter<'_> {
                 // `SmeltList<T>` vs `SmeltList<SmeltUnknown>` mismatch and
                 // demoted every lifted caller that forwards a mutable list to a
                 // lifted callee.
-                let scope = if *caller_side {
-                    self.current_function_type_params()
-                } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
-                    self.callee_class_type_params(function)
-                } else {
-                    self.callee_free_function_type_params(function)
-                };
+                let scope = self.mutable_target_scope(function, *caller_side);
                 self.mutable_reference_argument_expr(arg, *substituted_target_ty, Some(&scope))?
             }
             StaticArgumentKind::OwnedGenericCallback {
@@ -528,6 +522,36 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// The type parameters a `&mut` parameter's type may spell at a call.
+    fn mutable_target_scope(&self, function: &MirFunction, caller_side: bool) -> HashSet<Symbol> {
+        if caller_side {
+            self.current_function_type_params()
+        } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
+            self.callee_class_type_params(function)
+        } else {
+            self.callee_free_function_type_params(function)
+        }
+    }
+
+    /// [`Self::container_handle_argument`] for an argument classified `kind`.
+    fn handle_argument(
+        &self,
+        kind: &StaticArgumentKind,
+        function: &MirFunction,
+        args: &[Operand],
+        index: usize,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let StaticArgumentKind::MutableReference {
+            substituted_target_ty,
+            caller_side,
+        } = kind
+        else {
+            return Ok(None);
+        };
+        let scope = self.mutable_target_scope(function, *caller_side);
+        self.container_handle_argument(args, index, *substituted_target_ty, Some(&scope))
+    }
+
     /// Render the arguments of a call that `arguments` decided, in order.
     pub(super) fn render_call_arguments(
         &self,
@@ -563,12 +587,15 @@ impl FunctionEmitter<'_> {
                     rendered.push(RustExpr::loose(format!("&mut ({})", value.delimited())));
                 }
                 Some(value) => rendered.push(value),
-                None => rendered.extend(self.render_static_call_argument(
-                    kind,
-                    function,
-                    arg,
-                    callee_bindings,
-                )?),
+                None => match self.handle_argument(kind, function, args, index)? {
+                    Some(value) => rendered.push(value),
+                    None => rendered.extend(self.render_static_call_argument(
+                        kind,
+                        function,
+                        arg,
+                        callee_bindings,
+                    )?),
+                },
             }
         }
         Ok(rendered)
