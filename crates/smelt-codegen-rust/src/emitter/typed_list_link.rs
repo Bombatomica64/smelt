@@ -6,8 +6,8 @@ use super::*;
 use crate::list_holders::Holders;
 use crate::list_links::Crossing;
 use crate::rust::RustExpr;
-use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::Absence;
+use smelt_hir::type_normalize::peel_optional;
 
 /// The conversion of one element between two linked lists.
 struct Way {
@@ -92,7 +92,11 @@ impl FunctionEmitter<'_> {
         let to_erased = self.renders_erased(to)?;
         let mut bridges = String::new();
         // A bridge is needed where neither end converts to `narrow` whole.
-        if to_erased || self.way_across(&value, to, narrow)?.is_some_and(|way| !way.total) {
+        if to_erased
+            || self
+                .way_across(&value, to, narrow)?
+                .is_some_and(|way| !way.total)
+        {
             if !to_erased && links.erased.contains(&narrow) && self.list_erases_live(to) {
                 bridges.push_str(&self.erased_bridge(to)?);
             }
@@ -222,8 +226,10 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<[String; 2]>, EmitError> {
         let own = self.render_scope();
         let types = [
-            self.rust_type(from, false, &own.substitution())?.into_string(),
-            self.rust_type(to, false, &own.substitution())?.into_string(),
+            self.rust_type(from, false, &own.substitution())?
+                .into_string(),
+            self.rust_type(to, false, &own.substitution())?
+                .into_string(),
         ];
         Ok((types[0] != types[1] && self.linked_way_back(from, to)?.is_some()).then_some(types))
     }
@@ -233,7 +239,8 @@ impl FunctionEmitter<'_> {
     pub(crate) fn erased_link_types(&self, element: TypeId) -> Result<[String; 2], EmitError> {
         let own = self.render_scope();
         Ok([
-            self.rust_type(element, false, &own.substitution())?.into_string(),
+            self.rust_type(element, false, &own.substitution())?
+                .into_string(),
             crate::rust::RustType::erased().into_string(),
         ])
     }
@@ -318,11 +325,14 @@ impl FunctionEmitter<'_> {
         match (types.get(from), types.get(to)) {
             (Some(Type::Class { .. }), Some(Type::Class { .. })) => {
                 if let Some(downcast) = self.class_downcast_expr(from, to)? {
-                    return Ok(Some(Way { total: false, text: RustExpr::atom(format!(
-                        "{{ let smelt_struct_value = {held}; {downcast}.ok_or_else(|| smelt_list_foreign({expected:?}, {actual:?})) }}",
-                        expected = self.js_type_name(to),
-                        actual = self.js_type_name(from),
-                    )) }));
+                    return Ok(Some(Way {
+                        total: false,
+                        text: RustExpr::atom(format!(
+                            "{{ let smelt_struct_value = {held}; {downcast}.ok_or_else(|| smelt_list_foreign({expected:?}, {actual:?})) }}",
+                            expected = self.js_type_name(to),
+                            actual = self.js_type_name(from),
+                        )),
+                    }));
                 }
                 if self.class_downcast_expr(to, from)?.is_some() {
                     return converted(true);
@@ -470,12 +480,12 @@ impl FunctionEmitter<'_> {
         let Some(present) = self.way_across(&payload, from_base, to_base)? else {
             return Ok(None);
         };
-        let total = present.total
-            && (!from_undefined || to_undefined)
-            && (!from_null || to_null);
+        let total = present.total && (!from_undefined || to_undefined) && (!from_null || to_null);
         let present = match (to_undefined, to_null) {
             (false, false) => present.text,
-            (true, true) => present.text.postfix(".map(|smelt_held| Some(Some(smelt_held)))"),
+            (true, true) => present
+                .text
+                .postfix(".map(|smelt_held| Some(Some(smelt_held)))"),
             _ => present.text.postfix(".map(Some)"),
         };
         let absent = |absence: Absence, held: bool| {

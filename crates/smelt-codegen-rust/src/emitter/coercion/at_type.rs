@@ -545,7 +545,13 @@ impl FunctionEmitter<'_> {
             if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
                 return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
             }
-            return self.crossed_list(&op, (Some(operand), *source_item), target, &value_text, scope);
+            return self.crossed_list(
+                &op,
+                (Some(operand), *source_item),
+                target,
+                &value_text,
+                scope,
+            );
         }
         if let Some(Type::List(target_item)) = self.mir.types.get(target)
             && matches!(

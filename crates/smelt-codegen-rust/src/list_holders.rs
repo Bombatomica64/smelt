@@ -20,7 +20,9 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::TypeId;
-use smelt_mir::{BasicBlock, BodyKey, Callee, FuncId, LocalId, Mir, Operand, Statement, Terminator};
+use smelt_mir::{
+    BasicBlock, BodyKey, Callee, FuncId, LocalId, Mir, Operand, Statement, Terminator,
+};
 
 use crate::emitter::EmitContext;
 
@@ -144,11 +146,17 @@ fn read_only_arguments(
                 continue;
             };
             let named_once = owned(local)
-                && args.iter().filter(|other| other.local() == Some(local)).count() == 1;
+                && args
+                    .iter()
+                    .filter(|other| other.local() == Some(local))
+                    .count()
+                    == 1;
             if (named_once || quiet.contains(callee))
-                && context
-                    .read_only_arguments(mir)
-                    .argument_is_read_only(*callee, index, args.len())
+                && context.read_only_arguments(mir).argument_is_read_only(
+                    *callee,
+                    index,
+                    args.len(),
+                )
             {
                 found.insert(std::ptr::from_ref(arg));
             }

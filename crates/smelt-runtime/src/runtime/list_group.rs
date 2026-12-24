@@ -63,6 +63,9 @@ struct SmeltListView {
     held: ::std::cell::RefCell<Option<::std::rc::Rc<dyn ::std::any::Any>>>,
     //~ The write the buffer's contents are of.
     at: ::std::cell::Cell<u64>,
+    //~ The write this view last refused (it cannot hold a value of it), so a
+    //~ read of one element does not try the whole buffer again.
+    refused_at: ::std::cell::Cell<u64>,
     //~ The buffer's length.
     count: ::std::rc::Rc<dyn Fn() -> Option<usize>>,
 }
@@ -70,7 +73,7 @@ impl SmeltListView {
     fn new<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, at: u64) -> Self {
         let weak = ::std::rc::Rc::downgrade(values);
         let buffer: ::std::rc::Weak<dyn ::std::any::Any> = weak.clone();
-        Self { address: smelt_list_address(values), element: ::std::any::TypeId::of::<T>(), buffer, held: ::std::cell::RefCell::new(None), at: ::std::cell::Cell::new(at), count: ::std::rc::Rc::new(move || weak.upgrade().and_then(|values| values.try_borrow().ok().map(|values| values.len()))) }
+        Self { address: smelt_list_address(values), element: ::std::any::TypeId::of::<T>(), buffer, held: ::std::cell::RefCell::new(None), at: ::std::cell::Cell::new(at), refused_at: ::std::cell::Cell::new(u64::MAX), count: ::std::rc::Rc::new(move || weak.upgrade().and_then(|values| values.try_borrow().ok().map(|values| values.len()))) }
     }
     //~ Whether no list has this buffer any more.
     fn is_unused(&self) -> bool { self.buffer.strong_count() == usize::from(self.held.borrow().is_some()) }
@@ -232,7 +235,7 @@ fn smelt_list_sync<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, writ
 fn smelt_list_settle(address: usize, write: bool) -> Result<(), SmeltPanic> {
     let Some((group, view)) = smelt_list_entry(address) else { return Ok(()) };
     let behind = view.at.get() != group.now.get();
-    if behind { group.bring_up(&view, &mut Vec::new())?; }
+    if behind && let Err(error) = group.bring_up(&view, &mut Vec::new()) { view.refused_at.set(group.now.get()); return Err(error); }
     if write { group.wrote(&view); }
     if behind || write { group.settle_holds(); }
     if group.views.borrow().iter().any(|view| view.is_unused()) { group.prune(); }
@@ -258,32 +261,38 @@ fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, in
     group.settle_holds();
 }
 
-/// The length of the array `values` is a view of, while it holds a value this
-/// view cannot; `None` when the buffer's own length is the answer.
-fn smelt_list_count<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
+/// The view of `values` in its group when it is left behind by a value it
+/// cannot hold; `None` once its own buffer is the answer.
+fn smelt_list_refusing<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<SmeltListEntry> {
     if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
     if ::std::rc::Rc::weak_count(values) == 0 { return None; }
     let address = smelt_list_address(values);
-    smelt_list_settle(address, false).err()?;
-    let (group, _) = smelt_list_entry(address)?;
+    let (group, view) = smelt_list_entry(address)?;
+    if view.refused_at.get() != group.now.get() { smelt_list_settle(address, false).err()?; }
+    Some((group, view))
+}
+
+/// The length of the array `values` is a view of, while it holds a value this
+/// view cannot; `None` when the buffer's own length is the answer.
+fn smelt_list_count<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
+    let (group, _) = smelt_list_refusing(values)?;
     let writer = group.view(group.writer.get())?;
     (writer.count)()
 }
 
-/// Element `index` of the array `values` is a view of. A value elsewhere in it
-/// that this view cannot hold does not matter; one at `index` throws.
-fn smelt_list_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Option<T> {
-    if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
-    if ::std::rc::Rc::weak_count(values) != 0 {
-        let address = smelt_list_address(values);
-        if let Err(error) = smelt_list_settle(address, false) {
-            let Some((group, _)) = smelt_list_entry(address) else { smelt_list_throw(error) };
-            let Some(edge) = group.edges_at(address, true).into_iter().find(|edge| group.view(edge.from).is_some_and(|source| source.at.get() == group.now.get())) else { smelt_list_throw(error) };
-            return match (edge.element)(index)? { Ok(value) => value.downcast::<T>().ok().map(|value| *value), Err(error) => smelt_list_throw(error) };
-        }
+/// Element `index` of the array `values` is a view of, or the error of one this
+/// view cannot hold. Such a value elsewhere in the array does not matter.
+fn smelt_list_try_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Result<Option<T>, SmeltPanic> {
+    if let Some((group, view)) = smelt_list_refusing(values) {
+        let edge = group.edges_at(view.address, true).into_iter().find(|edge| group.view(edge.from).is_some_and(|source| source.at.get() == group.now.get()));
+        let Some(edge) = edge else { return smelt_list_settle(view.address, false).map(|()| None) };
+        return match (edge.element)(index) { None => Ok(None), Some(Ok(value)) => Ok(value.downcast::<T>().ok().map(|value| *value)), Some(Err(error)) => Err(error) };
     }
-    values.borrow().get(index).cloned()
+    Ok(values.borrow().get(index).cloned())
 }
+
+/// Element `index` of the array `values` is a view of; one it cannot hold throws.
+fn smelt_list_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Option<T> { smelt_list_try_item(values, index).unwrap_or_else(|error| smelt_list_throw(error)) }
 
 /// Bring the views in use up to date with every held one no list uses, and let
 /// its buffer go. Checks the held views once per as many calls as there are.
@@ -522,8 +531,18 @@ fn smelt_narrow_linked_list<T: 'static>(list: impl Into<SmeltList<SmeltUnknown>>
 }
 // @smelt:item-end
 
-// @smelt:item smelt_list_check when unknown & list_groups & list_check
-/// The `TypeError` the next use of `list` would throw, answered instead, so the
-/// `try` that use stands in catches it.
-fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(::std::rc::Rc::as_ptr(&list.values).cast::<()>() as usize, false).map_err(|error| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); smelt_throw(smelt_panic_error_value(&error)) }) }
+// @smelt:item smelt_list_check when list_groups & list_check
+/// The `TypeError` the next use of all of `list` would throw, answered instead,
+/// so the `try` that use stands in catches it.
+fn smelt_list_check<T>(list: &SmeltList<T>) -> Result<(), Box<dyn ::std::error::Error>> { if ::std::rc::Rc::weak_count(&list.values) == 0 { return Ok(()); } smelt_list_settle(smelt_list_address(&list.values), false).map_err(smelt_list_thrown) }
+
+/// [`smelt_list_check`] for a use of the one element at `index`.
+fn smelt_list_check_item<T: Clone + 'static>(list: &SmeltList<T>, index: usize) -> Result<(), Box<dyn ::std::error::Error>> { if smelt_list_refusing(&list.values).is_none() { return Ok(()); } smelt_list_try_item(&list.values, index).map(drop).map_err(smelt_list_thrown) }
+
+/// `error` as a throw.
+#[allow(unused_mut, unused_assignments)]
+fn smelt_list_thrown(error: SmeltPanic) -> Box<dyn ::std::error::Error> {
+    let mut thrown: Box<dyn ::std::error::Error> = error.to_string().into();
+    /*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); thrown = smelt_throw(smelt_panic_error_value(&error)); /*@end*/thrown
+}
 // @smelt:item-end

@@ -73,6 +73,8 @@ mod type_positions;
 mod types;
 /// MIR validation and diagnostics.
 mod validate;
+/// Which value a program hands to which slot.
+pub mod value_flow;
 
 pub use closure_sites::{ClosureSite, SiteLookup, sync_capture_sources};
 pub use compile::{CompileError, CompileOptions, Compiled, compile, compile_observed};

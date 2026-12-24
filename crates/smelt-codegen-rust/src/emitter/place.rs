@@ -1063,7 +1063,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 )?;
                 // Read borrow, as in the total list index read above: the
                 // `.len()` in the index argument borrows the same shared cell.
-                let read = self.list_item_read(&base_text, index_text.delimited().as_ref(), item_ty)?;
+                let read =
+                    self.list_item_read(&base_text, index_text.delimited().as_ref(), item_ty)?;
                 if item_ty == inner {
                     // A TypeScript `number[]` slot holding the hole
                     // (`smelt_number_hole`) is `undefined` too: `xs[i] ===
@@ -1202,10 +1203,15 @@ impl<'mir> FunctionEmitter<'mir> {
                     *negative,
                 )?;
                 let erased_value = self.erase_rendered(&RustExpr::path("smelt_value"), item_ty)?;
-                let read = self.list_item_read(&base_text, index_text.delimited().as_ref(), item_ty)?;
-                Ok(Some(read.postfix(self.carrier_format(self.carrier()?, format_args!(
-                    ".map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)", erased_value = erased_value.delimited()
-                )))))
+                let read =
+                    self.list_item_read(&base_text, index_text.delimited().as_ref(), item_ty)?;
+                Ok(Some(read.postfix(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        ".map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)",
+                        erased_value = erased_value.delimited()
+                    ),
+                ))))
             }
             Some(Type::String | Type::PyStr) => {
                 let base_text = self.local_value(*base)?;
@@ -1995,7 +2001,8 @@ impl FunctionEmitter<'_> {
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
                 let missing = self.element_missing_value(*item_ty)?;
-                let read = self.list_item_read(&base_text, index_text.delimited().as_ref(), *item_ty)?;
+                let read =
+                    self.list_item_read(&base_text, index_text.delimited().as_ref(), *item_ty)?;
                 // `unwrap_or` takes its argument BY VALUE, so the
                 // out-of-range value is constructed on every read and then
                 // dropped unused on the overwhelmingly common in-range one.

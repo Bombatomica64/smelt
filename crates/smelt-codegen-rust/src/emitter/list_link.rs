@@ -20,7 +20,11 @@ pub(crate) fn emit_linked_function_impls(
     let scope = RenderScope::lexical(HashSet::new());
     // Two source signatures may share one Rust type, which takes one impl.
     let mut written = HashSet::new();
-    let mut functions = context.linked_functions().into_iter().flatten().collect::<Vec<_>>();
+    let mut functions = context
+        .linked_functions()
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
     functions.sort_unstable_by_key(|function| function.0);
     for function in functions {
         let target = host_emitter
@@ -116,12 +120,29 @@ impl FunctionEmitter<'_> {
         &self,
         list: &Operand,
     ) -> Result<(call::RenderedCall, TypeId), EmitError> {
+        // A check of one element names it: `xs[i]`.
+        let (list, element) = match list.place() {
+            Some(Place::Index {
+                base,
+                index,
+                negative,
+                ..
+            }) => (
+                &Operand::Copy(Place::Local(*base)),
+                Some((index, *negative)),
+            ),
+            _ => (list, None),
+        };
         let place = self.operand_borrow_expr(list)?;
         let ty = self.operand_ty(list)?;
         let linked = !list
             .local()
             .is_some_and(|local| self.local_is_vec_list(local))
-            && match self.mir.types.get(crate::classify::strip_optionals(self.mir, ty)) {
+            && match self
+                .mir
+                .types
+                .get(crate::classify::strip_optionals(self.mir, ty))
+            {
                 Some(&Type::List(item)) => self.uses_list_group(item)?,
                 _ => false,
             };
@@ -130,10 +151,26 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(ty),
             Some(Type::Optional(inner, _)) if is_list(*inner)
         );
+        let check_of = |held: &RustExpr| -> Result<String, EmitError> {
+            Ok(match element {
+                None => format!("smelt_list_check({})", held.delimited()),
+                Some((index, negative)) => format!(
+                    "smelt_list_check_item({}, {})",
+                    held.delimited(),
+                    self.normalized_read_index_expr(&held.postfix(".len()"), index, negative)?
+                        .delimited()
+                ),
+            })
+        };
         let text = if linked && is_list(ty) {
-            RustExpr::chain(format!("smelt_list_check(&{})", place.tight()))
-        } else if linked && is_optional_list {
+            RustExpr::chain(check_of(&RustExpr::atom(format!("&{}", place.tight())))?)
+        } else if linked && is_optional_list && element.is_none() {
             place.postfix(".as_ref().map_or(Ok(()), smelt_list_check)")
+        } else if linked && is_optional_list {
+            place.postfix(format!(
+                ".as_ref().map_or(Ok(()), |smelt_list| {})",
+                check_of(&RustExpr::path("smelt_list"))?
+            ))
         } else {
             RustExpr::atom("Ok::<(), Box<dyn ::std::error::Error>>(())")
         };

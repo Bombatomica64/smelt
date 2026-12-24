@@ -290,7 +290,11 @@ pub(crate) fn settle(
         if let Some(types) = emitter.linked_element_types(from, to)? {
             settled.links |= emitter.reads_erased_arm(from)? || emitter.reads_erased_arm(to)?;
             settled.elements.extend(types);
-            settled.typed.insert(if from.0 < to.0 { (from, to) } else { (to, from) });
+            settled.typed.insert(if from.0 < to.0 {
+                (from, to)
+            } else {
+                (to, from)
+            });
         }
     }
     for element in elements_at_erased_slots(mir, context, calls)? {
@@ -315,47 +319,18 @@ fn typed_pairs(mir: &Mir, holders: &ListHolders) -> HashSet<(TypeId, TypeId)> {
     let mut seen = HashSet::new();
     crate::classify::for_each_typed_flow(mir, true, |body, operand, source, slot| {
         let (source, slot) = (present(mir, source), present(mir, slot));
-        let mut work = vec![(source, slot)];
         // A converted list needs no link, and the lists inside it still do.
-        if holders.at(Some(body), operand, slot) != Holders::Shared
-            && let (Some(Type::List(from)), Some(Type::List(to))) =
-                (mir.types.get(source), mir.types.get(slot))
-        {
-            work = vec![(*from, *to)];
-        }
-        while let Some((from, to)) = work.pop() {
-            let (from, to) = (present(mir, from), present(mir, to));
-            if from == to || !seen.insert((from, to)) {
-                continue;
+        let pair = match (mir.types.get(source), mir.types.get(slot)) {
+            (Some(Type::List(from)), Some(Type::List(to)))
+                if holders.at(Some(body), operand, slot) != Holders::Shared =>
+            {
+                (*from, *to)
             }
-            match (mir.types.get(from), mir.types.get(to)) {
-                (Some(Type::List(source_item)), Some(Type::List(target_item))) => {
-                    found.insert((*source_item, *target_item));
-                    work.push((*source_item, *target_item));
-                }
-                (Some(Type::Dict(_, source_item)), Some(Type::Dict(_, target_item))) => {
-                    work.push((*source_item, *target_item));
-                }
-                (Some(Type::Tuple(source_items)), Some(Type::Tuple(target_items))) => {
-                    work.extend(source_items.iter().copied().zip(target_items.iter().copied()));
-                }
-                (Some(Type::Class { name: source, .. }), Some(Type::Class { name: target, .. })) => {
-                    for field in crate::classify::record_fields(mir, *target) {
-                        if let Some(held) =
-                            crate::classify::record_field_type(mir, *source, field.name)
-                        {
-                            work.push((held, field.ty));
-                        }
-                    }
-                }
-                (_, Some(Type::Union(arms))) => {
-                    work.extend(arms.iter().map(|arm| (from, *arm)));
-                }
-                _ => {}
-            }
-        }
+            _ => (source, slot),
+        };
+        let records = crate::classify::DeclaredRecords(mir);
+        smelt_mir::value_flow::list_element_pairs(mir, &records, pair, &mut seen, &mut found);
     });
-    found.retain(|(from, to)| from != to);
     found
 }
 
