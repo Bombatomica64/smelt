@@ -6,6 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{js_str_text, static_name_text};
+use crate::lowering::presence_tested_locals::PresenceTest;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{Body, ErasureReason, FunctionType, LocalDecl, Pattern, Stmt, Type};
 use std::collections::{HashMap, HashSet};
@@ -1009,14 +1010,14 @@ impl ModuleBuilder<'_> {
         else {
             return annotated_ty;
         };
-        // `x!` of a value whose type has no absent case asserts nothing.
-        if let Some(Expression::TSNonNullExpression(_)) = &declarator.init
-            && let Some(value) = value
+        // `x!` of a value whose type has no absent case asserts nothing, and a
+        // value converted to its type (`args[1] as Node[]` of an erased `args`)
+        // is one. Only a list element can be missing without its type saying so.
+        if let Some(value) = value
+            && (test == PresenceTest::Object
+                || matches!(declarator.init, Some(Expression::TSNonNullExpression(_))))
             && !self.is_nullishable_type(Self::expr_ty(body, value))
-            && !matches!(
-                body.expr_at(value).map(|value| &value.kind),
-                Some(smelt_hir::ExprKind::Index { .. })
-            )
+            && !Self::reads_element(value, body)
         {
             return annotated_ty;
         }
@@ -1086,12 +1087,13 @@ impl ModuleBuilder<'_> {
         {
             return annotated_ty;
         }
-        let (_, _, null) =
+        // The absences the value has: `text.match(pattern)!` is never `undefined`.
+        let (_, undefined, null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
         Some(smelt_hir::type_normalize::rebuild_optional(
             &mut self.ctx.krate.types,
             declared,
-            true,
+            undefined,
             null,
         ))
     }

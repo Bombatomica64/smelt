@@ -573,17 +573,29 @@ impl ModuleBuilder<'_> {
         self.present_value(value, object_use, body)
     }
 
-    /// Where `value` reads an element of a list, under any assertion, make the
-    /// read the check of `object_use`: a list says nothing about which elements
-    /// it has. An element type that can hold `undefined` is checked as the
-    /// optional or erased value it is.
-    fn require_element(&self, value: smelt_hir::ExprId, object_use: &ObjectUse, body: &mut Body) {
+    /// What `value` asserts a type of, or `value` itself.
+    fn asserted_value(value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
         let mut read = value;
         while let Some(ExprKind::TypeAssert { value: inner }) =
             body.expr_at(read).map(|expr| &expr.kind)
         {
             read = *inner;
         }
+        read
+    }
+
+    /// Whether `value` reads an element, under any assertion.
+    pub(in crate::lowering) fn reads_element(value: smelt_hir::ExprId, body: &Body) -> bool {
+        body.expr_at(Self::asserted_value(value, body))
+            .is_some_and(|expr| matches!(expr.kind, ExprKind::Index { .. }))
+    }
+
+    /// Where `value` reads an element of a list, under any assertion, make the
+    /// read the check of `object_use`: a list says nothing about which elements
+    /// it has. An element type that can hold `undefined` is checked as the
+    /// optional or erased value it is.
+    fn require_element(&self, value: smelt_hir::ExprId, object_use: &ObjectUse, body: &mut Body) {
+        let read = Self::asserted_value(value, body);
         let Some(expr) = body.expr_at(read) else {
             return;
         };

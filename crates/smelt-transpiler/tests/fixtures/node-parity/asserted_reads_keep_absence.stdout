@@ -1,0 +1,114 @@
+bang if: none
+bang not: true
+bang or: d
+bang nullish: d
+bang undef: true
+bang typeof: undefined
+bang read: threw true Cannot read properties of undefined (reading 'name')
+bang local if: none
+bang local use: threw true Cannot read properties of undefined (reading 'name')
+bang local eq: true
+bang local chain: undefined
+bang typed local: none
+bang assigned: none
+bang closure test: none
+bang pass: none
+bang pass optional: none
+bang text: false
+as if: none
+as not: true
+as or: d
+as nullish: d
+as undef: true
+as typeof: undefined
+as read: threw true Cannot read properties of undefined (reading 'name')
+as local if: none
+as local use: threw true Cannot read properties of undefined (reading 'name')
+as local eq: true
+as assigned: none
+as closure test: none
+as pass: none
+as text: false
+get if: none
+get not: true
+get or: d
+get nullish: d
+get undef: true
+get typeof: undefined
+get read: threw true Cannot read properties of undefined (reading 'name')
+get local if: none
+get local use: threw true Cannot read properties of undefined (reading 'name')
+get local eq: true
+get assigned: none
+get closure test: none
+get pass: none
+get text: false
+rec if: none
+rec not: true
+rec or: d
+rec nullish: d
+rec undef: true
+rec typeof: undefined
+rec read: threw true Cannot read properties of undefined (reading 'name')
+rec local if: none
+rec local use: threw true Cannot read properties of undefined (reading 'name')
+rec local eq: true
+rec assigned: none
+rec closure test: none
+rec pass: none
+rec text: false
+find if: none
+find not: true
+find or: d
+find nullish: d
+find undef: true
+find typeof: undefined
+find read: threw true Cannot read properties of undefined (reading 'name')
+find local if: none
+find local use: threw true Cannot read properties of undefined (reading 'name')
+find local eq: true
+find assigned: none
+find closure test: none
+find pass: none
+find text: false
+pop if: none
+pop not: true
+pop or: d
+pop nullish: d
+pop undef: true
+pop typeof: undefined
+pop read: threw true Cannot read properties of undefined (reading 'name')
+pop local if: none
+pop local use: threw true Cannot read properties of undefined (reading 'name')
+pop local eq: true
+pop assigned: none
+pop closure test: none
+pop pass: none
+pop text: false
+present if: some
+present or: a
+present undef: false
+present local if: a
+list local: none
+list use: threw true Cannot read properties of undefined (reading 'length')
+fn: threw true fns[0] is not a function
+fn local: none
+string eq: true
+string local eq: true
+string local if: none
+string typeof: undefined
+number eq: true
+number local eq: true
+number sum: NaN
+number zero: false
+write: threw true Cannot set properties of undefined (setting 'name')
+while: 2
+while pop: 2
+definite: none
+definite use: threw true Cannot read properties of undefined (reading 'name')
+definite set: s
+definite string: true
+effects: yescall,getter,call
+used at once: 1
+used at once, absent: threw true Cannot read properties of undefined (reading 'name')
+described: anone
