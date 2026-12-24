@@ -127,7 +127,7 @@ fn describe (FuncId(1)) -> None
     %27 = copy %25 < move %26
     switch move %27 ? bb6 : bb8
   bb6:
-    %3 = copy %24[copy %25]
+    %3 = copy %24[copy %25]!inb
     %28 = copy %3 == undefined
     switch move %28 ? bb9 : bb10
   bb7:

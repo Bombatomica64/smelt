@@ -21,7 +21,7 @@ fn defer (FuncId(0)) -> None
     %8 = copy %6 < move %7
     switch move %8 ? bb2 : bb4
   bb2:
-    %2 = copy %1[copy %6]
+    %2 = copy %1[copy %6]!inb
     %9 = closure_call move %2()
     goto bb3
   bb3:

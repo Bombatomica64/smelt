@@ -368,7 +368,7 @@ loop {
 _smelt_tmp_6 = values.len();
 _smelt_tmp_7 = _smelt_tmp_5 < _smelt_tmp_6;
 if !(_smelt_tmp_7) { break; }
-value = values.borrow().get(_smelt_tmp_5).cloned().unwrap_or_else(|| JsString::new());
+value = values.borrow()[_smelt_tmp_5].clone();
 count = out.get(&value);
 _smelt_tmp_9 = count.is_none();
 if _smelt_tmp_9 {
@@ -748,7 +748,7 @@ loop {
 _smelt_tmp_2 = items.len();
 _smelt_tmp_3 = index < _smelt_tmp_2;
 if !(_smelt_tmp_3) { break; }
-_smelt_tmp_4 = items.borrow().get(index).cloned().unwrap_or_else(|| smelt_number_hole()) >= 0.0;
+_smelt_tmp_4 = items.borrow()[index] >= 0.0;
 if _smelt_tmp_4 {
 return;
 } else {
@@ -1327,7 +1327,7 @@ loop {
 _smelt_tmp_4 = parts.len();
 _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
 if !(_smelt_tmp_5) { break; }
-part = parts.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| None::<JsString>);
+part = parts.borrow()[_smelt_tmp_3].clone();
 _smelt_tmp_6 = part.as_ref().is_some_and(|value| !value.is_empty());
 if _smelt_tmp_6 {
 _smelt_tmp_7 = part.expect("optional value was absent after narrowing");
@@ -1401,7 +1401,7 @@ loop {
 _smelt_tmp_4 = items.len();
 _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
 if !(_smelt_tmp_5) { break; }
-x = items.borrow().get(_smelt_tmp_3).cloned().unwrap_or_else(|| smelt_number_hole());
+x = items.borrow()[_smelt_tmp_3];
 found = x;
 _smelt_tmp_3 = _smelt_tmp_3 + 1;
 }

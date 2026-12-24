@@ -877,7 +877,7 @@ pub(crate) fn sum(xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_3 = xs.len();
     _smelt_tmp_4 = i < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    s = s + xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole());
+    s = s + xs.borrow()[i];
     i = i + 1;
     }
     return s;
@@ -891,7 +891,7 @@ pub(crate) fn reversed(xs: SmeltList<JsString>) -> JsString {
     loop {
     _smelt_tmp_5 = i >= 0;
     if !(_smelt_tmp_5) { break; }
-    out = out + &xs.borrow().get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
+    out = out + &xs.borrow()[i as usize].clone();
     i = i - 1;
     }
     return out;
@@ -911,7 +911,7 @@ pub(crate) fn adjacent_products(xs: SmeltList<f64>) -> f64 {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     _smelt_tmp_6 = i + 1;
-    _smelt_tmp_7 = xs.borrow().get(i).cloned().unwrap_or_else(|| smelt_number_hole()) * xs.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| smelt_number_hole());
+    _smelt_tmp_7 = xs.borrow()[i] * xs.borrow()[_smelt_tmp_6];
     t = t + _smelt_tmp_7;
     i = i + 1;
     }
@@ -929,7 +929,7 @@ pub(crate) fn labels() -> SmeltList<JsString> {
     loop {
     _smelt_tmp_7 = i < len;
     if !(_smelt_tmp_7) { break; }
-    _smelt_tmp_8 = JsString::from("#") + &JsString::from(smelt_number_to_string(row.get(i).cloned().unwrap_or_else(|| smelt_number_hole())));
+    _smelt_tmp_8 = JsString::from("#") + &JsString::from(smelt_number_to_string(row[i]));
     _smelt_tmp_9 = { let smelt_push_item = _smelt_tmp_8; out.push(smelt_push_item); out.len() as f64 };
     i = i + 1;
     }

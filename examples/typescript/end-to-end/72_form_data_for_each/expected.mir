@@ -104,7 +104,7 @@ fn main (FuncId(0)) -> None
     %35 = copy %33 < move %34
     switch move %35 ? bb2 : bb4
   bb2:
-    %2 = copy %32[copy %33]
+    %2 = copy %32[copy %33]!inb
     %3 = tuple_index copy %2, 1
     %4 = tuple_index move %2, 0
     %38 = "" + copy %4
@@ -133,7 +133,7 @@ fn main (FuncId(0)) -> None
     %54 = copy %52 < move %53
     switch move %54 ? bb7 : bb9
   bb7:
-    %6 = copy %51[copy %52]
+    %6 = copy %51[copy %52]!inb
     %55 = primitive_cast_string move %6
     %56 = list_push copy %5, move %55
     goto bb8
@@ -153,7 +153,7 @@ fn main (FuncId(0)) -> None
     %62 = copy %60 < move %61
     switch move %62 ? bb12 : bb14
   bb12:
-    %9 = copy %59[copy %60]
+    %9 = copy %59[copy %60]!inb
     %10 = tuple_index copy %9, 1
     %11 = tuple_index move %9, 0
     %65 = form_data_has copy %0, move %11
