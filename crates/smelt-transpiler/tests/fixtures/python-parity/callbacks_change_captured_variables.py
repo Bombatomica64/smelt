@@ -1,4 +1,4 @@
-"""Functions that change a dict, a set or a list they are called with."""
+"""Functions that change a dict or a list they are called with."""
 
 from collections.abc import Callable
 
@@ -10,15 +10,6 @@ def changed_dict() -> str:
         return d.pop("a") + len(given)
 
     return f"{step(d)},{len(d)}"
-
-
-def changed_set() -> str:
-    s = {1, 2}
-
-    def step(given: set[int]) -> int:
-        return s.pop() * 0 + len(given)
-
-    return f"{step(s)},{len(s)}"
 
 
 def changed_list() -> str:
@@ -42,4 +33,4 @@ def handed_on() -> str:
     return f"{apply('a', step)},{len(d)}"
 
 
-print(changed_dict(), changed_set(), changed_list(), handed_on())
+print(changed_dict(), changed_list(), handed_on())

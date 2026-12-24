@@ -1391,6 +1391,7 @@ impl<'mir> Analysis<'mir> {
             },
             Place::Field { base, field } => match base_ty(base)? {
                 Type::Class { name, .. } => self.field_types.get(&(*name, *field)).copied(),
+                Type::Dict(_, item) => Some(*item),
                 _ => None,
             },
             Place::Global { .. } => None,

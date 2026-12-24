@@ -246,12 +246,9 @@ mod tests {
         let (written, left) = optimized("n = 5; return x;", "step(n)")?;
         let (read_only, _) = optimized("return x + n;", "step(n)")?;
         assert_eq!(left, 0, "{written}");
-        let lines = |text: &str| text.lines().count();
-        assert_eq!(
-            lines(&written),
-            lines(&read_only) + 2,
-            "{written}\n{read_only}"
-        );
+        let reads_in_call = |text: &str| text.contains("(copy %1)");
+        assert!(!reads_in_call(&written), "{written}");
+        assert!(reads_in_call(&read_only), "{read_only}");
         Ok(())
     }
 }

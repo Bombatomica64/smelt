@@ -49,9 +49,11 @@ impl ModuleBuilder<'_> {
         let set = map_key_ty.is_none();
         let key_ty = map_key_ty.unwrap_or(value_ty);
         let undefined_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
+        let param_tys = [value_ty, key_ty, collection_ty];
+        self.type_rest_from_fixed_arguments(callback_argument, &param_tys);
         let callback = self.callback_argument_with_return_hint(
             callback_argument,
-            &[value_ty, key_ty, collection_ty],
+            &param_tys,
             undefined_ty,
             "collection forEach callback",
             body,
