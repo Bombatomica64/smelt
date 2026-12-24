@@ -94,3 +94,24 @@ if (log.length > 0) {
 console.log(total(), currentStage());
 console.log(describe("a<foo"), describe("42"), isMark(Symbol("mark")));
 console.log(log.join(","));
+
+// An operator that throws, whose result nothing reads.
+function throwing(big: bigint, zero: bigint, which: number): string {
+  try {
+    if (which === 0) {
+      const quotient = big / zero;
+    } else if (which === 1) {
+      const rest = big % zero;
+    } else if (which === 2) {
+      const power = big ** (zero - 1n);
+    } else if (which === 3) {
+      const mixed = (big as any) + 1;
+    } else {
+      const fine = big * zero;
+    }
+    return "nothing";
+  } catch (error) {
+    return error instanceof RangeError ? "RangeError" : "TypeError";
+  }
+}
+console.log([0, 1, 2, 3, 4].map((which) => throwing(2n, 0n, which)).join(","));

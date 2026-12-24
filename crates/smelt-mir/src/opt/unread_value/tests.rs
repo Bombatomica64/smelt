@@ -265,6 +265,11 @@ fn an_operator_on_primitives_goes() {
     }
     for body in [
         "const t = big / big;",
+        "const t = big % big;",
+        "const t = big ** big;",
+        "const t = big + 1n;",
+        "const t = (big as any) + n;",
+        "const t = -big;",
         "const t = r + n;",
         "const t = r * 2;",
         "const t = r < n;",
