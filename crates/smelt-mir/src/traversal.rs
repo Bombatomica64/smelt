@@ -387,6 +387,14 @@ impl Operand {
         }
     }
 
+    /// The place this operand reads, in rewritable form; see [`Self::place`].
+    pub const fn place_mut(&mut self) -> Option<&mut Place> {
+        match self {
+            Self::Copy(place) | Self::Move(place) => Some(place),
+            Self::Const(_) => None,
+        }
+    }
+
     /// The local this operand reads directly, ignoring projections.
     #[must_use]
     pub const fn local(&self) -> Option<LocalId> {

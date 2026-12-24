@@ -11,27 +11,38 @@
     reason = "a lowering failure or a missing function is a failed test, reported with its MIR"
 )]
 
-use crate::{format_compact, lower_hir, opt, validate};
+use super::InBoundsReads;
+use crate::{Mir, Operand, Place, Rvalue, Statement, format_compact, lower_hir, opt, validate};
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
-/// The MIR text of the function `name` of `source`, optimized.
-fn optimized_function(source: &str, name: &str) -> String {
+/// `source`, lowered and optimized.
+fn optimized(source: &str) -> Mir {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
         .unwrap_or_else(|error| panic!("HIR lowering failed: {error:?}"));
     let mut mir =
         lower_hir(&ctx.krate).unwrap_or_else(|error| panic!("MIR lowering failed: {error:?}"));
     opt::optimize(&mut mir);
-    let errors = validate(&mir);
+    mir
+}
+
+/// The text of the function `name` of `mir`, which has to be valid.
+fn function_text(mir: &Mir, name: &str) -> String {
+    let errors = validate(mir);
     assert!(errors.is_empty(), "invalid MIR: {errors:?}");
-    let text = format_compact(&mir);
+    let text = format_compact(mir);
     let header = format!("fn {name} ");
     let body = text
         .split("\n\n")
         .find(|chunk| chunk.trim_start().starts_with(&header))
         .unwrap_or_else(|| panic!("no function {name} in:\n{text}"));
     body.to_owned()
+}
+
+/// The MIR text of the function `name` of `source`, optimized.
+fn optimized_function(source: &str, name: &str) -> String {
+    function_text(&optimized(source), name)
 }
 
 /// Asserts the function `name` of `source` has exactly `expected` proven reads.
@@ -474,4 +485,286 @@ fn constant_index_past_what_is_tested_stays_total() {
     ] {
         assert_constant_reads(body, 0);
     }
+}
+
+/// Asserts that a function of `xs`, `ys` and `n` with `body` has `reads` proven
+/// reads and `stores` proven stores.
+fn assert_marks(body: &str, reads: usize, stores: usize) {
+    let source = format!(
+        "export function run(xs: number[], ys: number[], n: number): number {{ {body} return 0; }}\n"
+    );
+    let text = optimized_function(&source, "run");
+    // `xs[i]!inb = value` against `dest = copy xs[i]!inb`.
+    let stored = text.matches("!inb = ").count();
+    let read = text.replace("!inb = ", " = ").matches("!inb").count();
+    assert_eq!((read, stored), (reads, stores), "{body}\n{text}");
+}
+
+/// A store into a slot that a guard proves is there.
+#[test]
+fn store_behind_its_guard_is_in_bounds() {
+    for (body, reads, stores) in [
+        ("for (let i = 0; i < xs.length; i++) xs[i] = i;", 0, 1),
+        ("if (xs.length > 2) { xs[2] = 1; xs[0] = 1; }", 0, 2),
+        ("const zs = [1, 2, 3]; zs[2] = n;", 0, 1),
+        // The value is read before the store, at an index of its own.
+        (
+            "for (let i = 0; i + 1 < xs.length; i++) xs[i] = xs[i + 1];",
+            1,
+            1,
+        ),
+        (
+            "for (let i = 0; i < xs.length; i++) { if (i < ys.length) ys[i] = xs[i]; }",
+            1,
+            1,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: a store at the length appends, and one past it fills the
+/// gap, so neither is to an element.
+#[test]
+fn store_at_the_end_or_past_it_stays_total() {
+    for body in [
+        "xs[xs.length] = 1;",
+        "xs[xs.length + 1] = 1;",
+        "for (let i = 0; i <= xs.length && i < 9; i++) xs[i] = i;",
+        "if (xs.length > 2) xs[3] = 1;",
+        "xs[0] = 1;",
+        "const zs = [1, 2, 3]; zs[3] = n;",
+        "const zs: number[] = []; for (let i = 0; i < 4; i++) zs[i] = i;",
+        "for (let i = -1; i < xs.length; i++) xs[i] = 1;",
+        "if (n < xs.length) xs[n] = 1;",
+    ] {
+        assert_marks(body, 0, 0);
+    }
+}
+
+/// A store to an element leaves every length as it was, also that of a list that
+/// may be the same one.
+#[test]
+fn store_to_an_element_keeps_the_lengths() {
+    for (body, reads, stores) in [
+        (
+            "for (let i = 0; i < xs.length; i++) { xs[i] = 1; n += xs[i]; }",
+            1,
+            1,
+        ),
+        (
+            "const zs = xs; for (let i = 0; i < xs.length; i++) { zs[i] = 1; n += xs[i]; }",
+            1,
+            1,
+        ),
+        (
+            "if (xs.length > 3 && ys.length > 3) { xs[3] = 1; ys[3] = 2; n = xs[0] + ys[0]; }",
+            2,
+            2,
+        ),
+        (
+            "const k = xs.length; for (let i = 0, j = k - 1; i < j; i++, j--) { const t = xs[i]; xs[i] = xs[j]; xs[j] = t; }",
+            2,
+            2,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: a store that may append says that the lists it can reach
+/// have a new length, and the upper bound another list had is gone.
+#[test]
+fn store_that_may_append_forgets_the_lengths() {
+    let program = |store: &str| {
+        format!(
+            "const k = ys.length; if (xs.length <= k) {{ {store} for (let i = 0; i < xs.length; i++) n += ys[i]; }}"
+        )
+    };
+    assert_marks(&program("xs[xs.length] = 1;"), 0, 0);
+    assert_marks(&program("if (n > 0) xs[0] = 1;"), 0, 0);
+    assert_marks(&program("if (xs.length > 0) xs[0] = 1;"), 1, 1);
+}
+
+/// JavaScript finds the slot after it computes the value, so what the value does
+/// to the list counts.
+#[test]
+fn store_asks_after_its_value_is_computed() {
+    let program = |value: &str| {
+        format!(
+            "const cut = (): number => {{ xs.pop(); return 1; }}; for (let i = 0; i < xs.length; i++) xs[i] = {value};"
+        )
+    };
+    assert_marks(&program("cut()"), 0, 0);
+    assert_marks(&program("xs.pop() ?? 0"), 0, 0);
+    assert_marks(&program("i"), 0, 1);
+}
+
+/// The same where one statement does both. Lowering computes such a value in a
+/// temporary first, so the test puts it into the store.
+#[test]
+fn store_whose_own_value_resizes_the_list_stays_total() {
+    let mut mir = optimized(
+        "export function run(xs: (number | undefined)[]): void { for (let i = 0; i < xs.length; i++) xs[i] = xs.pop(); }\n",
+    );
+    let mut joined = false;
+    for block in mir
+        .functions
+        .iter_mut()
+        .flat_map(|function| &mut function.blocks)
+    {
+        let Some(position) = block.statements.windows(2).position(|pair| {
+            matches!(
+                pair,
+                [
+                    Statement::Assign { dest, .. },
+                    Statement::AssignPlace {
+                        place: Place::Index { .. },
+                        value: Rvalue::Use(Operand::Move(Place::Local(moved))),
+                    },
+                ] if dest == moved
+            )
+        }) else {
+            continue;
+        };
+        let before = block.statements.remove(position);
+        if let Statement::Assign { value: popped, .. } = before
+            && let Some(Statement::AssignPlace { value, .. }) = block.statements.get_mut(position)
+        {
+            *value = popped;
+            joined = true;
+        }
+    }
+    assert!(joined, "no value to put into its store");
+    InBoundsReads.run(&mut mir);
+    let text = function_text(&mir, "run");
+    assert!(text.contains("] = list_pop"), "{text}");
+    assert!(!text.contains("!inb"), "{text}");
+}
+
+/// `%`, `&`, `>>`, `>>>` and a rounded `/` stay below an operand that is not
+/// negative.
+#[test]
+fn operators_that_shrink_keep_an_index_in_bounds() {
+    for (body, reads, stores) in [
+        (
+            "for (let i = 0; i < xs.length; i++) n += xs[Math.floor(i / 2)];",
+            1,
+            0,
+        ),
+        (
+            "for (let i = 0; i < xs.length; i++) n += xs[Math.trunc(i / 3)];",
+            1,
+            0,
+        ),
+        (
+            "for (let i = 0; i < xs.length; i++) n += xs[i >>> 1];",
+            1,
+            0,
+        ),
+        ("for (let i = 0; i < xs.length; i++) xs[i % 4] = 1;", 0, 1),
+        (
+            "const zs = [1, 2, 3, 4]; for (let i = 0; i < 99; i++) zs[i % 4] = i;",
+            0,
+            1,
+        ),
+        (
+            "const zs = [1, 2, 3, 4]; for (let i = -9; i < 99; i++) zs[i & 3] = i;",
+            0,
+            1,
+        ),
+        (
+            "const zs = [1, 2, 3, 4]; for (let i = 0; i < zs.length; i++) n += zs[i >> 1];",
+            1,
+            0,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: an operand of the wrong sign, a divisor that may be 0, a
+/// limit one too high, and a shift of a value that may not be an int32.
+#[test]
+fn operators_that_do_not_shrink_stay_total() {
+    for body in [
+        "const zs = [1, 2, 3, 4]; for (let i = -9; i < 99; i++) zs[i % 4] = i;",
+        "const zs = [1, 2, 3, 4]; for (let i = 0; i < 99; i++) zs[i % 5] = i;",
+        "const zs = [1, 2, 3, 4]; for (let i = 0; i < 99; i++) zs[i & 7] = i;",
+        "const zs = [1, 2, 3, 4]; for (let i = -9; i < 99; i++) zs[i & -4] = i;",
+        "for (let i = 0; i < 99; i++) xs[i % xs.length] = i;",
+        "for (let i = -1; i < xs.length; i++) n += xs[Math.floor(i / 2)];",
+        "for (let i = -1; i < xs.length; i++) n += xs[i >> 1];",
+        "for (let i = 0; i < xs.length; i++) n += xs[i / 2];",
+        "for (let i = 0; i <= xs.length; i++) n += xs[Math.floor(i / 2)];",
+        "for (let i = 0; i < 9; i++) n += xs[xs.length >>> 1];",
+    ] {
+        assert_marks(body, 0, 0);
+    }
+}
+
+/// A list made with a length has it, so a loop up to that length stores into it.
+#[test]
+fn list_made_with_a_length_has_it() {
+    for (body, reads, stores) in [
+        (
+            "const zs = new Array<number>(xs.length); for (let i = 0; i < xs.length; i++) zs[i] = xs[i];",
+            1,
+            1,
+        ),
+        (
+            // From 0 up, another pass makes this a loop of pushes.
+            "const k = ys.length; const zs: number[] = Array(k); for (let i = 1; i < k; i++) zs[i] = i;",
+            0,
+            1,
+        ),
+        (
+            "const zs = new Array<number>(2); zs[0] = 1; zs[1] = 2;",
+            0,
+            2,
+        ),
+    ] {
+        assert_marks(body, reads, stores);
+    }
+}
+
+/// Negative controls: one past that length, a length that may be a fraction or
+/// negative, and a list that is cut after it is made.
+#[test]
+fn list_made_with_another_length_stays_total() {
+    for body in [
+        "const zs = new Array<number>(2); zs[2] = 1;",
+        "const zs = new Array<number>(n); zs[0] = 1;",
+        "const zs = new Array<number>(n); for (let i = 0; i < n; i++) zs[i] = 1;",
+        "const zs = new Array<number>(xs.length); for (let i = 0; i <= xs.length; i++) zs[i] = 1;",
+        "const zs = new Array<number>(xs.length); zs.pop(); for (let i = 0; i < xs.length; i++) zs[i] = 1;",
+        "const zs = new Array<number>(xs.length); xs.push(1); for (let i = 0; i < xs.length; i++) zs[i] = 1;",
+        "const zs: number[] = Array.from({ length: xs.length - 3 }); for (let i = 3; i < xs.length; i++) zs[i] = 1;",
+        // `zs` is empty where `k` is negative, and its length does not say that `k` is not.
+        "const k = xs.length - 3; const zs: number[] = Array.from({ length: k }); n = zs.length + xs[k];",
+    ] {
+        assert_marks(body, 0, 0);
+    }
+}
+
+/// Negative control: a temporary that holds any `number` may be negative, so
+/// what is left after taking it off is not below the length.
+#[test]
+fn length_less_an_unproven_number_bounds_nothing() {
+    let program = |taken: &str| {
+        format!("for (let i = 0; i < 9; i++) if (i < xs.length - {taken}) n += xs[i];")
+    };
+    assert_marks(&program("n * 2"), 0, 0);
+    assert_marks(&program("2"), 1, 0);
+}
+
+/// Negative control: an object behind `any` has any `length`, a negative one
+/// included, which `Array.from` takes as 0.
+#[test]
+fn length_of_an_erased_value_is_not_an_integer() {
+    assert_proven(
+        "export function run(v: any): number { const zs: number[] = Array.from({ length: v.length }); let s = 0; for (let i = 0; i < v.length; i++) { zs[i] = i; s += zs[i]; } return s; }\n",
+        "run",
+        0,
+    );
 }

@@ -422,7 +422,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The equality of `op` between two erased operands, before its negation.
-    fn erased_equality_text(
+    pub(super) fn erased_equality_text(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
@@ -1778,7 +1778,7 @@ impl FunctionEmitter<'_> {
     /// This is the type-level half of the identity rule; whether the chosen Rust
     /// representation can actually *observe* that identity is a separate
     /// question answered by [`Self::reference_identity_expr`].
-    fn is_reference_type(&self, ty: TypeId) -> bool {
+    pub(super) fn is_reference_type(&self, ty: TypeId) -> bool {
         matches!(
             self.mir.types.get(ty),
             Some(
@@ -1929,14 +1929,28 @@ impl FunctionEmitter<'_> {
     /// adopted view, `SmeltRecord::smelt_adopt_typed`) is read by its erased
     /// object id, which is the dictionary's space; any other pair by
     /// [`Self::reference_identity_expr`].
-    fn identity_against(&self, text: &RustExpr, ty: TypeId, other: TypeId) -> Option<RustExpr> {
-        let is_record = matches!(self.mir.types.get(ty), Some(Type::Class { name, .. }) if self.context.is_reference_class(*name));
+    pub(super) fn identity_against(
+        &self,
+        text: &RustExpr,
+        ty: TypeId,
+        other: TypeId,
+    ) -> Option<RustExpr> {
+        let record = match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => Some(*name),
+            _ => None,
+        };
         let against_dictionary = matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key));
-        if is_record && against_dictionary && self.context.demand().has(Need::Unknown) {
-            return Some(RustExpr::atom(format!(
-                "smelt_reference_object_identity(&({text}).0)",
-                text = text.delimited()
-            )));
+        if let Some(name) = record
+            && against_dictionary
+            && self.context.demand().has(Need::Unknown)
+        {
+            return Some(RustExpr::atom(
+                crate::function_identity::reference_object_id(
+                    self.context,
+                    name,
+                    &format!("({})", text.delimited()),
+                ),
+            ));
         }
         self.reference_identity_expr(text, ty)
     }
@@ -2849,6 +2863,9 @@ impl FunctionEmitter<'_> {
         if let Some(text) = self.lifted_param_absence_expr(op, lhs, rhs)? {
             return Ok(text);
         }
+        if let Some(text) = self.function_token_equality_expr(op, lhs, rhs)? {
+            return Ok(text);
+        }
         if let Some(text) = self.optional_pair_equality_expr(op, lhs, rhs, dest_ty)? {
             return Ok(text);
         }
@@ -2868,9 +2885,6 @@ impl FunctionEmitter<'_> {
             return Ok(text);
         }
         if let Some(text) = self.unknown_binary_expr(op, lhs, rhs)? {
-            return Ok(text);
-        }
-        if let Some(text) = self.function_token_equality_expr(op, lhs, rhs)? {
             return Ok(text);
         }
         if let Some(text) = self.strict_identity_expr(op, lhs, rhs)? {

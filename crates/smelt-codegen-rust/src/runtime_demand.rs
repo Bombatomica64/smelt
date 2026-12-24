@@ -31,7 +31,9 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::reachable_types::ReachableTypes;
-use crate::stdlib::{has_python, module_hash_set_key_safe, stdlib_class_of_class_symbol};
+use crate::stdlib::{
+    has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,
+};
 
 /// Declares [`Need`] and [`Need::ALL`] from one list, so the list of every
 /// variant cannot miss one: a variant added to the enum is in `ALL` by
@@ -334,6 +336,8 @@ declare_needs! {
     UnknownAssign,
     /// A run-time `new RegExp(p)`.
     RegExpCompile,
+    /// A regex literal, or a `new RegExp` of two literal texts.
+    RegexpLiterals,
     /// Vitest mocks and asymmetric matchers.
     VitestMock,
     /// The generated test runner (`crate::test_plan`).
@@ -673,6 +677,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::UriDecode, &[Need::Unknown, Need::UriEncode]),
     (Need::Base64, &[Need::Unknown]),
     (Need::RegExpCompile, &[Need::Unknown]),
+    (Need::RegexpLiterals, &[Need::DepRegress]),
     (Need::UrlThrowing, &[Need::Unknown, Need::Url]),
     (
         Need::TypedArrayViewChecked,
@@ -1162,6 +1167,14 @@ impl RuntimeDemand {
         // unions no position holds), and each enum is written against what its
         // arms are. So the types inside every union count too.
         if demand.has(Need::Unknown) {
+            // An erased value read as an `int32` is checked by the trait.
+            if mir
+                .types
+                .lookup(&Type::FixedInt(smelt_hir::IntWidth::I32))
+                .is_some()
+            {
+                demand.add(Need::Int32Values);
+            }
             let with_unions = ReachableTypes::of_with_unions(mir);
             demand.scan_types(mir, &with_unions);
             demand.close();
@@ -1788,6 +1801,11 @@ impl RuntimeDemand {
     ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
+        if let Rvalue::ExternalClassInstance { class, args } = value
+            && regexp_literal(mir, *class, args).is_some()
+        {
+            self.add(Need::RegexpLiterals);
+        }
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }

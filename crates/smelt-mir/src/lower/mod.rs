@@ -1061,9 +1061,15 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // appends to blocks only, so the positions `facts` recorded still hold.
     passes::wide_reads::keep_declared_types(mir, facts);
     // Requires: every body lowered, with the statement positions `facts`
-    // recorded (nothing has rewritten a body yet). Establishes: a use of a list
-    // inside a `try` that may find a foreign value is preceded by a `ListCheck`,
-    // and `facts` hold for the blocks it split.
+    // recorded. Establishes: every default value of a record ends, a constructor's
+    // settled fields are in its struct literal, a read of a field that may be unset
+    // is an optional or preceded by a check that can throw, and `facts` hold for
+    // the statements and blocks it added. First, because it changes the types of
+    // fields and of the locals that hold what was read from them.
+    passes::unset_fields::store_unset_fields(mir, facts)?;
+    // Requires: every body lowered, with the statement positions `facts` hold.
+    // Establishes: a use of a list inside a `try` that may find a foreign value
+    // is preceded by a `ListCheck`, and `facts` hold for the blocks it split.
     passes::list_checks::check_list_reads(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: a member read
     // of an erased value inside a `try` has the handler's unwind edge, and

@@ -197,8 +197,15 @@ fn smelt_number_format_checked(method: &str, value: f64, argument: Option<f64>) 
 #[derive(Default)]
 struct SmeltFunctionToken(Option<(usize, Box<dyn SmeltFunctionAllocation>)>);
 /// A weak handle on a function allocation of any signature, clonable behind a box.
-trait SmeltFunctionAllocation { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>; }
-impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) } }
+trait SmeltFunctionAllocation {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>;
+    /// The object id of the allocation, while something holds it.
+    fn object_id(&self) -> Option<usize>;
+}
+impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) }
+    fn object_id(&self) -> Option<usize> { self.upgrade().map(|allocation| smelt_reference_object_identity(&allocation)) }
+}
 #[allow(dead_code)]
 impl SmeltFunctionToken {
     /// The token of the function `function`.
@@ -207,6 +214,9 @@ impl SmeltFunctionToken {
     fn of_borrowed<F: ?Sized>(function: &F) -> Self { Self(Some((::std::ptr::from_ref(function).cast::<()>() as usize, Box::new(::std::rc::Weak::<()>::new())))) }
     /// The identity key of the function, or `None` for a record no function built.
     fn key(&self) -> Option<usize> { self.0.as_ref().map(|(key, _)| *key) }
+    /// The object id of the record in `cell`: that of what it was built from,
+    /// which is the same object, or its own.
+    fn object_id_or<T: ?Sized + 'static>(&self, cell: &::std::rc::Rc<T>) -> usize { self.0.as_ref().and_then(|(_, allocation)| allocation.object_id()).unwrap_or_else(|| smelt_reference_object_identity(cell)) }
 }
 impl Clone for SmeltFunctionToken { fn clone(&self) -> Self { Self(self.0.as_ref().map(|(key, allocation)| (*key, allocation.clone_box()))) } }
 impl ::std::fmt::Debug for SmeltFunctionToken { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("[Function]") } }
@@ -5242,14 +5252,20 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);

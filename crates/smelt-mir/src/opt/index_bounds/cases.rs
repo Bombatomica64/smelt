@@ -15,6 +15,7 @@ use proptest::test_runner::RngSeed;
 use serde_json::Value;
 use smelt_hir::BinOp;
 
+use super::shrink::{Operation, cut, shrink};
 use super::transfer::assume_comparison;
 use super::zone::{Fact, Reached, Unreachable, Var, ZERO, Zone, fact};
 
@@ -82,6 +83,20 @@ impl Names {
         if let Some(forgotten) = step.get("forget") {
             zone.forget(self.var(forgotten));
             return Ok(());
+        }
+        if let Some(made) = step.get("make") {
+            let operation = match made[2].as_str() {
+                Some("%") => Operation::Remainder,
+                Some("/") => Operation::Quotient,
+                Some(">>") => Operation::Shift,
+                Some("&") => Operation::Mask,
+                other => panic!("unknown operator: {other:?}"),
+            };
+            let (left, right) = (self.operand(&made[1]), self.operand(&made[3]));
+            return shrink(zone, self.var(&made[0]), operation, left, right);
+        }
+        if let Some(copied) = step.get("int32") {
+            return cut(zone, self.var(&copied[0]), self.operand(&copied[1]));
         }
         let Some(guard) = step.get("guard") else {
             panic!("unknown step: {step}");

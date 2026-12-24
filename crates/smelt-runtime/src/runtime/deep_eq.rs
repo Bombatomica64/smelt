@@ -65,6 +65,11 @@ impl<T: SmeltDeepEq + ?Sized> SmeltDeepEq for &T {
 impl SmeltDeepEq for f64 {
     fn smelt_deep_eq(&self, other: &Self, _seen: &mut SmeltDeepSeen) -> bool { self == other || (self.is_nan() && other.is_nan()) }
 }
+// @smelt:if int32_values
+impl SmeltDeepEq for i32 {
+    fn smelt_deep_eq(&self, other: &Self, _seen: &mut SmeltDeepSeen) -> bool { self == other }
+}
+// @smelt:end
 impl SmeltDeepEq for bool {
     fn smelt_deep_eq(&self, other: &Self, _seen: &mut SmeltDeepSeen) -> bool { self == other }
 }

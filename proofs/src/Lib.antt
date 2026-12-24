@@ -6,6 +6,7 @@ pub mod Cases
 pub mod Closure
 pub mod Complete
 pub mod Cycle
+pub mod Default
 pub mod Differ
 pub mod Fact
 pub mod Flow
@@ -14,5 +15,7 @@ pub mod Int32
 pub mod Integers
 pub mod Interval
 pub mod Point
+pub mod Shrink
+pub mod Store
 pub mod Sum
 pub mod Table

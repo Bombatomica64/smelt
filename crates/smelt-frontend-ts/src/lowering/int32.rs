@@ -76,6 +76,7 @@ use super::ModuleBuilder;
 use crate::SmeltError;
 
 mod containers;
+mod literals;
 mod records;
 #[cfg(test)]
 mod shared_cases;
@@ -1148,6 +1149,7 @@ impl ModuleBuilder<'_> {
                     return self.int32_store(body, value, place, &refined);
                 }
                 self.check_int32_flow(body, value, *ty, walk.records, &refined)?;
+                self.type_int32_literal(body, value, *ty, walk.records, &refined)?;
             }
             Slot::CopiedInto(ty) => {
                 let refined = self.refinements(body, walk);

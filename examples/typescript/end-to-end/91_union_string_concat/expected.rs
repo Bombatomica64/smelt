@@ -5204,14 +5204,20 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -5731,7 +5737,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_9 = _smelt_tmp_13 + &JsString::from("-tail");
     }
     { let smelt_assign_index = 0; let smelt_assign_value = SmeltUnion2::M0(_smelt_tmp_9); let smelt_assign_len = buffer.len(); if smelt_assign_index < smelt_assign_len { buffer.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { buffer.borrow_mut().resize_with(smelt_assign_index, || SmeltUnion2::M0(JsString::new())); } buffer.borrow_mut().push(smelt_assign_value); } }
-    __smelt_held_1 = buffer.borrow().get(0).cloned().unwrap_or_else(|| SmeltUnion2::M0(JsString::new()));
+    __smelt_held_1 = buffer.borrow()[0].clone();
     _smelt_tmp_15 = matches!(__smelt_held_1, SmeltUnion2::M0(_));
     if _smelt_tmp_15 {
     _smelt_tmp_17 = match __smelt_held_1 { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("string", "object") };
@@ -5742,7 +5748,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_16 = _smelt_tmp_20 + &JsString::from("!");
     }
     { let smelt_assign_index = 0; let smelt_assign_value = SmeltUnion2::M0(_smelt_tmp_16); let smelt_assign_len = buffer.len(); if smelt_assign_index < smelt_assign_len { buffer.borrow_mut()[smelt_assign_index] = smelt_assign_value; } else { if smelt_assign_index > smelt_assign_len { buffer.borrow_mut().resize_with(smelt_assign_index, || SmeltUnion2::M0(JsString::new())); } buffer.borrow_mut().push(smelt_assign_value); } }
-    let _ = { smelt_console_log(format_args!("{}", buffer.borrow().get(0).cloned().unwrap_or_else(|| SmeltUnion2::M0(JsString::new())).into_smelt_unknown())); };
+    let _ = { smelt_console_log(format_args!("{}", buffer.borrow()[0].clone().into_smelt_unknown())); };
     joined = match buffer.borrow().get(0).cloned().unwrap_or_else(|| SmeltUnion2::M0(JsString::new())).clone().into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) } + &JsString::from(" and more");
     let _ = { smelt_console_log(format_args!("{}", joined)); };
     _smelt_tmp_25 = JsString::from("prefix:") + &match buffer.borrow().get(0).cloned().unwrap_or_else(|| SmeltUnion2::M0(JsString::new())).clone().into_smelt_unknown() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };

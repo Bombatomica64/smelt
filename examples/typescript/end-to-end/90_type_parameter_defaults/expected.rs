@@ -988,8 +988,7 @@ impl<T: Clone + Default + 'static, U: Clone + Default + 'static, V: Clone + Defa
 
 impl Holder {
     fn new(slot: Slot<bool, JsString, f64>) -> Self {
-    let mut this: Self = Holder { slot: Default::default() };
-    this.slot = slot;
+    let this: Self = Holder { slot: slot };
     return this;
     }
     fn describe(&self) -> JsString {

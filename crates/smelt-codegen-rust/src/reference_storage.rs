@@ -630,6 +630,9 @@ pub(crate) fn emit_reference_record_storage(
             "None"
         } else if wrapped_view {
             "Some(smelt_js_hash_one(&(self.smelt_identity() as usize)))"
+        } else if function_token {
+            // Two records built from one object are equal, so they hash as it.
+            "Some(smelt_js_hash_one(&self.0.borrow()._smelt_function.key().unwrap_or(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         } else {
             "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
         };
@@ -735,7 +738,10 @@ pub(crate) fn emit_reference_record_storage(
     if needs_unknown && emitter::live_view::is_live_record(mir, context, *declared_name) {
         // A live record erases to a view of itself and is recovered from one
         // (see `emitter::live_view`).
-        let live_view = "SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&self.0), self))";
+        let live_view = &format!(
+            "SmeltUnknown::Object(SmeltObject::smelt_live_view({}, self))",
+            crate::function_identity::reference_object_id(context, *declared_name, "self")
+        );
         if view_target {
             // The handle may hold another record's cell, which erases as that
             // record (all of its properties, its own identity): the trait
@@ -1048,9 +1054,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 // One shared cell is one JavaScript object, so the erased id is
                 // derived from the cell address rather than minted fresh; see
                 // `smelt_reference_object_identity` in the prelude.
-                fn_writer.line(
-                    "let __smelt_id = smelt_reference_object_identity(&self.0);",
-                );
+                fn_writer.line(format!(
+                    "let __smelt_id = {};",
+                    crate::function_identity::reference_object_id(context, class, "self")
+                ));
                 // The prototype members are collected BEFORE the cell is
                 // borrowed: each adapter clones the handle, and taking the
                 // `Ref` first would not conflict but reads worse than keeping

@@ -2,11 +2,12 @@
 //!
 //! A hand port of `for (let i = 0; i < xs.length; i++) s += xs[i]` writes
 //! `xs[i]`, not `xs.get(i).cloned().unwrap_or(undefined)`: the loop proves the
-//! index in range. This pass makes that proof.
+//! index in range. This pass makes that proof. It makes the same one for a store
+//! `xs[i] = v`, which appends at the length and leaves a gap past it.
 //!
 //! # Requirements
 //!
-//! * **Behavioral.** A list read is marked [`crate::IndexBounds::ProvenInBounds`]
+//! * **Behavioral.** A list read or store is marked [`crate::IndexBounds::ProvenInBounds`]
 //!   only when, on every run reaching it, its index is an integer with
 //!   `0 <= index <= len(list) - 1`. There `Vec::get(i).cloned().unwrap_or_else(missing)`
 //!   and `vec[i].clone()` return the same value (an in-range hole is the hole
@@ -27,20 +28,20 @@
 //! 3. A forward dataflow ([`flow`]) carries them along the control-flow graph:
 //!    merges keep what every incoming state gives, loop heads what every
 //!    iteration keeps.
-//! 4. A read `xs[i]` is in bounds where `0 - i <= 0` and `i - len xs <= -1`.
+//! 4. A read or store at `xs[i]` is in bounds where `0 - i <= 0` and `i - len xs <= -1`.
 //!
-//! The rules of [`zone`] and [`flow`] are proved in `AnTT` on a model of them
+//! The rules of [`zone`], [`shrink`] and [`flow`] are proved in `AnTT` on a model of them
 //! (`docs/antt-proofs.md`). Trusted are the translation in [`transfer`], its
 //! kill rules, and that this code does what the model does.
 //!
 //! # What is not handled (left `Total`)
 //!
-//! Python bodies, generators, string reads, stores (`xs[i] = v`), reads with an
-//! unproven `number`, `Math.floor` midpoints and multiplications (not integer
-//! forms `IntegerRange` proves), lists reached through a field, and any read
+//! Python bodies, generators, string reads, reads and stores with an unproven
+//! `number`, `Math.floor` midpoints, lists reached through a field, and any read
 //! inside a fused dictionary update.
 
 mod flow;
+mod shrink;
 mod transfer;
 mod zone;
 
@@ -62,7 +63,7 @@ use smelt_hir::{Language, TypeInterner};
 pub struct InBoundsReads;
 
 impl InBoundsReads {
-    /// Marks every provably in-bounds list read of every TypeScript body.
+    /// Marks every provably in-bounds list read and store of every TypeScript body.
     /// Returns whether there was one.
     pub fn run(self, mir: &mut Mir) -> bool {
         let escapes = analyze_list_escapes(mir);

@@ -137,11 +137,14 @@ fn smelt_print_failed(error: &::std::io::Error) -> ! {
     let text = error.to_string();
     let reason = text.split(" (os error").next().unwrap_or_default();
     let message = format!("[Errno {}] {reason}", error.raw_os_error().unwrap_or_default());
-// @smelt:if panic_route
-    if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) > 0 { smelt_panic_throw(message.into()); }
+    let classes: &'static [&'static str] = if error.kind() == ::std::io::ErrorKind::BrokenPipe { &["BrokenPipeError", "ConnectionError", "OSError", "Exception", "BaseException"] } else { &["OSError", "Exception", "BaseException"] };
+// @smelt:if panic_route & py_exception
+    if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) > 0 { smelt_panic_throw(SmeltPyException::new(classes, vec![SmeltPyException::arg(&message)]).into_error()); }
 // @smelt:end
-    let class = if error.kind() == ::std::io::ErrorKind::BrokenPipe { "BrokenPipeError" } else { "OSError" };
-    let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("{class}: {message}\n"));
+// @smelt:if panic_route & !py_exception
+//=     if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) > 0 { smelt_panic_throw(message.into()); }
+// @smelt:end
+    let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("{}: {message}\n", classes[0]));
     ::std::process::exit(120)
 }
 

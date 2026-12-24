@@ -1161,14 +1161,24 @@ impl FunctionEmitter<'_> {
             .filter(|ty| {
                 *ty != target_ty
                     && *ty != source_ty
-                    && crate::generic_bindings::injects(
-                        self.mir,
-                        self.function.language,
-                        source_ty,
-                        *ty,
-                    )
+                    && (self.is_int32_argument(source_ty, *ty)
+                        || crate::generic_bindings::injects(
+                            self.mir,
+                            self.function.language,
+                            source_ty,
+                            *ty,
+                        ))
             })
             .map(StaticArgumentKind::AtType))
+    }
+
+    /// Whether a number is handed to a parameter that is an `int32`, or an
+    /// optional one, in the instance built (`new Box<int32>(4)`): it is converted
+    /// there, as an argument of a method of that instance is.
+    fn is_int32_argument(&self, source_ty: TypeId, target_ty: TypeId) -> bool {
+        let slot = smelt_hir::type_normalize::peel_optional(&self.mir.types, target_ty).0;
+        matches!(self.mir.types.get(source_ty), Some(Type::Float | Type::Int))
+            && matches!(self.mir.types.get(slot), Some(Type::FixedInt(_)))
     }
 
     /// How the argument for `function`'s parameter `index` crosses, in a call

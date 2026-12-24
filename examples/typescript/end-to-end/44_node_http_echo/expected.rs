@@ -5624,14 +5624,20 @@ impl PartialEq for SmeltRegExp { fn eq(&self, other: &Self) -> bool { self.sourc
 #[allow(dead_code)]
 impl SmeltRegExp {
     pub fn new(source: impl ::std::fmt::Display, flags: impl ::std::fmt::Display) -> Self {
-        let (source, flags) = (Self::escape_pattern_source(source.to_string()), flags.to_string());
+        let source = Self::escape_pattern_source(source.to_string());
+        let mut flags: Vec<char> = flags.to_string().chars().collect();
+        flags.sort_unstable();
+        let flags = String::from_iter(flags);
         Self { id: smelt_next_object_id(), source: source.into(), flags: flags.into(), last_index: ::std::rc::Rc::new(::std::cell::RefCell::new(0)), compiled: ::std::rc::Rc::default() }
     }
     fn escape_pattern_source(source: String) -> String {
-        if !source.contains('/') { return source; }
+        if source.is_empty() { return "(?:)".to_owned(); }
+        if !source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) { return source; }
         let mut escaped = String::with_capacity(source.len() + 2);
         let (mut in_class, mut after_backslash) = (false, false);
         for ch in source.chars() {
+            let terminator = match ch { '\n' => "n", '\r' => "r", '\u{2028}' => "u2028", '\u{2029}' => "u2029", _ => "" };
+            if !terminator.is_empty() { if !after_backslash { escaped.push('\\'); } escaped.push_str(terminator); after_backslash = false; continue; }
             if after_backslash { escaped.push(ch); after_backslash = false; continue; }
             match ch { '\\' => after_backslash = true, '[' => in_class = true, ']' => in_class = false, '/' if !in_class => escaped.push('\\'), _ => {} }
             escaped.push(ch);
@@ -6715,6 +6721,25 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 struct SmeltInspectContext {
     indentation: usize,
     current_depth: usize,
+    seen: Vec<usize>,
+    circular: Vec<usize>,
+}
+
+impl SmeltInspectContext {
+    fn circular_text(&mut self, identity: Option<usize>) -> Option<String> {
+        let id = identity.filter(|id| self.seen.contains(id))?;
+        let index = self.circular.iter().position(|known| *known == id).unwrap_or_else(|| { self.circular.push(id); self.circular.len() - 1 });
+        Some(format!("[Circular *{}]", index + 1))
+    }
+    fn open(&mut self, identity: Option<usize>, depth: usize) {
+        self.current_depth = depth;
+        self.seen.extend(identity);
+    }
+    fn close(&mut self, identity: Option<usize>) -> String {
+        let Some(id) = identity else { return String::new() };
+        self.seen.pop();
+        self.circular.iter().position(|known| *known == id).map_or_else(String::new, |index| format!("<ref *{}>", index + 1))
+    }
 }
 
 /// Node's `util.inspect`, implemented once per Rust storage type.
@@ -6884,14 +6909,15 @@ fn smelt_inspect_group(ctx: &SmeltInspectContext, output: Vec<String>, numbers: 
 }
 
 /// `reduceToSingleString`: join rendered entries on one line or one per line.
-fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, open: &str, close: &str, depth: usize, array: Option<bool>, has_more: bool) -> String {
+fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, reference: &str, open: &str, close: &str, depth: usize, array: Option<bool>, has_more: bool) -> String {
     let entries = output.len();
+    let separator = if reference.is_empty() { "" } else { " " };
     let output = match array {
         Some(numbers) if entries > 6 => smelt_inspect_group(ctx, output, numbers, has_more),
         _ => output,
     };
     if ctx.current_depth.saturating_sub(depth) < 3 && entries == output.len() {
-        let start = output.len() + ctx.indentation + smelt_inspect_len(open) + 10;
+        let start = output.len() + ctx.indentation + smelt_inspect_len(reference) + smelt_inspect_len(open) + 10;
         let mut total = output.len() + start;
         let mut fits = total + output.len() <= 80;
         for entry in &output {
@@ -6904,12 +6930,12 @@ fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, open: &s
         if fits {
             let joined = output.join(", ");
             if !joined.contains('\n') {
-                return format!("{open} {joined} {close}");
+                return format!("{reference}{separator}{open} {joined} {close}");
             }
         }
     }
     let indentation = format!("\n{}", " ".repeat(ctx.indentation));
-    format!("{open}{indentation}  {}{indentation}{close}", output.join(&format!(",{indentation}  ")))
+    format!("{reference}{separator}{open}{indentation}  {}{indentation}{close}", output.join(&format!(",{indentation}  ")))
 }
 
 /// The `... N more items` entry past `maxArrayLength` (100).
@@ -6918,7 +6944,10 @@ fn smelt_inspect_more(remaining: usize) -> String {
 }
 
 /// `formatArray`/`formatList`: an array (or tuple) of inspectable entries.
-fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, entries: &[&dyn SmeltInspect]) -> String {
+fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String {
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
     if entries.is_empty() {
         return "[]".to_owned();
     }
@@ -6926,7 +6955,7 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, entries: &[&
         return "[Array]".to_owned();
     }
     let depth = depth + 1;
-    ctx.current_depth = depth;
+    ctx.open(identity, depth);
     let mut output = Vec::new();
     let mut numbers = true;
     let mut index = 0;
@@ -6948,11 +6977,15 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, entries: &[&
     if remaining > 0 {
         output.push(smelt_inspect_more(remaining));
     }
-    smelt_inspect_reduce(ctx, output, "[", "]", depth, Some(numbers), remaining > 0)
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, "[", "]", depth, Some(numbers), remaining > 0)
 }
 
 /// `formatRaw` over an object's own enumerable properties.
-fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, constructor: &str, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, constructor: &str, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
     let open = if constructor.is_empty() { "{".to_owned() } else { format!("{constructor} {{") };
     if entries.is_empty() {
         return format!("{open}}}");
@@ -6961,7 +6994,7 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, constructor
         return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
     }
     let depth = depth + 1;
-    ctx.current_depth = depth;
+    ctx.open(identity, depth);
     let mut output = Vec::with_capacity(entries.len());
     for (key, value) in entries {
         ctx.indentation += 2;
@@ -6969,11 +7002,15 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, constructor
         ctx.indentation -= 2;
         output.push(format!("{}: {text}", smelt_inspect_key(key)));
     }
-    smelt_inspect_reduce(ctx, output, &open, "}", depth, None, false)
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, &open, "}", depth, None, false)
 }
 
 /// `formatSet`/`formatMap`: a keyed collection with its `Set(n)`/`Map(n)` prefix.
-fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
     let open = format!("{kind}({}) {{", entries.len());
     if entries.is_empty() {
         return format!("{open}}}");
@@ -6982,7 +7019,7 @@ fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &
         return format!("[{kind}]");
     }
     let depth = depth + 1;
-    ctx.current_depth = depth;
+    ctx.open(identity, depth);
     let shown = entries.len().min(100);
     let mut output = Vec::with_capacity(shown + 1);
     ctx.indentation += 2;
@@ -7001,7 +7038,8 @@ fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &
     if remaining > 0 {
         output.push(smelt_inspect_more(remaining));
     }
-    smelt_inspect_reduce(ctx, output, &open, "}", depth, None, false)
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, &open, "}", depth, None, false)
 }
 
 impl SmeltInspect for f64 {
@@ -7049,7 +7087,7 @@ macro_rules! smelt_inspect_tuple {
         impl<$($name: SmeltInspect),+> SmeltInspect for ($($name,)+) {
             fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
                 let entries: &[&dyn SmeltInspect] = &[$(&self.$index),+];
-                smelt_inspect_array(ctx, depth, entries)
+                smelt_inspect_array(ctx, depth, None, entries)
             }
         }
     };
@@ -7077,7 +7115,7 @@ fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut Smelt
     let elements = values.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let named = smelt_array_named_properties(list.id()); let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();
     let entries = elements.iter().map(|value| value as &dyn SmeltInspect).chain(keyed.iter().map(|entry| entry as &dyn SmeltInspect)).collect::<Vec<_>>();
-    smelt_inspect_array(ctx, depth, &entries)
+    smelt_inspect_array(ctx, depth, Some(list.id()), &entries)
 }
 
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
@@ -7090,7 +7128,7 @@ fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsStr
     let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
     let values = pairs.iter().map(|(_, value)| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = values.iter().zip(&key_texts).map(|(value, key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
-    smelt_inspect_object(ctx, depth, "", &entries)
+    smelt_inspect_object(ctx, depth, Some(record.id), "", &entries)
 }
 
 impl<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone> SmeltInspect for SmeltJsMap<K, V> {
@@ -7102,7 +7140,7 @@ fn smelt_inspect_map_with<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspec
     let pairs = map.iter().collect::<Vec<_>>();
     let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
     let entries = drawn.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
-    smelt_inspect_collection(ctx, depth, "Map", &entries)
+    smelt_inspect_collection(ctx, depth, Some(map.id), "Map", &entries)
 }
 
 impl<T: SmeltInspect + Clone + IntoSmeltUnknown> SmeltInspect for SmeltJsSet<T> {
@@ -7114,7 +7152,7 @@ fn smelt_inspect_set_with<T: SmeltInspect + Clone + IntoSmeltUnknown>(set: &Smel
     let members = set.iter().collect::<Vec<_>>();
     let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = drawn.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
-    smelt_inspect_collection(ctx, depth, "Set", &entries)
+    smelt_inspect_collection(ctx, depth, Some(set.id), "Set", &entries)
 }
 
 /// One `key: value` entry of an array's own named properties.
@@ -7144,7 +7182,7 @@ impl SmeltInspect for SmeltUnknown {
                 let values = array.clone().into_vec();
                 let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();
                 let entries = values.iter().map(|value| value as &dyn SmeltInspect).chain(keyed.iter().map(|entry| entry as &dyn SmeltInspect)).collect::<Vec<_>>();
-                smelt_inspect_array(ctx, depth, &entries)
+                smelt_inspect_array(ctx, depth, Some(array.id()), &entries)
             }
             Self::Object(object) if smelt_is_accessor(object) => match (object.contains_key("__smelt_get"), object.contains_key("__smelt_setter")) { (true, true) => "[Getter/Setter]", (true, false) => "[Getter]", _ => "[Setter]" }.to_owned(),
             Self::Object(object) => {
@@ -7152,12 +7190,12 @@ impl SmeltInspect for SmeltUnknown {
                 if let Some(Self::Array(members)) = object.get("__smelt_set") {
                     let members = members.iter().collect::<Vec<_>>();
                     let entries = members.iter().map(|member| (member as &dyn SmeltInspect, None)).collect::<Vec<_>>();
-                    return smelt_inspect_collection(ctx, depth, "Set", &entries);
+                    return smelt_inspect_collection(ctx, depth, Some(object.id), "Set", &entries);
                 }
                 if let Some(Self::Array(items)) = object.get("__smelt_map") {
                     let pairs = items.iter().filter_map(|item| match item { Self::Array(pair) => Some((pair.get(0).unwrap_or(Self::Undefined), pair.get(1).unwrap_or(Self::Undefined))), _ => None }).collect::<Vec<_>>();
                     let entries = pairs.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
-                    return smelt_inspect_collection(ctx, depth, "Map", &entries);
+                    return smelt_inspect_collection(ctx, depth, Some(object.id), "Map", &entries);
                 }
                 let constructor = match object.get("__smelt_class") { Some(Self::String(tag)) => tag.to_string(), _ => String::new() };
                 let pairs = object.iter().filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
@@ -7166,7 +7204,7 @@ impl SmeltInspect for SmeltUnknown {
                 }
                 let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
                 let entries = pairs.iter().zip(&key_texts).map(|((_, value), key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
-                smelt_inspect_object(ctx, depth, &constructor, &entries)
+                smelt_inspect_object(ctx, depth, Some(object.id), &constructor, &entries)
             }
             Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => self.to_string(),
         }
@@ -7193,7 +7231,7 @@ impl SmeltInspect for AddressInfo {
         entries.push(("address", &self.address));
         entries.push(("family", &self.family));
         entries.push(("port", &self.port));
-        smelt_inspect_object(ctx, depth, "", &entries)
+        smelt_inspect_object(ctx, depth, None, "", &entries)
     }
 }
 

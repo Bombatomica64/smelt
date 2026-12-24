@@ -1,0 +1,138 @@
+-- Which fields of a record are in its struct literal, and which are options.
+-- A default value makes the defaults of its fields. A record is named here by the place in which the
+-- walk over them finishes it; a field that makes a record finished no earlier is stored as an option.
+-- Then every default ends (`defaults_end`). A settled field is stored whenever `this` is read
+-- (`settled_stored`), so the literal can hold it and no default stands in for it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from native.Bool use eqb, ltb
+from smelt.Flow use Reached, invariant
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- a field of `source` whose default value makes the default of each of `made`
+pub record Field : Type 0 where
+  pub source : ℕ
+  pub made : List ℕ
+
+abbrev pub field : ℕ → List ℕ → Field
+field s m = record { source = s; made = m }
+
+pub data Storage : Type 0 where
+  plain : Storage
+  option : Storage
+
+-- are all of these finished before x?
+unfoldable pub before : List ℕ → ℕ → Bool
+before [] x = true
+before (y ∷ ys) x = cond (ltb y x) (before ys x) false
+
+unfoldable pub storage : Field → Storage
+storage f = cond (before f.made f.source) plain option
+
+abbrev pub In : {A : Type 0} → A → List A → Type 0
+In x [] = ⊥
+In x (y ∷ ys) = (y ≡ x) ⊎ In x ys
+
+-- the default of x is made of finitely many others: an option makes none
+pub data Ends (fields : List Field) : ℕ → Type 0 where
+  ends : {x : ℕ} → ((f : Field) → In f fields → f.source ≡ x → storage f ≡ plain
+        → (y : ℕ) → In y f.made → Ends fields y)
+      → Ends fields x
+
+earlier : (ys : List ℕ) (x : ℕ) → before ys x ≡ true → (y : ℕ) → In y ys → y < x
+unfolding before
+earlier [] x e y i = absurd i
+earlier (z ∷ ys) x e y (inl p) = grind (e, p)
+earlier (z ∷ ys) x e y (inr i) = earlier ys x (grind_qf e) y i
+
+kept_before : (f : Field) → storage f ≡ plain → before f.made f.source ≡ true
+unfolding storage
+kept_before f e = grind_qf e
+
+below : (fields : List Field) (n x : ℕ) → x < n → Ends fields x
+below fields zero x p = absurd (omega p)
+below fields (suc n) x p = ends λ f i s k y m.
+    let q : y < f.source = earlier f.made f.source (kept_before f k) y m in
+    below fields n y (omega (p, q, s))
+
+-- whatever the fields are, and whatever the walk's order was
+pub defaults_end : (fields : List Field) (x : ℕ) → Ends fields x
+defaults_end fields x = below fields (suc x) x omega
+
+-- one step of a constructor
+pub data Step : Type 0 where
+  store : ℕ → Step
+  other : Step
+
+-- the fields stored so far, and whether the run has been at the place of the literal
+pub record Run : Type 0 where
+  pub stored : ℕ → Bool
+  pub passed : Bool
+
+unfoldable pub saved : Step → (ℕ → Bool) → ℕ → Bool
+saved (store f) had g = eqb f g || had g
+saved other had g = had g
+
+-- leaving `a` with the step `s`
+abbrev pub after : ℕ → ℕ → Step → Run → Run
+after used a s σ = record { stored = saved s σ.stored; passed = eqb a used || σ.passed }
+
+-- `used` is the place of the literal, and `must a f` says that f is stored on every way to a
+or_split : (x y : Bool) → (x || y) ≡ true → (x ≡ true) ⊎ (y ≡ true)
+or_split true y e = inl refl
+or_split false y e = inr e
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b e = grind e
+
+grow : (s : Step) (had : ℕ → Bool) (f : ℕ) → had f ≡ true → saved s had f ≡ true
+unfolding saved
+grow (store g) had f e = grind_qf e
+grow other had f e = e
+
+hit : (had : ℕ → Bool) (f : ℕ) → saved (store f) had f ≡ true
+unfolding saved
+hit had f = grind_qf
+
+mod _ (used : ℕ) (Edge : ℕ → ℕ → Step → Type 0) (entry : ℕ) (must : ℕ → ℕ → Bool) where
+  abbrev pub Start : ℕ → Run → Type 0
+  Start a σ = (a ≡ entry) × (σ.passed ≡ false)
+
+  abbrev pub Move : ℕ → ℕ → Run → Run → Type 0
+  Move a b σ τ = (s : Step) × Edge a b s × (τ ≡ after used a s σ)
+
+  abbrev pub Known : ℕ → Run → Type 0
+  Known a σ = (f : ℕ) → (must a f ≡ true → σ.stored f ≡ true)
+      × (σ.passed ≡ true → must used f ≡ true → σ.stored f ≡ true)
+
+  mod _ (first : (f : ℕ) → must entry f ≡ false)
+      (flow : (a b : ℕ) (s : Step) (f : ℕ) → Edge a b s → must b f ≡ true
+        → (must a f ≡ true) ⊎ (s ≡ store f)) where
+    known_first : (a : ℕ) (σ : Run) → Start a σ → Known a σ
+    known_first a σ (p, q) f = (
+        λ m. absurd (grind_qf (subst (λ i. must i f ≡ true) p m, first f)),
+        λ h m. absurd (grind_qf (h, q)))
+
+    keep : (a b : ℕ) (σ τ : Run) → Move a b σ τ → Known a σ → Known b τ
+    keep a b σ τ (s, e, q) k = subst (Known b) (sym q) λ f. (
+        λ m. now f (flow a b s f e m),
+        λ h m. grow s σ.stored f (been f (or_split (eqb a used) σ.passed h) m))
+      where
+        now : (f : ℕ) → (must a f ≡ true) ⊎ (s ≡ store f) → saved s σ.stored f ≡ true
+        now f (inl m) = grow s σ.stored f ((k f).0 m)
+        now f (inr p) = subst (λ t. saved t σ.stored f ≡ true) (sym p) (hit σ.stored f)
+        been : (f : ℕ) → (eqb a used ≡ true) ⊎ (σ.passed ≡ true) → must used f ≡ true
+            → σ.stored f ≡ true
+        been f (inl p) m = (k f).0 (subst (λ i. must i f ≡ true) (sym (same a used p)) m)
+        been f (inr p) m = (k f).1 p m
+
+    -- at every place that is read only past the literal, a settled field is stored
+    pub settled_stored : (a : ℕ) (σ : Run) → Reached Start Move a σ → Known a σ
+    settled_stored = invariant Start Move Known known_first keep
+
+-- to unfold this is to unfold the functions above
+unfoldable pub runs : Unit {0}
+unfolding before storage
+runs = tt
