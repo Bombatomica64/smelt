@@ -26,7 +26,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let lowered = self.callable_operand(expr, body, type_hint)?;
         let value = self.function_value(lowered, type_hint, body)?;
-        Ok(type_hint.map_or(value, |slot| self.at_dynamic_slot(value, slot, body)))
+        type_hint.map_or(Ok(value), |slot| self.at_dynamic_slot(value, slot, body))
     }
 
     /// `value` in a slot of type `slot`, where one of the two has a part of no
@@ -34,15 +34,15 @@ impl ModuleBuilder<'_> {
     /// read at the slot's type, which raises `TypeError` for a value the slot
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
-    pub(crate) fn at_dynamic_slot(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+    pub(crate) fn at_dynamic_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = Self::expr_ty(body, value);
         if ty == slot || self.holds_free_type_param(slot) {
-            return value;
+            return Ok(value);
         }
         let read = self.tested_read_for(value, slot, body);
-        let tested = self.bool_at_int(read, slot, body);
+        let tested = self.number_parts_at_slot(read, slot, body)?;
         if tested != value {
-            return tested;
+            return Ok(tested);
         }
         let span = Self::expr_span(body, value);
         // `pair: tuple[int, int] = flags()`: the conversion of the parts is the
@@ -52,9 +52,9 @@ impl ModuleBuilder<'_> {
         } else if self.holds_python_value(ty) {
             ExprKind::PyValueRead { value, target: slot }
         } else {
-            return value;
+            return Ok(value);
         };
-        body.push_expr(HirExpr { kind, ty: slot, span })
+        Ok(body.push_expr(HirExpr { kind, ty: slot, span }))
     }
 
     /// Whether `value` is written as a literal: an `int` that is one holds no
@@ -74,27 +74,133 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind, ty: int, span })
     }
 
-    /// `value`, or the `int` it is held as when it is a `bool` that a slot of
-    /// type `slot` takes as one ([`Self::int_part`]).
-    pub(crate) fn bool_at_int(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
-        let Some(int) = self.int_part(slot).filter(|_| self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Bool)) else {
+    /// `value` as a slot of type `slot` holds it when the slot declares a wider
+    /// number ([`Self::number_part`]). A `bool` in an `int` is still that
+    /// `bool`; an `int` or a `bool` in a `float` is the `float` it equals, and
+    /// an `int` past the range of a `float` raises `OverflowError`. Any other
+    /// value is returned as it is.
+    pub(crate) fn number_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let span = Self::expr_span(body, value);
+        let Some(number) = self.number_part(slot, ty) else {
             return value;
         };
-        let span = Self::expr_span(body, value);
-        let kind = ExprKind::PrimitiveCast { op: PrimitiveCastOp::BoolAtInt, operand: value };
-        body.push_expr(HirExpr { kind, ty: int, span })
+        let op = match (self.ctx.krate.types.get(ty), self.ctx.krate.types.get(number)) {
+            (Some(Type::Bool), Some(Type::PyInt)) => PrimitiveCastOp::BoolAtInt,
+            (Some(Type::Bool), _) => {
+                if let Some(ExprKind::Literal(Literal::Bool(flag))) = usize::try_from(value.0).ok().and_then(|index| body.exprs.get(index)).map(|expr| &expr.kind) {
+                    let float = Literal::Float(if *flag { 1.0 } else { 0.0 });
+                    return body.push_expr(HirExpr { kind: ExprKind::Literal(float), ty: number, span });
+                }
+                PrimitiveCastOp::ToFloat
+            }
+            _ => return self.promote_int_to_float(value, body),
+        };
+        body.push_expr(HirExpr { kind: ExprKind::PrimitiveCast { op, operand: value }, ty: number, span })
     }
 
-    /// The `int` a `bool` stored in a slot of type `slot` is held as: a `bool`
-    /// is an `int`. `None` where the slot takes the `bool` itself.
-    fn int_part(&self, slot: TypeId) -> Option<TypeId> {
-        match self.ctx.krate.types.get(slot)? {
-            Type::PyInt => Some(slot),
-            Type::Optional(inner, _) => self.int_part(*inner),
-            Type::Union(arms) if !arms.iter().any(|arm| self.ctx.krate.types.get(*arm) == Some(&Type::Bool)) => {
-                arms.iter().find_map(|arm| self.int_part(*arm))
+    /// The number type a value of type `source` becomes in a slot of type
+    /// `slot`: Python takes a `bool` where an `int` is declared, and either one
+    /// where a `float` is. `None` where the slot takes the value itself.
+    pub(crate) fn number_part(&self, slot: TypeId, source: TypeId) -> Option<TypeId> {
+        let types = &self.ctx.krate.types;
+        match (types.get(slot)?, types.get(source)?) {
+            (Type::PyInt, Type::Bool) | (Type::Float, Type::Bool | Type::PyInt) => Some(slot),
+            (Type::Optional(inner, _), Type::Bool | Type::PyInt) => self.number_part(*inner, source),
+            (Type::Union(arms), Type::Bool | Type::PyInt) if !arms.contains(&source) => {
+                let wider = arms.iter().filter_map(|arm| self.number_part(*arm, source)).collect::<Vec<_>>();
+                // The nearest one: a `bool` in an `int | float` is an `int`.
+                wider.iter().find(|part| types.get(**part) == Some(&Type::PyInt)).or_else(|| wider.first()).copied()
             }
             _ => None,
+        }
+    }
+
+    /// `value` converted to `slot` part by part, where the slot declares a
+    /// wider number than a part of the value has: a tuple or a new list of
+    /// `int`s in a slot for one of `float`s, an `int | float` in a slot for a
+    /// `float`, an `int | str` in one for a `float | str`.
+    fn number_parts_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let types = &self.ctx.krate.types;
+        let source = Self::expr_ty(body, value);
+        let span = Self::expr_span(body, value);
+        match (types.get(source).cloned(), types.get(slot).cloned()) {
+            (Some(Type::Union(_) | Type::Tuple(_) | Type::List(_)), Some(Type::Optional(place, _))) => {
+                self.number_parts_at_slot(value, place, body)
+            }
+            (Some(Type::Union(_)), Some(Type::Float | Type::Union(_)))
+                if self.has_int_at_float(source, slot) =>
+            {
+                self.union_member_dispatch(value, span, body, |this, member, inner| Ok(this.number_at_slot(member, slot, inner)))
+            }
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) if self.has_int_at_float(source, slot) => {
+                let block = body.push_block(span);
+                let whole = self.bind_temporary(value, span, body, block);
+                let mut items = Vec::with_capacity(parts.len());
+                for (index, (part, place)) in parts.iter().zip(&slots).enumerate() {
+                    let tuple = body.push_expr(HirExpr { kind: ExprKind::Local(whole), ty: source, span });
+                    let item = body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple, index }, ty: *part, span });
+                    items.push(self.at_dynamic_slot(item, *place, body)?);
+                }
+                let rebuilt = body.push_expr(HirExpr { kind: ExprKind::TupleLit(items), ty: slot, span });
+                Self::block_result(Some(block), rebuilt, body)
+            }
+            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) if self.has_int_at_float(inner, place) => {
+                let block = body.push_block(span);
+                let given = self.bind_temporary(value, span, body, block);
+                let bool_ty = self.intern_type(Type::Bool);
+                let none_ty = self.intern_type(Type::UNDEFINED);
+                let tested = body.push_expr(HirExpr { kind: ExprKind::Local(given), ty: source, span });
+                let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
+                let cond = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Eq, lhs: tested, rhs: none }, ty: bool_ty, span });
+                let absent = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: slot, span });
+                let present = body.push_expr(HirExpr { kind: ExprKind::Local(given), ty: inner, span });
+                let converted = self.at_dynamic_slot(present, place, body)?;
+                let kind = ExprKind::Conditional { cond, then_expr: absent, else_expr: converted };
+                let result = body.push_expr(HirExpr { kind, ty: slot, span });
+                Self::block_result(Some(block), result, body)
+            }
+            (Some(Type::List(item)), Some(Type::List(place))) if self.has_int_at_float(item, place) => {
+                let block = body.push_block(span);
+                let none_ty = self.intern_type(Type::UNDEFINED);
+                let empty = body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: slot, span });
+                let widened = body.push_local(self.synthetic_local("__smelt_floats", slot, true, span));
+                let pat = body.push_pattern(HirPattern::Binding(widened));
+                body.push_stmt_to_block(block, HirStmt::Let { pat, ty: slot, value: Some(empty) });
+                let each = body.push_local(self.synthetic_local("__smelt_item", item, false, span));
+                let each_pat = body.push_pattern(HirPattern::Binding(each));
+                let loop_body = body.push_block(span);
+                let read = body.push_expr(HirExpr { kind: ExprKind::Local(each), ty: item, span });
+                let converted = self.at_dynamic_slot(read, place, body)?;
+                let list = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
+                let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list, item: converted }, ty: none_ty, span });
+                body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
+                body.push_stmt_to_block(block, HirStmt::For { pat: each_pat, iter: value, body: loop_body });
+                let result = body.push_expr(HirExpr { kind: ExprKind::Local(widened), ty: slot, span });
+                Self::block_result(Some(block), result, body)
+            }
+            _ => Ok(self.number_at_slot(value, slot, body)),
+        }
+    }
+
+    /// Whether a value of type `source` has an `int` or a `bool` where `slot`
+    /// declares a `float`: by itself, as the payload of an optional, as an arm
+    /// of a union of numbers, or as a part of a tuple.
+    fn has_int_at_float(&self, source: TypeId, slot: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        match (types.get(source), types.get(slot)) {
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) => {
+                parts.len() == slots.len() && parts.iter().zip(slots).any(|(part, place)| self.has_int_at_float(*part, *place))
+            }
+            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) => self.has_int_at_float(*inner, *place),
+            (Some(Type::Union(_) | Type::Tuple(_)), Some(Type::Optional(place, _))) => self.has_int_at_float(source, *place),
+            // `int | str` where `float | str` is declared, `bool | str` where
+            // `int | str` is.
+            (Some(Type::Union(arms)), Some(Type::Union(_))) => {
+                arms.iter().any(|arm| self.number_part(slot, *arm).is_some()) && arms.iter().all(|arm| self.is_value_of(*arm, slot))
+            }
+            (Some(Type::Union(arms)), Some(Type::Float)) => arms.iter().all(|arm| *arm == slot || self.number_part(slot, *arm).is_some()),
+            _ => self.number_part(slot, source).is_some_and(|number| types.get(number) == Some(&Type::Float)),
         }
     }
 
@@ -345,7 +451,7 @@ impl ModuleBuilder<'_> {
                 let mut index = self.expression(&sub.slice, body)?;
                 index = match self.ctx.krate.types.get(receiver_ty) {
                     // The key a store adds is the object given.
-                    Some(&Type::Dict(key_ty, _)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => self.bool_at_int(index, key_ty, body),
+                    Some(&Type::Dict(key_ty, _)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => self.number_at_slot(index, key_ty, body),
                     Some(&Type::Dict(key_ty, _)) => self.number_beside(index, key_ty, body),
                     _ => {
                         let int = self.intern_type(Type::PyInt);
@@ -582,13 +688,13 @@ impl ModuleBuilder<'_> {
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
         let value = if displays { self.callable_operand(item, body, slot)? } else { self.expression(item, body)? };
-        Ok(match slot {
+        match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {
                 let read = self.tested_read_for(value, slot, body);
-                self.bool_at_int(read, slot, body)
+                self.number_parts_at_slot(read, slot, body)
             }
-            _ => value,
-        })
+            _ => Ok(value),
+        }
     }
 
     /// The type of no static type a slot of type `slot` holds: its own, or the
@@ -987,7 +1093,7 @@ impl ModuleBuilder<'_> {
             // A value of no static type is formatted by the type it holds.
             _ if self.dynamic_slot(value_ty).is_some() => {
                 let ty = self.intern_type(Type::PyValue);
-                self.at_dynamic_slot(value, ty, body)
+                self.at_dynamic_slot(value, ty, body)?
             }
             Some(Type::Bool) => {
                 let ty = self.intern_type(Type::PyInt);
@@ -1065,7 +1171,7 @@ impl ModuleBuilder<'_> {
             // A value of no static type is formatted by the type it holds.
             _ if self.dynamic_slot(value_ty).is_some() => {
                 let ty = self.intern_type(Type::PyValue);
-                self.at_dynamic_slot(value, ty, body)
+                self.at_dynamic_slot(value, ty, body)?
             }
             // An empty spec prints `True`, any other the number.
             Some(Type::Bool) => {
@@ -1208,7 +1314,7 @@ impl ModuleBuilder<'_> {
         let none_ty = self.intern_type(Type::UNDEFINED);
         match op {
             Operator::Add => {
-                let other = self.bools_at_int_slots(other, target_ty, body);
+                let other = self.numbers_at_slot(other, target_ty, body)?;
                 if Self::expr_ty(body, other) != target_ty {
                     return Err(SmeltError::unsupported(span, "list += needs a list of the same element type"));
                 }
@@ -2480,14 +2586,14 @@ impl ModuleBuilder<'_> {
         Ok(self.number_beside(value, item, body))
     }
 
-    /// `value` converted to `slot` when that only stores `bool`s of it where
-    /// `int`s are declared (`numbers += flags`).
-    pub(crate) fn bools_at_int_slots(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
-        if !smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, value), slot) {
-            return value;
+    /// `value` converted to `slot` when that only stores numbers of it where a
+    /// wider number is declared (`numbers += flags`, `floats += numbers`).
+    pub(crate) fn numbers_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if smelt_hir::bools_at_ints(&self.ctx.krate.types, Self::expr_ty(body, value), slot) {
+            let span = Self::expr_span(body, value);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span }));
         }
-        let span = Self::expr_span(body, value);
-        body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span })
+        self.number_parts_at_slot(value, slot, body)
     }
 
     /// Lower a unary expression.

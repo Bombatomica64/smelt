@@ -21,13 +21,9 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(inner_ty), Some(Type::None(_))) {
             return self.default_value(dest_ty);
         }
-        let field_ty = self.field_access_type(inner_ty, field)?;
         if is_optional {
-            let value = self.slot_read_at_substituted_abi(
-                self.field_access_expr(&RustExpr::path("_smelt_value"), inner_ty, field)?,
-                inner_ty,
-                field,
-            )?;
+            let present = RustExpr::path("_smelt_value");
+            let (value, field_ty) = self.present_member_read(&present, inner_ty, field)?;
             if let Some(&Type::Optional(dest_inner, dest_absence)) = self.mir.types.get(dest_ty) {
                 // A field whose absent value is the chain's own (`undefined`
                 // for `?.`) folds into the chain's `None`; one of the other
@@ -70,11 +66,7 @@ impl FunctionEmitter<'_> {
                 mapped = mapped.delimited()
             )))
         } else {
-            let value = self.slot_read_at_substituted_abi(
-                self.field_access_expr(&receiver_text, inner_ty, field)?,
-                inner_ty,
-                field,
-            )?;
+            let (value, field_ty) = self.present_member_read(&receiver_text, inner_ty, field)?;
             if let Some(&Type::Optional(dest_inner, dest_absence)) = self.mir.types.get(dest_ty) {
                 // As above: only a field of the chain's own absence folds.
                 if let Some(&Type::Optional(field_inner, field_absence)) =
@@ -97,6 +89,33 @@ impl FunctionEmitter<'_> {
             }
             self.rendered_at_type(&value, field_ty, dest_ty, &self.render_scope())
         }
+    }
+
+    /// The member `field` of the present value `receiver` of type `receiver_ty`,
+    /// with its type: a call of the getter the class has for it, else the field.
+    fn present_member_read(
+        &self,
+        receiver: &RustExpr,
+        receiver_ty: TypeId,
+        field: Symbol,
+    ) -> Result<(RustExpr, TypeId), EmitError> {
+        // The read sits in a closure over the present value, which returns no
+        // `Result`.
+        if let Some(read) = self.descriptor_getter_on(receiver, receiver_ty, field, false)?
+            && let Some((_, descriptor)) = self.descriptor_for_field(receiver_ty, field)
+        {
+            let getter = descriptor.getter.and_then(|id| self.function_by_id(id));
+            let ty = getter.map_or(descriptor.read_ty, |function| {
+                self.source_method_substituted_ty(receiver_ty, function, function.return_ty)
+            });
+            return Ok((read, ty));
+        }
+        let read = self.slot_read_at_substituted_abi(
+            self.field_access_expr(receiver, receiver_ty, field)?,
+            receiver_ty,
+            field,
+        )?;
+        Ok((read, self.field_access_type(receiver_ty, field)?))
     }
 
     /// Emits an `Option<T>` for a *dynamically* read field whose static type is
@@ -571,7 +590,12 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&coalesced, *inner, dest_ty, &self.render_scope())
             }
             Some(Type::Optional(inner, _)) => {
-                if self.has_dynamic_shape(dest_ty) {
+                // `value ?? fallback` over two kinds of value is a union, with
+                // the absences of the fallback: each side enters it as itself.
+                let dest_base =
+                    smelt_hir::type_normalize::peel_optional(&self.mir.types, dest_ty).0;
+                let joins = dest_base != *inner && self.concrete_union_members(dest_base).is_some();
+                if joins || self.has_dynamic_shape(dest_ty) {
                     let optional_text = self.operand_expr(optional)?;
                     let present_text = self.rendered_at_type(
                         &RustExpr::path("smelt_value"),

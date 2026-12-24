@@ -1,0 +1,52 @@
+argument 3.0
+argument 1.0
+argument 4.0
+optional 3.0 2.0
+optional None 1.0
+union 3.0
+union a
+int | float 3
+int | float True
+rest 4.5 [3.0]
+optional 3.0 2.0
+optional 1.0 2.0
+optional 2.0 2.0
+read back 3.0 2.0
+optional None 2.0
+optional None 2.0
+optional 2.5 2.0
+read back None 2.5
+callback 3.0 1.0
+callback 3.0 1.0
+list [8.0, 3.0, 5.0, 6.0, 1.0, 2.0, 1.0, 2.0] [1, 2]
+dict {'a': 1.0, 'b': 2.0, 'c': 3.0, 'd': 4.0, 'e': 5.0}
+set [1.0, 2.0]
+two runs once
+tuple (1.0, 'a')
+fields Point(x=1.0, y=2.0) 4.0 1.0
+fields Point(x=1.0, y=5.0) 1.0
+members 1.0 2.0 1.0 3.0
+dial 6.0
+fields 6.0
+pair [1.0, 2.5] [2.5, 1.0] [1, 2]
+yielded [1.0, 2.5]
+argument 7.0
+no error 0
+0 int too large to convert to float
+no error 1
+1 int too large to convert to float
+no error 2
+2 int too large to convert to float
+kept False
+no error 3
+3 int too large to convert to float
+no error 4
+4 int too large to convert to float
+no error 5
+5 int too large to convert to float
+no error 6
+6 int too large to convert to float
+made 7.0 7.0
+no error 7
+7 int too large to convert to float
+10 6
