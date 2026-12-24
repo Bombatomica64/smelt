@@ -151,7 +151,7 @@ impl ModuleBuilder<'_> {
         fallback: TypeId,
     ) -> Option<TypeId> {
         let base = peel_optional(&self.ctx.krate.types, fallback).0;
-        if !self.is_record(present) || !self.is_record(base) {
+        if !self.are_records(present, base) {
             return None;
         }
         Some(if self.is_other_kind(present, base) {
@@ -159,6 +159,13 @@ impl ModuleBuilder<'_> {
         } else {
             self.admitting_absences_of(present, fallback)
         })
+    }
+
+    /// Whether every value of `left` and `right` is an object of a declared
+    /// type, or of one and a record literal's.
+    fn are_records(&self, left: TypeId, right: TypeId) -> bool {
+        let is_map = |ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(..)));
+        self.is_record(left) && self.is_record(right) && !(is_map(left) && is_map(right))
     }
 
     /// Whether every value of `ty` is an object of a declared type, or a
@@ -174,7 +181,7 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `other`, not an absent one, can be something
     /// that `ty` does not hold.
     fn is_other_kind(&mut self, ty: TypeId, other: TypeId) -> bool {
-        if self.is_record(ty) && self.is_record(other) {
+        if self.are_records(ty, other) {
             return !self.holds_record(ty, other);
         }
         if self.type_contains_unknown(other)
@@ -193,7 +200,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether every object of type `value` is a `slot` as it is, two types
-    /// [`Self::is_record`] accepts: nothing is converted, added or dropped.
+    /// [`Self::are_records`] accepts: nothing is converted, added or dropped.
     ///
     /// An interface holds what has each of its members at the member's own
     /// type; one it declares optional may be missing. A class holds its own
