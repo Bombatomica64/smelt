@@ -9,6 +9,7 @@
 
 use crate::rust::RustExpr;
 use smelt_hir::{Base64Op, PythonDivisionOp, Type, TypeId, UriTranscodeOp};
+use smelt_mir::list_borrow::ElementBorrow;
 use smelt_mir::{Operand, Rvalue};
 
 use super::call::RenderedCall;
@@ -51,13 +52,24 @@ impl FunctionEmitter<'_> {
         let Some(Type::Dict(key_ty, value_ty)) = self.mir.types.get(dict_ty) else {
             return Err(EmitError::new("a Python dict read needs a dict"));
         };
-        let key_text = self.dict_key_reference_expr(key, *key_ty)?;
         let dict_text = self.operand_borrow_expr(dict)?;
         let cloned = if self.map_op_uses_smelt_record(dict_ty, *key_ty) {
             ""
         } else {
             ".cloned()"
         };
+        let given = RustExpr::path("smelt_given");
+        if let Some(exact) = self.exact_key_text(&given, self.operand_ty(key)?, *key_ty)? {
+            return Ok((
+                RenderedCall::propagating(RustExpr::atom(format!(
+                    "{{ let smelt_given = &{given_text}; {exact}.and_then(|smelt_key| {dict_text}.get(&smelt_key){cloned}).ok_or_else(|| smelt_py_key_error(smelt_given)) }}",
+                    given_text = self.operand_borrow_expr(key)?.tight(),
+                    dict_text = dict_text.tight(),
+                ))),
+                *value_ty,
+            ));
+        }
+        let key_text = self.dict_key_reference_expr(key, *key_ty)?;
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
                 "{dict_text}.get({key_text}){cloned}.ok_or_else(|| smelt_py_key_error({raised}))",
@@ -67,6 +79,79 @@ impl FunctionEmitter<'_> {
             ))),
             *value_ty,
         ))
+    }
+
+    /// The key of type `target` equal to `given`, a reference to a value of
+    /// type `source`, as an `Option`: `None` when no `target` equals it, as no
+    /// `float` equals `2**53 + 1`. Answers nothing where a conversion of the
+    /// value cannot change it.
+    fn exact_key_text(
+        &self,
+        given: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<String>, EmitError> {
+        if source == target {
+            return Ok(None);
+        }
+        let item = RustExpr::path("smelt_item");
+        let types = &self.mir.types;
+        match (types.get(source), types.get(target)) {
+            (Some(Type::Bool), Some(Type::Float)) => {
+                Ok(Some(format!("Some(f64::from(*{}))", given.tight())))
+            }
+            (Some(Type::PyInt), Some(Type::Float)) => {
+                Ok(Some(format!("{}.exact_f64()", given.tight())))
+            }
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) if parts.len() == slots.len() => {
+                let mut any_exact = false;
+                let mut keys = String::new();
+                for (index, (part, slot)) in parts.iter().zip(slots).enumerate() {
+                    let place = format!("{}.{index}", given.tight());
+                    let borrowed = RustExpr::atom(format!("(&{place})"));
+                    if let Some(exact) = self.exact_key_text(&borrowed, *part, *slot)? {
+                        any_exact = true;
+                        keys.push_str(&format!("{exact}?, "));
+                    } else {
+                        let owned = RustExpr::chain(format!("{place}.clone()"));
+                        let converted =
+                            self.rendered_at_type(&owned, *part, *slot, &self.render_scope())?;
+                        keys.push_str(&format!("{}, ", converted.delimited()));
+                    }
+                }
+                Ok(any_exact.then(|| format!("(|| Some(({})))()", keys.trim_end())))
+            }
+            (Some(Type::Optional(inner, _)), Some(Type::Optional(slot, _))) => {
+                Ok(self.exact_key_text(&item, *inner, *slot)?.map(|exact| {
+                    format!(
+                        "(match {} {{ Some(smelt_item) => {exact}.map(Some), None => Some(None) }})",
+                        given.tight()
+                    )
+                }))
+            }
+            (Some(Type::Union(arms)), Some(Type::Float)) => {
+                let mut branches = Vec::with_capacity(arms.len());
+                for (index, arm) in arms.iter().enumerate() {
+                    let exact = if *arm == target {
+                        "Some(*smelt_item)".to_owned()
+                    } else if let Some(exact) = self.exact_key_text(&item, *arm, target)? {
+                        exact
+                    } else {
+                        return Ok(None);
+                    };
+                    branches.push(format!(
+                        "{}::M{index}(smelt_item) => {exact}",
+                        self.union_name(source)
+                    ));
+                }
+                Ok(Some(format!(
+                    "(match {} {{ {} }})",
+                    given.tight(),
+                    branches.join(", ")
+                )))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// The argument of the `KeyError` a missing key raises: `reference`, a
@@ -226,8 +311,8 @@ impl FunctionEmitter<'_> {
                 *item_ty,
             )),
             Some(Type::PyStr) => Ok((
-                RenderedCall::propagating(RustExpr::atom(format!(
-                    "{{ let smelt_index: i64 = {index_text}; let smelt_text = &{sequence_text}; let smelt_len = smelt_text.chars().count() as i64; {position}.and_then(|smelt_at| smelt_text.chars().nth(smelt_at)).map(String::from).ok_or_else(|| smelt_py_index_error(\"string index out of range\")) }}",
+                RenderedCall::propagating(RustExpr::chain(format!(
+                    "smelt_py_str_item(&{sequence_text}, {index_text})",
                     index_text = index_text.delimited(),
                     sequence_text = sequence_text.tight()
                 ))),
@@ -318,12 +403,23 @@ impl FunctionEmitter<'_> {
             )?
         };
         let closure_expr = self.called_callback_expr(key)?;
-        let list_text = super::list_read_expr(&self.operand_borrow_expr(list)?);
+        // `max` reads the list as it goes, so a key that changes it changes
+        // what is still to come.
+        let (items, entry) = match self.walk_borrow(list, key) {
+            ElementBorrow::Hold => (
+                super::list_read_expr(&self.operand_borrow_expr(list)?).cloned_value(),
+                "smelt_item in smelt_items",
+            ),
+            ElementBorrow::Release => (
+                self.operand_expr(list)?,
+                "(_, smelt_item) in smelt_items.iterate_entries()",
+            ),
+        };
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {list_text}; let mut smelt_best = None; for smelt_item in smelt_items {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
+                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {items}; let mut smelt_best = None; for {entry} {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
                 closure = closure_expr.delimited(),
-                list_text = list_text.cloned_value().tight(),
+                items = items.tight(),
                 item_arg = item_arg.delimited(),
             ))),
             item_ty,
@@ -491,19 +587,6 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.typed_structured_clone_expr(operand, true)?),
                 self.operand_ty(operand)?,
             ),
-            Rvalue::NumericFormat {
-                method,
-                operand,
-                digits,
-                ..
-            } => (
-                RenderedCall::propagating(self.numeric_format_call(
-                    *method,
-                    operand,
-                    digits.as_ref(),
-                )?),
-                self.type_id(Type::String)?,
-            ),
             Rvalue::InstanceOf {
                 value,
                 class,
@@ -547,6 +630,26 @@ impl FunctionEmitter<'_> {
                 self.binding_check_call(binding, *unbound)?
             }
             Rvalue::ListCheck { list } => self.list_check_call(list)?,
+            Rvalue::PropertyWriteCheck { receiver, key } => {
+                let key_text = self
+                    .property_key_to_string_expr(&self.operand_expr(key)?, self.operand_ty(key)?)?;
+                let receiver_text = self.operand_borrow_expr(receiver)?;
+                (
+                    RenderedCall::plain(RustExpr::atom(format!(
+                        "smelt_check_property_write(&{receiver_text}, {key_text})",
+                        receiver_text = receiver_text.tight(),
+                        key_text = key_text.delimited()
+                    ))),
+                    self.none_ty,
+                )
+            }
+            Rvalue::PropertyReadCheck { read } => (
+                RenderedCall::plain(RustExpr::atom(format!(
+                    "drop({})",
+                    self.operand_expr(read)?.delimited()
+                ))),
+                self.none_ty,
+            ),
             Rvalue::PythonListRead { list, index } => {
                 let list_ty = self.operand_ty(list)?;
                 let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
@@ -569,6 +672,20 @@ impl FunctionEmitter<'_> {
                 default: None,
             } => self.python_dict_pop_call(dict, key)?,
             Rvalue::DictPopItem { dict } => self.python_dict_popitem_call(dict)?,
+            Rvalue::CheckedCollectionNext {
+                set,
+                collection,
+                after,
+                size,
+                seen,
+            } => (
+                RenderedCall::propagating(
+                    self.checked_collection_next_expr(*set, collection, after, size, seen)?,
+                ),
+                dest_ty.ok_or_else(|| {
+                    EmitError::new("a step of a walk has a place for its position")
+                })?,
+            ),
             Rvalue::ListPop { list, .. } => self.python_list_pop_call(list)?,
             Rvalue::PyListPopAt { list, index } => self.python_list_pop_at_call(list, index)?,
             Rvalue::PyCollectionNew {
@@ -607,16 +724,20 @@ impl FunctionEmitter<'_> {
                 ),
                 self.type_id(Type::Unknown)?,
             ),
+            Rvalue::GlobalPattern { method, pattern } => (
+                RenderedCall::propagating(self.global_pattern_expr(*method, pattern)?),
+                self.operand_ty(pattern)?,
+            ),
             Rvalue::ObjectIntegrityGuard {
                 object,
                 op: change,
                 key,
                 index,
             } => self.integrity_guard_call(object, *change, key, index)?,
-            Rvalue::GeneratorCollect { generator } => self.generator_collect_call(generator)?,
-            Rvalue::GeneratorTake { generator, count } => {
-                self.generator_take_call(generator, *count)?
-            }
+            Rvalue::GeneratorCollect { generator, .. } => self.generator_collect_call(generator)?,
+            Rvalue::GeneratorTake {
+                generator, count, ..
+            } => self.generator_take_call(generator, *count)?,
             Rvalue::GeneratorDelegate { generator } => {
                 self.generator_delegate_call(generator, dest_ty)?
             }
@@ -624,6 +745,7 @@ impl FunctionEmitter<'_> {
                 generator,
                 value,
                 kind,
+                ..
             } => self.generator_next_call(generator, value.as_ref(), *kind)?,
             Rvalue::StaticDispatch {
                 receiver,

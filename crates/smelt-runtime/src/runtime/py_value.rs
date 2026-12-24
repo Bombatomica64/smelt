@@ -229,6 +229,22 @@ impl SmeltPyValue {
             _ => self.type_name() == other.type_name() && self == other,
         }
     }
+    //~ Whether both are one set member: `==`, except that a NaN is itself
+    //~ (see `SmeltPyNumberKey`), also inside a tuple.
+    fn is_same_key(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Float(left), Self::Float(right)) if left.is_nan() => right.is_nan(),
+            (Self::Object(left), Self::Object(right)) => match (left.parts(), right.parts()) {
+                (Some(SmeltPyParts::Tuple(left)), Some(SmeltPyParts::Tuple(right))) => left.len() == right.len() && left.iter().zip(&right).all(|(left, right)| left.is_same_key(right)),
+                _ => self == other,
+            },
+            _ => self == other,
+        }
+    }
+    //~ This value as a member of a set of `T`, when some `T` equals it.
+    fn as_key<T: SmeltPyTyped>(&self) -> Option<T> {
+        T::from_py_key(self).filter(|key| key.clone().into_py_value().is_same_key(self))
+    }
     //~ The value of type `T` held here as itself, when it is one.
     fn stored_as<T: Clone + 'static>(&self) -> Option<T> {
         match self { Self::Object(object) => object.stored().downcast_ref::<T>().cloned(), _ => None }
@@ -307,7 +323,8 @@ impl PartialEq for SmeltPyValue {
 }
 
 //~ A dict key or a set item: `1`, `1.0` and `True` are one key, so the numbers
-//~ hash alike. An object hashes to a constant: equality alone tells it apart.
+//~ hash alike. A tuple hashes its items; any other object hashes to a constant:
+//~ equality alone tells it apart.
 impl Eq for SmeltPyValue {}
 impl ::std::hash::Hash for SmeltPyValue {
     fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
@@ -317,10 +334,14 @@ impl ::std::hash::Hash for SmeltPyValue {
             Self::Int(value) => value.hash(state),
             Self::Float(value) => match SmeltPyInt::from_f64(*value) {
                 Ok(int) if int.eq_f64(*value) => int.hash(state),
+                _ if value.is_nan() => f64::NAN.to_bits().hash(state),
                 _ => value.to_bits().hash(state),
             },
             Self::Str(value) => value.hash(state),
-            Self::Object(_) => 1_u8.hash(state),
+            Self::Object(object) => match object.parts() {
+                Some(SmeltPyParts::Tuple(items)) => items.hash(state),
+                _ => 1_u8.hash(state),
+            },
             Self::Callable(function) => function.address.hash(state),
         }
     }
@@ -334,12 +355,22 @@ trait SmeltPyTyped: Clone + 'static {
     fn into_py_value(self) -> SmeltPyValue;
     //~ The value at this type, or `None` when the slot holds none.
     fn from_py_value(value: &SmeltPyValue) -> Option<Self>;
+    //~ The value of this type a set or dict lookup by `value` could find:
+    //~ `1.0` looks up the `int` 1. [`SmeltPyValue::as_key`] checks they are equal.
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> { Self::from_py_value(value) }
     //~ `isinstance` with a builtin type, answered by the type itself.
     fn is_builtin(&self, _builtin: SmeltPyBuiltin) -> bool { false }
     //~ The names of the value's program class and of the classes above it.
     fn class_names(&self) -> &'static [&'static str] { &[] }
     //~ `isinstance` with a class of the program.
     fn is_instance(&self, classes: &[&str]) -> bool { self.class_names().iter().any(|name| classes.contains(name)) }
+    //~ `str(self)` and `repr(self)`, for a body that knows the value only as
+    //~ one of a type parameter. A type whose text needs no look at the value's
+    //~ own class writes it from the value in place.
+    fn smelt_str(&self) -> String { self.clone().into_py_value().py_str() }
+    fn smelt_repr(&self) -> String { self.clone().into_py_value().py_repr() }
+    //~ The value as a constructor argument an exception keeps.
+    fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr() } }
 }
 
 /// The value of a dynamic slot at a declared type, or a raised `TypeError`.
@@ -361,6 +392,8 @@ fn smelt_py_tested_read<T: SmeltPyTyped, U: SmeltPyTyped>(value: &T) -> Result<U
 }
 
 impl SmeltPyTyped for SmeltPyValue {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { Self::is_builtin(self, builtin) }
     fn class_names(&self) -> &'static [&'static str] { match self { Self::Object(object) => object.class_names(), _ => &[] } }
     fn py_type_name() -> &'static str { "object" }
@@ -368,42 +401,68 @@ impl SmeltPyTyped for SmeltPyValue {
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.clone()) }
 }
 impl SmeltPyTyped for () {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn py_type_name() -> &'static str { "None" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::None }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { matches!(value, SmeltPyValue::None).then_some(()) }
 }
 impl SmeltPyTyped for bool {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Bool | SmeltPyBuiltin::Int) }
     fn py_type_name() -> &'static str { "bool" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Bool(self) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Bool(flag) => Some(*flag), _ => None } }
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> { SmeltPyInt::from_py_key(value).map(|int| int.truthy()) }
 }
 //~ A `bool` is an `int`, and an `int` stands where a `float` is declared.
 impl SmeltPyTyped for SmeltPyInt {
-    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
+    // @smelt:if int_bools
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) || matches!((self, builtin), (Self::Bool(_), SmeltPyBuiltin::Bool)) }
+    // @smelt:else
+//=     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
+    // @smelt:end
     fn py_type_name() -> &'static str { "int" }
-    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(self) }
-    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::from(*flag)), _ => None } }
+    // @smelt:if int_bools
+    fn into_py_value(self) -> SmeltPyValue { if let Self::Bool(flag) = self { SmeltPyValue::Bool(flag) } else { SmeltPyValue::Int(self) } }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::Bool(*flag)), _ => None } }
+    // @smelt:else
+//=     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(self) }
+//=     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Int(int) => Some(int.clone()), SmeltPyValue::Bool(flag) => Some(Self::from(*flag)), _ => None } }
+    // @smelt:end
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Float(number) => Self::from_f64(*number).ok(), _ => Self::from_py_value(value) } }
 }
 impl SmeltPyTyped for i64 {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Int) }
     fn py_type_name() -> &'static str { "int" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Int(SmeltPyInt::from(self)) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { SmeltPyInt::from_py_value(value).and_then(|int| int.as_small()) }
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> { SmeltPyInt::from_py_key(value).and_then(|int| int.as_small()) }
 }
 impl SmeltPyTyped for f64 {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Float) }
     fn py_type_name() -> &'static str { "float" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Float(self) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Float(number) => Some(*number), _ => SmeltPyInt::from_py_value(value).and_then(|int| int.to_f64().ok()) } }
 }
 impl SmeltPyTyped for String {
+    fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+    fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Str) }
     fn py_type_name() -> &'static str { "str" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Str(self) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Str(text) => Some(text.clone()), _ => None } }
 }
 impl<T: SmeltPyTyped> SmeltPyTyped for Option<T> {
+    fn smelt_str(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyTyped::smelt_str) }
+    fn smelt_repr(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyTyped::smelt_repr) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { self.as_ref().is_some_and(|value| value.is_builtin(builtin)) }
     fn class_names(&self) -> &'static [&'static str] { self.as_ref().map_or(&[], SmeltPyTyped::class_names) }
     fn py_type_name() -> &'static str { T::py_type_name() }
@@ -640,7 +699,7 @@ impl SmeltPyTyped for SmeltPyException {
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
-// @smelt:if generator
+// @smelt:if iterator_result
 impl<Y: 'static, R: 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {
     // @smelt:if unknown
     fn js_value(&self) -> SmeltUnknown { SmeltUnknown::Undefined }
@@ -678,6 +737,12 @@ macro_rules! smelt_py_typed_tuple {
             fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
                 value.stored_as().or_else(|| match value.parts()? {
                     SmeltPyParts::Tuple(items) if items.len() == $count => { let mut items = items.iter(); Some(($($name::from_py_value(items.next()?)?,)+)) }
+                    _ => None,
+                })
+            }
+            fn from_py_key(value: &SmeltPyValue) -> Option<Self> {
+                value.stored_as().or_else(|| match value.parts()? {
+                    SmeltPyParts::Tuple(items) if items.len() == $count => { let mut items = items.iter(); Some(($($name::from_py_key(items.next()?)?,)+)) }
                     _ => None,
                 })
             }
@@ -819,6 +884,12 @@ fn smelt_py_carried<T: Clone + 'static>(value: SmeltUnknown) -> Result<T, SmeltU
 
 impl IntoSmeltUnknown for SmeltPyValue {
     fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self) }
+    //~ A set member by Python's rule, not JavaScript's: a tuple by its items.
+    fn smelt_same_member(&self, other: &Self) -> bool { self.is_same_key(other) }
+    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::None) }
+// @smelt:end
 }
 impl SmeltFromUnknown for SmeltPyValue {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_py_value_from_erased(value) }

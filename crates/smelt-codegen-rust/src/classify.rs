@@ -25,8 +25,8 @@
 //! - `this` (a method's `self`) is captured by a closure (the escaping-`this`
 //!   case that needs a shareable handle), or
 //! - its instances are compared by identity (`===`/`!==` against a
-//!   non-literal), which only a handle can answer (see
-//!   [`collect_identity_comparison_triggers`]), or
+//!   non-literal, `indexOf`, `includes`), which only a handle can answer (see
+//!   `crate::record_identity`), or
 //! - its instances key a `Map`/`WeakMap` or are members of a `Set`/`WeakSet`,
 //!   which find them by identity (see [`identity_keyed_classes`]), or
 //! - its integrity level is set, tested or guarded (`Object.freeze(o)`),
@@ -34,7 +34,7 @@
 //! - its instances are installed as a callee's `this` in a program that writes
 //!   properties through erased values (see [`collect_bound_receiver_triggers`]), or
 //! - a collection method mutates one of its instance fields in place (see
-//!   [`collect_field_mutation_triggers`]), or
+//!   [`collect_body_field_write_triggers`]), or
 //! - it stores a virtual method SLOT (see [`collect_virtual_slot_triggers`]), or
 //! - it overrides a method of an ancestor (see
 //!   [`collect_override_triggers`]), or
@@ -42,10 +42,14 @@
 //!   dictionary type (see [`collect_view_flow_triggers`]), or
 //! - it is an object shape converted to, or from, another object shape that
 //!   shares its properties (see `crate::structural_views`), or
+//! - its instances are converted to an interface compared by identity (see
+//!   [`collect_compared_instance_triggers`]), or
 //! - its instances are THROWN (see [`collect_thrown_class_triggers`]), or it
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
 //!   parameter, about (see [`collect_dynamic_class_triggers`]), or
+//! - its instances reach a slot of an ancestor that lacks one of its fields
+//!   (see `crate::class_upcasts`), or
 //! - it contains itself by value, directly or through other shapes (see
 //!   [`collect_by_value_cycle_triggers`]), or
 //! - it is an object shape a typed dictionary is converted to, which then
@@ -70,10 +74,12 @@
     reason = "classification helpers are shared with sibling emitter modules"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{PyInstanceTarget, Symbol, Type};
-use smelt_mir::{HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement};
+use smelt_mir::{
+    Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
+};
 
 /// Compute the set of class symbols that must be emitted as reference classes.
 ///
@@ -81,7 +87,21 @@ use smelt_mir::{HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, St
 /// this module. The result is consulted by the emitter to choose between the
 /// handle-newtype representation and the current by-value struct.
 pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
-    let mut references = HashSet::new();
+    // A record viewed as another record type, and the type it is viewed as:
+    // one object behind two static types (`crate::structural_views`).
+    let views = crate::structural_views::StructuralViews::plan(mir);
+    references_with(mir, views.participants().collect())
+}
+
+/// The records shared for a reason other than a structural view, which is what
+/// decides whether a view of a generic record can be told from a copy
+/// (`crate::structural_views`).
+pub(crate) fn references_besides_views(mir: &Mir) -> HashSet<Symbol> {
+    references_with(mir, HashSet::new())
+}
+
+/// Every record a trigger of this module lifts, and `references`.
+fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol> {
     for closure in &mir.closures {
         collect_body_field_write_triggers(
             mir,
@@ -93,17 +113,17 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
     }
     for function in &mir.functions {
         collect_field_write_triggers(mir, function, &mut references);
-        collect_field_mutation_triggers(mir, function, &mut references);
         collect_self_capture_triggers(mir, function, &mut references);
     }
     collect_bound_receiver_triggers(mir, &mut references);
-    collect_identity_comparison_triggers(mir, &mut references);
-    references.extend(identity_keyed_classes(mir));
+    let mut compared = crate::record_identity::identity_compared_records(mir);
+    compared.extend(identity_keyed_classes(mir));
+    collect_compared_instance_triggers(mir, &compared, &mut references);
+    references.extend(compared);
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
-    // A record viewed as another record type, and the type it is viewed as:
-    // one object behind two static types (`crate::structural_views`).
-    references.extend(crate::structural_views::StructuralViews::plan(mir).participants());
+    // A value such a property cannot hold is kept beside the object's cell.
+    references.extend(crate::absent_properties::kept_absences(mir).into_keys());
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its
@@ -115,8 +135,19 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
             .filter(|class| mir.in_multiple_inheritance_hierarchy(class.name))
             .map(|class| class.name),
     );
+    // A class value is one object, which every instance of the class and every
+    // name of it share (`crate::emitter`'s statics frames).
+    references.extend(
+        mir.classes
+            .iter()
+            .filter(|class| class.statics_of.is_some())
+            .map(|class| class.name),
+    );
     collect_thrown_class_triggers(mir, &mut references);
     collect_dynamic_class_triggers(mir, &mut references);
+    // A subclass instance in a slot of an ancestor whose struct cannot hold
+    // it (`crate::class_upcasts`).
+    references.extend(crate::class_upcasts::lossy_upcasts(mir));
     // A Python exception instance travels inside the raised
     // `SmeltPyException` and is recovered by a downcast of its shared cell
     // (`docs/design/python-exceptions.md`), so the caught name and the raised
@@ -152,6 +183,25 @@ pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
     // regression from prior behavior.
     references.retain(|name| !class_has_index_store(mir, *name));
     references
+}
+
+/// The classes whose instances become a record in `compared`, the record types
+/// told apart by identity.
+///
+/// The interface's record is another Rust value that stands for the instance,
+/// and it names it by the address of the instance's cell
+/// (`crate::function_identity`). A by-value instance has no cell, so two records
+/// built from one instance would be two objects.
+fn collect_compared_instance_triggers(
+    mir: &Mir,
+    compared: &HashSet<Symbol>,
+    references: &mut HashSet<Symbol>,
+) {
+    crate::class_getter_slots::for_each_instance_into_interface(mir, |class, record| {
+        if compared.contains(&record) {
+            references.insert(class);
+        }
+    });
 }
 
 /// The subclasses Python's `isinstance` or `type(x).__name__` can find in a
@@ -323,8 +373,7 @@ fn collect_thrown_class_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
 /// functions, promises), already holds its contents behind a shared handle and
 /// breaks the cycle, so `interface Tree { kids: Tree[] }` stays a value.
 fn collect_by_value_cycle_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
-    let mut shapes: std::collections::HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)> =
-        std::collections::HashMap::new();
+    let mut shapes = Shapes::new();
     for interface in &mir.interfaces {
         let params = interface
             .type_params
@@ -347,112 +396,126 @@ fn collect_by_value_cycle_triggers(mir: &Mir, references: &mut HashSet<Symbol>) 
         // class's fields are its storage.
         shapes.insert(class.name, (params, fields));
     }
-    let graph = ByValueGraph {
-        mir,
-        shapes: &shapes,
-        references,
-    };
-    let mut on_cycle = Vec::new();
-    for name in shapes.keys() {
-        if references.contains(name) {
-            continue;
-        }
-        if graph.reaches(*name, *name) {
-            on_cycle.push(*name);
-        }
-    }
+    let on_cycle = ByValueGraph::new(mir, &shapes, references).on_a_cycle();
     references.extend(on_cycle);
 }
+
+/// Each shape's type parameter names and stored field types.
+type Shapes = HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>;
 
 /// The by-value containment graph over not-yet-lifted shapes.
 struct ByValueGraph<'a> {
     /// The crate.
     mir: &'a Mir,
-    /// Each shape's type parameter names and stored field types.
-    shapes: &'a std::collections::HashMap<Symbol, (Vec<Symbol>, Vec<smelt_hir::TypeId>)>,
+    /// The shapes of the crate.
+    shapes: &'a Shapes,
     /// Shapes already emitted behind a handle (an indirection).
     references: &'a HashSet<Symbol>,
+    /// The type parameters each shape's fields store by value.
+    held: HashMap<Symbol, HashSet<Symbol>>,
 }
 
-impl ByValueGraph<'_> {
-    /// Whether `from`'s by-value storage reaches shape `target`.
-    fn reaches(&self, from: Symbol, target: Symbol) -> bool {
-        let mut seen = HashSet::new();
-        let mut stack = self.direct_shapes(from);
-        while let Some(next) = stack.pop() {
-            if next == target {
-                return true;
+impl<'a> ByValueGraph<'a> {
+    /// The graph of `shapes`.
+    ///
+    /// What a shape holds depends on what the shapes in its fields hold, and
+    /// they may refer to each other (`interface N<T> { next?: N<T> }`): the
+    /// table grows until no field adds a parameter. Following each path through
+    /// the shapes instead takes time factorial in the arms of a recursive union.
+    fn new(mir: &'a Mir, shapes: &'a Shapes, references: &'a HashSet<Symbol>) -> Self {
+        let mut graph = Self {
+            mir,
+            shapes,
+            references,
+            held: HashMap::new(),
+        };
+        loop {
+            let mut grown = false;
+            for (name, (declared, fields)) in shapes {
+                if declared.is_empty() {
+                    continue;
+                }
+                let mut params = Vec::new();
+                for ty in fields {
+                    graph.collect(*ty, &mut Vec::new(), &mut params);
+                }
+                let known = graph.held.entry(*name).or_default();
+                for param in params {
+                    grown |= known.insert(param);
+                }
             }
-            if seen.insert(next) {
-                stack.extend(self.direct_shapes(next));
+            if !grown {
+                return graph;
             }
         }
-        false
     }
 
-    /// The shapes `shape` stores by value in its own fields.
-    fn direct_shapes(&self, shape: Symbol) -> Vec<Symbol> {
-        let mut out = Vec::new();
-        if let Some((_, fields)) = self.shapes.get(&shape) {
-            for ty in fields {
-                self.collect(*ty, &mut out, &mut Vec::new(), &mut HashSet::new());
+    /// The shapes whose by-value storage reaches themselves.
+    fn on_a_cycle(&self) -> Vec<Symbol> {
+        let direct: HashMap<Symbol, HashSet<Symbol>> = self
+            .shapes
+            .iter()
+            .map(|(name, (_, fields))| {
+                let mut stored = Vec::new();
+                for ty in fields {
+                    self.collect(*ty, &mut stored, &mut Vec::new());
+                }
+                (*name, stored.into_iter().collect())
+            })
+            .collect();
+        let reaches_itself = |shape: Symbol| {
+            let mut seen = HashSet::new();
+            let mut stack = vec![shape];
+            while let Some(next) = stack.pop() {
+                for stored in direct.get(&next).into_iter().flatten() {
+                    if *stored == shape {
+                        return true;
+                    }
+                    if seen.insert(*stored) {
+                        stack.push(*stored);
+                    }
+                }
             }
-        }
-        out
+            false
+        };
+        self.shapes
+            .keys()
+            .copied()
+            .filter(|name| !self.references.contains(name) && reaches_itself(*name))
+            .collect()
     }
 
     /// Collect the by-value shapes of `ty` into `shapes`, and the type
-    /// parameters it holds by value into `params`. `active` guards the
-    /// recursion through generic shapes (`interface N<T> { next?: N<T> }`).
-    fn collect(
-        &self,
-        ty: smelt_hir::TypeId,
-        shapes: &mut Vec<Symbol>,
-        params: &mut Vec<Symbol>,
-        active: &mut HashSet<Symbol>,
-    ) {
+    /// parameters it holds by value into `params`.
+    fn collect(&self, ty: smelt_hir::TypeId, shapes: &mut Vec<Symbol>, params: &mut Vec<Symbol>) {
         match self.mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => self.collect(*inner, shapes, params, active),
+            Some(Type::Optional(inner, _)) => self.collect(*inner, shapes, params),
             Some(Type::Tuple(items) | Type::Union(items)) => {
                 for item in items {
-                    self.collect(*item, shapes, params, active);
+                    self.collect(*item, shapes, params);
                 }
             }
             Some(Type::TypeParam { name, .. }) => params.push(*name),
             Some(Type::Class { name, args }) => {
-                if !self.shapes.contains_key(name) || self.references.contains(name) {
+                let Some((declared, _)) = self.shapes.get(name) else {
+                    return;
+                };
+                if self.references.contains(name) {
                     return;
                 }
                 shapes.push(*name);
                 // A type argument is stored by value exactly where the shape
                 // stores its parameter by value (`Box<T> { v: T }`, not
                 // `Holder<T> { items: T[] }`).
-                let held = self.params_held_by_value(*name, active);
-                if let Some((declared, _)) = self.shapes.get(name) {
-                    for (param, arg) in declared.iter().zip(args) {
-                        if held.contains(param) {
-                            self.collect(*arg, shapes, params, active);
-                        }
+                let held = self.held.get(name);
+                for (param, arg) in declared.iter().zip(args) {
+                    if held.is_some_and(|stored| stored.contains(param)) {
+                        self.collect(*arg, shapes, params);
                     }
                 }
             }
             _ => {}
         }
-    }
-
-    /// The type parameters of `shape` its fields store by value.
-    fn params_held_by_value(&self, shape: Symbol, active: &mut HashSet<Symbol>) -> Vec<Symbol> {
-        if !active.insert(shape) {
-            return Vec::new();
-        }
-        let mut params = Vec::new();
-        if let Some((_, fields)) = self.shapes.get(&shape) {
-            for ty in fields {
-                self.collect(*ty, &mut Vec::new(), &mut params, active);
-            }
-        }
-        active.remove(&shape);
-        params
     }
 }
 
@@ -524,19 +587,19 @@ pub(crate) fn class_has_index_store(mir: &Mir, name: Symbol) -> bool {
 /// class, *except* a constructor's writes to the instance it is building (its
 /// own class), which are initial construction rather than post-construction
 /// mutation. A constructor's `this` is a user binding, not a parameter, so this
-/// is keyed on the base local's class matching the class under construction
-/// (a constructor mutating a *different* object still lifts that other class).
+/// is keyed on the local that holds the instance under construction: writing
+/// another instance of the same class (`constructor(peer: Node) { peer.n = 1 }`)
+/// is a mutation of an object the caller holds.
 fn collect_field_write_triggers(
     mir: &Mir,
     function: &MirFunction,
     references: &mut HashSet<Symbol>,
 ) {
-    let constructing_class = crate::base_init::constructor_class(function);
     collect_body_field_write_triggers(
         mir,
         &function.locals,
         &function.blocks,
-        constructing_class,
+        instance_under_construction(mir, function),
         references,
     );
 }
@@ -545,49 +608,184 @@ fn collect_field_write_triggers(
 /// closure body is a body too: `{ set: (flags) => { flags.era = 7 } }` writes
 /// the caller's object, and missing it left `Flags` a value struct whose copy
 /// took the write.
+///
+/// `this.items.push(x)` and `this.inner.v = 1` write the object `this` as much
+/// as `this.v = 1` does: an erased view of it shows the change, and its methods
+/// take `&self`. Both run on a temporary that copies the field, so a write is
+/// followed through such temporaries to every object it is inside of.
 fn collect_body_field_write_triggers(
     mir: &Mir,
     locals: &[smelt_mir::LocalDecl],
     blocks: &[smelt_mir::BasicBlock],
-    constructing_class: Option<Symbol>,
+    constructing: Option<LocalId>,
     references: &mut HashSet<Symbol>,
 ) {
+    let copied_from = copied_places(locals, blocks);
+    // The objects written, and the locals whose value was changed in place.
+    let mut written = Vec::new();
+    let mut changed = Vec::new();
     for block in blocks {
         for statement in &block.statements {
+            if let Statement::AssignPlace { place, .. } = statement {
+                written.extend(projected_from(place));
+            }
+        }
+        for (_, value) in assigned_values(block) {
             // `delete record.optional` writes the record as much as an
             // assignment does.
-            if let Statement::Assign {
-                value:
-                    Rvalue::DictRemoveKey {
-                        dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
-                        ..
-                    },
-                ..
-            } = statement
-                && let Some(name) = class_name_of_decl(mir, locals, *base)
+            if let Rvalue::DictRemoveKey {
+                dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
+                key,
+            } = value
             {
-                references.insert(name);
-                continue;
+                written.push((*base, WrittenProperty::of_key(key)));
             }
-            let Statement::AssignPlace { place, .. } = statement else {
-                continue;
-            };
-            let base = match place {
-                Place::Field { base, .. } | Place::Index { base, .. } => *base,
-                // Neither names a base local whose class could be recorded.
-                Place::Local(_) | Place::Global { .. } => continue,
-            };
-            let Some(name) = class_name_of_decl(mir, locals, base) else {
-                continue;
-            };
-            // A constructor initializing its own instance is construction, not
-            // post-construction mutation.
-            if constructing_class == Some(name) {
-                continue;
+            match value.mutated_receiver().and_then(Operand::place) {
+                Some(Place::Local(local)) => changed.push(*local),
+                Some(place) => written.extend(projected_from(place)),
+                None => {}
             }
-            references.insert(name);
         }
     }
+    let mut seen = HashSet::new();
+    let outer = |local: LocalId| copied_from.get(&local).into_iter().flatten().copied();
+    written.extend(changed.into_iter().flat_map(outer));
+    while let Some((base, property)) = written.pop() {
+        // A constructor initializing its own instance is construction, not
+        // post-construction mutation.
+        if constructing == Some(base) || !seen.insert((base, property)) {
+            continue;
+        }
+        references.extend(union_arms_written(mir, locals, base, property));
+        references.extend(class_name_of_decl(mir, locals, base));
+        written.extend(outer(base));
+    }
+}
+
+/// The local and the property a write through `place` writes, unless it writes
+/// a whole local or a global, neither of which names a class to record.
+fn projected_from(place: &Place) -> Option<(LocalId, WrittenProperty<'_>)> {
+    match place {
+        Place::Field { base, field } => Some((*base, WrittenProperty::Named(field))),
+        Place::Index { base, index, .. } => Some((*base, WrittenProperty::of_key(index))),
+        Place::Local(_) | Place::Global { .. } => None,
+    }
+}
+
+/// The values a block assigns, each with the local it assigns them to.
+fn assigned_values(block: &smelt_mir::BasicBlock) -> impl Iterator<Item = (LocalId, &Rvalue)> {
+    let checked = match block.terminator.as_ref() {
+        Some(smelt_mir::Terminator::Call {
+            callee: smelt_mir::Callee::Op(value, _),
+            dest,
+            ..
+        }) => Some((*dest, &**value)),
+        _ => None,
+    };
+    block
+        .statements
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::Assign { dest, value } => Some((*dest, value)),
+            Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => None,
+        })
+        .chain(checked)
+}
+
+/// For each temporary that copies a place, the objects the place is a part of.
+fn copied_places<'mir>(
+    locals: &[smelt_mir::LocalDecl],
+    blocks: &'mir [smelt_mir::BasicBlock],
+) -> HashMap<LocalId, Vec<(LocalId, WrittenProperty<'mir>)>> {
+    let mut copied: HashMap<LocalId, Vec<(LocalId, WrittenProperty<'mir>)>> = HashMap::new();
+    for (dest, value) in blocks.iter().flat_map(assigned_values) {
+        let is_temp = locals
+            .get(dest.index())
+            .is_some_and(|decl| matches!(decl.kind, smelt_mir::LocalKind::Temp));
+        if is_temp
+            && let Rvalue::Use(source) | Rvalue::PresentValue { value: source, .. } = value
+            && let Some(place) = source.place()
+        {
+            let part_of = match place {
+                // Another name of the same value, whose every property counts.
+                Place::Local(aliased) => Some((*aliased, WrittenProperty::Computed)),
+                Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                    projected_from(place)
+                }
+            };
+            copied.entry(dest).or_default().extend(part_of);
+        }
+    }
+    copied
+}
+
+/// The local holding the instance `function` builds, if it is a constructor.
+fn instance_under_construction(mir: &Mir, function: &MirFunction) -> Option<LocalId> {
+    let class = crate::base_init::constructor_class(function)?;
+    constructor_instance_local(mir, function, class)
+}
+
+/// The property a write names.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum WrittenProperty<'mir> {
+    /// `value.name = ..`.
+    Named(&'mir Symbol),
+    /// `value["name"] = ..` and `delete value.name`.
+    Spelled(&'mir str),
+    /// `value[key] = ..`: known when the program runs.
+    Computed,
+}
+
+impl<'mir> WrittenProperty<'mir> {
+    /// The property the key operand `key` names.
+    fn of_key(key: &'mir Operand) -> Self {
+        match key {
+            Operand::Const(Constant::String(text)) => Self::Spelled(text),
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => Self::Computed,
+        }
+    }
+
+    /// Whether the record type `record` declares it.
+    fn is_declared_by(self, mir: &Mir, record: Symbol) -> bool {
+        match self {
+            Self::Named(field) => record_field_type(mir, record, *field).is_some(),
+            Self::Spelled(key) => record_property(mir, record, key).is_some(),
+            Self::Computed => true,
+        }
+    }
+}
+
+/// The records a write of `property` through the union held by `base` can
+/// reach: every arm's record that declares it.
+///
+/// An arm holds the object the value entered with. By value that is a copy, and
+/// the write is lost to every other name of the object: after
+/// `const grow = (s: Round | Block) => { s.size = 9 }`, `grow(round)` left
+/// `round.size` as it was. An arm the program ruled out before the write is not
+/// in the type of `base`: a narrowed receiver is its own local.
+fn union_arms_written(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    base: LocalId,
+    property: WrittenProperty<'_>,
+) -> Vec<Symbol> {
+    let arms = usize::try_from(base.0)
+        .ok()
+        .and_then(|index| locals.get(index))
+        .and_then(|decl| match mir.types.get(decl.ty) {
+            Some(Type::Union(arms)) => Some(arms.as_slice()),
+            _ => None,
+        });
+    arms.unwrap_or_default()
+        .iter()
+        .filter_map(|arm| match mir.types.get(*arm) {
+            Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => Some(*name),
+            _ => None,
+        })
+        .filter(|record| property.is_declared_by(mir, *record))
+        .collect()
 }
 
 /// Record classes whose instances are installed as a call's `this` in a
@@ -629,67 +827,6 @@ fn collect_bound_receiver_triggers(mir: &Mir, references: &mut HashSet<Symbol>) 
                 && mir.has_class(*name)
             {
                 references.insert(*name);
-            }
-        }
-    };
-    for function in &mir.functions {
-        record(&function.locals, &function.blocks);
-    }
-    for closure in &mir.closures {
-        record(&closure.locals, &closure.blocks);
-    }
-}
-
-/// Record classes whose instances are compared by JavaScript identity.
-///
-/// `a === b` on two objects asks whether they are the SAME object, and a
-/// by-value struct has no identity to answer with: every copy is
-/// indistinguishable, so the emitter could only fold the comparison to a
-/// constant `false` — even for `a === a`, and for a value narrowed back from an
-/// erased view of `a`. The handle representation carries identity (its cell
-/// address), so a class whose values reach `===`/`!==` or `Object.is` against
-/// another non-literal value is lifted to it. A comparison against a literal
-/// (`c === null`, `c !== undefined`) is a presence test, not an identity one,
-/// and does not lift anything.
-fn collect_identity_comparison_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
-    let class_of = |locals: &[smelt_mir::LocalDecl], operand: &Operand| -> Option<Symbol> {
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
-        else {
-            return None;
-        };
-        let mut ty = locals.get(usize::try_from(local.0).ok()?)?.ty;
-        if let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
-            ty = *inner;
-        }
-        match mir.types.get(ty) {
-            Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => Some(*name),
-            _ => None,
-        }
-    };
-    let mut record = |locals: &[smelt_mir::LocalDecl], blocks: &[smelt_mir::BasicBlock]| {
-        for statement in blocks.iter().flat_map(|block| &block.statements) {
-            let Statement::Assign {
-                value: Rvalue::Binary { op, lhs, rhs },
-                ..
-            } = statement
-            else {
-                continue;
-            };
-            if !matches!(
-                op,
-                smelt_hir::BinOp::StrictEq
-                    | smelt_hir::BinOp::StrictNotEq
-                    | smelt_hir::BinOp::JsStrictEq
-                    | smelt_hir::BinOp::JsStrictNotEq
-            ) || matches!(lhs, Operand::Const(_))
-                || matches!(rhs, Operand::Const(_))
-            {
-                continue;
-            }
-            for operand in [lhs, rhs] {
-                if let Some(name) = class_of(locals, operand) {
-                    references.insert(name);
-                }
             }
         }
     };
@@ -811,13 +948,20 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
                 .class_named(name)
                 .is_some_and(|class| class.type_params.is_empty()))
     };
+    // An instance read as a typed dictionary (`o: { v?: number }`) is a live
+    // view of its own properties (`emitter::live_view::map_viewed_classes`),
+    // which a write through the dictionary can tell from a copy.
+    let writes_maps = writes_typed_dictionaries(mir);
+    let map_viewed = |name: Symbol, slot: smelt_hir::TypeId| {
+        writes_maps && is_typed_dictionary(mir, slot) && is_map_viewable(mir, name)
+    };
     let mut viewed = Vec::new();
     for_each_record_flow(mir, |name, slot| {
         let view_slot = matches!(
             mir.types.get(slot),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Dict(_, _))
         );
-        if view_slot && liftable(name) {
+        if view_slot && (liftable(name) || map_viewed(name, slot)) {
             viewed.push(name);
         }
     });
@@ -826,6 +970,12 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             viewed.push(name);
         }
     });
+    viewed.extend(
+        crate::dict_adoption::record_flows(mir)
+            .read_as_dictionaries
+            .into_iter()
+            .filter(|name| liftable(*name) || (writes_maps && is_map_viewable(mir, *name))),
+    );
     // A record seen through an erased view hands out the records its fields
     // hold through that same view: `merge(target, source)` reads
     // `target.a`, merges `source.a` into it and writes it back, and the
@@ -851,6 +1001,63 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             });
         }
     }
+}
+
+/// Whether `ty` is a dictionary with text keys and typed values.
+pub(crate) fn is_typed_dictionary(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    matches!(
+        mir.types.get(ty),
+        Some(Type::Dict(key, value))
+            if mir.types.get(*key) == Some(&Type::String)
+                && mir.types.get(*value) != Some(&Type::Unknown)
+    )
+}
+
+/// Whether a value of the record type `name`, not itself a live record, can be
+/// read and written as a typed dictionary (`emitter::live_view`): an instance of
+/// a class that is not generic and has no accessor, or a generic object shape.
+/// A class value (`MirClass::statics_of`) is not one: it has its own live view,
+/// which answers the statics as its hooks do (`emitter::statics_frame`).
+pub(crate) fn is_map_viewable(mir: &Mir, name: Symbol) -> bool {
+    mir.class_named(name).map_or_else(
+        || {
+            crate::structural_views::is_viewable_shape(mir, name)
+                .is_some_and(|shape| !shape.type_params.is_empty())
+        },
+        |class| {
+            class.type_params.is_empty()
+                && class.descriptors.is_empty()
+                && class.statics_of.is_none()
+        },
+    )
+}
+
+/// Whether some body writes a property of a typed dictionary.
+fn writes_typed_dictionaries(mir: &Mir) -> bool {
+    mir.bodies().any(|body| {
+        let typed = |base: LocalId| {
+            body.local_decl(base)
+                .is_some_and(|decl| match mir.types.get(decl.ty) {
+                    Some(Type::Union(arms)) => {
+                        arms.iter().any(|arm| is_typed_dictionary(mir, *arm))
+                    }
+                    _ => is_typed_dictionary(mir, decl.ty),
+                })
+        };
+        body.blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .any(|statement| match statement {
+                Statement::AssignPlace {
+                    place: Place::Field { base, .. } | Place::Index { base, .. },
+                    ..
+                }
+                | Statement::DictEntryUpdate { base, .. } => typed(*base),
+                Statement::Assign { .. }
+                | Statement::AssignPlace { .. }
+                | Statement::StorageLive(_) => false,
+            })
+    })
 }
 
 /// Call `held(record)` for every record type a value of type `ty` holds by
@@ -1017,8 +1224,8 @@ pub(crate) fn for_each_value_flow(
 
 /// [`for_each_value_flow`], and also the flows into a slot that is part of
 /// another value: a property of a record literal against the property's
-/// declared type, an element of an array literal against the array's element
-/// type, a store into a field (`holder.part = value`) or a module-level
+/// declared type, an element of an array literal or one put into a list
+/// (`push`, `unshift`, `splice`, `xs[i] = v`) against the list's element type, a store into a field (`holder.part = value`) or a module-level
 /// binding against its declared type.
 ///
 /// Read by `crate::structural_views` only, which pairs record types on both
@@ -1030,6 +1237,16 @@ pub(crate) fn for_each_value_flow_into_parts(
     scan_value_flows(mir, true, flow);
 }
 
+/// The fields of the record type named `record` (a class, heritage included,
+/// or an object shape); a name the program does not declare has none.
+pub(crate) fn record_fields(mir: &Mir, record: Symbol) -> Vec<smelt_mir::MirField> {
+    if let Some(class) = crate::classes::find_class(mir, record) {
+        return crate::classes::effective_class_fields(mir, class);
+    }
+    mir.interface_named(record)
+        .map_or_default(|interface| crate::classes::effective_interface_fields(mir, interface))
+}
+
 /// The declared type of the field `field` of the record type named `record`
 /// (a class, heritage included, or an object shape).
 pub(crate) fn record_field_type(
@@ -1037,19 +1254,23 @@ pub(crate) fn record_field_type(
     record: Symbol,
     field: Symbol,
 ) -> Option<smelt_hir::TypeId> {
-    let fields = match crate::classes::find_class(mir, record) {
-        Some(class) => crate::classes::effective_class_fields(mir, class),
-        None => crate::classes::effective_interface_fields(
-            mir,
-            mir.interfaces
-                .iter()
-                .find(|interface| interface.name == record)?,
-        ),
-    };
-    fields
+    record_fields(mir, record)
         .into_iter()
         .find(|candidate| candidate.name == field)
         .map(|candidate| candidate.ty)
+}
+
+/// The type a read of the property `property` answers on the record type named
+/// `record`: a field's declared type, or what an instance getter returns.
+pub(crate) fn property_read_type(
+    mir: &Mir,
+    record: Symbol,
+    property: Symbol,
+) -> Option<smelt_hir::TypeId> {
+    record_field_type(mir, record, property).or_else(|| {
+        crate::class_getter_slots::instance_getter(mir, record, property)
+            .map(|getter| getter.read_ty)
+    })
 }
 
 /// The property spelled `key` in source of the record type named `record`.
@@ -1080,7 +1301,7 @@ pub(crate) fn strip_optionals(mir: &Mir, mut ty: smelt_hir::TypeId) -> smelt_hir
 }
 
 /// The declared type of `local` in `locals`.
-fn declared_local_type(
+pub(crate) fn declared_local_type(
     locals: &[smelt_mir::LocalDecl],
     local: LocalId,
 ) -> Option<smelt_hir::TypeId> {
@@ -1100,6 +1321,49 @@ pub(crate) enum SlotOwner {
     /// The declaration's that holds the slot: a callee's parameter, a record's
     /// field. The use may have them at other types.
     Declaration,
+}
+
+/// The parameter types a function value held in a local declares, empty when
+/// its type is not a function's.
+fn function_value_params(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    callee: &Operand,
+) -> Vec<smelt_hir::TypeId> {
+    let declared = callee
+        .local()
+        .and_then(|local| declared_local_type(locals, local))
+        .and_then(|ty| mir.types.get(strip_optionals(mir, ty)));
+    match declared {
+        Some(Type::Function(function)) => function.params.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The element type of the list `list` names: a local, or a record's field.
+fn list_element_type(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    list: &Operand,
+) -> Option<smelt_hir::TypeId> {
+    let (Operand::Copy(place) | Operand::Move(place)) = list else {
+        return None;
+    };
+    let holder = match place {
+        Place::Local(local) => declared_local_type(locals, *local)?,
+        Place::Field { base, field } => {
+            let owner = declared_local_type(locals, *base)?;
+            match mir.types.get(strip_optionals(mir, owner)) {
+                Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field)?,
+                _ => return None,
+            }
+        }
+        Place::Index { .. } | Place::Global { .. } => return None,
+    };
+    match mir.types.get(strip_optionals(mir, holder)) {
+        Some(Type::List(element)) => Some(*element),
+        _ => None,
+    }
 }
 
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
@@ -1150,7 +1414,7 @@ pub(crate) fn for_each_operand_flow(
                         local_ty(locals, *dest).and_then(|ty| mir.types.get(strip(ty)))
                     {
                         for (key, operand) in entries {
-                            let Operand::Const(smelt_mir::Constant::String(property)) = key else {
+                            let Operand::Const(Constant::String(property)) = key else {
                                 continue;
                             };
                             if let Some(slot) = record_property(mir, *name, property) {
@@ -1171,6 +1435,37 @@ pub(crate) fn for_each_operand_flow(
                         }
                     }
                 }
+                // What is put into a list lands in its element type, like an
+                // element written in a literal.
+                Statement::Assign {
+                    value: Rvalue::ListPush { list, item } | Rvalue::ListInsert { list, item, .. },
+                    ..
+                } => {
+                    if let Some(element) = list_element_type(mir, locals, list) {
+                        hand(item, element, SlotOwner::Body);
+                    }
+                }
+                Statement::Assign {
+                    value:
+                        Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. },
+                    ..
+                } => {
+                    if let Some(element) = list_element_type(mir, locals, list) {
+                        for item in items.iter().filter(|item| !item.spread) {
+                            hand(&item.value, element, SlotOwner::Body);
+                        }
+                    }
+                }
+                Statement::AssignPlace {
+                    place: Place::Index { base, .. },
+                    value: Rvalue::Use(operand),
+                } => {
+                    if let Some(Type::List(element) | Type::Dict(_, element)) =
+                        local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
+                    {
+                        hand(operand, *element, SlotOwner::Body);
+                    }
+                }
                 Statement::Assign {
                     value: Rvalue::GlobalSet { global, value },
                     ..
@@ -1180,6 +1475,32 @@ pub(crate) fn for_each_operand_flow(
                         .and_then(|index| mir.globals.get(index))
                     {
                         hand(value, slot.ty, SlotOwner::Declaration);
+                    }
+                }
+                // A call of a function value is a statement, not a
+                // terminator: its arguments land in the parameters the
+                // value's type declares, like an indirect call's.
+                Statement::Assign {
+                    value: Rvalue::ClosureCall { callee, args },
+                    ..
+                } => {
+                    let params = function_value_params(mir, locals, callee);
+                    for (operand, slot) in args.iter().zip(params) {
+                        hand(operand, slot, SlotOwner::Declaration);
+                    }
+                }
+                // The written elements of its one rest parameter's list.
+                Statement::Assign {
+                    value: Rvalue::ClosureCallRest { callee, items },
+                    ..
+                } => {
+                    let rest = function_value_params(mir, locals, callee);
+                    if let Some(Type::List(element)) =
+                        rest.last().and_then(|ty| mir.types.get(strip(*ty)))
+                    {
+                        for operand in items {
+                            hand(operand, *element, SlotOwner::Declaration);
+                        }
                     }
                 }
                 Statement::AssignPlace {
@@ -1222,15 +1543,7 @@ pub(crate) fn for_each_operand_flow(
                         (args.get(1..).unwrap_or_default(), static_params(function))
                     }
                     smelt_mir::Callee::Indirect(operand) => {
-                        let params = operand
-                            .local()
-                            .and_then(|local| local_ty(locals, local))
-                            .and_then(|ty| mir.types.get(strip(ty)));
-                        if let Some(Type::Function(function)) = params {
-                            (args, function.params.clone())
-                        } else {
-                            (args, Vec::new())
-                        }
+                        (args, function_value_params(mir, locals, operand))
                     }
                     // A builtin's or an op's operands are not parameters
                     // of a body: what they keep is read beside the
@@ -1276,7 +1589,9 @@ fn scan_value_flows(
                     // element, handed on without a local of its own.
                     Place::Field { base, field } if parts => {
                         match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
+                            Some(Type::Class { name, .. }) => {
+                                property_read_type(mir, *name, *field)
+                            }
                             _ => None,
                         }
                     }
@@ -1448,68 +1763,12 @@ pub(crate) fn identity_keyed_classes(mir: &Mir) -> HashSet<Symbol> {
 
 /// Whether `name` is a record type this crate declares: a class, or an object
 /// shape (`interface` / lowered type literal). See [`class_name_of_local`].
-fn is_record_type_symbol(mir: &Mir, name: Symbol) -> bool {
+pub(crate) fn is_record_type_symbol(mir: &Mir, name: Symbol) -> bool {
     mir.has_class(name)
         || mir
             .interfaces
             .iter()
             .any(|interface| interface.name == name)
-}
-
-/// Record classes mutated through an in-place collection method on a field.
-///
-/// A call such as `this.data.set(k, v)` or `this.items.push(x)` lowers to a
-/// `&mut`-taking collection method on `this.<field>`. If the owning class is
-/// left as a by-value struct its methods take `&self`, so the generated field
-/// mutation fails to borrow-check (`E0596`). Detecting the mutation here lifts
-/// the class to the reference (handle) representation, whose interior
-/// mutability lets `&self` methods mutate the shared field — matching the
-/// direct-field-write trigger in [`collect_field_write_triggers`]. The same
-/// constructor exclusion applies: a constructor populating the instance it is
-/// building is construction, not post-construction mutation.
-fn collect_field_mutation_triggers(
-    mir: &Mir,
-    function: &MirFunction,
-    references: &mut HashSet<Symbol>,
-) {
-    let constructing_class = crate::base_init::constructor_class(function);
-    for block in &function.blocks {
-        for statement in &block.statements {
-            let Statement::Assign { value, .. } = statement else {
-                continue;
-            };
-            let Some(mutated) = value.mutated_receiver() else {
-                continue;
-            };
-            // Only an in-place mutation of an instance *field* matters; a
-            // mutation of a plain local collection borrows that local mutably
-            // and needs no shared cell.
-            let base = match operand_field_base(mutated) {
-                Some(base) => base,
-                None => continue,
-            };
-            let Some(name) = class_name_of_local(mir, function, base) else {
-                continue;
-            };
-            if constructing_class == Some(name) {
-                continue;
-            }
-            references.insert(name);
-        }
-    }
-}
-
-/// Return the base local of an operand that reads through a field/index
-/// projection (`this.<field>`), or `None` for a bare local or constant.
-fn operand_field_base(operand: &Operand) -> Option<LocalId> {
-    let place = match operand {
-        Operand::Copy(place) | Operand::Move(place) => place,
-        Operand::Const(_) => return None,
-    };
-    match place {
-        Place::Field { base, .. } | Place::Index { base, .. } => Some(*base),
-        Place::Local(_) | Place::Global { .. } => None,
-    }
 }
 
 /// Record classes whose method captures `this` into a closure.
@@ -1602,8 +1861,12 @@ fn class_name_of_decl(
     locals: &[smelt_mir::LocalDecl],
     local: LocalId,
 ) -> Option<Symbol> {
-    let decl = locals.get(usize::try_from(local.0).ok()?)?;
-    match mir.types.get(decl.ty) {
+    class_name_of_type(mir, locals.get(local.index())?.ty)
+}
+
+/// The record type `ty` is, if it is one this crate declares.
+fn class_name_of_type(mir: &Mir, ty: smelt_hir::TypeId) -> Option<Symbol> {
+    match mir.types.get(ty) {
         // An object *shape* — an `interface`, or an inline object type literal
         // lowered to a synthetic one — is emitted as a Rust struct exactly like a
         // value class, and is just as wrong by value once a field is written:

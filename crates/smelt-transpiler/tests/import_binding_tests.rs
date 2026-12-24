@@ -702,6 +702,124 @@ fn test_file_importing_the_entry_evaluates_in_node_order() -> TestResult {
     Ok(())
 }
 
+/// A module that only declares functions or types has no function for its body,
+/// and the modules that run code keep their order, each run once: one reached
+/// only through such modules, one that such a module and another import in a
+/// cycle, a test file's imports, and an entry that awaits.
+#[test]
+fn modules_that_do_nothing_are_left_out() -> TestResult {
+    let case = "idle-modules";
+    let bodies = |rust: &GeneratedSources| -> TestResult {
+        // `chunk` keeps its own name: no body shares it.
+        ensure(
+            rust.text("src/chunk.ts")?.contains("fn chunk("),
+            "`chunk` keeps its name in `chunk.ts`",
+        )?;
+        ensure_eq(
+            &rust.text("src/chunk.ts")?.matches("fn ").count(),
+            &1,
+            "functions of `chunk.ts`",
+        )?;
+        ensure_eq(
+            &rust.text("src/even.ts")?.matches("fn ").count(),
+            &1,
+            "functions of `even.ts`",
+        )?;
+        ensure(
+            rust.text("src/shapes.ts").is_err(),
+            "`shapes.ts` has types only, so no file of its own",
+        )?;
+        for file in ["src/log.ts", "src/zero.ts", "src/first.ts"] {
+            ensure(
+                rust.text(file)?.contains("() -> () {"),
+                format!("`{file}` has a body that runs"),
+            )?;
+        }
+        Ok(())
+    };
+    verify(case, &["build"], bodies)?;
+    let project = project(case, ImportOrder::Written)?;
+    let root = project.path();
+    let manifest = fs::read_to_string(root.join("Smelt.toml"))?.replace(
+        "entries = [\"src/main.ts\"]",
+        "roots = [\"src\"]\nentries = [\"src/main.ts\"]\ntest-globs = [\"**/*.test.ts\"]",
+    );
+    fs::write(root.join("Smelt.toml"), manifest)?;
+    smelt_in(root, &["build"])?;
+    let printed = cargo_test_manifest(&root.join("dist/Cargo.toml"))?;
+    ensure(
+        printed.contains("test result: ok. 2 passed"),
+        format!("{case}: generated tests\n{printed}"),
+    )
+}
+
+/// An error thrown while a module loads ends the program before the entry
+/// runs, also when only modules that do nothing lead to it.
+#[test]
+fn module_behind_an_idle_one_throws_at_load() -> TestResult {
+    let project = project("idle-then-throws", ImportOrder::Written)?;
+    let root = project.path();
+    if let Err(node) = node_stdout(root, "idle-then-throws") {
+        ensure(
+            node.to_string().contains("module failed"),
+            format!("Node reports the module's error: {node}"),
+        )?;
+    }
+    smelt_in(root, &["build"])?;
+    let Err(failure) = cargo_run_manifest(&root.join("dist/Cargo.toml")) else {
+        return Err("the program ends with the module's error".into());
+    };
+    let report = failure.to_string();
+    ensure(
+        report.contains("stdout:\nbefore 2\n\nstderr:") && report.contains("module failed"),
+        format!("the first line printed, then the error: {report}"),
+    )
+}
+
+/// The Python side of [`modules_that_do_nothing_are_left_out`]: import-time
+/// effects run in `python3`'s order, `__name__` is each module's own, and a
+/// module attribute is read from outside.
+#[test]
+fn python_modules_that_do_nothing_are_left_out() -> TestResult {
+    let case = "idle-python";
+    let project = project(case, ImportOrder::Written)?;
+    let root = project.path();
+    let expected = fs::read_to_string(
+        workspace_root()?
+            .join("crates/smelt-transpiler/tests/fixtures/import-binding")
+            .join(case)
+            .join("stdout"),
+    )?;
+    if common::python_runs_corpus() {
+        let output = output_within(
+            Command::new("python3").current_dir(root).arg("src/main.py"),
+            program_run_limit(),
+            case,
+        )?;
+        ensure_eq(
+            &String::from_utf8(output.stdout)?,
+            &expected,
+            format!("{case}: python3"),
+        )?;
+    } else {
+        tool_missing(case, &[common::PYTHON_ORACLE])?;
+    }
+    let manifest =
+        fs::read_to_string(root.join("Smelt.toml"))?.replace("src/main.ts", "src/main.py");
+    fs::write(root.join("Smelt.toml"), manifest)?;
+    smelt_in(root, &["build"])?;
+    ensure_eq(
+        &GeneratedSources::read(root)?
+            .text("src/quiet.py")?
+            .matches("fn ")
+            .count(),
+        &1,
+        "functions of `quiet.py`",
+    )?;
+    let printed = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
+    ensure_eq(&printed, &expected, format!("{case}: generated Rust"))
+}
+
 /// The declarations of one enum merge into one object, imported or read in
 /// its own module: a later declaration continues the earlier one and reads its
 /// members (`C = B + 1`, `D = A + 5`).
@@ -897,9 +1015,10 @@ fn exported_copies_of_imported_bindings() -> TestResult {
         )?;
     }
     // A copy of every kind of value, by `const`, `let` and `var`, annotated
-    // (`_T`) or not, is one slot of the declaration's static type.
+    // (`_T`) or not, is one slot of the declaration's static type (`OBJ`'s is
+    // the struct of `{ v: number }`).
     for (kind, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecord6a113f18551fd6bb>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         ("INST", "::std::cell::RefCell<Box_>"),
         ("FN", "::std::cell::RefCell<::std::rc::Rc<dyn Fn() -> f64>>"),
@@ -983,12 +1102,12 @@ fn exported_bindings_are_initialized_once() -> TestResult {
         ("S", "::std::cell::RefCell<JsString>"),
         (
             "SMELT_IDENTITY__O",
-            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+            "::std::cell::RefCell<SmeltRecord708c88751cb8083e>",
         ),
         ("SMELT_IDENTITY__XS", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "DEFAULT",
-            "::std::cell::RefCell<SmeltRecord<JsString, SmeltList<f64>>>",
+            "::std::cell::RefCell<SmeltRecordffb0be87b71e9299>",
         ),
         ("N_A", "::std::cell::RefCell<SmeltList<f64>>"),
         ("LEVEL", "::std::cell::Cell<f64>"),
@@ -1004,6 +1123,43 @@ fn exported_bindings_are_initialized_once() -> TestResult {
     self_imports_share_their_declaration_slot(&text)
 }
 
+/// An exported object literal takes its record from its importers' uses as from
+/// its own module's: a named, renamed and default import, a member of a
+/// namespace import, `export { x as y } from`, an exported alias, a list of
+/// literals, and a parameter typed by an interface only the importer declares.
+/// The object is one to all of them. A literal whose uses nobody can list keeps
+/// its dictionary: one whose importer observes its keys (`keyed`), one
+/// whose module's namespace object is handed on (`whole`) or loaded while the
+/// program runs (`late`), and one the entry module exports again (`shown`).
+#[test]
+fn exported_literals_take_the_record_of_their_importers() -> TestResult {
+    verify("exported-literals", &["build"], |_| Ok(()))?;
+    let text = generated_text("exported-literals")?;
+    for (binding, record) in [
+        ("SMELT_IDENTITY__POINT", true),
+        ("SMELT_IDENTITY__NESTED", true),
+        ("SMELT_IDENTITY__ROWS", true),
+        ("SMELT_IDENTITY__SETTINGS", true),
+        ("SMELT_IDENTITY__FALLBACK", true),
+        ("SMELT_IDENTITY__AGAIN", true),
+        ("SMELT_IDENTITY__WIDENED", true),
+        ("SMELT_IDENTITY__KEYED", false),
+        ("SMELT_IDENTITY__SEEN_WHOLE", false),
+        ("SMELT_IDENTITY__LATE", false),
+        ("SMELT_IDENTITY__SHOWN", false),
+    ] {
+        let slot = text
+            .lines()
+            .find(|line| line.contains(&format!("static SMELT_GLOBAL_{binding}_")))
+            .ok_or_else(|| format!("no `{binding}` slot"))?;
+        ensure(
+            slot.contains("SmeltUnknown") != record,
+            format!("`{binding}` is a record struct ({record}): {slot}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A self-import of a binding whose initializer runs code (`selfobj.ts`, and
 /// the entry module's own `stamp`) is that binding: the alias and the
 /// declaration's name read ONE typed slot, whichever name created it, and an
@@ -1012,7 +1168,7 @@ fn self_imports_share_their_declaration_slot(text: &str) -> TestResult {
     for (names, ty) in [
         (
             ["OBJ", "O2"],
-            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+            "::std::cell::RefCell<SmeltRecord0f8f4eda01efa67f>",
         ),
         (["LIST", "L2"], "::std::cell::RefCell<SmeltList<f64>>"),
         (
@@ -1074,8 +1230,11 @@ fn exported_awaited_binding_is_stored_by_the_module_body() -> TestResult {
     ensure(
         slots("STORE")
             .iter()
-            .any(|line| line.contains("SmeltRecord<JsString, SmeltList<f64>>")),
-        "the awaited export is one typed slot",
+            .any(|line| line.contains("SmeltRecord7590633ea3aa0d5b"))
+            && text.contains(
+                "struct SmeltRecord7590633ea3aa0d5bInner {\n    items: SmeltList<f64>,\n}",
+            ),
+        "the awaited export is one slot of the struct of `{ items: number[] }`",
     )?;
     ensure(
         slots("TOTAL").len() == 1,
@@ -1101,7 +1260,8 @@ fn membership_in_a_written_export_reads_the_live_object() -> TestResult {
 /// `new`, an immediately called arrow and a conditional, read by a function of
 /// the declaring module, one importer and two importers. The call count stays
 /// at one per binding and the importers see the same object. A value the
-/// source types `any` or `unknown` is a `SmeltUnknown` slot, one per binding.
+/// source types `any` or `unknown` is a `SmeltUnknown` slot, one per binding,
+/// and the `{ n: number }` the method declares is a slot of its struct.
 #[test]
 fn exported_any_values_are_made_once() -> TestResult {
     verify("exported-once-any", &["build"], |_| Ok(()))?;
@@ -1109,7 +1269,7 @@ fn exported_any_values_are_made_once() -> TestResult {
     for (slot, ty) in [
         ("AS_ANY", "RefCell<SmeltUnknown>"),
         ("AS_UNKNOWN", "RefCell<SmeltUnknown>"),
-        ("VIA_METHOD", "RefCell<SmeltRecord<JsString, f64>>"),
+        ("VIA_METHOD", "RefCell<SmeltRecordac140f540d8c3b67>"),
         ("CONSTRUCTED", "RefCell<Made>"),
         (
             "SMELT_IDENTITY__LITERAL",
@@ -1306,7 +1466,7 @@ fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
 /// declaration ran. Rule (ECMA-262): a function body resolves a module binding
 /// when it runs, wherever it stands and whether or not the binding is exported.
 /// The exported object and array literals read there are each ONE typed slot
-/// (`SmeltRecord<JsString, f64>`, `SmeltList<f64>`), never an empty default
+/// (the struct of its declared object type, `SmeltList<f64>`), never an empty default
 /// fabricated at the reader.
 #[test]
 fn exported_binding_read_from_a_body_above_it() -> TestResult {
@@ -1322,11 +1482,11 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
     })?;
     let text = generated_text("exported-read-above")?;
     for (slot, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord<JsString, f64>>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecord588eebb19150d038>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "NS_ONLY",
-            "::std::cell::RefCell<SmeltRecord<JsString, f64>>",
+            "::std::cell::RefCell<SmeltRecord806a8ece36d1f09e>",
         ),
     ] {
         let slots = text

@@ -5,7 +5,7 @@ fn constant_time_equal_string (FuncId(0)) -> Bool
     %2 user a_len: Float
     %3 user b_len: Float
     %4 user max_len: Float
-    %5 user diff: Float
+    %5 user diff: i64
     %6 user i: Float
     %7 user a_char: Float
     %8 user b_char: Float
@@ -20,7 +20,7 @@ fn constant_time_equal_string (FuncId(0)) -> Bool
     %17 temp: Bool
     %18 temp: Float
     %19 temp: Float
-    %20 temp: Float
+    %20 temp: i64
     %21 temp: Float
     %22 temp: Float
     %23 temp: Bool
@@ -41,7 +41,7 @@ fn constant_time_equal_string (FuncId(0)) -> Bool
     %6 = move %6 + 1.0
     goto bb1
   bb4:
-    %23 = move %5 == 0.0
+    %23 = move %5 == 0
     return move %23
   bb5:
     %7 = string_char_code_at copy %0, copy %6
@@ -65,13 +65,13 @@ fn constant_time_equal_string (FuncId(0)) -> Bool
 
 fn main (FuncId(1)) -> None
   locals
-    %0 user out: Float
-    %1 user mask: Float
-    %2 user shifted: Float
-    %3 user signed: Float
-    %4 user unsigned: Float
-    %5 user rest: Float
-    %6 user flipped: Float
+    %0 user out: usize
+    %1 user mask: usize
+    %2 user shifted: usize
+    %3 user signed: i64
+    %4 user unsigned: i64
+    %5 user rest: usize
+    %6 user flipped: usize
     %7 user values: List<Float>
     %8 user hash: Float
     %9 user value: Float
@@ -104,34 +104,50 @@ fn main (FuncId(1)) -> None
     %36 temp: None
     %37 temp: Bool
     %38 temp: None
+    %39 temp: Float
+    %40 temp: Float
+    %41 temp: Float
+    %42 temp: Float
+    %43 temp: i64
+    %44 temp: Float
+    %45 temp: Float
+    %46 temp: Float
   bb0:
-    %0 = 5.0 ^ 3.0
-    %0 = move %0 | 8.0
-    %12 = call @console_log(move %0) -> bb1
+    %0 = 6
+    %0 = move %0 | 8
+    %39 = primitive_cast_float copy %0
+    %12 = call @console_log(move %39) -> bb1
   bb1:
-    %1 = 255.0
-    %1 = move %1 & 15.0
-    %14 = call @console_log(move %1) -> bb2
+    %1 = 255
+    %1 = move %1 & 15
+    %40 = primitive_cast_float copy %1
+    %14 = call @console_log(move %40) -> bb2
   bb2:
-    %2 = 1.0
-    %2 = move %2 << 4.0
-    %16 = call @console_log(move %2) -> bb3
+    %2 = 1
+    %2 = move %2 << 4
+    %41 = primitive_cast_float copy %2
+    %16 = call @console_log(move %41) -> bb3
   bb3:
-    %3 = -16.0
-    %3 = move %3 >> 2.0
-    %19 = call @console_log(move %3) -> bb4
+    %3 = -16
+    %3 = move %3 >> 2
+    %42 = primitive_cast_float copy %3
+    %19 = call @console_log(move %42) -> bb4
   bb4:
-    %4 = -16.0
-    %4 = move %4 >>> 28.0
-    %22 = call @console_log(move %4) -> bb5
+    %4 = -16
+    %43 = move %4 & 4294967295
+    %4 = move %43 >> 28
+    %44 = primitive_cast_float copy %4
+    %22 = call @console_log(move %44) -> bb5
   bb5:
-    %5 = 17.0
-    %5 = move %5 % 5.0
-    %24 = call @console_log(move %5) -> bb6
+    %5 = 17
+    %5 = move %5 % 5
+    %45 = primitive_cast_float copy %5
+    %24 = call @console_log(move %45) -> bb6
   bb6:
-    %6 = 6.0
-    %6 = move %6 ^ 3.0
-    %26 = call @console_log(move %6) -> bb7
+    %6 = 6
+    %6 = move %6 ^ 3
+    %46 = primitive_cast_float copy %6
+    %26 = call @console_log(move %46) -> bb7
   bb7:
     %7 = [1.0, 2.0, 3.0, 4.0]
     %8 = 0.0
@@ -142,7 +158,7 @@ fn main (FuncId(1)) -> None
     %30 = copy %28 < move %29
     switch move %30 ? bb9 : bb11
   bb9:
-    %9 = copy %7[copy %28]
+    %9 = copy %7[copy %28]!inb
     %8 = move %8 | move %9
     goto bb10
   bb10:

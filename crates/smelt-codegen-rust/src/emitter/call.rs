@@ -139,8 +139,8 @@ impl FunctionEmitter<'_> {
         dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         match callee {
-            Callee::Builtin(BuiltinFn::ConsoleLog { absent }) => {
-                self.console_log_call(*absent, args)
+            Callee::Builtin(BuiltinFn::ConsoleLog { absent, stderr }) => {
+                self.console_log_call(*absent, *stderr, args)
             }
             Callee::Builtin(BuiltinFn::ErasedListWriteBack) => {
                 let [receiver, list] = args else {
@@ -174,23 +174,22 @@ impl FunctionEmitter<'_> {
                 .into())
             }
             Callee::Builtin(BuiltinFn::ConsoleWrite | BuiltinFn::ConsoleErrorWrite) => {
-                // `process.stdout.write` takes a string, so the optional arm is
-                // unreachable from here; the TypeScript spelling is the right
-                // default for a write that only comes from that surface.
+                // The text a Python decorator printed when it ran, so the
+                // optional arm is unreachable from here.
                 let (format_spec, value) = args
                     .first()
                     .map(|argument| self.console_arg(argument, AbsentSpelling::Undefined))
                     .transpose()?
                     .unwrap_or_else(|| ("{}", "\"\"".to_owned()));
-                let macro_name = if matches!(callee, Callee::Builtin(BuiltinFn::ConsoleWrite)) {
-                    "print"
+                let writer = if matches!(callee, Callee::Builtin(BuiltinFn::ConsoleWrite)) {
+                    "smelt_print"
                 } else {
-                    "eprint"
+                    "smelt_print_error"
                 };
-                Ok(
-                    RustExpr::atom(format!("{{ {macro_name}!(\"{format_spec}\", {value}); }}"))
-                        .into(),
-                )
+                Ok(RustExpr::atom(format!(
+                    "{{ {writer}(format_args!(\"{format_spec}\", {value})); }}"
+                ))
+                .into())
             }
             Callee::Op(op, Some(ty)) => Ok(self.rvalue_expr_for_dest(op, *ty)?.into()),
             Callee::Op(op, None) => Ok(self.fallible_op_call(op, dest_ty)?.text),
@@ -289,7 +288,12 @@ impl FunctionEmitter<'_> {
                 if self.param_passed_by_mut_ref(function, index) {
                     match zero_defaulted {
                         Some(value) => Ok(RustExpr::loose(format!("&mut ({})", value.delimited()))),
-                        None => self.mutable_reference_argument_expr(arg, target_ty, None),
+                        None => self
+                            .container_handle_argument(args, index, target_ty, None)?
+                            .map_or_else(
+                                || self.mutable_reference_argument_expr(arg, target_ty, None),
+                                Ok,
+                            ),
                     }
                 } else if self.with_declared_slot_abi(
                     slot_callee.is_some_and(|callee| self.callee_is_nested_slot(callee)),
@@ -394,7 +398,7 @@ impl FunctionEmitter<'_> {
             _ => (dest_ty, false),
         };
 
-        let callee_text = self.operand_expr(callee)?;
+        let callee_text = self.optional_callee_expr(callee)?;
         let rendered_args = self.indirect_call_args_expr(function, args)?;
         let (raw_call, answer_ty) = if self.function_value_call_is_fallible(function) {
             let raw_call = if unwrap_errors {
@@ -883,31 +887,36 @@ impl FunctionEmitter<'_> {
             })
     }
 
-    /// `console.log`.
+    /// `console.log`, or with `stderr` `console.error`.
     fn console_log_call(
         &self,
         absent: AbsentSpelling,
+        stderr: bool,
         args: &[Operand],
     ) -> Result<RenderedCall, EmitError> {
         let rendered_args = args
             .iter()
             .map(|arg| self.console_arg(arg, absent))
             .collect::<Result<Vec<_>, _>>()?;
-        if rendered_args.is_empty() {
-            Ok("{ println!(); }".to_owned().into())
-        } else {
-            let format = rendered_args
-                .iter()
-                .map(|(format, _)| *format)
-                .collect::<Vec<_>>()
-                .join(" ");
-            let arg_values = rendered_args
-                .into_iter()
-                .map(|(_, value)| value)
-                .collect::<Vec<_>>()
-                .join(", ");
-            Ok(RustExpr::atom(format!("{{ println!(\"{format}\", {arg_values}); }}")).into())
+        let format = rendered_args
+            .iter()
+            .map(|(format, _)| *format)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let python = absent == AbsentSpelling::None;
+        let end = if python { "\\n" } else { "" };
+        let mut line = format!("\"{format}{end}\"");
+        for (_, value) in &rendered_args {
+            line.push_str(", ");
+            line.push_str(value);
         }
+        let call = match (python, stderr) {
+            (true, false) => format!("smelt_print(format_args!({line}))"),
+            (true, true) => format!("smelt_print_error(format_args!({line}))"),
+            (false, false) => format!("smelt_console_log(format_args!({line}))"),
+            (false, true) => format!("smelt_console_error(format_args!({line}))"),
+        };
+        Ok(RustExpr::atom(format!("{{ {call}; }}")).into())
     }
 
     /// A direct call of a function this program defines.
@@ -918,7 +927,8 @@ impl FunctionEmitter<'_> {
             let arguments = self.call_arguments(call)?;
             let mut rendered_args = self.render_call_arguments(&arguments, function, args, None)?;
             for param in function.params.iter().skip(args.len()) {
-                let target_ty = self.function_local_decl(function, *param)?.ty;
+                let declared_ty = self.function_local_decl(function, *param)?.ty;
+                let target_ty = self.omitted_argument_type(call, None, declared_ty)?;
                 rendered_args.push(self.missing_argument_value(target_ty)?);
             }
             let arg_values = rendered_args.join(", ");
@@ -948,14 +958,10 @@ impl FunctionEmitter<'_> {
             };
             // `super.method()` reaches the ancestor's copy, not the override
             // the receiver's own method and slot hold.
-            let super_copy = match self.mir.types.get(self.operand_ty(receiver)?) {
-                Some(Type::Class { name, .. })
-                    if self.context.is_super_call(self.mir, *name, function.id) =>
-                {
-                    crate::classes::super_copy_name(self.context, function)
-                }
-                _ => None,
-            };
+            let super_copy = self
+                .written_receiver_class(receiver)?
+                .filter(|class| self.context.is_super_call(self.mir, *class, function.id))
+                .and_then(|_| crate::classes::super_copy_name(self.context, function));
             let method_name = match &super_copy {
                 Some(name) => name.clone(),
                 None => self.method_rust_name(method)?,
@@ -991,17 +997,12 @@ impl FunctionEmitter<'_> {
             // `&mut T` has no value-shaped default to invent, and such a
             // parameter is only reachable through an explicit argument.
             // Same rule, same reason, as `indirect_call_args_expr`.
-            for (index, param) in function
-                .params
-                .iter()
-                .enumerate()
-                .skip(rest.len().saturating_add(1))
-            {
+            for param in function.params.iter().skip(rest.len().saturating_add(1)) {
                 if self.parameter_needs_mutable_reference_in(function, *param) {
                     break;
                 }
-                let target_ty = self.function_local_decl(function, *param)?.ty;
-                let _ = index;
+                let declared_ty = self.function_local_decl(function, *param)?.ty;
+                let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
                 rendered_args.push(self.default_value(target_ty)?);
             }
             // An argument read through a reference class's cell
@@ -1199,8 +1200,7 @@ impl FunctionEmitter<'_> {
                     self.dynamic_callable_dispatch_expr(
                         &callee_text,
                         &args_expr,
-                        self.prototype_method_not_callable(indirect_callee)
-                            .as_deref(),
+                        self.callee_spelling(indirect_callee).as_deref(),
                     )?,
                 )?
                 .into());

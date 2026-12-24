@@ -13,6 +13,7 @@ impl FunctionEmitter<'_> {
         dest: LocalId,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        let _reads = self.enter_statement(Some(dest));
         let local = self.local_decl(dest)?;
         let name = self.local_name(dest)?;
         // A `Function`-typed call result whose only consumer erases it back to
@@ -165,6 +166,7 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        let _reads = self.enter_statement(Some(dest));
         // As before a member read that is a statement (`emit_statement`).
         if let Some(snapshot) = self.receiver_snapshot_statement(dest)? {
             out.push_str(&snapshot);
@@ -265,8 +267,6 @@ impl FunctionEmitter<'_> {
             Some(Type::Future(_) | Type::Function(_))
         ) {
             None
-        } else if is_unit {
-            Some("()".to_owned())
         } else {
             Some(self.rendered_type(ty)?.into_string())
         };
@@ -591,9 +591,12 @@ impl FunctionEmitter<'_> {
         let from_message = match self.mir.types.get(ty) {
             Some(Type::String) => RustExpr::chain("JsString::from(__smelt_error.as_str())"),
             Some(Type::PyStr) => RustExpr::path("__smelt_error"),
-            // A panic is an error the runtime raised without a Python class.
             _ if self.is_py_exception_type(ty) => {
-                RustExpr::atom("SmeltPyException::from_message(__smelt_error)")
+                return Ok(FailingArm {
+                    pattern: "Err(__smelt_panic)".to_owned(),
+                    message: String::new(),
+                    caught: RustExpr::atom("SmeltPyException::from_panic(&*__smelt_panic)"),
+                });
             }
             Some(Type::Unknown) => {
                 return Ok(FailingArm {

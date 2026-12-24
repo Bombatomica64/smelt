@@ -1,4 +1,6 @@
 class Leaf fields [Public tag: String] constructor Some(FuncId(0)) methods []
+interface SmeltRecordafe31d233aec0610
+interface SmeltRecord4c1fc0a993eec0c2
 
 fn new (FuncId(0)) -> Leaf
   locals
@@ -13,7 +15,7 @@ fn main (FuncId(1)) -> None
   locals
     %0 user local: Float
     %1 user local_value: Float
-    %2 user holder: Dict<String, Float>
+    %2 user holder: SmeltRecordafe31d233aec0610
     %3 user field_value: Float
     %4 user numbers: Dict<String, Float>
     %5 user element_value: Float
@@ -21,7 +23,7 @@ fn main (FuncId(1)) -> None
     %7 user __smelt_logical_7: Float
     %8 user __smelt_logical_value_8: Float
     %9 user or_local: Float
-    %10 user falsy_holder: Dict<String, Float>
+    %10 user falsy_holder: SmeltRecordafe31d233aec0610
     %11 user __smelt_logical_11: Float
     %12 user __smelt_logical_value_12: Float
     %13 user or_field: Float
@@ -40,7 +42,7 @@ fn main (FuncId(1)) -> None
     %26 user __smelt_logical_value_26: Float
     %27 user absent_local: Optional<Float>
     %28 user __smelt_logical_value_28: Float
-    %29 user optional: Dict<String, Optional<Float>>
+    %29 user optional: SmeltRecord4c1fc0a993eec0c2
     %30 user __smelt_logical_value_30: Float
     %31 user truthy: Float
     %32 user __smelt_logical_value_32: Float
@@ -50,7 +52,7 @@ fn main (FuncId(1)) -> None
     %36 temp: String
     %37 temp: String
     %38 temp: None
-    %39 temp: Dict<String, Float>
+    %39 temp: SmeltRecordafe31d233aec0610
     %40 temp: String
     %41 temp: String
     %42 temp: String
@@ -80,7 +82,7 @@ fn main (FuncId(1)) -> None
     %66 temp: String
     %67 temp: String
     %68 temp: None
-    %69 temp: Dict<String, Float>
+    %69 temp: SmeltRecordafe31d233aec0610
     %70 temp: Bool
     %71 temp: Bool
     %72 temp: Bool
@@ -141,7 +143,7 @@ fn main (FuncId(1)) -> None
     %127 temp: String
     %128 temp: String
     %129 temp: None
-    %130 temp: Dict<String, Optional<Float>>
+    %130 temp: SmeltRecord4c1fc0a993eec0c2
     %131 temp: Bool
     %132 temp: String
     %133 temp: String
@@ -191,7 +193,6 @@ fn main (FuncId(1)) -> None
     %57 = call @console_log(move %56) -> bb3
   bb3:
     %6 = 0.0
-    %7 = undefined
     %58 = copy %6 != 0.0
     %59 = numeric_is_nan copy %6
     %60 = !move %59
@@ -216,7 +217,6 @@ fn main (FuncId(1)) -> None
     %68 = call @console_log(move %67) -> bb7
   bb7:
     %10 = {"field": 0.0}
-    %11 = undefined
     %70 = copy %10.field2 != 0.0
     %71 = numeric_is_nan copy %10.field2
     %72 = !move %71
@@ -241,7 +241,6 @@ fn main (FuncId(1)) -> None
     %80 = call @console_log(move %79) -> bb11
   bb11:
     %14 = {}
-    %15 = undefined
     %82 = dict_contains_key copy %14, "a", own
     %83 = !move %82
     switch move %83 ? bb12 : bb13
@@ -264,7 +263,6 @@ fn main (FuncId(1)) -> None
     %89 = move %86 + move %88
     %90 = call @console_log(move %89) -> bb16
   bb16:
-    %18 = undefined
     %91 = dict_contains_key copy %14, "a", own
     %92 = !move %91
     switch move %92 ? bb17 : bb18

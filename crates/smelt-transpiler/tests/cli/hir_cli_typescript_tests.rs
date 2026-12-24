@@ -35,9 +35,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_specialization_cache"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -108,9 +105,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_negative_bracket"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -163,9 +157,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_class_index_store"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -237,9 +228,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_optional_class_field"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -300,9 +288,6 @@ entries = ["src/main.ts", "src/lib/index.ts"]
 target = "./dist"
 crate-name = "ts_index_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -346,9 +331,6 @@ entries = [
 target = "./dist"
 crate-name = "date_fns_style_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -397,9 +379,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "node_buffer_demo"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -460,9 +439,6 @@ entries = [
 target = "./dist"
 crate-name = "date_fns_quarters_to_months"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -566,9 +542,6 @@ test-prefix = ["**/*.test.ts"]
 target = "./dist"
 crate-name = "ts_test_glob"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -630,9 +603,6 @@ test-prefix = ["**/*.test.ts"]
 target = "./dist"
 crate-name = "ts_to_throw_message"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -702,9 +672,6 @@ entries = ["src/main.ts", "src/constants.ts"]
 target = "./dist"
 crate-name = "ts_folded_const_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -743,9 +710,6 @@ entries = ["src/main.ts", "src/index.ts", "src/math.ts"]
 target = "./dist"
 crate-name = "ts_reexport_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -789,9 +753,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_reexport_object_alias"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -835,9 +796,6 @@ entries = ["src/main.ts", "src/number.ts"]
 target = "./dist"
 crate-name = "ts_namespace_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -876,9 +834,6 @@ entries = ["src/main.ts", "src/number.ts"]
 target = "./dist"
 crate-name = "ts_exported_arrow_const"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -917,9 +872,6 @@ entries = ["src/main.ts", "src/stub.ts"]
 target = "./dist"
 crate-name = "ts_exported_fn_expr_const"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     // `export const stub = function () { ... }` binds an anonymous function
@@ -960,9 +912,6 @@ entries = ["src/main.ts", "src/tags.ts"]
 target = "./dist"
 crate-name = "ts_switch_const_labels"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     // lodash/es-toolkit compat code labels switch cases with references to
@@ -1004,9 +953,6 @@ entries = ["src/main.ts", "src/number.ts"]
 target = "./dist"
 crate-name = "ts_object_namespace"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1045,9 +991,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_dependency_closure"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1088,9 +1031,6 @@ entries = ["src/fp/_lib/main.ts"]
 target = "./dist"
 crate-name = "ts_parent_index_barrel"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1138,9 +1078,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_workspace_package_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1196,9 +1133,6 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_workspace_relative_manifest"
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1268,9 +1202,6 @@ exclude = ["src/client.ts"]
 target = "./dist"
 crate-name = "ts_declared_package"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#
         ),
     )?;
@@ -1399,9 +1330,6 @@ entries = ["src/main.ts"]
 [output]
 target = "./dist"
 crate-name = "ts_process_env"
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1449,9 +1377,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_type_only_closure"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1497,9 +1422,6 @@ entries = ["src/main.ts", "src/types.ts"]
 target = "./dist"
 crate-name = "ts_multiline_type_import_order"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1566,9 +1488,6 @@ entries = [
 target = "./dist"
 crate-name = "ts_cyclic_type_option_fields"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1723,7 +1642,7 @@ build = false
     )?;
     fs::write(
         project_path.join("src/types.ts"),
-        "export interface Shape { size?: number }\n",
+        "export interface Shape { size?: number }\nexport function unit(): Shape { return { size: 1 }; }\n",
     )?;
     fs::write(
         project_path.join("src/nested/use.ts"),
@@ -1778,9 +1697,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_import_cycle"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1875,9 +1791,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ts_barrel_cycle_generator_types"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     write_barrel_cycle_sources(project_path)?;
@@ -1913,9 +1826,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "construct_slot"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -2014,8 +1924,7 @@ fn multi_module_project(name: &str, build: bool, files: &[(&str, &str)]) -> Mani
         project_path.join("Smelt.toml"),
         format!(
             "[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n\
-[output]\ntarget = \"./dist\"\ncrate-name = \"{crate_name}\"\nbuild = {build}\n\n\
-[runtime]\nclone-strategy = \"aggressive\"\n"
+[output]\ntarget = \"./dist\"\ncrate-name = \"{crate_name}\"\nbuild = {build}\n"
         ),
     )?;
     for (path, source) in files {
@@ -3074,7 +2983,7 @@ console.log(applyAll([new DaySetter(3)], bad) === bad, isNaN(bad.getTime()));
     ensure(
         !set_slots.is_empty()
             && set_slots.iter().all(|line| {
-                *line == "set: ::std::rc::Rc<dyn Fn(SmeltDate, SmeltRecord<JsString, bool>) -> SmeltDate>,"
+                *line == "set: ::std::rc::Rc<dyn Fn(SmeltDate, SmeltRecord096831c0d9a0fe57) -> SmeltDate>,"
             }),
         format!("the `set` slot is fixed at the `Date` bound, got {set_slots:?}"),
     )?;

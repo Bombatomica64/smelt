@@ -16,7 +16,8 @@ impl ModuleBuilder<'_> {
     /// numeric truthiness test lowers through: a condition, and the `||`
     /// fallback that keeps a truthy left value. `NaN != 0` holds, so a plain
     /// `!= 0` test took `NaN` (`parseFloat("x") || d`, an out-of-range
-    /// `number[]` read) for a truthy value.
+    /// `number[]` read) for a truthy value. A length is a count, never `NaN`:
+    /// `if (xs.length)` is `xs.length != 0`.
     pub(in crate::lowering) fn number_truthiness(
         &mut self,
         value: smelt_hir::ExprId,
@@ -44,7 +45,9 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
-        if !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Float)) {
+        if !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Float))
+            || Self::is_length(value, body)
+        {
             return nonzero;
         }
         // The operand is read again only on the path where `!= 0` read it.
@@ -73,6 +76,43 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         })
+    }
+
+    /// Whether `value` reads a length.
+    fn is_length(value: smelt_hir::ExprId, body: &Body) -> bool {
+        body.expr_at(value)
+            .is_some_and(|expr| matches!(expr.kind, ExprKind::Len { .. }))
+    }
+
+    /// `!xs.length` as `xs.length == 0`, the negation of
+    /// [`Self::number_truthiness`] for a length; `None` for any other operand.
+    pub(in crate::lowering) fn absent_length(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let value_ty = Self::expr_ty(body, value);
+        if !Self::is_length(value, body)
+            || !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Float))
+        {
+            return None;
+        }
+        let zero = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Float(0.0)),
+            ty: value_ty,
+            span,
+        });
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        Some(body.push_expr(Expr {
+            kind: ExprKind::BinOp {
+                op: BinOp::Eq,
+                lhs: value,
+                rhs: zero,
+            },
+            ty,
+            span,
+        }))
     }
 
     /// Lower a JavaScript condition to a boolean expression.
@@ -117,6 +157,8 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let cond = self.inspected_value(body, cond);
+        self.unset_read_as_optional(cond, body);
         let cond_ty = Self::expr_ty(body, cond);
         if self.ctx.krate.types.get(cond_ty) == Some(&Type::Bool) {
             return Ok(cond);

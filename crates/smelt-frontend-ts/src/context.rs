@@ -208,6 +208,23 @@ impl ModuleKey {
     }
 }
 
+/// The key of each path one compile asked for, resolved the first time.
+///
+/// A path names one module for the whole compile: its source was read before
+/// lowering starts, so a file that appears, moves or goes away meanwhile must
+/// not change which module it is.
+#[derive(Debug, Default)]
+struct ModuleKeys(HashMap<String, ModuleKey>);
+
+impl ModuleKeys {
+    /// The key of the module at `path`.
+    fn of_path(&mut self, path: &str) -> &ModuleKey {
+        self.0
+            .entry(path.to_owned())
+            .or_insert_with(|| ModuleKey::of_path(path))
+    }
+}
+
 /// A binding of one module: the key of every crate-wide table that carries
 /// facts from a declaring module to its importers.
 ///
@@ -311,6 +328,8 @@ pub enum ObjectUse {
     Iterate,
     /// `const { name } = x`.
     Destructure,
+    /// `key in x`, with the key when the source spells it.
+    Contains(Option<String>),
     /// Any other, whose message does not name the value.
     Other(String),
 }
@@ -331,6 +350,10 @@ impl ObjectUse {
             Self::Write(None) => format!("Cannot set properties of {value}"),
             Self::Iterate => format!("{value} is not iterable"),
             Self::Destructure => format!("Cannot destructure '{value}' as it is {value}."),
+            Self::Contains(Some(key)) => {
+                format!("Cannot use 'in' operator to search for '{key}' in {value}")
+            }
+            Self::Contains(None) => format!("Cannot use 'in' operator to search in {value}"),
             Self::Other(message) => message.clone(),
         }
     }
@@ -356,6 +379,8 @@ pub struct HirCtx {
     /// The classes, interfaces and type aliases of each name among `krate.items`;
     /// see [`Self::latest_interface`].
     type_declarations: crate::type_declarations::TypeDeclarationIndex,
+    /// The key of each path [`Self::module_key`] was asked for.
+    module_keys: ModuleKeys,
     /// What each module imports and exports, and which declaration an import
     /// names. The only answer to that question; see `crate::module_graph`.
     pub module_graph: crate::ModuleGraph,
@@ -440,8 +465,11 @@ pub struct HirCtx {
     /// `undefined` until assigned (`lowering::absent_reads`).
     pub unassigned_module_slots: HashSet<ItemId>,
     /// Which reads of those slots each module makes are proven to find them
-    /// assigned, by the walk over the whole program (`find_assignment_proofs`).
+    /// assigned, by the walk over the whole program (`analyze_program`).
     pub(crate) assignment_proofs: HashMap<ModuleKey, crate::lowering::AssignmentProofs>,
+    /// What the modules of the program do with the object literals others
+    /// export (`lowering::literal_record_uses`), found by the same pass.
+    pub(crate) exported_literals: crate::lowering::ExportedLiterals,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
     pub record_reads: RecordReadFacts,
@@ -492,6 +520,13 @@ pub struct HirCtx {
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
     pub reassignable_globals: HashSet<ItemId>,
+    /// The module slots that hold an assertion view (`const view = erased as
+    /// T`), with the `T` each stands for (`lowering::assertion_views`).
+    pub assertion_view_slots: HashMap<ItemId, TypeId>,
+    /// Module bindings lifted from their declaration to a mutable global and
+    /// written inside a container they hold (`conf.pair[0] = v`); see
+    /// `lowering::module_init::tuple_writes`.
+    pub nested_written_globals: HashSet<ItemId>,
     /// The struct of each module namespace used as a value, with its keys in
     /// the namespace's order (`lowering::namespace_value`).
     pub namespace_structs: HashMap<smelt_hir::Symbol, Vec<String>>,
@@ -531,6 +566,10 @@ pub struct HirCtx {
     /// Keyed by the interned spelling of the declared name, which is what an
     /// unqualified type reference to it resolves to.
     pub class_type_params: HashMap<smelt_hir::Symbol, Vec<TypeParamDef>>,
+    /// The struct of each object type on the cycle of a recursive alias, by the
+    /// name its shape would have were it not on one
+    /// (`lowering::decls::anonymous_record`).
+    pub(crate) recursive_records: HashMap<String, TypeId>,
     /// Each class declaration's constructor parameter types, lowered in the
     /// class's own type-parameter scope by a prepass
     /// (`collect_class_constructor_param_types`), keyed like
@@ -538,6 +577,16 @@ pub struct HirCtx {
     /// (inside its own body, or earlier in an import cycle) types its
     /// arguments from these.
     pub class_constructor_params: HashMap<smelt_hir::Symbol, Vec<TypeId>>,
+    /// The class each class names in its `extends` clause, and the type arguments
+    /// it gives it, recorded with its members before any class lowers.
+    pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// What a method's `this is T` or `asserts this is T` proves of its receiver:
+    /// `T`, by class, method and whether it asserts.
+    pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
+    /// The members each class itself declares, by class and member name: the
+    /// type with `this` as a type parameter, `None` for a member that does not
+    /// mention `this` (see `lowering/this_types.rs`).
+    pub this_members: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol), Option<TypeId>>,
     /// The interface synthesized for a mapped utility over record `X` (see
     /// `ty/annotations/derived_records.rs`), keyed by `X`'s type and the
     /// derived property list. Crate-wide so every module spelling the same
@@ -607,6 +656,10 @@ pub struct HirCtx {
     /// (`ExprKind::ObjectIntegrityGuard`), so a crate that never freezes
     /// keeps byte-identical output (pay-for-use).
     pub sets_integrity_levels: bool,
+    /// Whether any source of the crate names `stdout` or `stderr`: only then
+    /// does `process` read as a value carry its streams, which a program that
+    /// asks it for its version does not pay for.
+    pub names_process_streams: bool,
     /// Project source files that are NOT part of the crate being lowered.
     ///
     /// Canonical paths of files the manifest's source roots contain (excludes
@@ -662,6 +715,10 @@ pub struct HirCtx {
     /// Every member name a class, interface or object type of a lowered module
     /// declares, the cheap first question of "does the receiver own this call".
     pub declared_member_names: HashSet<String>,
+    /// The member names some module of the crate answers with a getter. Every
+    /// module's are known before any is lowered, so a read through an interface
+    /// whose getter another module supplies finds its name here.
+    pub(crate) declared_getter_names: HashSet<String>,
     /// Class expressions whose name is visible only inside their own body.
     ///
     /// `globalThis.File = class File extends Blob {}` binds `File` for the class
@@ -682,6 +739,10 @@ pub struct HirCtx {
     /// built. Empty when a module is lowered on its own (a unit test,
     /// `dump-hir`), and then the path is used as before.
     pub module_identities: HashMap<String, String>,
+    /// The directory of the project's manifest. A name derived from where a
+    /// declaration is written spells its module from here
+    /// ([`Self::project_relative`]); empty when a module is lowered on its own.
+    pub project_dir: std::path::PathBuf,
     /// Module-level `const X = Symbol(..)` bindings, recorded crate-wide by
     /// [`crate::record_module_declarations`] before any module body is lowered:
     /// the symbol's value spelling.
@@ -694,6 +755,36 @@ pub struct HirCtx {
 }
 
 impl HirCtx {
+    /// `path` as seen from the project's directory, with `/` between its parts:
+    /// the same wherever the project lies. A file outside the project starts
+    /// with `..`.
+    pub(crate) fn project_relative(&self, path: &str) -> String {
+        let located = |place: &std::path::Path| {
+            let named = if place.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                place
+            };
+            std::fs::canonicalize(named)
+                .or_else(|_| std::path::absolute(named))
+                .unwrap_or_else(|_| named.to_path_buf())
+        };
+        let (from, to) = (
+            located(&self.project_dir),
+            located(std::path::Path::new(path)),
+        );
+        let shared = from
+            .components()
+            .zip(to.components())
+            .take_while(|(left, right)| left == right)
+            .count();
+        let up = from.components().skip(shared).map(|_| "..".to_owned());
+        let down = to
+            .components()
+            .skip(shared)
+            .map(|part| part.as_os_str().to_string_lossy().into_owned());
+        up.chain(down).collect::<Vec<_>>().join("/")
+    }
     /// Find which declarations a module lowered earlier imports, given the
     /// `paths` of the crate's modules in the order they lower.
     ///
@@ -713,7 +804,7 @@ impl HirCtx {
         let paths = paths.into_iter().collect::<Vec<_>>();
         let order = paths
             .iter()
-            .map(|path| ModuleKey::of_path(path))
+            .map(|path| self.module_key(path))
             .collect::<Vec<_>>();
         let early = self.module_graph.early_declarations(&order);
         self.early_declarations.clear();
@@ -749,7 +840,7 @@ impl HirCtx {
     pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
         let order = paths
             .into_iter()
-            .map(ModuleKey::of_path)
+            .map(|path| self.module_key(path))
             .collect::<Vec<_>>();
         self.early_reads = self
             .module_graph
@@ -765,6 +856,7 @@ impl HirCtx {
         Self {
             krate: HirCrate::new(),
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
+            module_keys: ModuleKeys::default(),
             module_graph: crate::ModuleGraph::default(),
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
@@ -788,6 +880,7 @@ impl HirCtx {
             absent_static_storage: HashSet::new(),
             unassigned_module_slots: HashSet::new(),
             assignment_proofs: HashMap::new(),
+            exported_literals: crate::lowering::ExportedLiterals::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
@@ -800,6 +893,8 @@ impl HirCtx {
             identity_slot_log: Vec::new(),
             source_erased_consts: HashSet::new(),
             reassignable_globals: HashSet::new(),
+            assertion_view_slots: HashMap::new(),
+            nested_written_globals: HashSet::new(),
             namespace_structs: HashMap::new(),
             object_value_collections: Published::default(),
             const_collections: Published::default(),
@@ -810,7 +905,11 @@ impl HirCtx {
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),
             class_type_params: HashMap::new(),
+            recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
+            class_bases: HashMap::new(),
+            receiver_predicates: HashMap::new(),
+            this_members: HashMap::new(),
             derived_records: HashMap::new(),
             erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),
@@ -825,18 +924,39 @@ impl HirCtx {
             callable_object_aliases: Published::default(),
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
+            names_process_streams: false,
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),
             declared_member_names: HashSet::new(),
+            declared_getter_names: HashSet::new(),
             local_class_expressions: HashSet::new(),
             module_identities: HashMap::new(),
+            project_dir: std::path::PathBuf::new(),
             predeclared_unique_symbols: HashMap::new(),
         }
     }
 }
 
 impl HirCtx {
+    /// The key of the module at `path`, which stays the same for this whole
+    /// compile.
+    pub fn module_key(&mut self, path: &str) -> ModuleKey {
+        self.module_keys.of_path(path).clone()
+    }
+
+    /// The first lowered module whose key `matches` accepts.
+    pub(crate) fn lowered_module(
+        &mut self,
+        matches: impl Fn(&ModuleKey) -> bool,
+    ) -> Option<&smelt_hir::Module> {
+        let keys = &mut self.module_keys;
+        self.krate
+            .modules
+            .iter()
+            .find(|module| matches(keys.of_path(&module.source.path)))
+    }
+
     /// The item of the declaration `declared`, once its module published it.
     pub(crate) fn declared_item(&self, declared: &QualifiedExport) -> Option<ItemId> {
         self.module_bindings
@@ -853,7 +973,7 @@ impl HirCtx {
         path: &str,
         items: impl IntoIterator<Item = (String, ItemId)>,
     ) {
-        let key = ModuleKey::of_path(path);
+        let key = self.module_key(path);
         let bindings = items.into_iter().collect::<BTreeMap<_, _>>();
         self.module_graph.record(
             key.clone(),
@@ -967,6 +1087,8 @@ impl HirCtx {
         self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
+        self.assertion_view_slots.retain(|item, _| kept(item));
+        self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
         self.erased_item_type_params.retain(|item, _| kept(item));
         self.module_bindings.retain(|_, bindings| {

@@ -352,14 +352,17 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let span = self.span(aug.range);
-        let target = self.expression(&aug.target, body)?;
+        let place = self.expression(&aug.target, body)?;
+        let written = self.named_update_read(place, body, block);
+        let read = self.place_read(written, body)?;
+        let current = self.subscript_update_read(read, body);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
-        if let Some(update) = self.set_in_place_update(aug.op, target, rhs, span, body)? {
+        if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(());
         }
-        if self.list_in_place_update(aug.op, target, rhs, span, body, block)? {
+        if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(());
         }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
@@ -369,10 +372,10 @@ impl ModuleBuilder<'_> {
                 format!("augmented assignment operator '{op:?}' is not supported"),
             )
         })?;
-        let target_ty = Self::expr_ty(body, target);
-        let compound = match self.dynamic_arithmetic(op, true, target, rhs, span, body) {
-            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body),
-            None => self.python_arithmetic(op, target, rhs, span, body)?,
+        let target_ty = Self::expr_ty(body, current);
+        let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
+            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
+            None => self.python_arithmetic(op, current, rhs, span, body)?,
         };
         let compound_ty = Self::expr_ty(body, compound);
         if matches!(self.ctx.krate.types.get(target_ty), Some(Type::PyInt))
@@ -398,14 +401,16 @@ impl ModuleBuilder<'_> {
             );
             return Ok(());
         }
-        let target = Self::subscript_store_target(target, body);
-        body.push_stmt_to_block(
-            block,
-            HirStmt::Assign {
-                target,
-                value: compound,
-            },
-        );
+        // A key the store converts is converted after the new value is computed.
+        let updated = if written == place {
+            compound
+        } else {
+            let name = self.bind_temporary(compound, span, body, block);
+            body.push_expr(HirExpr { kind: ExprKind::Local(name), ty: compound_ty, span })
+        };
+        let target = self.subscript_store_target(written, body)?;
+        let value = self.stored_in(updated, target, body);
+        body.push_stmt_to_block(block, HirStmt::Assign { target, value });
         Ok(())
     }
 
@@ -532,10 +537,11 @@ impl ModuleBuilder<'_> {
         if let Some(Type::Generator { is_async: false, .. }) = self.ctx.krate.types.get(Self::expr_ty(body, raw_iter)) {
             return self.generator_for_loop(for_stmt, raw_iter, body, block);
         }
-        let iter = self.for_iterable(raw_iter, body);
+        let iter = self.walked_iterable(&for_stmt.iter, raw_iter, body);
         let iter_ty = Self::expr_ty(body, iter);
+        let span_of_iter = self.span(for_stmt.iter.range());
         let item_ty = self
-            .iter_item_type(iter_ty)
+            .iter_item_type(iter_ty, span_of_iter)?
             .unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
         // A loop variable a nested function or lambda reads is one variable
         // of the enclosing scope, assigned each iteration: the closure sees
@@ -569,7 +575,7 @@ impl ModuleBuilder<'_> {
                 }
                 Ok::<(), SmeltError>(())
             })?;
-            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block });
+            body.push_stmt_to_block(block, HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
             return Ok(());
         }
         let pat = self.binding_pattern_from_target(&for_stmt.target, body, Some(item_ty))?;
@@ -581,6 +587,7 @@ impl ModuleBuilder<'_> {
                 pat,
                 iter,
                 body: loop_block,
+                walk: smelt_hir::ListWalk::Iterator,
             },
         );
         Ok(())

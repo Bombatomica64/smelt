@@ -1,0 +1,8 @@
+function 1 2 0
+optional 1 undefined 2 -1
+interface 2 1 two other
+optional interface 1 undefined
+members L1x!
+stored 1 1 2 0 1
+generic 2 1
+same function 1 1 1 1

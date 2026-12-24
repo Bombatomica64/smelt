@@ -8,7 +8,7 @@ use crate::lowering::{
     ObjectPropertyKind, PrimitiveCastOp, PropertyKey, SetProjectionOp, SmeltError, Span, Type,
 };
 use oxc::span::GetSpan;
-use smelt_hir::ErasureReason;
+use smelt_hir::{ErasureReason, ListProjectionOp};
 use std::borrow::Cow;
 
 impl ModuleBuilder<'_> {
@@ -94,7 +94,10 @@ impl ModuleBuilder<'_> {
             );
             let ty = self.ctx.krate.types.intern(Type::List(item_ty));
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::ListFromLength { length },
+                kind: ExprKind::ListFromLength {
+                    length,
+                    length_checked: false,
+                },
                 ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -102,10 +105,13 @@ impl ModuleBuilder<'_> {
         let unknown_ty =
             self.erase_with(ErasureReason::UntypedBuiltin, "Array.from mapper element");
         let index_ty = self.ctx.krate.types.intern(Type::Float);
+        // not a new erasure: an `unknown` return hint means "no hint", as in
+        // `array_from_mapped`: the elements are whatever the mapper answers.
+        let no_hint = self.unknown_type(NotNewErasure::NoHint);
         let callback = self.callback_argument_with_return_hint(
             mapper_arg,
             &[unknown_ty, index_ty],
-            index_ty,
+            no_hint,
             "Array.from mapper",
             body,
         )?;
@@ -169,7 +175,7 @@ impl ModuleBuilder<'_> {
                 ..
             }) => {
                 let ty = self.ctx.krate.types.intern(Type::List(yield_ty));
-                Self::generator_items_expr(source, ty, span, body)
+                self.generator_items_expr(source, ty, span, body)
             }
             Some(Type::Set(item_ty)) => {
                 let ty = self.ctx.krate.types.intern(Type::List(item_ty));
@@ -256,6 +262,7 @@ impl ModuleBuilder<'_> {
         Ok(body.push_expr(Expr {
             kind: ExprKind::ListCallback {
                 op: ListCallbackOp::Map,
+                walk: smelt_hir::ListWalk::Iterator,
                 list: elements,
                 callback: callback.expr,
             },
@@ -291,6 +298,7 @@ impl ModuleBuilder<'_> {
     /// the prelude's `SmeltGenerator::collect_yields`, so the items keep their
     /// static `Y` and never cross the erased iterator protocol.
     pub(in crate::lowering) fn generator_items_expr(
+        &mut self,
         generator: smelt_hir::ExprId,
         list_ty: smelt_hir::TypeId,
         span: Span,
@@ -304,6 +312,7 @@ impl ModuleBuilder<'_> {
         if let Some(ExprKind::CollectionIterator {
             op,
             set,
+            checked: _,
             collection,
         }) = body.expr_at(generator).map(|expr| expr.kind.clone())
         {
@@ -322,14 +331,66 @@ impl ModuleBuilder<'_> {
                     dict: collection,
                 }
             };
-            return body.push_expr(Expr {
-                kind,
-                ty: list_ty,
-                span,
-            });
+            return self.projected_items_expr(kind, generator, list_ty, span, body);
         }
+        // So is an array's (`Array.from(xs.keys())`). The elements themselves
+        // are copied: the result is an array of its own. A list no one else
+        // holds (`[...params.keys()]`) already is.
+        if let Some(ExprKind::ListIterator { op, list }) =
+            body.expr_at(generator).map(|expr| expr.kind.clone())
+        {
+            if op == ListProjectionOp::Values
+                && Self::is_fresh_snapshot(list, body)
+                && Self::expr_ty(body, list) == list_ty
+            {
+                return list;
+            }
+            let kind = match op {
+                ListProjectionOp::Values => ExprKind::ListCopy { list },
+                ListProjectionOp::Keys | ListProjectionOp::Entries => {
+                    ExprKind::ListProjection { op, list }
+                }
+            };
+            return self.projected_items_expr(kind, generator, list_ty, span, body);
+        }
+        let builtin = Self::builtin_iterator(generator, body);
         body.push_expr(Expr {
-            kind: ExprKind::GeneratorCollect { generator },
+            kind: ExprKind::GeneratorCollect { generator, builtin },
+            ty: list_ty,
+            span,
+        })
+    }
+
+    /// `kind`, the projection of a collection that draining the iterator
+    /// `generator` is, as a list of type `list_ty`: made at the iterator's own
+    /// item type and converted where the list is a wider one
+    /// (`[...xs.keys(), ...fractions]`), as a spread list is.
+    fn projected_items_expr(
+        &mut self,
+        kind: ExprKind,
+        generator: smelt_hir::ExprId,
+        list_ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let own_ty = self
+            .sync_generator_list_ty(Self::expr_ty(body, generator))
+            .unwrap_or(list_ty);
+        let items = body.push_expr(Expr {
+            kind,
+            ty: own_ty,
+            span,
+        });
+        if own_ty == list_ty {
+            return items;
+        }
+        let right = body.push_expr(Expr {
+            kind: ExprKind::ListLit(Vec::new()),
+            ty: list_ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::ListConcat { left: items, right },
             ty: list_ty,
             span,
         })
@@ -493,12 +554,27 @@ impl ModuleBuilder<'_> {
                         span: self.span(start, end),
                     })
                 };
+                // The length of a list and a whole constant are array lengths;
+                // any other may be the `RangeError`.
+                let length_checked = !match body.expr_at(length).map(|expr| &expr.kind) {
+                    Some(ExprKind::Len { .. }) => true,
+                    Some(ExprKind::Literal(smelt_hir::Literal::Float(value))) => {
+                        (0.0_f64..=f64::from(u32::MAX)).contains(value) && value.fract() == 0.0_f64
+                    }
+                    Some(ExprKind::Literal(smelt_hir::Literal::Int(value))) => {
+                        u32::try_from(*value).is_ok()
+                    }
+                    _ => false,
+                };
                 let item_ty = annotated_item_ty.unwrap_or_else(|| {
                     self.erase_with(ErasureReason::MissingAnnotation, "Array(n)")
                 });
                 let ty = self.ctx.krate.types.intern(Type::List(item_ty));
                 return Ok(body.push_expr(Expr {
-                    kind: ExprKind::ListFromLength { length },
+                    kind: ExprKind::ListFromLength {
+                        length,
+                        length_checked,
+                    },
                     ty,
                     span: self.span(start, end),
                 }));

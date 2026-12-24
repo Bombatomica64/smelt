@@ -34,17 +34,15 @@ fn main (FuncId(0)) -> None
     %31 temp: String
     %32 temp: None
     %33 temp: List<String>
-    %34 temp: List<String>
-    %35 temp: List<String>
-    %36 temp: String
-    %37 temp: None
-    %38 temp: List<(String, String)>
-    %39 temp: usize
-    %40 temp: usize
-    %41 temp: Bool
-    %42 temp: String
-    %43 temp: String
-    %44 temp: None
+    %34 temp: String
+    %35 temp: None
+    %36 temp: List<(String, String)>
+    %37 temp: usize
+    %38 temp: usize
+    %39 temp: Bool
+    %40 temp: String
+    %41 temp: String
+    %42 temp: None
   bb0:
     %5 = {"Content-Type": "text/plain"}
     %0 = headers_new move %5
@@ -81,25 +79,23 @@ fn main (FuncId(0)) -> None
     %32 = call @console_log(move %31) -> bb6
   bb6:
     %33 = headers_keys copy %1
-    %34 = []
-    %35 = list_concat move %33, move %34
-    %36 = string_join move %35, ","
-    %37 = call @console_log(move %36) -> bb7
+    %34 = string_join move %33, ","
+    %35 = call @console_log(move %34) -> bb7
   bb7:
-    %38 = headers_entries move %1
-    %39 = 0
+    %36 = headers_entries move %1
+    %37 = 0
     goto bb8
   bb8:
-    %40 = len copy %38
-    %41 = copy %39 < move %40
-    switch move %41 ? bb9 : bb11
+    %38 = len copy %36
+    %39 = copy %37 < move %38
+    switch move %39 ? bb9 : bb11
   bb9:
-    %2 = copy %38[copy %39]
+    %2 = copy %36[copy %37]!inb
     %3 = tuple_index copy %2, 0
     %4 = tuple_index move %2, 1
-    %44 = call @console_log(move %3, move %4) -> bb12
+    %42 = call @console_log(move %3, move %4) -> bb12
   bb10:
-    %39 = copy %39 + 1
+    %37 = copy %37 + 1
     goto bb8
   bb11:
     return undefined

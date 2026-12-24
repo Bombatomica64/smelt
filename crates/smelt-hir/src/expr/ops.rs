@@ -103,18 +103,44 @@ pub enum PrimitiveCastOp {
     /// conversion is exact for every such value, so it neither wraps nor
     /// checks; the proof is `smelt_frontend_ts`'s `lowering::int32`.
     ToInt32,
+    /// Store a Python `bool` in an `int` slot. The value stays that `bool`: it
+    /// prints `True` and is an instance of `bool`, where [`Self::ToInt`]
+    /// (`int(flag)`) is the number `0` or `1`.
+    BoolAtInt,
+    /// A Python `bool` as the operand of `&`, `|` or `^` beside an `int`: the
+    /// `bool` where that `int` may hold one, since two `bool`s answer a `bool`,
+    /// and its number in a program where none does. Nothing stores it.
+    BoolBesideInt,
     /// Parse a JavaScript-coerced string as a floating-point number.
     ParseFloat,
     /// Convert with JavaScript `Number(...)` and unary-plus semantics.
     ToJsNumber,
     /// Convert to string.
     ToString,
+    /// JavaScript `ToPrimitive` of an erased value under the `default` hint, as
+    /// `+` applies it: an object with a `[Symbol.toPrimitive]`, `valueOf` or
+    /// `toString` of its own answers that member's primitive. Any other value
+    /// is unchanged. MIR lowering drops it where no object of the program
+    /// declares such a member.
+    ToPrimitive,
+    /// [`Self::ToPrimitive`] under the `number` hint, as `Number(x)`, `x * y`
+    /// and `x < y` apply it.
+    ToNumericPrimitive,
     /// `String.fromCharCode(...codes)`: the operand is a list of numbers, each
     /// taken through `ToUint16` as one UTF-16 code unit.
     FromCharCodes,
     /// `String.fromCodePoint(...points)`: the operand is a list of numbers,
     /// each one Unicode code point.
     FromCodePoints,
+}
+
+impl PrimitiveCastOp {
+    /// Whether the cast only asks an object for its primitive, and leaves every
+    /// other value unchanged.
+    #[must_use]
+    pub const fn converts_objects(self) -> bool {
+        matches!(self, Self::ToPrimitive | Self::ToNumericPrimitive)
+    }
 }
 
 /// A JavaScript `bigint` operation that can THROW a catchable error.
@@ -680,6 +706,15 @@ pub enum StringSliceKind {
     Substr,
 }
 
+/// What one number of a [`crate::ExprKind::StringFromCodes`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextCodeKind {
+    /// One UTF-16 code unit, taken modulo 2^16 (`String.fromCharCode`).
+    CodeUnit,
+    /// One code point (`String.fromCodePoint`).
+    CodePoint,
+}
+
 /// A directly lowered string padding operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StringPadOp {
@@ -720,6 +755,15 @@ pub enum ErasedPatternMethod {
     Match,
     /// `receiver.search(pattern)`.
     Search,
+}
+
+/// A `String.prototype` method that takes a `RegExp` only with the `g` flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GlobalPatternMethod {
+    /// `text.replaceAll(pattern, replacement)`.
+    ReplaceAll,
+    /// `text.matchAll(pattern)`.
+    MatchAll,
 }
 
 /// A directly lowered regex boolean match operation.
@@ -1916,6 +1960,50 @@ pub enum ListCallbackOp {
     ForEach,
     /// Transform each item into a list and flatten one level.
     FlatMap,
+}
+
+/// Which elements a walk over a list reaches when the code it calls changes
+/// that list.
+///
+/// Both read an element when its turn comes; they differ in where they stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ListWalk {
+    /// A JavaScript array method (`xs.map(f)`): the length is read once, at the
+    /// start, so an element added meanwhile is not visited.
+    Method,
+    /// An iterator (`Array.from(xs, f)`, Python's `map`, `filter` and
+    /// comprehensions): it goes on while there is an element at the next
+    /// index, so an element added meanwhile is visited.
+    Iterator,
+}
+
+/// How a merge of records (`ExprKind::DictAssign`) writes what it copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RecordMerge {
+    /// An object literal with a spread, `{ ...a, b, ...c }`: every property is
+    /// defined on the new object, replacing one of the same name.
+    Literal {
+        /// The positions in `sources` of the literal's own properties. They
+        /// are defined as written, an accessor included. Any other source is a
+        /// spread, which reads its properties: a getter's value is copied.
+        own: Vec<usize>,
+    },
+    /// `Object.assign(target, a, b)`, and a merge of Python dictionaries: every
+    /// source is read, and each value is written to the target as an
+    /// assignment writes it, through a setter the target has.
+    Assign,
+}
+
+impl std::fmt::Display for RecordMerge {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Literal { own } => {
+                let own: Vec<_> = own.iter().map(ToString::to_string).collect();
+                write!(formatter, "literal with own [{}]", own.join(", "))
+            }
+            Self::Assign => formatter.write_str("assign"),
+        }
+    }
 }
 
 /// A directly lowered list projection operation.

@@ -97,7 +97,7 @@ impl ModuleBuilder<'_> {
     ///
     /// Two functions may each declare `class Data`: they are different classes,
     /// and the name means this one until the enclosing lexical scope ends.
-    fn shadow_outer_class(&mut self, class: &oxc::ast::ast::Class<'_>) {
+    pub(in crate::lowering) fn shadow_outer_class(&mut self, class: &oxc::ast::ast::Class<'_>) {
         let Some(id) = &class.id else {
             return;
         };
@@ -197,8 +197,8 @@ impl ModuleBuilder<'_> {
             }
             Statement::ClassDeclaration(class) => {
                 self.shadow_outer_class(class);
-                if !self.conditional_class_declaration(class)? {
-                    let item = self.class_declaration(class)?;
+                if !self.conditional_class_declaration(class, body)? {
+                    let item = self.class_declaration_in(class, body)?;
                     self.touch_class_static_initializers(item, body, block);
                     self.evaluate_class_statics(item, class, body)?;
                 }
@@ -361,21 +361,28 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::DoWhileStatement(do_while) => {
+                // The test runs after the body and after each `continue`: it is
+                // the loop's update block, which leaves the loop when it fails.
                 let loop_body = self.block_from_statement(&do_while.body, body)?;
-                let cond = self.condition_expression(&do_while.test, body)?;
+                let test_span = self.expression_span(&do_while.test);
+                let test_block = body.push_block(test_span);
+                let cond = self.with_stmt_block(test_block, |this| {
+                    this.condition_expression(&do_while.test, body)
+                })?;
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
                 let negated = body.push_expr(Expr {
                     kind: ExprKind::UnaryOp {
                         op: UnaryOp::Not,
                         operand: cond,
                     },
-                    ty: self.ctx.krate.types.intern(Type::Bool),
-                    span: self.span(do_while.test.span().start, do_while.test.span().end),
+                    ty: bool_ty,
+                    span: test_span,
                 });
-                let break_block =
-                    body.push_block(self.span(do_while.span.start, do_while.span.end));
+                let span = self.span(do_while.span.start, do_while.span.end);
+                let break_block = body.push_block(span);
                 body.push_stmt_to_block(break_block, Stmt::Break);
                 body.push_stmt_to_block(
-                    loop_body,
+                    test_block,
                     Stmt::If {
                         cond: negated,
                         then_block: break_block,
@@ -384,14 +391,15 @@ impl ModuleBuilder<'_> {
                 );
                 let true_expr = body.push_expr(Expr {
                     kind: ExprKind::Literal(Literal::Bool(true)),
-                    ty: self.ctx.krate.types.intern(Type::Bool),
-                    span: self.span(do_while.span.start, do_while.span.end),
+                    ty: bool_ty,
+                    span,
                 });
                 body.push_stmt_to_block(
                     block,
-                    Stmt::While {
+                    Stmt::WhileUpdateBlock {
                         cond: true_expr,
                         body: loop_body,
+                        update: test_block,
                     },
                 );
                 Ok(())
@@ -412,14 +420,14 @@ impl ModuleBuilder<'_> {
                     // A Map or Set, or a fresh iterator over one
                     // (`map.entries()`), is walked live by position: no
                     // iterator object, and entries added meanwhile are seen.
-                    if let Some((collection, op, set, item_ty)) =
-                        this.collection_for_of_source(iter, body)
-                    {
-                        this.lower_collection_for_of(
-                            for_stmt, collection, op, set, item_ty, body, block,
-                        )?;
-                        return Ok(None);
+                    if let Some(walk) = this.collection_walk(iter, body) {
+                        let (pat, loop_body) =
+                            this.for_binding_and_body(&for_stmt.left, &for_stmt.body, walk, body)?;
+                        return Ok(Some((pat, walk, loop_body)));
                     }
+                    // A fresh iterator over an array (`xs.entries()`) is
+                    // walked by position too, with nothing copied first.
+                    iter = this.list_walk(iter, body).unwrap_or(iter);
                     // An object iterates through its `[Symbol.iterator]()`:
                     // a generator, or a hand-written iterator driven as one
                     // (`iteration_generator`).
@@ -457,6 +465,7 @@ impl ModuleBuilder<'_> {
                         pat,
                         iter,
                         body: loop_body,
+                        walk: smelt_hir::ListWalk::Iterator,
                     },
                 );
                 Ok(())
@@ -474,6 +483,7 @@ impl ModuleBuilder<'_> {
                         pat,
                         iter,
                         body: loop_body,
+                        walk: smelt_hir::ListWalk::Iterator,
                     },
                 );
                 Ok(())
@@ -485,6 +495,7 @@ impl ModuleBuilder<'_> {
                 // through the general `===` chain, in a labelled region its
                 // `break` leaves.
                 let scrutinee = self.expression(&switch_stmt.discriminant, body)?;
+                let scrutinee = self.asserted_read_or_absent(scrutinee, body);
                 // The `Match` arms compare by literal label against a text,
                 // number or boolean scrutinee. A switch the labels cannot
                 // express that way (an erased or union discriminant, a label
@@ -758,6 +769,10 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(());
             }
+            if let Some(assigned) = self.object_assign_statement(call, body)? {
+                body.push_stmt_to_block(block, Stmt::Expr(assigned));
+                return Ok(());
+            }
         }
         if self.assertion_library_statement(expression, body)? {
             return Ok(());
@@ -775,7 +790,6 @@ impl ModuleBuilder<'_> {
             }
             if self.try_lower_negative_bracket_write_statement(assign, body, block)?
                 || self.try_asserted_record_key_write(assign, body, block)?
-                || self.try_lower_list_length_assignment_statement(assign, body, block)?
                 || self.array_destructuring_assignment_statement(assign, body, block)?
                 || self.try_collect_callable_local_prop(assign, body, block)?
             {
@@ -789,7 +803,8 @@ impl ModuleBuilder<'_> {
                 return Ok(());
             }
             let (target, value) = self.assignment_parts(assign, body)?;
-            body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            let store = self.store_statement(target, value, body);
+            body.push_stmt_to_block(block, store);
             return Ok(());
         }
         if let Expression::UnaryExpression(unary) = expression
@@ -805,7 +820,8 @@ impl ModuleBuilder<'_> {
                 return Ok(());
             }
             let (target, value) = self.update_parts(update, body)?;
-            body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            let store = self.store_statement(target, value, body);
+            body.push_stmt_to_block(block, store);
             return Ok(());
         }
         if let Expression::YieldExpression(yield_expr) = expression
@@ -815,6 +831,7 @@ impl ModuleBuilder<'_> {
         }
         let assertion_narrowing = self.assertion_call_narrowing(expression, body);
         let value = self.expression(expression, body)?;
+        let value = self.inspected_value(body, value);
         // A property read of an erased receiver can run a getter or a proxy
         // trap, so a bare `value.x;` is bound rather than dropped as unused.
         if matches!(
@@ -933,7 +950,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let (target, value) = self.assignment_parts(assign, body)?;
-        body.push_stmt_to_block(block, Stmt::Assign { target, value });
+        let store = self.store_statement(target, value, body);
+        body.push_stmt_to_block(block, store);
         let null_expr = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::None),
             ty: self.ctx.krate.types.intern(Type::UNDEFINED),

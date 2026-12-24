@@ -260,7 +260,7 @@ impl ModuleBuilder<'_> {
             // which appear in `items` as the same `MutableGlobal` item.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
                 let span = self.span(start, end);
-                return Ok(self.module_global_read(item, ty, span, body));
+                return Ok(self.module_binding_value(item, ty, span, body));
             }
             if let Some(regexp) = self.consts.regexp(name).cloned() {
                 let span = self.span(start, end);
@@ -326,7 +326,7 @@ impl ModuleBuilder<'_> {
             if name == "console" {
                 let ty = self.erase_with(ErasureReason::ByName, "console");
                 return Ok(body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::None),
+                    kind: ExprKind::ConsoleValue,
                     ty,
                     span: self.span(start, end),
                 }));
@@ -439,7 +439,7 @@ impl ModuleBuilder<'_> {
             // mutable global: the read still resolves through `GlobalGet`.
             if let Some(MutableGlobalRef { item, ty }) = self.mutable_global_ref(name) {
                 let span = self.span(start, end);
-                return Ok(self.module_global_read(item, ty, span, body));
+                return Ok(self.module_binding_value(item, ty, span, body));
             }
             if let Some(value) = self.consts.object(name).cloned() {
                 return self.object_const_value_read(name, &value, start, end, body);
@@ -509,6 +509,10 @@ impl ModuleBuilder<'_> {
                 Some(Type::Unknown | Type::Union(_))
             )
         {
+            // The local itself is still read at the type it is held at.
+            if let Some(read) = body.expr_at_mut(local_expr) {
+                read.ty = base_ty;
+            }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::UnknownCast {
                     value: local_expr,
@@ -562,7 +566,9 @@ impl ModuleBuilder<'_> {
         // payload itself, and their extra temporary would just hold an erased
         // value. A list method also takes its receiver as it
         // stands, and asks for the arm itself ([`Self::narrowed_receiver`]).
-        if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(base_ty).cloned()
+        let (inner, _, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
+        if inner != base_ty
             && ty != inner
             && ty != base_ty
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
@@ -662,12 +668,10 @@ impl ModuleBuilder<'_> {
         }) else {
             return receiver;
         };
-        if let Some(Type::Optional(inner, _)) = self
-            .ctx
-            .krate
-            .types
-            .get(Self::local_ty(body, local))
-            .cloned()
+        let local_ty = Self::local_ty(body, local);
+        let (inner, _, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, local_ty);
+        if inner != local_ty
             && ty != inner
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(arms)) if arms.contains(&ty))
             && self.union_payload_is_concrete(inner)
@@ -710,6 +714,39 @@ impl ModuleBuilder<'_> {
                 ty: present_ty,
                 span,
             }),
+        })
+    }
+
+    /// The value a builtin that tells the arms of a union apart at run time
+    /// takes as its argument: `operand`, or the present value of an optional
+    /// union a narrowing left several arms of.
+    ///
+    /// `text.split(by)` after `typeof by === "number" || by === undefined` takes
+    /// a `RegExp | string` off a `RegExp | number | string | undefined`. Like a
+    /// receiver ([`Self::narrowed_receiver`]) it stands as it is, so a read that
+    /// only carries the narrowed type would hand over the `Option`.
+    pub(in crate::lowering) fn present_union_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((local, ty, span)) = body.expr_at(operand).and_then(|expr| match expr.kind {
+            ExprKind::Local(local) => Some((local, expr.ty, expr.span)),
+            _ => None,
+        }) else {
+            return operand;
+        };
+        let types = &self.ctx.krate.types;
+        let local_ty = Self::local_ty(body, local);
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(types, local_ty);
+        let several_arms = |ty| matches!(types.get(ty), Some(Type::Union(_)));
+        if payload == local_ty || !several_arms(payload) || !several_arms(ty) {
+            return operand;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: payload,
+            span,
         })
     }
 
@@ -1398,8 +1435,27 @@ impl ModuleBuilder<'_> {
         });
         let version_entry =
             string_entry("version", smelt_stdlib::NODE_PROFILE_VERSION_STRING, body);
+        let mut entries = vec![version_entry, (versions_key, versions)];
+        let streams: &[(&str, bool)] = if self.ctx.names_process_streams {
+            &[("stdout", false), ("stderr", true)]
+        } else {
+            &[]
+        };
+        for &(field, stderr) in streams {
+            let key = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(field.to_owned())),
+                ty: string_ty,
+                span,
+            });
+            let stream = body.push_expr(Expr {
+                kind: ExprKind::ProcessStream { stderr },
+                ty: unknown_ty,
+                span,
+            });
+            entries.push((key, stream));
+        }
         let object = body.push_expr(Expr {
-            kind: ExprKind::DictLit(vec![version_entry, (versions_key, versions)]),
+            kind: ExprKind::DictLit(entries),
             ty: dict_ty,
             span,
         });
@@ -2202,7 +2258,7 @@ impl ModuleBuilder<'_> {
                 name: None,
                 // The item's own `Function.length`, truncated wrapper included:
                 // capping the Rust arity does not change the JavaScript value.
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: if truncated { None } else { Some(item) },
                 // A function item's value wrapper forwards its call's receiver
                 // to the item: it is not a JavaScript function of its own.
@@ -2345,7 +2401,7 @@ impl ModuleBuilder<'_> {
                 captures: Vec::new(),
                 body: body_id,
                 name: None,
-                length: function.length,
+                length: function.length.map(smelt_hir::FunctionLength::Declared),
                 function_item: Some(item),
                 this_binding: smelt_hir::ClosureThis::Forwarded,
                 span,
@@ -2828,9 +2884,14 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Creates a new `console_log` stub item in the HIR on each call.
-    pub(in crate::lowering) fn ensure_console_log_item(&mut self, span: Span) -> smelt_hir::ItemId {
-        let name = self.ctx.krate.symbols.intern(smelt_hir::CONSOLE_LOG_SYMBOL);
+    /// Creates a new stub item for the console builtin `symbol`
+    /// (`CONSOLE_LOG_SYMBOL` or `CONSOLE_ERROR_SYMBOL`) on each call.
+    pub(in crate::lowering) fn ensure_console_item(
+        &mut self,
+        symbol: &str,
+        span: Span,
+    ) -> smelt_hir::ItemId {
+        let name = self.ctx.krate.symbols.intern(symbol);
         let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx.krate.push_item(Item::Function(Function {
             name,

@@ -52,14 +52,18 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
-use crate::lowering::support::source_spelling;
-use smelt_hir::{Body, Expr, ExprKind, Literal, ResponseOp, Symbol, Type, TypeId, UnknownKind};
+use crate::lowering::body_arena::BodyArena;
+use smelt_hir::{
+    Body, Expr, ExprKind, Literal, PrimitiveCastOp, ResponseOp, Symbol, Type, TypeId, UnknownKind,
+};
+use std::collections::HashSet;
 
 /// How one union arm answers the member read.
 enum ArmRead {
     /// The arm does not carry the member: JavaScript answers `undefined`.
     Absent,
-    /// An ordinary declared member, read as a field off the projected arm.
+    /// A field or a getter the arm declares or inherits, read off the projected
+    /// arm as off any value of that type.
     Field(TypeId),
     /// A modeled `Response` data property, read through its runtime accessor.
     Response(ResponseOp, TypeId),
@@ -82,7 +86,7 @@ impl ArmRead {
     variant_size_differences,
     reason = "the whole enum is 8 bytes; boxing the `Symbol` would add a heap allocation to save 7"
 )]
-enum ArmGuard {
+pub(in crate::lowering) enum ArmGuard {
     /// A `typeof`-style tag test; the emitter renders it as a `matches!` over
     /// the arms of that JavaScript kind.
     Kind(UnknownKind),
@@ -172,53 +176,12 @@ impl ModuleBuilder<'_> {
         // The unguarded arm goes last; the guarded ones keep source order so
         // the emitted chain reads like the union's own declaration.
         plans.sort_by_key(|(_, guard, _)| u8::from(matches!(guard, ArmGuard::None)));
-        let mut chain: Option<smelt_hir::ExprId> = None;
-        for (arm_ty, guard, read) in plans.into_iter().rev() {
+        let mut arm_values = Vec::with_capacity(plans.len());
+        for (arm_ty, guard, read) in plans {
             let value = self.union_arm_read_expr(receiver, arm_ty, field, &read, span, body)?;
-            let Some(else_expr) = chain else {
-                // The last arm in the chain is the fallthrough: with every
-                // other arm's guard false, this one holds by exhaustion.
-                chain = Some(value);
-                continue;
-            };
-            let cond = match guard {
-                ArmGuard::Kind(kind) => {
-                    let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-                    body.push_expr(Expr {
-                        kind: ExprKind::UnknownIs {
-                            value: receiver,
-                            kind,
-                        },
-                        ty: bool_ty,
-                        span,
-                    })
-                }
-                ArmGuard::Class(class) => {
-                    let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-                    body.push_expr(Expr {
-                        kind: ExprKind::InstanceOf {
-                            value: receiver,
-                            class,
-                            rebound: false,
-                        },
-                        ty: bool_ty,
-                        span,
-                    })
-                }
-                // An unguarded arm was sorted last, so it is the fallthrough
-                // handled above and cannot reach here.
-                ArmGuard::None => return Ok(None),
-            };
-            chain = Some(body.push_expr(Expr {
-                kind: ExprKind::Conditional {
-                    cond,
-                    then_expr: value,
-                    else_expr,
-                },
-                ty: result_ty,
-                span,
-            }));
+            arm_values.push((guard, value));
         }
+        let chain = self.union_arm_chain(receiver, arm_values, result_ty, span, body);
         Ok(chain.map(|expr| {
             // The chain's own type is the join; a single-arm chain (every other
             // arm guarded away) still has to answer it.
@@ -228,6 +191,183 @@ impl ModuleBuilder<'_> {
                 span,
             })
         }))
+    }
+
+    /// The value of the arm `receiver` holds, of `result_ty`: one conditional per
+    /// guard, in the order given, the last arm by exhaustion.
+    ///
+    /// `None` for no arms, and when an arm no test selects is not the last.
+    pub(in crate::lowering) fn union_arm_chain(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        arm_values: Vec<(ArmGuard, smelt_hir::ExprId)>,
+        result_ty: TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        // An instance of a class is one of its base too: the class is asked first.
+        let mut ordered: Vec<(ArmGuard, smelt_hir::ExprId)> = Vec::new();
+        for (guard, value) in arm_values {
+            let place = ordered
+                .iter()
+                .position(|(earlier, _)| self.guard_covers(earlier, &guard))
+                .unwrap_or(ordered.len());
+            ordered.insert(place, (guard, value));
+        }
+        let mut arms = ordered.into_iter().rev();
+        let (_, last) = arms.next()?;
+        arms.try_fold(last, |else_expr, (guard, then_expr)| {
+            let test = match guard {
+                ArmGuard::Kind(kind) => ExprKind::UnknownIs {
+                    value: receiver,
+                    kind,
+                },
+                ArmGuard::Class(class) => ExprKind::InstanceOf {
+                    value: receiver,
+                    class,
+                    rebound: false,
+                },
+                ArmGuard::None => return None,
+            };
+            let cond = body.push_expr(Expr {
+                kind: test,
+                ty: bool_ty,
+                span,
+            });
+            Some(body.push_expr(Expr {
+                kind: ExprKind::Conditional {
+                    cond,
+                    then_expr,
+                    else_expr,
+                },
+                ty: result_ty,
+                span,
+            }))
+        })
+    }
+
+    /// Whether `wide` tests for a class that the class of `narrow` extends.
+    pub(in crate::lowering) fn guard_covers(&self, wide: &ArmGuard, narrow: &ArmGuard) -> bool {
+        let (ArmGuard::Class(ancestor), ArmGuard::Class(class)) = (wide, narrow) else {
+            return false;
+        };
+        let mut seen = Vec::new();
+        let mut current = *class;
+        while !seen.contains(&current) {
+            seen.push(current);
+            let Some(base) = self.class_by_symbol(current).and_then(|item| item.base) else {
+                return false;
+            };
+            if base == *ancestor {
+                return true;
+            }
+            current = base;
+        }
+        false
+    }
+
+    /// The text of `operand`, a member asserted to some arms of its union, spelled at
+    /// `start..end`: that of whichever arm it holds.
+    ///
+    /// A conversion to text needs no particular arm. TypeScript asserts `o.v` to
+    /// `string` after `o.v = "s"`, and another name of the same object may have
+    /// stored a list there since: JavaScript converts the list, where reading the
+    /// asserted arm throws. Each arm converts by its own rules, so an instance
+    /// still calls its `toString`.
+    ///
+    /// `None` for any other operand, for a union of primitives, whose read
+    /// `smelt-mir` widens by itself (`passes::wide_reads`), and where more than
+    /// one arm has no test.
+    pub(in crate::lowering) fn asserted_union_text(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        start: u32,
+        end: u32,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let Some(&ExprKind::TypeAssert { value }) = body.expr_at(operand).map(|expr| &expr.kind)
+        else {
+            return None;
+        };
+        // A local's narrowing holds: no other name reaches it.
+        if !matches!(
+            body.expr_at(value).map(|expr| &expr.kind),
+            Some(ExprKind::Field { .. } | ExprKind::Index { .. })
+        ) {
+            return None;
+        }
+        let union_ty = Self::expr_ty(body, value);
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(union_ty).cloned() else {
+            return None;
+        };
+        let converts = |arm: &TypeId| {
+            matches!(
+                self.ctx.krate.types.get(*arm),
+                Some(
+                    Type::String
+                        | Type::Float
+                        | Type::Int
+                        | Type::Bool
+                        | Type::BigInt
+                        | Type::List(_)
+                        | Type::Class { .. }
+                )
+            )
+        };
+        let has_object = arms.iter().any(|arm| {
+            matches!(
+                self.ctx.krate.types.get(*arm),
+                Some(Type::List(_) | Type::Class { .. })
+            )
+        });
+        if !has_object || !arms.iter().all(converts) {
+            return None;
+        }
+        let mut guarded: Vec<(TypeId, ArmGuard)> = arms
+            .iter()
+            .map(|arm| (*arm, self.union_arm_guard(*arm)))
+            .collect();
+        guarded.sort_by_key(|(_, guard)| matches!(guard, ArmGuard::None));
+        let untested = guarded
+            .iter()
+            .filter(|(_, guard)| matches!(guard, ArmGuard::None))
+            .count();
+        if untested > 1 {
+            return None;
+        }
+        let span = self.span(start, end);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let name = self.intern_synthesized_name("__smelt_asserted");
+        let local = self.capture_bind_value(value, union_ty, name, span, body);
+        let held = body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: union_ty,
+            span,
+        });
+        let mut arm_values = Vec::with_capacity(guarded.len());
+        for (arm_ty, guard) in guarded {
+            let projected = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: held },
+                ty: arm_ty,
+                span,
+            });
+            let converted = self.string_conversion_operand(projected, start, end, body);
+            let text = if Self::expr_ty(body, converted) == string_ty {
+                converted
+            } else {
+                body.push_expr(Expr {
+                    kind: ExprKind::PrimitiveCast {
+                        op: PrimitiveCastOp::ToString,
+                        operand: converted,
+                    },
+                    ty: string_ty,
+                    span,
+                })
+            };
+            arm_values.push((guard, text));
+        }
+        self.union_arm_chain(held, arm_values, string_ty, span, body)
     }
 
     /// Decide how one arm answers the member read.
@@ -266,14 +406,22 @@ impl ModuleBuilder<'_> {
                 let ty = self.class_field_type(arm_ty, field).ok()?;
                 Some(ArmRead::Field(ty))
             }
-            Type::Class { .. } => {
-                if !self.arm_declares_member(arm_ty, field) {
-                    return Some(ArmRead::Absent);
-                }
-                let ty = self.class_field_type(arm_ty, field).ok()?;
+            Type::Class { name, args } => {
+                let declared = self.declared_class_member_type(arm_ty, name, &args, field);
+                let Some(ty) = declared.ok()? else {
+                    // The members a class inherits are known once it is lowered.
+                    let is_known = !self.class_lowers_later(name);
+                    return is_known.then_some(ArmRead::Absent);
+                };
                 // An erased member type would defeat the point: the whole
                 // reason to dispatch is to keep a concrete answer.
                 if matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) {
+                    return None;
+                }
+                // A method is dispatched on the arms by its call.
+                if matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_)))
+                    && self.member_is_method(name, field)
+                {
                     return None;
                 }
                 Some(ArmRead::Field(ty))
@@ -285,37 +433,30 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Return whether an arm's declared shape carries the member.
-    ///
-    /// Deliberately narrower than [`Self::class_field_type`], which answers an
-    /// erased type for a member it cannot resolve: an unresolved member has to
-    /// read `undefined` here, not `SmeltUnknown`.
-    fn arm_declares_member(&self, arm_ty: TypeId, field: Symbol) -> bool {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(arm_ty).cloned() else {
-            return false;
-        };
-        if self
-            .class_by_symbol(name)
-            .is_some_and(|class| class.fields.iter().any(|item| item.name == field))
-        {
-            return true;
+    /// Whether the class or interface `name` declares or inherits a method `field`.
+    fn member_is_method(&self, name: Symbol, field: Symbol) -> bool {
+        let mut seen = HashSet::new();
+        let mut ahead = vec![name];
+        while let Some(owner) = ahead.pop() {
+            if !seen.insert(owner) {
+                continue;
+            }
+            let of_interface = self
+                .find_interface(owner)
+                .is_some_and(|interface| interface.methods.iter().any(|it| it.name == field));
+            if of_interface || self.class_symbol_declares_method(owner, field) {
+                return true;
+            }
+            ahead.extend(self.class_by_symbol(owner).and_then(|class| class.base));
+            ahead.extend(self.classes.base_of_symbol(owner).map(|(base, _)| *base));
+            let parents = self.interfaces.extends(owner).into_iter().flatten();
+            ahead.extend(parents.map(|heritage| heritage.parent));
         }
-        if self
-            .find_interface(name)
-            .is_some_and(|interface| interface.fields.iter().any(|item| item.name == field))
-        {
-            return true;
-        }
-        let Some(class_name) = source_spelling(&self.ctx.krate, name).map(str::to_owned) else {
-            return false;
-        };
-        self.classes
-            .fields(&class_name)
-            .is_some_and(|fields| fields.iter().any(|item| item.name == field))
+        false
     }
 
     /// The runtime test that selects one arm.
-    fn union_arm_guard(&self, arm_ty: TypeId) -> ArmGuard {
+    pub(in crate::lowering) fn union_arm_guard(&self, arm_ty: TypeId) -> ArmGuard {
         match self.ctx.krate.types.get(arm_ty).cloned() {
             Some(Type::Float | Type::Int) => ArmGuard::Kind(UnknownKind::Number),
             Some(Type::BigInt) => ArmGuard::Kind(UnknownKind::BigInt),
@@ -334,7 +475,7 @@ impl ModuleBuilder<'_> {
 
     /// Return whether a class arm has a runtime identity `instanceof` can test.
     fn arm_is_nominal_class(&self, name: Symbol) -> bool {
-        self.class_by_symbol(name).is_some() || self.stdlib_class_of_symbol(name).is_some()
+        self.is_program_class(name) || self.stdlib_class_of_symbol(name).is_some()
     }
 
     /// The joined type of every arm's read.

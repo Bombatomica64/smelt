@@ -7,30 +7,26 @@ fn main (FuncId(0)) -> None
     %4 temp: List<Float>
     %5 temp: usize
     %6 temp: Bool
-    %7 temp: List<Float>
+    %7 temp: String
     %8 temp: String
-    %9 temp: String
-    %10 temp: Float
-    %11 temp: None
-    %12 temp: Float
-    %13 temp: List<Float>
+    %9 temp: Float
+    %10 temp: None
+    %11 temp: Float
+    %12 temp: String
+    %13 temp: None
     %14 temp: String
     %15 temp: None
-    %16 temp: List<Float>
-    %17 temp: String
+    %16 temp: String
+    %17 temp: Float
     %18 temp: None
-    %19 temp: List<Float>
-    %20 temp: String
+    %19 temp: RegExp
+    %20 temp: Float
     %21 temp: Float
-    %22 temp: None
-    %23 temp: RegExp
-    %24 temp: Float
+    %22 temp: RegExp
+    %23 temp: Float
+    %24 temp: RegExp
     %25 temp: Float
-    %26 temp: RegExp
-    %27 temp: Float
-    %28 temp: RegExp
-    %29 temp: Float
-    %30 temp: None
+    %26 temp: None
   bb0:
     %0 = [72.0, 101.0, 108.0, 108.0, 111.0]
     %1 = ""
@@ -41,38 +37,34 @@ fn main (FuncId(0)) -> None
     %6 = copy %2 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %7 = [copy %0[copy %2]]
-    %8 = primitive_cast_from_char_codes move %7
-    %1 = move %1 + move %8
+    %7 = string_from_char_codes copy %0[copy %2]!inb
+    %1 = move %1 + move %7
     goto bb3
   bb3:
     %2 = move %2 + 1
     goto bb1
   bb4:
-    %11 = call @console_log(move %1) -> bb5
+    %10 = call @console_log(move %1) -> bb5
   bb5:
-    %12 = 65536.0 + 65.0
-    %13 = [19990.0, 30028.0, move %12]
-    %14 = primitive_cast_from_char_codes move %13
-    %15 = call @console_log(move %14) -> bb6
+    %11 = 65536.0 + 65.0
+    %12 = string_from_char_codes 19990.0, 30028.0, move %11
+    %13 = call @console_log(move %12) -> bb6
   bb6:
-    %16 = [128293.0, 65.0]
-    %17 = primitive_cast_from_code_points move %16
-    %18 = call @console_log(move %17) -> bb7
+    %14 = string_from_code_points 128293.0, 65.0
+    %15 = call @console_log(move %14) -> bb7
   bb7:
-    %19 = []
-    %20 = primitive_cast_from_char_codes move %19
-    %21 = len move %20
-    %22 = call @console_log(move %21) -> bb8
+    %16 = string_from_char_codes 
+    %17 = len move %16
+    %18 = call @console_log(move %17) -> bb8
   bb8:
     %3 = external_new0("[&<>'"]", "")
-    %24 = string_search "I <b>", move %3
-    %25 = string_search "ab", "b"
-    %26 = external_new0("<", "")
-    %27 = string_search "héllo<", move %26
-    %28 = external_new0("y", "")
-    %29 = string_search "x", move %28
-    %30 = call @console_log(move %24, move %25, move %27, move %29) -> bb9
+    %20 = string_search "I <b>", move %3
+    %21 = string_search "ab", "b"
+    %22 = external_new0("<", "")
+    %23 = string_search "héllo<", move %22
+    %24 = external_new0("y", "")
+    %25 = string_search "x", move %24
+    %26 = call @console_log(move %20, move %21, move %23, move %25) -> bb9
   bb9:
     return undefined
 

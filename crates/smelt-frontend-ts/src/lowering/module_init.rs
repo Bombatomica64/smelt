@@ -18,6 +18,7 @@ mod globals;
 mod identity_slots;
 mod import_cycles;
 mod imports;
+mod inner_objects;
 mod module_exports;
 mod mutable_globals;
 mod object_consts;
@@ -25,7 +26,9 @@ mod phases;
 mod predeclare_functions;
 mod predeclare_members;
 mod reexports;
+mod slot_types;
 pub(in crate::lowering) mod test_tier;
+mod tuple_writes;
 mod type_declarations;
 
 use super::ModuleBuilder;
@@ -54,7 +57,11 @@ impl ModuleBuilder<'_> {
     /// Read how the module uses its bindings, which decides the types its
     /// signatures and bodies are lowered at.
     fn read_usage_facts(&mut self, program: &Program<'_>) {
-        self.literal_record_uses = super::literal_record_uses::LiteralRecordUses::collect(program);
+        self.literal_record_uses = super::literal_record_uses::LiteralRecordUses::collect(
+            program,
+            &self.module_key,
+            &self.ctx.exported_literals,
+        );
         self.presence_widened_bindings =
             super::presence_tested_locals::presence_tested_keyed_bindings(program);
         self.collect_object_positions(program);
@@ -62,6 +69,7 @@ impl ModuleBuilder<'_> {
         self.any_written_bindings = any_written.bindings;
         self.any_written_returns = any_written.returning_functions;
         self.unchecked_params = super::unchecked_params::unchecked_params(program);
+        self.required_members = super::assertion_views::RequiredMembers::collect(program);
         self.function_names = super::function_names::function_names(program);
         if let Some(record) = self.ctx.module_graph.module(&self.module_key) {
             // Each name is renamed on its own, so the order does not matter.
@@ -605,7 +613,7 @@ impl ModuleBuilder<'_> {
         }
         module.items.append(&mut self.overload_body_items);
         self.close_unchecked_generic_returns(&module.items);
-        self.record_module_exports(&module, signatures);
+        self.record_module_exports(program, &module, signatures);
 
         self.fn_ctx = outer_fn_ctx;
         // The body needs the async runtime when it awaits, or when it starts
@@ -773,6 +781,8 @@ impl ModuleBuilder<'_> {
                 ExprKind::HttpCreateServer { .. }
                     | ExprKind::HttpCreateFetchServer { .. }
                     | ExprKind::HttpServerOp { .. }
+                    // `stream.write(text, callback)` queues its callback.
+                    | ExprKind::ProcessStream { .. }
             ) {
                 return true;
             }
@@ -819,7 +829,8 @@ impl ModuleBuilder<'_> {
             ),
             ExprKind::HttpCreateServer { .. }
             | ExprKind::HttpCreateFetchServer { .. }
-            | ExprKind::HttpServerOp { .. } => true,
+            | ExprKind::HttpServerOp { .. }
+            | ExprKind::ProcessStream { .. } => true,
             ExprKind::Lambda {
                 body: lambda_body, ..
             } => self.body_schedules_work(*lambda_body, visited),

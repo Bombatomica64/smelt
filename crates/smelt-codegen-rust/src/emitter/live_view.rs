@@ -15,8 +15,8 @@
 //!
 //! # The rule
 //!
-//! A *live record* is a non-generic object shape (an `interface` or an object
-//! type literal) emitted as a reference record. It gets an
+//! A *live record* is an object shape (an `interface` or an object type
+//! literal) emitted as a reference record. It gets an
 //! `impl SmeltLiveObject` ([`FunctionEmitter::live_object_impl_text`]), and
 //! every erasure of it is `SmeltObject::smelt_live_view`: an erased object
 //! whose store is linked to the record's own cell
@@ -52,11 +52,12 @@
 //! - A **callable object** (a shape with a call signature) crosses an erased
 //!   slot as a function value carrying its properties
 //!   (`emitter::callable_object`), not as an object view.
+//! - A **generic** record no value of which is also a typed dictionary keeps
+//!   the snapshot view in an `unknown` slot, and its typed comparisons. One
+//!   that is (passed as `Record<string, T>`, or built from one) is live, and
+//!   its impl carries the declaration's type parameters.
 //! - A shape with a **getter-backed property** keeps its by-value struct,
 //!   the only representation that stores an accessor.
-//! - A **generic** record keeps the snapshot view: its impl would have to
-//!   erase fields of the declaration's type parameters, which only a use site
-//!   can render.
 //! - A **value** record (never written, compared or shared) has no identity to
 //!   share and stays a by-value struct; `classify` lifts it when one of its
 //!   values reaches a slot that could observe one.
@@ -68,7 +69,8 @@ use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::rust::RustExpr;
 
 /// The live records of a program (see the module docs): every non-generic
-/// object shape among `reference_classes`, in a program that carries the
+/// object shape among `reference_classes`, and every generic one a value of
+/// which is also a typed dictionary, in a program that carries the
 /// erased runtime and JavaScript strings its views are written in.
 pub(crate) fn live_records(
     mir: &Mir,
@@ -79,10 +81,14 @@ pub(crate) fn live_records(
     if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
         return std::collections::HashSet::new();
     }
+    let mut dictionaries = map_viewed_classes(mir, reference_classes, demand);
+    let flows = crate::dict_adoption::record_flows(mir);
+    dictionaries.extend(flows.adopters);
+    dictionaries.extend(flows.read_as_dictionaries);
     mir.interfaces
         .iter()
         .filter(|interface| {
-            interface.type_params.is_empty()
+            (interface.type_params.is_empty() || dictionaries.contains(&interface.name))
                 && reference_classes.contains(&interface.name)
                 && crate::classes::find_class(mir, interface.name).is_none()
                 && !crate::classify::is_callable_shape(mir, interface)
@@ -90,6 +96,40 @@ pub(crate) fn live_records(
         })
         .map(|interface| interface.name)
         .collect()
+}
+
+/// The classes and generic shapes some value of which is read as a typed
+/// dictionary: passed to a
+/// parameter `o: { v?: number }`, an object type written in place whose
+/// properties have one type.
+///
+/// Such a dictionary shows the instance's own properties and nothing of its
+/// prototype, so the instance is a live view under it exactly as a live record
+/// is, where its erasure to `unknown` keeps the snapshot (the module docs). A
+/// class with an accessor keeps it here too: the view reads stored fields.
+pub(crate) fn map_viewed_classes(
+    mir: &Mir,
+    reference_classes: &std::collections::HashSet<Symbol>,
+    demand: &crate::runtime_demand::RuntimeDemand,
+) -> std::collections::HashSet<Symbol> {
+    use crate::runtime_demand::Need;
+    let mut viewed = std::collections::HashSet::new();
+    if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
+        return viewed;
+    }
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        let payload = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        let Some(Type::Class { name, .. }) = mir.types.get(payload(source)) else {
+            return;
+        };
+        if crate::classify::is_typed_dictionary(mir, payload(slot))
+            && reference_classes.contains(name)
+            && crate::classify::is_map_viewable(mir, *name)
+        {
+            viewed.insert(*name);
+        }
+    });
+    viewed
 }
 
 /// Whether some body hands a typed JavaScript dictionary (`Record<string, V>`
@@ -175,7 +215,7 @@ pub(crate) fn is_live_record(_mir: &Mir, context: &EmitContext, name: Symbol) ->
     context.is_live_record(name)
 }
 
-/// A predicate over the erased `value` that holds exactly when it is of the
+/// A predicate over the erased value named `value` that holds exactly when it is of the
 /// kind a field of type `ty` stores, or `None` when every erased value is
 /// taken (an erased, generic or union field, and the types whose erased form
 /// this does not pin down).
@@ -189,10 +229,15 @@ pub(crate) fn is_live_record(_mir: &Mir, context: &EmitContext, name: Symbol) ->
     clippy::wildcard_enum_match_arm,
     reason = "the types not listed have no single runtime tag a write can be checked against: the write is admitted"
 )]
-fn erased_value_fits(mir: &Mir, ty: TypeId) -> Option<String> {
-    let tag = |variant: &str| Some(format!("matches!(value, SmeltUnknown::{variant}(_))"));
+fn erased_value_fits(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
+    let tag = |variant: &str| Some(format!("matches!({value}, SmeltUnknown::{variant}(_))"));
     match mir.types.get(ty)? {
-        Type::Float | Type::Int | Type::FixedInt(_) => tag("Number"),
+        Type::Float | Type::Int => tag("Number"),
+        // A number the integer type has: `1.5` is not cut to fit it.
+        Type::FixedInt(width) => Some(format!(
+            "matches!({value}, SmeltUnknown::Number(smelt_number) if {})",
+            crate::structural_views::whole_number_text("smelt_number", *width)
+        )),
         Type::String => tag("String"),
         Type::Bool => tag("Bool"),
         Type::BigInt => tag("BigInt"),
@@ -204,13 +249,34 @@ fn erased_value_fits(mir: &Mir, ty: TypeId) -> Option<String> {
             let callable = mir.interfaces.iter().any(|interface| {
                 interface.name == *name && crate::classify::is_callable_shape(mir, interface)
             });
-            (!callable).then(|| "matches!(value, SmeltUnknown::Object(_))".to_owned())
+            (!callable).then(|| format!("matches!({value}, SmeltUnknown::Object(_))"))
         }
-        Type::Optional(inner, _) => erased_value_fits(mir, *inner).map(|fits| {
-            format!("(matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || {fits})")
+        Type::Optional(inner, _) => erased_value_fits(mir, value, *inner).map(|fits| {
+            format!("(matches!({value}, SmeltUnknown::Null | SmeltUnknown::Undefined) || {fits})")
         }),
         _ => None,
     }
+}
+
+/// [`erased_value_fits`] with a type's one absence: `null` is no value of
+/// `T | undefined`, and nothing but it is one of `undefined`.
+pub(crate) fn erased_value_is(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
+    if let Some(Type::None(absence)) = mir.types.get(ty) {
+        let absent = crate::stray_storage::absent_text(*absence);
+        return Some(format!("matches!({value}, {absent})"));
+    }
+    let Some(Type::Optional(inner, absence)) = mir.types.get(ty) else {
+        return erased_value_fits(mir, value, ty);
+    };
+    if matches!(mir.types.get(*inner), Some(Type::None(own)) if own == absence) {
+        return erased_value_is(mir, value, *inner);
+    }
+    erased_value_is(mir, value, *inner).map(|fits| {
+        format!(
+            "(matches!({value}, {}) || {fits})",
+            crate::stray_storage::absent_text(*absence)
+        )
+    })
 }
 
 /// A field statement of the snapshot view, with its entry keyed by the
@@ -230,6 +296,75 @@ fn static_key_entry(key: &str, statement: &str) -> String {
 }
 
 impl FunctionEmitter<'_> {
+    /// The instance `value` of a map-viewed class ([`map_viewed_classes`]), as
+    /// the object a typed dictionary `target` reads and writes. `None` for any
+    /// other source or target.
+    pub(in crate::emitter) fn map_view_of_instance(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let viewed = matches!(
+            self.mir.types.get(source),
+            Some(Type::Class { name, .. }) if self.context.is_map_viewed_class(*name)
+        );
+        if !viewed || !crate::classify::is_typed_dictionary(self.mir, target) {
+            return Ok(None);
+        }
+        Ok(Some(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{{ let smelt_instance = {instance}; SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&smelt_instance.0), smelt_instance)) }}",
+                instance = value.cloned_value().delimited()
+            ),
+        ))))
+    }
+
+    /// Whether a value of type `source` is a view under the typed dictionary
+    /// `target`: a live record or a map-viewed instance each property of which
+    /// is a value of the dictionary's.
+    pub(in crate::emitter) fn map_view_fits(&self, source: TypeId, target: TypeId) -> bool {
+        let (Some(Type::Class { name, args }), Some(Type::Dict(key, value))) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return false;
+        };
+        let params = crate::structural_views::record_type_params(self.mir, *name);
+        let mut own =
+            crate::generic_bindings::CalleeTypeParamBindings::unbound(params.iter().copied());
+        for (param, arg) in params.iter().zip(args) {
+            own.state(*param, *arg);
+        }
+        self.mir.types.get(*key) == Some(&Type::String)
+            && (self.context.is_live_record(*name) || self.context.is_map_viewed_class(*name))
+            && self
+                .class_or_interface_fields(*name)
+                .iter()
+                .filter(|field| field.visibility.is_own_property())
+                .filter_map(|field| {
+                    crate::generic_bindings::substituted_type_id_interning(self.mir, field.ty, &own)
+                })
+                .all(|held| {
+                    crate::generic_bindings::injects(self.mir, self.function.language, held, *value)
+                })
+    }
+
+    /// Whether a value of type `source` is the same object at `target` because
+    /// one of them is a record and the other a dictionary of its properties, or
+    /// both are lists of such: the record adopts the dictionary, the dictionary
+    /// views the record, and the lists are linked (`crate::list_links`).
+    pub(in crate::emitter) fn is_one_object_at(&self, source: TypeId, target: TypeId) -> bool {
+        match (self.mir.types.get(source), self.mir.types.get(target)) {
+            (Some(Type::List(from)), Some(Type::List(to))) => self.is_one_object_at(*from, *to),
+            (Some(Type::Class { .. }), Some(Type::Dict(..))) => self.map_view_fits(source, target),
+            (Some(Type::Dict(..)), Some(Type::Class { .. })) => {
+                self.is_live_record_type(target) && self.map_view_fits(target, source)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether `ty` is a live record type.
     pub(in crate::emitter) fn is_live_record_type(&self, ty: TypeId) -> bool {
         matches!(
@@ -319,6 +454,16 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// The source spellings of the stray-capable properties of the record `name`
+    /// (`crate::stray_storage`).
+    fn stray_keys(&self, name: Symbol) -> Result<Vec<String>, EmitError> {
+        self.class_or_interface_fields(name)
+            .iter()
+            .filter(|field| self.context.strays().stores(name, field.name))
+            .map(|field| self.symbol_source_name(field.name).map(str::to_owned))
+            .collect()
+    }
+
     /// Render `impl SmeltLiveObject` for the live record `name`, whose Rust
     /// type is `rust_name`.
     ///
@@ -331,18 +476,22 @@ impl FunctionEmitter<'_> {
     /// such conversion, is handed back: the runtime keeps it on the object,
     /// where every view reads it.
     ///
-    /// `self` is an emitter for any function of the program: a live record is
-    /// non-generic, so its field types need no type parameter in scope.
+    /// `self` is an emitter with the record's own type parameters in scope.
     pub(crate) fn live_object_impl_text(
         &self,
         name: Symbol,
         rust_name: &str,
     ) -> Result<String, EmitError> {
-        let target = self.type_id(Type::Class {
-            name,
-            args: Vec::new(),
-        })?;
+        let args = crate::structural_views::record_type_params(self.mir, name)
+            .into_iter()
+            .map(|param| self.type_id(Type::TypeParam { name: param }))
+            .collect::<Result<Vec<_>, _>>()?;
+        let target = self.mir.types.intern_late(Type::Class { name, args });
         let unknown_ty = self.type_id(Type::Unknown)?;
+        let own_generics =
+            crate::structural_views::own_generics_text(self.mir, self.context, name)?;
+        let impl_generics =
+            crate::structural_views::own_impl_generics_text(self.mir, self.context, name)?;
         let entry =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
         let rendered = self.record_view_field_statements(target, name);
@@ -370,9 +519,19 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Vec<_>>()
             .join(" else ");
+        let stray = self.stray_keys(name)?;
         let all = statements
             .iter()
-            .map(|(key, statement)| static_key_entry(key, statement))
+            .map(|(key, statement)| {
+                let listed = static_key_entry(key, statement);
+                // What the object keeps for such a property is listed beside
+                // its fields (`crate::stray_storage`).
+                if stray.contains(key) {
+                    format!("if smelt_stray_get(self.smelt_live_address(), {key:?}).is_none() {{ {listed} }}")
+                } else {
+                    listed
+                }
+            })
             .collect::<Vec<_>>()
             .join(" ");
         let mut set_arms = String::new();
@@ -392,8 +551,12 @@ impl FunctionEmitter<'_> {
             let place = self.reference_field_write_place("self", target, field.name)?;
             // A value of another type than the field's is handed back, not
             // coerced: the runtime keeps it on the object, shadowing the field.
-            let guard = erased_value_fits(self.mir, field.ty)
-                .map_or_default(|fits| format!("if !{fits} {{ return Err(value); }} "));
+            let guard = if stray.iter().any(|own| own == key) {
+                erased_value_is(self.mir, "value", field.ty)
+            } else {
+                erased_value_fits(self.mir, "value", field.ty)
+            }
+            .map_or_default(|fits| format!("if !{fits} {{ return Err(value); }} "));
             set_arms.push_str(&format!(
                 "        if key == {key:?} {{ {guard}let smelt_field_value = {converted}; {place} = smelt_field_value; return Ok(()); }}\n",
                 converted = converted.delimited()
@@ -404,9 +567,10 @@ impl FunctionEmitter<'_> {
         // declared names and a view lists them without reading a value
         // (`smelt_live_keys` in the runtime). A statement that may push
         // nothing (an optional property) leaves the default, which asks.
-        let always_present = statements
-            .iter()
-            .all(|(_, statement)| statement.starts_with("smelt_object_entries.push(("));
+        let always_present = stray.is_empty()
+            && statements
+                .iter()
+                .all(|(_, statement)| statement.starts_with("smelt_object_entries.push(("));
         let always_present_method = if always_present {
             "    fn smelt_fields_always_present(&self) -> bool { true }\n"
         } else {
@@ -426,7 +590,7 @@ impl FunctionEmitter<'_> {
             self.carrier()?,
             format_args!(
                 "/// `{rust_name}` as its erased and map views read and write it (`SmeltLiveObject`).\n\
-                 impl SmeltLiveObject for {rust_name} {{\n\
+                 impl{impl_generics} SmeltLiveObject for {rust_name}{own_generics} {{\n\
                  \x20   fn smelt_field_names(&self) -> &'static [&'static str] {{ &[{names}] }}\n\
                  \x20   #[allow(unused_mut, unused_variables)]\n\
                  \x20   fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> {{\n\

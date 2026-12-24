@@ -60,8 +60,34 @@
 //!   type it saw before.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::{RustExpr, RustType};
 use smelt_mir::list_borrow::ElementBorrow;
+
+/// What an emitter is rendering.
+#[derive(Clone, Copy, Default)]
+pub(super) enum RenderedStatement {
+    /// Nothing, or something between two statements.
+    #[default]
+    None,
+    /// The statement or terminator that defines this local, if it defines one.
+    Defining(Option<LocalId>),
+}
+
+/// Puts back the statement being rendered when dropped
+/// ([`FunctionEmitter::enter_statement`]).
+pub(super) struct StatementGuard<'a> {
+    /// The emitter's record of it.
+    cell: &'a std::cell::Cell<RenderedStatement>,
+    /// What it held before.
+    previous: RenderedStatement,
+}
+
+impl Drop for StatementGuard<'_> {
+    fn drop(&mut self) {
+        self.cell.set(self.previous);
+    }
+}
 
 impl FunctionEmitter<'_> {
     /// How element reads of the list local `base` borrow in this body, or
@@ -73,6 +99,31 @@ impl FunctionEmitter<'_> {
                 .list_borrow_facts(self.mir)
                 .element_borrow(body, base),
         )
+    }
+
+    /// How an array method may borrow the list it walks while it calls
+    /// `callback` ([`smelt_mir::list_borrow::ListBorrowFacts::walk_borrow`]).
+    ///
+    /// A frame-owned `Vec` has no shared borrow, and no code but the frame's
+    /// can name it. A callback that is no local is not traced: it releases.
+    pub(super) fn walk_borrow(&self, list: &Operand, callback: &Operand) -> ElementBorrow {
+        if list
+            .local()
+            .is_some_and(|local| self.local_is_vec_list(local))
+        {
+            return ElementBorrow::Hold;
+        }
+        let borrow = match (self.list_body, callback.local()) {
+            (Some(body), Some(called)) => self
+                .context
+                .list_borrow_facts(self.mir)
+                .walk_borrow(body, called),
+            _ => ElementBorrow::Release,
+        };
+        if borrow == ElementBorrow::Release {
+            self.context.note_emitted_need(Need::ListWalks);
+        }
+        borrow
     }
 
     /// Whether every element read of the list local `base` must end its
@@ -96,6 +147,44 @@ impl FunctionEmitter<'_> {
     pub(super) fn released_element_read(read: &RustExpr) -> RustExpr {
         RustExpr::atom(format!(
             "({{ let smelt_element = {}; smelt_element }})",
+            read.delimited()
+        ))
+    }
+
+    /// Render the statement or terminator that defines `dest` until the guard
+    /// is dropped; see [`Self::read_is_released`].
+    pub(super) fn enter_statement(&self, dest: Option<LocalId>) -> StatementGuard<'_> {
+        StatementGuard {
+            previous: self.statement.replace(RenderedStatement::Defining(dest)),
+            cell: &self.statement,
+        }
+    }
+
+    /// Whether the statement being rendered may store into the object `place`
+    /// reads a field of, through this name or another, so that the read must
+    /// end its borrow of the object's cell before the statement goes on
+    /// ([`smelt_mir::list_borrow::ListBorrowFacts::stored_reads`]).
+    pub(super) fn read_is_released(&self, place: &Place) -> bool {
+        let Place::Field { base, field } = place else {
+            return false;
+        };
+        let (Some(body), RenderedStatement::Defining(dest)) =
+            (self.list_body, self.statement.get())
+        else {
+            return false;
+        };
+        self.context
+            .list_borrow_facts(self.mir)
+            .stored_reads(body, dest)
+            .is_some_and(|reads| reads.contains(&(*base, *field)))
+            && self.place_is_reference_class_field(place)
+    }
+
+    /// `read`, a field read of an object that may be stored into, scoped so
+    /// the guard ends with the block.
+    pub(super) fn released_field_read(read: &RustExpr) -> RustExpr {
+        RustExpr::owned_block(format!(
+            "{{ let smelt_field = {}; smelt_field }}",
             read.delimited()
         ))
     }

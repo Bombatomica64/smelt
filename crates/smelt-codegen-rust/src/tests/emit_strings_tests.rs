@@ -178,24 +178,26 @@ fn keeps_unknown_conditionals_erased_before_string_compatible_fallbacks() {
 const value: unknown = 1;
 const fallback: Date = new Date();
 const selected: unknown = value ? value : fallback;
+console.log(selected);
 ",
     );
 
     assert_eq!(
         rust_fn(&source, "main"),
-        r"fn main() {
+        r#"fn main() {
 let mut selected: SmeltUnknown;
 let value: SmeltUnknown = SmeltUnknown::Number(1.0 as f64);
 let _smelt_tmp_3: i64 = smelt_date_now();
 let fallback: SmeltDate = SmeltDate::new((_smelt_tmp_3) as f64);
 let _smelt_tmp_5: bool = match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
 let selected: SmeltUnknown = if _smelt_tmp_5 { value } else { fallback.clone().into_smelt_unknown() };
+let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&selected))); };
 return;
-}"
+}"#
     );
 }
 
-/// A `number` shift is int32 (`ToInt32(a)` by `ToUint32(b) & 31`); a `bigint` shift is the unbounded, fallible runtime shift.
+/// A `number` shift is int32 (`ToInt32(a)` by `ToUint32(b) & 31`), and Rust's own on a proven integer; a `bigint` shift is the unbounded, fallible runtime shift.
 #[test]
 fn emits_radix_to_string_and_numeric_shift_surface() {
     let source = source_for(
@@ -206,6 +208,7 @@ const right = left >> 1n;
 const pivot = (4 + 10) >>> 1;
 const numberLeft = 1 << 31;
 const numberRight = -8 >> 1;
+console.log(pivot, numberLeft, numberRight);
 function shiftRaw(raw: bigint): bigint {
   return raw >> 1n;
 }
@@ -214,7 +217,7 @@ function shiftRaw(raw: bigint): bigint {
 
     assert_eq!(
         [rust_fn(&source, "shift_raw"), rust_fn(&source, "main")].join("\n\n"),
-        r"fn shift_raw(raw: ::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
+        r#"fn shift_raw(raw: ::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: ::num_bigint::BigInt = smelt_bigint_shr(&raw, &::num_bigint::BigInt::from(1_i64))?;
 return Ok(_smelt_tmp_1);
 }
@@ -223,24 +226,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 let binary: JsString;
 let left: ::num_bigint::BigInt;
 let right: ::num_bigint::BigInt;
-let pivot: f64;
+let pivot: usize;
 let number_left: f64;
-let number_right: f64;
-let _smelt_tmp_9: f64;
-let _smelt_tmp_12: f64;
+let number_right: i64;
+let _smelt_tmp_9: usize;
+let _smelt_tmp_12: i64;
+let _smelt_tmp_15: f64;
+let _smelt_tmp_16: f64;
 let _smelt_tmp_6: JsString = smelt_bigint_to_string_radix(&::num_bigint::BigInt::from(10_i64), 2.0).map(JsString::from).map(JsString::from)?;
 binary = _smelt_tmp_6;
 let _smelt_tmp_7: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(8_i64))?;
 left = _smelt_tmp_7;
 let _smelt_tmp_8: ::num_bigint::BigInt = smelt_bigint_shr(&left, &::num_bigint::BigInt::from(1_i64))?;
 right = _smelt_tmp_8;
-_smelt_tmp_9 = 4.0 + 10.0;
-pivot = { let smelt_shift_value = (_smelt_tmp_9 as f64).trunc(); let smelt_shift_value = if smelt_shift_value.is_finite() { smelt_shift_value.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; let smelt_shift_count = (1.0 as f64).trunc(); let smelt_shift_count = if smelt_shift_count.is_finite() { smelt_shift_count.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; (smelt_shift_value >> (smelt_shift_count & 31)) as f64 };
+_smelt_tmp_9 = 14;
+pivot = _smelt_tmp_9 >> 1;
 number_left = ((({ let smelt_int32_v = (1.0 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shl({ let smelt_uint32_v = (31.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
-_smelt_tmp_12 = -8.0;
-number_right = ((({ let smelt_int32_v = (_smelt_tmp_12 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shr({ let smelt_uint32_v = (1.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
+_smelt_tmp_12 = -8;
+number_right = _smelt_tmp_12 >> 1;
+_smelt_tmp_15 = pivot as f64;
+_smelt_tmp_16 = number_right as f64;
+let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(number_left), smelt_console_number(_smelt_tmp_16))); };
 return Ok(());
-}"
+}"#
     );
 }
 
@@ -258,16 +266,14 @@ function fold(value: any): number {
     assert_eq!(
         rust_fn(&source, "fold"),
         r#"fn fold(value: SmeltUnknown) -> f64 {
-let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&value.clone(), "match").clone();
-let _smelt_tmp_2 = { let smelt_source_value = _smelt_tmp_1.clone(); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn(f64) -> f64>, ::std::rc::Rc<dyn Fn(JsString) -> f64>) -> SmeltUnknown> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn(f64) -> f64>, ::std::rc::Rc<dyn Fn(JsString) -> f64>) -> SmeltUnknown>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: ::std::rc::Rc<dyn Fn(f64) -> f64>, smelt_arg1: ::std::rc::Rc<dyn Fn(JsString) -> f64>| (smelt_original)(smelt_arg0, smelt_arg1)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn(f64) -> f64>, ::std::rc::Rc<dyn Fn(JsString) -> f64>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_arg0: ::std::rc::Rc<dyn Fn(f64) -> f64>, smelt_arg1: ::std::rc::Rc<dyn Fn(JsString) -> f64>| -> SmeltUnknown { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push({ let smelt_function_value = smelt_arg0; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64))); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } }); smelt_call_args.push({ let smelt_function_value = smelt_arg1; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) as f64))); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } }); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); smelt_result }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_default_callback: ::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn(f64) -> f64>, ::std::rc::Rc<dyn Fn(JsString) -> f64>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_arg0: ::std::rc::Rc<dyn Fn(f64) -> f64>, smelt_arg1: ::std::rc::Rc<dyn Fn(JsString) -> f64>| -> SmeltUnknown { smelt_value_not_callable() }); smelt_default_callback } } };
-let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64| {
+let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: f64| {
 closure_arg_0
 });
-let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
+let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
 0.0
 });
-let _smelt_tmp_5: SmeltUnknown = (_smelt_tmp_2)(_smelt_tmp_3.clone(), _smelt_tmp_4.clone());
-return match _smelt_tmp_5.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN };
+let _smelt_tmp_4: SmeltUnknown = smelt_call_erased(smelt_get_unknown_field(&value.clone(), "match").clone(), Into::into(vec![SmeltUnknown::Function({ let smelt_source_fn = _smelt_tmp_2.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_callback)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }), SmeltUnknown::Function({ let smelt_source_fn = _smelt_tmp_3.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_callback)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) as f64))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn })]), "value.match");
+return match _smelt_tmp_4.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN };
 }"#
     );
 }
@@ -344,7 +350,7 @@ export function run(): unknown[] {
     assert_eq!(
         rust_fn(&source, "run"),
         r#"fn run() -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items }));
+let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items });
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 (match closure_arg_0.clone() { SmeltUnknown::String(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number(smelt_function_length(&smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, "length") { SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key("__smelt_call") => SmeltUnknown::Number(smelt_function_length(&SmeltUnknown::Object(smelt_map))), smelt_value => smelt_value }, smelt_value => smelt_get_unknown_field(&smelt_value, "length") }).clone()
 });
@@ -367,7 +373,7 @@ const flags = words.map(word => word.startsWith("a"));
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let words: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items }));
+let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items });
 let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
 let _smelt_tmp_2: JsString = JsString::from("a");
 let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
@@ -403,16 +409,16 @@ let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: i64,
 let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&closure_arg_0.clone(), "endsWith").clone();
-let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); { let smelt_function_value = _smelt_tmp_1.clone(); let smelt_call_args: Vec<SmeltUnknown> = Into::into(vec![SmeltUnknown::String("x".into())]); let smelt_callable = match smelt_function_value { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function.clone()), _ => None }, _ => None }; if let Some(smelt_function) = smelt_callable { (smelt_function)(smelt_call_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)) } else { smelt_throw_not_callable("value.endsWith") } } };
+let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); smelt_call_erased(_smelt_tmp_1.clone(), Into::into(vec![SmeltUnknown::String("x".into())]), "value.endsWith") };
 _smelt_tmp_2
 });
 let flags: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: i64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
 let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&closure_arg_0.clone(), "endsWith").clone();
-let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); { let smelt_function_value = _smelt_tmp_1.clone(); let smelt_call_args: Vec<SmeltUnknown> = Into::into(vec![SmeltUnknown::String("x".into())]); let smelt_callable = match smelt_function_value { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function.clone()), _ => None }, _ => None }; if let Some(smelt_function) = smelt_callable { (smelt_function)(smelt_call_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)) } else { smelt_throw_not_callable("value.endsWith") } } };
+let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); smelt_call_erased(_smelt_tmp_1.clone(), Into::into(vec![SmeltUnknown::String("x".into())]), "value.endsWith") };
 _smelt_tmp_2
-}); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
 return;
 }"#
     );
@@ -448,7 +454,6 @@ let _smelt_tmp_4: f64 = index + 1.0;
 let next_p: Option<JsString> = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_4; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
 let _smelt_tmp_5: bool = next_p.is_none();
 let _smelt_tmp_6: bool = if _smelt_tmp_5 { !(p.clone()).is_empty() } else { false };
-let mut _smelt_tmp_7: bool = false;
 if _smelt_tmp_6 {
 _smelt_tmp_8 = p.index_of(&JsString::from("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
 _smelt_tmp_9 = p.len() as f64;

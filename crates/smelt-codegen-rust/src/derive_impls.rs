@@ -133,10 +133,10 @@ pub(crate) fn emit_default_impl_for_storage_type(
     let mut field_defaults = Vec::with_capacity(fields.len());
     for field in fields {
         let field_name = context.names().field(mir, field.name).into_string();
-        let default_value = FunctionEmitter::default_value_for_with_scoped_type_params(
+        let default_value = FunctionEmitter::absent_member_value_for(
             mir,
             context,
-            field.ty,
+            field,
             &TypeSubstitution::lexical(scoped_type_params),
         )
         .unwrap_or_else(|_| RustExpr::atom("Default::default()").delegating_default());
@@ -544,40 +544,49 @@ pub(crate) fn type_supports_partial_eq_where(
     }
 }
 
+/// Whether the struct of the record or class `name` is stored in a form that has
+/// no serde impl, whatever its fields are. A struct holding one cannot derive
+/// serde either.
+fn is_stored_without_serde(mir: &Mir, context: &EmitContext, name: smelt_hir::Symbol) -> bool {
+    // A reference handle.
+    context.is_reference_class(name)
+        // The key a derived impl would write is the one presence decides.
+        || crate::presence_storage::record_has_presence_fields(mir, name)
+        // The properties its type does not declare have no field to derive for.
+        || crate::json_extras::has_field(mir, context, name)
+        // A getter, which a derived impl would not run.
+        || mir.accessor_fields.iter().any(|(owner, _)| *owner == name)
+}
+
 /// Return whether all stored fields in a class are JSON-compatible.
-///
-/// `is_reference` names the shapes emitted as reference handles, which carry
-/// no serde impl: a value struct holding one cannot derive serde either.
 pub(crate) fn class_is_json_serializable(
     mir: &Mir,
-    is_reference: &dyn Fn(smelt_hir::Symbol) -> bool,
+    context: &EmitContext,
     class: &smelt_mir::MirClass,
 ) -> bool {
     let mut seen = Vec::new();
     effective_class_fields(mir, class)
         .iter()
-        .all(|field| type_is_json_serializable(mir, is_reference, field.ty, &mut seen))
+        .all(|field| type_is_json_serializable(mir, context, field.ty, &mut seen))
 }
 
-/// Return whether all stored fields in an interface are JSON-compatible.
-///
-/// `is_reference` is as for [`class_is_json_serializable`].
+/// Return whether an interface's struct and all it stores are JSON-compatible.
 pub(crate) fn interface_is_json_serializable(
     mir: &Mir,
-    is_reference: &dyn Fn(smelt_hir::Symbol) -> bool,
+    context: &EmitContext,
     interface: &smelt_mir::MirInterface,
 ) -> bool {
     let mut seen = vec![interface.name];
-    !crate::presence_storage::record_has_presence_fields(mir, interface.name)
+    !is_stored_without_serde(mir, context, interface.name)
         && effective_interface_fields(mir, interface)
             .iter()
-            .all(|field| type_is_json_serializable(mir, is_reference, field.ty, &mut seen))
+            .all(|field| type_is_json_serializable(mir, context, field.ty, &mut seen))
 }
 
 /// Return whether generated serde can represent a type as natural JSON.
 fn type_is_json_serializable(
     mir: &Mir,
-    is_reference: &dyn Fn(smelt_hir::Symbol) -> bool,
+    context: &EmitContext,
     ty: TypeId,
     seen: &mut Vec<smelt_hir::Symbol>,
 ) -> bool {
@@ -586,22 +595,17 @@ fn type_is_json_serializable(
             true
         }
         Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-            type_is_json_serializable(mir, is_reference, *item, seen)
+            type_is_json_serializable(mir, context, *item, seen)
         }
         Some(Type::Tuple(items)) => items
             .iter()
-            .all(|item| type_is_json_serializable(mir, is_reference, *item, seen)),
+            .all(|item| type_is_json_serializable(mir, context, *item, seen)),
         Some(Type::Dict(key, value)) => {
             matches!(mir.types.get(*key), Some(Type::String | Type::PyStr))
-                && type_is_json_serializable(mir, is_reference, *value, seen)
+                && type_is_json_serializable(mir, context, *value, seen)
         }
         Some(Type::Class { name, .. }) => {
-            // A record holding a field stored with its presence derives no
-            // serde: the key a derived impl would write is the one presence
-            // decides.
-            if is_reference(*name)
-                || crate::presence_storage::record_has_presence_fields(mir, *name)
-            {
+            if is_stored_without_serde(mir, context, *name) {
                 return false;
             }
             if seen.contains(name) {
@@ -615,7 +619,7 @@ fn type_is_json_serializable(
                 class.statics_of.is_none()
                     && effective_class_fields(mir, class)
                         .iter()
-                        .all(|field| type_is_json_serializable(mir, is_reference, field.ty, seen))
+                        .all(|field| type_is_json_serializable(mir, context, field.ty, seen))
             } else if let Some(interface) = mir
                 .interfaces
                 .iter()
@@ -623,7 +627,7 @@ fn type_is_json_serializable(
             {
                 effective_interface_fields(mir, interface)
                     .iter()
-                    .all(|field| type_is_json_serializable(mir, is_reference, field.ty, seen))
+                    .all(|field| type_is_json_serializable(mir, context, field.ty, seen))
             } else {
                 false
             };

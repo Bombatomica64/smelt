@@ -150,8 +150,14 @@ impl FunctionEmitter<'_> {
     /// fixed cap would refuse any long straight-line body. The stack grows on
     /// demand so a long body cannot overflow it instead.
     pub(super) fn emit_block(&self, block: &BasicBlock, out: &mut String) -> Result<(), EmitError> {
-        if self.emit_enclosing_loop_jump(block.id, out)? {
+        // The innermost loop's own header, latch and exit are jumps here too: a
+        // walker that ends an iteration itself never asks for the block, and
+        // emitting it would write the loop again inside its own body.
+        if self.emit_open_catch_jump(block.id, out) {
             return Ok(());
+        }
+        if let Some(jump) = self.flow.open_loop_jump(block.id) {
+            return self.emit_loop_jump(jump, out);
         }
         let limit = self.function.blocks.len().saturating_mul(2).max(16);
         // Past this structural bound emission is re-entering a cycle it did
@@ -270,13 +276,6 @@ impl FunctionEmitter<'_> {
             scope.close();
             return self.emit_block(self.block(*else_block)?, out);
         }
-        if let Some((_, exit_block)) = self.call_condition_loop(block, &[])? {
-            let exit_join = self.loop_exit_join(block.id, exit_block, None);
-            let used_join = self.emit_call_condition_loop(block, exit_block, exit_join, out)?;
-            let next = self.emit_loop_exit_region(used_join, exit_block, out)?;
-            return self.emit_block(self.block(next)?, out);
-        }
-
         if let Some((cond, repeat_block, exit_block, repeat_when_true)) =
             self.do_while_body(block)?
         {
@@ -318,26 +317,6 @@ impl FunctionEmitter<'_> {
             );
         }
 
-        // A compound short-circuit `while` header is recognized before the
-        // single-block recognizers for the same reason as in the nested path:
-        // `while_header` also matches it but would emit the wrong structure.
-        if let Some((decision, body_entry, exit_entry, body_is_then)) =
-            self.compound_while(block, &[])?
-        {
-            let exit_join = self.loop_exit_join(block.id, exit_entry, None);
-            let used_join = self.emit_compound_while(
-                block,
-                decision,
-                body_entry,
-                exit_entry,
-                body_is_then,
-                exit_join,
-                out,
-            )?;
-            let next = self.emit_loop_exit_region(used_join, exit_entry, out)?;
-            return self.emit_block(self.block(next)?, out);
-        }
-
         if let Some((cond, then_block, else_block, cond_statement_idx)) =
             self.while_header(block)?
         {
@@ -364,6 +343,13 @@ impl FunctionEmitter<'_> {
                 else_block,
                 out,
             );
+        }
+
+        if self.heads_natural_loop(block) {
+            return match self.emit_natural_loop(block, None, out)? {
+                Some(next) => self.emit_block(self.block(next)?, out),
+                None => Ok(()),
+            };
         }
 
         for statement in &block.statements {
@@ -443,6 +429,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         let _type_param_free = self.trial_boundary_for_statement(statement)?;
+        let _reads = self.enter_statement(statement.defs());
         match statement {
             Statement::Assign { dest, value } => {
                 // A member read a later erased call invokes snapshots its
@@ -473,8 +460,34 @@ impl FunctionEmitter<'_> {
                     && self.discarded_map_result(*dest)?
                 {
                     if let Some((insert, _)) = self.dict_insert(dict, key, stored, local.ty)? {
-                        out.push_str(&format!("    {insert};\n"));
+                        out.push_str(&format!("    {};\n", insert.delimited()));
                     }
+                    return Ok(());
+                }
+                // An append to a module variable, and the store in front of one,
+                // leave no value (`smelt_mir::opt::AppendInPlace`).
+                if let Rvalue::GlobalTextPush { global, piece } = value {
+                    let append = self.global_text_push_statement(*global, piece)?;
+                    out.push_str(&format!("    {append}\n"));
+                    self.mark_local_declared(*dest);
+                    return Ok(());
+                }
+                if let Rvalue::GlobalSet {
+                    global,
+                    value: stored,
+                } = value
+                    && matches!(self.mir.types.get(local.ty), Some(Type::None(_)))
+                    && !matches!(
+                        self.mir.types.get(self.global_ty(*global)?),
+                        Some(Type::None(_))
+                    )
+                {
+                    let text = self.value_at_type(stored, self.global_ty(*global)?)?;
+                    out.push_str(&format!(
+                        "    {};\n",
+                        self.global_store_text(*global, &text)
+                    ));
+                    self.mark_local_declared(*dest);
                     return Ok(());
                 }
                 // A UNIT-typed slot read is a touch: it only forces the slot's
@@ -514,7 +527,7 @@ impl FunctionEmitter<'_> {
                 // value. See `emitter::typeof_str_locals`.
                 #[expect(
                     clippy::wildcard_enum_match_arm,
-                    reason = "two rvalue shapes have a destination-specific rendering; every other rvalue renders through `rvalue_expr_for_dest`"
+                    reason = "a few rvalue shapes have a destination-specific rendering; every other rvalue renders through `rvalue_expr_for_dest`"
                 )]
                 let rendered_value = match value {
                     Rvalue::UnknownCast { .. }
@@ -532,6 +545,11 @@ impl FunctionEmitter<'_> {
                     } if self.local_is_static_typeof_str(*dest) => {
                         self.typeof_str_expr(typeof_operand)?.into_string()
                     }
+                    Rvalue::StringFromCodes { codes, .. }
+                        if self.code_unit_locals.contains_key(dest) =>
+                    {
+                        self.code_units_expr(codes)?.into_string()
+                    }
                     _ if self.local_is_vec_list(*dest) => {
                         self.local_value_expr(*dest, value, local.ty)?.into_string()
                     }
@@ -547,7 +565,7 @@ impl FunctionEmitter<'_> {
                     // (`emitter::element_ref`).
                     _ => match self.element_view_definition(*dest, value)? {
                         Some(view) => view.into_string(),
-                        None => self.rvalue_expr_for_dest(value, local.ty)?.into_string(),
+                        None => self.local_value_expr(*dest, value, local.ty)?.into_string(),
                     },
                 };
                 if self.local_is_maybe_unbound(*dest)? {
@@ -647,24 +665,20 @@ impl FunctionEmitter<'_> {
         self.flow.record(Flow::FallsThrough);
         match terminator {
             Terminator::Goto(target) => {
-                // A lower block id is only a hint of a back edge: lowering
-                // allocates a statement's join block before the blocks inside
-                // it, so the edge out of a `try` handler to the code after the
-                // `try` also points backwards by id. It is a back edge only
-                // when the target can come back to this block.
-                //
                 // An edge to an open generated loop's header, latch or exit is
                 // that loop's `continue`/`break` (labelled when it is not the
-                // innermost). Any other back edge is a cycle no loop was
-                // opened for: re-emitting a tail that terminates is fine, but a
-                // cycle that does not is an error, since a default `return` would
-                // silently replace the rest of the function.
+                // innermost). Any other edge to a block that dominates this one
+                // is a back edge no loop was opened for: re-emitting a tail that
+                // terminates is fine, but a cycle that does not is an error,
+                // since a default `return` would silently replace the rest of
+                // the function. Dominance is what tells a back edge: a lower
+                // block id does not (lowering allocates a statement's join
+                // before the blocks inside it), nor does the target reaching
+                // this block (it does by going round an enclosing loop).
                 if let Some(jump) = self.flow.open_loop_jump(*target) {
                     return self.emit_loop_jump(jump, out);
                 }
-                if target.0 <= current.0
-                    && self.block_can_reach(*target, current, &mut BlockIdSet::default())
-                {
+                if self.dominates(*target, current) {
                     if self.block_eventually_terminates(*target, &mut BlockIdSet::default())? {
                         return self.emit_block(self.block(*target)?, out);
                     }
@@ -831,33 +845,6 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// Returns successor blocks for MIR terminators that continue execution.
-pub(super) fn control_flow_successors(terminator: &Terminator) -> Vec<smelt_mir::BlockId> {
-    match terminator {
-        Terminator::Goto(target) => vec![*target],
-        Terminator::Call { target, unwind, .. } | Terminator::Await { target, unwind, .. } => {
-            unwind
-                .iter()
-                .map(|handler| handler.catch_block)
-                .chain(std::iter::once(*target))
-                .collect()
-        }
-        Terminator::Switch {
-            then_block,
-            else_block,
-            ..
-        } => vec![*then_block, *else_block],
-        Terminator::Match { arms, default, .. } => {
-            let mut successors = arms.iter().map(|arm| arm.target).collect::<Vec<_>>();
-            if let Some(default_block) = default {
-                successors.push(*default_block);
-            }
-            successors
-        }
-        Terminator::Return(_) | Terminator::Throw(_) => Vec::new(),
-    }
-}
-
 impl FunctionEmitter<'_> {
     /// The operand a `return` reads. A narrowed temporary returned as
     /// `unknown` returns the erased value it was cast from, as the same tagged
@@ -884,19 +871,34 @@ impl FunctionEmitter<'_> {
 }
 
 impl FunctionEmitter<'_> {
-    /// What returning `operand` settles the body's promise with: the awaited
-    /// promise and its type. `None` when it is no promise, or this body hands
-    /// promises out (`Self::settles_returns`).
+    /// What returning `operand` settles the body's promise, of a `target`, with:
+    /// the awaited promise and its type. `None` when it is no promise, or this
+    /// body hands promises out (`Self::settles_returns`).
+    ///
+    /// An erased value may be a promise (`async (): Promise<string> =>
+    /// host.load()` with `host: any`), so it is awaited where the body answers a
+    /// concrete type; where it answers an erased one, whoever awaits it does.
     pub(super) fn settled_return(
         &self,
         operand: &Operand,
+        target: TypeId,
     ) -> Result<Option<(RustExpr, TypeId)>, EmitError> {
-        let Some(&Type::Future(settled_ty)) = self.mir.types.get(self.operand_ty(operand)?) else {
-            return Ok(None);
-        };
         if !self.settles_returns {
             return Ok(None);
         }
+        let operand_ty = self.operand_ty(operand)?;
+        if self.returns_possible_promise(operand_ty)
+            && self.rendered_type(target)?.as_str() != "SmeltUnknown"
+        {
+            let awaited = format!(
+                "smelt_await_flatten({}).await?",
+                self.operand_expr(operand)?.delimited()
+            );
+            return Ok(Some((RustExpr::chain(awaited), operand_ty)));
+        }
+        let Some(&Type::Future(settled_ty)) = self.mir.types.get(operand_ty) else {
+            return Ok(None);
+        };
         let awaited = self.operand_expr(operand)?.postfix(".await?");
         Ok(Some((awaited, settled_ty)))
     }
@@ -909,7 +911,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<(), EmitError> {
         let body_return_ty = self.body_return_ty();
         let operand = self.returned_operand(returned)?;
-        if let Some((settled, settled_ty)) = self.settled_return(operand)? {
+        if let Some((settled, settled_ty)) = self.settled_return(operand, body_return_ty)? {
             self.binding_uses.record_early_return();
             if body_return_ty == self.none_ty {
                 out.push_str(&format!(
@@ -956,6 +958,7 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.delimited()
                 ));
             }
+            out.push_str(self.program_end());
             if self.function.can_throw || self.function.is_async {
                 self.binding_uses.record_early_return();
                 if self.function.is_generator {

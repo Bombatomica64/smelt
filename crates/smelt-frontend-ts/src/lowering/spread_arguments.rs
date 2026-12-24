@@ -126,7 +126,7 @@ impl ModuleBuilder<'_> {
         let mut after = arguments.split_off(position.saturating_add(1));
         arguments.pop();
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
@@ -321,6 +321,16 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Evaluate, in the statement sink, arguments that reach no parameter.
+    pub(in crate::lowering) fn evaluate_unpassed_arguments<'a>(
+        &mut self,
+        dropped: impl IntoIterator<Item = CallArg<'a>>,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let effectful = self.effectful_arguments(dropped, body)?;
+        self.push_dropped_arguments(effectful, body)
+    }
+
     /// The dropped arguments that could have an effect when evaluated.
     ///
     /// A literal, a name, a function literal, and an element read a spread
@@ -436,16 +446,37 @@ impl ModuleBuilder<'_> {
                 );
                 // An erased parameter (`unknown`, `unknown[]`) is no shape to
                 // lower the argument INTO; see `hint_preserves_argument_shape`.
-                let hint = hint.filter(|hint| self.hint_preserves_argument_shape(*hint));
-                self.argument_with_hint(argument, body, hint)
+                let shape = hint.filter(|hint| self.hint_preserves_argument_shape(*hint));
+                let value = self.argument_with_hint(argument, body, shape)?;
+                Ok(self.value_at_slot(value, hint, body))
             }
             CallArg::Lowered(expr) => Ok(expr),
             // Lower the operand as ONE argument and let the caller's variadic handling
             // take it from there. This is deliberately not the `Source` arm, so the
             // assertion above still catches a path that never came through
             // `expanded_call_arguments`.
-            CallArg::UnexpandedSpread(spread) => self.expression(&spread.argument, body),
+            CallArg::UnexpandedSpread(spread) => self.spread_argument_value(spread, body),
         }
+    }
+
+    /// The type of the parameter `argument` fills, the one at `index` of
+    /// `params`, when the argument is an assertion.
+    ///
+    /// An assertion changes no value, so it takes the parameter's type where
+    /// that has room for an absent value (`type_assertion_expression`):
+    /// `box.read(json as Part)` hands a `null` over whatever kind of callee
+    /// `box.read` is. No other argument needs the type here.
+    pub(in crate::lowering) fn asserted_slot(
+        argument: &CallArg<'_>,
+        params: &[smelt_hir::TypeId],
+        index: usize,
+    ) -> Option<smelt_hir::TypeId> {
+        matches!(
+            argument,
+            CallArg::Source(Argument::TSAsExpression(_) | Argument::TSTypeAssertion(_))
+        )
+        .then(|| params.get(index).copied())
+        .flatten()
     }
 
     /// Expand one spread argument into the arguments it contributes.
@@ -478,7 +509,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<Vec<smelt_hir::ExprId>>, SmeltError> {
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
@@ -626,7 +657,7 @@ impl ModuleBuilder<'_> {
                 // The fixed parameters read the list as written: only what lands in
                 // the rest takes the rest's element type, and `predicate` of
                 // `f(...args)` is not an element of `(n, predicate, ...rest: number[])`.
-                let written = self.expression(&spread.argument, body)?;
+                let written = self.spread_argument_value(spread, body)?;
                 let spread_list = if matches!(
                     self.ctx.krate.types.get(Self::expr_ty(body, written)),
                     Some(Type::List(_))
@@ -766,6 +797,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(expression, body)?;
+        let value = self.iterated_argument_value(value, span, body)?;
         Ok(self.rest_spread_list_value(value, rest_ty, span, body))
     }
 
@@ -903,7 +935,7 @@ impl ModuleBuilder<'_> {
                             })
                         }));
                     }
-                    let spread_expr = self.expression(&spread.argument, body)?;
+                    let spread_expr = self.spread_argument_value(spread, body)?;
                     packed = Some(packed.map_or(spread_expr, |existing| {
                         body.push_expr(Expr {
                             kind: ExprKind::ListConcat {

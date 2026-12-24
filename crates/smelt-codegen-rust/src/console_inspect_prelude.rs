@@ -40,6 +40,11 @@
 //!   the line fits in 80 columns, and one entry per line otherwise.
 //! * `groupArrayElements`: an array of more than 6 short entries is laid out
 //!   in aligned columns, numbers right-aligned and anything else left-aligned.
+//! * `formatValue`'s cycle check: an object found inside itself prints as
+//!   `[Circular *n]`, and the place it is drawn at starts with `<ref *n>`. Every
+//!   container with an identity hands its object id to the drawing function
+//!   (`SmeltInspectContext::circular_text`); a reference record's is the one its
+//!   erased view has, so a cycle through both is still one object.
 //!
 //! A top-level `console.log` STRING argument prints raw, not quoted, which is
 //! the trait's `smelt_console_text` entry point (a union holding a string
@@ -106,6 +111,9 @@ pub(crate) struct InspectField {
     /// The field stores its key presence (`crate::presence_storage`): drawn,
     /// `undefined` included, exactly when the record carries the key.
     pub presence: bool,
+    /// The field holds a plain value or a getter (`crate::accessor_prelude`): a
+    /// getter is drawn as `[Getter]` and not run.
+    pub accessor: bool,
 }
 
 /// The generics of a generated type's inspect impl.
@@ -175,16 +183,87 @@ pub(crate) struct ViewInspect {
     /// The Rust type names of the other records whose cell the handle can
     /// hold and that are inspectable themselves, tried in order.
     pub records: Vec<String>,
+    /// The record's Rust type name, when the handle may hold a cell this impl
+    /// cannot name (`StructuralViews::holds_unnamed_cells`): such an object is
+    /// drawn from its erased form.
+    pub other_cells: Option<String>,
     /// The accessor of each inspected field, in the fields' order.
     pub getters: Vec<String>,
 }
 
+/// Which object an inspected struct holds.
+pub(crate) struct InspectedInstance {
+    /// A Rust expression of the class name Node prints before the braces: a
+    /// literal, or the name the instance itself carries. The empty string is an
+    /// object shape's (Node shows a plain object).
+    pub constructor: String,
+    /// The subclasses whose cell a base class's handle can hold, each drawn as
+    /// itself.
+    pub subclasses: Vec<InspectedSubclass>,
+}
+
+/// One subclass a base class's handle can hold ([`InspectedInstance`]).
+pub(crate) struct InspectedSubclass {
+    /// The subclass's Rust type name.
+    pub rust_name: String,
+    /// The parameters of the base each of its own is, by position.
+    pub params: Vec<usize>,
+}
+
+impl InspectedInstance {
+    /// An instance of the class named `constructor`, and of no other.
+    pub(crate) fn of(constructor: &str) -> Self {
+        Self {
+            constructor: format!("{constructor:?}"),
+            subclasses: Vec::new(),
+        }
+    }
+
+    /// The statements that draw `self` as the subclass's instance it holds.
+    fn as_subclass_text(&self, generics: Option<&InspectGenerics>) -> String {
+        if self.subclasses.is_empty() {
+            return String::new();
+        }
+        let mut text =
+            "        let smelt_instance_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n"
+                .to_owned();
+        for InspectedSubclass { rust_name, params } in &self.subclasses {
+            let names = params
+                .iter()
+                .filter_map(|index| generics?.params.get(*index).map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let (args, draw) = if params.is_empty() {
+                (
+                    names,
+                    format!("{INSPECT_TRAIT}::smelt_inspect(&smelt_instance, ctx, depth)"),
+                )
+            } else {
+                let inspectors = params
+                    .iter()
+                    .map(|index| param_inspector_name(*index))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (
+                    format!("<{names}>"),
+                    format!("smelt_instance.{INSPECT_WITH_METHOD}(ctx, depth, {inspectors})"),
+                )
+            };
+            text.push_str(&format!(
+                "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_instance_any).downcast::<::std::cell::RefCell<{rust_name}Inner{args}>>() {{ let smelt_instance = {rust_name}(smelt_cell); return {draw}; }}\n"
+            ));
+        }
+        text
+    }
+}
+
 /// Render `impl SmeltInspect` for one generated record struct.
 ///
-/// `constructor` is the source class name Node prints before the braces, or
-/// empty for an object shape (Node shows a plain object). `reference` selects
+/// `instance` says whose class name and fields are drawn. `identity` selects
 /// the shared-cell storage (`struct Name(Rc<RefCell<NameInner>>)`), whose
-/// fields are read through one borrow of the cell. `live` marks a live record
+/// fields are read through one borrow of the cell: it is the expression of the
+/// object's id, by which an object inside itself is told. A by-value record
+/// cannot hold itself and has none. `live` marks a live record
 /// (`emitter::live_view`): once one of its views has added or deleted a
 /// property, or the object's key order is not the declaration's, the fields
 /// no longer describe what Node prints, and the record is inspected through
@@ -198,21 +277,26 @@ pub(crate) struct ViewInspect {
 #[must_use]
 pub(crate) fn struct_impl_text(
     rust_name: &str,
-    constructor: &str,
+    instance: &InspectedInstance,
     fields: &[InspectField],
-    reference: bool,
+    identity: Option<&str>,
     live: bool,
     json_extras: bool,
     view: Option<&ViewInspect>,
     generics: Option<&InspectGenerics>,
 ) -> String {
-    let receiver = if reference { "__smelt_inner" } else { "self" };
-    let mut text = "\n".to_owned();
+    let receiver = if identity.is_some() {
+        "__smelt_inner"
+    } else {
+        "self"
+    };
+    let constructor = &instance.constructor;
+    let mut text = format!("\n{}", instance.as_subclass_text(generics));
     if live {
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }
     if let Some(found) = view {
-        if !found.records.is_empty() {
+        if !found.records.is_empty() || found.other_cells.is_some() {
             text.push_str(
                 "        let smelt_view_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n",
             );
@@ -222,51 +306,56 @@ pub(crate) fn struct_impl_text(
                 "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{record}Inner>>() {{ return SmeltInspect::smelt_inspect(&{record}(smelt_cell), ctx, depth); }}\n"
             ));
         }
-        for (index, getter) in found.getters.iter().enumerate() {
+        if let Some(own) = &found.other_cells {
+            let params = generics.map_or_else(String::new, |spelled| {
+                format!("<{}>", spelled.params.join(", "))
+            });
             text.push_str(&format!(
-                "        let smelt_field_{index} = self.0.{getter}();\n"
+                "        if smelt_view_any.downcast::<::std::cell::RefCell<{own}Inner{params}>>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n"
             ));
         }
-        text.push_str("        let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();\n");
-        for (index, field) in fields.iter().enumerate() {
-            let key = &field.key;
-            if field.skip_when_absent {
-                text.push_str(&format!(
-                    "        if let Some(value) = &*smelt_field_{index} {{ entries.push(({key:?}, value)); }}\n"
-                ));
-            } else {
-                text.push_str(&format!(
-                    "        entries.push(({key:?}, &*smelt_field_{index}));\n"
-                ));
-            }
+        for (index, getter) in found.getters.iter().enumerate() {
+            text.push_str(&format!(
+                "        let smelt_lent_{index} = self.0.{getter}();\n"
+            ));
         }
-        text.push_str(&format!(
-            "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    "
-        ));
-        return inspect_impl_text(rust_name, generics, &text, "");
     }
-    if reference {
+    if identity.is_some() && view.is_none() {
         text.push_str("        let __smelt_inner = self.0.borrow();\n");
     }
+    // Where a field is read: the record's own, or lent by the view.
+    let place_of = |index: usize, field: &InspectField| {
+        if view.is_some() {
+            format!("(*smelt_lent_{index})")
+        } else {
+            format!("{receiver}.{}", field.rust_name)
+        }
+    };
     // A field drawn by an inspector is wrapped first, so the entry list can
     // borrow the wrapper for the rest of the call.
     for (index, field) in fields.iter().enumerate() {
         let Some(inspector) = &field.inspector else {
             continue;
         };
-        let name = &field.rust_name;
+        let read = place_of(index, field);
+        if field.accessor {
+            text.push_str(&format!(
+                "        let smelt_field_{index} = SmeltInspectWith {{ value: &{read}, inspect: &|smelt_accessor, smelt_ctx, smelt_depth| smelt_accessor.smelt_inspect_with(smelt_ctx, smelt_depth, &{inspector}) }};\n"
+            ));
+            continue;
+        }
         // A presence field is drawn from its value, an `Option` place.
         let place = if field.presence {
-            format!("*{receiver}.{name}.value()")
+            format!("*{read}.value()")
         } else {
-            format!("{receiver}.{name}")
+            read.clone()
         };
         text.push_str(&format!(
             "        let smelt_inspect_{index}: SmeltInspector<'_, _> = &{inspector};\n"
         ));
         if field.skip_when_absent {
             text.push_str(&format!(
-                "        let smelt_field_{index} = {receiver}.{name}.as_ref().map(|value| SmeltInspectWith {{ value, inspect: smelt_inspect_{index} }});\n"
+                "        let smelt_field_{index} = {read}.as_ref().map(|value| SmeltInspectWith {{ value, inspect: smelt_inspect_{index} }});\n"
             ));
         } else {
             text.push_str(&format!(
@@ -277,16 +366,35 @@ pub(crate) fn struct_impl_text(
     text.push_str("        let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();\n");
     for (index, field) in fields.iter().enumerate() {
         let key = &field.key;
-        let name = &field.rust_name;
+        let read = place_of(index, field);
         if field.presence {
             let value = if field.inspector.is_some() {
                 format!("&smelt_field_{index}")
             } else {
-                format!("&*{receiver}.{name}.value()")
+                format!("&*{read}.value()")
             };
             text.push_str(&format!(
-                "        if {receiver}.{name}.is_present() {{ entries.push(({key:?}, {value})); }}\n"
+                "        if {read}.is_present() {{ entries.push(({key:?}, {value})); }}\n"
             ));
+            continue;
+        }
+        if field.accessor {
+            let value = if field.inspector.is_some() {
+                format!("&smelt_field_{index}")
+            } else {
+                format!("&{read}")
+            };
+            let guard = if field.skip_when_absent {
+                format!("if !matches!({read}, SmeltAccessor::Value(None)) ")
+            } else {
+                String::new()
+            };
+            let push = format!("entries.push(({key:?}, {value}));");
+            text.push_str(&if guard.is_empty() {
+                format!("        {push}\n")
+            } else {
+                format!("        {guard}{{ {push} }}\n")
+            });
             continue;
         }
         if field.inspector.is_some() && field.skip_when_absent {
@@ -299,12 +407,10 @@ pub(crate) fn struct_impl_text(
             ));
         } else if field.skip_when_absent {
             text.push_str(&format!(
-                "        if let Some(value) = &{receiver}.{name} {{ entries.push(({key:?}, value)); }}\n"
+                "        if let Some(value) = &{read} {{ entries.push(({key:?}, value)); }}\n"
             ));
         } else {
-            text.push_str(&format!(
-                "        entries.push(({key:?}, &{receiver}.{name}));\n"
-            ));
+            text.push_str(&format!("        entries.push(({key:?}, &{read}));\n"));
         }
     }
     // A by-value record's undeclared properties (`crate::json_extras`) follow
@@ -315,8 +421,9 @@ pub(crate) fn struct_impl_text(
             crate::json_extras::EXTRAS_FIELD
         ));
     }
+    let own_id = identity.map_or_else(|| "None".to_owned(), |id| format!("Some({id})"));
     text.push_str(&format!(
-        "        smelt_inspect_object(ctx, depth, {constructor:?}, &entries)\n    "
+        "        smelt_inspect_object(ctx, depth, {own_id}, {constructor}, &entries)\n    "
     ));
     inspect_impl_text(rust_name, generics, &text, "")
 }
@@ -409,7 +516,7 @@ mod tests {
     fn struct_impl_distinguishes_absent_shape_properties() {
         let text = struct_impl_text(
             "Point",
-            "",
+            &InspectedInstance::of(""),
             &[
                 InspectField {
                     key: "x".to_owned(),
@@ -417,6 +524,7 @@ mod tests {
                     skip_when_absent: false,
                     inspector: None,
                     presence: false,
+                    accessor: false,
                 },
                 InspectField {
                     key: "label".to_owned(),
@@ -424,9 +532,10 @@ mod tests {
                     skip_when_absent: true,
                     inspector: None,
                     presence: false,
+                    accessor: false,
                 },
             ],
-            false,
+            None,
             false,
             false,
             None,
@@ -439,22 +548,23 @@ mod tests {
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
         entries.push((\"x\", &self.x));
         if let Some(value) = &self.label { entries.push((\"label\", value)); }
-        smelt_inspect_object(ctx, depth, \"\", &entries)
+        smelt_inspect_object(ctx, depth, None, \"\", &entries)
     }
 }
 "
         );
         let reference = struct_impl_text(
             "Node",
-            "Node",
+            &InspectedInstance::of("Node"),
             &[InspectField {
                 key: "next".to_owned(),
                 rust_name: "next".to_owned(),
                 skip_when_absent: false,
                 inspector: None,
                 presence: false,
+                accessor: false,
             }],
-            true,
+            Some("cell_id(&self.0)"),
             false,
             false,
             None,
@@ -467,7 +577,7 @@ mod tests {
         let __smelt_inner = self.0.borrow();
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
         entries.push((\"next\", &__smelt_inner.next));
-        smelt_inspect_object(ctx, depth, \"Node\", &entries)
+        smelt_inspect_object(ctx, depth, Some(cell_id(&self.0)), \"Node\", &entries)
     }
 }
 "
@@ -481,15 +591,16 @@ mod tests {
     fn generic_struct_impl_takes_an_inspector_per_parameter() {
         let text = struct_impl_text(
             "Cell",
-            "Cell",
+            &InspectedInstance::of("Cell"),
             &[InspectField {
                 key: "held".to_owned(),
                 rust_name: "held".to_owned(),
                 skip_when_absent: false,
                 inspector: Some(param_inspector_name(0)),
                 presence: false,
+                accessor: false,
             }],
-            false,
+            None,
             false,
             false,
             None,
@@ -506,7 +617,7 @@ mod tests {
         let smelt_field_0 = SmeltInspectWith { value: &self.held, inspect: smelt_inspect_0 };
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
         entries.push((\"held\", &smelt_field_0));
-        smelt_inspect_object(ctx, depth, \"Cell\", &entries)
+        smelt_inspect_object(ctx, depth, None, \"Cell\", &entries)
     }
 }
 

@@ -104,19 +104,20 @@ module examples/typescript/end-to-end/50_union_arm_narrowing/input.ts (ModuleId(
     #88: None = call #87(#86)
     #89: FormData = %1
     #90: List<String | File> = form_data_values #89
-    #91: String | File = %5
-    #92: Bool = instanceof #91, class15
-    #93: String = "file"
-    #94: File = %5
-    #95: File = unknown_cast #94 as File
-    #96: String = blob_name #95
-    #97: None = @14(console_log)
-    #98: None = call #97(#93, #96)
-    #99: String = "text"
-    #100: String = %5
-    #101: String = unknown_cast #100 as String
-    #102: None = @15(console_log)
-    #103: None = call #102(#99, #101)
+    #91: Generator<String | File, None, None> = list_iterator values #90
+    #92: String | File = %5
+    #93: Bool = instanceof #92, class15
+    #94: String = "file"
+    #95: String | File = %5
+    #96: File = unknown_cast #95 as File
+    #97: String = blob_name #96
+    #98: None = @14(console_log)
+    #99: None = call #98(#94, #97)
+    #100: String = "text"
+    #101: String | File = %5
+    #102: String = unknown_cast #101 as String
+    #103: None = @15(console_log)
+    #104: None = call #103(#100, #102)
   stmts
     s0: #11
     s1: #23
@@ -137,9 +138,9 @@ module examples/typescript/end-to-end/50_union_arm_narrowing/input.ts (ModuleId(
     s16: #85
     s17: #88
     s18: if #82 then BlockId(5) else BlockId(6)
-    s19: #98
-    s20: #103
-    s21: if #92 then BlockId(8) else BlockId(9)
+    s19: #99
+    s20: #104
+    s21: if #93 then BlockId(8) else BlockId(9)
     s22: for %5 in #90 BlockId(7)
 
 interned types
@@ -159,5 +160,6 @@ interned types
   t13 = File
   t14 = String | File
   t15 = Nullable<String | File>
-  t16 = Optional<String>
+  t16 = Nullable<String>
   t17 = List<String | File>
+  t18 = Generator<String | File, None, None>

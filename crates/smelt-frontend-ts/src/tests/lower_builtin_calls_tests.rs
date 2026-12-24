@@ -412,6 +412,8 @@ const replaced = word.replace("hello", "hi");
     Ok(())
 }
 
+/// The operation is the method called; the `g` flag is the pattern's, which
+/// decides at run time.
 #[test]
 fn lowers_global_regex_replace_literal() -> Result<(), String> {
     let mut ctx = HirCtx::new();
@@ -428,7 +430,7 @@ const replaced = value.replace(/\d/g, "x");
     ensure!(body.exprs.iter().any(|expr| matches!(
         expr.kind,
         ExprKind::RegexReplace {
-            op: StringReplaceOp::All,
+            op: StringReplaceOp::First,
             ..
         }
     )));
@@ -453,7 +455,7 @@ const replaced = "1".replace(/\d/g, function (match) {
     ensure!(body.exprs.iter().any(|expr| matches!(
         expr.kind,
         ExprKind::RegexReplaceCallback {
-            op: StringReplaceOp::All,
+            op: StringReplaceOp::First,
             ..
         }
     )));
@@ -520,7 +522,7 @@ export function hasLong(parts: { value: string }[]): boolean {
     ensure_signature(
         &ctx,
         "has_long",
-        "has_long(parts: List<Dict<String, String>>) -> Bool",
+        "has_long(parts: List<SmeltRecord4df27c45672c87f8>) -> Bool",
     )?;
     ensure_exprs!(&ctx, ListContains, ListCallback);
     Ok(())
@@ -1089,9 +1091,9 @@ const entries = values.entries();
     ] {
         ensure!(
             body.exprs.iter().any(
-                |expr| matches!(expr.kind, ExprKind::ListProjection { op, .. } if op == expected)
+                |expr| matches!(expr.kind, ExprKind::ListIterator { op, .. } if op == expected)
             ),
-            "missing list projection {expected:?}"
+            "missing list iterator {expected:?}"
         );
     }
     Ok(())

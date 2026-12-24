@@ -1058,7 +1058,7 @@ impl ModuleBuilder<'_> {
                                     } else {
                                         this.return_statement_value_hint()
                                     };
-                                    this.expression_with_hint(
+                                    this.expression_at_slot(
                                         return_expression,
                                         &mut closure_body,
                                         hint,
@@ -1148,7 +1148,7 @@ impl ModuleBuilder<'_> {
                 captures,
                 body: body_id,
                 name: self.closure_name_at(span.start),
-                length,
+                length: length.map(smelt_hir::FunctionLength::Declared),
                 function_item: None,
                 this_binding: if matches!(kind, BodyKind::Arrow) {
                     smelt_hir::ClosureThis::Lexical
@@ -1515,7 +1515,8 @@ impl ModuleBuilder<'_> {
         captures: &mut Vec<String>,
     ) {
         match expression {
-            Expression::ThisExpression(_) => {
+            // `super.label` and `super.run()` run on `this`.
+            Expression::ThisExpression(_) | Expression::Super(_) => {
                 if !param_names.contains("this") && self.scope.is_bound("this") {
                     captures.push("this".to_owned());
                 }

@@ -126,7 +126,11 @@ impl FunctionEmitter<'_> {
                         // no copy and no write-back. A shared capture cannot hold
                         // its borrow guard across the call, so it goes through a
                         // temporary at the caller's own list type instead.
-                        if let Some(borrow) = access.mut_borrow {
+                        if let Some(handle) =
+                            self.container_handle_argument(args, index, place_ty, None)?
+                        {
+                            rendered_args.push(handle.into_string());
+                        } else if let Some(borrow) = access.mut_borrow {
                             rendered_args.push(format!("&mut {borrow}"));
                         } else {
                             let temp_ty = self.rust_type(
@@ -240,6 +244,19 @@ impl FunctionEmitter<'_> {
                         ));
                     }
                 }
+            } else if function
+                .params
+                .get(index)
+                .is_some_and(|param| self.parameter_needs_mutable_reference_in(function, *param))
+            {
+                // A dict, an object, or a list of the callee's own element
+                // type: borrowed, as a call without the adapter borrows it.
+                let bindings = pinned.as_ref().map(|instance| &instance.bindings);
+                let kind = self.mutable_reference_kind(target_ty, bindings);
+                rendered_args.extend(
+                    self.render_static_call_argument(&kind, function, arg, bindings)?
+                        .map(RustExpr::into_string),
+                );
             } else if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
                 // The guard above declined the adapter for a callee whose
                 // callback parameter mentions a type parameter it emits, so the
@@ -278,11 +295,8 @@ impl FunctionEmitter<'_> {
             }
         }
         let arg_values = rendered_args.join(", ");
-        // Convert the callee's returned value to the destination type. The callee
-        // erases its list element to `SmeltUnknown` while the destination keeps
-        // the caller's element type, so a matching per-element un-erasure is
-        // applied when the returned value is a list whose rendered element type
-        // differs from the destination's.
+        // The callee's returned value converts to the destination as the result
+        // of any other call does.
         let return_ty = self
             .emitted_function_return_type(&self.emitted_signature_key(function)?)
             .unwrap_or(function.return_ty);
@@ -305,66 +319,11 @@ impl FunctionEmitter<'_> {
                 self.call_result_at(&result, callee, args, dest_ty)?
             }
             Some(_) => self.rendered_at_type(&result, return_ty, dest_ty, &self.render_scope())?,
-            None => {
-                self.mut_list_adapter_return_expr(&result, return_ty, dest_ty, &caller_scope)?
-            }
+            None => self.call_result_at(&result, callee, args, dest_ty)?,
         };
         Ok(Some(RustExpr::atom(format!(
             "{{ {prelude}let smelt_mut_call_result = {rust_function_name}({arg_values}); {writebacks}{result_expr} }}",
             result_expr = result_expr.delimited()
-        ))))
-    }
-
-    /// Converts the value returned by a mutable-list adapter call to the
-    /// destination type. When both the callee's rendered return type and the
-    /// destination are lists whose rendered element types differ (the callee
-    /// erased its element to `SmeltUnknown` while the destination keeps the
-    /// caller's generic element), each element is un-erased through
-    /// `SmeltFromUnknown`. Otherwise the value is returned unchanged.
-    fn mut_list_adapter_return_expr(
-        &self,
-        value_text: &RustExpr,
-        return_ty: TypeId,
-        dest_ty: TypeId,
-        caller_scope: &HashSet<Symbol>,
-    ) -> Result<RustExpr, EmitError> {
-        let (Some(Type::List(_)), Some(Type::List(dest_item))) =
-            (self.mir.types.get(return_ty), self.mir.types.get(dest_ty))
-        else {
-            return Ok(value_text.to_owned());
-        };
-        // Deliberately two different environments in one comparison: the
-        // callee's rendering (erased, hence the empty substitution) against the
-        // caller's lexical one. Rendering both sides the same way would make the
-        // equality below always hold and silently drop the un-erasure.
-        let return_render = self
-            .rust_type(return_ty, false, &TypeSubstitution::erased())?
-            .into_string();
-        let dest_render = self
-            .rust_type(dest_ty, false, &TypeSubstitution::lexical(caller_scope))?
-            .into_string();
-        if return_render == dest_render {
-            return Ok(value_text.to_owned());
-        }
-        let dest_elem =
-            self.rust_type(*dest_item, false, &TypeSubstitution::lexical(caller_scope))?;
-        // A list the callee hands back may be the caller's own array, linked
-        // to it at the call: then it is that array, not a copy.
-        if self.context.demand().has(Need::ListLinks)
-            && self.links_element(*dest_item)
-            && self.list_erases_live(*dest_item)
-        {
-            let element = self.carrier_format(
-                self.carrier()?,
-                format_args!("<{dest_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
-            );
-            return Ok(crate::list_links::linked_typed_list_expr(
-                value_text,
-                &RustExpr::atom(element),
-            ));
-        }
-        Ok(RustExpr::atom_on(&value_text, self.carrier_format(self.carrier()?, format_args!(
-            "{value_text}.into_iter().map(|smelt_element| <{dest_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_element)).collect::<SmeltList<_>>()", value_text = value_text.tight()
         ))))
     }
 

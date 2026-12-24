@@ -1,0 +1,33 @@
+//! Which operand `||`, `??`, `&&` and `?:` answer, and that it comes out as it is.
+
+use crate::common::TestResult;
+use crate::verified_program;
+
+/// Behaviour, against Node: an operand read off an `any`, of a type parameter,
+/// a class or a union keeps its value and its `typeof` beside an operand of
+/// another type. Eleven values (numbers, booleans, `null`, `undefined`,
+/// strings, an object, an array) go through every form, in argument position
+/// and through a `const`.
+#[test]
+fn selected_operands() -> TestResult {
+    verified_program("selected_operands", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `??`, `||`, `&&` and `?:` over two declared types,
+/// or one and an object literal, answer the operand's own object. It keeps its
+/// members (none added, dropped or converted), it is `===` to the operand, and
+/// a write through the result reaches it. In a slot of one declared type (a
+/// return, an argument, a list element, a field, a `const`) each operand
+/// TypeScript assigns to it runs: straight, through a name, from a union.
+#[test]
+fn selected_records() -> TestResult {
+    verified_program("selected_records", &[]).map(drop)
+}
+
+/// Behaviour, against Node: what `||` and `??` answer runs the instance's own
+/// code where a class stores what the interface beside it declares in another way: behind a
+/// getter, in a method, or in a field a subclass redeclares.
+#[test]
+fn selected_copied_records() -> TestResult {
+    verified_program("selected_copied_records", &[]).map(drop)
+}

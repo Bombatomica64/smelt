@@ -20,49 +20,11 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
@@ -155,7 +117,7 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
-    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } }
+    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
@@ -168,11 +130,62 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 /// `util.inspect` state for one `console.log` argument (Node's `ctx`).
 #[derive(Default)]
 struct SmeltInspectContext {
     indentation: usize,
     current_depth: usize,
+    seen: Vec<usize>,
+    circular: Vec<usize>,
+}
+
+impl SmeltInspectContext {
+    fn circular_text(&mut self, identity: Option<usize>) -> Option<String> {
+        let id = identity.filter(|id| self.seen.contains(id))?;
+        let index = self.circular.iter().position(|known| *known == id).unwrap_or_else(|| { self.circular.push(id); self.circular.len() - 1 });
+        Some(format!("[Circular *{}]", index + 1))
+    }
+    fn open(&mut self, identity: Option<usize>, depth: usize) {
+        self.current_depth = depth;
+        self.seen.extend(identity);
+    }
+    fn close(&mut self, identity: Option<usize>) -> String {
+        let Some(id) = identity else { return String::new() };
+        self.seen.pop();
+        self.circular.iter().position(|known| *known == id).map_or_else(String::new, |index| format!("<ref *{}>", index + 1))
+    }
 }
 
 /// Node's `util.inspect`, implemented once per Rust storage type.
@@ -310,14 +323,15 @@ fn smelt_inspect_group(ctx: &SmeltInspectContext, output: Vec<String>, numbers: 
 }
 
 /// `reduceToSingleString`: join rendered entries on one line or one per line.
-fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, open: &str, close: &str, depth: usize, array: Option<bool>, has_more: bool) -> String {
+fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, reference: &str, open: &str, close: &str, depth: usize, array: Option<bool>, has_more: bool) -> String {
     let entries = output.len();
+    let separator = if reference.is_empty() { "" } else { " " };
     let output = match array {
         Some(numbers) if entries > 6 => smelt_inspect_group(ctx, output, numbers, has_more),
         _ => output,
     };
     if ctx.current_depth.saturating_sub(depth) < 3 && entries == output.len() {
-        let start = output.len() + ctx.indentation + smelt_inspect_len(open) + 10;
+        let start = output.len() + ctx.indentation + smelt_inspect_len(reference) + smelt_inspect_len(open) + 10;
         let mut total = output.len() + start;
         let mut fits = total + output.len() <= 80;
         for entry in &output {
@@ -330,12 +344,12 @@ fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, open: &s
         if fits {
             let joined = output.join(", ");
             if !joined.contains('\n') {
-                return format!("{open} {joined} {close}");
+                return format!("{reference}{separator}{open} {joined} {close}");
             }
         }
     }
     let indentation = format!("\n{}", " ".repeat(ctx.indentation));
-    format!("{open}{indentation}  {}{indentation}{close}", output.join(&format!(",{indentation}  ")))
+    format!("{reference}{separator}{open}{indentation}  {}{indentation}{close}", output.join(&format!(",{indentation}  ")))
 }
 
 /// The `... N more items` entry past `maxArrayLength` (100).
@@ -344,7 +358,10 @@ fn smelt_inspect_more(remaining: usize) -> String {
 }
 
 /// `formatArray`/`formatList`: an array (or tuple) of inspectable entries.
-fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, entries: &[&dyn SmeltInspect]) -> String {
+fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String {
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
     if entries.is_empty() {
         return "[]".to_owned();
     }
@@ -352,7 +369,7 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, entries: &[&
         return "[Array]".to_owned();
     }
     let depth = depth + 1;
-    ctx.current_depth = depth;
+    ctx.open(identity, depth);
     let mut output = Vec::new();
     let mut numbers = true;
     let mut index = 0;
@@ -374,11 +391,15 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, entries: &[&
     if remaining > 0 {
         output.push(smelt_inspect_more(remaining));
     }
-    smelt_inspect_reduce(ctx, output, "[", "]", depth, Some(numbers), remaining > 0)
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, "[", "]", depth, Some(numbers), remaining > 0)
 }
 
 /// `formatRaw` over an object's own enumerable properties.
-fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, constructor: &str, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, constructor: &str, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
     let open = if constructor.is_empty() { "{".to_owned() } else { format!("{constructor} {{") };
     if entries.is_empty() {
         return format!("{open}}}");
@@ -387,7 +408,7 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, constructor
         return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
     }
     let depth = depth + 1;
-    ctx.current_depth = depth;
+    ctx.open(identity, depth);
     let mut output = Vec::with_capacity(entries.len());
     for (key, value) in entries {
         ctx.indentation += 2;
@@ -395,11 +416,15 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, constructor
         ctx.indentation -= 2;
         output.push(format!("{}: {text}", smelt_inspect_key(key)));
     }
-    smelt_inspect_reduce(ctx, output, &open, "}", depth, None, false)
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, &open, "}", depth, None, false)
 }
 
 /// `formatSet`/`formatMap`: a keyed collection with its `Set(n)`/`Map(n)` prefix.
-fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+    if let Some(circular) = ctx.circular_text(identity) {
+        return circular;
+    }
     let open = format!("{kind}({}) {{", entries.len());
     if entries.is_empty() {
         return format!("{open}}}");
@@ -408,7 +433,7 @@ fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &
         return format!("[{kind}]");
     }
     let depth = depth + 1;
-    ctx.current_depth = depth;
+    ctx.open(identity, depth);
     let shown = entries.len().min(100);
     let mut output = Vec::with_capacity(shown + 1);
     ctx.indentation += 2;
@@ -427,7 +452,8 @@ fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, kind: &
     if remaining > 0 {
         output.push(smelt_inspect_more(remaining));
     }
-    smelt_inspect_reduce(ctx, output, &open, "}", depth, None, false)
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, output, &reference, &open, "}", depth, None, false)
 }
 
 impl SmeltInspect for f64 {
@@ -466,7 +492,7 @@ macro_rules! smelt_inspect_tuple {
         impl<$($name: SmeltInspect),+> SmeltInspect for ($($name,)+) {
             fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
                 let entries: &[&dyn SmeltInspect] = &[$(&self.$index),+];
-                smelt_inspect_array(ctx, depth, entries)
+                smelt_inspect_array(ctx, depth, None, entries)
             }
         }
     };
@@ -494,12 +520,12 @@ fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut Smelt
     let elements = values.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     
     let entries = elements.iter().map(|value| value as &dyn SmeltInspect).collect::<Vec<_>>();
-    smelt_inspect_array(ctx, depth, &entries)
+    smelt_inspect_array(ctx, depth, Some(list.id()), &entries)
 }
 
 // @smelt:prelude-end — generated program below
 fn main() {
-    let values: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
-    let _ = { println!("{}", SmeltInspect::smelt_console_text(&values)); };
+    let values: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
+    let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&values))); };
     return;
 }

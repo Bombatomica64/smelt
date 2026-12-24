@@ -693,11 +693,9 @@ impl ModuleBuilder<'_> {
                 .map(|param| {
                     let annotation = param.type_annotation.as_ref()?;
                     let ty = self.ts_type_to_hir(&annotation.type_annotation).ok()?;
+                    let ty = self.presence_widened_param_type(param, ty);
                     Some(if param.optional {
-                        self.ctx
-                            .krate
-                            .types
-                            .intern(Type::Optional(ty, smelt_hir::Absence::Undefined))
+                        smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
                     } else {
                         ty
                     })
@@ -708,10 +706,10 @@ impl ModuleBuilder<'_> {
             let symbol = self
                 .module_qualified_type_name(id.name.as_str())
                 .unwrap_or_else(|| self.intern_type_name(id.name.as_str()));
-            self.ctx
-                .class_constructor_params
-                .entry(symbol)
-                .or_insert(params);
+            // The module's own pass replaces what the predeclaration recorded:
+            // only by then is each record type declared, which decides the
+            // parameters that may hold an absent value.
+            self.ctx.class_constructor_params.insert(symbol, params);
         }
     }
 
@@ -1140,6 +1138,27 @@ impl ModuleBuilder<'_> {
             .unwrap_or_default()
     }
 
+    /// The union of `items`, an arm that is a union itself joined in: `T | string`
+    /// at `T = number | string` is `number | string`.
+    fn joined_union(&mut self, items: Vec<smelt_hir::TypeId>) -> smelt_hir::TypeId {
+        let mut arms = Vec::with_capacity(items.len());
+        for item in items {
+            let parts = match self.ctx.krate.types.get(item) {
+                Some(Type::Union(inner)) => inner.clone(),
+                _ => vec![item],
+            };
+            for part in parts {
+                if !arms.contains(&part) {
+                    arms.push(part);
+                }
+            }
+        }
+        match arms.as_slice() {
+            [single] => *single,
+            _ => self.ctx.krate.types.intern(Type::Union(arms)),
+        }
+    }
+
     /// Substitute generic type parameters within a previously lowered HIR type.
     pub(in crate::lowering) fn substitute_type_params(
         &mut self,
@@ -1185,11 +1204,16 @@ impl ModuleBuilder<'_> {
                 smelt_hir::type_normalize::wrap_optional(&mut self.ctx.krate.types, item, absence)
             }
             Type::Union(items) => {
-                let items = items
-                    .into_iter()
-                    .map(|item| self.substitute_type_params(item, substitutions))
-                    .collect();
-                self.ctx.krate.types.intern(Type::Union(items))
+                let mut possible = Vec::with_capacity(items.len());
+                let mut arms = Vec::with_capacity(items.len());
+                for item in items {
+                    let arm = self.substitute_type_params(item, substitutions);
+                    if arm == item || !self.has_no_value(arm, &mut Vec::new()) {
+                        possible.push(arm);
+                    }
+                    arms.push(arm);
+                }
+                self.joined_union(if possible.is_empty() { arms } else { possible })
             }
             Type::Class { name, args } => {
                 let args = args
@@ -1316,6 +1340,51 @@ impl ModuleBuilder<'_> {
             | Type::PyValue
             | Type::Never
             | Type::None(_) => ty,
+        }
+    }
+
+    /// Whether no value is of type `ty`: it is `never`, or an object type or a
+    /// tuple that requires a property or an item of such a type.
+    ///
+    /// Behavior: an arm of a union that a type argument leaves without a value
+    /// (`{ matched: true; value: T }` at `never`) is no arm a value can be in.
+    /// Type preservation: `State<never>` is then the arms that remain, which
+    /// name every value it has, and nothing in it is stored erased.
+    ///
+    /// `judging` holds the declarations above `ty`. One met again, at whatever
+    /// arguments, answers no: its other properties decide, and an argument that
+    /// grows with each turn ends there.
+    fn has_no_value(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        judging: &mut Vec<smelt_hir::Symbol>,
+    ) -> bool {
+        match self.ctx.krate.types.get(ty).cloned() {
+            Some(Type::Never) => true,
+            Some(Type::Mapped(base)) => self.has_no_value(base, judging),
+            Some(Type::Tuple(items)) => items.iter().any(|item| self.has_no_value(*item, judging)),
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.has_no_value(*arm, judging)),
+            // A class instance is made by its constructor, whatever it declares.
+            Some(Type::Class { name, args }) if self.class_by_symbol(name).is_none() => {
+                if !args.iter().any(|arg| self.type_mentions_never(*arg)) || judging.contains(&name)
+                {
+                    return false;
+                }
+                let Some((fields, substitutions)) = self.find_interface(name).map(|shape| {
+                    let bound = shape.type_params.iter().map(|param| param.name).zip(args);
+                    (shape.fields.clone(), bound.collect::<HashMap<_, _>>())
+                }) else {
+                    return false;
+                };
+                judging.push(name);
+                let has_none = fields.iter().any(|field| {
+                    let held = self.substitute_type_params(field.ty, &substitutions);
+                    !field.optional && self.has_no_value(held, judging)
+                });
+                judging.pop();
+                has_none
+            }
+            _ => false,
         }
     }
 

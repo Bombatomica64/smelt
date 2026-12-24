@@ -136,6 +136,7 @@ pub(crate) fn emit_test_runners(
         }
         if let Some(body) = plan.module_body
             && let Some(function) = by_body.get(&body)
+            && !function.is_idle_module_body()
         {
             runner
                 .setup
@@ -215,7 +216,8 @@ pub(crate) fn emit_test_runners(
 /// The functions running the bodies of the modules `plan`'s file imports, in
 /// the order they evaluate. The entry module's body is a step like any other:
 /// its step runs [`ENTRY_BODY_NAME`], the body without `main`'s start-up calls,
-/// so each body runs once, in the file's own order.
+/// so each body runs once, in the file's own order. A body that does nothing is
+/// no step.
 fn import_steps<'mir>(
     plan: &smelt_hir::TestPlan,
     by_body: &HashMap<BodyId, &'mir MirFunction>,
@@ -223,6 +225,7 @@ fn import_steps<'mir>(
     plan.import_bodies
         .iter()
         .filter_map(|body| by_body.get(body).copied())
+        .filter(|function| !function.is_idle_module_body())
         .collect()
 }
 
@@ -231,11 +234,15 @@ fn import_steps<'mir>(
 pub(crate) const ENTRY_BODY_NAME: &str = "smelt_entry_body";
 
 /// Whether a test plan runs `function`'s body as a step of its own, as its
-/// file's body or the body of a module the file imports.
+/// file's body or the body of a module the file imports. A body that does
+/// nothing is no step.
 pub(crate) fn plan_runs_body(mir: &Mir, function: &MirFunction) -> bool {
     let HirOrigin::Body(body) = function.origin else {
         return false;
     };
+    if function.is_idle_module_body() {
+        return false;
+    }
     mir.test_plans
         .iter()
         .any(|plan| plan.module_body == Some(body) || plan.import_bodies.contains(&body))

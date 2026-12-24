@@ -44,6 +44,8 @@ pub(super) struct LoweringCtx<'hir> {
     /// `instanceof` against one reads a binding that may not be callable, so
     /// [`LoweringCtx::finish_op`] marks it `rebound` (fallible).
     pub(super) rebound_host_classes: &'hir HashSet<Symbol>,
+    /// See [`crate::Mir::objects_convert_themselves`].
+    pub(super) objects_convert_themselves: bool,
     /// The HIR body being lowered.
     pub(super) body: &'hir Body,
     /// The MIR function being constructed.
@@ -98,6 +100,11 @@ pub(super) struct LoweringCtx<'hir> {
     pub(super) handler_marks: HandlerMarks,
     /// The [`HandlerMarks`] of every closure in [`Self::closures`].
     pub(super) closure_handler_marks: Vec<(crate::ClosureId, HandlerMarks)>,
+    /// The member reads narrower than their declaration (see
+    /// [`super::NarrowedReads`]).
+    pub(super) narrowed_reads: super::NarrowedReads,
+    /// Those of every closure in [`Self::closures`].
+    pub(super) closure_narrowed_reads: Vec<(crate::ClosureId, super::NarrowedReads)>,
     /// The HIR locals of [`Self::body`] that some closure expression in it
     /// captures, computed on first use by [`Self::is_captured_by_closure`].
     pub(super) captured_locals: Option<HashSet<HirLocalId>>,
@@ -159,6 +166,8 @@ pub(super) struct LoweringShared<'hir> {
     /// `instanceof` against one reads a binding that may not be callable, so
     /// [`LoweringCtx::finish_op`] marks it `rebound` (fallible).
     pub(super) rebound_host_classes: &'hir HashSet<Symbol>,
+    /// See [`crate::Mir::objects_convert_themselves`].
+    pub(super) objects_convert_themselves: bool,
     /// Numeric type used for generated index-based loop counters.
     pub(super) loop_index_ty: TypeId,
     /// `usize`: the index counter of a Python `for` loop
@@ -389,6 +398,7 @@ impl<'hir> LoweringCtx<'hir> {
             global_ids: shared.global_ids,
             languages: shared.languages,
             rebound_host_classes: shared.rebound_host_classes,
+            objects_convert_themselves: shared.objects_convert_themselves,
             body,
             function,
             closures: Vec::new(),
@@ -406,6 +416,8 @@ impl<'hir> LoweringCtx<'hir> {
             type_param_bounds: HashMap::new(),
             handler_marks: HandlerMarks::default(),
             closure_handler_marks: Vec::new(),
+            narrowed_reads: Vec::new(),
+            closure_narrowed_reads: Vec::new(),
             captured_locals: None,
         }
     }
@@ -604,7 +616,7 @@ impl<'hir> LoweringCtx<'hir> {
 /// The free-function twin of [`LoweringCtx::source_language`], which cannot be
 /// used while the `MirFunction` is still being built: both body constructors
 /// need the answer before a `LoweringCtx` exists.
-fn language_of(
+pub(super) fn language_of(
     languages: &HashMap<smelt_hir::FileId, smelt_hir::Language>,
     span: Span,
 ) -> smelt_hir::Language {

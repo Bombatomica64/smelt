@@ -1,0 +1,33 @@
+delete visited 1 1 0
+delete visited 3 3 0
+delete visited 12 12 0
+delete visited 13 13 0
+delete visited 40 40 0
+delete visited 200 200 0
+ahead and behind k0 k2 k3 k5 k6 k8 k9 k11 k12 k14 k15 k17 k18 k20 k21 k23 k24 k26 k27 k29
+k0 k2 k3 k5 k6 k8 k9 k11 k14 k15 k17 k18 k20 k21 k23 k24 k26 k29
+re-added k0=0 k1=1 k2=2 k3=3 k0=10 k1=11 k2=12 k3=13 k0=20 k1=21
+added among holes 13 k0 k2 k4 k6 k8 k10 k12 m0 m6 m12
+added among holes of a set 13 k0 k1 k2 k3 k5 k6 k7 k8 k9 k10 k11 k12 k0+ k1+ k2+ k3+ k5+ k6+ k7+ k8+ k9+ k10+ k11+ k12+ k0++ k1++ k2++ k3++ k5++ k6++ k7++ k8++ k9++
+added among holes 30 k0 k2 k4 k6 k8 k10 k12 k14 k16 k18 k20 k22 k24 k26 k28 m0 m6 m12 m18 m24
+added among holes of a set 30 k0 k1 k2 k3 k5 k6 k7 k8 k9 k10 k11 k12 k13 k14 k15 k16 k17 k18 k19 k20 k21 k22 k23 k24 k25 k26 k27 k28 k29 k0+ k1+ k2+ k3+ k5+ k6+ k7+ k8+ k9+ k10+ k11+ k12+ k13+ k14+ k15+ k16+ k17+ k18+ k19+ k20+ k21+ k22+ k23+ k24+ k25+ k26+ k27+ k28+ k29+ k0++ k1++ k2++ k3++ k5++ k6++ k7++ k8++ k9++
+replaced k0=0 k1=1 k2=100
+cleared 2 k0 k1 after
+cleared and added 2 after n1 n2 n3 n4
+cleared 50 k0 k1 after
+cleared and added 50 after n1 n2 n3 n4
+nested [k0 k2 k4 k6 k8 k10 k12 k14 k16 k18 k20 k22 k24 k26 k28 k30 k32 k34 k36 k38 ] [k1 k0 k3 k9 k15 k21 k27 k33 k39 ] [k5 k7 k35 ] [k11 k13 ] [k17 k19 ] [k23 k25 ] [k29 k31 ] [k37 ]
+early k95 k95,95 k96 k97 k98 k99 new
+late k96=96 k97=97 k98=98 k99=99 new=-1
+true true
+numbers 5 6 7 10 12 14 20 24 28
+words a b d a1 b1 d1 a12 b12 d12 a123
+objects 0 1 2 3 4 5 6 9 10 11 12 13 16 18 19
+entries 11 22
+Map.forEach k0=0 k1=1 k2=2 k4=4 k0=100 k1=101 k2=102
+Map.forEach value 
+Set.forEach 1/1 2/2 3/3 4/4 5/5 6/6 7/7 8/8
+Set.forEach left 
+left stop k8 k9 k10 k11 k12 k13 k14 k15 k16 k17 k18 k19
+[[0,"v0"],[50,"v50"],[100,"v100"],[150,"v150"],[200,"v200"],[250,"v250"],[300,"v300"],[350,"v350"],[400,"v400"],[450,"replaced"],[1,"again"]] false again 11
+{"3":3,"7":7,"p1":1,"p5":5,"p9":9,"p13":13,"p17":17,"p21":21,"p25":25,"p29":29,"p0":0}

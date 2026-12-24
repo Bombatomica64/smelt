@@ -34,7 +34,8 @@ fn classified_names(krate: &smelt_hir::Crate) -> Vec<String> {
 
 /// A `B` stored in a slot of its base `A` by value is only an `A`, so an `Any`
 /// made from that slot could not answer `isinstance(v, B)`. The test makes the
-/// hierarchy one of handles; without a test it stays by value.
+/// hierarchy one of handles; without a test it stays by value (`B` adds no
+/// field here, which would make it one by itself: `crate::class_upcasts`).
 #[test]
 fn a_subclass_asked_of_a_dynamic_value_is_a_reference() {
     let program = |test: &str| {
@@ -47,15 +48,14 @@ class A:
         self.n = n
 
 class B(A):
-    def __init__(self, n: int, m: int) -> None:
-        super().__init__(n)
-        self.m = m
+    def doubled(self) -> int:
+        return self.n * 2
 
 def ask(v: Any) -> bool:
     return {test}
 
 def run() -> bool:
-    a: A = B(1, 5)
+    a: A = B(1)
     return ask(a)
 "
         )
@@ -225,6 +225,94 @@ function absent(p: Point | undefined): boolean { return p === undefined; }
 ",
     );
     assert!(names.is_empty(), "{names:?}");
+}
+
+/// The record types of `body`'s program that become handles, given the shapes
+/// `P { x }`, `Q { y }`, a `P | string` holder and a `P[]`.
+fn compared_records(body: &str) -> Vec<String> {
+    reference_class_names(&format!(
+        r"
+interface P {{ x: number }}
+interface Q {{ y: number }}
+interface Holder {{ p: P; maybe?: P; either: P | string; q: Q }}
+function run(h: Holder, ps: P[], qs: Q[], p: P, name: string): unknown {{ {body} }}
+"
+    ))
+}
+
+#[test]
+fn an_identity_operation_lifts_the_type_its_operand_has_wherever_it_is_read() {
+    // Rule: the operand's type decides, not where the operand is read from.
+    for body in [
+        "return h.p === h.p;",
+        "return h.maybe === h.p;",
+        "return h.either === p;",
+        "return Object.is(h.p, p);",
+        "return ps[0] !== ps[1];",
+        "switch (p) { case ps[0]: return 1; default: return 2; }",
+        "return () => h.p === p;",
+        "return ps.indexOf(p);",
+        "return ps.lastIndexOf(p);",
+        "return ps.includes(h.p);",
+    ] {
+        assert_eq!(compared_records(body), vec!["P".to_owned()], "{body}");
+    }
+}
+
+#[test]
+fn a_class_parameter_compared_by_identity_lifts_what_its_instances_bind() {
+    // Rule: `T` stands for the types the values of `Bag<..>` bind it to. A
+    // call's own type arguments come from the checker, which this harness does
+    // not run: the `identity_operands` parity fixture covers those.
+    let names = |member: &str, body: &str| {
+        reference_class_names(&format!(
+            r"
+interface P {{ x: number }}
+class Bag<T> {{ constructor(public items: T[]) {{}} {member} }}
+type Named = Bag<P>;
+function run(ps: P[]): unknown {{ {body} }}
+"
+        ))
+    };
+    let compares = "has(item: T): boolean { return this.items.includes(item); }";
+    assert!(names(compares, "return new Bag<P>(ps).has(ps[0]!);").contains(&"P".to_owned()));
+    // No value has the type `Named` names.
+    assert!(!names(compares, "return ps[0]!.x;").contains(&"P".to_owned()));
+    // `undefined` is lowered at the type `T`, but it is no object.
+    let absence = "gone(item: T): boolean { return item === undefined; }";
+    assert!(!names(absence, "return new Bag<P>(ps).gone(ps[0]!);").contains(&"P".to_owned()));
+}
+
+#[test]
+fn an_erased_operand_lifts_the_type_of_the_values_put_into_it() {
+    // Rule: `x` has no record type, but what it was assigned has.
+    for body in [
+        "const x: unknown = ps[0]; const y: unknown = name; return x === y;",
+        "const x: unknown = h.either; const y: unknown = x; const z: unknown = name; return y == z;",
+    ] {
+        assert_eq!(compared_records(body), vec!["P".to_owned()], "{body}");
+    }
+    // Negative: the other side cannot be an object.
+    for body in [
+        "const x: unknown = ps[0]; return x === undefined;",
+        "const x: unknown = h.either; return x == name;",
+    ] {
+        assert!(compared_records(body).is_empty(), "{body}");
+    }
+}
+
+#[test]
+fn an_operation_that_asks_no_identity_lifts_nothing() {
+    // Negative: a presence or kind test, a search by predicate, a field read.
+    for body in [
+        "return h.maybe === undefined;",
+        "return h.either === name;",
+        "return h.p.x === p.x;",
+        "return ps.findIndex((item) => item.x === p.x);",
+        "return ps.length === qs.length;",
+    ] {
+        assert!(compared_records(body).is_empty(), "{body}");
+    }
 }
 
 // ---- Emitter shape --------------------------------------------------------
@@ -648,6 +736,38 @@ function run(): void {
     );
 }
 
+/// Rule: a type argument is stored by value where the shape stores the
+/// parameter by value, also when only a later turn of the shape's own recursion
+/// does (`Turn<A, B>` holds a `B` in its second level).
+#[test]
+fn a_parameter_held_a_turn_later_counts_as_held_by_value() {
+    let names = reference_class_names(
+        "interface Turn<A, B> { now: A; next: Turn<B, A>[]; other?: Swap<B, A> }
+interface Swap<A, B> { now: B; back?: Turn<A, B> }
+interface Doll { size: number; nested?: Turn<number, Doll> }
+function run(): void { const doll: Doll = { size: 1 }; }
+",
+    );
+    assert!(names.contains(&"Doll".to_owned()), "{names:?}");
+}
+
+/// The arms of a recursive union all refer to each other, so a walk of every
+/// path through them would take 30! steps.
+#[test]
+fn a_recursive_union_of_many_arms_is_classified() {
+    let arms: Vec<String> = (0..30_u8).map(|arm| format!("A{arm}")).collect();
+    let declared: Vec<String> = arms
+        .iter()
+        .map(|arm| format!("interface {arm} {{ k: '{arm}'; o: E }}"))
+        .collect();
+    let interfaces = declared.join("\n");
+    let union = arms.join(" | ");
+    let names = reference_class_names(&format!(
+        "interface Leaf {{ k: 'leaf'; v: number }}\n{interfaces}\ntype E = Leaf | {union};\nfunction run(e: E): void {{ console.log(e, JSON.stringify(e)); const back = JSON.parse('') as E; }}\n"
+    ));
+    assert_eq!(names.len(), 30, "every arm but the leaf holds the union");
+}
+
 // ---- Classification: an object shape handed to an erased or map slot ------
 
 /// Rule: an object shape whose value reaches a slot typed `unknown`, a type
@@ -726,4 +846,26 @@ fn a_shape_that_stays_at_its_own_type_is_a_value_record() {
         "type Size = { width: number; height: number };\nfunction area(size: Size): number { return size.width * size.height; }\nfunction run(): number { const size: Size = { width: 1, height: 2 }; return area(size); }\n",
     );
     assert!(names.is_empty(), "{names:?}");
+}
+
+/// A class whose instances are compared as the interface they answer is shared,
+/// however the comparison reaches them: read through a getter, or converted to
+/// two of the interface's records. The record names the instance by its cell.
+#[test]
+fn an_instance_compared_as_its_interface_is_shared() {
+    let program = |body: &str| {
+        reference_class_names(&format!(
+            "interface Ring {{ next: Ring; n: number }}\nclass Link {{ constructor(public n: number) {{}} get next(): Ring {{ return this; }} }}\nfunction run(link: Link): void {{ {body} }}\n"
+        ))
+    };
+    for body in [
+        "console.log(link.next === link);",
+        "const left: Ring = link; const right: Ring = link; console.log(left === right);",
+        "const rings: Ring[] = [link]; console.log(rings.includes(link));",
+    ] {
+        let names = program(body);
+        assert!(names.contains(&"Link".to_owned()), "{body}: {names:?}");
+    }
+    let names = program("console.log(link.next.n);");
+    assert!(!names.contains(&"Link".to_owned()), "{names:?}");
 }

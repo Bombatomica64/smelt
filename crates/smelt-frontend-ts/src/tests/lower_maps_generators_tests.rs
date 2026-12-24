@@ -271,7 +271,8 @@ const patterns = { separator: /[T ]/i };
         &mut ctx,
     )?;
     let module = module(&ctx, module_id)?;
-    let body = function_item(&ctx, module, 0).and_then(|function| function_body(&ctx, function))?;
+    let body = named_function_item(&ctx, module, "parts")
+        .and_then(|function| function_body(&ctx, function))?;
     let split_separator = body.exprs.iter().find_map(|expr| match &expr.kind {
         ExprKind::StringSplit { separator, .. } => Some(*separator),
         _ => None,
@@ -707,7 +708,7 @@ for (let i = 0; i < 10; i++) {
 }
 
 #[test]
-fn lowers_set_for_of_to_projection() -> Result<(), String> {
+fn lowers_set_for_of_to_a_live_walk() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r"
@@ -723,38 +724,33 @@ for (let item: number of values) {
     let body = module_body(&ctx, module)?;
 
     // Requirement changed: a `for...of` over a Set iterated a snapshot of its
-    // members (`SetProjection` + `Stmt::For`), so a member added during the
-    // loop was never visited, which JavaScript's live iteration does. It now
-    // walks the set by position below its live size (`CollectionLen`,
-    // `CollectionAt`, `Stmt::WhileUpdate`); the `collection_iterators`
-    // Node-parity fixture pins the behaviour.
+    // members (`SetProjection`), so a member added during the loop was never
+    // visited, which JavaScript's live iteration does. It is now a loop over the
+    // set's own iterator, which MIR lowers to steps over its positions; the
+    // `collections_changed_in_loops` Node-parity fixture pins the behaviour.
     ensure!(
         body.exprs.iter().any(|expr| matches!(
             expr.kind,
-            ExprKind::CollectionAt {
+            ExprKind::CollectionIterator {
                 op: DictProjectionOp::Values,
                 set: true,
+                checked: false,
                 ..
             }
         )),
-        "expected the set for-of to read members by position",
-    );
-    ensure!(
-        body.exprs
-            .iter()
-            .any(|expr| matches!(expr.kind, ExprKind::CollectionLen { set: true, .. }))
+        "expected the set for-of to walk its values live",
     );
     ensure!(
         body.stmts
             .iter()
-            .any(|stmt| matches!(stmt, Stmt::WhileUpdate { .. }))
+            .any(|stmt| matches!(stmt, Stmt::For { .. }))
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())
 }
 
 #[test]
-fn lowers_map_for_of_to_entries_projection() -> Result<(), String> {
+fn lowers_map_for_of_to_a_live_walk_over_entries() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r#"
@@ -770,24 +766,23 @@ for (const entry: [string, number] of mapping) {
     let body = module_body(&ctx, module)?;
 
     // Requirement changed: a `for...of` over a Map iterated a snapshot of its
-    // entries (`DictProjection` + `Stmt::For`); it now walks the map's entries
-    // by position below its live size, as JavaScript's live iteration does
-    // (see `lowers_set_for_of_to_projection`).
+    // entries; it now walks them live (see `lowers_set_for_of_to_a_live_walk`).
     ensure!(
         body.exprs.iter().any(|expr| matches!(
             expr.kind,
-            ExprKind::CollectionAt {
+            ExprKind::CollectionIterator {
                 op: DictProjectionOp::Entries,
                 set: false,
+                checked: false,
                 ..
             }
         )),
-        "expected the Map for-of to read entries by position",
+        "expected the Map for-of to walk its entries live",
     );
     ensure!(
         body.stmts
             .iter()
-            .any(|stmt| matches!(stmt, Stmt::WhileUpdate { .. }))
+            .any(|stmt| matches!(stmt, Stmt::For { .. }))
     );
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())
@@ -1721,8 +1716,8 @@ it("checks", () => {
     Ok(())
 }
 
-/// An async call's result is a `Promise`, so the assertion holds statically: the
-/// failure branch's condition folds to `false`, not `true`.
+/// An async call's result is a `Promise`. The test keeps the call, which runs in
+/// JavaScript too, and the emitter answers it by the type.
 #[test]
 fn a_future_is_an_instance_of_promise() -> Result<(), String> {
     let mut ctx = HirCtx::new();
@@ -1733,13 +1728,19 @@ export function check(): boolean { return run() instanceof Promise; }
 "),
         &mut ctx,
     )?;
-    ensure!(
-        ctx.krate
-            .bodies
-            .iter()
-            .flat_map(|body| &body.exprs)
-            .any(|expr| matches!(expr.kind, ExprKind::Literal(Literal::Bool(true))))
-    );
+    let tests_a_future = ctx.krate.bodies.iter().any(|body| {
+        body.exprs.iter().any(|expr| {
+            let ExprKind::InstanceOf { value, .. } = expr.kind else {
+                return false;
+            };
+            let operand = usize::try_from(value.0)
+                .ok()
+                .and_then(|index| body.exprs.get(index));
+            let tested = operand.map(|held| held.ty);
+            tested.is_some_and(|ty| matches!(ctx.krate.types.get(ty), Some(Type::Future(_))))
+        })
+    });
+    ensure!(tests_a_future);
     Ok(())
 }
 

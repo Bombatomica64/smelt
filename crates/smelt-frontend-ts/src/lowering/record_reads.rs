@@ -20,8 +20,8 @@
 
 use oxc::ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentExpression, AssignmentOperator,
-    AssignmentTarget, CallExpression, ComputedMemberExpression, Expression, ForOfStatement,
-    Program, StaticMemberExpression,
+    AssignmentTarget, BinaryExpression, BinaryOperator, CallExpression, ComputedMemberExpression,
+    Expression, ForOfStatement, Program, StaticMemberExpression, UnaryExpression, UnaryOperator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::GetSpan;
@@ -29,12 +29,13 @@ use smelt_hir::{
     Absence, AbsentMessage, Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId,
 };
 use smelt_ts_model::model::TsObjectType;
-use smelt_ts_model::{TsTypeId, TsTypeKind};
+use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
 use super::stdlib::present_callee::not_a_function_message;
+use super::support::source_spelling;
 use crate::context::{ObjectPosition, ObjectUse};
 
 /// What a receiver's source type says about one key.
@@ -122,7 +123,7 @@ impl ModuleBuilder<'_> {
                 self.record_lookup_may_miss(body, *receiver, key, key_span)
             }
             ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
-                let key = self.ctx.krate.symbols.get(*field);
+                let key = source_spelling(&self.ctx.krate, *field);
                 key.is_some() && self.record_lookup_may_miss(body, *receiver, key, None)
             }
             // A conversion that keeps the absent case.
@@ -153,6 +154,11 @@ impl ModuleBuilder<'_> {
                 self.record_read_may_miss(body, *then_expr)
                     || self.record_read_may_miss(body, *else_expr)
             }
+            // An operand bound where it is evaluated, in front of the choice.
+            ExprKind::Block(block) => body
+                .block_at(*block)
+                .and_then(|block| block.tail)
+                .is_some_and(|tail| self.record_read_may_miss(body, tail)),
             _ => false,
         }
     }
@@ -326,25 +332,31 @@ impl ModuleBuilder<'_> {
         let Some(expr) = body.expr_at(read).cloned() else {
             return read;
         };
-        let (ExprKind::Index { receiver, .. } | ExprKind::Field { receiver, .. }) = expr.kind
+        let (ExprKind::Index { receiver, .. }
+        | ExprKind::Field { receiver, .. }
+        | ExprKind::OptionalField { receiver, .. }) = expr.kind
         else {
             return read;
         };
-        let Some(Type::Dict(key_ty, _)) = self
-            .ctx
-            .krate
-            .types
-            .get(Self::expr_ty(body, receiver))
-            .cloned()
-        else {
+        let receiver_ty = Self::expr_ty(body, receiver);
+        let types = &self.ctx.krate.types;
+        // `record?.key` looks the key up in the record there is.
+        let record_ty = if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+            smelt_hir::type_normalize::peel_optional(types, receiver_ty).0
+        } else {
+            receiver_ty
+        };
+        let Some(&Type::Dict(key_ty, _)) = types.get(record_ty) else {
             return read;
         };
         if !self.record_read_may_miss(body, read) {
             return read;
         }
         let kind = match expr.kind {
-            ExprKind::Field { field, .. } => {
-                let Some(key) = self.ctx.krate.symbols.get(field).map(str::to_owned) else {
+            ExprKind::Field { field, .. } | ExprKind::OptionalField { field, .. } => {
+                // The key is the name as the source spells it, not the Rust
+                // name it renders as (`fooBar`, never `foo_bar`).
+                let Some(key) = source_spelling(&self.ctx.krate, field).map(str::to_owned) else {
                     return read;
                 };
                 if self.ctx.krate.types.get(key_ty) != Some(&Type::String) {
@@ -355,7 +367,15 @@ impl ModuleBuilder<'_> {
                     ty: key_ty,
                     span: expr.span,
                 });
-                ExprKind::Index { receiver, index }
+                if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+                    ExprKind::OptionalIndex {
+                        receiver,
+                        index,
+                        from_end: false,
+                    }
+                } else {
+                    ExprKind::Index { receiver, index }
+                }
             }
             kind => kind,
         };
@@ -440,20 +460,6 @@ impl ModuleBuilder<'_> {
         };
         let read = body.push_expr(read);
         self.record_lookup(read, body)
-    }
-
-    /// [`Self::record_current_value`] as a number: `ToNumber(undefined)` is
-    /// `NaN`.
-    pub(in crate::lowering) fn current_number_value(
-        &mut self,
-        target: smelt_hir::ExprId,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let current = self.record_current_value(target, body);
-        if current == target {
-            return target;
-        }
-        self.optional_number_operand(current, body)
     }
 
     /// Remember that the local declared at `declaration` holds `value`, when
@@ -572,11 +578,53 @@ impl ModuleBuilder<'_> {
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if self.record_read_may_miss(body, value) {
+        if self.record_read_may_miss(body, value)
+            || self.is_nullish_record(body, value)
+            || self.lacks_a_declared_property(body, value)
+        {
             self.checked_present(value, object_use, body)
         } else {
             value
         }
+    }
+
+    /// Whether `value` is a record its type tells `null` from `undefined` for.
+    /// The source uses one as an object only where no `null` is in sight: a
+    /// parameter an unchecked one reaches, or what a generic function or a
+    /// callback made of it.
+    fn is_nullish_record(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        let types = &self.ctx.krate.types;
+        let (record, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
+        undefined && null && matches!(types.get(record), Some(Type::Class { .. } | Type::Dict(..)))
+    }
+
+    /// Whether `value` reads a property the source's type says is there, out of
+    /// a record that may lack it: the result of `pick(user, keys)`, whose keys
+    /// only the run knows, has the property as an optional one.
+    fn lacks_a_declared_property(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        let Some(expr) = body.expr_at(value) else {
+            return false;
+        };
+        let ExprKind::Field { receiver, field } = &expr.kind else {
+            return false;
+        };
+        if !matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) {
+            return false;
+        }
+        let (Some(facts), Some(name)) = (self.ts_facts, self.ctx.krate.symbols.get(*field)) else {
+            return false;
+        };
+        let holder = Self::body_expr_span(body, *receiver);
+        let object = facts
+            .type_id_at(&self.path, holder.start, holder.end)
+            .and_then(|id| facts.types.get(id));
+        let Some(TsTypeKind::Object(object)) = object.map(|ty| &ty.kind) else {
+            return false;
+        };
+        object.properties.iter().any(|property| {
+            property.name == name && !property.optional && always_present(facts, property.ty)
+        })
     }
 
     /// `value` without its absent cases, which throw the `TypeError` of
@@ -610,6 +658,30 @@ impl ModuleBuilder<'_> {
         })
     }
 }
+
+/// Whether no value of checker type `id` is `null` or `undefined`, whatever a
+/// type parameter in it stands for.
+fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Union { members, .. }) => {
+            members.iter().all(|member| always_present(facts, *member))
+        }
+        Some(
+            TsTypeKind::Any
+            | TsTypeKind::Unknown
+            | TsTypeKind::Undefined
+            | TsTypeKind::Void
+            | TsTypeKind::Null
+            | TsTypeKind::TypeParameter { .. }
+            | TsTypeKind::Deferred(_),
+        )
+        | None => false,
+        Some(_) => true,
+    }
+}
+
+/// The `TypeError` of JavaScript's `ToObject` for an absent value.
+const TO_OBJECT_ERROR: &str = "Cannot convert undefined or null to object";
 
 /// AST visitor collecting the expressions used where JavaScript needs an object.
 struct ObjectPositions<'source> {
@@ -662,20 +734,39 @@ fn spelled_key(key: &Expression<'_>) -> Option<String> {
     }
 }
 
-/// The namespace name of a `callee` spelled like one of the `Object` functions
-/// that convert their first argument to an object, which throws for `undefined`.
-fn argument_member_reader<'a>(callee: &'a Expression<'_>) -> Option<&'a str> {
+/// The position of the first argument of `callee`, when `callee` is spelled like
+/// one of the `Object` functions that convert it to an object, which throws for
+/// `undefined`. Its host is the namespace the function must be read from, `None`
+/// for a method of `Object.prototype` run through `call`, whatever it is read
+/// from.
+fn converted_argument(callee: &Expression<'_>) -> Option<ObjectPosition> {
     let Expression::StaticMemberExpression(member) = callee else {
         return None;
     };
-    let Expression::Identifier(namespace) = &member.object else {
-        return None;
+    let host = match &member.object {
+        Expression::Identifier(namespace) => matches!(
+            member.property.name.as_str(),
+            "assign"
+                | "entries"
+                | "getOwnPropertyNames"
+                | "getPrototypeOf"
+                | "hasOwn"
+                | "keys"
+                | "values"
+        )
+        .then(|| Some(namespace.name.to_string()))?,
+        Expression::StaticMemberExpression(method) => (member.property.name == "call"
+            && matches!(
+                method.property.name.as_str(),
+                "hasOwnProperty" | "propertyIsEnumerable"
+            ))
+        .then_some(None)?,
+        _ => return None,
     };
-    matches!(
-        member.property.name.as_str(),
-        "entries" | "getOwnPropertyNames" | "getPrototypeOf" | "hasOwn" | "keys" | "values"
-    )
-    .then(|| namespace.name.as_str())
+    Some(ObjectPosition {
+        object_use: ObjectUse::Other(TO_OBJECT_ERROR.to_owned()),
+        host,
+    })
 }
 
 impl<'a> Visit<'a> for ObjectPositions<'_> {
@@ -697,6 +788,30 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
             ),
             _ => {}
         }
+    }
+
+    /// The object of `delete object.name`, which converts it to one instead of
+    /// reading the member.
+    fn visit_unary_expression(&mut self, unary: &UnaryExpression<'a>) {
+        walk::walk_unary_expression(self, unary);
+        let object = match &unary.argument {
+            _ if unary.operator != UnaryOperator::Delete => return,
+            Expression::StaticMemberExpression(member) if !member.optional => &member.object,
+            Expression::ComputedMemberExpression(member) if !member.optional => &member.object,
+            _ => return,
+        };
+        self.record(object, ObjectUse::Other(TO_OBJECT_ERROR.to_owned()));
+    }
+
+    /// The object of `key in object`.
+    fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
+        if binary.operator == BinaryOperator::In {
+            self.record(
+                &binary.right,
+                ObjectUse::Contains(spelled_key(&binary.left)),
+            );
+        }
+        walk::walk_binary_expression(self, binary);
     }
 
     /// The object of `object.name`.
@@ -729,15 +844,9 @@ impl<'a> Visit<'a> for ObjectPositions<'_> {
                 ObjectUse::Other(not_a_function_message(&call.callee, self.source)),
             );
         }
-        if let Some(host) = argument_member_reader(&call.callee)
+        if let Some(position) = converted_argument(&call.callee)
             && let Some(source) = call.arguments.first().and_then(Argument::as_expression)
         {
-            let position = ObjectPosition {
-                object_use: ObjectUse::Other(
-                    "Cannot convert undefined or null to object".to_owned(),
-                ),
-                host: Some(host.to_owned()),
-            };
             self.positions.push((source.span(), position));
         }
         for argument in &call.arguments {

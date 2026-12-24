@@ -34,6 +34,9 @@ pub enum StaticMember {
     Construct,
     /// `this.method(..)` or `Class.method(..)`: the receiver's static method.
     Call(Symbol),
+    /// `super.method(..)`: the static method the class's base has, run with the
+    /// receiver as its `this`.
+    Super(Symbol),
     /// `this` as a value: the receiver's class value.
     ClassValue,
 }
@@ -149,6 +152,16 @@ macro_rules! define_expr_kind {
             },
             TypeAssert {
                 value: ExprId,
+            },
+            /// The erased receiver of a method call lowered to an operation: the
+            /// value itself, once it is known to have the method. The operation
+            /// reads no member, so nothing else would throw the `TypeError` a
+            /// call of a missing method is.
+            MethodReceiver {
+                receiver: ExprId,
+                method: String,
+                /// The call's callee, as the `TypeError` names it.
+                callee: String,
             },
             BinOp {
                 op: BinOp,
@@ -333,6 +346,7 @@ macro_rules! define_expr_runs_code_or_stores {
                     | Self::Field { .. }
                     | Self::Index { .. }
                     | Self::TypeAssert { .. }
+                    | Self::MethodReceiver { .. }
                     | Self::BinOp { .. }
                     | Self::UnaryOp { .. }
                     | Self::Conditional { .. }

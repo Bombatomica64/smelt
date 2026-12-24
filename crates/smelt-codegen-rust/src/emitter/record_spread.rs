@@ -70,7 +70,17 @@ impl FunctionEmitter<'_> {
                     }
                 }
                 None if presence => RustExpr::path(presence_storage::ABSENT),
-                None => self.default_value(field.ty)?,
+                None => {
+                    let scope = self.current_function_type_params();
+                    match self.inherited_member_value(
+                        field.name,
+                        field.ty,
+                        &TypeSubstitution::lexical(&scope),
+                    )? {
+                        Some(inherited) => inherited,
+                        None => self.default_value(field.ty)?,
+                    }
+                }
             };
             for (_, source) in copies.iter().filter(|(copied, _)| *copied == field.name) {
                 value = self.spread_copy_expr(source, &field, presence, &value)?;
@@ -139,15 +149,7 @@ impl FunctionEmitter<'_> {
             })
             .ok_or_else(|| EmitError::new("record spread source lacks the copied field"))?;
         let receiver = self.operand_borrow_expr(source)?;
-        let cell = if self.is_reference_class_type(source_ty) {
-            ".0.borrow()"
-        } else {
-            ""
-        };
-        let storage = receiver.postfix(format!(
-            "{cell}.{}",
-            self.context.names().field_text(self.mir, field.name)
-        ));
+        let storage = self.presence_storage_place(&receiver, source_ty, field.name, false)?;
         let source_presence =
             presence_storage::is_presence_field_of_type(self.mir, source_ty, field.name);
         // The source's value at the target field's type.

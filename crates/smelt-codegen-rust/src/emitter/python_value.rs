@@ -136,6 +136,14 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether a value of type `ty` is, or holds, one of a type parameter.
+    pub(in crate::emitter) fn holds_type_param(&self, ty: TypeId) -> bool {
+        self.find_component(ty, |found| {
+            matches!(found, Type::TypeParam { .. }).then_some(())
+        })
+        .is_some()
+    }
+
     /// The first answer `ask` gives for `ty` or a type inside it.
     fn find_component<T>(&self, ty: TypeId, ask: impl Fn(&Type) -> Option<T>) -> Option<T> {
         let mut pending = vec![ty];
@@ -555,10 +563,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty` is a type parameter, or an optional of one.
-    fn holds_type_param(&self, ty: TypeId) -> bool {
+    fn is_type_param_value(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { .. }) => true,
-            Some(Type::Optional(inner, _)) => self.holds_type_param(*inner),
+            Some(Type::Optional(inner, _)) => self.is_type_param_value(*inner),
             _ => false,
         }
     }
@@ -572,7 +580,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let target_text = self.rendered_type(target)?;
-        if self.holds_type_param(source) {
+        if self.is_type_param_value(source) {
             // Naming the source type takes a value held by reference too.
             let source_text = self.rendered_type(source)?;
             return Ok(RustExpr::chain(format!(
@@ -797,6 +805,51 @@ pub(super) fn union_takes_back_carried_text(demand: &RuntimeDemand, generic: boo
     }
 }
 
+/// The `IntoSmeltUnknown` methods by which a Python union is a set member or a
+/// dict key: two values of one arm compare as that arm's type does, and two
+/// numbers of different arms by value (`1 == 1.0 == True`).
+pub(crate) fn python_union_member_text(mir: &Mir, members: &[TypeId]) -> String {
+    let is_number = |member: TypeId| {
+        matches!(
+            mir.types.get(member),
+            Some(Type::Bool | Type::Int | Type::PyInt | Type::Float)
+        )
+    };
+    let numbers: Vec<usize> = members
+        .iter()
+        .enumerate()
+        .filter_map(|(index, member)| is_number(*member).then_some(index))
+        .collect();
+    let mixes_numbers = numbers.len() > 1;
+    let mut same = String::new();
+    let mut hash = String::new();
+    for index in 0..members.len() {
+        same.push_str(&format!(
+            "            (Self::M{index}(left), Self::M{index}(right)) => left.smelt_same_member(right),\n"
+        ));
+        if mixes_numbers && numbers.contains(&index) {
+            for other in numbers.iter().filter(|other| **other != index) {
+                same.push_str(&format!(
+                    "            (Self::M{index}(left), Self::M{other}(right)) => left.number_key() == right.number_key(),\n"
+                ));
+            }
+            hash.push_str(&format!(
+                "            Self::M{index}(value) => Some(smelt_js_hash_one(&value.number_key())),\n"
+            ));
+        } else {
+            hash.push_str(&format!(
+                "            Self::M{index}(value) => value.smelt_member_hash_key(),\n"
+            ));
+        }
+    }
+    if members.len() > 1 {
+        same.push_str("            _ => false,\n");
+    }
+    format!(
+        "    fn smelt_same_member(&self, other: &Self) -> bool {{\n        match (self, other) {{\n{same}        }}\n    }}\n    fn smelt_member_hash_key(&self) -> Option<u64> {{\n        match self {{\n{hash}        }}\n    }}\n"
+    )
+}
+
 /// The `impl SmeltPyTyped` of a union enum: the live member goes into a slot of
 /// no static type as itself, and a value is read back as the first member that
 /// holds it. `bool` is asked before `int` and `int` before `float`, since each
@@ -831,11 +884,15 @@ pub(crate) fn python_typed_union_impl_text(
             "            Self::M{index}(value) => SmeltPyTyped::class_names(value),\n"
         ));
     }
-    let from = ordered
-        .iter()
-        .map(|(index, _)| format!("SmeltPyTyped::from_py_value(value).map(Self::M{index})"))
-        .reduce(|first, next| format!("{first}.or_else(|| {next})"))
-        .unwrap_or_else(|| "None".to_owned());
+    let first_of = |read: &str| {
+        ordered
+            .iter()
+            .map(|(index, _)| format!("SmeltPyTyped::{read}(value).map(Self::M{index})"))
+            .reduce(|first, next| format!("{first}.or_else(|| {next})"))
+            .unwrap_or_else(|| "None".to_owned())
+    };
+    let from = first_of("from_py_value");
+    let from_key = first_of("from_py_key");
     let bounds: Vec<String> = params
         .iter()
         .map(|param| format!("{param}: SmeltPyTyped"))
@@ -846,6 +903,6 @@ pub(crate) fn python_typed_union_impl_text(
         format!(" where {}", bounds.join(", "))
     };
     format!(
-        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
+        "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{ {from_key} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
     )
 }

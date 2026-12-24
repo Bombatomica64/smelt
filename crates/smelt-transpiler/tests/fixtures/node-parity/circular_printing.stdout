@@ -1,0 +1,68 @@
+<ref *1> Node1 { n: 1, next: [Circular *1] }
+<ref *1> Node1 { n: 1, next: Node1 { n: 2, next: [Circular *1] } }
+<ref *1> Node1 { n: 2, next: Node1 { n: 1, next: [Circular *1] } } x <ref *1> Node1 { n: 1, next: Node1 { n: 2, next: [Circular *1] } }
+[
+  <ref *1> Node1 { n: 1, next: Node1 { n: 2, next: [Circular *1] } },
+  <ref *1> Node1 { n: 1, next: Node1 { n: 2, next: [Circular *1] } }
+]
+{
+  left: <ref *1> Node1 { n: 1, next: Node1 { n: 2, next: [Circular *1] } },
+  k: 1
+}
+<ref *1> [ 1, [Circular *1] ]
+<ref *1> Map(1) { 'me' => [Circular *1] }
+<ref *1> Set(2) { [Circular *1], 1 }
+Map(1) {
+  <ref *1> Node1 { n: 1, next: [Circular *1] } => <ref *1> Node1 { n: 1, next: [Circular *1] }
+}
+<ref *1> { v: 1, kids: [ { v: 2, kids: [], up: [Circular *1] } ] }
+<ref *1> [ { v: 2, kids: [], up: { v: 1, kids: [Circular *1] } } ]
+<ref *1> { v: 2, kids: [], up: { v: 1, kids: [ [Circular *1] ] } }
+<ref *2> Branch {
+  k: 't',
+  l: <ref *1> Branch {
+    k: 'l',
+    l: [Circular *1],
+    r: undefined,
+    p: [Circular *2]
+  },
+  r: Branch { k: 'r', l: undefined, r: undefined, p: [Circular *2] },
+  p: undefined
+}
+<ref *1> {
+  x: <ref *2> { back: [Circular *1], self: [Circular *2] },
+  y: { x: <ref *2> { back: [Circular *1], self: [Circular *2] } }
+}
+<ref *1> Node1 { n: 1, next: Node1 { n: 2, next: [Circular *1] } }
+<ref *1> Carrier { tag: 'c', payload: [ [Circular *1] ] }
+[ <ref *1> [ Carrier { tag: 'c', payload: [Circular *1] } ] ]
+<ref *1> Cell { value: 'v', peer: [Circular *1] }
+<ref *1> Dog {
+  friend: Animal { friend: [Circular *1], name: 'a' },
+  name: 'a',
+  loud: true
+}
+<ref *1> Linked { n: 1, peer: [Circular *1] }
+<ref *1> Wide { text: '--------------------------', me: [Circular *1] }
+<ref *1> Wide { text: '---------------------------', me: [Circular *1] }
+<ref *1> Wide {
+  text: '----------------------------',
+  me: [Circular *1]
+}
+<ref *1> Wide {
+  text: '----------------------------------',
+  me: [Circular *1]
+}
+<ref *1> Wide {
+  text: '-----------------------------------',
+  me: [Circular *1]
+}
+<ref *1> Wide {
+  text: '------------------------------------',
+  me: [Circular *1]
+}
+[ { q: 1 }, { q: 1 } ] { a: { q: 1 }, b: { q: 1 } }
+Node1 {
+  n: 1,
+  next: Node1 { n: 2, next: Node1 { n: 3, next: [Node1] } }
+}

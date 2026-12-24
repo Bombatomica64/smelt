@@ -1,0 +1,59 @@
+//! What a write names, and when.
+
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::{verified_program, verify_python_parity};
+
+/// An assignment evaluates its value first, then the object and the key, and
+/// an augmented one reads its target before the value.
+#[test]
+fn assignment_order() -> TestResult {
+    verify_python_parity("assignment_order")
+}
+
+/// A list, a dictionary, a set or an object changed in place through a field
+/// leaves the field alone: it keeps what an argument put there.
+#[test]
+fn shared_receivers() -> TestResult {
+    verify_python_parity("shared_receivers")
+}
+
+/// A property runs at its own place among the operands around it. An `int` a
+/// later operand reads cannot be changed by it, so its answer is not held.
+#[test]
+fn getter_order() -> TestResult {
+    let program = verified_program("getter_order")?;
+    let beside = generated_fn(&program, "beside")?;
+    ensure(
+        !beside.contains("= m.__smelt_get_next()"),
+        format!("a property is held ahead of an `int`:\n{beside}"),
+    )
+}
+
+/// An attribute read through a union runs the property of the class that has one
+/// and reads the attribute of the class that stores it. It was refused.
+#[test]
+fn union_attributes() -> TestResult {
+    verify_python_parity("union_attributes")
+}
+
+/// A class body that names a class declared further down, or its own: the
+/// conditional it returns is the object made, at the declared union.
+#[test]
+fn classes_ahead_of_their_declaration() -> TestResult {
+    verify_python_parity("classes_ahead")
+}
+
+/// `a if p else b if q else None` has the union of its members beside one
+/// `None`. The inner `b | None` made the outer conditional an erased value.
+#[test]
+fn nested_conditionals() -> TestResult {
+    let program = verified_program("nested_conditionals")?;
+    for name in ["pet", "none_first", "both", "word"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("SmeltUnknown"),
+            format!("`{name}` erases a branch:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

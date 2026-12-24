@@ -1,6 +1,7 @@
 //! Strings emission helpers.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// The local a string slice binds its receiver's length to, read by both bounds.
@@ -71,6 +72,35 @@ impl FunctionEmitter<'_> {
         let host_text = self.host_utf8_text(receiver_text);
         Ok(RustExpr::opaque(self.text_from_string(&format!(
             "unicode_normalization::UnicodeNormalization::{method_name}({host_text}.as_str()).collect::<String>()", host_text = host_text.tight()
+        ))))
+    }
+
+    /// Converts a normalization to a form only known at run time to a call of
+    /// the runtime's, which throws for a name that is none of the four.
+    pub(super) fn string_normalize_to_expr(
+        &self,
+        operand: &Operand,
+        form: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let text = self.host_utf8_text(self.string_like_operand_expr(operand, "string normalize")?);
+        let form_ty = self.operand_ty(form)?;
+        let form_text = if matches!(self.mir.types.get(form_ty), Some(Type::String)) {
+            let name =
+                self.host_utf8_text(self.string_like_operand_expr(form, "normalization form")?);
+            format!("Some({}.as_str())", name.tight())
+        } else {
+            let optional = self.type_id(Type::Optional(
+                self.type_id(Type::String)?,
+                smelt_hir::Absence::Undefined,
+            ))?;
+            format!(
+                "{}.map(|smelt_form| smelt_form.to_string()).as_deref()",
+                self.value_at_type(form, optional)?.tight()
+            )
+        };
+        Ok(RustExpr::opaque(self.text_from_string(&format!(
+            "smelt_string_normalize({text}.as_str(), {form_text})",
+            text = text.tight()
         ))))
     }
 
@@ -339,36 +369,45 @@ impl FunctionEmitter<'_> {
             Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)?
         ) {
             let regex_text = self.regexp_operand_expr(pattern)?;
-            let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
             return Ok(regex_text.postfix(format!(
-                ".replace_string(&{haystack_text}, &{replacement_text}, {force_all})",
+                ".replace_string(&{haystack_text}, &{replacement_text})",
                 haystack_text = haystack_text.tight(),
                 replacement_text = replacement_text.tight()
             )));
         }
-        let pattern_text = self.string_like_operand_expr(pattern, "string replace")?;
+        self.pattern_replace_expr(op, haystack, pattern, replacement)
+    }
+
+    /// `haystack.replace(text, replacement)`, or `replaceAll`, by a text.
+    pub(super) fn text_replace_expr(
+        &self,
+        op: smelt_hir::StringReplaceOp,
+        haystack_text: &RustExpr,
+        pattern_text: &RustExpr,
+        replacement_text: &RustExpr,
+    ) -> RustExpr {
         if self.indexes_utf16() {
             let method_name = match op {
                 smelt_hir::StringReplaceOp::First => "replace_first",
                 smelt_hir::StringReplaceOp::All => "replace_all",
             };
-            return Ok(haystack_text.postfix(format!(
+            return haystack_text.postfix(format!(
                 ".{method_name}(&{pattern_text}, &{replacement_text})",
                 pattern_text = pattern_text.tight(),
                 replacement_text = replacement_text.tight()
-            )));
+            ));
         }
         match op {
-            smelt_hir::StringReplaceOp::First => Ok(haystack_text.postfix(format!(
+            smelt_hir::StringReplaceOp::First => haystack_text.postfix(format!(
                 ".replacen(&{pattern_text}, &{replacement_text}, 1)",
                 pattern_text = pattern_text.tight(),
                 replacement_text = replacement_text.tight()
-            ))),
-            smelt_hir::StringReplaceOp::All => Ok(haystack_text.postfix(format!(
+            )),
+            smelt_hir::StringReplaceOp::All => haystack_text.postfix(format!(
                 ".replace(&{pattern_text}, &{replacement_text})",
                 pattern_text = pattern_text.tight(),
                 replacement_text = replacement_text.tight()
-            ))),
+            )),
         }
     }
 
@@ -611,9 +650,9 @@ impl FunctionEmitter<'_> {
         haystack: &Operand,
         replacement: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
         // A Python pattern is `re` syntax, matched by `fancy-regex`.
         if !self.indexes_utf16() {
+            let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
             self.require_string_operands(&[pattern, haystack, replacement], "regex replace")?;
             let pattern_text = self.string_like_operand_expr(pattern, "regex replace")?;
             let haystack_text = self.string_like_operand_expr(haystack, "regex replace")?;
@@ -629,7 +668,7 @@ impl FunctionEmitter<'_> {
         let haystack_text = self.string_like_operand_expr(haystack, "regex replace")?;
         let replacement_text = self.string_like_operand_expr(replacement, "regex replace")?;
         Ok(regex_text.postfix(format!(
-            ".replace_string(&{haystack_text}, &{replacement_text}, {force_all})",
+            ".replace_string(&{haystack_text}, &{replacement_text})",
             haystack_text = haystack_text.tight(),
             replacement_text = replacement_text.tight()
         )))
@@ -639,7 +678,7 @@ impl FunctionEmitter<'_> {
     ///
     /// The pattern is a `SmeltRegExp` (ECMAScript syntax on `regress`), and
     /// `SmeltRegExp::replace_with` hands each match to the replacer as a typed
-    /// `SmeltMatch`. `args` names the ECMA-262 replacer arguments the callback
+    /// `SmeltMatch`; or it is a text, whose occurrences `replace_by` numbers. `args` names the ECMA-262 replacer arguments the callback
     /// declared, in order, as resolved by the frontend; each is read off that
     /// match (see [`Self::regex_replacer_argument_texts`]). Only TypeScript
     /// lowers to this op.
@@ -651,12 +690,16 @@ impl FunctionEmitter<'_> {
         callback: &Operand,
         args: &[smelt_hir::RegexReplaceArg],
     ) -> Result<RustExpr, EmitError> {
-        let regex_text = self.regexp_operand_expr(pattern)?;
+        let by_text = self
+            .mir
+            .types
+            .get(self.operand_ty(pattern)?)
+            .is_some_and(Type::is_text);
         let haystack_text = self.string_like_operand_expr(haystack, "regex replace callback")?;
         let callback_text = self
             .closure_operand_expr(callback)
             .or_else(|_| self.operand_expr(callback))?;
-        let arg_texts = self.regex_replacer_argument_texts(args, callback)?;
+        let arg_texts = self.regex_replacer_argument_texts(args, callback, by_text)?;
         // JavaScript converts the callback's answer to a string (ToString)
         // before substituting it.
         let call_expr = format!(
@@ -665,9 +708,19 @@ impl FunctionEmitter<'_> {
             callback_text = callback_text.delimited()
         );
         let replacement_expr = self.regex_replacement_as_js_string(call_expr, callback)?;
-        let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
+        if by_text {
+            let all = matches!(op, smelt_hir::StringReplaceOp::All);
+            let pattern_text = self.string_like_operand_expr(pattern, "string replace callback")?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_haystack = {haystack_text}; let smelt_pattern = {pattern_text}; smelt_haystack.replace_by(&smelt_pattern, {all}, |smelt_index: usize| {replacement_expr}) }}",
+                haystack_text = haystack_text.cloned_value().delimited(),
+                pattern_text = pattern_text.cloned_value().delimited()
+            )));
+        }
+        let regex_text = self.regexp_operand_expr(pattern)?;
         Ok(regex_text.postfix(format!(
-            ".replace_with(&{haystack_text}, {force_all}, |smelt_match: &SmeltMatch| {replacement_expr})", haystack_text = haystack_text.tight()
+            ".replace_with(&{haystack_text}, |smelt_match: &SmeltMatch| {replacement_expr})",
+            haystack_text = haystack_text.tight()
         )))
     }
 
@@ -691,6 +744,7 @@ impl FunctionEmitter<'_> {
         &self,
         args: &[smelt_hir::RegexReplaceArg],
         callback: &Operand,
+        by_text: bool,
     ) -> Result<Vec<String>, EmitError> {
         let param_tys = match self.mir.types.get(self.operand_ty(callback)?) {
             Some(Type::Function(function)) => function.params.clone(),
@@ -705,19 +759,33 @@ impl FunctionEmitter<'_> {
         for (index, arg) in args.iter().enumerate() {
             let (natural_text, natural_ty) = match arg {
                 smelt_hir::RegexReplaceArg::Matched => (
-                    RustExpr::chain("smelt_match.group_owned(0).unwrap_or_default()"),
+                    RustExpr::chain(if by_text {
+                        "smelt_pattern.clone()"
+                    } else {
+                        "smelt_match.group_owned(0).unwrap_or_default()"
+                    }),
                     string_ty,
                 ),
                 smelt_hir::RegexReplaceArg::Capture(group) => (
                     RustExpr::chain(format!("smelt_match.group_owned({group})")),
                     optional_string_ty,
                 ),
-                smelt_hir::RegexReplaceArg::Position => {
-                    (RustExpr::chain("smelt_match.index()"), float_ty)
-                }
-                smelt_hir::RegexReplaceArg::Source => {
-                    (RustExpr::chain("smelt_match.input_owned()"), string_ty)
-                }
+                smelt_hir::RegexReplaceArg::Position => (
+                    RustExpr::chain(if by_text {
+                        "smelt_units_to_number(smelt_index)"
+                    } else {
+                        "smelt_match.index()"
+                    }),
+                    float_ty,
+                ),
+                smelt_hir::RegexReplaceArg::Source => (
+                    RustExpr::chain(if by_text {
+                        "smelt_haystack.clone()"
+                    } else {
+                        "smelt_match.input_owned()"
+                    }),
+                    string_ty,
+                ),
             };
             let text = match (natural_ty, param_tys.get(index)) {
                 (Some(source), Some(&target)) if source != target => {
@@ -1030,27 +1098,6 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
-    /// Renders the `Error.prototype.toString` arm of an erased JavaScript `ToString`.
-    ///
-    /// JavaScript does not stringify an `Error` as `[object Object]`: it has an
-    /// own `toString` that yields `"name"`, `"message"`, or `"name: message"`
-    /// depending on which halves are non-empty. Smelt models an error as a record
-    /// carrying the `__smelt_error` class marker (see
-    /// `error_object_constructor_expression`), so the rule keys off that marker
-    /// exactly as the sibling `__smelt_regexp` arm keys off its own -- it is a
-    /// general rule for every error value, not a per-library spelling.
-    ///
-    /// The name is read from an explicit `name` field first (a subclass
-    /// constructor may assign one) and falls back to the marker's class name, so
-    /// `new TypeError('m')` renders `"TypeError: m"`.
-    ///
-    /// The arm consumes an owned `SmeltObject` bound as `value` and must be placed
-    /// before the generic `SmeltUnknown::Object(_)` arm, which would otherwise
-    /// shadow it.
-    pub(super) fn js_error_to_string_arm_text() -> &'static str {
-        "SmeltUnknown::Object(value) if value.contains_key(\"__smelt_error\") => { let smelt_error_name = match value.get(\"name\") { Some(SmeltUnknown::String(name)) => name.to_string(), _ => match value.get(\"__smelt_error\") { Some(SmeltUnknown::String(class)) => class.to_string(), _ => \"Error\".to_owned() } }; let smelt_error_message = match value.get(\"message\") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() }; if smelt_error_message.is_empty() { smelt_error_name } else if smelt_error_name.is_empty() { smelt_error_message } else { format!(\"{smelt_error_name}: {smelt_error_message}\") } }, "
-    }
-
     /// Renders the JavaScript `ToString` coercion of an owned erased value.
     ///
     /// `scrutinee_text` must be an owned `SmeltUnknown` expression (the match
@@ -1066,7 +1113,6 @@ impl FunctionEmitter<'_> {
         absent: AbsentSpelling,
         js_text: bool,
     ) -> Result<RustExpr, EmitError> {
-        let error_arm = Self::js_error_to_string_arm_text();
         let null_text = absent.null_text();
         // A `URLSearchParams` overrides `toString` in the spec: `String(params)`
         // and `${params}` are its QUERY STRING, not `[object Object]`. The
@@ -1119,14 +1165,13 @@ impl FunctionEmitter<'_> {
             (scrutinee_text.clone(), String::new(), String::new())
         };
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{open}match {match_scrutinee} {{ {params_arm} {url_arm} {byte_view_arm} SmeltUnknown::Null => \"{null_text}\".to_owned(), SmeltUnknown::Undefined => \"{undefined_text}\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_REGEXP}\") => smelt_regexp_literal(&smelt_value), {error_arm}SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}{close}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), match_scrutinee = match_scrutinee.delimited()
+            "{open}match {match_scrutinee} {{ {params_arm} {url_arm} {byte_view_arm} SmeltUnknown::Null => \"{null_text}\".to_owned(), SmeltUnknown::Undefined => \"{undefined_text}\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_REGEXP}\") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}{close}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), match_scrutinee = match_scrutinee.delimited()
         ))))
     }
 
-    /// Renders an operand as a Rust `String` expression for string methods.
-    ///
-    /// `String(value)` for a concrete union whose every arm has a typed string
-    /// conversion, as one `match` over the arms; `None` for any other operand.
+    /// `String(value)` for a concrete union, optional or not, whose every arm has
+    /// a typed string conversion, as one `match` over the absences and the arms;
+    /// `None` for any other operand.
     ///
     /// A hand port matches the enum. Erasing it to `SmeltUnknown` first, which
     /// the general path does for every union, gives the same text but routes
@@ -1134,41 +1179,28 @@ impl FunctionEmitter<'_> {
     /// conversion is not modeled here (a record, a user class) keeps the
     /// general path for the whole union.
     fn concrete_union_string_expr(&self, operand: &Operand) -> Result<Option<RustExpr>, EmitError> {
-        let union_ty = self.operand_ty(operand)?;
-        let Some(members) = self.concrete_union_members(union_ty) else {
+        let mut layer = self.operand_ty(operand)?;
+        let mut arms = Vec::new();
+        let (mut open, mut close) = (String::new(), String::new());
+        while let Some(Type::Optional(inner, _)) = self.mir.types.get(layer) {
+            arms.push(format!(
+                "{open}None{close} => {}",
+                self.text_literal(self.absent_text_of(layer)).delimited()
+            ));
+            open.push_str("Some(");
+            close.push(')');
+            layer = *inner;
+        }
+        let Some(members) = self.concrete_union_members(layer) else {
             return Ok(None);
         };
-        let number_to_string = smelt_stdlib::runtime_symbols::number_text::NUMBER_TO_STRING_FN;
-        let union_enum_name = union::union_name(union_ty);
-        let mut arms = Vec::with_capacity(members.len());
+        let enum_name = self.union_name(layer);
         for (index, member) in members.iter().enumerate() {
-            let conversion = match self.mir.types.get(*member) {
-                Some(Type::String | Type::PyStr) => "smelt_union_arm.clone()".to_owned(),
-                Some(Type::Bool | Type::BigInt) => "smelt_union_arm.to_string()".to_owned(),
-                Some(Type::Int | Type::FixedInt(_)) => {
-                    format!("{number_to_string}(*smelt_union_arm as f64)")
-                }
-                Some(Type::Float) => format!("{number_to_string}(*smelt_union_arm)"),
-                Some(Type::Class { name, .. }) => match self.stdlib_class_of_symbol(*name)? {
-                    Some(smelt_stdlib::StdlibClass::Url) => "smelt_union_arm.href()".to_owned(),
-                    Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
-                        "smelt_union_arm.to_text()".to_owned()
-                    }
-                    _ => return Ok(None),
-                },
-                _ => return Ok(None),
-            };
-            let arm_conversion = if self.indexes_utf16()
-                && !matches!(
-                    self.mir.types.get(*member),
-                    Some(Type::String | Type::PyStr)
-                ) {
-                self.text_from_string(&conversion)
-            } else {
-                conversion
+            let Some(conversion) = self.union_arm_text(*member)? else {
+                return Ok(None);
             };
             arms.push(format!(
-                "{union_enum_name}::M{index}(smelt_union_arm) => {arm_conversion}"
+                "{open}{enum_name}::M{index}(smelt_union_arm){close} => {conversion}"
             ));
         }
         Ok(Some(RustExpr::atom(format!(
@@ -1176,6 +1208,38 @@ impl FunctionEmitter<'_> {
             self.operand_borrow_expr(operand)?.tight(),
             arms.join(", ")
         ))))
+    }
+
+    /// The text of a union arm of type `member`, held by reference as
+    /// `smelt_union_arm`; `None` when its conversion is not modeled.
+    fn union_arm_text(&self, member: TypeId) -> Result<Option<String>, EmitError> {
+        let number_to_string = smelt_stdlib::runtime_symbols::number_text::NUMBER_TO_STRING_FN;
+        let conversion = match self.mir.types.get(member) {
+            Some(Type::String | Type::PyStr) => {
+                return Ok(Some("smelt_union_arm.clone()".to_owned()));
+            }
+            Some(Type::Bool | Type::BigInt) => "smelt_union_arm.to_string()".to_owned(),
+            Some(Type::Int | Type::FixedInt(_)) => {
+                format!("{number_to_string}(*smelt_union_arm as f64)")
+            }
+            Some(Type::Float) => format!("{number_to_string}(*smelt_union_arm)"),
+            Some(Type::Class { name, .. }) => match self.stdlib_class_of_symbol(*name)? {
+                Some(smelt_stdlib::StdlibClass::Url) => "smelt_union_arm.href()".to_owned(),
+                Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
+                    "smelt_union_arm.to_text()".to_owned()
+                }
+                Some(smelt_stdlib::StdlibClass::RegExp) => {
+                    Self::regexp_literal_expr(&RustExpr::path("smelt_union_arm")).into_string()
+                }
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        Ok(Some(if self.indexes_utf16() {
+            self.text_from_string(&conversion)
+        } else {
+            conversion
+        }))
     }
 
     /// Statically known strings are emitted directly. Unknown values use the
@@ -1200,11 +1264,7 @@ impl FunctionEmitter<'_> {
                 | Type::Unknown
                 | Type::Union(_)
                 | Type::TypeParam { .. }
-                | Type::Never
-                | Type::Future(_)
-                | Type::Function(_)
-                | Type::Generator { .. }
-                | Type::GeneratorResult { .. },
+                | Type::Never,
             )
             | None => true,
             Some(Type::Optional(inner, _)) => self.mir.types.get(*inner).is_some_and(Type::is_text),
@@ -1305,13 +1365,56 @@ impl FunctionEmitter<'_> {
                     value.tight()
                 ))
             }
+            Some(Type::Dict(_, _)) if self.dict_may_convert_itself(ty) => {
+                self.dict_string_text(value, ty)?
+            }
             Some(Type::Dict(_, _) | Type::Class { .. }) => {
                 RustExpr::chain("\"[object Object]\".to_owned()")
             }
             Some(Type::JsMap(_, _)) => RustExpr::chain("\"[object Map]\".to_owned()"),
+            Some(Type::Future(_)) => RustExpr::chain("\"[object Promise]\".to_owned()"),
+            Some(Type::Generator { is_async, .. }) => RustExpr::string_literal(if *is_async {
+                "[object AsyncGenerator]"
+            } else {
+                "[object Generator]"
+            }),
+            Some(Type::GeneratorResult { .. }) => RustExpr::chain("\"[object Object]\".to_owned()"),
+            // The source of a function is not kept: the text of an erased one.
+            Some(Type::Function(_)) => {
+                RustExpr::chain("\"function () { [native code] }\".to_owned()")
+            }
             _ => return Ok(None),
         };
         Ok(Some(text))
+    }
+
+    /// Whether a record of type `ty` may hold the function `ToPrimitive` calls:
+    /// an object literal whose members are functions, in a program that
+    /// declares such a member.
+    pub(super) fn dict_may_convert_itself(&self, ty: TypeId) -> bool {
+        fn may_be_function(types: &smelt_hir::TypeInterner, ty: TypeId) -> bool {
+            match types.get(ty) {
+                Some(Type::Unknown | Type::Function(_)) => true,
+                Some(Type::Optional(inner, _)) => may_be_function(types, *inner),
+                Some(Type::Union(arms)) => arms.iter().any(|arm| may_be_function(types, *arm)),
+                _ => false,
+            }
+        }
+        self.mir.objects_convert_themselves
+            && matches!(
+                self.mir.types.get(ty),
+                Some(Type::Dict(_, value_ty)) if may_be_function(&self.mir.types, *value_ty)
+            )
+    }
+
+    /// The string of the record `value`, which may convert itself, as a Rust
+    /// `String`: its erased form answers `ToPrimitive` with the record as `this`.
+    fn dict_string_text(&self, value: &RustExpr, ty: TypeId) -> Result<RustExpr, EmitError> {
+        let erased = self.erase_rendered(&value.cloned_value(), ty)?;
+        Ok(RustExpr::chain(format!(
+            "smelt_erased_to_js_string(&{erased}).to_string_lossy()",
+            erased = erased.tight()
+        )))
     }
 
     /// The string form of the boolean or number `value` of type `ty`: a number
@@ -1416,7 +1519,11 @@ impl FunctionEmitter<'_> {
                 | Type::Tuple(_)
                 | Type::Set(_)
                 | Type::Dict(..)
-                | Type::JsMap(..),
+                | Type::JsMap(..)
+                | Type::Future(_)
+                | Type::Function(_)
+                | Type::Generator { .. }
+                | Type::GeneratorResult { .. },
             ) => self
                 .object_string_text(&self.operand_expr(operand)?, self.operand_ty(operand)?)?
                 .ok_or_else(|| EmitError::new("object type without a string form")),
@@ -1471,14 +1578,16 @@ impl FunctionEmitter<'_> {
                 } else {
                     self.erase_concrete_union_expr(&RustExpr::path("smelt_value"), *inner)?
                 };
-                let error_arm = Self::js_error_to_string_arm_text();
                 // The absent arm carries no runtime tag, so it takes the
                 // language's absent word; the present arms still distinguish
                 // `null` from `undefined`, which the tag does know.
                 let absent_text = self.absent_text_of(self.operand_ty(operand)?);
                 let null_text = self.absent_spelling().null_text();
+                let undefined_text = self
+                    .absent_spelling()
+                    .text_for(smelt_hir::Absence::Undefined);
                 Ok(text.postfix(self.carrier_format(self.carrier()?, format_args!(
-                    ".map_or_else(|| \"{absent_text}\".to_owned(), |smelt_value| match {scrutinee} {{ SmeltUnknown::Null => \"{null_text}\".to_owned(), SmeltUnknown::Undefined => \"{absent_text}\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), {error_arm}SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }})", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), scrutinee = scrutinee.delimited()
+                    ".map_or_else(|| \"{absent_text}\".to_owned(), |smelt_value| match {scrutinee} {{ SmeltUnknown::Null => \"{null_text}\".to_owned(), SmeltUnknown::Undefined => \"{undefined_text}\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }})", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), scrutinee = scrutinee.delimited()
                 ))))
             }
             // An optional PRIMITIVE stringifies its value or the absent word.
@@ -1487,7 +1596,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _))
                 if matches!(
                     self.mir.types.get(*inner),
-                    Some(Type::Bool | Type::Int | Type::Float)
+                    Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float)
                 ) =>
             {
                 Ok({
@@ -1533,9 +1642,7 @@ impl FunctionEmitter<'_> {
                     self.absent_text_of(self.operand_ty(operand)?)
                 ))
             }),
-            Some(Type::Future(_)) => Ok(RustExpr::atom(self.text_empty())),
-            Some(Type::Function(_) | Type::Generator { .. } | Type::GeneratorResult { .. })
-            | None => Ok(RustExpr::atom(self.text_empty())),
+            None => Ok(RustExpr::atom(self.text_empty())),
         }
     }
 
@@ -1862,7 +1969,28 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Converts a list containment operation to Rust text.
+    /// The pieces of `haystack.split(text)`.
+    pub(super) fn text_split_expr(
+        &self,
+        haystack_text: &RustExpr,
+        separator_text: &RustExpr,
+    ) -> RustExpr {
+        let haystack = haystack_text.delimited();
+        let separator = separator_text.delimited();
+        // `JsStr::split` answers JavaScript's cases itself: an empty separator
+        // splits into code units, and only `"".split("")` is empty.
+        RustExpr::atom(if self.indexes_utf16() {
+            format!(
+                "{{ let smelt_haystack = {haystack}; let smelt_separator = {separator}; smelt_haystack.split(&smelt_separator, usize::MAX) }}"
+            )
+        } else {
+            format!(
+                "{{ let smelt_haystack = {haystack}; let smelt_separator = {separator}; if smelt_separator.is_empty() {{ if smelt_haystack.is_empty() {{ Vec::new() }} else {{ {units} }} }} else {{ smelt_haystack.split(&smelt_separator).map(str::to_owned).collect::<Vec<_>>() }} }}",
+                units = self.string_units_text("smelt_haystack")
+            )
+        })
+    }
+
     /// Converts a string split operation to Rust text.
     ///
     /// JavaScript accepts both literal strings and `RegExp` separator values.
@@ -1889,36 +2017,23 @@ impl FunctionEmitter<'_> {
         } else if matches!(
             self.mir.types.get(self.operand_ty(separator)?),
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
-        ) {
+        ) && self
+            .concrete_union_members(self.operand_ty(separator)?)
+            .is_none()
+        {
             let separator_unknown = self.erase_concrete_union_expr(
                 &self.operand_expr(separator)?,
                 self.operand_ty(separator)?,
             )?;
             self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_haystack = {haystack_text}; match {separator_unknown} {{ SmeltUnknown::Object(smelt_object) if smelt_object.contains_key(\"source\") => SmeltRegExp::new(match smelt_object.get(\"source\").cloned() {{ Some(SmeltUnknown::String(source)) => source.to_string(), _ => String::new() }}, match smelt_object.get(\"flags\").cloned() {{ Some(SmeltUnknown::String(flags)) => flags.to_string(), _ => String::new() }}).split_string(&smelt_haystack), smelt_separator_unknown => {{ let smelt_separator = match smelt_separator_unknown {{ SmeltUnknown::Null => String::new(), SmeltUnknown::Undefined => \"undefined\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}; {split} }} }} }}", split = if self.indexes_utf16() {
+                "{{ let smelt_haystack = {haystack_text}; let smelt_pattern = {separator_unknown}; if let Some(smelt_regexp) = smelt_held_regexp(&smelt_pattern) {{ smelt_regexp.split_string(&smelt_haystack) }} else {{ match smelt_pattern {{ SmeltUnknown::Undefined => vec![smelt_haystack], smelt_separator_unknown => {{ let smelt_separator = match smelt_separator_unknown {{ SmeltUnknown::Null => \"null\".to_owned(), SmeltUnknown::Undefined => \"undefined\".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}; {split} }} }} }} }}", split = if self.indexes_utf16() {
                     "smelt_haystack.split(&JsString::from(smelt_separator), usize::MAX)".to_owned()
                 } else {
                     format!("if smelt_separator.is_empty() {{ if smelt_haystack.is_empty() {{ Vec::new() }} else {{ {} }} }} else {{ smelt_haystack.split(&smelt_separator).map(str::to_owned).collect::<Vec<_>>() }}", self.string_units_text("smelt_haystack"))
                 }, smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), haystack_text = haystack_text.delimited(), separator_unknown = separator_unknown.delimited()
             ))
-        } else if self.indexes_utf16() {
-            // `JsStr::split` answers JavaScript's cases itself: an empty
-            // separator splits into code units, and only `"".split("")` is
-            // empty.
-            let separator_text = self.string_like_operand_expr(separator, "string split")?;
-            format!(
-                "{{ let smelt_haystack = {haystack_text}; let smelt_separator = {separator_text}; smelt_haystack.split(&smelt_separator, usize::MAX) }}",
-                haystack_text = haystack_text.delimited(),
-                separator_text = separator_text.delimited()
-            )
         } else {
-            let separator_text = self.string_like_operand_expr(separator, "string split")?;
-            format!(
-                "{{ let smelt_haystack = {haystack_text}; let smelt_separator = {separator_text}; if smelt_separator.is_empty() {{ if smelt_haystack.is_empty() {{ Vec::new() }} else {{ {units} }} }} else {{ smelt_haystack.split(&smelt_separator).map(str::to_owned).collect::<Vec<_>>() }} }}",
-                units = self.string_units_text("smelt_haystack"),
-                haystack_text = haystack_text.delimited(),
-                separator_text = separator_text.delimited(),
-            )
+            self.pattern_split_expr(haystack, separator)?.into_string()
         };
         let result = RustExpr::from(if let Some(limit_operand) = limit {
             let limit_text = self.operand_expr(limit_operand)?;
@@ -2116,6 +2231,9 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Set(_)) => "\"[object Set]\".to_owned()".to_owned(),
             Some(Type::JsMap(_, _)) => "\"[object Map]\".to_owned()".to_owned(),
+            Some(Type::Dict(_, _)) if self.dict_may_convert_itself(item_ty) => self
+                .dict_string_text(&RustExpr::path("smelt_item"), item_ty)?
+                .into_string(),
             Some(Type::Dict(_, _) | Type::Class { .. }) => {
                 "\"[object Object]\".to_owned()".to_owned()
             }
@@ -2156,6 +2274,35 @@ impl FunctionEmitter<'_> {
             )));
         }
         let item_text = self.join_item_text(*item_ty, 0)?;
+        let releases = match items.local() {
+            Some(local) => self.element_read_releases(local)?,
+            None => false,
+        };
+        if releases {
+            // An element's own `toString` may change the list: each element is
+            // read when its turn comes, with no borrow held while it converts.
+            // One removed meanwhile is `undefined`, which joins as nothing.
+            let list_text = self.operand_expr(items)?;
+            self.context.note_emitted_need(Need::ListWalks);
+            let texts = format!(
+                "smelt_array.visit_slots().map(|(_, smelt_slot)| smelt_slot.as_ref().map_or_else(String::new, |smelt_item| {{ {item_text} }}))"
+            );
+            let joined = if self.indexes_utf16() {
+                format!(
+                    "JsString::join({texts}.map(JsString::from), &{separator_text})",
+                    separator_text = separator_text.tight()
+                )
+            } else {
+                format!(
+                    "{texts}.collect::<Vec<_>>().join(&{separator_text})",
+                    separator_text = separator_text.tight()
+                )
+            };
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_array = {list}; let smelt_text = {joined}; smelt_text }}",
+                list = list_text.delimited()
+            )));
+        }
         if self.indexes_utf16() {
             return Ok(RustExpr::chain(format!(
                 "JsString::join({items_text}.iter().map(|smelt_item| JsString::from({{ {item_text} }})), &{separator_text})",

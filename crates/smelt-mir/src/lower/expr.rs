@@ -10,7 +10,7 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Expr, ExprId, ExprKind, PrimitiveCastOp, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
@@ -20,7 +20,8 @@ use super::context::LoweringCtx;
 use super::late_check::IndexedReceiver;
 use super::transcribe::transcribed_op_pattern;
 use super::{
-    LowerError, LoweredMutationReceiver, MutationWriteback, lower_literal, lower_literal_as,
+    LowerError, LoweredMutationReceiver, MutationWriteback, ReadConversion, lower_literal,
+    lower_literal_as,
 };
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
@@ -105,8 +106,7 @@ impl LoweringCtx<'_> {
                 self.lower_branch(*lhs, arms, &expr)?
             }
             ExprKind::BinOp { op, lhs, rhs } => {
-                let lhs_operand = self.lower_expr(*lhs)?;
-                let rhs_operand = self.lower_expr(*rhs)?;
+                let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
                 self.assign_temp(
                     expr.ty,
                     expr.span,
@@ -114,6 +114,24 @@ impl LoweringCtx<'_> {
                         op: *op,
                         lhs: lhs_operand,
                         rhs: rhs_operand,
+                    },
+                )?
+            }
+            ExprKind::PrimitiveCast { op, operand } if op.converts_objects() => {
+                self.lower_object_conversion(*op, *operand, &expr)?
+            }
+            ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand,
+            } => {
+                let value = self.number_conversion_operand(*operand)?;
+                let lowered_operand = self.lower_expr(value)?;
+                self.assign_temp(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PrimitiveCast {
+                        op: PrimitiveCastOp::ToJsNumber,
+                        operand: lowered_operand,
                     },
                 )?
             }
@@ -349,13 +367,21 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::TypeAssert { value } => {
-                let source_ty = self.hir_expr(*value)?.ty;
+                let source = self.hir_expr(*value)?;
+                let source_ty = source.ty;
+                // A read of a member, or the value a compound write stored there.
+                let reads_member = matches!(
+                    source.kind,
+                    ExprKind::Field { .. }
+                        | ExprKind::Index { .. }
+                        | ExprKind::Block(_)
+                        | ExprKind::GlobalSet { .. }
+                );
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
-                if self.current_exception_handler().is_some()
-                    && self.union_drops_arm(source_ty, expr.ty)
-                {
+                let drops_arm = self.union_drops_arm(source_ty, expr.ty);
+                let narrowed = if self.current_exception_handler().is_some() && drops_arm {
                     self.place_source_call_op(
                         expr.ty,
                         expr.span,
@@ -366,7 +392,38 @@ impl LoweringCtx<'_> {
                     )?
                 } else {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
+                };
+                if reads_member
+                    && drops_arm
+                    && let Some(temp) = narrowed.local()
+                {
+                    self.narrowed_reads.push((temp, source_ty));
                 }
+                narrowed
+            }
+            ExprKind::MethodReceiver {
+                receiver,
+                method,
+                callee,
+            } => {
+                let value = self.lower_expr(*receiver)?;
+                // The check and the operation read one value.
+                let value = if value.local().is_some() {
+                    value
+                } else {
+                    self.assign_temp(expr.ty, expr.span, Rvalue::Use(value))?
+                };
+                let nothing = self.krate.types.intern_late(Type::UNDEFINED);
+                self.place_source_call_op(
+                    nothing,
+                    expr.span,
+                    Rvalue::MethodCheck {
+                        receiver: value.clone(),
+                        method: method.clone(),
+                        callee: callee.clone(),
+                    },
+                )?;
+                value
             }
             ExprKind::ListPush { list, item } => {
                 let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
@@ -1106,9 +1163,10 @@ impl LoweringCtx<'_> {
         let Some(name) = self.krate.symbols.get(function.name) else {
             return Err(self.error("callee has an unknown symbol", Some(expr.span)));
         };
-        if name == smelt_hir::CONSOLE_LOG_SYMBOL {
+        if name == smelt_hir::CONSOLE_LOG_SYMBOL || name == smelt_hir::CONSOLE_ERROR_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::ConsoleLog {
                 absent: AbsentSpelling::of(self.source_language(expr.span)),
+                stderr: name == smelt_hir::CONSOLE_ERROR_SYMBOL,
             }))
         } else if name == smelt_hir::CONSOLE_WRITE_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::ConsoleWrite))
@@ -1453,9 +1511,9 @@ impl LoweringCtx<'_> {
     ///
     /// with the fallback lowered inside the first arm only. The second is a plain
     /// read, which the emitter narrows (`Optional<T>` to `T` or to the erased
-    /// value, or the value as is). Only those result shapes take the branch; any
-    /// other (a widened union, an element read whose absence is not an `Option`)
-    /// keeps the eager form.
+    /// value, or the value as is). Where the result is wider than `T` (the union
+    /// `T | F`), it reads the `T` first, which then enters the result as itself.
+    /// An element read whose absence is not an `Option` keeps the eager form.
     ///
     /// `absent` names the operation: `null` (either absence) for `??`,
     /// `undefined` for a parameter default.
@@ -1479,13 +1537,18 @@ impl LoweringCtx<'_> {
         };
         let optional_ty = self.mir_local(*local)?.ty;
         let optional_shape = self.krate.types.get(optional_ty);
-        let shapes_agree = if let Some(Type::Optional(inner, _)) = optional_shape {
-            *inner == ty || optional_ty == ty || erases
-        } else {
-            optional_shape == Some(&Type::Unknown)
-                && self.krate.types.get(ty) == Some(&Type::Unknown)
-        };
-        if !shapes_agree {
+        // The type the present arm reads before the value enters a wider result.
+        let mut narrowed = None;
+        if let Some(Type::Optional(inner, _)) = optional_shape {
+            if !(*inner == ty || optional_ty == ty || erases) {
+                let base =
+                    smelt_hir::type_normalize::peel_optional(&self.krate.types, optional_ty).0;
+                if self.krate.types.get(base) == Some(&Type::Unknown) {
+                    return Ok(None);
+                }
+                narrowed = (base != ty).then_some(base);
+            }
+        } else if optional_shape != Some(&Type::Unknown) || !erases {
             return Ok(None);
         }
         // Read by both the test and an arm, so never moved.
@@ -1526,9 +1589,13 @@ impl LoweringCtx<'_> {
             .then_some(self.current_block);
 
         self.switch_to(present_block);
+        let present = match narrowed {
+            Some(base) => self.assign_temp(base, span, Rvalue::Use(read))?,
+            None => read,
+        };
         self.block_mut()?.statements.push(Statement::Assign {
             dest,
-            value: Rvalue::Use(read),
+            value: Rvalue::Use(present),
         });
         let present_tail = self.current_block;
 
@@ -1695,7 +1762,7 @@ impl LoweringCtx<'_> {
         ty: TypeId,
         span: Span,
         value: Rvalue,
-        writeback: MutationWriteback,
+        writeback: Option<MutationWriteback>,
     ) -> Result<Operand, LowerError> {
         let operand = self.assign_temp(ty, span, value)?;
         self.write_back_mutation_receiver(writeback)?;
@@ -1708,8 +1775,11 @@ impl LoweringCtx<'_> {
         expr_id: ExprId,
     ) -> Result<LoweredMutationReceiver, LowerError> {
         let expr = self.hir_expr(expr_id)?.clone();
-        // The mutation has to reach the local, so this is no read to snapshot.
-        if let ExprKind::Local(local) = expr.kind {
+        // The mutation has to reach the local, so this is no read to snapshot,
+        // unless a later operand replaces the object the local holds.
+        if let ExprKind::Local(local) = expr.kind
+            && !self.volatile_locals.is_replaced(self.body.id, expr_id)
+        {
             return Ok((self.local_read(local, &expr)?, None));
         }
         if !matches!(
@@ -1725,7 +1795,7 @@ impl LoweringCtx<'_> {
             return Ok((self.lower_expr(expr_id)?, None));
         }
 
-        let (place, writebacks) = self.lower_place(expr_id)?;
+        let (place, writebacks) = self.lower_mutated_place(expr_id)?;
         // A bare local is mutated in place -- unless the receiver ASSERTS it
         // at another type (`callbacks.push(..)` on an `Optional<List<T>>` local
         // proved present), in which case it takes the copy-and-write-back
@@ -1761,11 +1831,6 @@ impl LoweringCtx<'_> {
         } else {
             self.mutated_place_copy(&expr, &place)?
         };
-        // The receiver's OWN base may itself have been a projection copied into
-        // a temporary (`a.b.list.push(x)`); those inner levels commit first, so
-        // this receiver's writeback lands in a base that is still live. The
-        // mutation arms replay the returned entry after the mutation statement.
-        self.write_back_place_receivers(writebacks)?;
         // The place's own type, when the receiver asserts another one.
         let mut place_expr = &expr;
         while let ExprKind::TypeAssert { value }
@@ -1774,10 +1839,15 @@ impl LoweringCtx<'_> {
         {
             place_expr = self.hir_expr(*value)?;
         }
-        let place_ty = Some(place_expr.ty).filter(|ty| *ty != expr.ty);
+        let asserted_from = Some(place_expr.ty).filter(|ty| *ty != expr.ty);
         Ok((
             Operand::Copy(Place::Local(local)),
-            Some((place, local, place_ty)),
+            Some(MutationWriteback {
+                place,
+                local,
+                asserted_from,
+                outer: writebacks,
+            }),
         ))
     }
 
@@ -1872,54 +1942,128 @@ impl LoweringCtx<'_> {
         })
     }
 
-    /// Commits every copied projection of a place write back through its own
-    /// place, INNERMOST FIRST.
+    /// Commits the copied projections of a place write back through their own
+    /// places, INNERMOST FIRST, up to the first shared handle that is the object
+    /// its place holds.
     ///
-    /// `PlaceWritebacks` explains why the copies exist and why they must be
-    /// committed. Innermost first is what makes a nested receiver work: the
-    /// entries were pushed outermost-to-innermost as the projection was walked
-    /// down, and committing `a.b.c` before `a.b` would store a stale `a.b`.
+    /// `PlaceWritebacks` explains which copies are committed. Innermost first is
+    /// what makes a nested receiver work: committing `a.b` before `a.b.c` would
+    /// store a stale `a.b`.
     pub(super) fn write_back_place_receivers(
         &mut self,
         writebacks: super::PlaceWritebacks,
     ) -> Result<(), LowerError> {
         for (target, local) in writebacks.into_iter().rev() {
-            match target {
-                super::WritebackTarget::Place(place) => {
-                    self.block_mut()?.statements.push(Statement::AssignPlace {
-                        place,
-                        value: Rvalue::Use(Operand::Copy(Place::Local(local))),
-                    });
+            let copy = Operand::Copy(Place::Local(local));
+            let is_shared = self.is_shared_local(local);
+            let conversion = self.target_conversion(&target);
+            let value = match conversion {
+                ReadConversion::Never if is_shared => break,
+                ReadConversion::ThroughView if is_shared => Rvalue::StoreBack(copy),
+                ReadConversion::Never | ReadConversion::ThroughView | ReadConversion::Always => {
+                    Rvalue::Use(copy)
                 }
-                super::WritebackTarget::Global(global) => {
-                    let decl = self
-                        .function
-                        .locals
-                        .get(usize::try_from(local.0).unwrap_or(usize::MAX))
-                        .ok_or_else(|| {
-                            self.error("a global writeback names an unknown local", None)
-                        })?;
-                    let (ty, span) = (decl.ty, decl.span);
-                    self.assign_temp(
-                        ty,
-                        span,
-                        Rvalue::GlobalSet {
-                            global,
-                            value: Operand::Copy(Place::Local(local)),
-                        },
-                    )?;
-                }
+            };
+            self.commit_copy(target, local, value)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::write_back_place_receivers`] after an assignment to `place`.
+    ///
+    /// A module binding assigned as a whole is assigned through a copy
+    /// (`lower_place`), which then holds another object: it is stored whatever
+    /// its type shares.
+    pub(super) fn commit_assignment(
+        &mut self,
+        place: &Place,
+        mut writebacks: super::PlaceWritebacks,
+    ) -> Result<(), LowerError> {
+        if let Some((target, copy)) =
+            writebacks.pop_if(|(_, copy)| matches!(place, Place::Local(root) if root == copy))
+        {
+            self.commit_copy(target, copy, Rvalue::Use(Operand::Copy(Place::Local(copy))))?;
+        }
+        self.write_back_place_receivers(writebacks)
+    }
+
+    /// How reading `target` handed out the copy that commits to it.
+    fn target_conversion(&self, target: &super::WritebackTarget) -> ReadConversion {
+        let types = &self.krate.types;
+        let super::WritebackTarget::Place(Place::Field { base, .. } | Place::Index { base, .. }) =
+            target
+        else {
+            return ReadConversion::Never;
+        };
+        let Some(decl) = self.function.locals.get(base.index()) else {
+            return ReadConversion::Never;
+        };
+        let base_ty = smelt_hir::type_normalize::peel_optional(types, decl.ty).0;
+        if self
+            .volatile_locals
+            .erased_receivers()
+            .member_read_can_throw(types, base_ty)
+        {
+            ReadConversion::Always
+        } else if crate::shared_storage::may_be_view(types, base_ty) {
+            ReadConversion::ThroughView
+        } else {
+            ReadConversion::Never
+        }
+    }
+
+    /// Stores `value`, the copy `local` of what `target` held, into `target`.
+    fn commit_copy(
+        &mut self,
+        target: super::WritebackTarget,
+        local: LocalId,
+        value: Rvalue,
+    ) -> Result<(), LowerError> {
+        match target {
+            super::WritebackTarget::Place(place) => {
+                self.block_mut()?
+                    .statements
+                    .push(Statement::AssignPlace { place, value });
+            }
+            super::WritebackTarget::Global(global) => {
+                let decl =
+                    self.function.locals.get(local.index()).ok_or_else(|| {
+                        self.error("a global writeback names an unknown local", None)
+                    })?;
+                let (ty, span) = (decl.ty, decl.span);
+                self.assign_temp(
+                    ty,
+                    span,
+                    Rvalue::GlobalSet {
+                        global,
+                        value: Operand::Copy(Place::Local(local)),
+                    },
+                )?;
             }
         }
         Ok(())
     }
 
-    /// Writes a mutated temporary collection back through its original place.
+    /// Whether a write through `local`, a copy, reaches the value it copies.
+    fn is_shared_local(&self, local: LocalId) -> bool {
+        self.function
+            .locals
+            .get(local.index())
+            .is_some_and(|decl| crate::shared_storage::is_shared_handle(&self.krate.types, decl.ty))
+    }
+
+    /// Makes a mutation of a temporary collection reach its original place.
     pub(super) fn write_back_mutation_receiver(
         &mut self,
-        writeback: MutationWriteback,
+        writeback: Option<MutationWriteback>,
     ) -> Result<(), LowerError> {
-        let Some((place, local, asserted_from)) = writeback else {
+        let Some(MutationWriteback {
+            place,
+            local,
+            asserted_from,
+            mut outer,
+        }) = writeback
+        else {
             return Ok(());
         };
         // A list mutated through an assertion at another element type
@@ -1956,7 +2100,7 @@ impl LoweringCtx<'_> {
                     mutate: true,
                 },
             )?;
-            return Ok(());
+            return self.write_back_place_receivers(outer);
         }
         // The same, through an assertion of an ERASED value
         // (`(er as unknown[]).push(x)` with `er: unknown`): the erased array
@@ -1980,13 +2124,26 @@ impl LoweringCtx<'_> {
                 unwind: self.current_exception_handler(),
             })?;
             self.switch_to(target);
-            return Ok(());
+            return self.write_back_place_receivers(outer);
         }
-        self.block_mut()?.statements.push(Statement::AssignPlace {
-            place,
-            value: Rvalue::Use(Operand::Copy(Place::Local(local))),
+        // Asserted at another type than the present value of the place's own, the
+        // temporary is a converted copy, whatever its representation.
+        let is_converted = asserted_from.is_some_and(|place_ty| {
+            let present = smelt_hir::type_normalize::peel_optional(&self.krate.types, place_ty).0;
+            self.function
+                .locals
+                .get(local.index())
+                .is_none_or(|decl| decl.ty != present)
         });
-        Ok(())
+        if is_converted {
+            self.block_mut()?.statements.push(Statement::AssignPlace {
+                place: place.clone(),
+                value: Rvalue::Use(Operand::Copy(Place::Local(local))),
+            });
+            return self.commit_assignment(&place, outer);
+        }
+        outer.push((super::WritebackTarget::Place(place), local));
+        self.write_back_place_receivers(outer)
     }
 
     /// Materializes an operand into a local so it can be used as a MIR place base.

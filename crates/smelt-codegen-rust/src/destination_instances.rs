@@ -234,7 +234,7 @@ pub(crate) fn wider_arguments(
                 &[declared],
                 &[Some(candidate)],
                 call.spelled,
-                &|_| false,
+                &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
             );
             let found = returned
                 .iter()

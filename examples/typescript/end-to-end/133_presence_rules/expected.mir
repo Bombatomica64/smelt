@@ -15,12 +15,11 @@ fn segments (FuncId(0)) -> List<String>
     %10 temp: usize
     %11 temp: Bool
     %12 temp: Float
-    %13 temp: Float
-    %14 temp: Bool
+    %13 temp: Bool
+    %14 temp: String
     %15 temp: String
     %16 temp: String
-    %17 temp: String
-    %18 temp: Float
+    %17 temp: Float
   bb0:
     %1 = string_split move %0, "/", _
     %2 = []
@@ -32,26 +31,26 @@ fn segments (FuncId(0)) -> List<String>
     %11 = copy %9 < move %10
     switch move %11 ? bb2 : bb4
   bb2:
-    %4 = copy %1[copy %9]
+    %4 = copy %1[copy %9]!inb
     %5 = move %3 + 1.0
     %3 = copy %5
     %6 = copy %1[copy %5]
-    %14 = move %6 == undefined
-    switch move %14 ? bb5 : bb6
+    %13 = move %6 == undefined
+    switch move %13 ? bb5 : bb6
   bb3:
     %9 = copy %9 + 1
     goto bb1
   bb4:
     return move %2
   bb5:
-    %16 = "" + move %4
-    %15 = move %16 + "<last>"
+    %15 = "" + move %4
+    %14 = move %15 + "<last>"
     goto bb7
   bb6:
-    %15 = move %4
+    %14 = move %4
     goto bb7
   bb7:
-    %18 = list_push copy %2, move %15
+    %17 = list_push copy %2, move %14
     goto bb3
 
 fn pick (FuncId(1)) -> String
@@ -115,10 +114,9 @@ fn buckets (FuncId(3)) -> String
     %14 = copy %12 < move %13
     switch move %14 ? bb2 : bb4
   bb2:
-    %1 = copy %11[copy %12]
+    %1 = copy %11[copy %12]!inb
     %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
-    %4 = undefined
     %17 = copy %0?.[copy %2]
     %18 = move %17 != none
     %19 = !move %18
@@ -299,7 +297,7 @@ fn main (FuncId(7)) -> None
     %43 = external_new9("^a(?=/next)", "")
     %44 = external_new9("x/y", "")
     %45 = primitive_cast_string move %44
-    %46 = call @console_log(copy %43.field40, move %45) -> bb25
+    %46 = call @console_log(copy %43.field39, move %45) -> bb25
   bb25:
     return undefined
 

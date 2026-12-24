@@ -66,14 +66,14 @@ module examples/typescript/end-to-end/32_url_search_params/input.ts (ModuleId(0)
     #57: None = call #56(#55)
     #58: URLSearchParams = %0
     #59: List<String> = url_search_params_keys #58
-    #60: List<String> = []
-    #61: List<String> = list_concat #59, #60
-    #62: String = ","
-    #63: String = string_join #61, #62
-    #64: None = @7(console_log)
-    #65: None = call #64(#63)
-    #66: URLSearchParams = %0
-    #67: List<(String, String)> = url_search_params_entries #66
+    #60: Generator<String, None, None> = list_iterator values #59
+    #61: String = ","
+    #62: String = string_join #59, #61
+    #63: None = @7(console_log)
+    #64: None = call #63(#62)
+    #65: URLSearchParams = %0
+    #66: List<(String, String)> = url_search_params_entries #65
+    #67: Generator<(String, String), None, None> = list_iterator values #66
     #68: (String, String) = %1
     #69: Float = 0.0
     #70: String = tuple_index #68, 0
@@ -96,11 +96,11 @@ module examples/typescript/end-to-end/32_url_search_params/input.ts (ModuleId(0)
     s9: #50
     s10: #52
     s11: #57
-    s12: #65
+    s12: #64
     s13: let %2: String = #70
     s14: let %3: String = #72
     s15: #76
-    s16: for %1 in #67 BlockId(1)
+    s16: for %1 in #66 BlockId(1)
 
 interned types
   t0 = String
@@ -110,5 +110,7 @@ interned types
   t4 = List<String>
   t5 = Bool
   t6 = Float
-  t7 = (String, String)
-  t8 = List<(String, String)>
+  t7 = Generator<String, None, None>
+  t8 = (String, String)
+  t9 = List<(String, String)>
+  t10 = Generator<(String, String), None, None>

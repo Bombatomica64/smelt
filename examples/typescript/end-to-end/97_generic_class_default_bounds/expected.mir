@@ -25,7 +25,7 @@ fn push (FuncId(1)) -> Chain<T>
   bb0:
     %2 = copy %0.field5
     %3 = list_push copy %2, copy %1
-    %0.field5 = move %2
+    %0.field5 = store_back move %2
     %0.field4 = move %1
     return move %0
 
@@ -33,9 +33,9 @@ fn new (FuncId(2)) -> Track<T>
   locals
     %0 user this: Track<T>
     %1 param chain: Chain<T>
+    %2 temp: Chain<T>
   bb0:
-    %0 = struct7 {}
-    %0.field10 = move %1
+    %0 = struct7 {field10: move %1}
     return move %0
 
 fn latest (FuncId(3)) -> T
@@ -90,7 +90,6 @@ fn main (FuncId(4)) -> None throws
     %12 = call fn2<#8 = type 10>(move %11) -> bb8
   bb8:
     %1 = move %12
-    %13 = copy %1.field10
     %14 = call fn1(copy %1.field10, "b") -> bb9
   bb9:
     %15 = call fn3(copy %1) -> bb10

@@ -386,8 +386,12 @@ pub(super) fn for_each_emitted_body(
     }
     for class in &mir.classes {
         for body in class_bodies(mir, context, class)? {
-            // The class's own methods are among the functions above.
-            if !matches!(body.role, ClassBodyRole::Own) {
+            // The class's own methods are among the functions above, except one
+            // that runs an ancestor's body on this class's receiver.
+            if !matches!(
+                (&body.role, &body.function),
+                (ClassBodyRole::Own, std::borrow::Cow::Borrowed(_))
+            ) {
                 enter(&FunctionEmitter::for_class_body(
                     mir, context, &body, class.name,
                 )?)?;

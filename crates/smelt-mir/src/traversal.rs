@@ -90,7 +90,7 @@ macro_rules! walk_rvalue_operands {
         => $display:tt;
     )*) => {
     match $rvalue {
-        Self::Use(operand) => $visit(operand),
+        Self::Use(operand) | Self::StoreBack(operand) => $visit(operand),
         Self::DictEntryPush { entry, item, .. } => {
             $visit(entry);
             $visit(item);
@@ -134,6 +134,9 @@ macro_rules! walk_rvalue_operands {
         Self::GlobalGet { .. } => {}
         Self::GlobalSet { value, .. } => {
             $visit(value);
+        }
+        Self::GlobalTextPush { piece, .. } => {
+            $visit(piece);
         }
         Self::Unary { operand, .. } => $visit(operand),
         Self::Struct { fields, .. } => {
@@ -202,6 +205,7 @@ macro_rules! define_rvalue_is_fallible {
                     // them throws. Listed, not `_`, so a new variant must
                     // state its fallibility here.
                     Self::Use(..)
+                    | Self::StoreBack(..)
                     | Self::DictEntryPush { .. }
                     | Self::GeneratorYield { .. }
                     | Self::List(..)
@@ -218,6 +222,7 @@ macro_rules! define_rvalue_is_fallible {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::Await(..) => false,
                 }
             }
@@ -257,6 +262,7 @@ macro_rules! define_rvalue_mutated_receiver {
                     // mutate no collection operand. Listed, not `_`, so a new
                     // variant must state what it mutates here.
                     Self::Use(..)
+                    | Self::StoreBack(..)
                     | Self::GeneratorYield { .. }
                     | Self::List(..)
                     | Self::Set(..)
@@ -272,6 +278,7 @@ macro_rules! define_rvalue_mutated_receiver {
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
                     | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
                     | Self::Await(..) => None,
                 }
             }
@@ -320,6 +327,7 @@ macro_rules! define_rvalue_runs_source_code {
                     | Self::Await(..)
                     | Self::GeneratorYield { .. } => true,
                     Self::Use(..)
+                    | Self::StoreBack(..)
                     | Self::DictEntryPush { .. }
                     | Self::List(..)
                     | Self::Set(..)
@@ -330,7 +338,8 @@ macro_rules! define_rvalue_runs_source_code {
                     | Self::Struct { .. }
                     | Self::Closure { .. }
                     | Self::GlobalGet { .. }
-                    | Self::GlobalSet { .. } => false,
+                    | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. } => false,
                 }
             }
         }
@@ -372,6 +381,14 @@ impl Operand {
     /// The place this operand reads, if it reads one.
     #[must_use]
     pub const fn place(&self) -> Option<&Place> {
+        match self {
+            Self::Copy(place) | Self::Move(place) => Some(place),
+            Self::Const(_) => None,
+        }
+    }
+
+    /// The place this operand reads, in rewritable form; see [`Self::place`].
+    pub const fn place_mut(&mut self) -> Option<&mut Place> {
         match self {
             Self::Copy(place) | Self::Move(place) => Some(place),
             Self::Const(_) => None,
@@ -576,6 +593,17 @@ impl Statement {
             }
             | Self::DictEntryUpdate { current: local, .. } => Some(*local),
             Self::AssignPlace { .. } | Self::StorageLive(_) => None,
+        }
+    }
+
+    /// The local that holds [`Self::value`] once the statement ran, whichever
+    /// of the two assignments stores it. A dictionary update defines
+    /// `current` but stores its value in the entry, so it answers `None`.
+    #[must_use]
+    pub const fn assigned_local(&self) -> Option<LocalId> {
+        match self {
+            Self::Assign { .. } | Self::AssignPlace { .. } => self.defs(),
+            Self::DictEntryUpdate { .. } | Self::StorageLive(_) => None,
         }
     }
 
@@ -803,6 +831,14 @@ impl crate::Mir {
             .iter()
             .map(MirFunction::as_mir_body)
             .chain(self.closures.iter().map(MirClosure::as_mir_body))
+    }
+
+    /// [`Self::bodies`], mutably.
+    pub fn bodies_mut(&mut self) -> impl Iterator<Item = MirBodyMut<'_>> {
+        self.functions
+            .iter_mut()
+            .map(MirFunction::as_mir_body_mut)
+            .chain(self.closures.iter_mut().map(MirClosure::as_mir_body_mut))
     }
 
     /// The body `owner` names, if it is in range.

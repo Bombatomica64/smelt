@@ -43,6 +43,9 @@ use crate::{classify::SlotOwner, generic_bindings::visit_type_params, id_index};
 pub(crate) struct MissingElements {
     /// Each such function, directly or through one it calls.
     makers: HashSet<FuncId>,
+    /// Each element type a list or dictionary may be read or left empty at,
+    /// with the function that does.
+    unfound: Vec<(FuncId, TypeId)>,
 }
 
 impl MissingElements {
@@ -56,6 +59,10 @@ impl MissingElements {
             .collect();
         let mut found = Self {
             makers: HashSet::new(),
+            unfound: searched
+                .iter()
+                .flat_map(|(id, search)| search.unfound.iter().map(|ty| (*id, *ty)))
+                .collect(),
         };
         loop {
             let known = found.makers.len();
@@ -74,6 +81,12 @@ impl MissingElements {
     /// them: a function that keeps one parameter for its text types the others.
     pub(crate) fn held_by(&self, function: &MirFunction) -> bool {
         self.makers.contains(&function.id)
+    }
+
+    /// The element types of which a missing value may be needed, each with the
+    /// function that needs it.
+    pub(crate) fn unfound(&self) -> &[(FuncId, TypeId)] {
+        &self.unfound
     }
 
     /// Whether the searched function makes a missing value or calls a maker.
@@ -97,6 +110,8 @@ struct Search<'mir> {
     makes: bool,
     /// The functions whose missing value would reach it.
     calls: HashSet<FuncId>,
+    /// The element types it needs a missing value of.
+    unfound: HashSet<TypeId>,
     /// The closures already searched.
     seen: HashSet<u32>,
 }
@@ -109,6 +124,7 @@ impl<'mir> Search<'mir> {
             asserted,
             makes: false,
             calls: HashSet::new(),
+            unfound: HashSet::new(),
             seen: HashSet::new(),
         };
         search.body(function.as_mir_body(), function.return_ty, &HashSet::new());
@@ -277,6 +293,26 @@ impl<'mir> Search<'mir> {
         self.makes |= self
             .held_type(body, base)
             .is_some_and(|held| self.mentions(held));
+        self.may_leave_unfound(body, base);
+    }
+
+    /// Record that an element of the container `local` holds, or of each one its
+    /// union does, may not be there.
+    fn may_leave_unfound(&mut self, body: MirBody<'_>, local: LocalId) {
+        let Some(decl) = body.local_decl(local) else {
+            return;
+        };
+        let held = |ty: TypeId| match self.mir.types.get(ty) {
+            Some(Type::List(held) | Type::Dict(_, held) | Type::JsMap(_, held)) => Some(*held),
+            _ => None,
+        };
+        match self.mir.types.get(decl.ty) {
+            Some(Type::Union(arms)) => {
+                self.unfound
+                    .extend(arms.iter().filter_map(|arm| held(*arm)));
+            }
+            _ => self.unfound.extend(held(decl.ty)),
+        }
     }
 
     /// What `statement` does beyond its reads.
@@ -290,6 +326,9 @@ impl<'mir> Search<'mir> {
                     return;
                 };
                 // A write past the end, or of the length, leaves a gap.
+                if !matches!(place, Place::Local(_)) {
+                    self.may_leave_unfound(body, *base);
+                }
                 self.makes |= !matches!(place, Place::Local(_))
                     && self.local_mentions(body, *base)
                     && body
@@ -339,8 +378,17 @@ impl<'mir> Search<'mir> {
             .any(|operand| self.unknown_function(body, operand, own));
         self.makes |=
             self.stores_absence(body, value, dest) || self.literal_loses_absence(body, value, dest);
-        let leaves_gaps = matches!(value, Rvalue::ListFromLength { .. });
-        self.makes |= (runs_unknown_code || leaves_gaps) && self.local_mentions(body, dest);
+        // The list whose length is set, which may leave a gap at its end.
+        let sized = if let Rvalue::ListResize { list, .. } = value {
+            list.local()
+        } else {
+            matches!(value, Rvalue::ListFromLength { .. }).then_some(dest)
+        };
+        if let Some(list) = sized {
+            self.may_leave_unfound(body, list);
+        }
+        self.makes |= sized.is_some_and(|list| self.local_mentions(body, list))
+            || (runs_unknown_code && self.local_mentions(body, dest));
     }
 
     /// The calls among the terminators.
@@ -501,12 +549,7 @@ fn entering_guard(
     blocks: &[BasicBlock],
     target: BlockId,
 ) -> Option<(LocalId, LocalId)> {
-    let mut entries = blocks.iter().filter(|block| {
-        block
-            .terminator
-            .as_ref()
-            .is_some_and(|end| end.successors().contains(&target))
-    });
+    let mut entries = smelt_mir::flow_graph::blocks_into(blocks, target);
     let from = entries.next()?;
     if entries.next().is_some() {
         return None;

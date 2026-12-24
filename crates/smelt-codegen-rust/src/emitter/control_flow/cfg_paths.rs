@@ -19,7 +19,7 @@ impl FunctionEmitter<'_> {
         &self,
         terminator: &Terminator,
     ) -> Vec<smelt_mir::BlockId> {
-        let mut successors = control_flow_successors(terminator);
+        let mut successors = terminator.successors();
         successors.retain(|block| !self.flow.catch_is_open(*block));
         successors
     }
@@ -100,26 +100,13 @@ impl FunctionEmitter<'_> {
     /// Returns the blocks that strictly dominate `header`.
     ///
     /// A block `d` strictly dominates `header` when `d != header` and every path
-    /// from the function entry to `header` passes through `d`; equivalently, the
-    /// entry cannot reach `header` while avoiding `d`. Used by
-    /// [`Self::compound_while`] to distinguish a real loop back-edge (which
-    /// re-enters the header from inside the loop, avoiding every strict
-    /// dominator) from an enclosing loop's edge that merely flows forward into
-    /// the header through one of its dominators.
-    pub(super) fn strict_dominators(&self, header: smelt_mir::BlockId) -> Vec<smelt_mir::BlockId> {
+    /// from the function entry to `header` passes through `d`.
+    fn strict_dominators(&self, header: smelt_mir::BlockId) -> Vec<smelt_mir::BlockId> {
         self.function
             .blocks
             .iter()
             .map(|candidate| candidate.id)
-            .filter(|&candidate| {
-                candidate != header
-                    && !self.block_reaches_target_avoiding(
-                        self.function.entry,
-                        header,
-                        &[candidate],
-                        &mut BlockIdSet::default(),
-                    )
-            })
+            .filter(|&candidate| candidate != header && self.dominates(candidate, header))
             .collect()
     }
 
@@ -196,6 +183,9 @@ impl FunctionEmitter<'_> {
     /// every path) places no constraint, so `if (b) return; rest` joins at
     /// `rest`. `stop` itself is always a candidate — the region ends there.
     ///
+    /// An edge to an open loop's header, latch or exit is a jump out of the
+    /// region: it diverges, and no path goes on through it.
+    ///
     /// `None` when both arms diverge (there is nothing to rejoin, the plain
     /// switch emission is right) or when an arm can cycle back to the switch
     /// block itself: that is a loop edge this forward-region rule does not
@@ -206,12 +196,16 @@ impl FunctionEmitter<'_> {
         arms: &[smelt_mir::BlockId],
         stop: smelt_mir::BlockId,
     ) -> Result<Option<smelt_mir::BlockId>, EmitError> {
+        let mut jumps = self.flow.open_loop_boundaries();
+        jumps.retain(|block| *block != stop);
+        let mut leaves = jumps.clone();
+        leaves.push(stop);
         let mut continuing = Vec::new();
         for arm in arms.iter().copied() {
             if self.block_reaches_target_avoiding(
                 arm,
                 switch_block,
-                &[stop],
+                &leaves,
                 &mut BlockIdSet::default(),
             ) {
                 return Ok(None);
@@ -229,7 +223,7 @@ impl FunctionEmitter<'_> {
         let mut seen = BlockIdSet::default();
         let mut work = continuing.clone();
         while let Some(block_id) = work.pop() {
-            if block_id == stop || !seen.insert(block_id) {
+            if leaves.contains(&block_id) || !seen.insert(block_id) {
                 continue;
             }
             candidates.push(block_id);
@@ -237,18 +231,23 @@ impl FunctionEmitter<'_> {
                 work.extend(self.continuing_successors(terminator));
             }
         }
+        let past = |candidate: smelt_mir::BlockId| {
+            let mut avoid = jumps.clone();
+            avoid.push(candidate);
+            avoid
+        };
         let post_dominates = |candidate: smelt_mir::BlockId| {
             candidate == stop
                 || continuing.iter().all(|arm| {
                     self.block_reaches_target_avoiding(
                         *arm,
                         candidate,
-                        &[stop],
+                        &leaves,
                         &mut BlockIdSet::default(),
                     ) && !self.block_reaches_target_avoiding(
                         *arm,
                         stop,
-                        &[candidate],
+                        &past(candidate),
                         &mut BlockIdSet::default(),
                     )
                 })
@@ -263,15 +262,15 @@ impl FunctionEmitter<'_> {
                     || self.block_reaches_target_avoiding(
                         *candidate,
                         *other,
-                        &[],
+                        &jumps,
                         &mut BlockIdSet::default(),
                     )
             })
         }))
     }
 
-    /// Return whether every path from `block_id` returns, throws or is
-    /// unreachable WITHOUT first reaching `stop`.
+    /// Return whether every path from `block_id` returns, throws, jumps to an
+    /// open loop or is unreachable WITHOUT first reaching `stop`.
     ///
     /// [`Self::block_eventually_terminates`] asks the same question of the
     /// whole remaining function, so an arm that merely continues to a join
@@ -288,6 +287,9 @@ impl FunctionEmitter<'_> {
         if self.flow.catch_is_open(block_id) {
             return Ok(true);
         }
+        if block_id != stop && self.flow.open_loop_boundaries().contains(&block_id) {
+            return Ok(true);
+        }
         if block_id == stop || !visiting.insert(block_id) {
             return Ok(false);
         }
@@ -301,7 +303,7 @@ impl FunctionEmitter<'_> {
             // must diverge.
             Some(terminator @ (Terminator::Call { .. } | Terminator::Await { .. })) => {
                 let mut all = true;
-                for next in control_flow_successors(terminator) {
+                for next in terminator.successors() {
                     all = all && self.block_diverges_before(next, stop, visiting)?;
                 }
                 all
@@ -324,74 +326,6 @@ impl FunctionEmitter<'_> {
                 }
                 all
             }
-            None => false,
-        };
-        visiting.remove(&block_id);
-        Ok(result)
-    }
-
-    /// Return true when no path out of `block_id` ever FALLS OUT of the region
-    /// it starts — every path either returns, throws, or loops forever.
-    ///
-    /// This is [`Self::block_eventually_terminates`] with one difference, and
-    /// the difference is the whole point: a back edge answers `true` here
-    /// instead of `false`. `block_eventually_terminates` asks "does control
-    /// reach a `return`?", and for that question a cycle it cannot prove exits
-    /// must answer `false`. The question asked HERE is "does control escape this
-    /// region and rejoin a continuation?", and a path that goes round a loop has
-    /// not escaped — it is still inside the region, so it says nothing either
-    /// way and must not veto the answer.
-    ///
-    /// That distinction matters because `block_eventually_terminates` requires
-    /// BOTH arms of a `Switch` to terminate, so a single loop anywhere in a
-    /// region — a loop header IS a `Switch` whose body edge cycles back —
-    /// poisons the whole region to `false`. A `for` loop that ends in `return`
-    /// is exactly that shape, and it is the ordinary way to write an early-exit
-    /// branch.
-    ///
-    /// A region with a genuinely infinite loop also answers `true`, which is
-    /// correct for this question: control never reaches the continuation either
-    /// way.
-    pub(super) fn block_never_falls_through(
-        &self,
-        block_id: smelt_mir::BlockId,
-        visiting: &mut BlockIdSet,
-    ) -> Result<bool, EmitError> {
-        // A back edge: this path is still inside the region, so it neither
-        // escapes nor terminates. Neutral, which for an `&&`-fold is `true`.
-        if !visiting.insert(block_id) {
-            return Ok(true);
-        }
-        let block = self.block(block_id)?;
-        let result = match &block.terminator {
-            Some(Terminator::Return(_) | Terminator::Throw(_)) => true,
-            Some(
-                Terminator::Goto(target)
-                | Terminator::Call { target, .. }
-                | Terminator::Await { target, .. },
-            ) => self.block_never_falls_through(*target, visiting)?,
-            Some(Terminator::Switch {
-                then_block,
-                else_block,
-                ..
-            }) => {
-                self.block_never_falls_through(*then_block, visiting)?
-                    && self.block_never_falls_through(*else_block, visiting)?
-            }
-            Some(Terminator::Match { arms, default, .. }) => {
-                let default_escapes = match default {
-                    Some(target) => self.block_never_falls_through(*target, visiting)?,
-                    None => false,
-                };
-                default_escapes
-                    && arms.iter().try_fold(true, |all, arm| {
-                        Ok::<bool, EmitError>(
-                            all && self.block_never_falls_through(arm.target, visiting)?,
-                        )
-                    })?
-            }
-            // No terminator: control runs off the end of the block into the
-            // continuation, which IS falling through.
             None => false,
         };
         visiting.remove(&block_id);

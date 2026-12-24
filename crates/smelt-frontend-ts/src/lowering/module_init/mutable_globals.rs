@@ -2,8 +2,11 @@
 //! separately lowered item, are lifted to module slots with a lazy initializer.
 
 use super::super::{ConstLiteral, ModuleBuilder};
+use super::inner_objects::reaches_inner_object;
+use super::slot_types;
 use crate::SmeltError;
 use crate::context::MutableGlobalRef;
+use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::specialization::StaticWriteTarget;
 use crate::module_graph::{awaits, runs_code};
@@ -21,10 +24,11 @@ impl ModuleBuilder<'_> {
     /// [`MutatedNameCollector`] scan). Lifted bindings register a HIR item so
     /// reads lower to `GlobalGet` and writes to `GlobalSet`; the item is added
     /// to the module's item list so exported globals are visible cross-module.
-    /// The current rules are enforced here with named blocker errors: a non-literal initializer is recorded as
-    /// `Pending` when the binding carries a type annotation and is a blocker
-    /// without one; a nested write (`x[a][b] = v`) is a blocker only for a
-    /// non-`Copy` global; and writes through a binding lift it.
+    /// A non-literal initializer is recorded as `Pending`. A write through the
+    /// binding, at any depth (`x[k] = v`, `x.a.b = v`, `x.list.push(v)`), lifts
+    /// it as well: MIR reads each projection out of the cell and stores the
+    /// written value back, so a shared handle sees the write where it is and a
+    /// value container (a tuple) keeps it (`smelt-mir`, `place_base_local`).
     pub(in crate::lowering) fn collect_mutable_globals(
         &mut self,
         program: &Program<'_>,
@@ -41,7 +45,7 @@ impl ModuleBuilder<'_> {
         // leave the write on a module-local copy.
         let mut mutated: HashSet<String> = reassigned
             .into_iter()
-            .chain(mutated_through.iter().cloned())
+            .chain(mutated_through)
             .chain(mutated_through_nested.iter().cloned())
             .collect();
         // A write in the MODULE BODY is module state too once any item body
@@ -184,11 +188,18 @@ impl ModuleBuilder<'_> {
         // item the declaration's own statement creates later.
         let read_above = Self::collect_reads_above_declarations(program);
         read_outside_the_body.extend(read_above.iter().cloned());
+        // The order does not matter: each name is marked on its own.
+        read_outside_the_body
+            .iter()
+            .cloned()
+            .chain(Self::exported_variable_names(program))
+            .chain(self.specifier_exported_names(program))
+            .for_each(|name| self.consts.share_regexp(&name));
         if read_outside_the_body.is_empty() {
             return;
         }
         let called = Self::collect_called_identifiers(program);
-        let mut identity_observed = Self::collect_identity_observed_names(program);
+        let (mut identity_observed, inner_reads) = Self::collect_identity_observed_names(program);
         // Another module reads a binding this module exports from a plain
         // declaration (`const x = v; export { x }`, and what
         // `module_graph::export_declarations` leaves in place) through the
@@ -199,6 +210,17 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .collect::<HashSet<_>>();
         identity_observed.extend(exported_here.iter().cloned());
+        // A read that looks into a folded constant and reaches an object
+        // there hands THAT object out (`de.options`).
+        let inner_observed = inner_reads
+            .into_iter()
+            .filter(|read| {
+                self.consts
+                    .object(&read.name)
+                    .is_some_and(|object| reaches_inner_object(object, &read.steps))
+            })
+            .map(|read| read.name)
+            .collect::<HashSet<_>>();
         // The type an exported binding's slot takes when no other pass recorded
         // one is the checker's: specifier and declaration exports alike.
         let exported_any = exported_here
@@ -234,6 +256,7 @@ impl ModuleBuilder<'_> {
                         (&called, &later_items, test_only_reads),
                         (
                             &identity_observed,
+                            &inner_observed,
                             &exported_here,
                             &exported_any,
                             &read_above,
@@ -250,6 +273,7 @@ impl ModuleBuilder<'_> {
                             (&called, &later_items, test_only_reads),
                             (
                                 &identity_observed,
+                                &inner_observed,
                                 &exported_here,
                                 &exported_any,
                                 &read_above,
@@ -290,7 +314,8 @@ impl ModuleBuilder<'_> {
             &HashSet<String>,
             &HashSet<String>,
         ),
-        (identity_observed, exported_here, exported_any, read_above): (
+        (identity_observed, inner_observed, exported_here, exported_any, read_above): (
+            &HashSet<String>,
             &HashSet<String>,
             &HashSet<String>,
             &HashSet<String>,
@@ -346,21 +371,15 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             // A binding some OTHER const path already lowers is not ours. The
-            // regexp path is the one that matters: `const P = /x/g` read from
-            // two functions deliberately rebuilds its `SmeltRegExp` wrapper at
-            // each use site, because `lastIndex` is observable per object and a
-            // shared wrapper would fuse two source objects' scan positions —
-            // see `module-const-construction-cost.md` (in git history), which
-            // measured that decision. A slot would be the more faithful
-            // reading of `const P = /x/g` (JavaScript really does have ONE
-            // object there), but changing it is that note's decision to revisit,
-            // not this pass's to override silently.
+            // regexp path has a slot of its own, which every read shares
+            // (`regexp_const_read`).
             //
             // A folded object/array/collection literal is replayed at each
             // item-context read, which is the source's value only while no
             // reader can tell two reads apart. Once the program hands the
             // object out (`return items`, `const alias = items`, `f(items)`,
-            // `x === items`; see `collect_identity_observed_names`), each read
+            // `x === items`; see `collect_identity_observed_names`), or an object
+            // inside it (`return items.first`; see `inner_objects`), each read
             // must be the ONE object, so the binding takes a slot and its fold
             // is dropped.
             let folded_aggregate =
@@ -368,7 +387,9 @@ impl ModuleBuilder<'_> {
             if !reserved
                 && (self.consts.regexp(name).is_some()
                     || (self.consts.literal(name).is_some() && !exported_here.contains(name))
-                    || (folded_aggregate && !identity_observed.contains(name)))
+                    || (folded_aggregate
+                        && !identity_observed.contains(name)
+                        && !inner_observed.contains(name)))
             {
                 continue;
             }
@@ -415,24 +436,32 @@ impl ModuleBuilder<'_> {
             let Some(ty) = ty else {
                 continue;
             };
-            // An exported object/array literal lifted only because a body above
-            // reads it (below) was, without that body, the typed const item
-            // every reader shared. Its slot keeps that precision: when the
-            // inference made before any body was lowered is erased (`{ made:
-            // helper() }` before `helper` has a signature), the slot takes the
-            // type TypeScript gives the binding, which is the value's type.
+            // The slot of an object constant holds it at its type once the
+            // program hands out the object or one inside it. So does that of an
+            // exported literal a body above reads (below), which every reader
+            // shared as a typed const item.
+            let object_observed = inner_observed.contains(name)
+                || (identity_observed.contains(name) && self.consts.object(name).is_some());
             let ty = if !reserved
                 && !source_erased
-                && read_above.contains(name)
-                && matches!(visibility, Visibility::Public)
-                && self.type_holds_erasure(ty, 0)
+                && (object_observed
+                    || (read_above.contains(name) && matches!(visibility, Visibility::Public)))
             {
-                self.checker_record_type(binding.span.start, binding.span.end)
-                    .filter(|checked| !self.type_holds_erasure(*checked, 0))
-                    .unwrap_or(ty)
+                self.unerased_slot_type(ty, binding, init)
             } else {
                 ty
             };
+            // A slot that still holds an erased part would hand out a copy of
+            // the object behind it each time a reader takes it at its own type,
+            // so a constant wanted only for an object inside it keeps the
+            // folded value its readers share.
+            if folded_aggregate
+                && !reserved
+                && !identity_observed.contains(name)
+                && self.type_holds_erasure(ty, 0)
+            {
+                continue;
+            }
             // Every binding that reaches here is read from an item context and
             // has neither a folded value nor a slot yet, so the read would have
             // FABRICATED the declared type's default: `{}` for a record whose
@@ -520,6 +549,18 @@ impl ModuleBuilder<'_> {
             if folded_aggregate {
                 self.forget_folded_aggregate(name);
             }
+            // A module that reads the slot already (`reserved`) reads a `T`.
+            let view = if reserved {
+                None
+            } else {
+                self.slot_assertion_view(decl.kind, declarator)
+            };
+            let ty = if view.is_some() {
+                // not a new erasure: the slot holds the operand, which is erased
+                self.unknown_type(NotNewErasure::ErasedUpstream)
+            } else {
+                ty
+            };
             let symbol = self.intern_source_name(name);
             let item = self.declare_item(
                 name,
@@ -531,6 +572,9 @@ impl ModuleBuilder<'_> {
                     span,
                 }),
             );
+            if let Some(asserted) = view {
+                self.ctx.assertion_view_slots.insert(item, asserted);
+            }
             module.items.push(item);
             self.items.insert(name.to_owned(), item);
             self.mutable_global_items.insert(name.to_owned(), item);
@@ -629,6 +673,18 @@ impl ModuleBuilder<'_> {
                     !matches!(self.ctx.krate.types.get(*recorded), Some(Type::Unknown))
                 })
             });
+            // A write lands inside the objects of the literal, so its slot
+            // holds them at their types too.
+            let ty = ty.map(|inferred| {
+                if declarator.type_annotation.is_none()
+                    && slot_types::holds_members(init)
+                    && !self.checker_binding_is_dynamic(binding.span.start, binding.span.end)
+                {
+                    self.unerased_slot_type(inferred, binding, init)
+                } else {
+                    inferred
+                }
+            });
             // The type an earlier module already reads the slot at
             // (`import_cycles`) is the slot's.
             let ty = self
@@ -662,36 +718,6 @@ impl ModuleBuilder<'_> {
             } else {
                 init_kind
             };
-            // A ONE-DEEP write through the binding (`cache[key] = value`,
-            // `cache.field = value`) is lowered: `Place::Global` names the
-            // cell as the assignment root, so the mutation happens inside the
-            // cell and no copy is made. See
-            // `hono-h6-place-global.md` (in git history).
-            //
-            // A NESTED write (`cache[a][b] = value`) still blocks. Its inner
-            // projection has to produce a value, and whether that value shares
-            // storage with the cell is the handle-versus-value question
-            // `Place::Global` exists to avoid asking — a `SmeltRecord` clone
-            // shares the store while a `HashMap` clone deep-copies, so
-            // guessing loses the write for one of them with no diagnostic.
-            // A `Copy` primitive can be written through at neither depth, so
-            // the restriction is exactly: a non-`Copy` global written through a
-            // nested projection.
-            let is_copy_primitive = matches!(
-                self.ctx.krate.types.get(ty),
-                Some(Type::Float | Type::Int | Type::Bool)
-            );
-            if !is_copy_primitive && mutated_through_nested.contains(name) {
-                errors.push(SmeltError::unsupported(
-                    span,
-                    format!(
-                        "module-level mutable binding `{name}` is written through a nested \
-                         projection (`{name}[a][b] = …` or `{name}.a.b = …`); only a \
-                         one-deep write through a non-primitive mutable global is lowered"
-                    ),
-                ));
-                continue;
-            }
             let symbol = self.intern_source_name(name);
             let item = self.declare_item(
                 name,
@@ -708,6 +734,9 @@ impl ModuleBuilder<'_> {
             self.mutable_global_items.insert(name.to_owned(), item);
             if !is_const {
                 self.ctx.reassignable_globals.insert(item);
+            }
+            if mutated_through_nested.contains(name) {
+                self.ctx.nested_written_globals.insert(item);
             }
         }
     }
@@ -767,6 +796,11 @@ impl ModuleBuilder<'_> {
         // that references a module-body local therefore reports an unresolved
         // name instead of mis-resolving one.
         let value = self.with_empty_lexical_scope(|this| {
+            if this.ctx.assertion_view_slots.contains_key(&item)
+                && let Some(value) = this.asserted_slot_value(init, &mut init_body)?
+            {
+                return Ok(value);
+            }
             this.expression_with_hint(init, &mut init_body, Some(global_ty))
         })?;
         init_body.push_stmt(smelt_hir::Stmt::Return(Some(value)));

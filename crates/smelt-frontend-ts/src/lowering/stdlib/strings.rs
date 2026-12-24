@@ -8,8 +8,9 @@ use crate::lowering::{Literal, ModuleBuilder, Span, StringPadOp};
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, PrimitiveCastOp, StringAffixOp, StringCaseOp,
-    StringNormalizeForm, StringReplaceOp, StringSearchOp, StringTrimSide, Type,
+    BinOp, Body, ErasureReason, Expr, ExprKind, GlobalPatternMethod, PrimitiveCastOp,
+    StringAffixOp, StringCaseOp, StringNormalizeForm, StringReplaceOp, StringSearchOp,
+    StringTrimSide, TextCodeKind, Type,
 };
 
 /// The largest constant `repeat` count taken without a check: a result past
@@ -188,24 +189,17 @@ impl ModuleBuilder<'_> {
         }
         let form = match call.arguments.as_slice() {
             [] => StringNormalizeForm::Nfc,
-            [Argument::StringLiteral(literal)] => match js_str_text(literal.value).as_ref() {
-                "NFC" => StringNormalizeForm::Nfc,
-                "NFD" => StringNormalizeForm::Nfd,
-                "NFKC" => StringNormalizeForm::Nfkc,
-                "NFKD" => StringNormalizeForm::Nfkd,
-                _ => {
-                    return Err(SmeltError::unsupported(
-                        self.span(literal.span.start, literal.span.end),
-                        "string normalize form must be NFC, NFD, NFKC, or NFKD",
-                    ));
+            [name @ Argument::StringLiteral(literal)] => {
+                match js_str_text(literal.value).as_ref() {
+                    "NFC" => StringNormalizeForm::Nfc,
+                    "NFD" => StringNormalizeForm::Nfd,
+                    "NFKC" => StringNormalizeForm::Nfkc,
+                    "NFKD" => StringNormalizeForm::Nfkd,
+                    // Any other name throws when the call runs.
+                    _ => return self.string_normalize_to_call(call, member, name, body),
                 }
-            },
-            [_] => {
-                return Err(SmeltError::unsupported(
-                    self.span(call.span.start, call.span.end),
-                    "string normalize requires a literal normalization form",
-                ));
             }
+            [form] => return self.string_normalize_to_call(call, member, form, body),
             _ => {
                 return Err(SmeltError::unsupported(
                     self.span(call.span.start, call.span.end),
@@ -224,6 +218,32 @@ impl ModuleBuilder<'_> {
         let ty = self.ctx.krate.types.intern(Type::String);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::StringNormalize { form, operand },
+            ty,
+            span: self.span(call.span.start, call.span.end),
+        })))
+    }
+
+    /// Lower `receiver.normalize(form)` for a form only known when it runs.
+    fn string_normalize_to_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        form: &Argument<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let operand = self.expression(&member.object, body)?;
+        let operand_ty = Self::expr_ty(body, operand);
+        if !(self.is_string_compatible_type(operand_ty) || self.type_contains_unknown(operand_ty)) {
+            return Ok(None);
+        }
+        let form = self.argument(form, body)?;
+        let ty = self.ctx.krate.types.intern(Type::String);
+        self.ctx
+            .krate
+            .types
+            .intern(Type::Optional(ty, smelt_hir::Absence::Undefined));
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::StringNormalizeTo { operand, form },
             ty,
             span: self.span(call.span.start, call.span.end),
         })))
@@ -604,18 +624,20 @@ impl ModuleBuilder<'_> {
                 ));
             }
         }
-        let regex = self.argument(pattern_argument, body)?;
+        let held = self.argument(pattern_argument, body)?;
+        let regex = self.global_pattern(held, GlobalPatternMethod::MatchAll, body);
         // Each match is a concrete JavaScript match value (numbered groups,
         // `groups`, `index`, `input`). Typing the list element as the synthetic
         // match class lets consumer reads resolve to typed `SmeltMatch`
         // accessors instead of the erased `SmeltUnknown` boundary.
         let match_ty = self.match_result_type();
         let ty = self.ctx.krate.types.intern(Type::List(match_ty));
-        Ok(Some(body.push_expr(Expr {
+        let matches = body.push_expr(Expr {
             kind: ExprKind::RegexMatchAll { regex, haystack },
             ty,
             span: self.span(call.span.start, call.span.end),
-        })))
+        });
+        Ok(Some(self.snapshot_iterator(matches, body)))
     }
 
     /// Lower direct TypeScript literal string replacement.
@@ -646,7 +668,13 @@ impl ModuleBuilder<'_> {
             ));
         };
         let haystack = self.expression(&member.object, body)?;
-        let pattern = self.argument(pattern_argument, body)?;
+        let held = self.argument(pattern_argument, body)?;
+        let pattern = match op {
+            StringReplaceOp::First => held,
+            StringReplaceOp::All => {
+                self.global_pattern(held, GlobalPatternMethod::ReplaceAll, body)
+            }
+        };
         let replacement = self.argument(replacement_argument, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
         let pattern_ty = Self::expr_ty(body, pattern);
@@ -1096,14 +1124,9 @@ impl ModuleBuilder<'_> {
                 "array join requires an array receiver",
             ));
         };
-        // Items of a class with a `toString` of its own join as the strings
-        // it answers: `join` takes each non-nullish element through
-        // `ToString`, which calls that method (as `${p}` and `String(p)` do).
-        if matches!(
-            self.ctx.krate.types.get(element_ty),
-            Some(Type::Class { .. })
-        ) && self.declares_to_string(element_ty)
-        {
+        // `join` takes each present element through `ToString`, which calls the
+        // members of an object that converts itself (as `${p}` does).
+        if self.element_converts_itself(element_ty) {
             items = self.list_items_to_string(items, element_ty, call.span, body);
         }
         let joined_ty = Self::expr_ty(body, items);
@@ -1147,97 +1170,6 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// `items.map(item => item.toString())` over a list of class instances
-    /// whose class declares a zero-argument `toString`: the list of the
-    /// strings `ToString` gives its elements, typed as that method returns.
-    pub(in crate::lowering) fn list_items_to_string(
-        &mut self,
-        items: smelt_hir::ExprId,
-        item_ty: smelt_hir::TypeId,
-        source_span: oxc::span::Span,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let span = self.span(source_span.start, source_span.end);
-        let method = self.intern_source_name("toString");
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        let return_ty = self
-            .resolve_method(item_ty, method, source_span)
-            .map_or(string_ty, |(return_ty, _)| return_ty);
-        let item_name = self.intern_synthesized_name("__smelt_item");
-        let mut closure_body = Body::new(None, span);
-        let item_local = closure_body.push_local(smelt_hir::LocalDecl {
-            name: Some(item_name),
-            ty: item_ty,
-            mutable: false,
-            span,
-        });
-        closure_body.params.push(item_local);
-        let item = closure_body.push_expr(Expr {
-            kind: ExprKind::Local(item_local),
-            ty: item_ty,
-            span,
-        });
-        let text = closure_body.push_expr(Expr {
-            kind: ExprKind::Method {
-                receiver: item,
-                method,
-                args: Vec::new(),
-                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
-            },
-            ty: return_ty,
-            span,
-        });
-        closure_body.push_stmt(smelt_hir::Stmt::Return(Some(text)));
-        let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self
-            .ctx
-            .krate
-            .types
-            .intern(Type::Function(smelt_hir::FunctionType {
-                params: vec![item_ty],
-                rest: None,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty,
-                is_async: false,
-                // MIR marks a closure whose body can throw (a throwing
-                // `toString`), as it does for every lowered arrow.
-                may_throw: false,
-            }));
-        let callback = body.push_expr(Expr {
-            kind: ExprKind::Closure(smelt_hir::ClosureExpr {
-                params: vec![smelt_hir::Param {
-                    name: item_name,
-                    local: item_local,
-                    ty: item_ty,
-                    span,
-                }],
-                rest: None,
-                required_params: None,
-                return_ty,
-                captures: Vec::new(),
-                body: body_id,
-                name: None,
-                length: None,
-                function_item: None,
-                this_binding: smelt_hir::ClosureThis::Own,
-                span,
-            }),
-            ty: closure_ty,
-            span,
-        });
-        let ty = self.ctx.krate.types.intern(Type::List(return_ty));
-        body.push_expr(Expr {
-            kind: ExprKind::ListCallback {
-                op: smelt_hir::ListCallbackOp::Map,
-                list: items,
-                callback,
-            },
-            ty,
-            span,
-        })
-    }
-
     /// The elements of a tuple receiver as a list `join` can take, or `None`
     /// when an element type is not one `join` supports. See
     /// [`Self::finish_string_join_call`].
@@ -1258,7 +1190,7 @@ impl ModuleBuilder<'_> {
             && !elements.iter().all(|element| {
                 matches!(
                     self.ctx.krate.types.get(*element),
-                    Some(Type::Bool | Type::String | Type::Int | Type::Float)
+                    Some(Type::Bool | Type::String | Type::Int | Type::FixedInt(_) | Type::Float)
                 )
             })
         {
@@ -1321,6 +1253,7 @@ impl ModuleBuilder<'_> {
                 Type::Bool
                 | Type::String
                 | Type::Int
+                | Type::FixedInt(_)
                 | Type::Float
                 | Type::Unknown
                 | Type::TypeParam { .. }
@@ -1340,34 +1273,12 @@ impl ModuleBuilder<'_> {
             Some(Type::Tuple(items)) => items
                 .iter()
                 .all(|item| self.array_join_item_type_supported(*item)),
-            // A set, a map and a plain record stringify as their tags. A class
-            // instance does too unless its class has a `toString` of its own,
-            // which the element rule does not call.
-            Some(Type::Set(_) | Type::JsMap(_, _) | Type::Dict(_, _)) => true,
-            Some(Type::Class { .. }) => !self.declares_to_string(item_ty),
+            // A set, a map and an object stringify as their tags. (An object
+            // that converts itself is converted before the join, or by the
+            // erased rule inside a union.)
+            Some(Type::Set(_) | Type::JsMap(_, _) | Type::Dict(_, _) | Type::Class { .. }) => true,
             _ => false,
         }
-    }
-
-    /// Whether values of `ty` (a class, or a type parameter bounded by one)
-    /// have a zero-argument `toString` method of their own or inherited, which
-    /// JavaScript's `ToString` calls instead of answering `[object Object]`.
-    pub(in crate::lowering) fn declares_to_string(&self, ty: smelt_hir::TypeId) -> bool {
-        let ty = self.type_param_constraint_or_self(ty);
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
-            return false;
-        };
-        let mut class = Some(*name);
-        for _ in 0_u32..64 {
-            let Some(symbol) = class else {
-                return false;
-            };
-            if self.class_symbol_declares_to_string(symbol) {
-                return true;
-            }
-            class = self.class_symbol_base(symbol);
-        }
-        false
     }
 
     /// Whether `ty` is a source class that inherits `Error.prototype.toString`:
@@ -1430,7 +1341,10 @@ impl ModuleBuilder<'_> {
 
     /// The base class of the class `symbol`, from this module's registry or
     /// the class item.
-    fn class_symbol_base(&self, symbol: smelt_hir::Symbol) -> Option<smelt_hir::Symbol> {
+    pub(in crate::lowering) fn class_symbol_base(
+        &self,
+        symbol: smelt_hir::Symbol,
+    ) -> Option<smelt_hir::Symbol> {
         if let Some((base, _)) = self.classes.base_of_symbol(symbol) {
             return Some(*base);
         }
@@ -1564,13 +1478,12 @@ impl ModuleBuilder<'_> {
 
     /// Lower `String.fromCharCode(...codes)` / `String.fromCodePoint(...points)`.
     ///
-    /// The arguments are gathered into one numeric list (each taken through
-    /// `ToNumber` first, as the spec does, so an erased argument such as a
-    /// typed-array element read still yields its number) and converted by a
-    /// single primitive cast. Before this the call was not recognized at all:
-    /// `String` resolved to its erased host value and the call answered
-    /// `undefined`, so `binary += String.fromCharCode(bytes[i])` built the text
-    /// `"nullnull.."` (every Hono base64 encoder test).
+    /// Each argument is taken through `ToNumber` first, as the spec does, so an
+    /// erased argument such as a typed-array element read still yields its
+    /// number. The codes written as arguments become one
+    /// [`ExprKind::StringFromCodes`], which needs no list; a spread list is
+    /// converted as a whole. A call that mixes the two is the texts of its runs,
+    /// joined in order.
     pub(in crate::lowering) fn string_from_codes_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -1579,93 +1492,120 @@ impl ModuleBuilder<'_> {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return Ok(None);
         };
-        let op = match member.property.name.as_str() {
-            "fromCharCode" => PrimitiveCastOp::FromCharCodes,
-            "fromCodePoint" => PrimitiveCastOp::FromCodePoints,
+        let (kind, op) = match member.property.name.as_str() {
+            "fromCharCode" => (TextCodeKind::CodeUnit, PrimitiveCastOp::FromCharCodes),
+            "fromCodePoint" => (TextCodeKind::CodePoint, PrimitiveCastOp::FromCodePoints),
             _ => return Ok(None),
         };
         let span = self.span(call.span.start, call.span.end);
-        // One spread of a code list or a typed array (`String.fromCharCode(
-        // ...new Uint8Array(signature))`, how base64 encoders turn bytes into
-        // a binary string): the spread operand IS the code list. An erased
-        // operand is read as a number list, as `[...x]` reads it. The operand
-        // is lowered once and always used, so its effects run exactly once.
-        if let [Argument::SpreadElement(spread)] = call.arguments.as_slice() {
-            let operand = self.expression(&spread.argument, body)?;
-            let operand_ty = Self::expr_ty(body, operand);
-            let float_ty = self.ctx.krate.types.intern(Type::Float);
-            let codes_ty = self.ctx.krate.types.intern(Type::List(float_ty));
-            let operand = if operand_ty == codes_ty
-                || self.is_modeled_class(operand_ty, smelt_stdlib::StdlibClass::TypedArray)
-            {
-                operand
-            } else if matches!(
-                self.ctx.krate.types.get(operand_ty),
-                Some(
-                    Type::Unknown
-                        | Type::Union(_)
-                        | Type::TypeParam { .. }
-                        | Type::Mapped(_)
-                        | Type::List(_)
-                )
-            ) {
-                body.push_expr(Expr {
-                    kind: ExprKind::UnknownCast {
-                        value: operand,
-                        target: codes_ty,
-                    },
-                    ty: codes_ty,
-                    span,
-                })
-            } else {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "`String.fromCharCode(...x)` spreads a list of codes or a typed array",
-                ));
-            };
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::PrimitiveCast { op, operand },
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let mut text = None;
+        let mut join = |target: &mut Body, run: ExprKind| {
+            let part = target.push_expr(Expr {
+                kind: run,
                 ty: string_ty,
                 span,
-            })));
-        }
-        if Self::call_has_spread_arguments(call) {
-            return Ok(None);
-        }
-        let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let mut codes = Vec::with_capacity(call.arguments.len());
-        for argument in &call.arguments {
-            let value = self.argument(argument, body)?;
-            let value = if matches!(
-                self.ctx.krate.types.get(Self::expr_ty(body, value)),
-                Some(Type::Float)
-            ) {
-                value
-            } else {
-                body.push_expr(Expr {
-                    kind: ExprKind::PrimitiveCast {
-                        op: PrimitiveCastOp::ToJsNumber,
-                        operand: value,
+            });
+            let joined = text.map_or(part, |before| {
+                target.push_expr(Expr {
+                    kind: ExprKind::BinOp {
+                        op: BinOp::Add,
+                        lhs: before,
+                        rhs: part,
                     },
-                    ty: float_ty,
+                    ty: string_ty,
                     span,
                 })
-            };
-            codes.push(value);
+            });
+            text = Some(joined);
+        };
+        let mut codes = Vec::new();
+        for argument in &call.arguments {
+            if let Argument::SpreadElement(spread) = argument {
+                if !codes.is_empty() {
+                    let codes = std::mem::take(&mut codes);
+                    join(body, ExprKind::StringFromCodes { kind, codes });
+                }
+                let operand = self.spread_code_list(spread, body)?;
+                join(body, ExprKind::PrimitiveCast { op, operand });
+            } else {
+                codes.push(self.code_argument(argument, span, body)?);
+            }
         }
-        let list_ty = self.ctx.krate.types.intern(Type::List(float_ty));
-        let list = body.push_expr(Expr {
-            kind: ExprKind::ListLit(codes),
-            ty: list_ty,
+        if !codes.is_empty() || call.arguments.is_empty() {
+            join(body, ExprKind::StringFromCodes { kind, codes });
+        }
+        Ok(text)
+    }
+
+    /// One written argument of a `String.fromCharCode` call, as a number.
+    fn code_argument(
+        &mut self,
+        argument: &Argument<'_>,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.argument(argument, body)?;
+        if matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(Type::Float)
+        ) {
+            return Ok(value);
+        }
+        let float_ty = self.ctx.krate.types.intern(Type::Float);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: value,
+            },
+            ty: float_ty,
             span,
-        });
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::PrimitiveCast { op, operand: list },
-            ty: string_ty,
+        }))
+    }
+
+    /// The code list a spread argument of `String.fromCharCode` hands over: a
+    /// list or a typed array (`...new Uint8Array(signature)`, how base64
+    /// encoders turn bytes into a binary string). An erased operand is read as a
+    /// number list, as `[...x]` reads it. The operand is lowered once and always
+    /// used, so its effects run exactly once.
+    fn spread_code_list(
+        &mut self,
+        spread: &oxc::ast::ast::SpreadElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(spread.span.start, spread.span.end);
+        let operand = self.spread_argument_value(spread, body)?;
+        let operand_ty = Self::expr_ty(body, operand);
+        let float_ty = self.ctx.krate.types.intern(Type::Float);
+        let codes_ty = self.ctx.krate.types.intern(Type::List(float_ty));
+        if operand_ty == codes_ty
+            || self.is_modeled_class(operand_ty, smelt_stdlib::StdlibClass::TypedArray)
+        {
+            return Ok(operand);
+        }
+        if matches!(
+            self.ctx.krate.types.get(operand_ty),
+            Some(
+                Type::Unknown
+                    | Type::Union(_)
+                    | Type::TypeParam { .. }
+                    | Type::Mapped(_)
+                    | Type::List(_)
+            )
+        ) {
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::UnknownCast {
+                    value: operand,
+                    target: codes_ty,
+                },
+                ty: codes_ty,
+                span,
+            }));
+        }
+        Err(SmeltError::unsupported(
             span,
-        })))
+            "`String.fromCharCode(...x)` spreads a list of codes or a typed array",
+        ))
     }
 
     /// Lower supported string split calls into HIR string runtime calls.
@@ -1741,6 +1681,7 @@ impl ModuleBuilder<'_> {
         limit: Option<smelt_hir::ExprId>,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let separator = self.present_union_operand(separator, body);
         let haystack_ty = Self::expr_ty(body, haystack);
         let separator_ty = Self::expr_ty(body, separator);
         if !(self.is_string_compatible_type(haystack_ty)

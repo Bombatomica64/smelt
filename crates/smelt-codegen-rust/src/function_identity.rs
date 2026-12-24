@@ -49,8 +49,10 @@
 //! Only the records some MIR statement converts a function value into carry
 //! the token ([`token_records`]): a program that never wraps a function emits
 //! exactly what it emitted before. The token is not an own property (keys,
-//! JSON, inspection and deep equality never see it), and an erased record does
-//! not carry it.
+//! JSON, inspection and deep equality never see it). An erased record does not
+//! carry it, but has the object id of what it was built from
+//! ([`reference_object_id`]), so two erased views of one instance are one
+//! object, and a getter that answers its own instance is erased once.
 //!
 //! # Limits
 //!
@@ -69,6 +71,7 @@
 
 use std::collections::HashSet;
 
+use crate::emitter::EmitContext;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, Callee, Constant, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
@@ -88,6 +91,19 @@ pub(crate) const FUNCTION_TOKEN_TYPE: &str = "SmeltFunctionToken";
 pub(crate) fn field_declaration(serde: bool) -> String {
     let skip = if serde { "#[serde(skip)] " } else { "" };
     format!("{skip}{FUNCTION_IDENTITY_FIELD}: {FUNCTION_TOKEN_TYPE},")
+}
+
+/// The object id of the reference record `record` held by `handle`: the one id
+/// every handle on the object, and every erased view of it, answers.
+pub(crate) fn reference_object_id(context: &EmitContext, record: Symbol, handle: &str) -> String {
+    if context.carries_function_identity(record) {
+        // Bound by a `let`, so the borrow ends before the handle is moved.
+        format!(
+            "{{ let smelt_cell = &{handle}.0; let smelt_id = smelt_cell.borrow().{FUNCTION_IDENTITY_FIELD}.object_id_or(smelt_cell); smelt_id }}"
+        )
+    } else {
+        format!("smelt_reference_object_identity(&{handle}.0)")
+    }
 }
 
 /// The records whose values carry the function-identity token: every
@@ -174,7 +190,8 @@ fn instance_token_records(mir: &Mir) -> HashSet<Symbol> {
 }
 
 /// Record `dest_ty`'s record when `operand` holds a function value and the
-/// record is one a function converts into.
+/// record is one a function converts into, either of them through optional
+/// layers.
 fn note(
     mir: &Mir,
     found: &mut HashSet<Symbol>,
@@ -182,14 +199,15 @@ fn note(
     operand: &Operand,
     dest_ty: TypeId,
 ) {
-    let Some(Type::Class { name, args }) = mir.types.get(dest_ty) else {
+    let present = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    let Some(Type::Class { name, args }) = mir.types.get(present(dest_ty)) else {
         return;
     };
     if !args.is_empty() || found.contains(name) {
         return;
     }
     let holds_function = operand_ty(mir, locals, operand)
-        .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))));
+        .is_some_and(|ty| matches!(mir.types.get(present(ty)), Some(Type::Function(_))));
     if holds_function && is_function_shaped_record(mir, *name) {
         found.insert(*name);
     }
@@ -377,7 +395,7 @@ fn compared_type(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> Option<T
         Place::Field { base, field } => {
             let base_ty = local_ty(locals, *base)?;
             match mir.types.get(base_ty)? {
-                Type::Class { name, .. } => crate::classify::record_field_type(mir, *name, *field),
+                Type::Class { name, .. } => crate::classify::property_read_type(mir, *name, *field),
                 _ => Some(base_ty),
             }
         }

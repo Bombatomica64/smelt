@@ -65,6 +65,8 @@
 
 mod records;
 
+use std::collections::HashSet;
+
 use super::*;
 use crate::rust::RustExpr;
 
@@ -132,6 +134,38 @@ fn literal_type_text(literal: &smelt_hir::Literal) -> String {
     }
 }
 
+/// How the storage of a property spells what a JSON object holds for it.
+struct PropertyStorage {
+    /// The options around the value: none for `T`, one for `T | null` or `T |
+    /// undefined`, two where both can be told apart.
+    options: usize,
+    /// Whether the property keeps its key's presence (`presence_storage`).
+    presence: bool,
+    /// The storage of a missing key.
+    absent: &'static str,
+}
+
+impl PropertyStorage {
+    /// The storage of the decoded value `decoded`.
+    fn value(&self, decoded: &str) -> String {
+        self.present((0..self.options).fold(decoded.to_owned(), |held, _| format!("Some({held})")))
+    }
+
+    /// The storage of a JSON `null`: absent in the innermost option.
+    fn null(&self) -> String {
+        self.present((1..self.options).fold("None".to_owned(), |held, _| format!("Some({held})")))
+    }
+
+    /// The storage of a key the object has, holding `held`.
+    fn present(&self, held: String) -> String {
+        if self.presence {
+            crate::presence_storage::present_expr(&RustExpr::loose(held)).into_string()
+        } else {
+            held
+        }
+    }
+}
+
 /// Decode facts for one property: what the source says beyond the storage type.
 #[derive(Clone)]
 struct PropertyFacts {
@@ -143,6 +177,15 @@ struct PropertyFacts {
     literals: Vec<smelt_hir::Literal>,
 }
 
+/// Where a type stands in the target of a strict parse.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DecodePosition {
+    /// The target itself, or a part of it outside every record.
+    Top,
+    /// Inside a property of a record.
+    Property,
+}
+
 impl FunctionEmitter<'_> {
     /// The type a source-declared `JSON.parse` target decodes into, if any.
     ///
@@ -152,19 +195,25 @@ impl FunctionEmitter<'_> {
     /// parse (the erased value, coerced by the destination as before).
     pub(super) fn json_decode_target(&self, target: Option<TypeId>) -> Option<TypeId> {
         let declared = target?;
-        self.json_decodable(declared, &mut Vec::new())
+        self.json_decodable(declared, DecodePosition::Top, &mut HashSet::new())
             .then_some(declared)
     }
 
     /// Whether `ty` has a Rust shape a strict decoder can build.
     ///
-    /// `visiting` holds the interfaces on the current path, so a recursive
+    /// `judged` holds the interfaces this query has met, so a recursive
     /// interface (`interface Tree { children: Tree[] }`) answers by its
-    /// non-recursive parts.
-    fn json_decodable(&self, ty: TypeId, visiting: &mut Vec<TypeId>) -> bool {
+    /// non-recursive parts, and each is judged once: every part must be
+    /// decodable, so one that is not has already made the whole query a no.
+    fn json_decodable(
+        &self,
+        ty: TypeId,
+        position: DecodePosition,
+        judged: &mut HashSet<TypeId>,
+    ) -> bool {
         match self.mir.types.get(ty) {
             // A mapped type is stored and rendered as its base.
-            Some(Type::Mapped(base)) => self.json_decodable(*base, visiting),
+            Some(Type::Mapped(base)) => self.json_decodable(*base, position, judged),
             Some(
                 Type::Bool
                 | Type::Int
@@ -187,24 +236,24 @@ impl FunctionEmitter<'_> {
             // a record, which the dict arm reads.
             Some(Type::Symbol | Type::PropKey) => false,
             Some(Type::List(item) | Type::Optional(item, _)) => {
-                self.json_decodable(*item, visiting)
+                self.json_decodable(*item, position, judged)
             }
             Some(Type::Tuple(items)) => items
                 .iter()
-                .all(|item| self.json_decodable(*item, visiting)),
+                .all(|item| self.json_decodable(*item, position, judged)),
             Some(Type::Dict(key, value)) => {
                 matches!(self.mir.types.get(*key), Some(Type::String | Type::PyStr))
                     && self.dict_uses_smelt_record(*key)
-                    && self.json_decodable(*value, visiting)
+                    && self.json_decodable(*value, position, judged)
             }
             Some(Type::Union(items)) => {
                 items.len() >= 2
                     && items
                         .iter()
-                        .all(|item| self.json_decodable(*item, visiting))
+                        .all(|item| self.json_decodable(*item, position, judged))
             }
             Some(Type::Class { .. }) => {
-                if visiting.contains(&ty) {
+                if judged.contains(&ty) {
                     return true;
                 }
                 let Some(interface) = self.json_decode_interface(ty) else {
@@ -215,15 +264,14 @@ impl FunctionEmitter<'_> {
                     // path stores it, so one such property does not switch
                     // the checks off for the whole target. At the top level
                     // there is nothing to check, so the parse stays dynamic.
-                    return !visiting.is_empty() && self.json_decode_passes_through(ty);
+                    return position == DecodePosition::Property
+                        && self.json_decode_passes_through(ty);
                 };
-                visiting.push(ty);
-                let decodable = interface.fields.iter().all(|field| {
+                judged.insert(ty);
+                interface.fields.iter().all(|field| {
                     !matches!(self.mir.types.get(field.ty), Some(Type::Function(_)))
-                        && self.json_decodable(field.ty, visiting)
-                });
-                visiting.pop();
-                decodable
+                        && self.json_decodable(field.ty, DecodePosition::Property, judged)
+                })
             }
             Some(
                 Type::Never
@@ -297,10 +345,20 @@ impl FunctionEmitter<'_> {
             _ => None,
         };
         if let Some(helper) = primitive {
-            return format!(
+            let call = format!(
                 "{helper}({value_text}, path)",
                 value_text = value_text.delimited()
             );
+            // A slot typed exactly `null` holds a `JsNull`, not a unit.
+            return match self.mir.types.get(ty) {
+                Some(Type::None(smelt_hir::Absence::Null)) => {
+                    format!(
+                        "{call}.map(|()| {null})",
+                        null = RustExpr::js_null().as_str()
+                    )
+                }
+                _ => call,
+            };
         }
         if !deps.contains(&ty) {
             deps.push(ty);
@@ -368,20 +426,31 @@ impl FunctionEmitter<'_> {
                 ))
             }
             Some(Type::Optional(item, _)) => {
-                let inner = self.flatten_optional_inner(item);
-                let item_call = self.json_decode_call(inner, &RustExpr::path("other"), deps);
+                let item_call = self.json_decode_call(item, &RustExpr::path("other"), deps);
+                // `T | null | undefined` holds a JSON `null` in its inner
+                // option; the outer one is for a value that is not there. Its
+                // issues name `T`: a parameter of type `T` takes this shape
+                // where an absent value can reach it, and the source says `T`.
+                let holds_null = matches!(self.mir.types.get(item), Some(Type::Optional(..)));
+                let (absent, named) = if holds_null {
+                    let base = self.flatten_optional_inner(item);
+                    ("Undefined", self.json_decode_expected(base))
+                } else {
+                    ("Null", expected.clone())
+                };
                 self.carrier_format(self.carrier()?, format_args!(
-                    "let at = path.len();\n    match value {{ SmeltUnknown::Null => Ok(None), other => {item_call}.map(Some).map_err(|issue| smelt_decode_widen(issue, at, {expected:?})) }}"
+                    "let at = path.len();\n    match value {{ SmeltUnknown::{absent} => Ok(None), other => {item_call}.map(Some).map_err(|issue| smelt_decode_widen(issue, at, {named:?})) }}"
                 ))
             }
             Some(Type::Union(items)) => {
-                let concrete = self.concrete_union_members(ty).is_some();
+                let stored = self.concrete_union_members(ty);
+                let concrete = stored.is_some();
                 let mut text =
                     "let mark = path.len();\n    let mut issues = Vec::new();\n".to_owned();
-                for (index, item) in items.iter().enumerate() {
+                for (index, item) in stored.unwrap_or(&items).iter().enumerate() {
                     let item_call = self.json_decode_call(*item, &RustExpr::path("value"), deps);
                     let success = if concrete {
-                        format!("return Ok({}::M{index}(decoded))", union::union_name(ty))
+                        format!("return Ok({}::M{index}(decoded))", self.union_name(ty))
                     } else {
                         // The union's storage is already the dynamic value
                         // (a member such as `null` keeps it out of the tagged
@@ -435,6 +504,32 @@ impl FunctionEmitter<'_> {
                     literals: facts.literals.clone(),
                 },
             )
+    }
+
+    /// How the record `owner` stores its property `field`.
+    fn json_property_storage(&self, owner: TypeId, field: &MirField) -> PropertyStorage {
+        // `ty`, then what each option around its value holds.
+        let layers = |ty: TypeId| {
+            std::iter::successors(Some(ty), |held| match self.mir.types.get(*held) {
+                Some(Type::Optional(inner, _)) => Some(*inner),
+                _ => None,
+            })
+        };
+        if crate::presence_storage::is_presence_field_of_type(self.mir, owner, field.name) {
+            // Presence storage is an `Option` of the stored value type.
+            let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
+            PropertyStorage {
+                options: layers(stored).count(),
+                presence: true,
+                absent: crate::presence_storage::ABSENT,
+            }
+        } else {
+            PropertyStorage {
+                options: layers(field.ty).skip(1).count(),
+                presence: false,
+                absent: "None",
+            }
+        }
     }
 
     /// Render the body of an interface (struct) decoder.
@@ -512,13 +607,10 @@ impl FunctionEmitter<'_> {
                     "{call}.map_err(|issue| smelt_decode_widen(issue, at, {value_expected:?}))?"
                 )
             };
-            let present = if inner_ty.is_some() {
-                format!("{literal_check}Some({decode})")
-            } else {
-                format!("{literal_check}{decode}")
-            };
+            let stored = self.json_property_storage(ty, field);
+            let present = format!("{literal_check}{}", stored.value(&decode));
             let absent = if facts.may_be_absent {
-                "None".to_owned()
+                stored.absent.to_owned()
             } else {
                 self.carrier_format(self.carrier()?, format_args!(
                     "return smelt_decode_fail(path, {value_expected:?}, &SmeltUnknown::Undefined)"
@@ -527,7 +619,7 @@ impl FunctionEmitter<'_> {
             let null_arm = if facts.admits_null {
                 self.carrier_expr(
                     self.carrier()?,
-                    &RustExpr::loose("Some(SmeltUnknown::Null) => None, "),
+                    &RustExpr::loose(format!("Some(SmeltUnknown::Null) => {}, ", stored.null())),
                 )
             } else {
                 RustExpr::opaque("")
@@ -823,8 +915,14 @@ pub(crate) fn ts_type_text(mir: &Mir, ty: TypeId) -> String {
         Some(Type::Dict(_, value)) => {
             format!("Record<string, {}>", ts_type_text(mir, *value))
         }
+        // A JSON `null` fills a single option whichever absence it is for.
         Some(Type::Optional(item, _)) => {
-            format!("{} | null", ts_type_text(mir, *item))
+            let absence = if matches!(mir.types.get(*item), Some(Type::Optional(..))) {
+                "undefined"
+            } else {
+                "null"
+            };
+            format!("{} | {absence}", ts_type_text(mir, *item))
         }
         Some(Type::Union(items)) => items
             .iter()

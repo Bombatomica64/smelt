@@ -139,7 +139,15 @@ impl ModuleBuilder<'_> {
                     "a synchronous generator cannot delegate to an AsyncGenerator",
                 ));
             }
-            if !self.type_assignable_to(yield_ty, outer_yield_ty) {
+            // `yield* xs.keys()` in a generator of numbers: an index is one.
+            let index_as_number = matches!(
+                (
+                    self.ctx.krate.types.get(yield_ty),
+                    self.ctx.krate.types.get(outer_yield_ty)
+                ),
+                (Some(Type::Int), Some(Type::Float))
+            );
+            if !index_as_number && !self.type_assignable_to(yield_ty, outer_yield_ty) {
                 return Err(SmeltError::unsupported(
                     span,
                     "yield* item type is not assignable to the outer yield type",
@@ -408,11 +416,13 @@ impl ModuleBuilder<'_> {
         );
         let step = local(self, body, "__smelt_delegate_step", step_ty, true);
         let first_receiver = read(body, delegate, generator_ty);
+        let builtin = Self::builtin_iterator(first_receiver, body);
         let first = body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
                 generator: first_receiver,
                 value: None,
                 kind: GeneratorResumeKind::Next,
+                builtin,
             },
             ty: step_ty,
             span,
@@ -580,11 +590,15 @@ impl ModuleBuilder<'_> {
                 "generator throw requires an error value",
             ));
         }
+        // A built-in iterator has no `throw`, and calling it does throw.
+        let builtin =
+            !matches!(kind, GeneratorResumeKind::Throw) && Self::builtin_iterator(generator, body);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
                 generator,
                 value,
                 kind,
+                builtin,
             },
             ty,
             span: self.span(call.span.start, call.span.end),

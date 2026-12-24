@@ -130,6 +130,14 @@ impl FunctionEmitter<'_> {
             return Ok(record);
         }
         let operand_expr = self.operand_expr(operand)?;
+        if let Some(wrapped) = self.callable_interface_from_function_expr(
+            Some(operand),
+            &operand_expr,
+            (source_ty, target),
+            scope,
+        )? {
+            return Ok(wrapped);
+        }
         if let Some(key) = self.prop_key_conversion(&operand_expr, source_ty, target)? {
             return Ok(key);
         }
@@ -239,15 +247,7 @@ impl FunctionEmitter<'_> {
         // `rendered_at_type`, which this delegates to so the two spellings
         // of the coercion cannot disagree; the operand entry point is the one
         // an ordinary assignment reaches.
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(source_ty)
-            && matches!(
-                self.mir.types.get(target),
-                Some(Type::Dict(_, _) | Type::List(_) | Type::Set(_))
-            )
-            && self
-                .stdlib_class_of_symbol(*name)?
-                .is_some_and(smelt_stdlib::StdlibClass::erases_through_adapter)
-        {
+        if self.host_value_reads_erased(source_ty, target) {
             return self.rendered_at_type(&operand_expr, source_ty, target, scope);
         }
         // `Future<A>` -> `Future<B>` is a coercion of the AWAITED value, so it
@@ -322,15 +322,16 @@ impl FunctionEmitter<'_> {
         // concrete inner or a tagged union with no nullish arm) keep the
         // collapsed `None` encoding. A slot whose type has a `null` layer of
         // its own stores `null` there instead (`absent_value_at` below).
-        if matches!(operand, Operand::Const(Constant::None))
+        // `undefined` in a `T | null` slot is a value of `T` the same way.
+        if let Some((tag, layered)) = self.absent_constant_tag(operand, target)
+            && !layered
             && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
-            && !smelt_hir::type_normalize::peel_optional(&self.mir.types, target).2
             && self.optional_inner_preserves_erased_singletons(*inner)
         {
             return Ok(RustExpr::chain(format!(
                 "Some({})",
                 self.rendered_at_type(
-                    &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")),
+                    &self.carrier_expr(self.carrier()?, &RustExpr::atom(tag)),
                     self.type_id(Type::Unknown)?,
                     *inner,
                     scope
@@ -368,6 +369,25 @@ impl FunctionEmitter<'_> {
             return Ok(slot);
         }
         self.value_at_optional(operand, target, scope, source_ty, &operand_expr)
+    }
+
+    /// The erased tag of the absent value `operand` is written as, `null` or
+    /// `undefined`, and whether `target` has an optional layer of its own for it.
+    fn absent_constant_tag(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+    ) -> Option<(&'static str, bool)> {
+        let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand else {
+            return None;
+        };
+        let (_, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, target);
+        Some(if matches!(constant, Constant::None) {
+            ("SmeltUnknown::Null", null)
+        } else {
+            ("SmeltUnknown::Undefined", undefined)
+        })
     }
 
     /// Marks a `source` → `target` structural coercion as being expanded.
@@ -494,7 +514,7 @@ impl FunctionEmitter<'_> {
             return self.extract_rendered(&erased, target, scope);
         }
         if let Some(wrapped) =
-            self.callable_interface_from_function_expr(value_text, source, target, scope)?
+            self.callable_interface_from_function_expr(None, value_text, (source, target), scope)?
         {
             return Ok(wrapped);
         }
@@ -568,15 +588,7 @@ impl FunctionEmitter<'_> {
         //
         // Stated over `erases_through_adapter`, so it holds for every host class
         // with an adapter rather than for the one that exposed it.
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(source)
-            && matches!(
-                self.mir.types.get(target),
-                Some(Type::Dict(_, _) | Type::List(_) | Type::Set(_))
-            )
-            && self
-                .stdlib_class_of_symbol(*name)?
-                .is_some_and(smelt_stdlib::StdlibClass::erases_through_adapter)
-        {
+        if self.host_value_reads_erased(source, target) {
             let erased = RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
@@ -595,12 +607,11 @@ impl FunctionEmitter<'_> {
         // Without it a struct passed to a `Record<K, V>` parameter
         // (`invert({ a: "x", length: 2 })` under its own record type) did not
         // compile (E0308).
-        if matches!(self.mir.types.get(target), Some(Type::Dict(_, _)))
-            && self
-                .structural_record_fields(source)
-                .is_some_and(|fields| !fields.is_empty())
-        {
-            let erased = self.erase_rendered(value_text, source)?;
+        if self.record_reads_as_dict(source, target) {
+            let erased = match self.map_view_of_instance(value_text, source, target)? {
+                Some(view) => view,
+                None => self.erase_rendered(value_text, source)?,
+            };
             return self.rendered_at_type(&erased, self.type_id(Type::Unknown)?, target, scope);
         }
         if source == target && matches!(self.mir.types.get(target), Some(Type::Function(_))) {
@@ -806,9 +817,7 @@ impl FunctionEmitter<'_> {
                     .concrete_union_members(self.operand_ty(operand)?)
                     .is_some() =>
             {
-                Ok(smelt_owned_text.postfix(
-                    self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-                ))
+                self.erased_union(ty, &smelt_owned_text)
             }
             // A `SmeltFuture` is a shared handle, so erasing it takes another
             // handle on the same promise rather than moving the local: the
@@ -883,7 +892,15 @@ impl FunctionEmitter<'_> {
         let source_ty = self.operand_ty(value)?;
         let target_is_primitive = matches!(
             self.mir.types.get(target),
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr)
+            Some(
+                Type::Bool
+                    | Type::Int
+                    | Type::PyInt
+                    | Type::FixedInt(_)
+                    | Type::Float
+                    | Type::String
+                    | Type::PyStr
+            )
         );
         let source_inner_is_erased = matches!(
             self.mir.types.get(source_ty),
@@ -932,6 +949,13 @@ impl FunctionEmitter<'_> {
             return self.extract_rendered(&erased, target, scope);
         }
         let text = self.operand_expr(value)?;
+        // A union whose enum misreads an absent value it holds likewise erases
+        // by its source type before the extraction reads it.
+        if self.concrete_union_members(source_ty).is_some()
+            && let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())?
+        {
+            return self.extract_rendered(&erased, target, scope);
+        }
         self.extract_rendered(&text, target, scope)
     }
 
@@ -1013,6 +1037,12 @@ impl FunctionEmitter<'_> {
                 "match {smelt_owned_text} {{ SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::Int) => self.extract_int(&smelt_owned_text),
+            // Throws for a value that is no `int32`: nothing is cut to fit.
+            Some(Type::FixedInt(smelt_hir::IntWidth::I32)) => {
+                Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
+                    "<i32 as SmeltFromUnknown>::smelt_from_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
+                ))))
+            }
             // A Python `int` read back out of the carrier (a `json.loads`
             // result, a value through an erased generic): the runtime's adapter.
             Some(Type::PyValue) => {
@@ -1119,7 +1149,7 @@ impl FunctionEmitter<'_> {
                     "smelt_value.smelt_shared_record()"
                 };
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_value) => {object_view}, SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => SmeltRecord::from([(JsString::from(\"{SMELT_CALL}\"), SmeltUnknown::Function(smelt_value))]), _ => SmeltRecord::new() }}", text = text.delimited()
+                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_value) => {object_view}, SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() }}", text = text.delimited()
                 ))))
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key) == Some(&Type::String) => {
@@ -1141,8 +1171,9 @@ impl FunctionEmitter<'_> {
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
                     let typed_view = format!(
-                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {copied} }}",
-                        erased_item = erased_item.delimited()
+                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
+                        erased_item = erased_item.delimited(),
+                        admitting = crate::stray_storage::admitting_text(self.mir, self.context, *item)
                     );
                     if self.context.demand().has(Need::ClassValue) {
                         format!(
@@ -1227,7 +1258,7 @@ impl FunctionEmitter<'_> {
             // here the source is a wider (non-concrete) union still stored erased.
             Some(Type::Union(_)) if self.concrete_union_members(target).is_some() => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{}::from_smelt_unknown(({text}).into_smelt_unknown())",
-                union::union_name(target), text = text.delimited()
+                self.union_name(target), text = text.delimited()
             )))),
             Some(Type::Never | Type::Union(_)) => Ok(text.to_owned()),
             Some(Type::Optional(inner, absence)) => {
@@ -1309,7 +1340,7 @@ impl FunctionEmitter<'_> {
                 let items = self.extract_rendered(&RustExpr::path("smelt_erased_iterable.clone()"), items_ty, scope)?;
                 let thunk_ty = self.rendered_type(target)?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_erased_iterable = ({text}).into_smelt_unknown(); ::std::rc::Rc::new(move || {{ let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_index| smelt_items.get_index(smelt_index)) }}) as {thunk_ty} }}",
+                    "{{ let smelt_erased_iterable = ({text}).into_smelt_unknown(); ::std::rc::Rc::new(move || {{ let smelt_items: SmeltList<_> = {items}; smelt_live_iterator(move |smelt_at| smelt_items.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item))) }}) as {thunk_ty} }}",
                     text = text.delimited(), items = items.delimited()
                 ))))
             }

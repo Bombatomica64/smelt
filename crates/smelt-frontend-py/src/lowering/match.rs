@@ -34,11 +34,53 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `iter`, the value of `source`, as what a `for` clause steps through: a
+    /// live walk over a `dict`, a `set` or a view of a `dict` (`d.items()`), and
+    /// [`Self::for_iterable`] for everything else.
+    ///
+    /// The walk copies nothing, and raises `RuntimeError` when the loop changes
+    /// the collection's size, as `CPython`'s iterators do. A view is one only
+    /// where the source writes the call: `list(d.items())` lowers to the same
+    /// projection, and is the copy a program makes in order to change `d`.
+    fn walked_iterable(&mut self, source: &Expr, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let Some(lowered) = usize::try_from(iter.0).ok().and_then(|index| body.exprs.get(index)) else {
+            return iter;
+        };
+        let span = lowered.span;
+        let is_view = matches!(source, Expr::Call(call) if matches!(
+            call.func.as_ref(),
+            Expr::Attribute(attr) if matches!(attr.attr.as_str(), "keys" | "values" | "items")
+        ));
+        let (op, collection) = match lowered.kind {
+            ExprKind::DictProjection { op, dict } if is_view => (op, dict),
+            _ => (DictProjectionOp::Keys, iter),
+        };
+        let (set, yield_ty) = match self.ctx.krate.types.get(Self::expr_ty(body, collection)) {
+            Some(Type::Set(item)) => (true, *item),
+            Some(Type::Dict(key, value)) => {
+                let entry = (*key, *value);
+                (false, match op {
+                    DictProjectionOp::Values => entry.1,
+                    DictProjectionOp::Entries => self.intern_type(Type::Tuple(vec![entry.0, entry.1])),
+                    _ => entry.0,
+                })
+            }
+            _ => return self.for_iterable(iter, body),
+        };
+        let none_ty = self.intern_type(Type::UNDEFINED);
+        let ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
+        body.push_expr(HirExpr {
+            kind: ExprKind::CollectionIterator { op, set, checked: true, collection },
+            ty,
+            span,
+        })
+    }
+
     /// `iter` as the list a builtin that materializes its iterable reads
     /// (`zip`, `enumerate`): [`Self::for_iterable`], and a `str` as the list
     /// of its code points, one-character strings in order, as iterating a
     /// `str` yields them.
-    fn iterable_as_list(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+    pub(super) fn iterable_as_list(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
         let iter_ty = Self::expr_ty(body, iter);
         if !matches!(self.ctx.krate.types.get(iter_ty), Some(Type::PyStr)) {
             return self.for_iterable(iter, body);
@@ -335,13 +377,44 @@ impl ModuleBuilder<'_> {
                 SmeltError::unsupported(span, format!("class pattern: `{class_name}` has no attribute `{attribute}`"))
             })?;
             let mut attribute_subject = narrowed.clone();
-            attribute_subject.steps.push(SubjectStep::Field(field, field_ty));
+            tests.extend(self.push_attribute_step(&mut attribute_subject, (class_ty, field), field_ty, span, body)?);
             let compiled = self.compile_pattern(sub_pattern, &attribute_subject, body)?;
             tests.extend(compiled.test);
             captures.extend(compiled.captures);
         }
         let test = tests.into_iter().reduce(|both, next| self.short_circuit(BinOp::And, both, next, span, body));
         Ok(CompiledPattern { test, captures })
+    }
+
+    /// Lead `subject`, an instance of the class `class_ty`, on to its attribute
+    /// `field` of type `field_ty`. One it may be without is tested for first,
+    /// with the test returned: a pattern does not match an instance that has not
+    /// got what it names.
+    #[expect(clippy::too_many_arguments, reason = "the attribute, its type and the lowering position")]
+    fn push_attribute_step(
+        &mut self,
+        subject: &mut PatternSubject,
+        (class_ty, field): (TypeId, Symbol),
+        field_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let storage = self.field_storage_type(class_ty, field)?;
+        subject.steps.push(SubjectStep::Field(field, storage));
+        let present = match self.ctx.krate.types.get(storage) {
+            Some(&Type::Optional(present, _)) if storage != field_ty => present,
+            _ => return Ok(None),
+        };
+        let bool_ty = self.intern_type(Type::Bool);
+        let none_ty = self.intern_type(Type::UNDEFINED);
+        let read = Self::pattern_subject_read(subject, span, body);
+        let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
+        let test = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::NotEq, lhs: read, rhs: none }, ty: bool_ty, span });
+        subject.steps.push(SubjectStep::Cast(present));
+        if present != field_ty {
+            subject.steps.push(SubjectStep::OnlyItem(field_ty));
+        }
+        Ok(Some(test))
     }
 
     /// The attribute names positional sub-patterns of a class pattern match:
@@ -385,6 +458,7 @@ impl ModuleBuilder<'_> {
                 SubjectStep::DynamicRead(target) => {
                     body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: read, target }, ty: target, span })
                 }
+                SubjectStep::OnlyItem(ty) => body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple: read, index: 0 }, ty, span }),
                 SubjectStep::Field(field, ty) => {
                     body.push_expr(HirExpr { kind: ExprKind::Field { receiver: read, field }, ty, span })
                 }
@@ -528,8 +602,10 @@ enum SubjectStep {
     Cast(TypeId),
     /// A value of no static type read at the given class, likewise.
     DynamicRead(TypeId),
-    /// The value's attribute, at its type.
+    /// The value's attribute, at the type its field has.
     Field(Symbol, TypeId),
+    /// The item, of the given type, of the one-item tuple the value is.
+    OnlyItem(TypeId),
 }
 
 /// The value a (sub-)pattern is matched against: the match subject's local
@@ -548,7 +624,7 @@ impl PatternSubject {
     /// The value's type.
     fn ty(&self) -> TypeId {
         match self.steps.last() {
-            Some(SubjectStep::Cast(ty) | SubjectStep::DynamicRead(ty) | SubjectStep::Field(_, ty)) => *ty,
+            Some(SubjectStep::Cast(ty) | SubjectStep::DynamicRead(ty) | SubjectStep::Field(_, ty) | SubjectStep::OnlyItem(ty)) => *ty,
             None => self.local_ty,
         }
     }

@@ -25,49 +25,11 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
@@ -209,24 +171,23 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        if pattern.is_empty() {
-            for unit in self.0 {
-                out.extend_from_slice(replacement.0);
-                out.push(*unit);
-            }
-            out.extend_from_slice(replacement.0);
-            return JsString::from(out);
-        }
-        let mut start = 0;
-        while let Some(at) = self.index_of_units(pattern, start) {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(replacement.0);
+            write(at, &mut out);
             start = at + pattern.len();
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
+    }
+
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+        self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
     fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
@@ -354,21 +315,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
-            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
-            out.extend_from_slice(&text.0[..at]);
-            out.extend_from_slice(replacement.0);
-            out.extend_from_slice(&text.0[at + pattern.len()..]);
-            JsString::from(out)
-        }))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+    }
+
+    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -696,9 +651,6 @@ impl SmeltHostText for JsString {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct JsNull;
-
 /// Text a host API reads as UTF-8: URLs, header names and values, request
 /// bodies, digests.
 pub trait SmeltHostText {
@@ -836,6 +788,37 @@ fn smelt_string_repeat(text: &JsString, count: f64) -> JsString {
     if text.len() as f64 * times > LONGEST { range_error("Invalid string length".to_owned()) }
     text.repeat(times as usize)
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -934,12 +917,12 @@ fn main() {
     _smelt_tmp_12 = (triple)(JsString::from("x"), 1.0, true);
     let _smelt_tmp_13: Box_ = Box_::new();
     let _smelt_tmp_14: JsString = _smelt_tmp_13.put(JsString::from("ab"), 2.0);
-    let _ = { println!("{} {} {} {}", _smelt_tmp_10, _smelt_tmp_11, _smelt_tmp_12, _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_10, _smelt_tmp_11, _smelt_tmp_12, _smelt_tmp_14)); };
     __smelt_spread = values;
     _smelt_tmp_16 = (handler)(JsString::from("h"), 4.0);
     _smelt_tmp_17 = (forward)(JsString::from("f"), 1.0);
     let _smelt_tmp_18: JsString = pair(__smelt_spread.0.clone(), Some(__smelt_spread.1));
-    let _ = { println!("{} {} {}", _smelt_tmp_16, _smelt_tmp_17, _smelt_tmp_18); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_16, _smelt_tmp_17, _smelt_tmp_18)); };
     let _smelt_tmp_20: Ctx = Ctx::new();
     ctx = _smelt_tmp_20;
     _smelt_tmp_21 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
@@ -948,7 +931,7 @@ fn main() {
     _smelt_tmp_24 = (_smelt_tmp_23)(JsString::from("b"), Some(301.0), None);
     _smelt_tmp_25 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
     _smelt_tmp_26 = (_smelt_tmp_25)(JsString::from("c"), Some(302.0), Some(JsString::from("x")));
-    let _ = { println!("{} {} {}", _smelt_tmp_22, _smelt_tmp_24, _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_22, _smelt_tmp_24, _smelt_tmp_26)); };
     return;
 }
 
@@ -993,7 +976,7 @@ impl Ctx {
     _smelt_tmp_9
     }
 });
-    return Respond { __smelt_call: _smelt_tmp_1 };
+    return Respond { __smelt_call: _smelt_tmp_1.clone() };
     }
 }
 
@@ -1005,16 +988,13 @@ impl Ctx {
 use super::*;
 
 pub(crate) fn pair(args__0: JsString, args__1: Option<f64>) -> JsString {
-    let mut smelt_args_length: f64;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: Option<f64>;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: JsString;
-    let args: (JsString, Option<f64>) = (args__0, args__1.clone());
-    let _smelt_tmp_5: bool = !(args__1.is_none());
-    let smelt_args_length: f64 = if _smelt_tmp_5 { 2.0 } else { 1.0 };
+    let args: (JsString, Option<f64>) = (args__0, args__1);
     _smelt_tmp_7 = args.0.clone();
     _smelt_tmp_8 = JsString::new() + &_smelt_tmp_7;
     _smelt_tmp_9 = _smelt_tmp_8 + &JsString::from(":");

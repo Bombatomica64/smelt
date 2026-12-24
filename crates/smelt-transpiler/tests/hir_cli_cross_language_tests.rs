@@ -28,9 +28,6 @@ entries = ["src/arith.ts", "src/main.py"]
 target = "./dist"
 crate-name = "cross_run"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -71,14 +68,11 @@ entries = ["src/main.py"]
 target = "./dist"
 crate-name = "cross_main_name"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
         project_path.join("src/lib/main.ts"),
-        "export function add(a: number, b: number): number {\n  return a + b;\n}\n",
+        "export function add(a: number, b: number): number {\n  return a + b;\n}\nconsole.log(\"loaded\");\n",
     )?;
     fs::write(
         project_path.join("src/main.py"),
@@ -103,10 +97,15 @@ clone-strategy = "aggressive"
         dependency_module.contains("fn main_1()"),
         "dependency module body should be renamed away from main",
     )?;
+    // The dependency's own statement runs first.
     // `result` is a Python `float` printed by the Python entry, so CPython
     // prints `10.0`, not JavaScript's `10`.
     let actual_stdout = cargo_run_manifest(&project_path.join("dist/Cargo.toml"))?;
-    ensure_eq(&actual_stdout, &"10.0\n".to_owned(), "unexpected stdout")?;
+    ensure_eq(
+        &actual_stdout,
+        &"loaded\n10.0\n".to_owned(),
+        "unexpected stdout",
+    )?;
 
     Ok(())
 }
@@ -129,9 +128,6 @@ entries = ["src/main.py", "src/lib/__init__.py"]
 target = "./dist"
 crate-name = "py_package_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -170,9 +166,6 @@ entries = ["src/main.py", "src/httpx/__init__.py"]
 target = "./dist"
 crate-name = "py_package_namespace_import"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -211,9 +204,6 @@ entries = ["src/main.py"]
 target = "./dist"
 crate-name = "py_ast_import_discovery"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(project_path.join("src/pkg/__init__.py"), "")?;
@@ -273,9 +263,6 @@ entries = ["src/main.ts", "src/math.py"]
 target = "./dist"
 crate-name = "ts_imports_py"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -340,9 +327,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "reproducible_names"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
         )?;
         fs::write(project_path.join("src/main.ts"), LIFTED_ARROW_MAIN)?;
@@ -436,9 +420,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "named_local_callback"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(project_path.join("src/main.ts"), NAMED_LOCAL_CALLBACK_MAIN)?;
@@ -709,9 +690,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "duplicate_class_name"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     // Both modules export a class named `Node`, with disjoint members: if the
@@ -829,9 +807,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "self_constructing_class"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -942,9 +917,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "ambiguous_class_name"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(project_path.join("src/first.ts"), AMBIGUOUS_CLASS_LOSER)?;
@@ -1081,9 +1053,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "cross_kind_type_name"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(project_path.join("src/shape.ts"), CROSS_KIND_NON_CLASSES)?;
@@ -1226,9 +1195,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "early_consumer"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(project_path.join("src/context.ts"), EARLY_CONSUMER_CLASS)?;
@@ -1305,9 +1271,6 @@ entries = ["src/base.ts", "src/main.ts"]
 target = "./dist"
 crate-name = "aliased_base"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1433,9 +1396,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "namespace_rest_call"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1545,9 +1505,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "{crate_name}"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#
             ),
         )?;
@@ -1597,9 +1554,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "nested_compound_while"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(
@@ -1670,9 +1624,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "loop_body_switch"
 build = true
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
     )?;
     fs::write(

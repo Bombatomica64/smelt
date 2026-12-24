@@ -197,15 +197,20 @@ macro_rules! op_group_transcribed {
                 value: opt,
                 /// Protocol method used for this resumption.
                 kind: [$crate::GeneratorResumeKind],
+                /// Whether the iterator is one of the language's own, an array's,
+                /// a `Map`'s or a `Set`'s, known where it is stepped.
+                builtin: [bool],
             }
                 // The generator's body may throw, and a `try` around the
-                // `.next()` that resumed it must see the throw.
-                fallible(true)
+                // `.next()` that resumed it must see the throw. A built-in
+                // iterator runs no program code, so its step cannot.
+                fallible(!*builtin)
                 call(format!("@generator_{kind:?}"))
                 => (
-                    value.map_or_else(
-                        || format!("{kind:?} {generator}"),
-                        |value| format!("{kind:?} {generator} with {value}"),
+                    format!(
+                        "{kind:?} {generator}{}{}",
+                        value.map_or_else(String::new, |value| format!(" with {value}")),
+                        if *builtin { " builtin" } else { "" },
                     )
                 );
             /// Drain a synchronous generator into a fresh list (`[...gen]`,
@@ -214,24 +219,29 @@ macro_rules! op_group_transcribed {
             GeneratorCollect {
                 /// Generator handle to drain.
                 generator: one,
+                /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
+                builtin: [bool],
             }
-                fallible(true)
+                fallible(!*builtin)
                 call("@generator_collect".to_owned())
-                => (format!("generator_collect {generator}"));
+                => (format!("generator_collect {generator}{}", if *builtin { " builtin" } else { "" }));
             /// Take up to `count` values from a synchronous generator into a
             /// fresh list, then close it (`IteratorClose`, its `return()`):
             /// array destructuring without a rest element (`const [a, b] =
             /// it`) reads only the elements it binds. A throw from the body or
-            /// from the close reaches the enclosing `try`.
+            /// from the close reaches the enclosing `try`. A built-in iterator
+            /// has no `return()`: it stays open, and a later read goes on.
             GeneratorTake {
                 /// Generator handle to take from.
                 generator: one,
                 /// How many values the pattern binds.
                 count: [usize],
+                /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
+                builtin: [bool],
             }
-                fallible(true)
+                fallible(!*builtin)
                 call("@generator_take".to_owned())
-                => (format!("generator_take {generator} {count}"));
+                => (format!("generator_take {generator} {count}{}", if *builtin { " builtin" } else { "" }));
             /// A hand-written iterator object as the generator carrier
             /// (`SmeltGenerator::from_protocol`): each resume command calls the
             /// iterator's own protocol method, so `next(v)`, `return(v)` and
@@ -442,6 +452,16 @@ macro_rules! op_group_transcribed {
                 operand: one @RECV,
             }
                 => (format!("len {operand}"));
+            /// Whether a string, list or set has no element. No frontend
+            /// produces it: MIR's `EmptyTests` rewrites a comparison of a
+            /// [`Len`](Self::Len) with zero into it.
+            IsEmpty {
+                /// The value tested.
+                operand: one @RECV,
+                /// Whether the test is for at least one element instead.
+                negated: [bool],
+            }
+                => (format!("{} {operand}", if *negated { "is_not_empty" } else { "is_empty" }));
             /// Read JavaScript `Function.prototype.name` off a function value.
             FunctionName {
                 /// The function whose name is read.
@@ -541,9 +561,9 @@ macro_rules! op_group_transcribed {
             /// Format a number with one of `Number.prototype`'s formatting
             /// methods (`toFixed`, `toPrecision`, `toExponential`, `toString(radix)`).
             ///
-            /// An argument outside the method's range is a `RangeError`, so the op
-            /// is fallible unless the frontend proved the argument is absent or a
-            /// constant inside that range.
+            /// An argument outside the method's range is a `RangeError`. The op
+            /// tests for it unless the frontend proved the argument is absent or
+            /// a constant inside that range.
             NumericFormat {
                 /// Which method.
                 method: [$crate::NumericFormatMethod],
@@ -554,8 +574,6 @@ macro_rules! op_group_transcribed {
                 /// Whether the argument can fall outside the method's range.
                 digits_checked: [bool],
             }
-                fallible(*digits_checked)
-                call(format!("@number_{}", method.js_name()))
                 => (format!("numeric_format {} {operand}, {digits:?} checked={digits_checked:?}", method.js_name()));
             /// Parse an integer from a string with a JavaScript-style numeric radix.
             ParseIntRadix {
@@ -603,6 +621,15 @@ macro_rules! op_group_transcribed {
                 operand: one,
             }
                 => (format!("string_normalize_{form} {operand}"));
+            /// Normalize a string to a form only known at run time. A form that
+            /// is none of the four throws a `RangeError`; an absent one is NFC.
+            StringNormalizeTo {
+                /// String operand to normalize.
+                operand: one,
+                /// The name of the form.
+                form: one,
+            }
+                => (format!("string_normalize_to {operand}, {form}"));
             /// JavaScript `Object.prototype.toString.call(operand)`: the classic
             /// `"[object Tag]"` type probe. Resolves the tag from the erased value's
             /// runtime variant and host identity markers (see the runtime
@@ -786,6 +813,18 @@ macro_rules! op_group_transcribed {
                 count_checked: [bool],
             }
                 => (format!("string_repeat {operand}, {count}{}", if *count_checked { " checked" } else { "" }));
+            /// The string of the numbers `codes`, each one UTF-16 code unit or one code
+            /// point: `String.fromCharCode(a, b)` / `String.fromCodePoint(a, b)`.
+            ///
+            /// Every operand is already a number. A call that spreads a list hands
+            /// over the list itself, through [`ExprKind::PrimitiveCast`].
+            StringFromCodes {
+                /// What one number stands for.
+                kind: [$crate::TextCodeKind],
+                /// The numbers, in order.
+                codes: many,
+            }
+                => (format!("{kind} {}", codes.join(", ")));
             /// Pad a string to a target length.
             StringPad {
                 /// Padding side.
@@ -824,6 +863,19 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@erased_{method}"))
                 => (format!("erased_{method} {receiver}, {pattern} ({callee})"));
+            /// The pattern of `replaceAll` or `matchAll`, as it is, unless it holds
+            /// a `RegExp` without the `g` flag: that throws a catchable `TypeError`.
+            ///
+            /// Only a pattern whose flags the program does not fix needs it.
+            GlobalPattern {
+                /// The method the pattern is given to.
+                method: [$crate::GlobalPatternMethod],
+                /// The pattern: a `RegExp`, or a value that may hold one.
+                pattern: one,
+            }
+                fallible(true)
+                call(format!("@global_pattern_{method}"))
+                => (format!("global_pattern_{method} {pattern}"));
             /// Test whether a regex pattern matches a string.
             RegexIsMatch {
                 /// Regex match shape to apply.
@@ -1252,6 +1304,7 @@ macro_rules! op_group_transcribed {
                 /// Operation arguments (name; name and value; or a callback).
                 args: many,
             }
+                fresh(true)
                 => (format!("form_data_{op} {}{}", form, tail(", ", ", ", &args)));
             /// `new Response(body?, init?)`.
             ///
@@ -1316,6 +1369,27 @@ macro_rules! op_group_transcribed {
             ProcessArgv
                 fresh(true)
                 => ("process_argv".to_owned());
+            /// The global `console` read as a value (`.catch(console.error)`),
+            /// one erased object for the whole run. A call written
+            /// `console.log(..)` is the console builtin instead.
+            ConsoleValue
+                => ("console_value".to_owned());
+            /// `process.stdout` or `process.stderr` read as a value, one erased
+            /// object each for the whole run.
+            ProcessStream {
+                /// Whether it is standard error.
+                stderr: [bool],
+            }
+                => (format!("process_stream stderr {stderr}"));
+            /// `process.stdout.write(text)` of a string: write it as it is, at
+            /// once, and answer `true`.
+            StreamWrite {
+                /// The text to write.
+                text: one @READ,
+                /// Whether it goes to standard error.
+                stderr: [bool],
+            }
+                => (format!("stream_write {text}, stderr {stderr}"));
             /// An `EventEmitter` member operation on a concrete emitter receiver.
             ///
             /// The receiver is any value whose class
@@ -1548,6 +1622,8 @@ macro_rules! op_group_transcribed {
             ListCallback {
                 /// List callback operation to apply.
                 op: [$crate::ListCallbackOp],
+                /// Which elements are visited when the callback changes the list.
+                walk: [$crate::ListWalk],
                 /// List value to process.
                 list: one @CALLED,
                 /// Closure or callable value.
@@ -1561,14 +1637,17 @@ macro_rules! op_group_transcribed {
                         | $crate::ListCallbackOp::Filter
                         | $crate::ListCallbackOp::FlatMap
                 ))
-                => (format!("list_{op} {list}, {callback}"));
+                => (format!("list_{op} {list}, {callback}{}", if matches!(walk, $crate::ListWalk::Iterator) { " iterator" } else { "" }));
             /// Build a sparse-like unknown list from a numeric length.
             ListFromLength {
                 /// Numeric length source.
                 length: one @READ,
+                /// Whether `length` can be one no array has, which `new Array`
+                /// throws a `RangeError` for (`Array.from` rounds it instead).
+                length_checked: [bool],
             }
                 fresh(true)
-                => (format!("list_from_length {length}"));
+                => (format!("list_from_length {length}{}", if *length_checked { " checked" } else { "" }));
             /// An EMPTY list with room reserved for `capacity` elements. No
             /// frontend produces it: MIR's `ListAscendingFill` rewrites a
             /// [`ListFromLength`](Self::ListFromLength) into it once it proves
@@ -1577,9 +1656,11 @@ macro_rules! op_group_transcribed {
             ListWithCapacity {
                 /// Numeric capacity; floored and clamped at zero like a length.
                 capacity: one @READ,
+                /// [`ListFromLength`](Self::ListFromLength)'s `length_checked`.
+                capacity_checked: [bool],
             }
                 fresh(true)
-                => (format!("list_with_capacity {capacity}"));
+                => (format!("list_with_capacity {capacity}{}", if *capacity_checked { " checked" } else { "" }));
             /// Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
                 /// Numeric length source.
@@ -1649,6 +1730,20 @@ macro_rules! op_group_transcribed {
                         items.join(", ")
                     )
                 );
+            /// Set a list's length (`xs.length = n`): a smaller one drops the
+            /// elements from it onward, a larger one fills the new slots with
+            /// the element type's default, as a store past the end does.
+            ListResize {
+                /// List value to mutate.
+                list: one @RECV_MUT,
+                /// The number of elements it is to have.
+                length: one @READ,
+                /// Whether `length` can be one no array has, which throws a
+                /// `RangeError`.
+                length_checked: [bool],
+            }
+                mutates(Some(list))
+                => (format!("list_resize {list}, {length}{}", if *length_checked { " checked" } else { "" }));
             /// Fill a list range with one value.
             ListFill {
                 /// List value to mutate.
@@ -1804,13 +1899,6 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@list_index".to_owned())
                 => (format!("list_index {list}, {item}"));
-            /// Consume the first list item and return a JavaScript iterator-result object.
-            ListNext {
-                /// List value to mutate.
-                list: one @RECV_MUT,
-            }
-                mutates(Some(list))
-                => (format!("list_next {list}"));
             /// Test whether a tuple contains an item.
             TupleContains {
                 /// Tuple value to search in.
@@ -1963,9 +2051,11 @@ macro_rules! op_group_transcribed {
                 target: one,
                 /// Dictionaries supplying entries to copy.
                 sources: many,
+                /// How the entries are written.
+                merge: [$crate::RecordMerge],
             }
                 mutates(Some(target))
-                => (format!("dict_assign {target}, [{}]", sources.join(", ")));
+                => (format!("dict_assign {target}, [{}], {merge}", sources.join(", ")));
             /// Attach object-literal properties to a callable JavaScript value.
             CallableObjectAssign {
                 /// Callable value receiving the properties.
@@ -2027,32 +2117,66 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
-            /// The live number of entries of a `Map` or members of a `Set`, as a
-            /// number: the bound a `for...of` over the collection re-reads at
-            /// every step (see `CollectionAt`).
-            CollectionLen {
-                /// Whether the collection is a `Set` rather than a `Map`.
+            /// Whether a walk over a `Map`, `Set` or `dict` is at an entry:
+            /// `CollectionNext` answered a position, not that nothing is left.
+            /// It reads only the position, never the collection.
+            WalkGoesOn {
+                /// The position the walk is at.
+                position: one,
+            }
+                => (format!("walk_goes_on {position}"));
+            /// The first position after `after` that still holds an entry, or
+            /// the first one of all without it. When there is none the answer is
+            /// a position no entry ever has (`WalkGoesOn`). A loop asks after its
+            /// body ran, so it reaches entries added while it runs. A position is the number of entries added before
+            /// this one: deleting never changes it, so a loop that holds one
+            /// skips nothing and repeats nothing when entries go away under it.
+            CollectionNext {
+                /// Whether the collection is a set rather than a map.
                 set: [bool],
                 /// The collection.
                 collection: one,
+                /// The position the walk is at.
+                after: opt,
+                /// Whether the loop is proven to leave the collection as it is.
+                /// Its places in the storage are then the positions.
+                unwritten: [bool],
             }
-                => (format!("collection_len set={set} {collection}"));
-            /// The key, value or `[key, value]` entry at insertion position
-            /// `index` of a `Map`, or the member of a `Set`, read live. A
-            /// `for...of` over the collection reads its items this way, below
-            /// the live `CollectionLen`, so it sees entries added while it runs,
-            /// as JavaScript's does, with no iterator object or resume call.
+                => (format!("collection_next set={set}{} {collection}{}", if *unwritten { " unwritten" } else { "" }, after.map_or_else(String::new, |after| format!(" after {after}"))));
+            /// `CollectionNext` for a loop over a Python `dict` or `set`, which
+            /// raises `RuntimeError` when the collection changed size since the
+            /// loop began, or (a `dict`) offers more keys than it had then.
+            CheckedCollectionNext {
+                /// Whether the collection is a set rather than a dict.
+                set: [bool],
+                /// The collection.
+                collection: one,
+                /// The position the walk is at.
+                after: one,
+                /// The number of entries when the loop began.
+                size: one,
+                /// The number of entries the loop has visited.
+                seen: one,
+            }
+                fallible(true)
+                => (format!("checked_collection_next set={set} {collection} after {after} size={size} seen={seen}"));
+            /// The key, value or `[key, value]` entry at a position of a `Map`
+            /// or `dict`, or the member of a set, read live. A loop reads its
+            /// items this way, at a position where the walk goes on
+            /// (`WalkGoesOn`), with no iterator object or resume call.
             CollectionAt {
                 /// What the item is: a key, a value or an entry.
                 op: [$crate::DictProjectionOp],
-                /// Whether the collection is a `Set` rather than a `Map`.
+                /// Whether the collection is a set rather than a map.
                 set: [bool],
                 /// The collection.
                 collection: one,
-                /// The position, a number below the live length.
+                /// The position, one that holds an entry.
                 index: one,
+                /// Whether the position is one of an `unwritten` walk.
+                unwritten: [bool],
             }
-                => (format!("collection_at {op} set={set} {collection}[{index}]"));
+                => (format!("collection_at {op} set={set}{} {collection}[{index}]", if *unwritten { " unwritten" } else { "" }));
             /// A live, single-pass iterator over a `Map` or `Set`
             /// (`map.keys()`, `set.values()`, `map.entries()`), typed as a
             /// generator of the collection's keys, values or entries.
@@ -2067,22 +2191,26 @@ macro_rules! op_group_transcribed {
                 /// Whether the collection is a `Set` (its members are both its
                 /// keys and its values) rather than a `Map`.
                 set: [bool],
+                /// Whether a change of size while the iterator is in use raises,
+                /// as Python's iterators do, instead of being followed.
+                checked: [bool],
                 /// The collection.
                 collection: one,
             }
                 fresh(true)
-                => (format!("collection_iterator {op} set={set} {collection}"));
-            /// A live iterator over an array's elements (`arr[Symbol.iterator]()`),
-            /// typed as a generator of the element type: it reads the array by
-            /// position at each step, so it sees elements pushed after it was
-            /// made, as JavaScript's array iterator does. What an
-            /// `Iterable<T>` built from an array answers each time it is
-            /// iterated.
+                => (format!("collection_iterator {op} set={set} checked={checked} {collection}"));
+            /// A live iterator over an array's positions, elements or pairs of
+            /// both (`arr.keys()`, `arr.values()`, `arr[Symbol.iterator]()`,
+            /// `arr.entries()`), typed as a generator of them: a position on the
+            /// array, which it reads at each step, so it sees elements pushed
+            /// after it was made, as JavaScript's array iterator does.
             ListIterator {
+                /// What a step answers.
+                op: [$crate::ListProjectionOp],
                 /// The array.
                 list: one,
             }
-                => (format!("list_iterator {list}"));
+                => (format!("list_iterator {op} {list}"));
             /// Split a string into a list of strings.
             StringSplit {
                 /// String value to split.
@@ -2101,6 +2229,36 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("string_chars {haystack}"));
+            /// The UTF-8 length of a Python `str`: where a walk over its
+            /// characters ends, and how far one character moves it (see
+            /// `PyStrCharAt`).
+            PyStrByteLen {
+                /// The text.
+                text: one @READ,
+            }
+                => (format!("py_str_byte_len {text}"));
+            /// The one-character string that starts at a byte offset of a
+            /// Python `str`. A walk reads it from offset 0 and moves by the
+            /// `PyStrByteLen` of what it read, so every step costs one
+            /// character and never a count from the start.
+            PyStrCharAt {
+                /// The text.
+                text: one @READ,
+                /// The offset of a character, a `usize` below the byte length.
+                byte: one @READ,
+            }
+                => (format!("py_str_char_at {text}[byte {byte}]"));
+            /// Python's `text[start:end]`: the code points between two bounds,
+            /// each clamped to the text, a negative one counted from its end.
+            PyStrSlice {
+                /// The text.
+                text: one @READ,
+                /// The first code point, `None` for the start.
+                start: opt @READ,
+                /// The code point after the last, `None` for the end.
+                end: opt @READ,
+            }
+                => (format!("py_str_slice {text}, {}, {}", opt(&start), opt(&end)));
             /// Join a list of strings with a separator string.
             StringJoin {
                 /// String items to join.
@@ -2659,7 +2817,9 @@ macro_rules! op_group_transcribed {
                 // field read or write and the class value do not.
                 fallible(matches!(
                     member,
-                    $crate::StaticMember::Construct | $crate::StaticMember::Call(_)
+                    $crate::StaticMember::Construct
+                        | $crate::StaticMember::Call(_)
+                        | $crate::StaticMember::Super(_)
                 ))
                 call(format!("@static_dispatch_{member:?}"))
                 => (format!(
@@ -2974,6 +3134,50 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@list_check".to_owned())
                 => (format!("list_check {list}"));
+            /// A check, before a write of a member of an erased value inside a
+            /// `try`, that the value can hold the member: an absent or a
+            /// primitive one cannot, and the write then throws a `TypeError`.
+            ///
+            /// MIR lowering places it (`lower::passes::erased_reads`) so that
+            /// throw has the handler's unwind edge. It answers nothing.
+            PropertyWriteCheck {
+                /// The erased value written to.
+                receiver: one @READ,
+                /// The member's key.
+                key: one @READ,
+            }
+                fallible(true)
+                call("@property_write_check".to_owned())
+                => (format!("property_write_check {receiver}, {key}"));
+            /// A check, before a statement that reads a property inside a `try`,
+            /// that the property holds a value of the type it is read at. One a
+            /// view of the object left with another value throws a `TypeError`.
+            ///
+            /// MIR lowering places it (`lower::passes::erased_reads`) where the
+            /// statement itself cannot have the handler's unwind edge. It answers
+            /// nothing.
+            PropertyReadCheck {
+                /// The property read.
+                read: one @READ,
+            }
+                fallible(true)
+                call("@property_read_check".to_owned())
+                => (format!("property_read_check {read}"));
+            /// A check that an erased value has the method an operation stands
+            /// for: an absent value, and one without it, throw a `TypeError`.
+            /// It answers nothing.
+            ///
+            /// MIR lowering places it before the operation
+            /// (`ExprKind::MethodReceiver`).
+            MethodCheck {
+                /// The receiver of the call.
+                receiver: one @READ,
+                /// The method's name.
+                method: [String],
+                /// The call's callee, as the `TypeError` names it.
+                callee: [String],
+            }
+                => (format!("method_check {receiver}.{method} ({callee})"));
             /// Python's `d[k]` read, which raises `KeyError` on a missing key.
             PythonDictRead {
                 /// The dictionary.
@@ -3103,7 +3307,7 @@ macro_rules! op_group_transcribed {
                 exception: one,
             }
                 => (format!("py_exception_type_name {exception}"));
-            /// Python's `print(...)` with `sep=`, `end=` or `file=`: write
+            /// Python's `print(...)` with `sep=`, `end=`, `file=` or `flush=`: write
             /// `text`, already joined and ended, to standard output (or
             /// standard error) as it is, adding no newline.
             PyWrite {
@@ -3111,8 +3315,10 @@ macro_rules! op_group_transcribed {
                 text: one @READ,
                 /// Whether it goes to standard error (`file=sys.stderr`).
                 stderr: [bool],
+                /// Whether it may not wait in the output buffer (`flush=True`).
+                flush: [bool],
             }
-                => (format!("py_write {text}, stderr {stderr}"));
+                => (format!("py_write {text}, stderr {stderr}, flush {flush}"));
             /// `e.value` of a `StopIteration`: its first argument, or `None`,
             /// as the runtime's `SmeltPyExceptionArg`.
             PyExceptionValue {

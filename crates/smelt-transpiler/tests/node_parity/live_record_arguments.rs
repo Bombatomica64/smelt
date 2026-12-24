@@ -1,0 +1,207 @@
+//! A record handed to a parameter of another record type is the same object.
+
+use crate::common::{TestResult, ensure};
+use crate::{build_fixture, run_in_zone, verified_program, verify_node_parity};
+
+/// Rule: a record parameter `o: { v?: T }` or `Slot<T>` takes the caller's own
+/// object, whatever record type the caller declares it at.
+///
+/// Behaviour, against Node: a write on either side is read on the other, for a
+/// literal type, a named interface, a nested property and a class instance;
+/// before, the callee wrote a copy. Type preservation: a call that can see its
+/// argument as `Slot<f64>` keeps the function's `T`.
+#[test]
+fn a_record_argument_is_the_callers_object() -> TestResult {
+    let program = verified_program("live_record_arguments", &[])?;
+    for name in ["write", "named", "set"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` keeps its type parameter"),
+        )?;
+    }
+    Ok(())
+}
+
+/// `===`, `indexOf`, `Set` and `Map` find one object through every view of it,
+/// and JSON, inspection and spread read the object rather than the view.
+#[test]
+fn a_viewed_record_keeps_its_identity() -> TestResult {
+    verify_node_parity("live_record_identity")
+}
+
+/// Missing, `undefined` and `null` stay apart on both sides of a view.
+#[test]
+fn a_viewed_property_keeps_its_presence() -> TestResult {
+    verify_node_parity("live_record_presence")
+}
+
+/// A value stored through a wider view is read back through it and by every
+/// whole-object read, although the record's own field cannot hold it; an
+/// assignment at the record's own type replaces it.
+#[test]
+fn a_wider_view_may_store_a_value_of_another_type() -> TestResult {
+    let program = verified_program("values_beside_a_property", &[])?;
+    ensure(
+        program.contains("struct NumInner {\n    v: f64,"),
+        "the record's own property keeps its type",
+    )?;
+    ensure(
+        program.contains("put(Slot::<SmeltUnion"),
+        "a call stating `number | string` keeps it for a record seen in place",
+    )
+}
+
+/// A record of a generic type is the same object too, where its property is a
+/// bare `T` and the view's an optional or `unknown` one, and keeps a value its
+/// own type argument does not have.
+#[test]
+fn a_generic_record_is_seen_in_place() -> TestResult {
+    verify_node_parity("live_record_generic_sources")
+}
+
+/// Rule: a generic record and a dictionary of its properties are one object in
+/// either direction, alone and as the elements of a list.
+///
+/// Behaviour, against Node: a key added through the dictionary is the record's,
+/// and joined lists hold the callers' objects. Type preservation: each function
+/// keeps its `T` and takes the record as its struct, and the calls see `f64`.
+#[test]
+fn a_generic_record_and_its_dictionary_are_one_object() -> TestResult {
+    let program = verified_program("generic_records_as_dictionaries", &[])?;
+    for name in ["put", "hold", "join", "after", "grow"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` keeps its type parameter"),
+        )?;
+    }
+    ensure(
+        program.contains("fn join<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: SmeltList<SmeltRecord")
+            && !program.contains("(left: SmeltList<SmeltRecord<JsString, T>>, right: SmeltList<SmeltRecord<JsString, T>>)"),
+        "`join` takes its records as structs",
+    )?;
+    ensure(
+        !program.contains("Vec<SmeltRecord<JsString, SmeltUnknown>>"),
+        "the joined lists keep their value type",
+    )
+}
+
+/// Rule: object literals written directly as the arguments of one call are held
+/// at one type for its one `T`, the elements of an array argument included.
+///
+/// Behaviour, against Node: the lists hold what the calls put in them. Type
+/// preservation: no call of `put` erases its arguments.
+#[test]
+fn the_literals_of_one_call_share_its_type_parameter() -> TestResult {
+    let program = verified_program("literals_at_one_type_parameter", &[])?;
+    ensure(
+        !program.contains("put(&mut smelt_mut_arg_0"),
+        "`put` takes each list as it is",
+    )
+}
+
+/// Rule: a variable's object literal of one value type is a typed dictionary
+/// when a callee takes it as a bare `T` and answers a `T`, which may lack keys.
+///
+/// Behaviour, against Node: the empty object prints, serializes and is written
+/// to. Type preservation: the variable and the answer are typed dictionaries.
+#[test]
+fn a_literal_may_be_answered_by_an_empty_object() -> TestResult {
+    let program = verified_program("literals_answered_empty", &[])?;
+    for name in ["s", "m", "mut e"] {
+        ensure(
+            program.contains(&format!("let {name}: SmeltRecord<JsString, f64>")),
+            format!("`{name}` is a typed dictionary"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: a generic record at other type arguments than it was made at is the same
+/// object there, also when one of its properties is a function over a type
+/// parameter: the wrapper of its handle is given the function's conversions.
+///
+/// Behaviour, against Node: a write through either handle, a replaced function
+/// included, is seen through the other. Type preservation: the lists hold
+/// records, not erased values, and `string | number` stays a union.
+#[test]
+fn a_record_is_the_same_object_at_other_type_arguments() -> TestResult {
+    let program = verified_program("record_at_other_arguments", &[])?;
+    for part in [
+        "SmeltList<Matcher<SmeltUnknown, SmeltUnknown>>",
+        "SmeltList<Slot<SmeltUnion",
+        "smelt_retarget_as(",
+    ] {
+        ensure(
+            program.contains(part),
+            format!("the kept records stay typed: {part}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// The one place this differs from Node: a read at the property's own type
+/// throws a catchable `TypeError`, where JavaScript hands the string on as the
+/// `number` the type says it is.
+#[test]
+fn a_typed_read_of_another_value_throws() -> TestResult {
+    let name = "typed_read_of_another_value";
+    let (_, project) = build_fixture(name, &[])?;
+    let message = "true property 'v' holds a string, which its declared type does not allow";
+    let of_slot = message.replace("'v'", "'held'");
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &format!("s\n{message}\n3 2\n{message}\n4\n{of_slot}\n7 n3\n"),
+    )
+}
+
+/// An `int32` record used under types that say `number` and only read there is
+/// seen in place: no write in the program asks for the conversions the view's
+/// write needs, which have to be there all the same.
+#[test]
+fn an_int32_record_is_read_as_numbers() -> TestResult {
+    verify_node_parity("whole_numbers_read_as_numbers")
+}
+
+/// The rule of [`a_typed_read_of_another_value_throws`] for an `int32` property
+/// seen as a `number`, for each way a record
+/// reaches the wider type: an argument, a variable, a property, a result and a
+/// list's item. `1.5` is kept as it is and never cut to the `i32`.
+#[test]
+fn a_number_an_int32_does_not_have_is_not_cut() -> TestResult {
+    let name = "whole_numbers_seen_as_numbers";
+    let (_, project) = build_fixture(name, &[])?;
+    let refused = |held: &str| {
+        format!("true property 'x' holds {held}, which its declared type does not allow")
+    };
+    let lines = [
+        "7 {\"x\":7}".to_owned(),
+        format!("{} {{\"x\":1.5}}", refused("1.5")),
+        "3 {\"x\":3}".to_owned(),
+        format!("{} {{\"x\":1.5}}", refused("1.5")),
+        format!("{} {{\"x\":2.5}}", refused("2.5")),
+        format!("{} {{\"x\":3.5}}", refused("3.5")),
+        "9".to_owned(),
+        format!("{} 4.5", refused("4.5")),
+        format!("{} true", refused("-0")),
+        format!("{} 5.5", refused("5.5")),
+        refused("6.5"),
+        format!("{} 8.5", refused("8.5")),
+        refused("2147483648"),
+    ];
+    run_in_zone(
+        &project,
+        name,
+        smelt_stdlib::NODE_PROFILE_TIMEZONE,
+        &format!("{}\n", lines.join("\n")),
+    )
+}
+
+/// Behaviour, against Node: `structuredClone` of a record, at its own type or a
+/// wider one, copies a value its field cannot hold, and the two objects are then
+/// written apart.
+#[test]
+fn a_cloned_record_holds_what_a_view_left() -> TestResult {
+    verify_node_parity("live_record_clones")
+}

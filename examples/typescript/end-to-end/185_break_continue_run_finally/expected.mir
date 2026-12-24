@@ -28,9 +28,7 @@ fn break_out_of_for_of (FuncId(0)) -> None throws
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %0 = copy %1[copy %2]
-    %5 = undefined
-    %6 = false
+    %0 = copy %1[copy %2]!inb
     goto bb5
   bb3:
     %2 = copy %2 + 1
@@ -48,7 +46,7 @@ fn break_out_of_for_of (FuncId(0)) -> None throws
     %14 = global_get #0
     %15 = "finally " + move %0
     %16 = list_push move %14, move %15
-    switch move %6 ? bb10 : bb6
+    goto bb6
   bb8:
     %8 = global_get #0
     %9 = "finally " + move %0
@@ -59,8 +57,6 @@ fn break_out_of_for_of (FuncId(0)) -> None throws
     %12 = "body " + copy %0
     %13 = list_push move %11, move %12
     goto bb7
-  bb10:
-    throw move %5
 
 fn continue_in_while (FuncId(1)) -> None throws
   locals
@@ -92,8 +88,6 @@ fn continue_in_while (FuncId(1)) -> None throws
     switch move %1 ? bb2 : bb3
   bb2:
     %0 = move %0 + 1
-    %3 = undefined
-    %4 = false
     goto bb4
   bb3:
     %15 = global_get #0
@@ -109,7 +103,7 @@ fn continue_in_while (FuncId(1)) -> None throws
     %17 = primitive_cast_float copy %0
     %13 = "finally " + move %17
     %14 = list_push move %12, move %13
-    switch move %4 ? bb9 : bb5
+    goto bb5
   bb7:
     %6 = global_get #0
     %18 = primitive_cast_float copy %0
@@ -122,8 +116,6 @@ fn continue_in_while (FuncId(1)) -> None throws
     %10 = "body " + move %19
     %11 = list_push move %9, move %10
     goto bb6
-  bb9:
-    throw move %3
 
 fn nested_try (FuncId(2)) -> None
   locals
@@ -166,9 +158,7 @@ fn nested_try (FuncId(2)) -> None
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %0 = copy %1[copy %2]
-    %5 = undefined
-    %6 = false
+    %0 = copy %1[copy %2]!inb
     goto bb5
   bb3:
     %2 = copy %2 + 1
@@ -178,8 +168,6 @@ fn nested_try (FuncId(2)) -> None
     %29 = list_push move %28, "after nested"
     return undefined
   bb5:
-    %7 = undefined
-    %8 = false
     goto bb6
   bb6:
     %9 = copy %0 == 1.0
@@ -224,59 +212,47 @@ fn loop_inside_try (FuncId(3)) -> None throws
     %18 temp: Float
     %19 temp: Float
   bb0:
-    %1 = undefined
-    %2 = false
     goto bb1
   bb1:
     %0 = 0
-    goto bb5
+    goto bb4
   bb2:
     return undefined
   bb3:
     %16 = global_get #0
     %17 = list_push move %16, "outer finally"
-    switch move %2 ? bb15 : bb2
+    goto bb2
   bb4:
-    %2 = true
-    goto bb3
-  bb5:
     %3 = copy %0 < 3
-    switch move %3 ? bb6 : bb8
+    switch move %3 ? bb5 : bb7
+  bb5:
+    goto bb8
   bb6:
-    %4 = undefined
-    %5 = false
-    goto bb9
-  bb7:
     %0 = move %0 + 1
-    goto bb5
-  bb8:
+    goto bb4
+  bb7:
     %14 = global_get #0
     %15 = list_push move %14, "still in try"
     goto bb3
-  bb9:
+  bb8:
     %6 = copy %0 == 1
-    switch move %6 ? bb12 : bb13
+    switch move %6 ? bb11 : bb12
+  bb9:
+    goto bb6
   bb10:
-    goto bb7
-  bb11:
     %10 = global_get #0
     %18 = primitive_cast_float copy %0
     %11 = "loop finally " + move %18
     %12 = list_push move %10, move %11
-    switch move %5 ? bb14 : bb10
-  bb12:
+    goto bb9
+  bb11:
     %7 = global_get #0
     %19 = primitive_cast_float copy %0
     %8 = "loop finally " + move %19
     %9 = list_push move %7, move %8
-    goto bb8
-  bb13:
-    goto bb11
-  bb14:
-    %1 = move %4
-    goto bb4
-  bb15:
-    throw move %1
+    goto bb7
+  bb12:
+    goto bb10
 
 fn break_from_catch (FuncId(4)) -> None throws
   locals
@@ -308,9 +284,7 @@ fn break_from_catch (FuncId(4)) -> None throws
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %0 = copy %1[copy %2]
-    %5 = undefined
-    %6 = false
+    %0 = copy %1[copy %2]!inb
     goto bb5
   bb3:
     %2 = copy %2 + 1
@@ -328,7 +302,7 @@ fn break_from_catch (FuncId(4)) -> None throws
     %14 = global_get #0
     %15 = "finally " + move %0
     %16 = list_push move %14, move %15
-    switch move %6 ? bb11 : bb6
+    goto bb6
   bb8:
     %8 = global_get #0
     %9 = "caught " + copy %0
@@ -341,8 +315,6 @@ fn break_from_catch (FuncId(4)) -> None throws
     goto bb8
   bb10:
     goto bb7
-  bb11:
-    throw move %5
 
 fn finally_throw_skips_own_catch (FuncId(5)) -> String
   locals
@@ -352,8 +324,6 @@ fn finally_throw_skips_own_catch (FuncId(5)) -> String
   bb0:
     goto bb1
   bb1:
-    %1 = undefined
-    %2 = false
     goto bb3
   bb2:
     return "outer catch"
@@ -419,7 +389,7 @@ fn main (FuncId(7)) -> None throws
     %16 = copy %14 < move %15
     switch move %16 ? bb9 : bb11
   bb9:
-    %0 = copy %13[copy %14]
+    %0 = copy %13[copy %14]!inb
     %17 = call @console_log(move %0) -> bb12
   bb10:
     %14 = copy %14 + 1

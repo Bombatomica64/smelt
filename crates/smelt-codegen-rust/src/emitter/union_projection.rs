@@ -142,7 +142,7 @@ impl FunctionEmitter<'_> {
 
     /// The owned scalar or string handle is independent of the source.
     pub(super) fn project_union_field(&self, p: &Projection) -> Result<String, EmitError> {
-        let name = union::union_name(self.local_decl(p.source)?.ty);
+        let name = self.union_name(self.local_decl(p.source)?.ty);
         let field = self.context.names().field_text(self.mir, p.field);
         let copy = if matches!(self.mir.types.get(p.ty), Some(Type::String)) {
             ".clone()"
@@ -155,8 +155,12 @@ impl FunctionEmitter<'_> {
         }
         let source_ty = self.local_decl(p.source)?.ty;
         let members = self.concrete_union_members(source_ty).unwrap_or_default();
-        let excluded =
-            self.excluded_union_arms(&name, members, |index| p.arms.contains(&index), p.target);
+        let excluded = self.excluded_union_arms(
+            source_ty,
+            members,
+            |index| p.arms.contains(&index),
+            p.target,
+        )?;
         Ok(format!(
             "match &{} {{ {}{excluded} }}",
             self.local_value(p.source)?.tight(),

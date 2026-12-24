@@ -18,16 +18,11 @@ fn pair (FuncId(0)) -> String
     %11 temp: Float
     %12 temp: String
   bb0:
-    %2 = (move %0, copy %1)
-    %5 = move %1 != none
-    switch move %5 ? bb1 : bb2
+    %2 = (move %0, move %1)
+    goto bb1
   bb1:
-    %3 = 2.0
-    goto bb3
+    goto bb2
   bb2:
-    %3 = 1.0
-    goto bb3
-  bb3:
     %7 = tuple_index copy %2, 0
     %8 = "" + move %7
     %9 = move %8 + ":"

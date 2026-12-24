@@ -12,7 +12,8 @@
 //!   `x === null` and their negations;
 //! - its run-time kind: `typeof x`, and a `typeof x === "string"` guard;
 //! - its truthiness: `!x`, `Boolean(x)`, `if (x)`, `x ? a : b`;
-//! - its text: `String(x)`, `` `${x}` ``, `"" + x`.
+//! - its text: `String(x)`, `` `${x}` ``, `"" + x`, and the primitive an
+//!   operator asks it for.
 //!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
@@ -125,12 +126,9 @@ fn record_declaration(mir: &Mir, name: Symbol) -> Option<(&[TypeParamDef], Vec<M
     Some((&interface.type_params, fields))
 }
 
-/// `ty` without one `Option` around it.
+/// `ty` without the `Option`s around it: the `T` of a `v?: T | null`.
 fn optional_payload(mir: &Mir, ty: TypeId) -> TypeId {
-    match mir.types.get(ty) {
-        Some(Type::Optional(inner, _)) => *inner,
-        _ => ty,
-    }
+    smelt_hir::type_normalize::peel_optional(&mir.types, ty).0
 }
 
 /// Whether `operand` reads a whole local typed as the bare type parameter
@@ -339,7 +337,10 @@ pub(crate) fn is_scalar_inspection(
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
-        return bare(value);
+        return bare(value) || tells_union_arm(mir, locals, value);
+    }
+    if let Rvalue::InstanceOf { value, .. } = rvalue {
+        return tells_union_arm(mir, locals, value);
     }
     // Python's class tests are methods of a bound the parameter carries
     // (`SmeltPyTyped`), so the type argument answers them.
@@ -350,7 +351,10 @@ pub(crate) fn is_scalar_inspection(
         return bare(value);
     }
     if let Rvalue::PrimitiveCast {
-        op: PrimitiveCastOp::ToString,
+        op:
+            PrimitiveCastOp::ToString
+            | PrimitiveCastOp::ToPrimitive
+            | PrimitiveCastOp::ToNumericPrimitive,
         operand,
     } = rvalue
     {
@@ -368,6 +372,22 @@ pub(crate) fn is_scalar_inspection(
         return bare(operand);
     }
     false
+}
+
+/// Whether a class or `typeof` test of `value` is answered by which arm of its
+/// union it is in: no arm is a bare type parameter or an erased value, so the test
+/// reads the arm and nothing inside it.
+fn tells_union_arm(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
+    let tested = inspected_type(mir, locals, value).and_then(|ty| {
+        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        mir.types.get(payload)
+    });
+    matches!(tested, Some(Type::Union(arms)) if arms.iter().all(|arm| {
+        !matches!(
+            mir.types.get(*arm),
+            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) | None
+        )
+    }))
 }
 
 /// Whether `rvalue` hands a value of the bare type parameter `name` to a

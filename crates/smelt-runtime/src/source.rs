@@ -87,6 +87,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/presence.rs"),
     },
     RuntimeModule {
+        name: "stray",
+        source: include_str!("runtime/stray.rs"),
+    },
+    RuntimeModule {
         name: "json_extras",
         source: include_str!("runtime/json_extras.rs"),
     },
@@ -141,6 +145,10 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "console_inspect",
         source: include_str!("runtime/console_inspect.rs"),
+    },
+    RuntimeModule {
+        name: "console_object",
+        source: include_str!("runtime/console_object.rs"),
     },
     RuntimeModule {
         name: "conversions",
@@ -229,6 +237,10 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "live_container",
         source: include_str!("runtime/live_container.rs"),
+    },
+    RuntimeModule {
+        name: "list_link",
+        source: include_str!("runtime/list_link.rs"),
     },
     RuntimeModule {
         name: "js_set",
@@ -335,6 +347,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_str.rs"),
     },
     RuntimeModule {
+        name: "py_print",
+        source: include_str!("runtime/py_print.rs"),
+    },
+    RuntimeModule {
         name: "py_repr",
         source: include_str!("runtime/py_repr.rs"),
     },
@@ -353,6 +369,14 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "regexp_match",
         source: include_str!("runtime/regexp_match.rs"),
+    },
+    RuntimeModule {
+        name: "slots",
+        source: include_str!("runtime/slots.rs"),
+    },
+    RuntimeModule {
+        name: "py_walk",
+        source: include_str!("runtime/py_walk.rs"),
     },
     RuntimeModule {
         name: "sqlite",
@@ -993,6 +1017,7 @@ mod tests {
                 format!("type {name}"),
                 format!("const {name}:"),
                 format!("static {name}"),
+                format!("macro_rules! {name} "),
             ];
             assert!(
                 declarations

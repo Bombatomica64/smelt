@@ -1268,8 +1268,8 @@ class Registry {
         // --- MIR-lowering gates cleared for the es-toolkit transpile ----------
         Case {
             // Assigning to an array's `length` resizes it. The shrink case
-            // (`arr.length = n` with `n <= arr.length`) lowers to an in-place
-            // truncating splice; before that it aborted MIR lowering with
+            // (`arr.length = n` with `n <= arr.length`) is an in-place
+            // `resize_with`; before that it aborted MIR lowering with
             // "only local, field, and index expressions can be assigned".
             name: "array_length_assignment_truncates",
             area: "assignment_targets",
@@ -1742,12 +1742,6 @@ const EXPECTED_FIXTURE_FAILURES: &[ExpectedFailure] = &[
     // not part of the campaign's re-verified ten, so they are recorded as
     // observed rather than asserted to be pre-existing. Anyone fixing one
     // should confirm which it is and update this note.
-    ExpectedFailure {
-        name: "map_valued_callback",
-        errors: 0,
-        cause: "rejected before emission: the frontend gates `Map.forEach` with \"array \
-                forEach statement receiver must be an array\"",
-    },
     ExpectedFailure {
         name: "callback_sunk_into_erased_parameter",
         errors: 1,

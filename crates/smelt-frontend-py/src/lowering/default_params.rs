@@ -91,6 +91,13 @@ impl ModuleBuilder<'_> {
     fn shared_default(&mut self, name: &str, ty: TypeId, default: &Expr, span: Span) -> Result<ItemId, SmeltError> {
         let mut init_body = Body::new(None, span);
         let value = self.with_fn_scope(FnKind::Sync, |this| this.expression_with_hint(default, &mut init_body, Some(ty)))?;
+        Ok(self.shared_value(name, ty, (init_body, value), default.range()))
+    }
+
+    /// The module global of type `ty` holding the value `init` computes, written
+    /// at `written` for the parameter or class attribute `name`.
+    fn shared_value(&mut self, name: &str, ty: TypeId, (mut init_body, value): (Body, smelt_hir::ExprId), written: TextRange) -> ItemId {
+        let span = self.span(written);
         init_body.push_stmt(HirStmt::Return(Some(value)));
         let body_id = self.ctx.krate.push_body(init_body);
         let global_name = self.intern_synthesized_name(&format!("smelt_default${name}${}", self.ctx.krate.items.len()));
@@ -123,7 +130,102 @@ impl ModuleBuilder<'_> {
         }
         self.pending_module_items.push(init_item);
         self.pending_module_items.push(item);
-        Ok(item)
+        self.shared_defaults.push((written, item));
+        item
+    }
+
+    /// The default values that the definition `stmt` evaluates by running code
+    /// or reading a variable that changes (`def f(x: T = made())`, `= Config()`),
+    /// in source order.
+    ///
+    /// Each one's global initializes at the first read, which would be the
+    /// first call that leaves the argument out; Python runs it when the module
+    /// reaches the definition, so the module body reads it there. A default
+    /// that runs nothing (`= []`) cannot tell. A definition that ran other code
+    /// while it was specialized has its output replayed as a whole instead, and
+    /// answers none here.
+    fn default_touches(&self, stmt: &Stmt, module: &ModModule) -> Vec<ItemId> {
+        let evaluated = match stmt {
+            Stmt::FunctionDef(function) => function.parameters.range,
+            Stmt::ClassDef(class) => class.range,
+            _ => return Vec::new(),
+        };
+        let mut defaults = self
+            .shared_defaults
+            .iter()
+            .filter(|(range, item)| evaluated.contains_range(*range) && self.initializer_runs_code(*item))
+            .copied()
+            .collect::<Vec<_>>();
+        if self.specialization.is_some() && !self.runs_only_defaults(stmt, module) {
+            return Vec::new();
+        }
+        defaults.sort_by_key(|(range, _)| range.start());
+        defaults.into_iter().map(|(_, item)| item).collect()
+    }
+
+    /// Whether the only code the definition `stmt` runs is its default values:
+    /// it has no decorator or hook that a specialization runs, and no other
+    /// statement of a class body computes a value.
+    fn runs_only_defaults(&self, stmt: &Stmt, module: &ModModule) -> bool {
+        let class = match stmt {
+            Stmt::FunctionDef(function) => return function.decorator_list.is_empty(),
+            Stmt::ClassDef(class) => class,
+            _ => return false,
+        };
+        let has_hooks = |candidate: &Stmt| matches!(candidate, Stmt::ClassDef(other) if self.class_requires_specialization(other));
+        let inherits = class.arguments.as_deref().is_some_and(|arguments| !arguments.args.is_empty());
+        if self.class_requires_specialization(class) || (inherits && module.body.iter().any(has_hooks)) {
+            return false;
+        }
+        let is_default = |value: &Expr| Self::default_is_literal(value) || self.shared_defaults.iter().any(|(range, _)| *range == value.range());
+        class.body.iter().all(|member| match member {
+            Stmt::FunctionDef(method) => method.decorator_list.iter().all(|decorator| {
+                matches!(expr_simple_name(&decorator.expression), Some("staticmethod" | "classmethod" | "property"))
+            }),
+            Stmt::AnnAssign(field) => field.value.as_deref().is_none_or(is_default),
+            Stmt::Assign(field) => is_default(&field.value),
+            Stmt::Expr(documentation) => documentation.value.is_string_literal_expr(),
+            Stmt::Pass(_) => true,
+            _ => false,
+        })
+    }
+
+    /// Whether when the global `item` initializes can be told: its value calls a
+    /// function or a method, constructs an instance, or reads a module variable
+    /// that is bound more than once.
+    fn initializer_runs_code(&self, item: ItemId) -> bool {
+        let Item::MutableGlobal(global) = self.item_ref(item) else {
+            return false;
+        };
+        let smelt_hir::MutableGlobalInit::Initializer(init) = global.init else {
+            return false;
+        };
+        let Item::Function(Function { body: Some(body), .. }) = self.item_ref(init) else {
+            return false;
+        };
+        self.ctx.krate.bodies.get(usize::try_from(body.0).unwrap_or(usize::MAX)).is_some_and(|lowered| {
+            lowered.exprs.iter().any(|expr| {
+                matches!(expr.kind, ExprKind::Call { .. } | ExprKind::ClosureCall { .. } | ExprKind::Method { .. } | ExprKind::New { .. })
+                    || matches!(expr.kind, ExprKind::GlobalGet { item: read } if self.is_rebound_global(read))
+            })
+        })
+    }
+
+    /// Whether `item` is a module variable of this module bound more than once.
+    fn is_rebound_global(&self, item: ItemId) -> bool {
+        self.items.iter().any(|(name, bound)| *bound == item && !self.module_single_binding.contains(name))
+    }
+
+    /// The argument `optional`, or `fallback` when the caller left it out, at the
+    /// declared type `ty`. A type parameter's argument may be `None` itself, which
+    /// is not one left out.
+    pub(super) fn argument_or_default(&self, optional: smelt_hir::ExprId, fallback: smelt_hir::ExprId, ty: TypeId) -> ExprKind {
+        let (base, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. })) {
+            ExprKind::OptionalDefault { optional, fallback }
+        } else {
+            ExprKind::OptionalCoalesce { optional, fallback }
+        }
     }
 
     /// Rebind `name` at the top of the body to the argument, or the default
@@ -144,7 +246,7 @@ impl ModuleBuilder<'_> {
             None => self.expression_with_hint(default, body, Some(defaulted.declared_ty))?,
         };
         let value = body.push_expr(HirExpr {
-            kind: ExprKind::OptionalCoalesce { optional, fallback },
+            kind: self.argument_or_default(optional, fallback, defaulted.declared_ty),
             ty: defaulted.declared_ty,
             span,
         });

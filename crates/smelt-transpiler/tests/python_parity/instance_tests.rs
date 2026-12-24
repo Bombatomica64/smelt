@@ -1,7 +1,7 @@
 //! `isinstance` and `type(x).__name__` of a value whose type is a type parameter.
 
 use crate::common::{TestResult, ensure, generated_fn};
-use crate::verified_program;
+use crate::{verified_program, verify_python_parity};
 
 /// Behaviour, against `CPython`: every builtin class, a class, its subclass
 /// held through a slot of the base, an enum and a union's member, asked of a
@@ -50,4 +50,42 @@ fn isinstance_of_a_type_parameter() -> TestResult {
         calls.contains("increment(SmeltPyInt::Small(3)"),
         format!("a call no longer passes its own type:\n{calls}"),
     )
+}
+
+/// Behaviour, against `CPython`: an optional `T` that a test found to be an
+/// instance, passed where a `T` is wanted: appended, inserted, stored by key,
+/// passed on and returned; tested against one class, several, a container and
+/// a class of the program; after `continue`, in a lambda, and in a loop that
+/// stores the name again.
+///
+/// Type preservation: the functions stay generic.
+#[test]
+fn a_tested_optional_is_present() -> TestResult {
+    let program = verified_program("isinstance_proves_present")?;
+    for name in [
+        "keep",
+        "keep_several",
+        "keep_list",
+        "keep_named",
+        "store",
+        "named",
+        "forward",
+        "kept",
+        "later",
+        "again",
+    ] {
+        ensure(
+            program.contains(&format!("pub(crate) fn {name}<")),
+            format!("`{name}` is no longer generic"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: an exception raised inside `__str__`,
+/// `__repr__` or an awaited coroutine reaches the `except` of its own class
+/// with its fields, past one naming another class.
+#[test]
+fn an_exception_keeps_its_class_until_it_is_caught() -> TestResult {
+    verify_python_parity("caught_classes")
 }

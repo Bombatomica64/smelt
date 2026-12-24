@@ -5,7 +5,7 @@
 //! new op does not compile until it says what it needs.
 
 use super::{Need, RuntimeDemand};
-use smelt_mir::Rvalue;
+use smelt_mir::{Constant, Operand, Rvalue};
 
 impl RuntimeDemand {
     /// Records what one rvalue demands, whether it is assigned or is the callee
@@ -99,9 +99,6 @@ impl RuntimeDemand {
             Rvalue::RegexReplace { .. } => {
                 self.add(Need::RegexOps);
             }
-            Rvalue::RegexReplaceCallback { .. } => {
-                self.add(Need::RegexOps);
-            }
             Rvalue::RegexSplit { .. } => {
                 self.add(Need::RegexOps);
             }
@@ -113,12 +110,37 @@ impl RuntimeDemand {
                     self.add(Need::StringRepeatChecked);
                 }
             }
-            // A computed digit count can throw its `RangeError`, which
-            // crosses the erased error channel.
             Rvalue::NumericFormat { digits_checked, .. } => {
                 self.add(Need::NumberMethods);
                 if *digits_checked {
-                    self.add(Need::Unknown);
+                    self.add(Need::NumberFormatChecked);
+                }
+            }
+            Rvalue::StringNormalizeTo { .. } => {
+                self.add(Need::StringNormalizeTo);
+            }
+            Rvalue::ListResize {
+                length_checked: true,
+                ..
+            }
+            | Rvalue::ListFromLength {
+                length_checked: true,
+                ..
+            }
+            | Rvalue::ListWithCapacity {
+                capacity_checked: true,
+                ..
+            } => {
+                self.add(Need::ListLength);
+            }
+            Rvalue::GlobalPattern { .. } => {
+                self.add(Need::GlobalRegexp);
+            }
+            Rvalue::StringReplace { replacement, .. } => {
+                // Only a `$` starts a replacement pattern.
+                if !matches!(replacement, Operand::Const(Constant::String(text)) if !text.contains('$'))
+                {
+                    self.add(Need::JsSubstitution);
                 }
             }
             Rvalue::ErasedPatternCall { .. } => {
@@ -410,8 +432,23 @@ impl RuntimeDemand {
                 self.add(Need::Typeof);
             }
             // A collection or array iterator is a generator (`smelt_live_iterator`).
-            Rvalue::CollectionIterator { .. } | Rvalue::ListIterator { .. } => {
+            Rvalue::CollectionIterator { checked, .. } => {
                 self.add(Need::IteratorResult);
+                if *checked {
+                    self.add(Need::PyWalk);
+                }
+            }
+            Rvalue::ListIterator { .. } => {
+                self.add(Need::IteratorResult);
+            }
+            // A step that raises when the walked `dict` or `set` changed size.
+            Rvalue::CheckedCollectionNext { .. } => {
+                self.add(Need::PyWalk);
+            }
+            Rvalue::CollectionNext { unwritten, .. } => {
+                if *unwritten {
+                    self.add(Need::SlotWalk);
+                }
             }
             Rvalue::DefineProperties { .. } => {
                 self.add(Need::DefineProperties);
@@ -452,6 +489,10 @@ impl RuntimeDemand {
                 self.add(Need::UriEncode);
                 self.add(Need::UriDecode);
             }
+            Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
+            Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
+            Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
+            Rvalue::PyWrite { .. } => self.add(Need::PyPrint),
             Rvalue::HostModuleCall { op, .. } => {
                 if matches!(op, smelt_hir::HostModuleOp::Path(_)) {
                     self.add(Need::NodePath);
@@ -494,6 +535,11 @@ impl RuntimeDemand {
             Rvalue::ListCheck { .. } => {
                 self.add(Need::ListCheck);
             }
+            // Its receiver is erased, which the receiver's type asks for.
+            Rvalue::PropertyWriteCheck { .. } => {}
+            // What keeps the other value is asked for by the stray plan.
+            Rvalue::PropertyReadCheck { .. } => {}
+            Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }
@@ -534,6 +580,10 @@ impl RuntimeDemand {
             }
             Rvalue::PythonSequenceRead { .. } => {
                 self.add(Need::PyException);
+                self.add(Need::PyStrPositions);
+            }
+            Rvalue::PyStrSlice { .. } => {
+                self.add(Need::PyStrPositions);
             }
             Rvalue::PythonStepSlice { .. }
             | Rvalue::PythonSliceDelete { .. }
@@ -584,22 +634,28 @@ impl RuntimeDemand {
             Rvalue::BoundMethod { .. } | Rvalue::BoundField { .. } => {
                 self.add(Need::ErasedAnswer);
             }
-            Rvalue::GeneratorNext { .. }
-            | Rvalue::GeneratorCollect { .. }
-            | Rvalue::GeneratorTake { .. }
+            // A step of anything but a built-in iterator can throw.
+            Rvalue::GeneratorNext { builtin: false, .. }
+            | Rvalue::GeneratorCollect { builtin: false, .. }
+            | Rvalue::GeneratorTake { builtin: false, .. }
+            | Rvalue::GeneratorFromProtocol { .. }
+            | Rvalue::GeneratorDelegate { .. } => {
+                self.add(Need::Generator);
+            }
+            Rvalue::GeneratorNext { builtin: true, .. }
+            | Rvalue::GeneratorCollect { builtin: true, .. }
+            | Rvalue::GeneratorTake { builtin: true, .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
-            | Rvalue::PyWrite { .. }
             | Rvalue::GeneratorValue { .. }
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
-            | Rvalue::GeneratorFromProtocol { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ClosureCallSpread { .. }
             | Rvalue::ClosureCallRest { .. }
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }
+            | Rvalue::IsEmpty { .. }
             | Rvalue::NumericAbs { .. }
             | Rvalue::NumericHypot { .. }
             | Rvalue::NumericPredicate { .. }
@@ -607,6 +663,8 @@ impl RuntimeDemand {
             | Rvalue::NumericPow { .. }
             | Rvalue::NumericAtan2 { .. }
             | Rvalue::NumericToStringRadix { .. }
+            // By its pattern's type: `RuntimeDemand::scan_value`.
+            | Rvalue::RegexReplaceCallback { .. }
             | Rvalue::StringCase { .. }
             | Rvalue::StringIsWellFormed { .. }
             | Rvalue::StringToWellFormed { .. }
@@ -620,8 +678,8 @@ impl RuntimeDemand {
             | Rvalue::SymbolFor { .. }
             | Rvalue::StringTrim { .. }
             | Rvalue::StringAffix { .. }
-            | Rvalue::StringReplace { .. }
             | Rvalue::StringRemoveAffix { .. }
+            | Rvalue::StringFromCodes { .. }
             | Rvalue::StringPad { .. }
             | Rvalue::StringPredicate { .. }
             | Rvalue::StringCharAt { .. }
@@ -652,6 +710,7 @@ impl RuntimeDemand {
             | Rvalue::ListReduce { .. }
             | Rvalue::ListSlice { .. }
             | Rvalue::ListSplice { .. }
+            | Rvalue::ListResize { .. }
             | Rvalue::ListFill { .. }
             | Rvalue::ListCopyWithin { .. }
             | Rvalue::ListWith { .. }
@@ -666,7 +725,6 @@ impl RuntimeDemand {
             | Rvalue::ListEnumerate { .. }
             | Rvalue::ListZip { .. }
             | Rvalue::ListRange { .. }
-            | Rvalue::ListNext { .. }
             | Rvalue::TupleContains { .. }
             | Rvalue::DictContainsKey { .. }
             | Rvalue::DictSet { .. }
@@ -680,9 +738,11 @@ impl RuntimeDemand {
             | Rvalue::DictCopy { .. }
             | Rvalue::RecordSpread { .. }
             | Rvalue::DictProjection { .. }
-            | Rvalue::CollectionLen { .. }
+            | Rvalue::WalkGoesOn { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }
+            | Rvalue::PyStrByteLen { .. }
+            | Rvalue::PyStrCharAt { .. }
             | Rvalue::StringJoin { .. }
             | Rvalue::FileReadText { .. }
             | Rvalue::FileWriteText { .. }
@@ -715,6 +775,7 @@ impl RuntimeDemand {
             | Rvalue::ListPop { .. }
             | Rvalue::ListShift { .. }
             | Rvalue::Use(..)
+            | Rvalue::StoreBack(..)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::GeneratorYield { .. }
             | Rvalue::List(..)
@@ -729,6 +790,7 @@ impl RuntimeDemand {
             | Rvalue::Closure { .. }
             | Rvalue::GlobalGet { .. }
             | Rvalue::GlobalSet { .. }
+            | Rvalue::GlobalTextPush { .. }
             | Rvalue::Await(..)
             | Rvalue::MethodPlaceholder => {}
         }

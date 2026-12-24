@@ -114,8 +114,8 @@ impl ModuleBuilder<'_> {
     /// `str`s joined by `sep` (default `" "`) and followed by `end` (default
     /// `"\n"`), written as one text with nothing added (`ExprKind::PyWrite`);
     /// `None` for `sep` or `end` is the default. `file=` may name `sys.stdout`
-    /// or `sys.stderr`; `flush=` changes nothing a program's output shows,
-    /// and is accepted when it is a literal (its evaluation cannot be seen).
+    /// or `sys.stderr`; `flush=` must be a literal, and `True` writes the text at
+    /// once.
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
         let none_ty = self.intern_type(Type::UNDEFINED);
@@ -123,6 +123,7 @@ impl ModuleBuilder<'_> {
         let mut sep = None;
         let mut end = None;
         let mut stderr = false;
+        let mut flush = false;
         for keyword in &call.arguments.keywords {
             let keyword_span = self.span(keyword.range);
             match keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str) {
@@ -147,7 +148,9 @@ impl ModuleBuilder<'_> {
                         _ => return Err(SmeltError::unsupported(keyword_span, "print()'s `file=` must be sys.stdout or sys.stderr")),
                     }
                 }
-                Some("flush") if matches!(keyword.value, Expr::BooleanLiteral(_) | Expr::NoneLiteral(_)) => {}
+                Some("flush") if matches!(keyword.value, Expr::BooleanLiteral(_) | Expr::NoneLiteral(_)) => {
+                    flush = matches!(&keyword.value, Expr::BooleanLiteral(literal) if literal.value);
+                }
                 _ => return Err(SmeltError::unsupported(keyword_span, "print() takes `sep=`, `end=`, `file=` and a literal `flush=`")),
             }
         }
@@ -170,7 +173,7 @@ impl ModuleBuilder<'_> {
         }
         let ending = end.unwrap_or_else(|| str_literal(self, "\n", body));
         let written = text.map_or(ending, |joined| concat(joined, ending, body));
-        Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr }, ty: none_ty, span }))
+        Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr, flush }, ty: none_ty, span }))
     }
 
     /// The static type of `receiver`, read without lowering it, when its
@@ -228,12 +231,38 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(call.range());
-        if !call.arguments.keywords.is_empty() {
-            return Err(SmeltError::unsupported(
-                span,
-                "super() method keyword arguments are not supported yet",
-            ));
-        }
+        let (target, return_ty, receiver) = self.super_target(method, span, body)?;
+        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true }, body)?;
+        self.super_alias_call((receiver, span), (method, args), return_ty, body)
+    }
+
+    /// Lower `super().name` read as a value where the class after the
+    /// enclosing one defines `name` as a property: a call of that property's
+    /// getter on `self`, through the same alias a method call takes.
+    fn super_property_read(
+        &mut self,
+        attr: &ruff_python_ast::ExprAttribute,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(attr.range());
+        let getter = Self::super_getter_name(attr.attr.as_str());
+        let (_, return_ty, receiver) = self.super_target(&getter, span, body)?;
+        self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)
+    }
+
+    /// The method a property `name` read through `super()` calls.
+    fn super_getter_name(name: &str) -> String {
+        format!("__smelt_get_{name}")
+    }
+
+    /// What `super().method` reaches from the class whose body is being
+    /// lowered: the definition, its return type, and `self` as the receiver.
+    fn super_target(
+        &mut self,
+        method: &str,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<(Option<ItemId>, TypeId, smelt_hir::ExprId), SmeltError> {
         let Some(&self_local) = self.scope.locals.get("self") else {
             return Err(SmeltError::unsupported(
                 span,
@@ -266,9 +295,12 @@ impl ModuleBuilder<'_> {
             Some(Item::Function(function)) => function.return_ty,
             _ if method == "__init__" => self.intern_type(Type::UNDEFINED),
             _ => {
+                let (kind, member) = method
+                    .strip_prefix("__smelt_get_")
+                    .map_or(("method", method), |property| ("property", property));
                 return Err(SmeltError::unsupported(
                     span,
-                    format!("no class after `{class_name}` in its method resolution order has a method `{method}`"),
+                    format!("no class after `{class_name}` in its method resolution order has a {kind} `{member}`"),
                 ));
             }
         };
@@ -277,14 +309,23 @@ impl ModuleBuilder<'_> {
             ty: class_ty,
             span,
         });
-        let args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.expression(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
-        // The enclosing class's definer alias (`reserve_super_call_aliases`),
-        // resolved on whichever class runs this body.
+        Ok((target, return_ty, receiver))
+    }
+
+    /// The call of `method` on `receiver` (`self`) through the enclosing
+    /// class's definer alias (`reserve_super_call_aliases`), resolved on
+    /// whichever class runs this body.
+    fn super_alias_call(
+        &mut self,
+        (receiver, span): (smelt_hir::ExprId, Span),
+        (method, args): (&str, Vec<smelt_hir::ExprId>),
+        return_ty: TypeId,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let class_sym = match self.ctx.krate.types.get(Self::expr_ty(body, receiver)) {
+            Some(Type::Class { name, .. }) => *name,
+            _ => return Err(SmeltError::unsupported(span, "super() class is not resolvable")),
+        };
         let Some(definer) = self.ctx.krate.symbols.source(class_sym).map(ToOwned::to_owned) else {
             return Err(SmeltError::unsupported(span, "super() class is not resolvable"));
         };
@@ -300,7 +341,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether the method being lowered belongs to a class whose `__init__`
-    /// is a method (a multiple-inheritance hierarchy).
+    /// is a method (`multiple_inheritance.rs`).
     fn enclosing_class_has_method_init(&self, body: &Body) -> bool {
         let Some(&self_local) = self.scope.locals.get("self") else {
             return false;
@@ -311,7 +352,7 @@ impl ModuleBuilder<'_> {
                 .krate
                 .symbols
                 .get(*name)
-                .is_some_and(|class| self.in_multiple_inheritance_hierarchy(class)),
+                .is_some_and(|class| self.has_method_init(class)),
             _ => false,
         }
     }
@@ -621,9 +662,10 @@ impl ModuleBuilder<'_> {
                     .iter()
                     .map(|a| self.expression(a, body))
                     .collect::<Result<_, _>>()?;
-                // `print(x)` writes `str(x)`: a class instance's own text.
+                // `print(x)` writes `str(x)`: a class instance's own text, or the
+                // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
-                    if self.class_text_method(Self::expr_ty(body, *arg), false).is_some() || self.py_collection_item_type(Self::expr_ty(body, *arg)).is_some() {
+                    if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
                     }
@@ -668,33 +710,37 @@ impl ModuleBuilder<'_> {
         Ok(None)
     }
 
-    /// The arguments of a class construction that passes keywords, in the
-    /// constructor's parameter order: each keyword binds the parameter of its
-    /// name, and a parameter left out takes its default (`None` here, which
-    /// the constructor replaces), exactly as a function call's arguments do.
-    /// A class with no constructor of its own takes no keywords.
-    #[expect(clippy::too_many_arguments, reason = "the call, the constructor and class it builds, the span, and the body")]
-    fn constructor_keyword_args(
+    /// The arguments of a call of the method or constructor `callee`, by
+    /// parameter. Keywords bind its parameters by name, and a parameter left to
+    /// its default gets the `None` its prologue replaces.
+    pub(crate) fn member_call_args(
         &mut self,
         call: &ruff_python_ast::ExprCall,
-        constructor: Option<ItemId>,
-        class_name: &str,
-        span: Span,
+        callee: MemberCallee<'_>,
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
-        let Some(Item::Function(function)) = constructor.map(|item| self.item_ref(item).clone()) else {
-            return Err(SmeltError::unsupported(
-                span,
-                format!("class '{class_name}' takes no keyword arguments"),
-            ));
+        if call.arguments.keywords.is_empty() {
+            let mut args = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+            for (arg, param) in args.iter_mut().zip(self.parameter_types(callee)) {
+                *arg = self.float_at_slot(*arg, param, body)?;
+            }
+            return Ok(args);
+        }
+        let label = callee.label;
+        let span = self.span(call.range());
+        let Some(Item::Function(function)) = callee.item.map(|item| self.item_ref(item).clone()) else {
+            return Err(SmeltError::unsupported(span, format!("{label} takes no keyword arguments")));
         };
-        let params = function.params.iter().map(|param| param.ty).collect::<Vec<_>>();
-        let param_names = function
-            .params
+        let receiver = self.unwritten_parameters(&function, callee.is_bound);
+        let declared = function.params.get(receiver..).unwrap_or_default();
+        // The class's type parameters stand for the types this call passes.
+        let type_params = self.member_type_params(&function);
+        let params = declared.iter().map(|param| self.with_type_params(param.ty, &type_params)).collect::<Vec<_>>();
+        let param_names = declared
             .iter()
             .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
             .collect::<Vec<_>>();
-        let required = function.required_params.unwrap_or(params.len());
+        let required = function.required_params.map_or(params.len(), |count| count.saturating_sub(receiver));
         let defaults = params
             .iter()
             .enumerate()
@@ -715,10 +761,159 @@ impl ModuleBuilder<'_> {
                 vararg: None,
                 kwarg: None,
                 defaults: &defaults,
-                label: "constructor",
-                type_params: &[],
+                label,
+                type_params: &type_params,
             },
         )
+    }
+
+    /// How many leading parameters of `function` no source argument binds: the
+    /// receiver of a bound method, and the packed `args` of an exception's
+    /// constructor.
+    fn unwritten_parameters(&self, function: &Function, is_bound: bool) -> usize {
+        let first = function.params.first().and_then(|param| self.ctx.krate.symbols.get(param.name));
+        let has_receiver = is_bound && matches!(function.owner, FunctionOwner::ClassMethod { .. }) && first == Some("self");
+        usize::from(has_receiver || first == Some("__smelt_args"))
+    }
+
+    /// The declared type of each parameter the arguments of a call bind.
+    pub(crate) fn parameter_types(&self, callee: MemberCallee<'_>) -> Vec<TypeId> {
+        let Some(Item::Function(function)) = callee.item.map(|item| self.item_ref(item)) else {
+            return Vec::new();
+        };
+        let unwritten = self.unwritten_parameters(function, callee.is_bound);
+        function.params.iter().skip(unwritten).map(|param| param.ty).collect()
+    }
+
+    /// Keep the arguments of a call running in the order the source writes
+    /// them (`written`, by parameter): `f(b=second(), a=first())` runs
+    /// `second` before `first`, and the call takes them by parameter.
+    ///
+    /// The argument the call evaluates first binds every one of them, so the
+    /// receiver still comes before them all. A name, a literal and a function
+    /// do nothing when evaluated and stay where they are. For a name that holds
+    /// only while no argument can rebind a local: a `nonlocal` one or a walrus,
+    /// both refused today, would have to bind it here too
+    /// (`show(b=n, a=bump())` passes the `n` from before `bump`).
+    ///
+    /// This says the order only. What has to be held because a later operand
+    /// changes it is the MIR lowering's to decide, as for every other operation
+    /// (`smelt-mir`, `lower/operand_order.rs`).
+    fn evaluate_as_written(
+        &mut self,
+        args: &mut [Option<smelt_hir::ExprId>],
+        written: &[usize],
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let runs = |value: smelt_hir::ExprId, kinds: &Body| {
+            kinds.exprs.get(usize::try_from(value.0).unwrap_or(usize::MAX)).is_some_and(|expr| {
+                !matches!(expr.kind, ExprKind::Literal(_) | ExprKind::Local(_) | ExprKind::Item(..) | ExprKind::Closure(..))
+            })
+        };
+        let effects = written
+            .iter()
+            .filter_map(|index| args.get(*index).copied().flatten().filter(|value| runs(*value, body)).map(|value| (*index, value)))
+            .collect::<Vec<_>>();
+        if effects.is_sorted_by_key(|(index, _)| *index) {
+            return Ok(());
+        }
+        let span = effects.first().map_or_else(|| Span::new(self.file_id, 0, 0), |(_, value)| Self::expr_span(body, *value));
+        let block = body.push_block(span);
+        for (index, value) in &effects {
+            let (ty, value_span) = (Self::expr_ty(body, *value), Self::expr_span(body, *value));
+            let name = self.intern_synthesized_name("__smelt_argument");
+            let local = body.push_local(LocalDecl { name: Some(name), ty, mutable: false, span: value_span });
+            let pat = body.push_pattern(HirPattern::Binding(local));
+            body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(*value) });
+            let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span: value_span });
+            if let Some(arg) = args.get_mut(*index) {
+                *arg = Some(read);
+            }
+        }
+        let first = effects.iter().map(|(index, _)| *index).min().and_then(|index| args.get_mut(index));
+        if let Some(Some(arg)) = first {
+            *arg = Self::block_result(Some(block), *arg, body)?;
+        }
+        Ok(())
+    }
+
+    /// The constructor of the class named `class`, when it has one.
+    pub(super) fn constructor_of(&self, class: Symbol) -> Option<ItemId> {
+        self.ctx.krate.items.iter().find_map(|item| match item {
+            Item::Class(candidate) if candidate.name == class => candidate.constructor,
+            _ => None,
+        })
+    }
+
+    /// The method whose parameters the arguments of a call on a union bind.
+    ///
+    /// One call passes one argument list to whichever arm it reaches, so every
+    /// arm must name its parameters alike for a keyword. Without one there is
+    /// no such method when the arms declare other types: the code generator
+    /// converts the arguments in each arm.
+    fn union_callee(
+        &self,
+        call: &ruff_python_ast::ExprCall,
+        receiver_ty: TypeId,
+        method: &str,
+    ) -> Result<Option<ItemId>, SmeltError> {
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(receiver_ty) else {
+            return Ok(None);
+        };
+        let by_name = !call.arguments.keywords.is_empty();
+        let mut shared = None;
+        for arm in arms {
+            let Some(dispatch) = self.class_method_dispatch(*arm, method) else {
+                return Ok(None);
+            };
+            let Item::Function(function) = self.item_ref(dispatch.item) else {
+                return Ok(None);
+            };
+            let names = function.params.iter().map(|param| param.name).collect::<Vec<_>>();
+            let types = self.parameter_types(MemberCallee { item: Some(dispatch.item), label: method, is_bound: true });
+            let Some((_, first_names, first_types)) = &shared else {
+                shared = Some((dispatch.item, names, types));
+                continue;
+            };
+            if by_name && *first_names != names {
+                return Err(SmeltError::unsupported(
+                    self.span(call.range()),
+                    format!("keyword arguments of '{method}' need every class of the union to name its parameters alike"),
+                ));
+            }
+            if !by_name && *first_types != types {
+                return Ok(None);
+            }
+        }
+        Ok(shared.map(|(item, ..)| item))
+    }
+
+    /// The type parameters a member's signature may name: its own and its
+    /// class's.
+    fn member_type_params(&self, function: &Function) -> Vec<Symbol> {
+        let own = function.type_params.iter().map(|param| param.name);
+        let (FunctionOwner::ClassMethod { class, .. } | FunctionOwner::ClassStaticMethod { class, .. } | FunctionOwner::Constructor { class }) = function.owner else {
+            return own.collect();
+        };
+        let of_class = self.ctx.krate.items.iter().find_map(|item| match item {
+            Item::Class(candidate) if candidate.name == class => Some(&candidate.type_params),
+            _ => None,
+        });
+        own.chain(of_class.into_iter().flatten().map(|param| param.name)).collect()
+    }
+
+    /// `ty`, as a member of a class writes it, with the names in `type_params`
+    /// as type parameters: a class body spells its own `T` as a name it does
+    /// not know.
+    fn with_type_params(&mut self, ty: TypeId, type_params: &[Symbol]) -> TypeId {
+        let Some(kind) = self.ctx.krate.types.get(ty).cloned() else {
+            return ty;
+        };
+        let named = match &kind {
+            Type::Class { name, args } if args.is_empty() && type_params.contains(name) => Some(Type::TypeParam { name: *name }),
+            _ => kind.try_map_children(|child| Some(self.with_type_params(child, type_params))),
+        };
+        named.map_or(ty, |rebuilt| if rebuilt == kind { ty } else { self.intern_type(rebuilt) })
     }
 
     /// Lower a named function call or class constructor call resolved by item table.
@@ -759,17 +954,7 @@ impl ModuleBuilder<'_> {
                             name: class_sym,
                             args: vec![],
                         });
-                        let args: Vec<_> = if call.arguments.keywords.is_empty() {
-                            call.arguments
-                                .args
-                                .iter()
-                                .map(|a| self.expression(a, body))
-                                .collect::<Result<_, _>>()?
-                        } else {
-                            // `Point(x=3, y=4)`: keywords bind the constructor's
-                            // parameters by name, as for a function call.
-                            self.constructor_keyword_args(call, constructor, name_str, span, body)?
-                        };
+                        let args = self.member_call_args(call, MemberCallee { item: constructor, label: &format!("class '{name_str}'"), is_bound: true }, body)?;
                         return Ok(Some(body.push_expr(HirExpr {
                             kind: ExprKind::New {
                                 class: class_sym,
@@ -1152,6 +1337,7 @@ impl ModuleBuilder<'_> {
             fixed_args[index] = Some(arg);
         }
         let mut extra_keywords = Vec::new();
+        let mut written = (0..supplied_positional_count.min(packed_param_start)).collect::<Vec<_>>();
         for keyword in &call.arguments.keywords {
             let Some(name) = keyword.arg.as_ref().map(|name| name.as_str()) else {
                 extra_keywords.push(keyword);
@@ -1178,6 +1364,7 @@ impl ModuleBuilder<'_> {
             }
             let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
             fixed_args[index] = Some(self.callable_operand(&keyword.value, body, hint)?);
+            written.push(index);
         }
         if signature.kwarg.is_none() && !extra_keywords.is_empty() {
             return Err(SmeltError::unsupported(
@@ -1185,6 +1372,7 @@ impl ModuleBuilder<'_> {
                 format!("{} call has an unknown keyword argument", signature.label),
             ));
         }
+        self.evaluate_as_written(&mut fixed_args, &written, body)?;
         let mut args = Vec::with_capacity(signature.params.len());
         let passed: Vec<bool> = fixed_args.iter().map(Option::is_some).collect();
         for (index, supplied) in fixed_args.into_iter().enumerate() {
@@ -1234,6 +1422,7 @@ impl ModuleBuilder<'_> {
         self.callback_arguments(&mut args, signature, &mut instantiation, body)?;
         if let Some((item_ty, packed)) = packed_args {
             let item = self.instantiate(item_ty, &instantiation);
+            let packed = packed.into_iter().map(|arg| self.numbers_at_slot(arg, item, body)).collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.intern_type(Type::List(item));
             args.push(body.push_expr(HirExpr {
                 kind: ExprKind::ListLit(packed),
@@ -1296,8 +1485,9 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            if self.holds_python_value(*expected) || self.holds_python_value(supplied) {
-                *arg = self.at_dynamic_slot(*arg, *expected, body);
+            let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied);
+            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) {
+                *arg = self.at_dynamic_slot(*arg, *expected, body)?;
                 continue;
             }
             // An argument for a parameter that mentions `T` enters the call at
@@ -1395,7 +1585,8 @@ impl ModuleBuilder<'_> {
         for keyword in keywords {
             if let Some(arg) = &keyword.arg {
                 let key = self.string_literal_expr(arg.as_str(), keyword.range, body);
-                let value = self.expression(&keyword.value, body)?;
+                let passed = self.expression(&keyword.value, body)?;
+                let value = self.numbers_at_slot(passed, value_ty, body)?;
                 entries.push((key, value));
             } else {
                 Self::flush_kwargs_entries(&mut chunks, &mut entries, dict_ty, span, body);
@@ -1410,24 +1601,26 @@ impl ModuleBuilder<'_> {
             }
         }
         Self::flush_kwargs_entries(&mut chunks, &mut entries, dict_ty, span, body);
-        let Some((target, sources)) = chunks.split_first() else {
-            return Ok(body.push_expr(HirExpr {
-                kind: ExprKind::DictLit(Vec::new()),
-                ty: dict_ty,
-                span,
-            }));
+        // The callee gets a dictionary of its own, never one the call unpacks.
+        Ok(Self::merged_dicts(chunks, dict_ty, span, body))
+    }
+
+    /// A new dictionary with the entries of `sources`, a later one replacing
+    /// an earlier one's. A display (`{"a": 1}`) that comes first is new already
+    /// and takes the others.
+    fn merged_dicts(mut sources: Vec<smelt_hir::ExprId>, dict_ty: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let starts_new = sources.first().is_some_and(|first| {
+            body.exprs.get(usize::try_from(first.0).unwrap_or(usize::MAX)).is_some_and(|expr| matches!(expr.kind, ExprKind::DictLit(_)))
+        });
+        let target = if starts_new {
+            sources.remove(0)
+        } else {
+            body.push_expr(HirExpr { kind: ExprKind::DictLit(Vec::new()), ty: dict_ty, span })
         };
         if sources.is_empty() {
-            return Ok(*target);
+            return target;
         }
-        Ok(body.push_expr(HirExpr {
-            kind: ExprKind::DictAssign {
-                target: *target,
-                sources: sources.to_vec(),
-            },
-            ty: dict_ty,
-            span,
-        }))
+        body.push_expr(HirExpr { kind: ExprKind::DictAssign { target, sources, merge: smelt_hir::RecordMerge::Assign }, ty: dict_ty, span })
     }
 
     /// Flushes pending named kwargs into one dictionary chunk for ordered merging.
@@ -1505,12 +1698,8 @@ impl ModuleBuilder<'_> {
         // A union receiver dispatches statically when every arm declares the
         // method; see `union_method_return_ty`.
         if let Some((return_ty, method_sym)) = self.union_method_return_ty(receiver_ty, method) {
-            let args = call
-                .arguments
-                .args
-                .iter()
-                .map(|arg| self.expression(arg, body))
-                .collect::<Result<Vec<_>, _>>()?;
+            let callee = self.union_callee(call, receiver_ty, method)?;
+            let args = self.member_call_args(call, MemberCallee { item: callee, label: &format!("method '{method}'"), is_bound: true }, body)?;
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::Method {
                     receiver,
@@ -1523,15 +1712,10 @@ impl ModuleBuilder<'_> {
         if let Some(sig) = self.protocol_method_sig(receiver_ty, method) {
             return self.protocol_receiver_call(call, receiver, &sig, body).map(Some);
         }
-        if self.class_method_dispatch(receiver_ty, method).is_none() {
+        let Some(dispatch) = self.class_method_dispatch(receiver_ty, method) else {
             return Ok(None);
-        }
-        let args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.expression(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
+        };
+        let args = self.member_call_args(call, MemberCallee { item: Some(dispatch.item), label: &format!("method '{method}'"), is_bound: true }, body)?;
         self.protocol_method_expr(
             ProtocolMethodCall {
                 receiver,
@@ -1556,26 +1740,18 @@ impl ModuleBuilder<'_> {
             .find(|sig| self.ctx.krate.symbols.get(sig.name) == Some(method))
     }
 
-    /// Lower a method call on a protocol-typed receiver.
-    ///
-    /// The receiver is a structural interface value whose methods are
-    /// function-typed slots, so the call lowers exactly as a TypeScript
-    /// interface method call does: a [`ExprKind::Field`] read of the slot and
-    /// a [`ExprKind::ClosureCall`] of it. Arguments
-    /// are checked against the protocol's declared parameters (trailing
-    /// parameters with defaults may be omitted only when the protocol says so;
-    /// keyword arguments are not supported on this path).
-    fn protocol_receiver_call(
+    /// The positional arguments of a call of the protocol method `sig`, each
+    /// checked against its parameter.
+    fn protocol_positional_args(
         &mut self,
         call: &ruff_python_ast::ExprCall,
-        receiver: smelt_hir::ExprId,
         sig: &MethodSig,
         body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(call.range());
         let required = sig.required_params.unwrap_or(sig.params.len());
         let supplied = call.arguments.args.len();
-        if !call.arguments.keywords.is_empty() || supplied < required || supplied > sig.params.len()
+        if supplied < required || supplied > sig.params.len()
         {
             return Err(SmeltError::unsupported(
                 span,
@@ -1597,6 +1773,56 @@ impl ModuleBuilder<'_> {
             }
             args.push(lowered);
         }
+        Ok(args)
+    }
+
+    /// Lower a method call on a protocol-typed receiver.
+    ///
+    /// The receiver is a structural interface value whose methods are
+    /// function-typed slots, so the call lowers exactly as a TypeScript
+    /// interface method call does: a [`ExprKind::Field`] read of the slot and
+    /// a [`ExprKind::ClosureCall`] of it. Arguments
+    /// are checked against the protocol's declared parameters (trailing
+    /// parameters with defaults may be omitted only when the protocol says so).
+    fn protocol_receiver_call(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        receiver: smelt_hir::ExprId,
+        sig: &MethodSig,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(call.range());
+        let args = if call.arguments.keywords.is_empty() {
+            self.protocol_positional_args(call, sig, body)?
+        } else {
+            let params = sig.params.iter().map(|param| param.ty).collect::<Vec<_>>();
+            let param_names = sig
+                .params
+                .iter()
+                .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
+                .collect::<Vec<_>>();
+            let required = sig.required_params.unwrap_or(params.len());
+            let defaults = params
+                .iter()
+                .enumerate()
+                .map(|(index, param)| {
+                    (index >= required).then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
+                })
+                .collect::<Vec<_>>();
+            self.callable_call_args(
+                call,
+                body,
+                &CallableCallSignature {
+                    params: &params,
+                    param_names: Some(&param_names),
+                    vararg: None,
+                    kwarg: None,
+                    defaults: &defaults,
+                    label: "protocol method",
+                    type_params: &[],
+                },
+            )?
+        };
         // The slot's type, interned exactly as `protocol_def` declared it.
         let method_ty = self.intern_type(Type::Function(FunctionType {
             params: sig.params.iter().map(|param| param.ty).collect(),
@@ -1651,18 +1877,14 @@ impl ModuleBuilder<'_> {
         {
             let class_name = self.ctx.krate.symbols.get(class_sym).unwrap_or_default().to_owned();
             if self.exception_classes.contains_key(&class_name) {
-                return self.user_exception_new(&class_name, &call.arguments.args, span, body).map(Some);
+                return self.user_exception_new(&class_name, Some(call), span, body).map(Some);
             }
             let class_ty = self.intern_type(Type::Class {
                 name: class_sym,
                 args: vec![],
             });
-            let args = call
-                .arguments
-                .args
-                .iter()
-                .map(|arg| self.expression(arg, body))
-                .collect::<Result<Vec<_>, _>>()?;
+            let constructor = self.constructor_of(class_sym);
+            let args = self.member_call_args(call, MemberCallee { item: constructor, label: &format!("class '{class_name}'"), is_bound: true }, body)?;
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::New {
                     class: class_sym,
@@ -1835,6 +2057,18 @@ impl ModuleBuilder<'_> {
             receiver_free: false,
         })
     }
+}
+
+/// The method or constructor a call binds its arguments to.
+#[derive(Clone, Copy)]
+pub(crate) struct MemberCallee<'a> {
+    /// Its function; `None` for a class without a constructor.
+    item: Option<ItemId>,
+    /// Its name in a diagnostic.
+    label: &'a str,
+    /// Whether an instance method already has its receiver (`p.m(..)`, and not
+    /// `P.m(p, ..)`).
+    is_bound: bool,
 }
 
 /// A resolved class-method call target plus its dispatch shape.

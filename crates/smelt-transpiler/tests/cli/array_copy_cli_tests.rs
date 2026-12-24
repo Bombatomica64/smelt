@@ -131,9 +131,7 @@ fn array_from_copies_and_maps_typed() -> TestResult {
     // string-returning mapper gives a `SmeltList<JsString>`, a `Map`'s
     // entries are typed pairs, and none of them goes through `SmeltUnknown`.
     ensure(
-        all.contains(
-            "let mut cp: SmeltList<f64> = Into::<SmeltList<_>>::into(src.clone().fresh_copy())",
-        ),
+        all.contains("let mut cp: SmeltList<f64> = src.clone().fresh_copy();"),
         "the copy of a `number[]` is a `SmeltList<f64>`",
     )?;
     ensure(
@@ -559,10 +557,10 @@ fn mut_list_argument_binds_the_other_arguments() -> TestResult {
 ///   receiver's type arguments (`validate` takes `f64` there);
 /// - `every<T>` reads `record[key]` at its lifted `T`, whose miss is the
 ///   generic's default, not the erased `undefined`;
-/// - `draw<T>` returns `null` at `T | null`, which only the erased carrier
-///   keeps apart from `undefined`, so it stays erased;
-/// - `orFallback<T>` asks `data ?? fallback` of a bare `T`, which inspects
-///   it, so it stays erased;
+/// - `draw<T>` returns `null` at `T | null`, which is an `Option<T>`: the
+///   caller says which absence its `None` is, so it keeps its `T`;
+/// - `orFallback<T>` asks `data ?? fallback` of a bare `T`: the value says
+///   whether it is absent, so it keeps its `T`;
 /// - `first in RULES` probes a module record with an `unknown` key, which
 ///   goes through `ToPropertyKey`.
 const LIBRARY_SHAPES_TS: &str = r#"class Holder<V> {
@@ -629,12 +627,12 @@ fn library_gate_shapes_agree_with_node() -> TestResult {
         "`every` keeps its `T` through the record read",
     )?;
     ensure(
-        all.contains("fn draw(array: SmeltList<SmeltUnknown>) -> Option<SmeltUnknown>"),
-        "`draw` returns `null` at `T | null`, so it stays erased",
+        all.contains("fn draw<T: ") && all.contains("(array: SmeltList<T>) -> Option<T>"),
+        "`draw` returns `null` at `T | null`, so it keeps its `T`",
     )?;
     ensure(
-        all.contains("fn or_fallback(data: SmeltUnknown, fallback: SmeltUnknown)"),
-        "`orFallback` inspects a bare `T` with `??`, so it stays erased",
+        all.contains("fn or_fallback<T: ") && all.contains("(data: T, fallback: T) -> T"),
+        "`orFallback` asks its `T` whether it is absent, so it keeps its `T`",
     )
 }
 

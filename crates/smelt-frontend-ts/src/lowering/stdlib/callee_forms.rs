@@ -51,6 +51,15 @@ impl ModuleBuilder<'_> {
             ) {
                 return Ok(call);
             }
+            // An array, a `Set`, a `Map` or a string answers its live iterator.
+            if matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+                Some(Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::String)
+            ) && let Some(iterator) =
+                self.fresh_iterator(receiver, self.span(call.span.start, call.span.end), body)?
+            {
+                return Ok(iterator);
+            }
             self.roll_back_to(mark, body);
         }
         self.computed_member_value_call_inner(call, member, body)
@@ -130,7 +139,8 @@ impl ModuleBuilder<'_> {
         ))
     }
 
-    /// `console.log`, `console.warn` and `console.error`.
+    /// `console.log`, `info` and `debug`, which print to standard output, and
+    /// `console.warn` and `error`, which print to standard error.
     pub(in crate::lowering) fn console_output_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -140,6 +150,7 @@ impl ModuleBuilder<'_> {
         let mut args = Vec::new();
         for arg in &call.arguments {
             let value = self.argument(arg, body)?;
+            let value = self.inspected_value(body, value);
             // An absent `null` prints as `null`. Only where printing the
             // value's string conversion is printing the value itself: a
             // top-level string prints raw, and a boolean prints its word
@@ -160,8 +171,14 @@ impl ModuleBuilder<'_> {
             });
         }
         let ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let callee_item =
-            self.ensure_console_log_item(self.span(member.span.start, member.span.end));
+        let callee_item = self.ensure_console_item(
+            if matches!(member.property.name.as_str(), "warn" | "error") {
+                smelt_hir::CONSOLE_ERROR_SYMBOL
+            } else {
+                smelt_hir::CONSOLE_LOG_SYMBOL
+            },
+            self.span(member.span.start, member.span.end),
+        );
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(callee_item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty,
@@ -172,6 +189,43 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         }))
+    }
+
+    /// `process.stdout.write(text)` or `process.stderr.write(text)` of one
+    /// string. `None` for any other call: bytes, an encoding or a callback go
+    /// through the stream's value (`ExprKind::ProcessStream`).
+    pub(in crate::lowering) fn process_stream_write_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return Ok(None);
+        };
+        let Expression::StaticMemberExpression(stream) = &member.object else {
+            return Ok(None);
+        };
+        let Some(stderr) = self.process_stream_member(stream) else {
+            return Ok(None);
+        };
+        let [argument] = call.arguments.as_slice() else {
+            return Ok(None);
+        };
+        if member.property.name != "write"
+            || !matches!(
+                self.probe_argument_types(&call.arguments, body).first(),
+                Some(Some(ty)) if matches!(self.ctx.krate.types.get(*ty), Some(Type::String))
+            )
+        {
+            return Ok(None);
+        }
+        let text = self.argument(argument, body)?;
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::StreamWrite { text, stderr },
+            ty,
+            span: self.span(call.span.start, call.span.end),
+        })))
     }
 
     /// Call `receiver.#method(..)`.
@@ -289,8 +343,16 @@ impl ModuleBuilder<'_> {
             None => self.call_expression(callee_call, body)?,
         };
         let callee_ty = Self::expr_ty(body, callee);
+        // A rest parameter of a known element type takes the spread as any
+        // function value's does, below.
+        let fills_typed_rest = match self.ctx.krate.types.get(callee_ty) {
+            Some(Type::Function(function)) => self
+                .list_rest_param(function)
+                .is_some_and(|rest| self.ctx.krate.types.get(rest.item_ty) != Some(&Type::Unknown)),
+            _ => false,
+        };
         // `f(x)(...args)`: the spread list is the argument list, not one argument.
-        if Self::call_has_spread_arguments(call) {
+        if Self::call_has_spread_arguments(call) && !fills_typed_rest {
             // not a new erasure: names the runtime call-ABI carrier type only.
             let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
             self.ctx.krate.types.intern(Type::List(unknown_ty));
@@ -426,13 +488,17 @@ impl ModuleBuilder<'_> {
         // Statically typed under-application: every omitted parameter is
         // optional or absorbed by the rest slot, so the call keeps its typed
         // ABI. Missing optional parameters become typed `None` values.
-        let args = self.typed_under_applied_closure_arguments(
-            &mut callee,
-            &function,
-            &call.arguments,
-            call.span,
-            body,
-        )?;
+        let args = if fills_typed_rest && Self::call_has_spread_arguments(call) {
+            self.value_call_arguments(&mut callee, &function, call, body)?
+        } else {
+            self.typed_under_applied_closure_arguments(
+                &mut callee,
+                &function,
+                &call.arguments,
+                call.span,
+                body,
+            )?
+        };
         Ok(body.push_expr(Expr {
             kind: ExprKind::ClosureCall { callee, args },
             ty: function.return_ty,

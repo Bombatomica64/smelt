@@ -87,6 +87,7 @@ pub(crate) const REFERENCE_COMPANIONS: &[&str] = &[
     "Inner",
     "SmeltCell",
     "SmeltFields",
+    "SmeltStaticSide",
     "SmeltStatics",
     "SmeltView",
     "SmeltViewOf",
@@ -570,7 +571,7 @@ pub(crate) fn class_layout(
                 ),
             ));
         }
-        upcasts.extend(view_upcasts(context, trait_class)?);
+        upcasts.extend(view_upcasts(mir, context, trait_class)?);
         let field_view = lends_field_view(mir, polymorphic_set, trait_class);
         let fields_impl = if field_view {
             let own_inner = format!("{}Inner{own_args}", type_name(class.name)?);
@@ -659,7 +660,7 @@ pub(crate) fn cell_trait_declaration(
             ancestor_args_text(mir, context, class.name, upper_mir, &scoped)?
         ));
     }
-    for (method, object) in view_upcasts(context, class.name)? {
+    for (method, object) in view_upcasts(mir, context, class.name)? {
         methods.push(format!(
             "fn {method}(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<{object}>;"
         ));
@@ -678,7 +679,12 @@ pub(crate) fn cell_trait_declaration(
 /// (`crate::structural_views`): one `smelt_as_<Target>` per target, answering
 /// the same `Rc` unsized into the target's view trait object. Every concrete
 /// cell of the hierarchy implements that trait, so each impl is `self`.
+///
+/// A generic target is spelled at the instance `class` is of it. A view source
+/// is never generic and its subclasses store the viewed properties at its own
+/// types, so every cell of the hierarchy is that same instance.
 fn view_upcasts(
+    mir: &Mir,
     context: &crate::emitter::EmitContext,
     class: Symbol,
 ) -> Result<Vec<(String, String)>, crate::EmitError> {
@@ -688,8 +694,9 @@ fn view_upcasts(
         upcasts.push((
             crate::structural_views::upcast_method_name(&target_type),
             format!(
-                "dyn {}",
-                crate::structural_views::view_trait_name(&target_type)
+                "dyn {}{}",
+                crate::structural_views::view_trait_name(&target_type),
+                crate::structural_views::instance_args_text(mir, context, class, *target)?
             ),
         ));
     }

@@ -25,49 +25,11 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
@@ -116,6 +78,38 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -144,15 +138,15 @@ struct Pair {
 
 fn main() {
     let _smelt_tmp_0: f64 = method_default(3.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_0)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_0))); };
     let _smelt_tmp_2: f64 = field_initializer(1.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_2)); };
-    let _smelt_tmp_4: f64 = method_default_in_loop(3.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_4)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_2))); };
+    let _smelt_tmp_4: f64 = method_default_in_loop(3);
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4))); };
     let _smelt_tmp_6: f64 = class_expression_in_deferring_declaration(3.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     let _smelt_tmp_8: f64 = constructor_default(2.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_8)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     return;
 }
 
@@ -168,21 +162,18 @@ impl K {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a + x_1;
-    _smelt_tmp_12 = _smelt_tmp_11 + self.v;
-    return _smelt_tmp_12;
+    _smelt_tmp_8 = a + x_1;
+    _smelt_tmp_9 = _smelt_tmp_8 + self.v;
+    return _smelt_tmp_9;
     }
 }
 
@@ -207,21 +198,18 @@ impl Scaled {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a * 10.0;
-    _smelt_tmp_12 = _smelt_tmp_11 + x_1;
-    return _smelt_tmp_12;
+    _smelt_tmp_8 = a * 10.0;
+    _smelt_tmp_9 = _smelt_tmp_8 + x_1;
+    return _smelt_tmp_9;
     }
 }
 
@@ -234,21 +222,18 @@ impl C {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a * 10.0;
-    _smelt_tmp_12 = _smelt_tmp_11 + x_1;
-    return _smelt_tmp_12;
+    _smelt_tmp_8 = a * 10.0;
+    _smelt_tmp_9 = _smelt_tmp_8 + x_1;
+    return _smelt_tmp_9;
     }
 }
 
@@ -257,22 +242,19 @@ impl Pair {
     let __smelt_update_tmp: f64;
     let mut x_1: f64;
     let _smelt_tmp_8: f64;
-    let _smelt_tmp_11: f64;
-    let _smelt_tmp_12: f64;
+    let _smelt_tmp_9: f64;
     let mut this: Self = Pair { v: 0.0 };
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
-    _smelt_tmp_8 = a;
-    a = _smelt_tmp_8 + 1.0;
+    a = a + 1.0;
     x_1 = __smelt_update_tmp;
     } else {
     x_1 = x.expect("optional value was absent after narrowing");
     }
-    _smelt_tmp_11 = a * 10.0;
-    _smelt_tmp_12 = _smelt_tmp_11 + x_1;
-    this.v = _smelt_tmp_12;
+    _smelt_tmp_8 = a * 10.0;
+    _smelt_tmp_9 = _smelt_tmp_8 + x_1;
+    this.v = _smelt_tmp_9;
     return this;
     }
 }
@@ -311,17 +293,19 @@ pub(crate) fn field_initializer(n: f64) -> f64 {
     }
 }
 
-pub(crate) fn method_default_in_loop(n: f64) -> f64 {
+pub(crate) fn method_default_in_loop(n: usize) -> f64 {
     let mut _smelt_tmp_3: bool;
+    let mut _smelt_tmp_8: f64;
     let mut total: f64 = 0.0;
-    let mut r: f64 = 0.0;
+    let mut r: usize = 0;
     loop {
     _smelt_tmp_3 = r < n;
     if !(_smelt_tmp_3) { break; }
     let _smelt_tmp_4: Scaled = Scaled::new();
-    let _smelt_tmp_5: f64 = _smelt_tmp_4.get(r, None::<f64>);
+    _smelt_tmp_8 = r as f64;
+    let _smelt_tmp_5: f64 = _smelt_tmp_4.get(_smelt_tmp_8, None::<f64>);
     total = total + _smelt_tmp_5;
-    r = r + 1.0;
+    r = r + 1;
     }
     return total;
 }

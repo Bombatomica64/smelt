@@ -66,6 +66,13 @@ impl SharedCell {
         }
     }
 
+    /// The name the cell was made for: `x` of `smelt_capture_x`.
+    pub(super) fn name(&self) -> &str {
+        self.cell
+            .strip_prefix(CAPTURE_CELL_PREFIX)
+            .unwrap_or(&self.cell)
+    }
+
     /// The place expression that reads the cell: `(*smelt_capture_x.borrow())`.
     pub(super) fn read_expr(&self) -> RustExpr {
         RustExpr::atom(format!(
@@ -77,8 +84,14 @@ impl SharedCell {
 
     /// The place expression that writes the cell: `(*smelt_capture_x.borrow_mut())`.
     pub(super) fn write_expr(&self) -> RustExpr {
-        RustExpr::atom(format!(
-            "(*{}{}.borrow_mut())",
+        RustExpr::atom(format!("(*{})", self.guard_expr().as_str()))
+    }
+
+    /// The cell's mutable guard, a receiver for a method of the value:
+    /// `smelt_capture_x.borrow_mut()`.
+    pub(super) fn guard_expr(&self) -> RustExpr {
+        RustExpr::chain(format!(
+            "{}{}.borrow_mut()",
             self.cell,
             self.upgrade.suffix()
         ))

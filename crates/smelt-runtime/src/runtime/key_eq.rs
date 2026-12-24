@@ -33,6 +33,9 @@ impl SmeltJsKeyEq for String { fn same_js_key(&self, other: &Self) -> bool { sel
 impl SmeltJsKeyEq for JsString { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
 impl SmeltJsKeyEq for bool { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+// @smelt:if int32_values
+impl SmeltJsKeyEq for i32 { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+// @smelt:end
 impl SmeltJsKeyEq for i64 { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsKeyEq for f64 { /*@if unknown*/fn js_integer_key(&self) -> Option<i32> { self.smelt_integer_key() } /*@end*/fn same_js_key(&self, other: &Self) -> bool { (self.is_nan() && other.is_nan()) || self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) } }
 //~ A record/object used as a collection key compares by JavaScript
@@ -68,6 +71,9 @@ impl SmeltJsStrictEq for SmeltUnknown {
 impl SmeltJsStrictEq for String { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 impl SmeltJsStrictEq for JsString { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 impl SmeltJsStrictEq for bool { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+// @smelt:if int32_values
+impl SmeltJsStrictEq for i32 { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+// @smelt:end
 impl SmeltJsStrictEq for i64 { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 impl SmeltJsStrictEq for f64 { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
@@ -122,4 +128,40 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
 // without ever building a typed list.
 // @smelt:item impl_SmeltJsKeyEq_for_SmeltList when unknown & smelt_list
 impl<T> SmeltJsKeyEq for SmeltList<T> { fn same_js_key(&self, other: &Self) -> bool { self.id() == other.id() } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } }
+// @smelt:item-end
+
+// A key that may be absent (`Map<Row | undefined, V>`, `dict[float | None, V]`):
+// an absence is one key, and a present value is a key by its own rule.
+// @smelt:item impl_SmeltJsKeyEq_for_Option when js_keyed & optional_keys
+impl<T: SmeltJsKeyEq> SmeltJsKeyEq for Option<T> {
+    fn same_js_key(&self, other: &Self) -> bool { match (self, other) { (Some(left), Some(right)) => left.same_js_key(right), (None, None) => true, _ => false } }
+    fn js_key_hash(&self) -> Option<u64> { self.as_ref().map_or_else(|| Some(smelt_js_hash_one(&0_u8)), SmeltJsKeyEq::js_key_hash) }
+}
+// @smelt:item-end
+
+// A Python tuple that is no `SmeltRecord` key (it holds a `float`, a union or an
+// `Any`) keys a `SmeltJsMap` by the rule it is a set member by.
+// @smelt:item impl_SmeltJsKeyEq_for_tuples when unknown & js_keyed & py_tuple_keys
+macro_rules! smelt_tuple_js_key {
+    ($($name:ident),+) => {
+        impl<$($name: IntoSmeltUnknown + Clone),+> SmeltJsKeyEq for ($($name,)+) {
+            fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }
+            fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }
+        }
+    };
+}
+smelt_tuple_js_key!(A);
+smelt_tuple_js_key!(A, B);
+// @smelt:if wide_tuple
+smelt_tuple_js_key!(A, B, C);
+smelt_tuple_js_key!(A, B, C, D);
+smelt_tuple_js_key!(A, B, C, D, E);
+smelt_tuple_js_key!(A, B, C, D, E, F);
+smelt_tuple_js_key!(A, B, C, D, E, F, G);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J, K);
+smelt_tuple_js_key!(A, B, C, D, E, F, G, H, I, J, K, L);
+// @smelt:end
 // @smelt:item-end

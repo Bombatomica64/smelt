@@ -7,13 +7,13 @@ use std::fmt;
 
 use super::{
     AbortSignalOp, AsyncOp, BlobOp, BoolFoldOp, CryptoOp, DictProjectionOp, ErasedPatternMethod,
-    EventEmitterOp, FormDataOp, HeadersOp, HttpServerOp, IncomingMessageOp, ListCallbackOp,
-    ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericPredicateOp, NumericRoundOp,
-    NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RegexMatchOp, RequestOp, ResponseOp,
-    ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, StringAffixOp,
-    StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringSliceKind, StringTrimSide, TextDecoderOp, TextEncoderOp, UriTranscodeOp,
-    UrlField, UrlSearchParamsOp,
+    EventEmitterOp, FormDataOp, GlobalPatternMethod, HeadersOp, HttpServerOp, IncomingMessageOp,
+    ListCallbackOp, ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericPredicateOp,
+    NumericRoundOp, NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RegexMatchOp, RequestOp,
+    ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
+    StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,
+    StringReplaceOp, StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp,
+    TextEncoderOp, UriTranscodeOp, UrlField, UrlSearchParamsOp,
 };
 
 impl NumericRoundOp {
@@ -109,11 +109,15 @@ impl PrimitiveCastOp {
             Self::ToInt => "int",
             Self::ToFloat => "float",
             Self::ToInt32 => "int32",
+            Self::BoolAtInt => "bool_at_int",
+            Self::BoolBesideInt => "bool_beside_int",
             Self::ParseFloat => "parse_float",
             Self::FromCharCodes => "from_char_codes",
             Self::FromCodePoints => "from_code_points",
             Self::ToJsNumber => "js_number",
             Self::ToString => "string",
+            Self::ToPrimitive => "primitive",
+            Self::ToNumericPrimitive => "numeric_primitive",
         }
     }
 }
@@ -297,6 +301,23 @@ impl StringSliceKind {
     }
 }
 
+impl TextCodeKind {
+    /// The operation's `dump` spelling.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::CodeUnit => "string_from_char_codes",
+            Self::CodePoint => "string_from_code_points",
+        }
+    }
+}
+
+impl fmt::Display for TextCodeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.text())
+    }
+}
+
 impl StringPadOp {
     /// The operation's `dump` spelling.
     #[must_use]
@@ -347,6 +368,23 @@ impl ErasedPatternMethod {
 }
 
 impl fmt::Display for ErasedPatternMethod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.text())
+    }
+}
+
+impl GlobalPatternMethod {
+    /// The method's JavaScript name, which its `TypeError` and `dump` spell.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::ReplaceAll => "replaceAll",
+            Self::MatchAll => "matchAll",
+        }
+    }
+}
+
+impl fmt::Display for GlobalPatternMethod {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.text())
     }

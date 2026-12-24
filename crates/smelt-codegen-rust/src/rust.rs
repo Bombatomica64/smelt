@@ -103,6 +103,11 @@ enum ExprFact {
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
+    /// A block that ends in a copy of its own, see [`RustExpr::owned_block`].
+    OwnedBlock,
+    /// A value whose Rust type is `SmeltList<_>`, see
+    /// [`RustExpr::smelt_list`].
+    SmeltList,
 }
 
 /// The spelling of a method-call clone, as [`RustExpr::cloned_value`] appends it.
@@ -167,6 +172,16 @@ impl RustExpr {
     #[must_use]
     pub fn loose(text: impl Into<String>) -> Self {
         Self::with_precedence(text, Precedence::Loose)
+    }
+
+    /// A block that ends in a value it copied, which [`Self::cloned_value`]
+    /// does not copy again.
+    #[must_use]
+    pub fn owned_block(text: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::OwnedBlock,
+            ..Self::loose(text)
+        }
     }
 
     /// An expression whose producer does not state its form.
@@ -348,7 +363,23 @@ impl RustExpr {
     /// which it consumes.
     #[must_use]
     pub fn vec_into_smelt_list(&self) -> Self {
-        Self::atom(format!("SmeltList::from({})", self.text))
+        Self::atom(format!("SmeltList::from({})", self.text)).smelt_list()
+    }
+
+    /// This expression, recorded as having the Rust type `SmeltList<_>`. A
+    /// list operation may also build a bare `Vec<_>`, which a list-typed slot
+    /// has to wrap; an expression with this fact goes in as it is. Like every
+    /// fact, a postfix builds a new expression without it.
+    #[must_use]
+    pub fn smelt_list(mut self) -> Self {
+        self.fact = ExprFact::SmeltList;
+        self
+    }
+
+    /// Whether this expression is known to have the type `SmeltList<_>`.
+    #[must_use]
+    pub fn is_smelt_list(&self) -> bool {
+        self.fact == ExprFact::SmeltList
     }
 
     /// The elements of this freshly built list (a `Vec<T>` or a uniquely held
@@ -415,7 +446,9 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
-            | ExprFact::PlainVec => None,
+            | ExprFact::PlainVec
+            | ExprFact::OwnedBlock
+            | ExprFact::SmeltList => None,
         }
     }
 
@@ -446,6 +479,9 @@ impl RustExpr {
     /// other form is parenthesised so the result splices into a larger expression.
     #[must_use]
     pub fn cloned_value(&self) -> Self {
+        if self.fact == ExprFact::OwnedBlock {
+            return self.clone();
+        }
         let owned = self.has_clone_tail();
         match (self.precedence.is_chain(), owned) {
             (true, true) => self.clone(),

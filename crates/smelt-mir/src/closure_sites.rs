@@ -11,6 +11,8 @@
 //! [`crate::opt::optimize`] runs it after every pass. The validator checks
 //! that they agree, so a pass that leaves them apart fails validation.
 
+use std::collections::HashMap;
+
 use crate::{BodyOwner, ClosureId, Mir, Operand, Rvalue, Statement};
 
 /// One closure construction: the body it is in and the operands it captures.
@@ -97,6 +99,65 @@ pub fn sync_capture_sources(mir: &mut Mir) {
             if let Some(local) = derived_local {
                 capture.source_local = local;
             }
+        }
+    }
+}
+
+/// Remove the closures no body constructs, and those only they construct, from
+/// the table. The backend reads every entry, so one left behind asks for the
+/// helpers and types its body uses.
+pub fn remove_unconstructed_closures(mir: &mut Mir) {
+    let sites = mir.closure_sites();
+    let mut kept = vec![false; sites.len()];
+    // A closure is built if a function builds it, or a closure that is built.
+    loop {
+        let before = kept.iter().filter(|built| **built).count();
+        for (index, lookup) in sites.iter().enumerate() {
+            let built = match lookup {
+                SiteLookup::Unconstructed => false,
+                SiteLookup::One(site) => match site.owner {
+                    BodyOwner::Function(_) => true,
+                    BodyOwner::Closure(owner) => kept.get(owner.index()) == Some(&true),
+                },
+                SiteLookup::Many => true,
+            };
+            if let Some(slot) = kept.get_mut(index) {
+                *slot = built;
+            }
+        }
+        if kept.iter().filter(|built| **built).count() == before {
+            break;
+        }
+    }
+    if kept.iter().all(|built| *built) {
+        return;
+    }
+    let mut renumbered: HashMap<ClosureId, ClosureId> = HashMap::new();
+    let mut flags = kept.into_iter();
+    mir.closures.retain_mut(|closure| {
+        let built = flags.next().unwrap_or(true);
+        if built {
+            let next = ClosureId(u32::try_from(renumbered.len()).unwrap_or(u32::MAX));
+            renumbered.insert(closure.id, next);
+            closure.id = next;
+        }
+        built
+    });
+    let functions = mir
+        .functions
+        .iter_mut()
+        .map(|function| &mut function.blocks);
+    let closures = mir.closures.iter_mut().map(|closure| &mut closure.blocks);
+    for value in functions
+        .chain(closures)
+        .flatten()
+        .flat_map(|block| &mut block.statements)
+        .filter_map(Statement::value_mut)
+    {
+        if let Rvalue::Closure { id, .. } = value
+            && let Some(next) = renumbered.get(id)
+        {
+            *id = *next;
         }
     }
 }

@@ -197,6 +197,7 @@ impl ModuleBuilder<'_> {
             flags,
             ty,
             site,
+            is_shared: _,
         } = regexp;
         self.identity_slot_read(
             IdentitySlotKey::Site(site.file, site.start, site.end),
@@ -206,6 +207,26 @@ impl ModuleBuilder<'_> {
             body,
             |this, init| Ok(this.regexp_value_expression(pattern, flags, span, init)),
         )
+    }
+
+    /// Whether `declarator` declares a `RegExp` constant that is read outside
+    /// the module body: its slot holds the one object, for the body too.
+    pub(in crate::lowering) fn declares_shared_regexp(
+        &self,
+        declarator: &oxc::ast::ast::VariableDeclarator<'_>,
+    ) -> bool {
+        let Some(name) = declarator.id.get_binding_identifier() else {
+            return false;
+        };
+        let Some(oxc::ast::ast::Expression::RegExpLiteral(literal)) = &declarator.init else {
+            return false;
+        };
+        self.consts
+            .regexp(name.name.as_str())
+            .is_some_and(|constant| {
+                constant.is_shared
+                    && constant.site == self.span(literal.span.start, literal.span.end)
+            })
     }
 
     /// A regex literal consumed directly by a match builtin: one object per

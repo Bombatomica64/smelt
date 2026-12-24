@@ -83,19 +83,23 @@ pub(crate) struct CalleeTypeParamBindings {
 }
 
 impl CalleeTypeParamBindings {
-    /// Build a binding map declaring `names`, every entry left `Unbound`.
-    ///
-    /// Production maps are built by the collectors ([`collect_bindings`],
-    /// `collect_bindings_from_types`, `bind_class_type_params`) from a real callee
-    /// signature. Only the test constructors are test-only: they let consumers of
-    /// the binding map (notably [`crate::type_substitution`]) be unit-tested against
-    /// every binding state without standing up a whole MIR.
-    #[cfg(test)]
+    /// A binding map declaring `names`, every entry left `Unbound` for the
+    /// caller to state.
     pub(crate) fn unbound(names: impl IntoIterator<Item = Symbol>) -> Self {
         Self {
             bindings: names
                 .into_iter()
                 .map(|name| (name, TypeParamBinding::Unbound))
+                .collect(),
+        }
+    }
+
+    /// A binding map declaring the parameters of `stated`, each bound to its type.
+    pub(crate) fn stated(stated: impl IntoIterator<Item = (Symbol, TypeId)>) -> Self {
+        Self {
+            bindings: stated
+                .into_iter()
+                .map(|(name, ty)| (name, TypeParamBinding::Concrete(ty)))
                 .collect(),
         }
     }
@@ -238,7 +242,7 @@ pub(crate) fn collect_bindings(
         source_function,
         args,
         &HashSet::new(),
-        &|_| false,
+        &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
     )
 }
 
@@ -249,7 +253,7 @@ pub(crate) fn collect_bindings_in_scope(
     source_function: &MirFunction,
     args: &[Operand],
     caller_generics: &HashSet<Symbol>,
-    is_generic_arm: &dyn Fn(Symbol) -> bool,
+    unions: &dyn UnionStorage,
 ) -> CalleeTypeParamBindings {
     let type_params = target_function
         .type_params
@@ -306,7 +310,7 @@ pub(crate) fn collect_bindings_in_scope(
         &declared,
         &actual,
         caller_generics,
-        is_generic_arm,
+        unions,
     );
     for (declared_ty, reason) in unresolved {
         bindings.observe_occurrences(mir, declared_ty, TypeParamBinding::Unsupported(reason));
@@ -350,7 +354,7 @@ pub(crate) fn collect_bindings_from_types(
         declared,
         actual,
         &HashSet::new(),
-        &|_| false,
+        &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
     )
 }
 
@@ -369,14 +373,14 @@ pub(crate) fn collect_bindings_from_types_in_scope(
     declared: &[TypeId],
     actual: &[Option<TypeId>],
     caller_generics: &HashSet<Symbol>,
-    is_generic_arm: &dyn Fn(Symbol) -> bool,
+    unions: &dyn UnionStorage,
 ) -> CalleeTypeParamBindings {
     let mut bindings = unbound_bindings(type_params);
     let own_params = type_params.iter().copied().collect::<HashSet<_>>();
     let scope = MatchScope {
         own_params: &own_params,
         caller_generics,
-        is_generic_arm,
+        unions,
     };
     for (index, declared_ty) in declared.iter().enumerate() {
         let Some(Some(actual_ty)) = actual.get(index).copied() else {
@@ -410,7 +414,7 @@ pub(crate) fn bind_class_type_params(
     mir: &Mir,
     class_type_params: &[Symbol],
     receiver_ty: TypeId,
-    is_generic_arm: &dyn Fn(Symbol) -> bool,
+    unions: &dyn UnionStorage,
 ) -> CalleeTypeParamBindings {
     let mut bindings = unbound_bindings(class_type_params);
     let Some(Type::Class { args, .. }) = mir.types.get(receiver_ty) else {
@@ -420,7 +424,7 @@ pub(crate) fn bind_class_type_params(
         return unsupported_bindings(class_type_params, BindingUnsupportedReason::ShapeMismatch);
     }
     for (name, arg) in class_type_params.iter().zip(args) {
-        let observation = if actual_type_is_erased(mir, *arg, is_generic_arm) {
+        let observation = if actual_type_is_erased(mir, *arg, unions) {
             TypeParamBinding::Erased
         } else {
             TypeParamBinding::Concrete(*arg)
@@ -585,7 +589,7 @@ pub(crate) const fn converts_element_by_element(kind: &Type) -> bool {
 /// object, so nothing written to one is missing from the other.
 ///
 /// A value enters a union that has its type as an arm, and an optional of a
-/// type it enters. A list, a map or a record of another element type is not
+/// type it enters, and an instance a slot of a class above its own. A list, a map or a record of another element type is not
 /// wrapped but rebuilt, so it does not.
 pub(crate) fn injects(
     mir: &Mir,
@@ -615,6 +619,9 @@ pub(crate) fn injects(
         // One JavaScript `number`, in two Rust types. A Python `int` and
         // `float` are two types, and print differently.
         (Type::Int | Type::FixedInt(_), Type::Float) => language == smelt_hir::Language::TypeScript,
+        (Type::Class { name, .. }, Type::Class { name: ancestor, .. }) => {
+            name != ancestor && crate::classes::is_self_or_ancestor(mir, *ancestor, *name)
+        }
         _ => false,
     }
 }
@@ -1054,16 +1061,35 @@ fn literal_type(mir: &Mir, language: smelt_hir::Language, constant: &Constant) -
         .map(TypeId)
 }
 
+/// How the unions of a program are stored.
+///
+/// A plain predicate over unions is one: it knows which have an enum, and none
+/// that shares another's.
+pub(crate) trait UnionStorage {
+    /// Whether `ty` is stored as a generated enum.
+    fn is_stored_union(&self, ty: TypeId) -> bool;
+
+    /// The declared union whose enum stores `ty`, at the arguments it does.
+    fn enum_instance(&self, _ty: TypeId) -> Option<&crate::union_instances::UnionInstance> {
+        None
+    }
+}
+
+impl<F: Fn(TypeId) -> bool> UnionStorage for F {
+    fn is_stored_union(&self, ty: TypeId) -> bool {
+        self(ty)
+    }
+}
+
 /// Return whether an actual argument type is erased in emitted Rust.
 ///
 /// `Unknown` and `Never` render as the tagged `SmeltUnknown` carrier, and a
 /// type parameter belonging to some other scope is not a concrete instantiation
 /// either, so none of them pins a callee type parameter. A union is erased
 /// exactly when the type renderer stores it as the carrier, which
-/// [`crate::union_storage::union_is_concrete`] decides for both: one whose arms
-/// all have a Rust type is a generated enum, a type like any other.
-/// `is_generic_arm` is that function's: the type parameters that are Rust
-/// generics where the value lives.
+/// `unions` answers for both
+/// (`crate::emitter::EmitContext::is_stored_union` during emission): one stored
+/// as a generated enum is a type like any other.
 ///
 /// An absent (uninterned) id fails closed the same way; every `LocalDecl::ty`
 /// comes from the same interner, so that arm is unreachable in practice.
@@ -1071,16 +1097,10 @@ fn literal_type(mir: &Mir, language: smelt_hir::Language, constant: &Constant) -
 /// This is the single definition of "erased argument" shared by the matcher
 /// below and the crate-wide generic-safety scan in [`crate::classes`], so the
 /// two cannot drift apart.
-pub(crate) fn actual_type_is_erased(
-    mir: &Mir,
-    actual: TypeId,
-    is_generic_arm: &dyn Fn(Symbol) -> bool,
-) -> bool {
+pub(crate) fn actual_type_is_erased(mir: &Mir, actual: TypeId, unions: &dyn UnionStorage) -> bool {
     match mir.types.get(actual) {
         Some(Type::Unknown | Type::Never | Type::TypeParam { .. }) | None => true,
-        Some(Type::Union(_)) => {
-            !crate::union_storage::union_is_concrete(mir, actual, is_generic_arm)
-        }
+        Some(Type::Union(_)) => !unions.is_stored_union(actual),
         Some(_) => false,
     }
 }
@@ -1092,9 +1112,8 @@ struct MatchScope<'a> {
     /// The caller's real Rust generics: an actual type that is one of them is
     /// a genuine instantiation (`Concrete`), not an erased value.
     caller_generics: &'a HashSet<Symbol>,
-    /// The type parameters a union stored as its own enum may be generic over
-    /// ([`crate::union_storage::union_is_concrete`]).
-    is_generic_arm: &'a dyn Fn(Symbol) -> bool,
+    /// How the program's unions are stored.
+    unions: &'a dyn UnionStorage,
 }
 
 /// Directionally match a declared callee type against one actual caller type,
@@ -1111,7 +1130,7 @@ fn match_types(
     let scope = MatchScope {
         own_params,
         caller_generics: &caller_generics,
-        is_generic_arm: &|_| false,
+        unions: &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
     };
     match_types_in(mir, declared, actual, &scope, bindings);
 }
@@ -1132,12 +1151,11 @@ fn match_types_in(
     {
         let caller_generic = matches!(mir.types.get(actual),
             Some(Type::TypeParam { name: actual_name }) if scope.caller_generics.contains(actual_name));
-        let observation =
-            if actual_type_is_erased(mir, actual, scope.is_generic_arm) && !caller_generic {
-                TypeParamBinding::Erased
-            } else {
-                TypeParamBinding::Concrete(actual)
-            };
+        let observation = if actual_type_is_erased(mir, actual, scope.unions) && !caller_generic {
+            TypeParamBinding::Erased
+        } else {
+            TypeParamBinding::Concrete(actual)
+        };
         bindings.observe(*name, observation);
         return;
     }
@@ -1210,6 +1228,34 @@ fn match_types_in(
         ) => {
             match_types_in(mir, *left_yield, *right_yield, scope, bindings);
             match_types_in(mir, *left_return, *right_return, scope, bindings);
+        }
+        // One enum stores both: its arguments correspond, whatever the order of
+        // the arms.
+        (Type::Union(_), Type::Union(_))
+            if let (Some(own), Some(other)) = (
+                scope.unions.enum_instance(declared),
+                scope.unions.enum_instance(actual),
+            ) && own.generic == other.generic =>
+        {
+            for (name, argument) in own.arguments() {
+                if let Some(passed) = other.argument(name) {
+                    match_types_in(mir, argument, passed, scope, bindings);
+                }
+            }
+        }
+        // A union that may be absent, passed after a check that it is there.
+        (Type::Union(_), Type::Optional(present, _))
+            if matches!(mir.types.get(*present), Some(Type::Union(_))) =>
+        {
+            match_types_in(mir, declared, *present, scope, bindings);
+        }
+        // A present value fills an optional slot: `Box<T> | null` given a
+        // `Box<number>` binds `T = number`.
+        (Type::Optional(present, _), _)
+            if !matches!(actual_ty, Type::None(_))
+                && !actual_type_is_erased(mir, actual, scope.unions) =>
+        {
+            match_types_in(mir, *present, actual, scope, bindings);
         }
         (Type::Union(_), _) | (_, Type::Union(_)) => bindings.observe_occurrences(
             mir,

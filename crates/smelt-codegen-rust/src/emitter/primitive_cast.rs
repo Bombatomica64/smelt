@@ -4,6 +4,17 @@
 use super::*;
 use crate::rust::RustExpr;
 
+/// The `char` of the `f64` code point `smelt_code`: the spec's `RangeError` for
+/// a value that is no code point becomes U+FFFD here.
+const CODE_POINT_CHAR: &str = "if smelt_code.fract() == 0.0 && (0.0..=1_114_111.0).contains(&smelt_code) { char::from_u32(smelt_code as u32).unwrap_or(char::REPLACEMENT_CHARACTER) } else { char::REPLACEMENT_CHARACTER }";
+
+/// The code unit `code` names when it is one exactly, with nothing to truncate
+/// or wrap.
+fn exact_code_unit(code: f64) -> Option<u16> {
+    // A whole `f64` displays without a fraction.
+    code.to_string().parse().ok()
+}
+
 impl FunctionEmitter<'_> {
     /// Converts a primitive source-language cast operation to Rust text.
     /// `String.fromCharCode` / `String.fromCodePoint` over rendered list text
@@ -39,12 +50,75 @@ impl FunctionEmitter<'_> {
             smelt_hir::PrimitiveCastOp::FromCodePoints => Ok(RustExpr::atom_on(
                 &list_text,
                 format!(
-                    "{list_text}.borrow().iter().map(|smelt_code| {{ let smelt_code = *smelt_code; if smelt_code.fract() == 0.0 && (0.0..=1_114_111.0).contains(&smelt_code) {{ char::from_u32(smelt_code as u32).unwrap_or(char::REPLACEMENT_CHARACTER) }} else {{ char::REPLACEMENT_CHARACTER }} }}).collect::<String>()",
+                    "{list_text}.borrow().iter().map(|smelt_code| {{ let smelt_code = *smelt_code; {CODE_POINT_CHAR} }}).collect::<String>()",
                     list_text = list_text.tight()
                 ),
             )),
             _ => Err(EmitError::new("not a code-list conversion")),
         }
+    }
+
+    /// The string of the numbers `codes`, without a list in between:
+    /// `JsString::from_units(&[(code % 65536.0) as i64 as u16])`.
+    pub(super) fn string_from_codes_expr(
+        &self,
+        kind: smelt_hir::TextCodeKind,
+        codes: &[Operand],
+    ) -> Result<RustExpr, EmitError> {
+        let utf16 = self.indexes_utf16();
+        if codes.is_empty() {
+            return Ok(RustExpr::chain(if utf16 {
+                "JsString::new()"
+            } else {
+                "String::new()"
+            }));
+        }
+        if kind == smelt_hir::TextCodeKind::CodeUnit {
+            let units = self.code_units_expr(codes)?;
+            return Ok(RustExpr::atom(if utf16 {
+                format!("JsString::from_units(&{units})", units = units.tight())
+            } else {
+                format!("String::from_utf16_lossy(&{units})", units = units.tight())
+            }));
+        }
+        let float = self.type_id(Type::Float)?;
+        let points = codes
+            .iter()
+            .map(|code| Ok(self.value_at_type(code, float)?.into_string()))
+            .collect::<Result<Vec<_>, EmitError>>()?
+            .join(", ");
+        let text = format!(
+            "[{points}].into_iter().map(|smelt_code: f64| {CODE_POINT_CHAR}).collect::<String>()"
+        );
+        Ok(RustExpr::atom(if utf16 {
+            format!("JsString::from({text})")
+        } else {
+            text
+        }))
+    }
+
+    /// The array of the code units `codes`: `[(code % 65536.0) as i64 as u16]`.
+    ///
+    /// A code unit is ECMAScript `ToUint16`: the remainder keeps the value
+    /// modulo 2^16 and in range of the integer conversion, which truncates
+    /// toward zero and answers 0 for `NaN` (what an infinite code leaves); the
+    /// last cast wraps a negative one.
+    pub(super) fn code_units_expr(&self, codes: &[Operand]) -> Result<RustExpr, EmitError> {
+        let float = self.type_id(Type::Float)?;
+        let mut units = Vec::with_capacity(codes.len());
+        for code in codes {
+            units.push(
+                if let Operand::Const(Constant::Float(constant)) = code
+                    && let Some(unit) = exact_code_unit(*constant)
+                {
+                    unit.to_string()
+                } else {
+                    let value = self.value_at_type(code, float)?;
+                    format!("({} % 65536.0) as i64 as u16", value.as_binary_operand())
+                },
+            );
+        }
+        Ok(RustExpr::atom(format!("[{}]", units.join(", "))))
     }
 
     /// Converts a primitive cast to Rust text.
@@ -64,6 +138,32 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // `+` and the numeric operators ask an object for its primitive before
+        // they convert it (`smelt_object_to_primitive`).
+        if op.converts_objects() {
+            // The answer is read off the erased value, which a typed `T` that
+            // is missing does not have.
+            self.context.note_carrier_use();
+            let primitive = RustExpr::chain(format!(
+                "smelt_erased_to_primitive({value}, \"{hint}\")",
+                value = self.converted_operand_expr(operand)?.delimited(),
+                hint = if op == smelt_hir::PrimitiveCastOp::ToPrimitive {
+                    "default"
+                } else {
+                    "number"
+                },
+            ));
+            return if self.mir.types.get(dest_ty) == Some(&Type::String) {
+                self.js_string_coercion_match_expr(&primitive, self.absent_spelling(), true)
+            } else {
+                Ok(primitive)
+            };
+        }
+        if op == smelt_hir::PrimitiveCastOp::ToJsNumber
+            && let Some(number) = self.converted_number_expr(operand)?
+        {
+            return Ok(number);
+        }
         let to_js_text = self.mir.types.get(dest_ty) == Some(&Type::String);
         let operand_ty = self.operand_ty(operand)?;
         if to_js_text
@@ -116,14 +216,27 @@ impl FunctionEmitter<'_> {
                 text
             });
         }
-        // `Number(array)` is `ToNumber(ToPrimitive(array))`: the array's
-        // string form (`join(",")`) read as a number, so `[5]` is `5`, `[]` is
-        // `0` and `[1, 2]` is `NaN`.
+        // `Number(object)` is `ToNumber(ToPrimitive(object))`: the object's
+        // string form read as a number. An array's is `join(",")`, so `[5]` is
+        // `5`, `[]` is `0` and `[1, 2]` is `NaN`; `[object Object]` is `NaN`. A
+        // `Date` converts through its time value, and an object that converts
+        // itself has already answered its primitive.
         if op == smelt_hir::PrimitiveCastOp::ToJsNumber
             && matches!(
                 self.mir.types.get(operand_ty),
-                Some(Type::List(_) | Type::Tuple(_))
+                Some(
+                    Type::List(_)
+                        | Type::Tuple(_)
+                        | Type::Set(_)
+                        | Type::JsMap(..)
+                        | Type::Dict(..)
+                        | Type::Class { .. }
+                )
             )
+            && !self.is_erased_class_type(operand_ty)
+            && self
+                .date_handle_expr(&RustExpr::path("smelt_date"), operand_ty)
+                .is_none()
         {
             let joined = self.string_like_operand_rust_text(operand)?;
             let text = if self.indexes_utf16() {
@@ -184,6 +297,10 @@ impl FunctionEmitter<'_> {
             .types
             .get(dest_ty)
             .ok_or_else(|| EmitError::new("primitive cast destination has unknown type"))?;
+        // A test some types answer without a look at the value still reads it.
+        if matches!(op, smelt_hir::PrimitiveCastOp::ToBool) && self.reads_stray_property(operand)? {
+            return self.value_truthy_expr(&self.operand_expr(operand)?, operand_ty);
+        }
         // A concrete union stores a tagged `SmeltUnion…` enum, but the erased JS
         // coercion arms below (`Type::Union(_)`) match over `SmeltUnknown`
         // discriminants. Project a concrete-union operand back to its erased value
@@ -283,6 +400,21 @@ impl FunctionEmitter<'_> {
             }
             (smelt_hir::PrimitiveCastOp::ToBool, Type::Bool, Type::PyInt | Type::PyValue) => {
                 Ok(RustExpr::chain(format!("({operand_expr}).truthy()", operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::BoolBesideInt, Type::PyInt, Type::Bool) if !self.context.demand().has(Need::IntBools) => {
+                Ok(RustExpr::chain(format!("{}::from({operand_expr})", crate::py_int::PY_INT_TYPE, operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::BoolAtInt | smelt_hir::PrimitiveCastOp::BoolBesideInt, Type::PyInt, Type::Bool) => {
+                Ok(RustExpr::chain(format!("{}::Bool({operand_expr})", crate::py_int::PY_INT_TYPE, operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::ToInt, Type::PyInt, Type::Bool) => {
+                Ok(RustExpr::chain(format!("{}::from({operand_expr})", crate::py_int::PY_INT_TYPE, operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::ToInt, Type::PyInt, Type::PyInt) if self.context.demand().has(Need::IntBools) => {
+                Ok(RustExpr::chain(format!("({operand_expr}).plain()", operand_expr = operand_expr.delimited())))
+            }
+            (smelt_hir::PrimitiveCastOp::ToInt, Type::PyInt, Type::PyInt) => {
+                Ok(RustExpr::chain(format!("({operand_expr}).clone()", operand_expr = operand_expr.delimited())))
             }
             (smelt_hir::PrimitiveCastOp::ToString, Type::PyStr, Type::PyInt | Type::PyValue) => {
                 Ok(RustExpr::chain(format!("({operand_expr}).to_string()", operand_expr = operand_expr.delimited())))
@@ -518,6 +650,67 @@ pub(super) fn string_to_number_call(text: &RustExpr, js_text: bool) -> RustExpr 
 }
 
 impl FunctionEmitter<'_> {
+    /// `ToNumber` of `operand` when it may be an object of the program that
+    /// converts itself: the runtime asks it for its primitive. `None` for any
+    /// other operand, whose type says how it becomes a number.
+    pub(super) fn converted_number_expr(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.may_convert_itself(self.operand_ty(operand)?) {
+            return Ok(None);
+        }
+        let erased = self.converted_operand_expr(operand)?;
+        Ok(Some(RustExpr::chain(self.carrier_format(
+            self.carrier()?,
+            format_args!("smelt_unknown_to_number(&{})", erased.tight()),
+        ))))
+    }
+
+    /// The erased value of `operand`, for a conversion that may call a method
+    /// of the program. That method may write what `operand` was read from, so a
+    /// read that borrows its storage ends before the conversion starts.
+    pub(super) fn converted_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+        let erased = self.erase(operand)?;
+        let borrows = match operand {
+            Operand::Const(_) => false,
+            Operand::Copy(place) | Operand::Move(place) => match place {
+                Place::Local(local) => self.local_shared_cell(*local)?.is_some(),
+                Place::Field { base, .. } | Place::Index { base, .. } => {
+                    self.local_shared_cell(*base)?.is_some()
+                        || !self.renders_erased(self.local_decl(*base)?.ty)?
+                }
+                Place::Global { .. } => true,
+            },
+        };
+        if !borrows || !self.may_convert_itself(self.operand_ty(operand)?) {
+            return Ok(erased);
+        }
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_operand = {}; smelt_operand }}",
+            erased.delimited()
+        )))
+    }
+
+    /// Whether a value of `ty` may be an object only the running program knows
+    /// the conversion of, in a program where an object converts itself.
+    pub(super) fn may_convert_itself(&self, ty: TypeId) -> bool {
+        fn may_be_erased_object(emitter: &FunctionEmitter<'_>, ty: TypeId) -> bool {
+            match emitter.mir.types.get(emitter.mir.types.stored(ty)) {
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::IndexedAccess { .. }) => true,
+                Some(Type::Optional(inner, _)) => may_be_erased_object(emitter, *inner),
+                Some(Type::Union(arms)) => arms.iter().any(|arm| {
+                    matches!(emitter.mir.types.get(*arm), Some(Type::Class { .. }))
+                        || may_be_erased_object(emitter, *arm)
+                }),
+                _ => emitter.is_erased_class_type(ty),
+            }
+        }
+        self.mir.objects_convert_themselves
+            && self.indexes_utf16()
+            && may_be_erased_object(self, ty)
+    }
+
     /// `Number(value)` of an optional value of type `ty`: each absent layer is
     /// its own number (`null` is `0`, `undefined` is `NaN`), and the present
     /// value converts as its type does. `None` for a type that is not optional,

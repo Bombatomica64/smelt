@@ -62,3 +62,31 @@ fn async_returned_promise_exits() -> TestResult {
         format!("the exits keep their types:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: `await null` and `await undefined` resume a turn
+/// later with the value awaited, in a `try` and outside one.
+///
+/// Type preservation, on the same source: an awaited `null` is a `JsNull`.
+#[test]
+fn awaited_absences() -> TestResult {
+    let program = verified_program("awaited_absences", &[])?;
+    ensure(
+        program.contains(": JsNull = "),
+        format!("an awaited `null` keeps its type:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: the elements of `Array.from({ length }, f)` are
+/// what `f` answers, a promise among them, so every `Promise` combinator takes
+/// the array; `race` and `any` over an array answer one entry's value.
+///
+/// Type preservation, on the same source: the promises keep their settled type.
+#[test]
+fn array_from_callback_results() -> TestResult {
+    let program = verified_program("array_from_callback_results", &[])?;
+    ensure(
+        program.contains("SmeltList<SmeltFuture<f64>>")
+            && program.contains("SmeltList<SmeltFuture<JsString>>"),
+        format!("the callback's promises keep their settled type:\n{program}"),
+    )
+}

@@ -1,0 +1,269 @@
+-- `x = a + b` and `x = a - b` for two variables. Neither is a difference bound, but what the bounds of
+-- each operand say about `x` and the other operand is.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Int use linear, neg, ℤ, 𝟘, ◌+◌, ◌-◌
+from smelt.Bound use Bound, Within, plus
+from smelt.Closure use Holds, State
+from smelt.Fact use fact
+from smelt.Forget use forget, forget_sound, set, set_other, set_same
+from smelt.Point use At, Point, assume, step, step_sound
+from smelt.Table use Table, entry, entry-table, table
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- `x - y ≤ b`, where no bound says nothing
+unfoldable pub assume_bound : ℕ → ℕ → ℕ → Bound → Point → Point
+assume_bound n x y none p = p
+assume_bound n x y (some c) p = step n (assume (fact x y c)) p
+
+pub assume_bound_sound : (n x y : ℕ) (b : Bound) (p : Point) (σ : State)
+    → At n p σ
+    → Within (σ x) (σ y) b
+    → At n (assume_bound n x y b p) σ
+unfolding assume_bound
+assume_bound_sound n x y none p σ h w = h
+assume_bound_sound n x y (some c) p σ h w =
+    step_sound n (assume (fact x y c)) p σ σ h (w, λ i. refl)
+
+-- `x = x + d` moves each fact that names x by what is known of d: `d ≤ most` and `- d ≤ least`
+unfoldable pub slide : ℕ → ℕ → Bound → Bound → Table → Table
+slide n x most least z =
+    table n
+      λ i j. cond (eqb i x)
+        (cond (eqb j x) (entry z i j) (plus (entry z i j) most))
+        (cond (eqb j x) (plus (entry z i j) least) (entry z i j))
+
+-- `x = y + d`
+unfoldable pub move : ℕ → ℕ → ℕ → Bound → Bound → Point → Point
+move n x y most least none = none
+move n x y most least (some z) =
+    cond (eqb y x) (some (slide n x most least z))
+      (assume_bound n y x least (assume_bound n x y most (some (forget n x z))))
+
+-- a bound moves with its ends
+Within-moved : (u v s t : ℤ) (a b : Bound)
+    → Within u v a
+    → Within s t b
+    → (w r : ℤ)
+    → w - r ≡ u - v + (s - t)
+    → Within w r (plus a b)
+unfolding plus
+Within-moved u v s t none b h k w r e = tt
+Within-moved u v s t (some a) none h k w r e = tt
+Within-moved u v s t (some a) (some b) h k w r e = omega linear
+
+slide_sound : (n x : ℕ) (most least : Bound) (z : Table) (σ : State) (d : ℤ)
+    → Holds n z σ
+    → Within d 𝟘 most
+    → Within 𝟘 d least
+    → Holds n (slide n x most least z) (set σ x (σ x + d))
+unfolding slide
+slide_sound n x most least z σ d h m l i j p q =
+    subst (Within (τ i) (τ j)) (sym (entry-table n cell i j p q))
+      (go (eqb i x) (eqb j x) refl refl)
+  where
+    cell : ℕ → ℕ → Bound
+    cell i j =
+        cond (eqb i x) (cond (eqb j x) (entry z i j) (plus (entry z i j) most))
+          (cond (eqb j x) (plus (entry z i j) least) (entry z i j))
+
+    τ : State
+    τ = set σ x (σ x + d)
+
+    here : (i : ℕ) → eqb i x ≡ true → τ i ≡ σ i + d
+    here i e =
+        rw ((eqb-eq-true_iff i x).0 e) (set_same σ x (σ x + d) x refl)
+
+    there : (i : ℕ) → eqb i x ≡ false → τ i ≡ σ i
+    there i e = set_other σ x (σ x + d) i ((eqb-eq-false_iff i x).0 e)
+
+    go : (a b : Bool)
+        → eqb i x ≡ a
+        → eqb j x ≡ b
+        → Within (τ i) (τ j)
+            (cond a (cond b (entry z i j) (plus (entry z i j) most))
+              (cond b (plus (entry z i j) least) (entry z i j)))
+    go true true a b =
+        rw (here i a, here j b) (both (σ i) (σ j) (entry z i j) (h i j p q))
+      where
+        both : (u v : ℤ) (c : Bound) → Within u v c → Within (u + d) (v + d) c
+        both u v none k = tt
+        both u v (some c) k = omega linear
+    go true false a b =
+        rw (here i a, there j b)
+          (Within-moved (σ i) (σ j) d 𝟘 (entry z i j) most (h i j p q) m (σ i + d) (σ j)
+            (omega linear))
+    go false true a b =
+        rw (there i a, here j b)
+          (Within-moved (σ i) (σ j) 𝟘 d (entry z i j) least (h i j p q) l (σ i) (σ j + d)
+            (omega linear))
+    go false false a b = rw (there i a, there j b) (h i j p q)
+
+-- the state after `x = y + d`, for every d that the two bounds allow
+pub move_sound : (n x y : ℕ) (most least : Bound) (p : Point) (σ : State) (d : ℤ)
+    → At n p σ
+    → Within d 𝟘 most
+    → Within 𝟘 d least
+    → At n (move n x y most least p) (set σ x (σ y + d))
+unfolding move
+move_sound n x y most least none σ d h m l = absurd h
+move_sound n x y most least (some z) σ d h m l = go (eqb y x) refl
+  where
+    τ : State
+    τ = set σ x (σ y + d)
+
+    go : (b : Bool)
+        → eqb y x ≡ b
+        → At n
+            (cond b (some (slide n x most least z))
+              (assume_bound n y x least (assume_bound n x y most (some (forget n x z)))))
+            τ
+    go true e =
+        subst (λ y. Holds n (slide n x most least z) (set σ x (σ y + d)))
+          (sym ((eqb-eq-true_iff y x).0 e))
+          (slide_sound n x most least z σ d h m l)
+    go false e =
+        assume_bound_sound n y x least (assume_bound n x y most (some (forget n x z))) τ
+          (assume_bound_sound n x y most (some (forget n x z)) τ
+            (forget_sound n x z σ (σ y + d) h)
+            (rw (at_x, at_y) (above (σ y) most m)))
+          (rw (at_x, at_y) (below (σ y) least l))
+      where
+        at_x : set σ x (σ y + d) x ≡ σ y + d
+        at_x = set_same σ x (σ y + d) x refl
+
+        at_y : set σ x (σ y + d) y ≡ σ y
+        at_y = set_other σ x (σ y + d) y ((eqb-eq-false_iff y x).0 e)
+
+        above : (v : ℤ) (b : Bound) → Within d 𝟘 b → Within (v + d) v b
+        above v none k = tt
+        above v (some c) k = omega linear
+
+        below : (v : ℤ) (b : Bound) → Within 𝟘 d b → Within v (v + d) b
+        below v none k = tt
+        below v (some c) k = omega linear
+
+-- a bound with a constant added
+unfoldable pub offset : Bound → ℤ → Bound
+offset b k = plus b (some k)
+
+offset_sound : (u v w r k : ℤ) (b : Bound)
+    → Within u v b
+    → w - r ≡ u - v + k
+    → Within w r (offset b k)
+unfolding offset plus
+offset_sound u v w r k none h e = tt
+offset_sound u v w r k (some c) h e = omega linear
+
+-- `x = a + b + k`
+unfoldable pub sum : ℕ → ℕ → ℕ → ℕ → ℤ → Point → Point
+sum n x a b k none = none
+sum n x a b k (some z) =
+    cond (eqb b x) moved
+      (assume_bound n b x (offset (entry z 0 a) (neg k))
+        (assume_bound n x b (offset (entry z a 0) k) moved))
+  where
+    moved : Point
+    moved = move n x a (offset (entry z b 0) k) (offset (entry z 0 b) (neg k)) (some z)
+
+-- `x = a - b + k`
+unfoldable pub difference : ℕ → ℕ → ℕ → ℕ → ℤ → Point → Point
+difference n x a b k none = none
+difference n x a b k (some z) =
+    assume_bound n 0 x (offset (entry z b a) (neg k))
+      (assume_bound n x 0 (offset (entry z a b) k)
+        (move n x a (offset (entry z 0 b) k) (offset (entry z b 0) (neg k)) (some z)))
+
+pub sum_sound : (n x a b : ℕ) (k : ℤ) (p : Point) (σ : State)
+    → 0 < n
+    → a < n
+    → b < n
+    → σ 0 ≡ 𝟘
+    → At n p σ
+    → At n (sum n x a b k p) (set σ x (σ a + (σ b + k)))
+unfolding sum
+sum_sound n x a b k none σ o l m zero h = absurd h
+sum_sound n x a b k (some z) σ o l m zero h = go (eqb b x) refl
+  where
+    τ : State
+    τ = set σ x (σ a + (σ b + k))
+
+    moved : Point
+    moved = move n x a (offset (entry z b 0) k) (offset (entry z 0 b) (neg k)) (some z)
+
+    first : At n moved τ
+    first =
+        move_sound n x a (offset (entry z b 0) k) (offset (entry z 0 b) (neg k)) (some z) σ
+          (σ b + k) h
+          (offset_sound (σ b) (σ 0) (σ b + k) 𝟘 k (entry z b 0) (h b 0 m o) (omega (linear, zero)))
+          (offset_sound (σ 0) (σ b) 𝟘 (σ b + k) (neg k) (entry z 0 b) (h 0 b o m)
+            (omega (linear, zero)))
+
+    go : (c : Bool)
+        → eqb b x ≡ c
+        → At n
+            (cond c moved
+              (assume_bound n b x (offset (entry z 0 a) (neg k))
+                (assume_bound n x b (offset (entry z a 0) k) moved)))
+            τ
+    go true e = first
+    go false e =
+        assume_bound_sound n b x (offset (entry z 0 a) (neg k))
+          (assume_bound n x b (offset (entry z a 0) k) moved) τ
+          (assume_bound_sound n x b (offset (entry z a 0) k) moved τ first
+            (rw (at_x, at_b)
+              (offset_sound (σ a) (σ 0) (σ a + (σ b + k)) (σ b) k (entry z a 0) (h a 0 l o)
+                (omega (linear, zero)))))
+          (rw (at_x, at_b)
+            (offset_sound (σ 0) (σ a) (σ b) (σ a + (σ b + k)) (neg k) (entry z 0 a) (h 0 a o l)
+              (omega (linear, zero))))
+      where
+        at_x : set σ x (σ a + (σ b + k)) x ≡ σ a + (σ b + k)
+        at_x = set_same σ x (σ a + (σ b + k)) x refl
+
+        at_b : set σ x (σ a + (σ b + k)) b ≡ σ b
+        at_b = set_other σ x (σ a + (σ b + k)) b ((eqb-eq-false_iff b x).0 e)
+
+pub difference_sound : (n x a b : ℕ) (k : ℤ) (p : Point) (σ : State)
+    → 0 < n
+    → a < n
+    → b < n
+    → 0 ≢ x
+    → σ 0 ≡ 𝟘
+    → At n p σ
+    → At n (difference n x a b k p) (set σ x (σ a + (k - σ b)))
+unfolding difference
+difference_sound n x a b k none σ o l m ne zero h = absurd h
+difference_sound n x a b k (some z) σ o l m ne zero h =
+    assume_bound_sound n 0 x (offset (entry z b a) (neg k))
+      (assume_bound n x 0 (offset (entry z a b) k) moved) τ
+      (assume_bound_sound n x 0 (offset (entry z a b) k) moved τ first
+        (rw (at_x, at_zero)
+          (offset_sound (σ a) (σ b) (σ a + (k - σ b)) (σ 0) k (entry z a b) (h a b l m)
+            (omega (linear, zero)))))
+      (rw (at_x, at_zero)
+        (offset_sound (σ b) (σ a) (σ 0) (σ a + (k - σ b)) (neg k) (entry z b a) (h b a m l)
+          (omega (linear, zero))))
+  where
+    τ : State
+    τ = set σ x (σ a + (k - σ b))
+
+    moved : Point
+    moved = move n x a (offset (entry z 0 b) k) (offset (entry z b 0) (neg k)) (some z)
+
+    first : At n moved τ
+    first =
+        move_sound n x a (offset (entry z 0 b) k) (offset (entry z b 0) (neg k)) (some z) σ
+          (k - σ b) h
+          (offset_sound (σ 0) (σ b) (k - σ b) 𝟘 k (entry z 0 b) (h 0 b o m) (omega (linear, zero)))
+          (offset_sound (σ b) (σ 0) 𝟘 (k - σ b) (neg k) (entry z b 0) (h b 0 m o)
+            (omega (linear, zero)))
+
+    at_x : set σ x (σ a + (k - σ b)) x ≡ σ a + (k - σ b)
+    at_x = set_same σ x (σ a + (k - σ b)) x refl
+
+    at_zero : set σ x (σ a + (k - σ b)) 0 ≡ σ 0
+    at_zero = set_other σ x (σ a + (k - σ b)) 0 ne

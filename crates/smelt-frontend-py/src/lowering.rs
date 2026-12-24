@@ -126,6 +126,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Items synthesized while lowering the module body (global
     /// initializers), added to the module when it is done.
     pending_module_items: Vec<ItemId>,
+    /// The global of each shared default value, with where the default is
+    /// written ([`Self::default_touches`]).
+    shared_defaults: Vec<(TextRange, ItemId)>,
     /// Integer enum members keyed by class name, then member name.
     enum_members: HashMap<String, HashMap<String, i64>>,
     /// Instance-method items keyed by class name, then method name.
@@ -144,10 +147,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     class_static_methods: HashMap<String, HashMap<String, ItemId>>,
     /// Class fields keyed by class name while a class body is being lowered.
     class_fields: HashMap<String, Vec<Field>>,
-    /// `(receiver, attribute)` for every attribute store in the module whose
-    /// receiver is a name (`cls` recorded as its class); see
+    /// The program's classes and the stores to their attributes; see
     /// `lowering/class_variables.rs`.
-    class_attribute_stores: HashSet<(String, String)>,
+    program_classes: std::rc::Rc<ProgramClasses>,
     /// Every name a class of this module lists as a base.
     subclassed_names: HashSet<String>,
     /// For each class of this module (by qualified name), the methods its own
@@ -156,9 +158,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     super_called_methods: HashMap<String, HashSet<String>>,
     /// Each class of this module with the names of its bases, in source order.
     module_class_bases: Vec<(String, Vec<String>)>,
-    /// The classes of this module in a multiple-inheritance hierarchy
-    /// (`collect_multiple_inheritance_classes`).
-    multiple_inheritance_classes: HashSet<String>,
     /// The attribute names a class's `__match_args__` lists (class patterns'
     /// positional sub-patterns, `lowering/match.rs`).
     class_match_args: HashMap<Symbol, Vec<String>>,
@@ -491,15 +490,15 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_variables: HashMap::new(),
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
+            shared_defaults: Vec::new(),
             enum_members,
             class_methods,
             class_static_methods,
             class_fields: HashMap::new(),
-            class_attribute_stores: HashSet::new(),
+            program_classes: std::rc::Rc::default(),
             subclassed_names: HashSet::new(),
             super_called_methods: HashMap::new(),
             module_class_bases: Vec::new(),
-            multiple_inheritance_classes: HashSet::new(),
             class_match_args: HashMap::new(),
             enum_classes: HashMap::new(),
             module_single_binding: HashSet::new(),
@@ -593,7 +592,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.collect_exception_classes(module);
         self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);
-        self.collect_multiple_inheritance_classes();
         self.collect_super_called_methods(&module.body, None);
 
         // Pass 1 — collect top-level function/class declarations so later
@@ -636,10 +634,15 @@ impl<'ctx> ModuleBuilder<'ctx> {
                 // prints its own output). Any other declared statement is
                 // materialized, not run, so what it printed at definition time
                 // is replayed in its place.
+                let defaults = self.default_touches(stmt, module);
                 if let Some(touch) = self.module_global_touch(stmt, &mut body) {
                     body.push_stmt(HirStmt::Expr(touch));
-                } else {
+                } else if defaults.is_empty() {
                     self.replay_statement_output(stmt.range(), &mut body);
+                }
+                for item in defaults {
+                    let touch = self.global_touch(item, &mut body);
+                    body.push_stmt(HirStmt::Expr(touch));
                 }
                 continue;
             }
@@ -787,6 +790,12 @@ include!("lowering/specialization.rs");
 include!("lowering/class.rs");
 // Class-body variables: constants and live class-level storage.
 include!("lowering/class_variables.rs");
+// The values a class body gives its instances.
+include!("lowering/class_defaults.rs");
+// What a constructor does with an attribute.
+include!("lowering/construction_flow.rs");
+// Attributes an instance may be left without.
+include!("lowering/unset_attributes.rs");
 // `type(x).__name__`: the runtime class name.
 include!("lowering/type_name.rs");
 // Class initializer synthesis helpers.

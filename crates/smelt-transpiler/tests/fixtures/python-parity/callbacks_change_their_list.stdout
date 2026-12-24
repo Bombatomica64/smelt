@@ -1,0 +1,22 @@
+for_append 126711
+for_pop 13
+for_enumerate 0112
+for_enumerate_pair 0a1b2c3c
+for_zip 1a2b3z
+enumerated_comprehension [(0, 5, 5), (1, 6, 6), (2, 0, 0), (3, 1, 1), (4, 2, 2)]
+comprehension [1, 2][1, 2]
+comprehension_if [1, 2][1, 2]
+generator_sum 3[1, 2]
+mapped [1, 2][1, 2]
+filtered [1, 2, 6, 7, 11][1, 2, 6, 7, 11]
+sorted_key [1, 2, 3][]
+sort_reads [1, 2, 3]
+sort_writes list modified during sort[1, 2, 3]
+max_key 2[1, 2]
+min_key 1[4, 5, 1, 1]
+reduced 3[1, 2]
+any_of False[1, 2]
+text k12
+fstring k22
+dict_store a1b7
+dict_comprehension {1: 1, 2: 2}[1, 2]

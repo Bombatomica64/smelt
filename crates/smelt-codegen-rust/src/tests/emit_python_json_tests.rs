@@ -22,15 +22,14 @@ export function count(a: boolean, b: boolean): number {
 ",
     );
 
-    // `result` is a counter proven to stay in `0..=1`, so integer range
-    // analysis makes it an integer, and the `number` result is its exact conversion.
+    // The loop runs once, so its `+= 1` is no step of a loop: `result` stays the
+    // `number` that is returned.
     assert_eq!(
         rust_fn(&source, "count"),
         r"fn count(a: bool, b: bool) -> f64 {
-let mut result: usize;
+let mut result: f64;
 let _smelt_tmp_4: bool;
 let mut _smelt_tmp_5: bool;
-let _smelt_tmp_9: f64;
 let _smelt_tmp_3: bool = valid(a);
 _smelt_tmp_4 = !(_smelt_tmp_3);
 if _smelt_tmp_4 {
@@ -42,12 +41,11 @@ _smelt_tmp_5 = !(_smelt_tmp_6);
 if _smelt_tmp_5 {
 return f64::NAN;
 } else {
-result = 0;
+result = 0.0;
 if a {
-result = result + 1;
+result = result + 1.0;
 }
-_smelt_tmp_9 = result as f64;
-return _smelt_tmp_9;
+return result;
 }
 }"
     );
@@ -431,6 +429,7 @@ const has = values.has(2);
 const empty: Set<string> = new Set();
 const source: number[] = [1, 2, 3];
 const fromSource = new Set(source);
+console.log(empty.size, fromSource.size);
 ",
     );
 
@@ -539,7 +538,7 @@ export function build(total: number): number[] {
         r"fn build(total: f64) -> SmeltList<f64> {
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_6: ();
-let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity((total as f64).max(0.0).floor() as usize));
+let mut result: Vec<f64> = Into::<Vec<_>>::into(Vec::with_capacity(smelt_array_length(total) as usize));
 let mut i: f64 = 0.0;
 loop {
 _smelt_tmp_4 = i < total;
@@ -575,14 +574,14 @@ export function strings(n: number): string[] {
     assert_eq!(
         rust_fn(&source, "numbers"),
         r"fn numbers(n: f64) -> SmeltList<f64> {
-let result: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = (n as f64).max(0.0).floor() as usize; (0..smelt_array_from_length).map(|_| smelt_number_hole()).collect::<Vec<_>>() });
+let result: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = smelt_array_length(n) as usize; (0..smelt_array_from_length).map(|_| smelt_number_hole()).collect::<Vec<_>>() });
 return result;
 }"
     );
     assert_eq!(
         rust_fn(&source, "strings"),
         r"fn strings(n: f64) -> SmeltList<JsString> {
-let result: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = (n as f64).max(0.0).floor() as usize; (0..smelt_array_from_length).map(|_| JsString::new()).collect::<Vec<_>>() });
+let result: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_array_from_length = smelt_array_length(n) as usize; (0..smelt_array_from_length).map(|_| JsString::new()).collect::<Vec<_>>() });
 return result;
 }"
     );

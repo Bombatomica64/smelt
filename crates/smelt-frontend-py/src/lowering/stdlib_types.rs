@@ -10,7 +10,7 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .all(|item| self.is_json_serializable_type(*item)),
             Some(Type::Dict(key, value)) => {
-                matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr))
+                matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool))
                     && self.is_json_serializable_type(*value)
             }
             _ => false,
@@ -100,7 +100,10 @@ impl ModuleBuilder<'_> {
         // `float(2**1024)`, `float("x")`, `str(10**5000)`) are numeric calls a
         // `try` can catch; an `int` already is one; the rest are plain casts.
         let raising = match (op, &operand_kind) {
-            (PrimitiveCastOp::ToInt, Some(Type::PyInt)) => return Ok(Some(operand)),
+            (PrimitiveCastOp::ToInt, Some(Type::PyInt)) => {
+                let ty = Self::expr_ty(body, operand);
+                return Ok(Some(Self::plain_int(operand, ty, span, body)));
+            }
             (PrimitiveCastOp::ToInt, Some(Type::PyStr)) => Some(smelt_hir::PyNumericOp::Parse),
             (PrimitiveCastOp::ToInt, Some(Type::Float)) => Some(smelt_hir::PyNumericOp::FromFloat),
             (PrimitiveCastOp::ToFloat, Some(Type::PyInt)) => return Ok(Some(self.promote_int_to_float(operand, body))),
@@ -112,7 +115,7 @@ impl ModuleBuilder<'_> {
         }
         if op == PrimitiveCastOp::ToInt && matches!(operand_kind, Some(Type::Bool)) {
             let ty = self.intern_type(Type::PyInt);
-            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: operand }, ty, span })));
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PrimitiveCast { op, operand }, ty, span })));
         }
         let ty = self.intern_type(result_ty);
         Ok(Some(body.push_expr(HirExpr {
@@ -269,7 +272,7 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.intern_type(Type::Bool);
         let raw_iter = self.expression(&clause.iter, body)?;
         let iter = self.iterable_as_list(raw_iter, body);
-        let Some(item_ty) = self.iter_item_type(Self::expr_ty(body, iter)) else {
+        let Some(item_ty) = self.iter_item_type(Self::expr_ty(body, iter), self.span(clause.iter.range()))? else {
             return Err(SmeltError::unsupported(
                 self.span(clause.iter.range()),
                 "a generator expression can only iterate over a list, set, dict, or string",
@@ -302,7 +305,7 @@ impl ModuleBuilder<'_> {
         body.push_stmt_to_block(deciding_block, smelt_hir::Stmt::Assign { target, value: answer });
         body.push_stmt_to_block(deciding_block, smelt_hir::Stmt::Break);
         body.push_stmt_to_block(current, smelt_hir::Stmt::If { cond: decides, then_block: deciding_block, else_block: None });
-        body.push_stmt_to_block(outer, smelt_hir::Stmt::For { pat, iter, body: loop_block });
+        body.push_stmt_to_block(outer, smelt_hir::Stmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
         let tail = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty: bool_ty, span });
         let outer_index = usize::try_from(outer.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[outer_index].tail = Some(tail);
@@ -443,12 +446,16 @@ impl ModuleBuilder<'_> {
                 "reversed() currently supports exactly one list argument and no keywords",
             ));
         }
-        let list = self.expression(&call.arguments.args[0], body)?;
+        let mut list = self.expression(&call.arguments.args[0], body)?;
+        // A `str` reverses its characters.
+        if self.ctx.krate.types.get(Self::expr_ty(body, list)) == Some(&Type::PyStr) {
+            list = self.iterable_as_list(list, body);
+        }
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
-                "reversed() argument must be a list",
+                "reversed() argument must be a list or a string",
             ));
         }
         Ok(Some(body.push_expr(HirExpr {
@@ -647,7 +654,7 @@ impl ModuleBuilder<'_> {
         let acc = body.push_expr(HirExpr { kind: ExprKind::Local(acc_local), ty: list_ty, span });
         let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list: acc, item: tuple }, ty: none_ty, span });
         body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
-        body.push_stmt_to_block(outer, HirStmt::For { pat: pattern, iter: zipped, body: loop_body });
+        body.push_stmt_to_block(outer, HirStmt::For { pat: pattern, iter: zipped, body: loop_body, walk: smelt_hir::ListWalk::Iterator });
         let tail = body.push_expr(HirExpr { kind: ExprKind::Local(acc_local), ty: list_ty, span });
         let outer_idx = usize::try_from(outer.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[outer_idx].tail = Some(tail);
@@ -681,7 +688,7 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let (start, end, step) = match call.arguments.args.as_ref() {
+        let (first, limit, stride) = match call.arguments.args.as_ref() {
             [end_expr] => (
                 int_literal(body, 0),
                 self.expression(end_expr, body)?,
@@ -704,6 +711,10 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
+        let int = self.intern_type(Type::PyInt);
+        let start = self.number_beside(first, int, body);
+        let end = self.number_beside(limit, int, body);
+        let step = self.number_beside(stride, int, body);
         for bound in [start, end, step] {
             if self.ctx.krate.types.get(Self::expr_ty(body, bound)) != Some(&Type::PyInt) {
                 return Err(SmeltError::unsupported(
@@ -749,7 +760,8 @@ impl ModuleBuilder<'_> {
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
             return Ok(None);
         };
-        let mut other = self.expression_with_hint(&call.arguments.args[0], body, Some(list_ty))?;
+        let given = self.expression_with_hint(&call.arguments.args[0], body, Some(list_ty))?;
+        let mut other = self.numbers_at_slot(given, list_ty, body)?;
         let other_ty = Self::expr_ty(body, other);
         if other_ty != list_ty {
             // The items are copied out of `other`, so each only has to be an
@@ -846,7 +858,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *list_element_ty;
-        let item = self.expression(&call.arguments.args[0], body)?;
+        let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
         if Self::expr_ty(body, item) != element_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -881,7 +893,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *list_element_ty;
-        let item = self.expression(&call.arguments.args[0], body)?;
+        let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
         if Self::expr_ty(body, item) != element_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),

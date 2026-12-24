@@ -1,0 +1,228 @@
+-- What `x ≠ y` says at a point. It is a choice between two, so by itself it gives no fact. But where one of
+-- the two is already excluded it leaves the other: `x ≤ y` and `x ≠ y` give `x < y`. That is how
+-- `if (xs.length !== 0)` says that the list has an item, since a length is not negative.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use ltb, ltb-eq-true_iff
+from native.Int use linear, ℤ, 𝟘, 𝟙, ◌-◌, ◌≤◌
+use smelt.Answer
+from smelt.Answer use Answer, ask, malformed, proved, unproved, unreachable
+from smelt.Closure use State
+from smelt.Fact use AllTrue, Fact, Operand, fact, value
+from smelt.Forget use set, set_other
+from smelt.Int32 use to_int32, whole
+from smelt.Point use
+    At, Point, Runs, Step, anything, anything_sound, assume, havoc, implies, implies_sound, merge,
+    merge_sound, run, run_sound, step, step_sound
+use smelt.Shrink
+from smelt.Shrink use Gives, Operation, cut, cut_sound, shrink, shrink_sound
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use refl, subst, ◌≡◌
+
+-- `x - y ≤ e` becomes `x - y ≤ e - 1` where the point gives the first
+unfoldable pub tightened : Point → ℕ → ℕ → ℤ → List Fact
+tightened p x y e = cond (implies p x y e) [ fact x y (e - 𝟙) ] []
+
+-- the facts that `x + c ≠ y + d` adds to a point, one for each side that the point excludes
+unfoldable pub differ : ℕ → Operand → Operand → Point → Point
+differ n (x, c) (y, d) p =
+    run n (map assume (tightened p y x (c - d))) (run n (map assume (tightened p x y (d - c))) p)
+
+given_runs : (fs : List Fact) (σ : State) → AllTrue fs σ → Runs (map assume fs) σ σ
+given_runs [] σ t = λ i. refl
+given_runs (f ∷ fs) σ (t, ts) = (σ, (t, λ i. refl), given_runs fs σ ts)
+
+tightened_sound : (n : ℕ) (p : Point) (x y : ℕ) (e : ℤ) (σ : State)
+    → x < n
+    → y < n
+    → σ x - σ y ≢ e
+    → At n p σ
+    → AllTrue (tightened p x y e) σ
+unfolding tightened
+tightened_sound n p x y e σ l m ne h = go (implies p x y e) refl
+  where
+    go : (b : Bool) → implies p x y e ≡ b → AllTrue (cond b [ fact x y (e - 𝟙) ] []) σ
+    go true q =
+        let k : σ x - σ y ≤ e = implies_sound n p x y e σ l m q h in (omega (linear, k, ne), tt)
+    go false q = tt
+
+-- every state in which the two differ is kept
+pub differ_sound : (n : ℕ) (a b : Operand) (p : Point) (σ : State)
+    → a.0 < n
+    → b.0 < n
+    → value σ a ≢ value σ b
+    → At n p σ
+    → At n (differ n a b p) σ
+unfolding differ
+differ_sound n (x, c) (y, d) p σ l m ne h =
+    run_sound n (map assume (tightened p y x (c - d))) (
+      run n (map assume (tightened p x y (d - c))) p) σ σ
+      (run_sound n (map assume (tightened p x y (d - c))) p σ σ h
+        (given_runs (tightened p x y (d - c)) σ
+          (tightened_sound n p x y (d - c) σ l m (λ q. ne (omega (linear, q))) h)))
+      (given_runs (tightened p y x (c - d)) σ
+        (tightened_sound n p y x (c - d) σ m l (λ q. ne (omega (linear, q))) h))
+
+-- A path in which what a move says depends on the point it starts from.
+pub data Move : Type 0 where
+  steps : List Step → Move
+  apart : Operand → Operand → Move  -- a guard found them different
+  shrinks : Operation → ℕ → Operand → Operand → Move  -- `x = a o b`
+  cuts : ℕ → Operand → Move  -- `x = a | 0`
+
+abbrev pub Goes : List Move → State → State → Type 0
+Goes [] σ τ = (i : ℕ) → τ i ≡ σ i
+Goes (steps ss ∷ ms) σ τ = (ρ : State) × Runs ss σ ρ × Goes ms ρ τ
+Goes (apart a b ∷ ms) σ τ = (value σ a ≢ value σ b) × Goes ms σ τ
+Goes (shrinks o x a b ∷ ms) σ τ =
+    (0 ≢ x) × (σ 0 ≡ 𝟘) × ((r : ℤ) × Gives o (value σ a) (value σ b) r × Goes ms (set σ x r) τ)
+Goes (cuts x a ∷ ms) σ τ = (σ 0 ≡ 𝟘) × Goes ms (set σ x (to_int32 (whole (value σ a)))) τ
+
+-- some path, from some state in which zero is 0, ends in τ
+abbrev pub Arrives : List (List Move) → State → Type 0
+Arrives [] τ = ⊥
+Arrives (p ∷ ps) τ = ((σ : State) × (σ 0 ≡ 𝟘) × Goes p σ τ) ⊎ Arrives ps τ
+
+unfoldable pub walk : ℕ → List Move → Point → Point
+walk n [] p = p
+walk n (steps ss ∷ ms) p = walk n ms (run n ss p)
+walk n (apart a b ∷ ms) p =
+    cond (ltb a.0 n && ltb b.0 n) (walk n ms (differ n a b p)) (walk n ms p)
+walk n (shrinks o x a b ∷ ms) p =
+    cond (ltb 0 n && (ltb a.0 n && ltb b.0 n)) (walk n ms (shrink n o x a b p))
+      (walk n ms (step n (havoc x) p))
+walk n (cuts x a ∷ ms) p =
+    cond (ltb 0 n && ltb a.0 n) (walk n ms (cut n x a p)) (walk n ms (step n (havoc x) p))
+
+unfoldable pub arrivals : ℕ → List (List Move) → Point
+arrivals n [] = none
+arrivals n (p ∷ ps) = merge n (walk n p (anything n)) (arrivals n ps)
+
+unfoldable pub walked : ℕ → List (List Move) → ℕ → ℕ → ℤ → Answer
+walked n ps x y c = cond (ltb x n && ltb y n) (ask (arrivals n ps) x y c) malformed
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+same_state : (n : ℕ) (p : Point) (σ τ : State) → ((i : ℕ) → τ i ≡ σ i) → At n p σ → At n p τ
+same_state n none σ τ e h = h
+same_state n (some z) σ τ e h = λ i j p q. rw (e i, e j) (h i j p q)
+
+pub walk_sound : (n : ℕ) (ms : List Move) (p : Point) (σ τ : State)
+    → At n p σ
+    → Goes ms σ τ
+    → At n (walk n ms p) τ
+unfolding walk
+walk_sound n [] p σ τ h g = same_state n p σ τ g h
+walk_sound n (steps ss ∷ ms) p σ τ h (ρ, r, g) =
+    walk_sound n ms (run n ss p) ρ τ (run_sound n ss p σ ρ h r) g
+walk_sound n (apart a b ∷ ms) p σ τ h (ne, g) =
+    go (ltb a.0 n && ltb b.0 n) refl (λ q k. walk_sound n ms q σ τ k g)
+  where
+    go : (t : Bool)
+        → (ltb a.0 n && ltb b.0 n) ≡ t
+        → ((q : Point) → At n q σ → At n (walk n ms q) τ)
+        → At n (cond t (walk n ms (differ n a b p)) (walk n ms p)) τ
+    go true e rest =
+        let f = both (ltb a.0 n) (ltb b.0 n) e in
+        rest (differ n a b p)
+          (differ_sound n a b p σ ((ltb-eq-true_iff a.0 n).0 f.0) ((ltb-eq-true_iff b.0 n).0 f.1) ne h)
+    go false e rest = rest p h
+walk_sound n (shrinks o x a b ∷ ms) p σ τ h (ne, z, (r, g, m)) =
+    go (ltb 0 n && (ltb a.0 n && ltb b.0 n)) refl
+      (λ q k. walk_sound n ms q (set σ x r) τ k m)
+  where
+    go : (t : Bool)
+        → (ltb 0 n && (ltb a.0 n && ltb b.0 n)) ≡ t
+        → ((q : Point) → At n q (set σ x r) → At n (walk n ms q) τ)
+        → At n
+            (cond t (walk n ms (shrink n o x a b p)) (walk n ms (step n (havoc x) p)))
+            τ
+    go true e rest =
+        let f = both (ltb 0 n) (ltb a.0 n && ltb b.0 n) e in
+        let k = both (ltb a.0 n) (ltb b.0 n) f.1 in
+        rest (shrink n o x a b p)
+          (shrink_sound n o x a b p σ r ((ltb-eq-true_iff 0 n).0 f.0)
+            ((ltb-eq-true_iff a.0 n).0 k.0) ((ltb-eq-true_iff b.0 n).0 k.1) ne z h g)
+    go false e rest =
+        rest (step n (havoc x) p)
+          (step_sound n (havoc x) p σ (set σ x r) h (λ i ne. set_other σ x r i ne))
+walk_sound n (cuts x a ∷ ms) p σ τ h (z, m) = go (ltb 0 n && ltb a.0 n) refl (λ q k. walk_sound n ms q (set σ x (to_int32 (whole (value σ a)))) τ k m)
+  where
+    v : ℤ
+    v = to_int32 (whole (value σ a))
+
+    go : (t : Bool)
+        → (ltb 0 n && ltb a.0 n) ≡ t
+        → ((q : Point) → At n q (set σ x v) → At n (walk n ms q) τ)
+        → At n (cond t (walk n ms (cut n x a p)) (walk n ms (step n (havoc x) p))) τ
+    go true e rest =
+        let f = both (ltb 0 n) (ltb a.0 n) e in
+        rest (cut n x a p)
+          (cut_sound n x a p σ ((ltb-eq-true_iff 0 n).0 f.0) ((ltb-eq-true_iff a.0 n).0 f.1) z h)
+    go false e rest =
+        rest (step n (havoc x) p)
+          (step_sound n (havoc x) p σ (set σ x v) h (λ i ne. set_other σ x v i ne))
+
+arrivals_sound : (n : ℕ) (ps : List (List Move)) (τ : State) → Arrives ps τ → At n (arrivals n ps) τ
+unfolding arrivals
+arrivals_sound n [] τ h = h
+arrivals_sound n (p ∷ ps) τ (inl (σ, z, g)) =
+    merge_sound n (walk n p (anything n)) (arrivals n ps) τ
+      (inl (walk_sound n p (anything n) σ τ (anything_sound n σ) g))
+arrivals_sound n (p ∷ ps) τ (inr h) =
+    merge_sound n (walk n p (anything n)) (arrivals n ps) τ (inr (arrivals_sound n ps τ h))
+
+-- `proved`: the fact holds whichever way the end is reached
+pub walked_proved : (n : ℕ) (ps : List (List Move)) (x y : ℕ) (c : ℤ)
+    → walked n ps x y c ≡ proved
+    → (τ : State)
+    → Arrives ps τ
+    → τ x - τ y ≤ c
+unfolding walked ask
+walked_proved n ps x y c e τ h = go (ltb x n && ltb y n) refl e
+  where
+    asked : (q : Point) → ask q x y c ≡ proved → implies q x y c ≡ true
+    asked none a = absurd (cc a)
+    asked (some z) a = yes (implies (some z) x y c) a
+      where
+        yes : (b : Bool) → cond b proved unproved ≡ proved → b ≡ true
+        yes true k = refl
+        yes false k = absurd (cc k)
+
+    go : (b : Bool)
+        → (ltb x n && ltb y n) ≡ b
+        → cond b (ask (arrivals n ps) x y c) malformed ≡ proved
+        → τ x - τ y ≤ c
+    go true f a =
+        let b = both (ltb x n) (ltb y n) f in
+        implies_sound n (arrivals n ps) x y c τ ((ltb-eq-true_iff x n).0 b.0)
+          ((ltb-eq-true_iff y n).0 b.1) (asked (arrivals n ps) a) (arrivals_sound n ps τ h)
+    go false f a = absurd (cc a)
+
+-- `unreachable`: no path gets to the end
+pub walked_unreachable : (n : ℕ) (ps : List (List Move)) (x y : ℕ) (c : ℤ)
+    → walked n ps x y c ≡ unreachable
+    → (τ : State) → ¬ Arrives ps τ
+unfolding walked ask
+walked_unreachable n ps x y c e τ h = go (ltb x n && ltb y n) e
+  where
+    empty : (q : Point) → ask q x y c ≡ unreachable → q ≡ none
+    empty none a = refl
+    empty (some z) a = no (implies (some z) x y c) a
+      where
+        no : (b : Bool) → cond b proved unproved ≡ unreachable → some z ≡ none
+        no true k = absurd (cc k)
+        no false k = absurd (cc k)
+
+    go : (b : Bool) → cond b (ask (arrivals n ps) x y c) malformed ≡ unreachable → ⊥
+    go true a = subst (λ p. At n p τ) (empty (arrivals n ps) a) (arrivals_sound n ps τ h)
+    go false a = cc a
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding Answer.runs Shrink.runs tightened differ walk arrivals walked
+runs = tt

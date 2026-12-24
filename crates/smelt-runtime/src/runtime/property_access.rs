@@ -2,8 +2,8 @@
 
 // Erased dynamic indexed assignment `target[key] = value`. Mirrors JS:
 // an object gets a string property; an array with a numeric index sets
-// (and extends) that element; a value other than an array or a
-// function becomes a fresh object holding the single property; an array with a
+// (and extends) that element; an absent value or a primitive holds no
+// property, so it throws; an array with a
 // non-index key keeps its identity and stores that key in the named-property table.
 // Centralizing this keeps each call site a single call instead of an
 // inline `match` that repeats `SmeltUnknown` at every assignment.
@@ -34,10 +34,85 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
             if let Ok(index) = key_text.parse::<usize>() { array.set_index(index, value); }
             else { array.set_named_property(key_text, value); }
         }
-        other => { *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)]))); }
+        other => smelt_set_non_object_property(other, key, value),
     }
 }
 
+// @smelt:item-end
+
+// @smelt:item smelt_set_non_object_property when unknown
+/// The `TypeError` message for writing `key` on `target` in strict code, when
+/// `target` is a value that holds no property: an absent one, or a primitive.
+fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
+    let key = key.to_string_lossy();
+    let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
+    let (kind, primitive) = match target {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => {
+            let absent = if smelt_unknown_is_undefined(target) { "undefined" } else { "null" };
+            return Some(format!("Cannot set properties of {absent} (setting '{name}')"));
+        }
+        SmeltUnknown::String(text) => {
+            if name == "length" || name.parse::<usize>().is_ok_and(|index| index < text.len()) {
+                return Some(format!("Cannot assign to read only property '{name}' of string '{text}'"));
+            }
+            ("string", text.to_string())
+        }
+        SmeltUnknown::Symbol(symbol) => ("symbol", smelt_symbol_to_string(symbol)),
+        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target.clone())),
+        SmeltUnknown::Number(_) => ("number", smelt_property_key(target.clone())),
+        /*@if bigint*/SmeltUnknown::BigInt(_) => ("bigint", smelt_property_key(target.clone())),/*@end*/
+        _ => return None,
+    };
+    Some(format!("Cannot create property '{name}' on {kind} '{primitive}'"))
+}
+
+/// Write `key` on a value that is no object, array or function: JavaScript
+/// throws for an absent value and for a primitive.
+fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsString>, value: SmeltUnknown) {
+    let key = key.into();
+    smelt_check_property_write(target, key.clone());
+    *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
+}
+
+/// Throw what writing `key` on `target` throws, if it does.
+fn smelt_check_property_write(target: &SmeltUnknown, key: impl Into<JsString>) {
+    if let Some(message) = smelt_property_write_error(target, &key.into()) { smelt_throw_builtin_error("TypeError", message); }
+}
+
+/// Throw JavaScript's `TypeError` for an operation that needs an object and
+/// was given an absent value (`delete v.x`, `Object.assign(v, ..)`).
+#[allow(dead_code)]
+fn smelt_throw_absent_object() -> ! { smelt_throw_builtin_error("TypeError", "Cannot convert undefined or null to object".to_owned()) }
+
+// @smelt:item-end
+
+// @smelt:item smelt_check_method when unknown & method_check
+/// Throw what calling `method` on `value` throws when `value` has no such method.
+//~ It stands before an operation the call was lowered to, which answers for a
+//~ value it knows. A value whose members the runtime models (a host object, a
+//~ class instance) is left to the operation: only a primitive, an array and a
+//~ plain object are known here to lack a method.
+fn smelt_check_method(value: &SmeltUnknown, method: &str, callee: &str) {
+    let inherited = || smelt_object_prototype_member(method).is_some();
+    let has = match value {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_member(value, method),
+        SmeltUnknown::String(_) => smelt_string_has_method(method) || inherited(),
+        SmeltUnknown::Number(_) => matches!(method, "toFixed" | "toPrecision" | "toExponential") || inherited(),
+        SmeltUnknown::Bool(_) => inherited(),
+        SmeltUnknown::Array(_) => smelt_array_has_method(method) || inherited(),
+        SmeltUnknown::Object(object) if !object.store.borrow().has_internal_keys() => matches!(smelt_plain_object_field(object.get(method), method, || value.clone()), SmeltUnknown::Function(_) | SmeltUnknown::Object(_)),
+        _ => true,
+    };
+    if !has { smelt_throw_not_callable(callee); }
+}
+/// Whether `Array.prototype` itself has `method`.
+fn smelt_array_has_method(method: &str) -> bool {
+    matches!(method, "at" | "concat" | "copyWithin" | "entries" | "every" | "fill" | "filter" | "find" | "findIndex" | "findLast" | "findLastIndex" | "flat" | "flatMap" | "forEach" | "includes" | "indexOf" | "join" | "keys" | "lastIndexOf" | "map" | "pop" | "push" | "reduce" | "reduceRight" | "reverse" | "shift" | "slice" | "some" | "sort" | "splice" | "toReversed" | "toSorted" | "toSpliced" | "unshift" | "values" | "with")
+}
+/// Whether `String.prototype` itself has `method`.
+fn smelt_string_has_method(method: &str) -> bool {
+    matches!(method, "at" | "charAt" | "charCodeAt" | "codePointAt" | "concat" | "endsWith" | "includes" | "indexOf" | "isWellFormed" | "lastIndexOf" | "localeCompare" | "match" | "matchAll" | "normalize" | "padEnd" | "padStart" | "repeat" | "replace" | "replaceAll" | "search" | "slice" | "split" | "startsWith" | "substr" | "substring" | "toLocaleLowerCase" | "toLocaleUpperCase" | "toLowerCase" | "toUpperCase" | "toWellFormed" | "trim" | "trimEnd" | "trimLeft" | "trimRight" | "trimStart")
+}
 // @smelt:item-end
 
 // JavaScript property-key coercion: `obj[key]` stringifies whatever `key`
@@ -49,7 +124,7 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
 // form symbol-keyed properties use, so a symbol round-trips as a distinct
 // key rather than colliding with its own description string.
 // @smelt:item smelt_property_key when unknown
-fn smelt_property_key(value: SmeltUnknown) -> String { match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_string(), /*@end*/SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.into_vec().into_iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
+fn smelt_property_key(value: SmeltUnknown) -> String { /*@if object_to_primitive*/if let SmeltUnknown::Object(object) = &value && let Some(primitive) = smelt_object_to_primitive(object, "string") { return smelt_property_key(primitive); } /*@end*/match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_string(), /*@end*/SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.into_vec().into_iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
 
 // @smelt:item-end
 
@@ -152,6 +227,21 @@ fn smelt_record_put(record: &SmeltRecord<JsString, SmeltUnknown>, key: impl Into
 #[allow(dead_code)]
 fn smelt_record_own_value(record: &SmeltRecord<JsString, SmeltUnknown>, value: SmeltUnknown) -> SmeltUnknown {
     smelt_resolve_accessor(value, || SmeltUnknown::Object(record.shared_object()))
+}
+
+/// The value a copy of an object's properties (`{ ...object }`,
+/// `Object.assign`, an object rest) takes for `key`: the copy reads the
+/// property, so an own accessor runs. An entry of the prototype is no own
+/// property and stays as it is stored.
+#[allow(dead_code)]
+fn smelt_copied_value(key: &JsString, value: SmeltUnknown, receiver: impl FnOnce() -> SmeltUnknown) -> SmeltUnknown {
+    if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { value } else { smelt_resolve_accessor(value, receiver) }
+}
+
+/// The entries of the erased record `record` as a copy of it takes them.
+#[allow(dead_code)]
+fn smelt_copied_entries(record: &SmeltRecord<JsString, SmeltUnknown>) -> impl Iterator<Item = (JsString, SmeltUnknown)> + '_ {
+    record.iter().map(|(key, value)| { let value = smelt_copied_value(&key, value, || SmeltUnknown::Object(record.shared_object())); (key, value) })
 }
 
 /// A dotted property read on a string-keyed record of erased values: the own
@@ -564,7 +654,9 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         //~ recognise one.
         //~ `call`/`apply`/`bind` read as VALUES (`f.bind(x)` lowers to a read
         //~ and a call) are `Function.prototype`'s, bound to this function.
-        SmeltUnknown::Function(function) => match smelt_function_value_property(function, field) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Function"), SmeltUnknown::Undefined if matches!(field, "call" | "apply" | "bind") => smelt_function_method(value.clone(), field), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        //~ A function an unmodeled import was assigned onto answers that import for
+        //~ a member it lacks (see `smelt_unknown_assign`).
+        SmeltUnknown::Function(function) => match smelt_function_value_property(function, field) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Function"), SmeltUnknown::Undefined if matches!(field, "call" | "apply" | "bind") => smelt_function_method(value.clone(), field), SmeltUnknown::Undefined => match smelt_function_value_property(function, "__smelt_method:__smelt_unmodeled") { SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), unmodeled => unmodeled }, value => value },
         //~ A PROMISE reached dynamically still has its continuation members: the
         //~ typed `p.catch(f)` lowers to an `AsyncOp`, and this is the same
         //~ operation for a promise the static types lost (see

@@ -132,8 +132,14 @@ impl ModuleBuilder<'_> {
             Argument::LogicalExpression(logical) => self.logical_expression(logical, body),
             Argument::UnaryExpression(unary) => self.unary_expression(unary, body),
             Argument::UpdateExpression(update) => self.update_expression(update, body),
-            Argument::ArrayExpression(array) => self.array_expression(array, body, None),
-            Argument::ObjectExpression(object) => self.object_expression(object, body, None),
+            Argument::ArrayExpression(array) => {
+                let record = self.inline_literal_record(array.span.start);
+                self.array_expression(array, body, record)
+            }
+            Argument::ObjectExpression(object) => {
+                let record = self.inline_literal_record(object.span.start);
+                self.object_expression(object, body, record)
+            }
             Argument::CallExpression(call) => self.call_expression(call, body),
             Argument::ChainExpression(chain) => self.chain_expression(chain, body),
             Argument::TemplateLiteral(template) => self.template_literal_expression(template, body),
@@ -144,12 +150,14 @@ impl ModuleBuilder<'_> {
                 &as_expr.expression,
                 &as_expr.type_annotation,
                 as_expr.span,
+                None,
                 body,
             ),
             Argument::TSTypeAssertion(assertion) => self.type_assertion_expression(
                 &assertion.expression,
                 &assertion.type_annotation,
                 assertion.span,
+                None,
                 body,
             ),
             Argument::TSSatisfiesExpression(satisfies) => {
@@ -203,7 +211,7 @@ impl ModuleBuilder<'_> {
             // not reach here -- `lower_call_arg` asserts that -- because
             // lowering the operand as a single argument is what silently bound a
             // whole tuple to parameter 0 and let the emitter default the rest.
-            Argument::SpreadElement(spread) => self.expression(&spread.argument, body),
+            Argument::SpreadElement(spread) => self.spread_argument_value(spread, body),
             // Every other argument is an expression, and means what it means anywhere.
             _ => match argument.as_expression() {
                 Some(expression) => self.expression(expression, body),
@@ -222,12 +230,19 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(expression) = argument.as_expression()
+            && let Some(literal) = self.incomplete_literal_at_dictionary(expression, type_hint)
+        {
+            return self.expression_with_hint(literal, body, type_hint);
+        }
         let shape_hint = type_hint.map(|hint| self.iterable_shape_hint(hint));
         let value = self.argument_with_hint_unadjusted(argument, body, shape_hint)?;
         let value = self.absent_static_at_slot(value, type_hint, body)?;
         // A hand-written iterator for an `Iterator<T>` parameter, or an
         // iterable for an `Iterable<T>` one, as `expression_with_hint`.
         let value = self.protocol_value_at_slot(value, type_hint, body)?;
+        let value = self.value_at_slot(value, type_hint, body);
+        self.class_at_object_slot(value, type_hint, body);
         Ok(self.kept_map_literal_at_record(argument.span(), value, body))
     }
 
@@ -240,8 +255,14 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match argument {
-            Argument::ArrayExpression(array) => self.array_expression(array, body, type_hint),
-            Argument::ObjectExpression(object) => self.object_expression(object, body, type_hint),
+            Argument::ArrayExpression(array) => {
+                let record = self.inline_literal_record(array.span.start);
+                self.array_expression(array, body, record.or(type_hint))
+            }
+            Argument::ObjectExpression(object) => {
+                let record = self.inline_literal_record(object.span.start);
+                self.object_expression(object, body, record.or(type_hint))
+            }
             Argument::ArrowFunctionExpression(arrow) => {
                 self.arrow_function_expression_with_hint(arrow, body, type_hint)
             }
@@ -276,12 +297,14 @@ impl ModuleBuilder<'_> {
                 &as_expr.expression,
                 &as_expr.type_annotation,
                 as_expr.span,
+                type_hint,
                 body,
             ),
             Argument::TSTypeAssertion(assertion) => self.type_assertion_expression(
                 &assertion.expression,
                 &assertion.type_annotation,
                 assertion.span,
+                type_hint,
                 body,
             ),
             Argument::TSSatisfiesExpression(satisfies) => {

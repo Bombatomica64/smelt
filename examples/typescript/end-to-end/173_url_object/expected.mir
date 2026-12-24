@@ -42,7 +42,6 @@ fn move_through_alias (FuncId(2)) -> None
     %2 temp: String
     %3 temp: String
   bb0:
-    %1 = copy %0
     %2 = url_Set(Pathname) copy %0, "/moved"
     %3 = url_Set(Hash) move %0, ""
     return undefined

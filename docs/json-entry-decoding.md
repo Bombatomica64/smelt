@@ -1,10 +1,11 @@
 # Typed JSON entry decoding
 
-Design adapted from Bun's `--aot` (oven-sh/bun#45631): "a value that doesn't
-match its type throws a `TypeError` where it enters typed code", and
-`Bun.validate<T>` / `Bun.parse<T>`, which derive the check from the TypeScript
-type you already wrote (`docs/bundler/executables.mdx`, "Validate data by its
-type").
+The design is the one Bun proposed in oven-sh/bun#45631 as of commit 1ce5e158:
+"a value that doesn't match its type throws a `TypeError` where it enters typed
+code", and `Bun.validate<T>` / `Bun.parse<T>`, which derive the check from the
+TypeScript type you already wrote. Bun 1.5 shipped without it: it has neither
+function, and a mismatching value keeps the result it has in Node. Smelt keeps
+the check. "Bun's proposal" below is that commit.
 
 ## The rule
 
@@ -49,8 +50,8 @@ parse unchanged. Python's `json.loads` is unchanged: it never decodes.
 * **Primitives** by JSON kind, without coercion: a `number` must be a JSON
   number (`"3"` is not), likewise `string`, `boolean`, `null`.
 * **`int32`** (Bun's `import type { int32 } from "bun"`, stored as a Rust
-  `i32`): a whole JSON number from -2^31 to 2^31 - 1, as Bun's validator
-  checks it. `1.5`, `2147483648` and `-0` (which an `i32` cannot hold) are
+  `i32`): a whole JSON number from -2^31 to 2^31 - 1, as the validator of
+  Bun's proposal checks it. `1.5`, `2147483648` and `-0` (which an `i32` cannot hold) are
   `expected int32` issues.
 * **Literal types** by value: `kind: "circle"`, `mode: "a" | "b"` (directly or
   through a type alias), numeric and boolean literals.
@@ -58,9 +59,12 @@ parse unchanged. Python's `json.loads` is unchanged: it never decodes.
   `p?: T` and `p: T | undefined` may be missing. `null` is accepted only where
   the declared type admits `null` — `p?: T` and `p: T | undefined` reject it,
   `p: T | null` accepts it, following TypeScript.
+* **A parameter** of type `T` accepts a JSON `null` as well, whatever `T`
+  admits, when it takes the parse directly: `f(JSON.parse("null") as T)` runs
+  `f`, and the first use of the parameter as an object throws, as in Node.
 * **Extra properties are kept**, beside the typed fields (see "Undeclared
   properties" below): under structural typing a decoded `Point` still owns a
-  key `Point` does not name, as it does in Node. (`Bun.validate` drops them;
+  key `Point` does not name, as it does in Node. (`Bun.validate` in Bun's proposal drops them;
   smelt follows Node here.)
 * **Arrays** element by element, **tuples** with exact arity,
   **`Record<string, T>`** value by value.
@@ -78,13 +82,14 @@ erased JSON value, coerced into the destination as before), and nothing throws:
 
 * functions and interfaces with methods (JSON cannot carry a function);
 * classes — a class value has prototype identity and methods JSON cannot supply
-  (`Bun.validate` rejects these too);
+  (`Bun.validate` in Bun's proposal rejects these too);
 * generic instantiations (`Box<number>`) and unresolved type parameters;
 * `Date`, `Map`, `Set`, symbols, promises, generators.
 
 ## Divergences from Node
 
-This one is intentional and Bun-aligned:
+This one is intentional. It follows Bun's proposal, not Bun 1.5, which agrees
+with Node here:
 
 1. **Mismatching JSON throws.** Node carries a wrong value on silently
    (`double(body.visits)` with `"visits": "3"` computes with the string);

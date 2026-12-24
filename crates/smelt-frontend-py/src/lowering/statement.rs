@@ -128,11 +128,12 @@ impl ModuleBuilder<'_> {
                     return Ok(());
                 }
                 let element = self.expression(target_expr, body)?;
-                let target = Self::subscript_store_target(element, body);
-                let slot = Self::expr_ty(body, element);
+                let target = self.subscript_store_target(element, body)?;
+                let slot = self.place_value_type(element, body);
                 let hint = self.holds_python_value(slot).then_some(slot);
                 let written = self.expression_with_hint(&s.value, body, hint)?;
-                let value = self.at_dynamic_slot(written, slot, body);
+                let given = self.at_dynamic_slot(written, slot, body)?;
+                let value = self.stored_in(given, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
             }
@@ -438,7 +439,7 @@ impl ModuleBuilder<'_> {
                     "`del receiver[key]` requires a dict or list receiver",
                 ));
             };
-            let key = self.expression(&sub.slice, body)?;
+            let key = self.compared_item(&sub.slice, key_ty, body)?;
             if Self::expr_ty(body, key) != key_ty {
                 return Err(SmeltError::unsupported(
                     self.span(sub.range),
@@ -479,7 +480,8 @@ impl ModuleBuilder<'_> {
                     "an annotated attribute declaration requires a value",
                 ));
             };
-            let value = self.expression_with_hint(written, body, Some(ty))?;
+            let given = self.expression_with_hint(written, body, Some(ty))?;
+            let value = self.stored_in(given, target, body);
             body.push_stmt_to_block(block, HirStmt::Assign { target, value });
             return Ok(());
         }
@@ -642,9 +644,9 @@ impl ModuleBuilder<'_> {
             ));
         };
         let class_name = self.ctx.krate.symbols.get(class_sym).unwrap_or_default().to_owned();
-        // Inside a multiple-inheritance hierarchy `__init__` is a method, and
-        // `super().__init__(..)` an ordinary `super()` call on `self`.
-        if self.in_multiple_inheritance_hierarchy(&class_name) {
+        // Where `__init__` is a method, `super().__init__(..)` is an ordinary
+        // `super()` call on `self`.
+        if self.has_method_init(&class_name) {
             let call_expr = self.super_method_call_expression(call, "__init__", body)?;
             body.push_stmt_to_block(block, HirStmt::Expr(call_expr));
             return Ok(true);
@@ -666,12 +668,8 @@ impl ModuleBuilder<'_> {
             ));
         };
 
-        let mut args = call
-            .arguments
-            .args
-            .iter()
-            .map(|arg| self.expression(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
+        let base_init = self.constructor_of(base_sym);
+        let mut args = self.member_call_args(call, MemberCallee { item: base_init, label: "super().__init__()", is_bound: true }, body)?;
         // A program exception base that keeps its constructor arguments takes
         // them as its hidden first parameter: `BaseException.__new__` already
         // ran for this instance, so they are the instance's current `args`
@@ -691,6 +689,8 @@ impl ModuleBuilder<'_> {
             });
             args.insert(0, current);
         }
+
+        self.pass_class_values(class_sym, base_sym, &mut args, span, body)?;
 
         let base_ty = self.intern_type(Type::Class {
             name: base_sym,
@@ -720,7 +720,8 @@ impl ModuleBuilder<'_> {
             },
         );
 
-        for field in self.inherited_base_fields(&base_name) {
+        let kept = self.fields_kept_from_base(class_sym, base_sym);
+        for field in self.inherited_base_fields(&base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
             let receiver = body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,
@@ -761,6 +762,11 @@ impl ModuleBuilder<'_> {
         let Expr::Attribute(attribute) = call.func.as_ref() else {
             return None;
         };
+        Self::super_attribute(attribute)
+    }
+
+    /// The name `super().name` reads, when `attribute` is that.
+    fn super_attribute(attribute: &ruff_python_ast::ExprAttribute) -> Option<&str> {
         let Expr::Call(receiver) = attribute.value.as_ref() else {
             return None;
         };

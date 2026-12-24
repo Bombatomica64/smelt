@@ -9,6 +9,7 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod compound_operators;
 mod conditional_base;
 mod early_reads;
 mod erasure;
@@ -19,6 +20,11 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;
 mod narrowing;
@@ -43,6 +49,8 @@ mod stdlib_dispatch;
 mod super_method;
 mod support;
 mod symbol_consts;
+mod this_types;
+mod to_primitive;
 mod tuple_rest;
 mod ty;
 mod type_args;
@@ -53,6 +61,7 @@ mod unchecked_params;
 mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
+mod unset_fields;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
@@ -523,7 +532,7 @@ pub fn to_hir_with_options(
     let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
     // `import X = A.B` reads `A.B` where its references stand, which is
     // what JavaScript's copy reads when `A.B` is a namespace object.
-    let key = ModuleKey::of_path(path);
+    let key = ctx.module_key(path);
     let copied_aliases = shapes
         .imported_aliases
         .iter()
@@ -579,14 +588,11 @@ pub fn to_hir_with_options(
     if let Some((start, read)) = ctx
         .early_reads
         .absent_members
-        .get(&ModuleKey::of_path(path))
+        .get(&key)
         .and_then(|reads| reads.first_key_value())
     {
         let end = start.saturating_add(u32::try_from(read.len()).unwrap_or(0));
-        let message = if ctx
-            .module_graph
-            .names_namespace(&ModuleKey::of_path(path), read)
-        {
+        let message = if ctx.module_graph.names_namespace(&key, read) {
             format!(
                 "`{read}` can be read before its first namespace block runs, when it is \
                  still `undefined`; reading a namespace before its declaration is not \
@@ -781,6 +787,7 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
@@ -815,11 +822,8 @@ pub fn declare_early_bindings(
     ctx: &mut HirCtx,
     options: FrontendOptions<'_>,
 ) -> Result<(), Vec<SmeltError>> {
-    let Some(early) = ctx
-        .early_declarations
-        .get(&ModuleKey::of_path(path))
-        .cloned()
-    else {
+    let key = ctx.module_key(path);
+    let Some(early) = ctx.early_declarations.get(&key).cloned() else {
         return Ok(());
     };
     if is_generated_declaration_file(path, source) {
@@ -876,7 +880,7 @@ fn link_module<'a>(
     checker: Option<&smelt_ts_model::TsTypeFacts>,
 ) {
     let mut record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
-    let key = ModuleKey::of_path(path);
+    let key = ctx.module_key(path);
     if let Some(recorded) = ctx.module_graph.module(&key) {
         record.adopt_graph_facts(recorded);
     }
@@ -933,8 +937,9 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
         return;
     };
+    let key = ctx.module_key(path);
     ctx.module_graph.record(
-        ModuleKey::of_path(path),
+        key,
         ModuleRecord::collect(&program, declaration_file, shapes),
     );
     if !declaration_file {
@@ -959,13 +964,12 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
         .filter(|(namespace_path, namespace)| !namespace_path.contains('.') && !namespace.merged)
         .map(|(namespace_path, _)| namespace_path.clone())
         .collect();
-    ctx.module_references.insert(
-        ModuleKey::of_path(path),
-        ModuleReferences::collect(&program, namespaces),
-    );
+    let key = ctx.module_key(path);
+    ctx.module_references
+        .insert(key, ModuleReferences::collect(&program, namespaces));
 }
 
-/// One way the program runs, for [`find_assignment_proofs`].
+/// One way the program runs, for [`analyze_program`].
 ///
 /// Evaluating the modules at `roots` (an entry, a test file) runs the bodies of
 /// the modules at `order`, in that order (each module's imports first, each
@@ -976,9 +980,14 @@ pub struct ProgramRun<'p> {
     pub roots: Vec<&'p str>,
     /// The paths of the modules it evaluates, in evaluation order.
     pub order: Vec<&'p str>,
+    /// Whether code outside the program can import the roots: an entry, whose
+    /// exports are the crate's surface, and not a test file.
+    pub public: bool,
 }
 
-/// Prove which reads of a module `var` or uninitialized `let` find it assigned.
+/// Decide what only the whole program says: which reads of a module `var` or
+/// uninitialized `let` find it assigned, and what importers do with an exported
+/// object literal (`literal_record_uses`).
 ///
 /// One walk of the whole program per run (`absent_reads`), over every
 /// TypeScript `(path, source, file)` of the crate. Runs once every module is
@@ -986,7 +995,7 @@ pub struct ProgramRun<'p> {
 /// ([`record_module_declarations`](crate::record_module_declarations)), before
 /// any module body lowers; a module it does not cover is walked alone when it
 /// lowers.
-pub fn find_assignment_proofs(
+pub fn analyze_program(
     sources: &[(&str, &str, FileId)],
     runs: &[ProgramRun<'_>],
     ctx: &mut HirCtx,
@@ -1010,13 +1019,20 @@ pub fn find_assignment_proofs(
     let modules: Vec<_> = parsed
         .iter()
         .map(|(path, source, program)| absent_reads::ProgramModule {
-            key: ModuleKey::of_path(path),
+            key: ctx.module_key(path),
             path: (*path).to_owned(),
             source,
             program,
         })
         .collect();
-    let keys = |paths: &[&str]| paths.iter().map(|path| ModuleKey::of_path(path)).collect();
+    let mut keys = |paths: &[&str]| -> Vec<ModuleKey> {
+        paths.iter().map(|path| ctx.module_key(path)).collect()
+    };
+    let public: Vec<ModuleKey> = runs
+        .iter()
+        .filter(|run| run.public)
+        .flat_map(|run| keys(&run.roots))
+        .collect();
     let runs: Vec<_> = runs
         .iter()
         .map(|run| absent_reads::ProgramRun {
@@ -1024,6 +1040,7 @@ pub fn find_assignment_proofs(
             order: keys(&run.order),
         })
         .collect();
+    ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
     ctx.assignment_proofs = absent_reads::program_proofs(&ctx.module_graph, &modules, &runs);
 }
 
@@ -1250,16 +1267,6 @@ fn is_typescript_declaration_path(path: &str) -> bool {
         })
 }
 
-/// How an object type literal whose properties all share one value type
-/// lowers (see `ModuleBuilder::uniform_literal_lowering`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum UniformLiteralLowering {
-    /// A dictionary of the shared value type (`Record<string, V>`).
-    Dictionary,
-    /// The literal's own record struct, as a literal of mixed value types.
-    OwnRecord,
-}
-
 /// What a [`ModuleBuilder`] is lowering, where that changes what it emits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -1282,6 +1289,15 @@ enum EmptyLiteralLowering {
     /// The zero-field record struct: the checker's type of an empty object
     /// literal, one JavaScript object of known, empty, layout.
     NoFieldRecord,
+}
+
+/// Where a type is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeOrigin {
+    /// In the module being lowered.
+    Module,
+    /// In text that spells a checker type: its spans are not the module's.
+    Respelled,
 }
 
 /// Builder for lowering TypeScript module to HIR.
@@ -1316,6 +1332,10 @@ struct ModuleBuilder<'ctx> {
     /// owned-member probe lowered and kept (see
     /// [`stdlib::call_dispatch::KeptReceiver`]).
     kept_receivers: Vec<Option<stdlib::call_dispatch::KeptReceiver>>,
+    /// The built-in iterators made where a constant is declared and iterated
+    /// at the constant's one use, by where that use starts: the constant holds
+    /// the collection (`Self::collection_iterated_once`).
+    iterated_constants: HashMap<u32, Expr>,
     /// The `enum` whose member initializers are being folded, with the members
     /// folded so far: while it is set, a bare member name (`AB = A | B`) and a
     /// qualified self-reference (`AB = F.A | F.B`) inside any foldable
@@ -1337,12 +1357,6 @@ struct ModuleBuilder<'ctx> {
     /// Which unannotated literal bindings of this module may lower to a
     /// record struct, from the uses of each binding.
     literal_record_uses: literal_record_uses::LiteralRecordUses,
-    /// How an object type literal whose properties share one value type
-    /// lowers (`anonymous_record_literal_type`): a dictionary of that type,
-    /// or its own record struct while a literal binding is retyped at its own
-    /// record because it lands in slots of other record types it shares with
-    /// (`checker_literal_binding_type`).
-    uniform_literal_lowering: UniformLiteralLowering,
     /// How an empty object type literal (`{}`) lowers. `NoFieldRecord` only
     /// while an unannotated literal binding is retyped from the checker
     /// (`checker_record_type`), whose respelling writes `{}` solely for an
@@ -1350,12 +1364,11 @@ struct ModuleBuilder<'ctx> {
     /// property value of it). Everywhere else `{}` is the open type every
     /// non-nullish value satisfies.
     empty_literal_lowering: EmptyLiteralLowering,
-    /// The span start of the object type literal being lowered as a direct
-    /// arm of a union annotation (`{ kind: "b"; msg: string } | ...`), if
-    /// any, when that union is discriminated (every object-literal arm has a
-    /// required literal-typed field). Such an arm keeps its own record even
-    /// when its fields share one value type (`anonymous_record_literal_type`).
-    union_arm_literal: Option<u32>,
+    /// The object types of this module on the cycle of a recursive alias, by
+    /// where they start (`crate::recursive_aliases`).
+    recursive_literals: HashMap<u32, crate::recursive_aliases::RecursiveLiteral>,
+    /// Where the type being lowered is written.
+    type_origin: TypeOrigin,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands
@@ -1411,6 +1424,8 @@ struct ModuleBuilder<'ctx> {
     types: state::type_scope::TypeScope,
     /// Currently processing class name, if any.
     current_class: Option<String>,
+    /// What `this` names in a type annotation, inside a class ([`this_types`]).
+    this_type: Option<this_types::ThisType>,
     /// The class whose static field initializer is being lowered, if any.
     ///
     /// JavaScript evaluates a static initializer with `this` bound to the
@@ -1428,6 +1443,10 @@ struct ModuleBuilder<'ctx> {
     /// `ExprKind::StaticDispatch` on that receiver (codegen's
     /// `static_receiver`), so `Sub.bump()` running `Base.bump` reaches `Sub`.
     static_method_this: Option<(String, smelt_hir::Symbol)>,
+    /// The setter behind each member of `super` lowered so far, by the
+    /// member's span, with the receiver it runs on
+    /// (`ModuleBuilder::super_store`).
+    super_setters: HashMap<Span, (Expr, Expr)>,
     /// The `static { .. }` blocks of each class lowered in this module, in
     /// declaration order: each is a unit-typed module slot whose one-time
     /// initializer is the block, touched where the class definition runs, in
@@ -1512,6 +1531,8 @@ struct ModuleBuilder<'ctx> {
     /// Function span start to the `Function.prototype.name` that function
     /// reports; see `function_names`.
     function_names: HashMap<u32, String>,
+    /// What the types this module declares require; see `assertion_views`.
+    required_members: assertion_views::RequiredMembers,
     /// Names of the local `function` declarations whose OWN body is currently
     /// being lowered, innermost last.
     ///

@@ -40,9 +40,27 @@ BUILD_PROFILE = {
     "CARGO_INCREMENTAL": "0",
 }
 
+# The files of proofs/cases, in the order `render` takes them.
+CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
+COLLECTIONS = ("plain", "traced", "malformed")
+STORAGES = ("plain", "option")
+REFERENCES = {"early": "false", "late": "true"}
+CALL_ANSWERS = ("writes", "keeps")
+CAPTURE_ANSWERS = ("copied", "shared")
+CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
+# The operations of int32.json, by what follows `left`.
+INT32_PAIRS = ("add", "sub", "mul", "rem", "join", "and", "larger", "smaller")
+INT32_SHIFTS = ("shr", "ushr")
+# The operations of integers.json, by what follows `left`.
+INTEGER_PAIRS = ("quotient", "imul")
+INTEGER_BITS = ("or", "xor")
+INTEGER_SHIFTS = ("shifted_left", "shifted_right")
+# The steps `x = a op b` of zones.json whose result is not above an operand, by their names in the model.
+SHRINKS = {"%": "remainder", "/": "quotient", ">>": "shift", "&": "mask"}
+CONNECTIVES = {"&&": ("conjunction", 2), "||": ("disjunction", 2), "!": ("negation", 1), "?": ("choice", 3)}
 CASE_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 ZERO = "zero"
 
@@ -128,6 +146,36 @@ class Variables:
         steps += [self.step(step) for step in entry.get("then", [])]
         return "(" + " ++ ".join(steps or ["[]"]) + ")"
 
+    def moves(self, entry):
+        """The same as moves, of which some depend on the point they start from."""
+        moves = [f"steps [ assume ({self.fact(fact)}) ]" for fact in entry["facts"]]
+        for step in entry.get("then", []):
+            if leaves_different(step):
+                left, _, right, _ = step["guard"]
+                moves.append(f"apart {self.operand(left)} {self.operand(right)}")
+            elif "make" in step:
+                only_keys(step, ("make",))
+                target, left, sign, right = step["make"]
+                moves.append(f"shrinks {SHRINKS[sign]} {self.number(target)} {self.operand(left)} {self.operand(right)}")
+            elif "int32" in step:
+                only_keys(step, ("int32",))
+                target, source = step["int32"]
+                moves.append(f"cuts {self.number(target)} {self.operand(source)}")
+            else:
+                moves.append(f"steps ({self.step(step)})")
+        return f"[ {', '.join(moves)} ]"
+
+
+def leaves_different(step):
+    """Whether `step` is the edge of a guard on which its operands differ."""
+    guard = step.get("guard")
+    return guard is not None and (guard[1], guard[3]) in (("!=", True), ("==", False))
+
+
+def depends_on_the_point(step):
+    """Whether what `step` says depends on what is known before it."""
+    return leaves_different(step) or "make" in step or "int32" in step
+
 
 def render_zone(case):
     """The AnTT type of one case of zones.json."""
@@ -136,16 +184,19 @@ def render_zone(case):
         only_keys(case, ("name", "join", "query", "answer"))
         for path in case["join"]:
             only_keys(path, ("facts", "then"))
-        paths = [variables.path(path) for path in case["join"]]
+        entries = case["join"]
     else:
         only_keys(case, ("name", "facts", "then", "query", "answer"))
-        paths = [variables.path(case)]
+        entries = [case]
+    # A case with a step that depends on the point runs the walk that has it.
+    walked = any(depends_on_the_point(step) for entry in entries for step in entry.get("then", []))
+    paths = [variables.moves(entry) if walked else variables.path(entry) for entry in entries]
     left, right, limit = case["query"]
     query = f"{variables.number(left)} {variables.number(right)} ({integer(limit)})"
     if case["answer"] not in ANSWERS:
         raise CaseError(f"unknown answer `{case['answer']}`")
     # The table's size is known only now that every name has been seen.
-    return (f"answer {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
+    return (f"{'walked' if walked else 'answer'} {len(variables.numbers)} [ {', '.join(paths)} ] {query} "
             f"≡ {case['answer']}")
 
 
@@ -163,31 +214,261 @@ def render_interval(case):
     return f"{call} ≡ {interval(case['result'])}"
 
 
+def render_cycle(case):
+    """The AnTT type of one case of cycles.json."""
+    only_keys(case, ("name", "components", "edges", "type", "answer"))
+    if case["answer"] not in COLLECTIONS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    members = [(name, number) for number, names in enumerate(case["components"]) for name in names]
+    numbers = {name: index for index, (name, _) in enumerate(members)}
+    if len(numbers) != len(members):
+        raise CaseError("a type is in two components")
+    edges = [f"link {numbers[source]} {numbers[target]} {REFERENCES[when]}"
+             for source, target, when in case["edges"]]
+
+    def items(values):
+        return f"[ {', '.join(values)} ]" if values else "[]"
+
+    return (f"collection {items(edges)} {items([str(number) for _, number in members])} "
+            f"{numbers[case['type']]} ≡ {case['answer']}")
+
+
+def render_default(case):
+    """The AnTT type of one case of defaults.json."""
+    only_keys(case, ("name", "finished", "fields", "field", "answer"))
+    if case["answer"] not in STORAGES:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    if case["field"] not in case["fields"]:
+        raise CaseError("the field asked about is not one of the case's")
+    place = {name: at for at, name in enumerate(case["finished"])}
+    if len(place) != len(case["finished"]):
+        raise CaseError("a record finishes twice")
+    source, made = case["field"]
+    if not {source, *made} <= place.keys():
+        raise CaseError("a record of the field does not finish")
+    numbers = ", ".join(str(place[name]) for name in made)
+    return f"storage (field {place[source]} [ {numbers} ]) ≡ Default.{case['answer']}"
+
+
+def positions(entry):
+    """How many lists the functions of a case take: every call names all of them."""
+    named = [entry["ask"]] if entry["ask"] != "closure" else []
+    for body in entry["functions"]:
+        for step in body:
+            if step != "closure":
+                (kind, value), = step.items()
+                named += [value] if kind == "write" else value[1]
+    return max(named, default=0) + 1
+
+
+def call_step(step, functions, lists):
+    """One step of a body. Position 0 is "runs a closure", and every call passes it on."""
+    if step == "closure":
+        return "write 0"
+    (kind, value), = step.items()
+    if kind == "write":
+        return f"write {value + 1}"
+    if kind != "call":
+        raise CaseError(f"unknown step `{kind}`")
+    callee, passed = value
+    if callee not in range(functions) or len(passed) != lists:
+        raise CaseError(f"{value} names no function, or not {lists} lists")
+    return f"call {callee} [ {', '.join(str(place) for place in [0, *(at + 1 for at in passed)])} ]"
+
+
+def render_calls(case):
+    """The AnTT type of one case of calls.json, which asks about function 0."""
+    only_keys(case, ("name", "functions", "ask", "answer"))
+    if case["answer"] not in CALL_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    functions, lists = len(case["functions"]), positions(case)
+    bodies = []
+    for body in case["functions"]:
+        steps = [call_step(step, functions, lists) for step in body]
+        bodies.append(f"[ {', '.join(steps)} ]" if steps else "[]")
+    asked = 0 if case["ask"] == "closure" else case["ask"] + 1
+    # Each round but the last adds one of the answers, so this many always suffice.
+    rounds = functions * (lists + 1) + 1
+    return f"may_write {rounds} [ {', '.join(bodies)} ] 0 {asked} ≡ {case['answer']}"
+
+
+def capture_block(block, blocks):
+    """The steps and the next blocks of one block of a body, as two AnTT lists."""
+    steps, following = block
+    if set(steps) - set(CAPTURE_STEPS) or set(following) - set(range(blocks)):
+        raise CaseError(f"{block} has an unknown step, or names no block")
+    names = ["Captures.assign" if step == "assign" else step for step in steps]
+    return [f"[ {', '.join(map(str, part))} ]" if part else "[]" for part in (names, following)]
+
+
+def render_captures(case):
+    """The AnTT type of one case of captures.json: the closure is made before block 0."""
+    only_keys(case, ("name", "blocks", "answer"))
+    if case["answer"] not in CAPTURE_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    blocks = [capture_block(block, len(case["blocks"])) for block in case["blocks"]]
+    body = ", ".join(f"({steps}, {following})" for steps, following in blocks)
+    # Each round but the last visits a block more, so this many always suffice.
+    return f"capture {len(blocks) + 1} [ {body} ] {' '.join(blocks[0])} ≡ {case['answer']}"
+
+
+def optional(value, one):
+    """An AnTT option: `none` for null, or what `one` makes of the value."""
+    return "none" if value is None else f"(some ({one(value)}))"
+
+
+def int32_range(ends):
+    """A range of `smelt.Int32`, whose ends are both there."""
+    low, high = ends
+    return f"Int32.range ({integer(low)}) ({integer(high)})"
+
+
+class Condition:
+    """A test of int32.json; its locals and its other operands have numbers of their own."""
+
+    def __init__(self):
+        self.locals = {}
+        self.values = 0
+
+    def local(self, name):
+        """The number of an int32 local."""
+        return self.locals.setdefault(name, len(self.locals))
+
+    def side(self, value):
+        """A local's name, an integer, or the range (null: none) of any other expression."""
+        if isinstance(value, str):
+            return f"(Int32.local {self.local(value)})"
+        ends = [value, value] if type(value) is int else value
+        self.values += 1
+        return f"(Int32.value {self.values} {optional(ends, int32_range)})"
+
+    def test(self, entry):
+        """`[op, ...]`, true, false or "opaque"."""
+        if type(entry) is bool:
+            return f"(Int32.constant {str(entry).lower()})"
+        if entry == "opaque":
+            return "Int32.opaque"
+        sign, *parts = entry
+        if sign in COMPARISONS:
+            left, right = parts
+            return f"(Int32.compare {COMPARISONS[sign]} {self.side(left)} {self.side(right)})"
+        name, arity = CONNECTIVES[sign]
+        if len(parts) != arity:
+            raise CaseError(f"`{sign}` takes {arity} test(s)")
+        return f"(Int32.{name} {' '.join(self.test(part) for part in parts)})"
+
+
+def render_int32(case):
+    """The AnTT type of one case of int32.json."""
+    if "test" in case:
+        only_keys(case, ("name", "test", "taken", "local", "range", "before"))
+        if type(case["taken"]) is not bool:
+            raise CaseError(f"{case['taken']!r} is not true or false")
+        condition = Condition()
+        test = condition.test(case["test"])
+        ranges = "Int32.int32"
+        for name, ends in case.get("before", {}).items():
+            ranges = f"cond (Bool.eqb n {condition.local(name)}) ({int32_range(ends)}) ({ranges})"
+        ranges = f"(λ n. {ranges})"
+        return (f"Int32.refine {ranges} {test} {str(case['taken']).lower()} {ranges} "
+                f"{condition.local(case['local'])} ≡ {int32_range(case['range'])}")
+    operation = case["op"]
+    left = optional(case["left"], int32_range)
+    result = optional(case["result"], int32_range)
+    if operation in INT32_PAIRS:
+        only_keys(case, ("name", "op", "left", "right", "result"))
+        call = f"Int32.{operation} {left} {optional(case['right'], int32_range)}"
+    elif operation in INT32_SHIFTS:
+        only_keys(case, ("name", "op", "left", "shift", "result"))
+        # Whatever is shifted: the model's rule does not look at it.
+        call = f"Int32.{operation} {optional(case['shift'], integer)}"
+    elif operation == "neg":
+        only_keys(case, ("name", "op", "left", "result"))
+        call = f"Int32.negate {left}"
+    elif operation == "counter":
+        only_keys(case, ("name", "op", "left", "up", "down", "result"))
+        moves = [case["up"], case["down"]]
+        if any(type(move) is not bool for move in moves):
+            raise CaseError(f"{moves!r} are not true or false")
+        call = f"Int32.counter ({int32_range(case['left'])}) {' '.join(str(move).lower() for move in moves)}"
+    else:
+        raise CaseError(f"unknown operation `{operation}`")
+    # A counter's range is there whenever its start's is. A bit operation gives a range whatever its operands are.
+    if operation in ("and", "counter", *INT32_SHIFTS):
+        result = int32_range(case["result"])
+    return f"{call} ≡ {result}"
+
+
+def render_integers(case):
+    """The AnTT type of one case of integers.json."""
+    operation = case["op"]
+    left = f"({int32_range(case['left'])})"
+    result = int32_range(case["result"]) if case["result"] is not None else None
+    if operation in INTEGER_PAIRS:
+        only_keys(case, ("name", "op", "left", "right", "result"))
+        call = f"Integers.{operation} {left} ({int32_range(case['right'])})"
+    elif operation in INTEGER_BITS:
+        only_keys(case, ("name", "op", "left", "right", "bits", "result"))
+        # One rule for both. The model takes the number of bits that the Rust has to find.
+        if type(case["bits"]) is not int or case["bits"] < 0:
+            raise CaseError(f"{case['bits']!r} is not a number of bits")
+        call = f"Integers.either_bits {case['bits']} {left} ({int32_range(case['right'])})"
+    elif operation in INTEGER_SHIFTS:
+        only_keys(case, ("name", "op", "left", "shift", "result"))
+        # `<<` by an unknown count has no rule of its own: it gives an int32.
+        shift = f"({integer(case['shift'])})" if operation == "shifted_left" else optional(case["shift"], integer)
+        call = f"Integers.{operation} {shift} {left}"
+    else:
+        raise CaseError(f"unknown operation `{operation}`")
+    if operation == "quotient":
+        result = f"some ({result})" if result else "none"
+    elif result is None:
+        raise CaseError(f"`{operation}` always has a range")
+    return f"{call} ≡ {result}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
+from smelt.Calls use call, keeps, may_write, write, writes
+use smelt.Calls
+from smelt.Captures use capture, copied, other, shared, start
+use smelt.Captures
+from smelt.Cycle use collection, link, malformed, plain, traced
+use smelt.Cycle
+from smelt.Default use field, storage
+use smelt.Default
+from smelt.Differ use apart, cuts, shrinks, steps, walked
+use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
+use native.Bool as Bool
+use smelt.Int32
+use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Point use assign, assume, havoc
+from smelt.Shrink use mask, quotient, remainder, shift
 from native.Int use computes, neg_of_nat, of_nat
-from std.Bool use false, true
+from std.Bool use cond, false, true
 from std.List use [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs
 """
 
 
-def render(zones, intervals):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
-    for prefix, cases, one in (("zone", zones, render_zone), ("interval", intervals, render_interval)):
+    kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
+             ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
+             ("cycle", cycles, render_cycle), ("default", defaults, render_default))
+    for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
         for case in cases:
@@ -203,6 +484,12 @@ def render(zones, intervals):
     missing = set(ANSWERS) - {case["answer"] for case in zones}
     if missing:
         raise CaseError(f"no zone case expects {sorted(missing)}")
+    missing = set(COLLECTIONS) - {case["answer"] for case in cycles}
+    if missing:
+        raise CaseError(f"no cycle case expects {sorted(missing)}")
+    missing = set(STORAGES) - {case["answer"] for case in defaults}
+    if missing:
+        raise CaseError(f"no default case expects {sorted(missing)}")
     return "\n".join(text)
 
 
@@ -253,7 +540,7 @@ def build(commit, folder):
 
 def prepare(folder):
     """Render the cases, and put AnTT's library where proofs/antt-project.json mounts it."""
-    cases = render(load_cases("zones"), load_cases("intervals"))
+    cases = render(*(load_cases(name) for name in CASE_FILES))
     (PROOFS / "src" / "Cases.antt").write_text(cases, encoding="utf-8")
     mounted = PROOFS / ".antt"
     shutil.rmtree(mounted, ignore_errors=True)

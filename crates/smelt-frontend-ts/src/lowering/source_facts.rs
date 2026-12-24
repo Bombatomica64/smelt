@@ -8,10 +8,10 @@
 use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
-    BindingPattern, Class, Declaration, Function, IdentifierReference, MethodDefinition, Program,
-    PropertyDefinition, PropertyKey, Statement, TSEnumDeclaration, TSInterfaceDeclaration,
-    TSMethodSignature, TSPropertySignature, TSTypeAliasDeclaration, VariableDeclaration,
-    VariableDeclarationKind,
+    BindingPattern, Class, Declaration, Function, IdentifierReference, MethodDefinition,
+    MethodDefinitionKind, ObjectProperty, Program, PropertyDefinition, PropertyKey, PropertyKind,
+    Statement, TSEnumDeclaration, TSInterfaceDeclaration, TSMethodSignature, TSMethodSignatureKind,
+    TSPropertySignature, TSTypeAliasDeclaration, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -33,6 +33,9 @@ pub(super) struct SourceFacts {
     types: HashSet<String>,
     /// Member names declared by classes, interfaces and object types.
     members: HashSet<String>,
+    /// Those of them a class, interface or object literal answers with a
+    /// getter; a private one under its `#name`.
+    getters: HashSet<String>,
     /// The start offset of each identifier reference, ascending per name.
     references: HashMap<String, Vec<u32>>,
     /// The parts of every loop that run once per iteration (the body, and a
@@ -54,6 +57,15 @@ pub(super) struct SourceFacts {
     /// The names each function's or arrow's parameters bind, by the start
     /// of its body's first statement.
     parameters: HashMap<u32, Vec<(String, Span)>>,
+    /// The start of each bare name a `for…of` loops over or a spread element
+    /// spreads: the reads that iterate it and nothing else.
+    iterated: HashSet<u32>,
+    /// Every function and arrow.
+    functions: Vec<Span>,
+    /// The variables the module's `export` declarations bind.
+    exported: HashSet<String>,
+    /// The scope of the module itself.
+    module_scope: Span,
     /// How many function and arrow bodies are open while visiting.
     function_depth: usize,
     /// The scopes open while visiting, innermost last.
@@ -63,7 +75,10 @@ pub(super) struct SourceFacts {
 impl SourceFacts {
     /// Collect the facts of `program`.
     pub(super) fn collect(program: &Program<'_>) -> Self {
-        let mut facts = Self::default();
+        let mut facts = Self {
+            module_scope: program.span,
+            ..Self::default()
+        };
         facts.open_scopes.push(program.span);
         for statement in &program.body {
             facts.record_module_value(statement);
@@ -105,7 +120,16 @@ impl SourceFacts {
                 self.module_values
                     .extend(class.id.as_ref().map(|id| id.name.to_string()));
             }
-            Declaration::VariableDeclaration(variable) => self.record_module_variables(variable),
+            Declaration::VariableDeclaration(variable) => {
+                self.record_module_variables(variable);
+                self.exported.extend(
+                    variable
+                        .declarations
+                        .iter()
+                        .flat_map(|declarator| declarator.id.get_binding_identifiers())
+                        .map(|binding| binding.name.to_string()),
+                );
+            }
             _ => {}
         }
     }
@@ -187,6 +211,21 @@ impl SourceFacts {
     /// The member names this module's classes, interfaces and object types declare.
     pub(super) fn declared_members(&self) -> impl Iterator<Item = &String> {
         self.members.iter()
+    }
+
+    /// The member names this module answers with a getter somewhere.
+    pub(super) fn declared_getters(&self) -> impl Iterator<Item = &String> {
+        self.getters.iter()
+    }
+
+    /// Record the name of a getter.
+    fn record_getter(&mut self, key: &PropertyKey<'_>) {
+        if let PropertyKey::PrivateIdentifier(private) = key {
+            self.getters.insert(format!("#{}", private.name));
+        } else if let Some(name) = key.static_name() {
+            self.getters
+                .insert(crate::lowering::js_text::static_name_text(name).into_owned());
+        }
     }
 
     /// Record a statically named member.
@@ -307,6 +346,46 @@ impl SourceFacts {
         self.parameters.insert(first.span().start, plain);
     }
 
+    /// Where the variable `name` declared at `binding` is iterated, by a
+    /// `for…of` or a spread, when that is its one use and runs at most once
+    /// for each time the declaration does.
+    ///
+    /// The use is then the first thing that happens to the value, and the
+    /// last: no loop part, function or class that holds the use leaves the
+    /// declaration out, and no other module can import the variable.
+    pub(super) fn iterated_once(&self, name: &str, binding: Span) -> Option<u32> {
+        let scope = self.declaring_scope(name, binding)?;
+        let positions = self.references.get(name)?;
+        let first = positions.partition_point(|position| *position < scope.start);
+        let mut uses = positions
+            .get(first..)?
+            .iter()
+            .copied()
+            .take_while(|position| *position < scope.end);
+        let (Some(only), None) = (uses.next(), uses.next()) else {
+            return None;
+        };
+        let reaches = |part: &Span| {
+            part.start <= only
+                && only < part.end
+                && !(part.start <= binding.start && binding.end <= part.end)
+        };
+        (self.iterated.contains(&only)
+            && self.declaring_scope(name, Span::new(only, only)) == Some(scope)
+            && (self.module_scope != scope || !self.exported.contains(name))
+            && !self.repeated.iter().any(reaches)
+            && !self.functions.iter().any(reaches)
+            && !self.class_bodies.iter().any(|(class, ..)| reaches(class)))
+        .then_some(only)
+    }
+
+    /// Record that `iterable` is iterated, when it is a bare name.
+    fn record_iterated(&mut self, iterable: &oxc::ast::ast::Expression<'_>) {
+        if let oxc::ast::ast::Expression::Identifier(name) = iterable {
+            self.iterated.insert(name.span.start);
+        }
+    }
+
     /// Run `walk` with `scope` open.
     fn in_scope(&mut self, scope: Span, walk: impl FnOnce(&mut Self)) {
         self.open_scopes.push(scope);
@@ -349,7 +428,15 @@ impl<'a> Visit<'a> for SourceFacts {
         });
     }
 
+    fn visit_spread_element(&mut self, spread: &oxc::ast::ast::SpreadElement<'a>) {
+        self.record_iterated(&spread.argument);
+        walk::walk_spread_element(self, spread);
+    }
+
     fn visit_for_of_statement(&mut self, statement: &oxc::ast::ast::ForOfStatement<'a>) {
+        if !statement.r#await {
+            self.record_iterated(&statement.right);
+        }
         self.repeated.push(statement.body.span());
         self.in_scope(statement.body.span(), |facts| {
             walk::walk_for_of_statement(facts, statement);
@@ -369,6 +456,7 @@ impl<'a> Visit<'a> for SourceFacts {
     }
 
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+        self.functions.push(function.span);
         self.record_function(function);
         self.record_parameters(&function.params, function.body.as_deref());
         self.function_depth += 1;
@@ -382,6 +470,7 @@ impl<'a> Visit<'a> for SourceFacts {
         &mut self,
         arrow: &oxc::ast::ast::ArrowFunctionExpression<'a>,
     ) {
+        self.functions.push(arrow.span);
         self.record_parameters(&arrow.params, arrow.get_function_body());
         self.function_depth += 1;
         self.in_scope(arrow.span, |facts| {
@@ -466,6 +555,9 @@ impl<'a> Visit<'a> for SourceFacts {
 
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
         self.record_member(&method.key);
+        if method.kind == MethodDefinitionKind::Get {
+            self.record_getter(&method.key);
+        }
         walk::walk_method_definition(self, method);
     }
 
@@ -476,7 +568,17 @@ impl<'a> Visit<'a> for SourceFacts {
 
     fn visit_ts_method_signature(&mut self, signature: &TSMethodSignature<'a>) {
         self.record_member(&signature.key);
+        if signature.kind == TSMethodSignatureKind::Get {
+            self.record_getter(&signature.key);
+        }
         walk::walk_ts_method_signature(self, signature);
+    }
+
+    fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
+        if property.kind == PropertyKind::Get {
+            self.record_getter(&property.key);
+        }
+        walk::walk_object_property(self, property);
     }
 
     fn visit_ts_property_signature(&mut self, signature: &TSPropertySignature<'a>) {

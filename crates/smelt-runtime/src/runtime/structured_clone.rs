@@ -37,6 +37,9 @@ trait SmeltStructuredClone: Sized {
 fn smelt_structured_clone_value<T: SmeltStructuredClone>(value: &T) -> Result<T, SmeltDataCloneError> { value.smelt_clone_in(&mut SmeltCloneMemo::default()) }
 macro_rules! smelt_clone_by_value { ($($ty:ty),*) => { $(impl SmeltStructuredClone for $ty { fn smelt_clone_in(&self, _memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Ok(self.clone()) } })* }; }
 smelt_clone_by_value!(f64, bool, i64, (), JsString, String);
+// @smelt:if int32_values
+smelt_clone_by_value!(i32);
+// @smelt:end
 impl<T: SmeltStructuredClone> SmeltStructuredClone for Option<T> {
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { self.as_ref().map(|value| value.smelt_clone_in(memo)).transpose() }
 }
@@ -74,7 +77,7 @@ impl<T: SmeltStructuredClone + Clone + 'static> SmeltStructuredClone for SmeltLi
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }
         let copy = Self::new(Vec::new());
         memo.insert(key, &copy);
-        /*@if list_links*/smelt_list_sync(&self.values, false);/*@end*/let items = self.values.borrow().clone();
+        /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/let items = self.values.borrow().clone();
         for item in &items { let item = item.smelt_clone_in(memo)?; copy.values.borrow_mut().push(item); }
         Ok(copy)
     }
@@ -122,6 +125,9 @@ impl<K: SmeltStructuredClone + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {
         let key = ::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize;
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }
+// @smelt:if strays
+        if let Some(copy) = self.smelt_stray_clone_view() { memo.insert(key, &copy); return Ok(copy); }
+// @smelt:end
         let copy = Self::new();
         memo.insert(key, &copy);
         for (entry_key, value) in self.iter() { let entry_key = entry_key.smelt_clone_in(memo)?; let value = value.smelt_clone_in(memo)?; copy.insert(entry_key, value); }

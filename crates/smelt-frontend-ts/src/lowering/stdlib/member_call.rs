@@ -30,10 +30,8 @@ impl ModuleBuilder<'_> {
     /// * `member_optional` — whether the ACCESS was optional (`o?.m()`); the
     ///   CALL's own optionality (`o.m?.()`) is read from `call.optional`.
     ///
-    /// Three results are possible: `ExprKind::ListNext` for the iterator
-    /// protocol's `next()` on a list receiver, `ExprKind::OptionalMethod` when
-    /// either the access or the receiver type is optional, and
-    /// `ExprKind::Method` otherwise. A call that resolved to neither a concrete
+    /// Two results are possible: `ExprKind::OptionalMethod` when either the
+    /// access or the receiver type is optional, and `ExprKind::Method` otherwise. A call that resolved to neither a concrete
     /// method item nor a typed return is a dynamic boundary: an erased member call.
     pub(in crate::lowering) fn member_call(
         &mut self,
@@ -44,26 +42,6 @@ impl ModuleBuilder<'_> {
         member_optional: bool,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if property_name == "next" && call.arguments.is_empty() {
-            let receiver = self.expression(object, body)?;
-            let receiver_ty = Self::expr_ty(body, receiver);
-            if let Some(Type::List(item_ty)) = self.ctx.krate.types.get(receiver_ty) {
-                // An iterator result is a type of its own: `IteratorResult<T, undefined>`.
-                // `.done` and `.value` read that protocol, and a field of those
-                // names on an `Optional` value is that value's own field.
-                let yield_ty = *item_ty;
-                let return_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-                let ty = self.ctx.krate.types.intern(Type::GeneratorResult {
-                    yield_ty,
-                    return_ty,
-                });
-                return Ok(body.push_expr(Expr {
-                    kind: ExprKind::ListNext { list: receiver },
-                    ty,
-                    span: self.span(call.span.start, call.span.end),
-                }));
-            }
-        }
         let receiver = self.expression(object, body)?;
         let method = self.intern_source_name(property_name);
         let receiver_ty = Self::expr_ty(body, receiver);
@@ -91,6 +69,9 @@ impl ModuleBuilder<'_> {
         };
         let callback_param_hints =
             self.class_method_callback_param_hints(access_receiver_ty, method);
+        let slots = self
+            .class_method_fixed_params(access_receiver_ty, method)
+            .unwrap_or_default();
         let rest_signature = self.class_method_rest_signature(access_receiver_ty, method);
         let spread_positions = expanded
             .iter()
@@ -118,8 +99,9 @@ impl ModuleBuilder<'_> {
                     span: self.span(source.span().start, source.span().end),
                 }));
             } else {
+                let slot = Self::asserted_slot(&arg, &slots, index);
                 let hint = callback_param_hints.get(index).copied().flatten();
-                args.push(self.lower_call_arg(arg, hint, body)?);
+                args.push(self.lower_call_arg(arg, hint.or(slot), body)?);
             }
         }
         // A resolved generic method instantiates its OWN type parameters (to
@@ -384,7 +366,7 @@ impl ModuleBuilder<'_> {
         ) {
             return Vec::new();
         }
-        let Ok(method_ty) = self.class_field_type(receiver_ty, method) else {
+        let Ok(method_ty) = self.member_type_at_receiver(receiver_ty, method) else {
             return Vec::new();
         };
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
@@ -416,7 +398,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -535,7 +517,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -951,8 +933,12 @@ impl ModuleBuilder<'_> {
             .map(|arg| matches!(arg, CallArg::UnexpandedSpread(_)))
             .collect::<Vec<_>>();
         let mut args = Vec::with_capacity(expanded.len());
-        for argument in expanded {
-            args.push(self.lower_call_arg(argument, None, body)?);
+        let fixed = params
+            .get(..rest.unwrap_or(params.len()))
+            .unwrap_or_default();
+        for (index, argument) in expanded.into_iter().enumerate() {
+            let slot = Self::asserted_slot(&argument, fixed, index);
+            args.push(self.lower_call_arg(argument, slot, body)?);
         }
         if let Some(rest_index) = rest
             && rest_index < params.len()
@@ -973,8 +959,17 @@ impl ModuleBuilder<'_> {
         } else {
             self.instantiate_generic_method_result(&method_type_params, return_ty)
         };
-        let dispatch = match receiver_this {
-            Some(receiver_class) => Some((None, receiver_class)),
+        // `super.m()` in a static method runs the base class's `m` with the
+        // same `this`.
+        let super_this = self.static_super_class(receiver).and_then(|(_, own)| own);
+        let mut member = smelt_hir::StaticMember::Call(method_name);
+        let dispatch = match receiver_this.or(super_this) {
+            Some(receiver_class) => {
+                if super_this.is_some() {
+                    member = smelt_hir::StaticMember::Super(method_name);
+                }
+                Some((None, receiver_class))
+            }
             None if !own_static && !matches!(receiver, Expression::ThisExpression(_)) => {
                 Some((Some(named_class), named_class))
             }
@@ -985,7 +980,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::StaticDispatch {
                     receiver: dispatch_receiver,
                     class: bound,
-                    member: smelt_hir::StaticMember::Call(method_name),
+                    member,
                     args,
                     type_args: self.source_type_args(call.span),
                 },
@@ -1133,6 +1128,7 @@ impl ModuleBuilder<'_> {
                 (!self.scope.is_bound(object.name.as_str())).then(|| object.name.to_string())
             }
             Expression::ThisExpression(_) => self.static_initializer_this(),
+            Expression::Super(_) => self.static_super_class(object).map(|(base, _)| base),
             _ => self.namespace_class_path(object),
         }
     }
@@ -1505,31 +1501,39 @@ impl ModuleBuilder<'_> {
         } else {
             (expanded, arg_count)
         };
+        let selected = self
+            .function_member_type_for_args(callee_ty, Some(arg_count), &probed_arg_tys)
+            .and_then(|selected| self.ctx.krate.types.get(selected).cloned());
+        let slots = match selected {
+            Some(Type::Function(function)) if function.rest.is_none() => function.params,
+            _ => Vec::new(),
+        };
         let mut args = Vec::with_capacity(expanded.len());
-        for argument in expanded {
-            args.push(self.lower_call_arg(argument, None, body)?);
+        for (index, argument) in expanded.into_iter().enumerate() {
+            let slot = Self::asserted_slot(&argument, &slots, index);
+            args.push(self.lower_call_arg(argument, slot, body)?);
         }
-        // A prototype method read off an ERASED value (`anyValue.at(-1)`) is
-        // resolved by the runtime on the value it meets (see
-        // `dispatch_builtin_call`), and a value with no such method must throw
-        // JavaScript's `TypeError: x.at is not a function` when CALLED.
-        // Synthesizing a typed function signature from the arguments would
-        // adapt the read into a typed callback, whose adapter has no callee to
-        // call for a non-callable value and answers a default instead. The
-        // callee therefore stays erased, and the call takes the erased call ABI,
-        // which invokes whatever callable the read produced or throws.
-        if self.ctx.krate.types.get(callee_ty) == Some(&Type::Unknown)
-            && smelt_stdlib::is_erased_prototype_call(
-                member.property.name.as_str(),
-                call.arguments.len(),
-            )
-            && self.receiver_is_statically_erased(&member.object, body)
-        {
+        // A member read off an ERASED value (`anyValue.at(-1)`, `anyValue.run()`)
+        // is resolved by the runtime on the value it meets, and one that holds
+        // no function must throw JavaScript's `TypeError: x.at is not a
+        // function` when CALLED. A function type synthesized from the arguments
+        // would adapt the read into a typed callback, which is called with no
+        // name to throw. The callee therefore stays erased, and the call takes
+        // the erased call ABI, which invokes whatever callable the read produced
+        // or throws.
+        //
+        // An optional erased member (`run?: any`) is one, unless the call tests
+        // it (`o.run?.()`).
+        let tested = call.optional || Self::static_chain_has_optional_link(member);
+        let erased_callee = self
+            .erased_callee_type(callee_ty)
+            .filter(|erased| *erased == callee_ty || !tested);
+        if let Some(erased_ty) = erased_callee {
             let span = self.span(call.span.start, call.span.end);
             let callee = self.bind_member_call_receiver(callee, member, body, span);
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
-                ty: callee_ty,
+                ty: erased_ty,
                 span,
             })));
         }
@@ -1712,6 +1716,17 @@ impl ModuleBuilder<'_> {
         ) else {
             return Ok(None);
         };
+        self.callable_member_value_call(call, callee, body)
+    }
+
+    /// Call `callee`, the function a member read answered, with the arguments
+    /// of `call`. `None` when its type has no callable part.
+    pub(in crate::lowering) fn callable_member_value_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        callee: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let callee_ty = Self::expr_ty(body, callee);
         let typed = self.function_member_type(callee_ty).map(|function_ty| {
             let function = match self.ctx.krate.types.get(function_ty) {
@@ -1721,15 +1736,23 @@ impl ModuleBuilder<'_> {
             (function_ty, function)
         });
         let args = self.private_callable_field_arguments(call, typed.as_ref(), body)?;
+        // Hono's `#renderer: Renderer` resolves through a conditional type
+        // (`ContextRenderer extends Function ? ...`) that carries no callable
+        // shape, so the read is erased, and so is its call.
+        if let Some(erased_ty) = self.erased_callee_type(callee_ty) {
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::ClosureCall { callee, args },
+                ty: erased_ty,
+                span: self.span(call.span.start, call.span.end),
+            })));
+        }
         let (function_ty, function) = match typed {
             Some((function_ty, Some(function))) => (function_ty, function),
             Some((_, None)) => return Ok(None),
-            // An ERASED callable field: Hono's `#renderer: Renderer` resolves
-            // through a conditional type (`ContextRenderer extends Function ?
-            // ...`) that carries no callable shape, so the read is `unknown`.
-            // The call is then the dynamic callable boundary, and the ABI is
-            // synthesized from the argument types exactly as the public
-            // callable-field path does for the same shape.
+            // A field whose type holds an erased part and no callable one. The
+            // call is the dynamic callable boundary, and the ABI is synthesized
+            // from the argument types exactly as the public callable-field path
+            // does for the same shape.
             None if self.is_nullishable_type(callee_ty)
                 || self.type_contains_unknown(callee_ty) =>
             {
@@ -1782,6 +1805,20 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// The erased type a callee of type `callee_ty` is called at: `callee_ty`
+    /// itself when erased, the erased member of an optional one (`run?: any`),
+    /// or none for a callee whose type says more.
+    fn erased_callee_type(&self, callee_ty: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+        let types = &self.ctx.krate.types;
+        match types.get(callee_ty) {
+            Some(Type::Unknown) => Some(callee_ty),
+            Some(Type::Optional(inner, _)) if types.get(*inner) == Some(&Type::Unknown) => {
+                Some(*inner)
+            }
+            _ => None,
+        }
+    }
+
     /// Arguments of a private callable-field call.
     ///
     /// A typed fixed-arity callee takes its arguments through the spread
@@ -1802,7 +1839,11 @@ impl ModuleBuilder<'_> {
                 self.distribute_trailing_list_spread(expanded, &function.params, body)?;
             return expanded
                 .into_iter()
-                .map(|argument| self.lower_call_arg(argument, None, body))
+                .enumerate()
+                .map(|(index, argument)| {
+                    let slot = Self::asserted_slot(&argument, &function.params, index);
+                    self.lower_call_arg(argument, slot, body)
+                })
                 .collect();
         }
         call.arguments

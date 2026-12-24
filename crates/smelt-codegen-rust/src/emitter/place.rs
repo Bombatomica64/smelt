@@ -76,14 +76,23 @@ impl<'mir> FunctionEmitter<'mir> {
                 if self.union_projection(*base).is_some() {
                     return self.local_value(*base);
                 }
-                let read = self.field_place_expr(*base, *field)?;
-                match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
+                let stored_read = self.field_place_expr(*base, *field)?;
+                let (read, _) =
+                    self.settled_read(stored_read, self.field_place_ty(*base, *field)?)?;
+                let value = match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field)
+                {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
-                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())
+                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())?
                     }
-                    None => Ok(read),
-                }
+                    None => read,
+                };
+                // Code in this statement may store into the object, as below.
+                Ok(if self.read_is_released(place) {
+                    Self::released_field_read(&value)
+                } else {
+                    value
+                })
             }
             Place::Index {
                 base,
@@ -214,27 +223,35 @@ impl<'mir> FunctionEmitter<'mir> {
         value: &Rvalue,
     ) -> Result<Option<String>, EmitError> {
         let base_ty = self.descriptor_receiver_ty(base, field)?;
-        let Some((owner, descriptor)) = self.descriptor_for_field(base_ty, field) else {
+        if self.descriptor_for_field(base_ty, field).is_none() {
+            return Ok(None);
+        }
+        self.descriptor_write(&self.local_mut_value(base)?, base_ty, field, value)
+    }
+
+    /// The statement that writes `value` through the setter the class type
+    /// `receiver_ty` declares for `field`, on the instance `base_text`. `None`
+    /// when `field` is no accessor of it.
+    pub(super) fn descriptor_write(
+        &self,
+        base_text: &RustExpr,
+        receiver_ty: TypeId,
+        field: Symbol,
+        value: &Rvalue,
+    ) -> Result<Option<String>, EmitError> {
+        let Some((owner, descriptor)) = self.descriptor_for_field(receiver_ty, field) else {
             return Ok(None);
         };
         let Some(setter_id) = descriptor.setter else {
             // An accessor that declares only a getter cannot be the target of a
             // SOURCE assignment -- `tsc` rejects `c.req = x` for a getter-only
             // `get req()` before Smelt ever sees it. So a write reaching here is
-            // always the writeback MIR synthesizes for a PROJECTED receiver
-            // (`c.req.routeIndex = i`, `PlaceWritebacks`): the projection was
-            // copied into a temporary, the real write landed in that temporary,
-            // and MIR replays the copy through the place it came from because it
-            // cannot tell a shared handle from a value representation.
-            //
-            // Through a getter-only accessor that replay is always a no-op:
-            // JavaScript hands the getter's object back BY REFERENCE, so the
-            // mutation the temporary received is already visible in the owner,
-            // and there is no setter for it to be committed through in the first
-            // place. Emitting the read-only note keeps the reason in the
-            // generated source instead of failing the whole crate.
+            // always the store MIR synthesizes after a write through a copy of
+            // a plain value the getter returned (`PlaceWritebacks`), and there
+            // is no setter to commit it through. Emitting the note keeps the
+            // reason in the generated source instead of failing the whole crate.
             return Ok(Some(format!(
-                "// `{}.{}` is a getter-only accessor: the projected write already landed through the handle it returns.",
+                "// `{}.{}` is a getter-only accessor: the write above reached only the copy it returned.",
                 self.symbol_name(owner.name).unwrap_or("<class>"),
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
@@ -259,7 +276,6 @@ impl<'mir> FunctionEmitter<'mir> {
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         let method_name = self.method_rust_name(method_symbol)?;
-        let base_text = self.local_mut_value(base)?;
         // A setter that can throw answers `Result`: its error propagates as a
         // getter's does (a `try` around the store sees it through the call
         // MIR lowers it to), never dropped with the unused `Result`.
@@ -496,13 +512,17 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// `text`, which writes through `base`, as a target behind `base`'s cell guard
     /// when `base` lives in a shared cell.
-    fn place_target_through(&self, base: LocalId, text: String) -> Result<PlaceTarget, EmitError> {
+    fn place_target_through(
+        &self,
+        base: LocalId,
+        text: impl Into<RustExpr>,
+    ) -> Result<PlaceTarget, EmitError> {
         Ok(match self.local_shared_cell(base)? {
             Some(cell) => PlaceTarget::SharedCell {
                 cell,
-                text: RustExpr::from(text),
+                text: text.into(),
             },
-            None => PlaceTarget::Direct(RustExpr::from(text)),
+            None => PlaceTarget::Direct(text.into()),
         })
     }
 
@@ -511,7 +531,7 @@ impl<'mir> FunctionEmitter<'mir> {
         match place {
             Place::Local(local) => {
                 let text = self.local_mut_value(*local)?;
-                self.place_target_through(*local, text.into_string())
+                self.place_target_through(*local, text)
             }
             // A write through a mutable global is emitted as one whole
             // statement (`global_place_assign_expr`) because the cell borrow
@@ -647,7 +667,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     {
                         let presence_place =
                             crate::presence_storage::write_place(&RustExpr::chain(text));
-                        return self.place_target_through(*base, presence_place.into_string());
+                        return self.place_target_through(*base, presence_place);
                     }
                     return self.place_target_through(*base, text);
                 }
@@ -788,10 +808,11 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// The value a list slot holds when JavaScript would answer `undefined`.
     ///
-    /// This is the one "missing element" notion the emitter has, and two places
-    /// must agree on it: an out-of-range element READ (`arr[99]`), and the holes
-    /// `Array(n)` allocates at construction. If they disagreed, `Array(3)[0]`
-    /// and `[][0]` would answer differently for the same element type.
+    /// This is the one "missing element" notion the emitter has, and every place
+    /// that needs one must agree on it: an out-of-range element READ (`arr[99]`),
+    /// the holes `Array(n)` allocates, and those a store past the end or a
+    /// larger `length` leaves. If they disagreed, `Array(3)[0]` and `[][0]`
+    /// would answer differently for the same element type.
     ///
     /// JS out-of-bounds element access is `undefined`, not `null`. A type
     /// parameter that is in scope for the current generic function is a real
@@ -800,7 +821,8 @@ impl<'mir> FunctionEmitter<'mir> {
     /// runtime's `smelt_missing::<T>()`, which is the number hole when `T` is
     /// instantiated at `number` (as the typed read below), never `0`. A concrete generated union element is likewise a tagged
     /// `SmeltUnion…`, so its missing value must be a union value
-    /// (`default_value` produces one) rather than an erased tag.
+    /// rather than an erased tag: [`Self::stored_union_missing_value`]'s, or
+    /// else `default_value`'s.
     pub(super) fn element_missing_value(&self, item_ty: TypeId) -> Result<RustExpr, EmitError> {
         let item_is_in_scope_type_param = matches!(
             self.mir.types.get(item_ty),
@@ -810,11 +832,7 @@ impl<'mir> FunctionEmitter<'mir> {
         if item_is_in_scope_type_param {
             return self.generic_missing_value(item_ty);
         }
-        if matches!(
-            self.mir.types.get(item_ty),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-        ) && self.concrete_union_members(item_ty).is_none()
-        {
+        if self.missing_element_is_carried(item_ty)? {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
         // A JavaScript `number` slot JavaScript leaves empty is the number
@@ -825,7 +843,51 @@ impl<'mir> FunctionEmitter<'mir> {
         if self.indexes_utf16() && matches!(self.mir.types.get(item_ty), Some(Type::Float)) {
             return Ok(RustExpr::chain("smelt_number_hole()"));
         }
+        if let Some(missing) = self.stored_union_missing_value(item_ty)? {
+            return Ok(missing);
+        }
         self.default_value(item_ty)
+    }
+
+    /// The missing value of a union that has an enum only because a generic
+    /// record's field is stored in it (`crate::union_instances`): `undefined` in
+    /// the arm of a type parameter that is the erased carrier here. Such a union
+    /// is erased anywhere else and reads `undefined` there; one that a missing
+    /// value may reach where no arm holds it has no enum
+    /// (`FieldUnions::settle`).
+    fn stored_union_missing_value(&self, ty: TypeId) -> Result<Option<RustExpr>, EmitError> {
+        if self.context.has_own_enum(self.mir, ty) {
+            return Ok(None);
+        }
+        let Some(index) = self.concrete_union_members(ty).and_then(|arms| {
+            arms.iter().position(|arm| {
+                matches!(self.mir.types.get(*arm), Some(Type::TypeParam { name })
+                    if !self.current_function_has_type_param(*name))
+            })
+        }) else {
+            return Ok(None);
+        };
+        let missing = self.carrier_expr(self.carrier()?, &RustExpr::undefined());
+        Ok(Some(RustExpr::atom(format!(
+            "{}::M{index}({})",
+            self.union_name(ty),
+            missing.delimited()
+        ))))
+    }
+
+    /// Whether the crate stores an element of type `item_ty` as the erased
+    /// carrier, whose `undefined` stands for a missing one.
+    pub(super) fn missing_element_is_carried(&self, item_ty: TypeId) -> Result<bool, EmitError> {
+        Ok(match self.mir.types.get(item_ty) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Union(_)) if self.concrete_union_members(item_ty).is_none() => true,
+            // The crate may still store these as the carrier, whose default
+            // would be `null`.
+            Some(Type::Union(_) | Type::IndexedAccess { .. } | Type::Never) => {
+                self.indexes_utf16() && self.renders_erased(item_ty)?
+            }
+            _ => false,
+        })
     }
 
     /// Converts an element index into a Rust `usize` expression for a READ.
@@ -884,6 +946,9 @@ impl<'mir> FunctionEmitter<'mir> {
         negative: NegativeIndex,
         usize_conversion: &str,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(text) = in_bounds::constant_index_text(index) {
+            return Ok(RustExpr::atom(text));
+        }
         if let Some(text) = self.fixed_int_index_expr(index, usize_conversion)? {
             return Ok(text);
         }
@@ -1507,9 +1572,14 @@ impl FunctionEmitter<'_> {
         {
             let field_name = self.symbol_source_name(field)?;
             let base_text = self.local_value(base)?;
-            // A concrete-union receiver stores a tagged enum; project it
-            // back to `SmeltUnknown` before the erased-object field match.
-            let scrutinee = self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?;
+            // A concrete-union receiver stores a tagged enum, and one of a type
+            // parameter this scope spells as a Rust generic is opaque: the
+            // erased-object field match reads the erased copy of either.
+            let receiver = Operand::Copy(Place::Local(base));
+            let scrutinee = match self.lifted_param_copy(&receiver)? {
+                Some(copy) => copy,
+                None => self.erase_concrete_union_expr(&base_text.cloned_value(), base_ty)?,
+            };
             if let Some(read) = self.erased_member_field_read_expr(&scrutinee, field_name)? {
                 return Ok(read);
             }
@@ -1847,9 +1917,9 @@ impl FunctionEmitter<'_> {
                 ))
                 .cloned_value());
         }
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
+        if matches!(self.mir.types.get(base_ty), Some(Type::Class { .. }))
             && let Some(method_text) =
-                self.class_method_reference_expr(&self.local_value(base)?, *name, field)?
+                self.class_method_reference_expr(&self.local_value(base)?, base_ty, field)?
         {
             return Ok(method_text);
         }

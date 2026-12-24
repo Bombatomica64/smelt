@@ -124,14 +124,22 @@ impl FunctionEmitter<'_> {
                 branch_trailing_assignment(else_.statements.as_slice()),
             ) && then_dest == else_dest
                 && !self.flow.escapes_catch(then_dest)
+                // A local declared above is assigned in the arms like any
+                // other (below); declaring it again would shadow it.
+                && !self.is_local_declared(then_dest)
             {
                 let local = self.local_decl(then_dest)?;
                 let name = self.local_name(then_dest)?;
-                let default_text = self.local_default_value(then_dest, local.ty)?;
+                // Both arms end by assigning it, so it is declared without a
+                // value.
+                let mutability = if self.local_written_beyond(then_dest, 2) {
+                    "mut "
+                } else {
+                    ""
+                };
                 out.push_str(&format!(
-                    "    let mut {name}: {} = {default_text};\n",
+                    "    let {mutability}{name}: {};\n",
                     self.local_declaration_type(then_dest, local.ty)?,
-                    default_text = default_text.delimited()
                 ));
                 self.mark_local_declared(then_dest);
                 let branch_declared = self.declared_scope();
@@ -209,6 +217,7 @@ impl FunctionEmitter<'_> {
             );
             let branch_declared = self.declared_scope();
             out.push_str(&format!("    {branch_label}: {{\n"));
+            let inside = self.flow.enter_labelled_block();
             out.push_str(&format!(
                 "    if {} {{\n",
                 self.truthy_operand_expr(cond)?.delimited()
@@ -218,6 +227,7 @@ impl FunctionEmitter<'_> {
             out.push_str("    }\n");
             branch_declared.reset();
             self.emit_block_until_goto(else_, *else_target, RegionExit::Join, out)?;
+            drop(inside);
             out.push_str("    };\n");
             branch_declared.close();
             return self.emit_block(self.block(*else_target)?, out);
@@ -335,8 +345,8 @@ impl FunctionEmitter<'_> {
         // rest of the function (Hono's reg-exp router `add` returned right
         // after creating a new method's handler maps). Emit it as the `if`
         // it is: the arm up to the join, then the join once.
-        if then_block.0 > current.0
-            && else_block.0 > current.0
+        if !self.dominates(then_block, current)
+            && !self.dominates(else_block, current)
             && matches!(
                 then.terminator,
                 Some(Terminator::Goto(_) | Terminator::Call { .. } | Terminator::Switch { .. })
@@ -366,7 +376,7 @@ impl FunctionEmitter<'_> {
         }
 
         if let Some(Terminator::Goto(then_target)) = then.terminator
-            && then_target.0 > current.0
+            && !self.dominates(then_target, current)
             && (self.block_eventually_terminates(then_target, &mut BlockIdSet::default())?
                 || self.while_header(self.block(then_target)?)?.is_some()
                 || self
@@ -410,10 +420,10 @@ impl FunctionEmitter<'_> {
         // implicit `Goto(then_target)` fallthrough, the else-arm via
         // `emit_block_until_goto(else_, then_target)` stopping at the join, so
         // the join cannot be trapped inside a block the then-arm jumps over.
-        // Restricted to a forward `then_target` so backward (loop-latch) edges
-        // keep their existing handling.
+        // Restricted to a forward `then_target`: an edge back to a loop header
+        // is a `continue`, not a join.
         if let Some(Terminator::Goto(then_target)) = then.terminator
-            && then_target.0 > current.0
+            && !self.dominates(then_target, current)
             && self.block_can_reach(else_.id, then_target, &mut BlockIdSet::default())
         {
             let branch_declared = self.declared_scope();
@@ -432,138 +442,36 @@ impl FunctionEmitter<'_> {
             return self.emit_block(self.block(then_target)?, out);
         }
 
-        if let Some(Terminator::Goto(then_target)) = then.terminator {
-            let branch_label = format!(
-                "'smelt_branch_{}_{}_{}_{}",
-                current.0,
-                then_block.0,
-                else_block.0,
-                out.len()
-            );
-            let branch_declared = self.declared_scope();
-            out.push_str(&format!("    {branch_label}: {{\n"));
-            out.push_str(&format!(
-                "    if {} {{\n",
-                self.truthy_operand_expr(cond)?.delimited()
-            ));
-            for statement in &then.statements {
-                self.emit_statement(statement, out)?;
-            }
-            if then_target.0 <= current.0 {
-                out.push_str(&format!("    break {branch_label};\n"));
-                out.push_str("    }\n");
-                branch_declared.reset();
-                self.emit_block_until_goto(else_, then_target, RegionExit::Join, out)?;
-                out.push_str("    };\n");
-                branch_declared.close();
-                // After the labeled block, the `break {branch_label}` path (the
-                // then-branch) rejoins the shared continuation at `then_target`.
-                // When that continuation always diverges (returns/throws), re-emit
-                // it here so the reconstructed region itself diverges rather than
-                // falling off the labeled-block statement with a `()` value in a
-                // tail/value position (E0308). This mirrors the forward-join
-                // reconstruction above, which re-emits `else_target` after its
-                // labeled block. True loop latches — backward edges whose target
-                // does not eventually terminate — keep the previous behavior so we
-                // do not re-emit a loop body outside its loop.
-                if self.block_eventually_terminates(then_target, &mut BlockIdSet::default())? {
-                    return self.emit_block(self.block(then_target)?, out);
-                }
-                // The labeled-block statement falls through (see the forward
-                // sibling below); a diverging terminator emitted inside it does
-                // not diverge the enclosing function, so clear the flag to keep
-                // `emit_body`'s trailing fallthrough return.
-                self.flow.record(Flow::FallsThrough);
-                return Ok(());
-            }
-            out.push_str(&format!("    break {branch_label};\n"));
-            out.push_str("    }\n");
-            branch_declared.reset();
-            self.emit_block(else_, out)?;
-            out.push_str("    };\n");
-            branch_declared.close();
-            // Control always falls through the labeled-block *statement*: the
-            // `break {branch_label}` path exits the block and the else body
-            // rejoins after it, so the reconstruction never diverges the
-            // enclosing function even when a branch emitted inside it ended in a
-            // `return`/`throw` (which would leave the recorded flow at `Flow::Diverges`). The
-            // shared forward continuation (`then_target`) is not re-emitted here,
-            // so the body genuinely falls off the block; clear the flag so
-            // `emit_body` still appends its trailing fallthrough return instead of
-            // leaving the labeled block's `()` value in tail position (E0308 in
-            // es-toolkit `has`/`slice`/`updateWith`).
-            self.flow.record(Flow::FallsThrough);
-            return Ok(());
-        }
-
-        self.emit_switch_terminating_branches(current, cond, then, else_, out)
+        self.emit_switch_without_join(cond, then, else_, out)
     }
 
-    /// Branches at least one of which ends the region, then the plain `if`/`else`.
-    fn emit_switch_terminating_branches(
+    /// A branch whose arms share no code: each is written in full where it is
+    /// reached, jumps included. When one always ends the region, the other
+    /// follows the `if` instead of standing in an `else`.
+    fn emit_switch_without_join(
         &self,
-        current: smelt_mir::BlockId,
         cond: &Operand,
         then: &BasicBlock,
         else_: &BasicBlock,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        if self.block_eventually_terminates(then.id, &mut BlockIdSet::default())?
-            && self.block_eventually_terminates(else_.id, &mut BlockIdSet::default())?
-        {
+        let then_ends = self.block_eventually_terminates(then.id, &mut BlockIdSet::default())?;
+        let else_ends = self.block_eventually_terminates(else_.id, &mut BlockIdSet::default())?;
+        if then_ends != else_ends {
+            let truthy = self.truthy_operand_expr(cond)?;
+            let condition = truthy.delimited();
             let branch_declared = self.declared_scope();
-            out.push_str(&format!(
-                "    if {} {{\n",
-                self.truthy_operand_expr(cond)?.delimited()
-            ));
-            self.emit_block(then, out)?;
-            out.push_str("    } else {\n");
-            branch_declared.reset();
-            self.emit_block(else_, out)?;
+            let (ending, following) = if then_ends {
+                out.push_str(&format!("    if {condition} {{\n"));
+                (then, else_)
+            } else {
+                out.push_str(&format!("    if !({condition}) {{\n"));
+                (else_, then)
+            };
+            self.emit_block(ending, out)?;
             out.push_str("    }\n");
             branch_declared.close();
-            return Ok(());
-        }
-
-        if self.block_eventually_terminates(then.id, &mut BlockIdSet::default())? {
-            let branch_declared = self.declared_scope();
-            out.push_str(&format!(
-                "    if {} {{\n",
-                self.truthy_operand_expr(cond)?.delimited()
-            ));
-            self.emit_block(then, out)?;
-            out.push_str("    }\n");
-            branch_declared.close();
-            // A lower block id is only a hint of a back edge (see the `Goto`
-            // arm of `emit_terminator`): the join after a `try`, allocated
-            // before the blocks inside it, is lower too, and is the code that
-            // runs next. Only a target that can come back here is the
-            // enclosing loop's own continuation.
-            if else_.id.0 <= current.0
-                && self.block_can_reach(else_.id, current, &mut BlockIdSet::default())
-            {
-                out.push_str("    loop { break; }\n");
-                return Ok(());
-            }
-            return self.emit_block(else_, out);
-        }
-
-        if self.block_eventually_terminates(else_.id, &mut BlockIdSet::default())? {
-            let branch_declared = self.declared_scope();
-            out.push_str(&format!(
-                "    if !({}) {{\n",
-                self.truthy_operand_expr(cond)?.delimited()
-            ));
-            self.emit_block(else_, out)?;
-            out.push_str("    }\n");
-            branch_declared.close();
-            if then.id.0 <= current.0
-                && self.block_can_reach(then.id, current, &mut BlockIdSet::default())
-            {
-                out.push_str("    loop { break; }\n");
-                return Ok(());
-            }
-            return self.emit_block(then, out);
+            return self.emit_block(following, out);
         }
 
         if let (Some(then_join), Some(else_join)) = (
@@ -585,64 +493,20 @@ impl FunctionEmitter<'_> {
             return self.emit_block(self.block(then_join)?, out);
         }
 
-        // Each arm is a SELF-CONTAINED region: no path out of either one falls
-        // through to a shared continuation, so there is no join to find and each
-        // can simply be emitted in full inside its own arm.
-        //
-        // This is the same reconstruction as the
-        // `block_eventually_terminates(then) && block_eventually_terminates(else_)`
-        // arm above, asked with the predicate that can see through a loop. That
-        // arm cannot fire when either region contains one, because a loop header
-        // is a `Switch` whose body edge cycles back and
-        // `block_eventually_terminates` scores a back edge as "does not
-        // terminate" — so `if (cond) { for (…) {…} return }` followed by a
-        // continuation missed every structured case and fell into the fallback
-        // below.
-        //
-        // The fallback below emits only each block's OWN statements and drops
-        // both terminators, which deletes everything reachable through them. In
-        // Hono's `RegExpRouter#add` that silently deleted the entire tail of the
-        // method: the then-branch had no statements of its own (its content
-        // hangs off a `Call` terminator), so it emitted as `if cond { }` with the
-        // continuation moved into the `else`, losing two loop nests, the
-        // `#insertPath` calls and the middleware writes. Nothing reported it —
-        // the E0308 that surfaced was only the function then falling off its own
-        // end.
-        //
-        // So this arm sits immediately before that fallback: it can only claim
-        // shapes that nothing else structures.
-        if self.block_never_falls_through(then.id, &mut BlockIdSet::default())?
-            && self.block_never_falls_through(else_.id, &mut BlockIdSet::default())?
-        {
-            let branch_declared = self.declared_scope();
-            out.push_str(&format!(
-                "    if {} {{\n",
-                self.truthy_operand_expr(cond)?.delimited()
-            ));
-            self.emit_block(then, out)?;
-            out.push_str("    } else {\n");
-            branch_declared.reset();
-            self.emit_block(else_, out)?;
-            out.push_str("    }\n");
-            branch_declared.close();
-            return Ok(());
-        }
-
         let branch_declared = self.declared_scope();
         out.push_str(&format!(
             "    if {} {{\n",
             self.truthy_operand_expr(cond)?.delimited()
         ));
-        for statement in &then.statements {
-            self.emit_statement(statement, out)?;
-        }
+        let then_flow = self.emit_region_flow(then, out)?;
         out.push_str("    } else {\n");
         branch_declared.reset();
-        for statement in &else_.statements {
-            self.emit_statement(statement, out)?;
-        }
+        let else_flow = self.emit_region_flow(else_, out)?;
         out.push_str("    }\n");
         branch_declared.close();
+        self.flow.record(Flow::from_diverges(
+            then_flow.diverges() && else_flow.diverges(),
+        ));
         Ok(())
     }
 

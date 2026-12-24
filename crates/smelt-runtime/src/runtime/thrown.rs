@@ -113,9 +113,9 @@ fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
-fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
+fn smelt_install_panic_hook() { SMELT_PANIC_HOOK.call_once(|| { let previous = ::std::panic::take_hook(); ::std::panic::set_hook(Box::new(move |info| { if let Some(thrown) = info.payload().downcast_ref::<SmeltPanic>() { if SMELT_PANIC_CATCH_DEPTH.with(::std::cell::Cell::get) == 0 { /*@if py_print*/smelt_flush_print(); /*@end*/eprintln!("Uncaught {thrown}"); if !cfg!(test) { ::std::process::exit(1); } } return; } previous(info); })); }); }
 /// Report a Smelt error through the panic channel, keeping its identity.
-fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); ::std::panic::panic_any(smelt_panic_payload(&*error)) }
+fn smelt_panic_throw(error: Box<dyn ::std::error::Error>) -> ! { smelt_install_panic_hook(); /*@if py_exception*/smelt_park_exception(&*error); /*@end*/::std::panic::panic_any(smelt_panic_payload(&*error)) }
 /// Recover the message text a `catch` observes from a caught panic.
 fn smelt_panic_message(panic: &(dyn ::std::any::Any + Send)) -> String { if let Some(payload) = panic.downcast_ref::<SmeltPanic>() { return payload.message.clone(); } if let Some(message) = panic.downcast_ref::<String>() { return message.clone(); } if let Some(message) = panic.downcast_ref::<&'static str>() { return (*message).to_owned(); } "JavaScript exception".to_owned() }
 /// Recover the error class a `catch` observes from a caught panic.
@@ -131,7 +131,7 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 //~ (`SMELT_PANIC_VALUE`), so an error the runtime raises itself, which has no
 //~ value to park, empties the slot: its `catch` must not find the earlier one.
 /// Raise an error that is only its class and message.
-fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); /*@end*/::std::panic::panic_any(error) }
+fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if py_exception*/SMELT_PANIC_EXCEPTION.with(::std::cell::RefCell::take); /*@end*//*@if unknown*/SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); /*@end*/::std::panic::panic_any(error) }
 
 // @smelt:item-end
 
@@ -158,6 +158,16 @@ fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class
 #[cold]
 #[inline(never)]
 fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
+// @smelt:item-end
+
+// @smelt:item smelt_array_length when list_length
+/// `length`, which `new Array(length)` and `xs.length = length` take only when it
+/// is a whole number an array can have: any other throws a `RangeError`.
+fn smelt_array_length(length: f64) -> f64 {
+    if !(0.0..=f64::from(u32::MAX)).contains(&length) || length.fract() != 0.0 { smelt_panic_raise(SmeltPanic { class: "RangeError".to_owned(), message: "Invalid array length".to_owned() }) }
+    length
+}
 
 // @smelt:item-end
 
@@ -201,7 +211,7 @@ fn smelt_throw(value: SmeltUnknown) -> Box<dyn ::std::error::Error> { Box::new(S
 //~ a Smelt `throw`) has no payload, so it is presented as an erased `Error`
 //~ record built from its `Display` text -- the shape a `catch` saw before the
 //~ payload ABI existed.
-fn smelt_thrown_value(error: &(dyn ::std::error::Error + 'static)) -> SmeltUnknown { if let Some(thrown) = error.downcast_ref::<SmeltThrown>() { return thrown.value.clone(); } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String(error.to_string().into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_thrown_value(error: &(dyn ::std::error::Error + 'static)) -> SmeltUnknown { if let Some(thrown) = error.downcast_ref::<SmeltThrown>() { return thrown.value.clone(); } /*@if py_exception*/if let Some(exception) = error.downcast_ref::<SmeltPyException>() { return exception.thrown_value(); } /*@end*/SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String(error.to_string().into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
 //~ Emits the payload-projecting halves of the panic route.
 //~
 //~ Only well-formed inside the prelude's `needs_unknown` region: both items name
@@ -635,6 +645,21 @@ fn smelt_typed_array_view_throwing(kind: SmeltTypedArrayKind, buffer: &SmeltArra
 }
 // @smelt:item-end
 
+// @smelt:item smelt_string_normalize when string_normalize_to
+/// `text` in the Unicode normalization form `form` names, NFC when it is absent.
+/// Any other name throws JavaScript's `RangeError`.
+fn smelt_string_normalize(text: &str, form: Option<&str>) -> String {
+    use ::unicode_normalization::UnicodeNormalization as _;
+    match form.unwrap_or("NFC") {
+        "NFC" => text.nfc().collect(),
+        "NFD" => text.nfd().collect(),
+        "NFKC" => text.nfkc().collect(),
+        "NFKD" => text.nfkd().collect(),
+        _ => smelt_panic_raise(SmeltPanic { class: "RangeError".to_owned(), message: "The normalization form should be one of NFC, NFD, NFKC, NFKD.".to_owned() }),
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_string_repeat when string_repeat_checked
 /// `text` repeated `count` times. A count JavaScript rejects throws its
 /// `RangeError`.
@@ -722,7 +747,9 @@ fn smelt_global_object() -> SmeltUnknown { thread_local! { static SMELT_GLOBAL_O
 // enumerable static fields (`smelt_class_value_view`), not its markers.
 // @smelt:item smelt_unknown_assign when unknown & unknown_assign
 /// `Object.assign(target, source)` onto an erased target, in place.
-fn smelt_unknown_assign(target: &mut SmeltUnknown, source: &SmeltUnknown) { let entries: Vec<(String, SmeltUnknown)> = match source { SmeltUnknown::Object(object) => /*@if class_value*/smelt_class_value_view(object).map_or_else(|| /*@end*/{ let shape = smelt_for_in_object_shape(object); object.iter().filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || (key.eq_str_prefix("__smelt_symbol") && !shape.host)).map(|(key, value)| (key.to_string_lossy(), value)).collect() }/*@if class_value*/, |view| view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:")).map(|(key, value)| (key.to_string_lossy(), value)).collect())/*@end*/, SmeltUnknown::Array(values) => values.clone().into_vec().into_iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect(), SmeltUnknown::String(text) => text.units().iter().enumerate().map(|(index, unit)| (index.to_string(), SmeltUnknown::String(JsString::from_units(&[*unit])))).collect(), _ => Vec::new() }; for (key, value) in entries { smelt_index_assign(target, key, value); } smelt_assign_host_slots(target, source); }
+//~ The members of an unmodeled import are not known, so a function target keeps
+//~ the import itself, and a read of a member it lacks answers it.
+fn smelt_unknown_assign(target: &mut SmeltUnknown, source: &SmeltUnknown) { match target { SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => *target = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, SmeltUnknown)>::new())), _ => {} } if let (SmeltUnknown::Function(function), SmeltUnknown::Object(object)) = (&*target, source) && object.contains_key("__smelt_unmodeled") { smelt_set_function_property(function, "__smelt_method:__smelt_unmodeled", source.clone()); return; } let entries: Vec<(String, SmeltUnknown)> = match source { SmeltUnknown::Object(object) => /*@if class_value*/smelt_class_value_view(object).map_or_else(|| /*@end*/{ let shape = smelt_for_in_object_shape(object); object.iter().filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || (key.eq_str_prefix("__smelt_symbol") && !shape.host)).map(|(key, value)| (key.to_string_lossy(), value)).collect() }/*@if class_value*/, |view| view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:")).map(|(key, value)| (key.to_string_lossy(), value)).collect())/*@end*/, SmeltUnknown::Array(values) => values.clone().into_vec().into_iter().enumerate().map(|(index, value)| (index.to_string(), value)).collect(), SmeltUnknown::String(text) => text.units().iter().enumerate().map(|(index, unit)| (index.to_string(), SmeltUnknown::String(JsString::from_units(&[*unit])))).collect(), SmeltUnknown::Function(function) => smelt_function_members(function).into_iter().map(|(key, value)| (key.to_string_lossy(), value)).collect(), _ => Vec::new() }; for (key, value) in entries { smelt_index_assign(target, key, value); } smelt_assign_host_slots(target, source); }
 //~ A class instance target needs nothing: its methods are on its class
 //~ prototype (`smelt_class_inherited_method`), as in JavaScript.
 /// Give an erased target created from a host object's own prototype that

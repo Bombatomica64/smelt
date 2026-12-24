@@ -10,18 +10,19 @@ use super::*;
 fn emits_python_list_copy_method() {
     let source = source_for_py(
         r"
-def run() -> None:
+def run() -> list[int]:
     values: list[int] = [1, 2]
     copied: list[int] = values.copy()
+    return copied
 ",
     );
 
     assert_eq!(
         rust_fn(&source, "run"),
-        r"fn run() -> () {
-let values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items }));
-let copied: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from(values.into_owned_vec()));
-return;
+        r"fn run() -> SmeltList<SmeltPyInt> {
+let values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items });
+let copied: SmeltList<SmeltPyInt> = SmeltList::from(values.into_owned_vec());
+return copied;
 }"
     );
 }
@@ -49,16 +50,17 @@ def run() -> None:
     coords: tuple[int, int] = (1, 2)
     coord_list: list[int] = list(coords)
     coord_set: set[int] = set(coords)
+    print(copied_values, empty_values, empty_items, empty_names)
 "#,
     );
 
     assert_eq!(
         rust_fn(&source, "run"),
         r#"fn run() -> () {
-let values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items }));
-let copied_values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(values.clone().fresh_copy());
+let values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items });
+let copied_values: SmeltList<SmeltPyInt> = values.clone().fresh_copy();
 let value_tuple: (SmeltPyInt, SmeltPyInt) = { let smelt_tuple_items = values.clone(); if smelt_tuple_items.len() != 2 { panic!("tuple() length mismatch"); } (smelt_tuple_items.borrow()[0].clone(), smelt_tuple_items.borrow()[1].clone()) };
-let empty_values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![]; smelt_list_items }));
+let empty_values: SmeltList<SmeltPyInt> = SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![]; smelt_list_items });
 let value_set: SmeltPrimSet<SmeltPyInt> = values.borrow().iter().cloned().collect::<SmeltPrimSet<_>>();
 let items: SmeltPrimSet<SmeltPyInt> = SmeltPrimSet::from([SmeltPyInt::Small(1), SmeltPyInt::Small(2)]);
 let copied_items: SmeltPrimSet<SmeltPyInt> = items.fresh_copy();
@@ -67,13 +69,14 @@ let names: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([("Ada".to_owned(
 let copied_names: SmeltRecord<String, SmeltPyInt> = names.iter().collect::<SmeltRecord<_, _>>();
 let empty_names: SmeltRecord<String, SmeltPyInt> = SmeltRecord::from([]);
 let _smelt_tmp_29: (String, SmeltPyInt) = ("Ada".to_owned(), SmeltPyInt::Small(1));
-let pairs: SmeltList<(String, SmeltPyInt)> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(String, SmeltPyInt)> = vec![_smelt_tmp_29.clone()]; smelt_list_items }));
+let pairs: SmeltList<(String, SmeltPyInt)> = SmeltList::from({ let smelt_list_items: Vec<(String, SmeltPyInt)> = vec![_smelt_tmp_29.clone()]; smelt_list_items });
 let pair_names: SmeltRecord<String, SmeltPyInt> = pairs.borrow().iter().cloned().collect::<SmeltRecord<String, SmeltPyInt>>();
 let item_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(items.into_iter().collect::<Vec<_>>());
 let name_keys: SmeltList<String> = Into::<SmeltList<_>>::into(names.keys().collect::<Vec<_>>());
 let coords: (SmeltPyInt, SmeltPyInt) = (SmeltPyInt::Small(1), SmeltPyInt::Small(2));
 let coord_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(vec![coords.clone().0.clone(), coords.clone().1.clone()]);
 let coord_set: SmeltPrimSet<SmeltPyInt> = SmeltPrimSet::from([coords.0.clone(), coords.1.clone()]);
+let _ = { smelt_print(format_args!("{} {} {} {}\n", SmeltPyRepr::py_repr(&copied_values), SmeltPyRepr::py_repr(&empty_values), SmeltPyRepr::py_repr(&empty_items), SmeltPyRepr::py_repr(&empty_names))); };
 return;
 }"#
     );

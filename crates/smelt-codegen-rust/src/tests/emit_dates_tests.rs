@@ -10,8 +10,8 @@ const now = Date.now();
 const iso = new Date(now).toISOString();
 const host = new URL("https://example.com/a?q=1").hostname;
 const hostWithPort = new URL("https://example.com:8443/a?q=1").host;
-const cleaned = "a  b".replaceAll(new RegExp("\\s+"), "-");
-const cleanedByCall = "a  b".replaceAll(RegExp("\\s+"), "-");
+const cleaned = "a  b".replaceAll(new RegExp("\\s+", "g"), "-");
+const cleanedByCall = "a  b".replaceAll(RegExp("\\s+", "g"), "-");
 const cleanedByLiteral = "a  b".replace(/\s+/, "-");
 "#,
     );
@@ -38,7 +38,9 @@ let host_with_port: JsString;
 let cleaned: JsString;
 let cleaned_by_call: JsString;
 let cleaned_by_literal: JsString;
+let _smelt_tmp_14: SmeltRegExp;
 let _smelt_tmp_16: SmeltRegExp;
+let _smelt_tmp_18: SmeltRegExp;
 let now: i64 = smelt_date_now();
 let _smelt_tmp_8: SmeltDate = SmeltDate::new((now) as f64);
 let iso: JsString = JsString::from((_smelt_tmp_8).to_iso_string());
@@ -46,10 +48,12 @@ let _smelt_tmp_10: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://ex
 host = JsString::from(_smelt_tmp_10.hostname());
 let _smelt_tmp_12: SmeltUrl = smelt_url_new_throwing(&JsString::from("https://example.com:8443/a?q=1"), None)?;
 host_with_port = JsString::from(_smelt_tmp_12.host());
-cleaned = SmeltRegExp::new(JsString::from("\\s+"), String::new()).replace_string(&JsString::from("a  b"), &JsString::from("-"), true);
-cleaned_by_call = SmeltRegExp::new(JsString::from("\\s+"), String::new()).replace_string(&JsString::from("a  b"), &JsString::from("-"), true);
-_smelt_tmp_16 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
-cleaned_by_literal = _smelt_tmp_16.replace_string(&JsString::from("a  b"), &JsString::from("-"), false);
+_smelt_tmp_14 = smelt_regex!("\\s+", "g");
+cleaned = _smelt_tmp_14.replace_string(&JsString::from("a  b"), &JsString::from("-"));
+_smelt_tmp_16 = smelt_regex!("\\s+", "g");
+cleaned_by_call = _smelt_tmp_16.replace_string(&JsString::from("a  b"), &JsString::from("-"));
+_smelt_tmp_18 = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
+cleaned_by_literal = _smelt_tmp_18.replace_string(&JsString::from("a  b"), &JsString::from("-"));
 return Ok(());
 }
 
@@ -311,12 +315,14 @@ smelt_reset_this();
 let _smelt_tmp_1: SmeltUnknown = smelt_global_object();
 let _smelt_tmp_2: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_src = smelt_get_unknown_field(&_smelt_tmp_1.clone(), "values").clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage()), SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| SmeltUnknown::String(smelt_ch)).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get("__smelt_map") { SmeltList::new(pairs.into_vec()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get("__smelt_set") { SmeltList::new(members.into_vec()) } else { match smelt_value.get("__smelt_symbol_iterator") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null))), _ => panic!("unknown is not iterable") } }, _ => panic!("unknown is not iterable") } });
 let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: i64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
-let _smelt_tmp_1: JsString = JsString::from((closure_arg_0.clone()).to_iso_string());
-_smelt_tmp_1
+let _smelt_tmp_1: () = smelt_check_method(&closure_arg_0, "toISOString", "value.toISOString");
+let _smelt_tmp_2: JsString = JsString::from((closure_arg_0.clone()).to_iso_string());
+_smelt_tmp_2
 });
 let iso_values: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: i64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
-let _smelt_tmp_1: JsString = JsString::from((closure_arg_0.clone()).to_iso_string());
-_smelt_tmp_1
+let _smelt_tmp_1: () = smelt_check_method(&closure_arg_0, "toISOString", "value.toISOString");
+let _smelt_tmp_2: JsString = JsString::from((closure_arg_0.clone()).to_iso_string());
+_smelt_tmp_2
 }); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
 return;
 }"#
@@ -489,9 +495,9 @@ let mut _smelt_tmp_4: SmeltList<JsString>;
 let _smelt_tmp_2: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = ({ let smelt_local_t = ((closure_arg_0).get_time()) as f64; if smelt_local_t.is_finite() { smelt_date_local_offset(smelt_local_t as i64).map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) } else { f64::NAN } }) as f64; if smelt_timestamp_ms.is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| smelt_date.day() as f64) } else { f64::NAN } };
 let _smelt_tmp_3: bool = _smelt_tmp_2 == 1.0;
 if _smelt_tmp_3 {
-_smelt_tmp_4 = Into::<SmeltList<_>>::into(closure_arg_1.clone());
+_smelt_tmp_4 = closure_arg_1.clone();
 } else {
-_smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+_smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
 }
 _smelt_tmp_4
 });

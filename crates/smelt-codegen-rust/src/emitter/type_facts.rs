@@ -50,23 +50,14 @@ impl FunctionEmitter<'_> {
     ///
     /// `HashSet` is used only for value-equality primitives (`bool`, `i64`,
     /// `String`) where Rust `Eq + Hash` both exists and matches JavaScript
-    /// SameValueZero. Every other element type — `f64` (no `Eq`), generated
+    /// SameValueZero, and for a Python program's tuples of them. Every other element type — `f64` (no `Eq`), generated
     /// unions and generic type parameters (no `Eq + Hash` bound), and
     /// object-like values whose JS equality is by reference, not structure —
     /// routes through the `SmeltJsSet` runtime container instead, which
     /// projects each element through its `IntoSmeltUnknown` erasure for
     /// SameValueZero membership and preserves insertion order.
     pub(super) fn type_is_hash_set_key_safe(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-            Some(Type::Optional(inner, _) | Type::Future(inner)) => {
-                self.type_is_hash_set_key_safe(*inner)
-            }
-            Some(Type::Union(items)) => items
-                .iter()
-                .all(|item| self.type_is_hash_set_key_safe(*item)),
-            _ => false,
-        }
+        crate::stdlib::module_hash_set_key_safe(self.mir, ty)
     }
 
     /// Names the generated container that backs a source `Set` of `item_ty`:
@@ -89,9 +80,9 @@ impl FunctionEmitter<'_> {
 
     /// Returns whether a dictionary must use JavaScript `Map` key equality.
     ///
-    /// See [`dict_key_uses_js_key_map`].
+    /// See [`smelt_mir::shared_storage::dict_key_uses_js_key_map`].
     pub(super) fn dict_uses_js_key_map(&self, key_ty: TypeId) -> bool {
-        dict_key_uses_js_key_map(self.mir, key_ty)
+        smelt_mir::shared_storage::dict_key_uses_js_key_map(&self.mir.types, key_ty)
     }
 
     /// Whether a `Dict` keyed by `key_ty` is a property-key record, rendered
@@ -111,7 +102,7 @@ impl FunctionEmitter<'_> {
     /// original object identity for Map/Set keys. `SmeltRecord` preserves that
     /// identity while keeping structural equality for assertions.
     pub(super) fn dict_uses_smelt_record(&self, key_ty: TypeId) -> bool {
-        dict_key_uses_smelt_record(self.mir, key_ty)
+        smelt_mir::shared_storage::dict_key_uses_smelt_record(&self.mir.types, key_ty)
     }
 
     /// Returns whether a Map/dict operation must use the `SmeltRecord` backing.
@@ -286,13 +277,16 @@ impl FunctionEmitter<'_> {
     /// (`(*smelt_capture_x.borrow())`). Both guards live to the end of the
     /// enclosing statement, so a caller that would run arbitrary code in that
     /// same statement — invoking the value it just read — must bind the read to
-    /// a local first.
+    /// a local first. A read that ends its own borrow holds none
+    /// ([`Self::read_is_released`]).
     pub(super) fn operand_reads_through_ref_cell(&self, operand: &Operand) -> bool {
         let place = match operand {
             Operand::Copy(place) | Operand::Move(place) => place,
             Operand::Const(_) => return false,
         };
-        self.place_is_reference_class_field(place) || self.place_reads_through_shared_capture(place)
+        !self.read_is_released(place)
+            && (self.place_is_reference_class_field(place)
+                || self.place_reads_through_shared_capture(place))
     }
 
     /// Returns whether an index read already produces an owned value.
@@ -525,101 +519,4 @@ pub(crate) fn js_map_key_is_typed(mir: &Mir, key_ty: TypeId) -> bool {
         mir.types.get(mir.types.stored(key_ty)),
         Some(Type::Float | Type::Function(_))
     )
-}
-
-/// Returns whether a dictionary keyed by `key_ty` must use JavaScript `Map` key
-/// equality.
-///
-/// A hashed map is correct for primitive key spaces, but JavaScript Map
-/// compares objects and functions by identity and treats `NaN` as equal to
-/// itself. Dictionaries keyed by erased, generic, or object-like values
-/// therefore use the generated linear `SmeltJsMap` runtime container.
-pub(crate) fn dict_key_uses_js_key_map(mir: &Mir, key_ty: TypeId) -> bool {
-    match mir.types.get(key_ty) {
-        // A mapped type is stored and rendered as its base.
-        Some(Type::Mapped(base)) => dict_key_uses_js_key_map(mir, *base),
-        // A bigint key hashes by value, which is SameValueZero for bigints.
-        Some(
-            Type::Bool
-            | Type::Int
-            | Type::PyInt
-            | Type::PyValue
-            | Type::FixedInt(_)
-            | Type::BigInt
-            | Type::String
-            | Type::PyStr,
-        ) => false,
-        Some(Type::Float) => true,
-        // A property-key record (`Record<K, V>` with a type-parameter key, or
-        // one holding symbols) is a `SmeltPropKeyRecord<_>`, which answers the
-        // `SmeltJsMap` method surface over `SmeltPropKey` keys (see
-        // `is_prop_key_record_key`). A symbol key compares by identity like
-        // any `SmeltJsKeyEq` key.
-        Some(Type::PropKey | Type::Symbol) => true,
-        Some(Type::Optional(inner, _) | Type::Future(inner)) => {
-            dict_key_uses_js_key_map(mir, *inner)
-        }
-        Some(Type::Union(items)) => items
-            .iter()
-            .any(|item| dict_key_uses_js_key_map(mir, *item)),
-        // A tuple of record keys is a record key (`dict_key_uses_smelt_record`).
-        Some(Type::Tuple(_)) if dict_key_uses_smelt_record(mir, key_ty) => false,
-        Some(
-            Type::Unknown
-            | Type::IndexedAccess { .. }
-            | Type::TypeParam { .. }
-            | Type::Never
-            | Type::List(_)
-            | Type::Set(_)
-            | Type::Dict(_, _)
-            | Type::JsMap(_, _)
-            | Type::Tuple(_)
-            | Type::Function(_)
-            | Type::Generator { .. }
-            | Type::GeneratorResult { .. }
-            | Type::Class { .. },
-        )
-        | None => true,
-        Some(Type::None(_)) => false,
-    }
-}
-
-/// Returns whether a `Type::Dict` keyed by `key_ty` renders as the
-/// insertion-ordered `indexmap::IndexMap`.
-///
-/// That is every dict that is neither the identity-bearing `SmeltRecord` (a
-/// string-keyed dict in a program carrying the erased carrier) nor the
-/// `SmeltJsMap` of a non-primitive key space. Both of those are already
-/// insertion-ordered; this is the hashed container for the rest, and it must
-/// keep the same order, since Python dicts and JavaScript objects both iterate
-/// in insertion order.
-pub(crate) fn dict_renders_as_index_map(mir: &Mir, key_ty: TypeId) -> bool {
-    !dict_key_uses_js_key_map(mir, key_ty) && !dict_key_uses_smelt_record(mir, key_ty)
-}
-
-/// Returns whether a `Type::Dict` keyed by `key_ty` renders as `SmeltRecord`.
-///
-/// A dict keyed by a string, an integer or a boolean is a JavaScript object or a Python `dict`, and both are
-/// reference values: `a = d` aliases one container, and a write through
-/// either name is seen through the other, as a function that mutates its dict
-/// argument is seen by its caller. `SmeltRecord` is the shared, ordered,
-/// `Rc`-backed container, as `SmeltList` is for lists. Its key order is the
-/// program's: JavaScript own-key order, or a Python program's insertion order
-/// (the runtime's `js_key_order` flag).
-///
-/// A tuple of such keys (`dict[tuple[str, int], V]`, which only a Python
-/// program spells: a JavaScript object's keys are strings, and a `Map` is a
-/// `JsMap`) is one too: a Python tuple hashes and compares by value, which
-/// the runtime's tuple `SmeltPropertyKey` implements (up to six members).
-pub(crate) fn dict_key_uses_smelt_record(mir: &Mir, key_ty: TypeId) -> bool {
-    match mir.types.get(key_ty) {
-        Some(Type::String | Type::PyStr | Type::Int | Type::PyInt | Type::Bool) => true,
-        Some(Type::Tuple(items)) => {
-            (1..=6).contains(&items.len())
-                && items
-                    .iter()
-                    .all(|item| dict_key_uses_smelt_record(mir, *item))
-        }
-        _ => false,
-    }
 }

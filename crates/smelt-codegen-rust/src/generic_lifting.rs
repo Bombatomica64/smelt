@@ -52,7 +52,7 @@ pub(crate) struct LiftingFacts {
 
 impl LiftingFacts {
     /// The program's functions that may hand back a missing value.
-    fn missing(&self, mir: &Mir) -> &MissingElements {
+    pub(crate) fn missing(&self, mir: &Mir) -> &MissingElements {
         self.missing.get_or_init(|| MissingElements::of(mir))
     }
 }
@@ -366,12 +366,16 @@ fn body_only_moves(
                 return false;
             }
             // `x ?? fallback` on a value that is not an optional asks whether
-            // the value ITSELF is nullish, which reads into a `T` it holds
-            // (remeda's `defaultTo` matched a lifted `T` against `null`). An
-            // optional's coalesce reads only its presence and stays a move.
+            // the value ITSELF is nullish. A `T` answers through
+            // `IntoSmeltUnknown::smelt_is_nullish`, a method of the bound every
+            // lifted parameter carries, and moves whole; any other value that
+            // holds a `T` is read into. An optional's coalesce reads its
+            // presence and stays a move.
             if let Rvalue::OptionalCoalesce { optional, .. } = value
                 && mentions(optional)
                 && !operand_is_optional(optional)
+                && !crate::place_types::operand_ty(mir, locals, optional)
+                    .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::TypeParam { .. })))
             {
                 return false;
             }
@@ -429,7 +433,11 @@ fn body_only_moves(
             // concrete value claimed to be a `T`, not a container of `T`.
             let builds_bare = matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
                 && statement_destination_is_bare(mir, locals, statement, name);
-            if operates_on_bare || builds_bare {
+            // The primitive of a value holding a `T` leaves in an erased slot,
+            // which is no hand-off either: a missing `T` has none to give.
+            let converts = matches!(value, Rvalue::PrimitiveCast { op, operand }
+                if op.converts_objects() && mentions(operand));
+            if operates_on_bare || builds_bare || converts {
                 return false;
             }
             if rvalue_preserves_opacity(value)
@@ -744,7 +752,9 @@ fn statement_destination_is_bare(
 )]
 const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
     match rvalue {
-        Rvalue::Len { operand } | Rvalue::FunctionName { operand } => Some(operand),
+        Rvalue::Len { operand }
+        | Rvalue::IsEmpty { operand, .. }
+        | Rvalue::FunctionName { operand } => Some(operand),
         Rvalue::GeneratorDone { result } => Some(result),
         Rvalue::ListPush { list, .. }
         | Rvalue::ListExtend { list, .. }
@@ -790,6 +800,10 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // a `SmeltList<T>` operand leaves `T` opaque even though the result
             // (a length) drops it.
             | Rvalue::Len { .. }
+            | Rvalue::WalkGoesOn { .. }
+            | Rvalue::CollectionNext { .. }
+            | Rvalue::CheckedCollectionNext { .. }
+            | Rvalue::IsEmpty { .. }
             // A generator step's `done` reads the step's tag (yielded or
             // complete), never the `T` it carries: `for (const x of xs)` over
             // a `Generator<T>` tests it before every element.
@@ -1958,12 +1972,12 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 }
                 // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`,
                 // which has none of the traits a lifted parameter is bounded
-                // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`): no
-                // `T` exists for it, so it crosses as the erased carrier.
-                if generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
-                    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-                    matches!(mir.types.get(payload), Some(Type::Function(_)))
-                }) {
+                // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`), and
+                // a list or a map of functions has them only when its elements
+                // do: no `T` exists for it, so it crosses as the erased carrier.
+                if generic_bindings::operand_type(mir, caller, arg)
+                    .is_ok_and(|ty| holds_bare_function(mir, ty))
+                {
                     return true;
                 }
                 // A calling free function forwarding its OWN type parameter,
@@ -2007,6 +2021,20 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         }
     }
     false
+}
+
+/// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`) outside a
+/// type that converts by its own impl (a class, a union enum). A callable has
+/// neither `IntoSmeltUnknown` nor `SmeltFromUnknown`: its erasure is the adapter
+/// the emitter writes.
+pub(crate) fn holds_bare_function(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Function(_)) => true,
+        Some(Type::Class { .. } | Type::Union(_)) | None => false,
+        Some(other) => other
+            .children()
+            .any(|child| holds_bare_function(mir, child)),
+    }
 }
 
 /// Whether argument `arg` of a call from `caller` into position `position` of
@@ -2077,11 +2105,13 @@ fn operand_type_is_erased(mir: &Mir, caller: &MirFunction, operand: &Operand) ->
         // A union with an arm typed by the caller's own parameter is one Rust
         // type whichever way the caller renders that parameter, as a bare
         // parameter of the caller is.
-        Ok(ty) => generic_bindings::actual_type_is_erased(mir, ty, &|name| {
-            caller
-                .type_params
-                .iter()
-                .any(|declared| declared.name == name)
+        Ok(ty) => generic_bindings::actual_type_is_erased(mir, ty, &|union| {
+            crate::union_storage::union_is_concrete(mir, union, &|name| {
+                caller
+                    .type_params
+                    .iter()
+                    .any(|declared| declared.name == name)
+            })
         }),
         // A missing local or a field/index projection is conservatively erased.
         Err(

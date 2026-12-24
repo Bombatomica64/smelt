@@ -27,16 +27,46 @@ impl FunctionEmitter<'_> {
         }
         // List-producing operations (concat/slice/flat/map/copy/…) emit a bare
         // `Vec`, but `Type::List` lowers to the identity-bearing `SmeltList`.
-        // Coerce through `Into` at this single choke point: it is a no-op when the
-        // rvalue already produced a `SmeltList` (the blanket `From<T> for T`) and
-        // wraps a fresh-identity list otherwise (`From<Vec<T>>`).
+        // Coerce through `Into` at this single choke point: it wraps a bare `Vec`
+        // in a list of its own (`From<Vec<T>>`), and is a no-op on a rvalue that
+        // already produced a `SmeltList` (the blanket `From<T> for T`). A value
+        // known to be a `SmeltList` is written without it: the no-op hands on the
+        // same list, so the aliasing is the same either way.
         if matches!(self.mir.types.get(dest_ty), Some(Type::List(_))) {
+            if text.is_smelt_list() || self.reads_smelt_list(value, dest_ty)? {
+                return Ok(text);
+            }
             return Ok(RustExpr::atom(format!(
                 "Into::<SmeltList<_>>::into({text})",
                 text = text.delimited()
             )));
         }
         Ok(text)
+    }
+
+    /// Whether `value` reads a list held at the destination's own type
+    /// `dest_ty`: the read is then the held `SmeltList`, a handle on the same
+    /// list. Only a local kept in a plain `Vec` (`emitter::vec_list_locals`)
+    /// holds a list as anything else.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: only a plain read hands on a list held elsewhere"
+    )]
+    fn reads_smelt_list(&self, value: &Rvalue, dest_ty: TypeId) -> Result<bool, EmitError> {
+        let held = match value {
+            Rvalue::Use(operand @ (Operand::Copy(place) | Operand::Move(place))) => {
+                if matches!(place, Place::Local(local) if self.local_is_vec_list(*local)) {
+                    return Ok(false);
+                }
+                self.operand_ty(operand)?
+            }
+            Rvalue::GlobalGet { global } => match self.mir.global(*global) {
+                Some(slot) => slot.ty,
+                None => return Ok(false),
+            },
+            _ => return Ok(false),
+        };
+        Ok(self.mir.types.stored(held) == dest_ty)
     }
 
     /// A fresh list (`smelt_mir::rvalue_mints_fresh_list`) bound to a local
@@ -168,7 +198,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         match value {
-            Rvalue::Use(operand) => self.use_expr(operand, dest_ty),
+            Rvalue::Use(operand) | Rvalue::StoreBack(operand) => self.use_expr(operand, dest_ty),
             // `this` is dynamically scoped: the receiver is whatever the
             // innermost active call installed, so the read is a runtime channel
             // read rather than a local. See `Rvalue::BindThis` for the install.
@@ -285,13 +315,13 @@ impl FunctionEmitter<'_> {
             Rvalue::UrlOp { op, url, args } => self.url_op_expr(*op, url, args, dest_ty),
             Rvalue::PythonDivision { op, lhs, rhs, .. } => self.python_division_expr(*op, lhs, rhs),
             Rvalue::PyExceptionNew { classes, args } => self.py_exception_new_expr(classes, args),
-            Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, "py_str"),
+            Rvalue::PyStr { value: text_of } => self.py_text_expr(text_of, false),
             Rvalue::PyValueTypeName { value: named } => self.python_type_name(named),
             Rvalue::PyValueInstance {
                 value: tested,
                 targets,
             } => self.python_value_instance(tested, targets),
-            Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, "py_repr"),
+            Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, true),
             Rvalue::PyJsonDumps {
                 value: json_value,
                 indent,
@@ -303,11 +333,19 @@ impl FunctionEmitter<'_> {
             Rvalue::PyExceptionTypeName { exception } => Ok(self
                 .operand_expr(exception)?
                 .postfix(".type_name().to_owned()")),
-            Rvalue::PyWrite { text, stderr } => {
+            Rvalue::PyWrite {
+                text,
+                stderr,
+                flush,
+            } => {
                 let written = self.operand_expr(text)?;
-                let writer = if *stderr { "eprint" } else { "print" };
+                let writer = match (stderr, flush) {
+                    (true, _) => "smelt_print_error",
+                    (false, true) => "smelt_print_now",
+                    (false, false) => "smelt_print",
+                };
                 Ok(RustExpr::atom(format!(
-                    "{{ {writer}!(\"{{}}\", {}); }}",
+                    "{{ {writer}(format_args!(\"{{}}\", {})); }}",
                     written.delimited()
                 )))
             }
@@ -336,6 +374,17 @@ impl FunctionEmitter<'_> {
                 };
                 Ok(instance_text.postfix(format!(".{method}()")))
             }
+            Rvalue::MethodCheck {
+                receiver,
+                method,
+                callee,
+            } => {
+                let receiver_text = self.operand_borrow_expr(receiver)?;
+                Ok(RustExpr::atom(format!(
+                    "smelt_check_method(&{receiver_text}, {method:?}, {callee:?})",
+                    receiver_text = receiver_text.tight()
+                )))
+            }
             // Lowering gives each of these a call terminator (`fallible_op`).
             Rvalue::Base64Transcode { .. }
             | Rvalue::PythonDictRead { .. }
@@ -343,7 +392,10 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueCall { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
+            | Rvalue::PropertyWriteCheck { .. }
+            | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }
             | Rvalue::PyJsonLoads { .. }
@@ -352,9 +404,10 @@ impl FunctionEmitter<'_> {
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::ListIndex { .. }
             | Rvalue::ErasedPatternCall { .. }
-            | Rvalue::GeneratorNext { .. }
-            | Rvalue::GeneratorCollect { .. }
-            | Rvalue::GeneratorTake { .. }
+            | Rvalue::GlobalPattern { .. }
+            | Rvalue::GeneratorNext { builtin: false, .. }
+            | Rvalue::GeneratorCollect { builtin: false, .. }
+            | Rvalue::GeneratorTake { builtin: false, .. }
             | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
@@ -390,6 +443,22 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
+            Rvalue::ConsoleValue => {
+                self.context.mark_console_inspect_used();
+                Ok(RustExpr::atom("smelt_console()"))
+            }
+            Rvalue::ProcessStream { stderr } => {
+                Ok(RustExpr::atom(format!("smelt_process_stream({stderr})")))
+            }
+            Rvalue::StreamWrite { text, stderr } => {
+                let written = self.operand_expr(text)?;
+                let shown = written
+                    .string_literal_token()
+                    .map_or_else(|| format!("&{}", written.tight()), ToOwned::to_owned);
+                Ok(RustExpr::atom(format!(
+                    "smelt_stream_write({shown}, {stderr})"
+                )))
+            }
             Rvalue::EventEmitterNew => Ok(RustExpr::atom("SmeltEventEmitter::new()")),
             Rvalue::SqliteOpen { path } => self.sqlite_open_expr(path),
             Rvalue::SqliteOp { op, receiver, args } => {
@@ -485,7 +554,7 @@ impl FunctionEmitter<'_> {
                 ..
             } => self.instance_of_expr(operand, *class),
             Rvalue::ClassValue { class, constructor } => {
-                self.class_value(*class, constructor.as_ref())
+                self.class_value_at(*class, constructor.as_ref(), dest_ty)
             }
             Rvalue::StaticDispatch {
                 class,
@@ -542,6 +611,7 @@ impl FunctionEmitter<'_> {
                 self.external_class_instance_at_dest_expr(*class, args, dest_ty)
             }
             Rvalue::Len { operand } => self.len_expr(operand, dest_ty),
+            Rvalue::IsEmpty { operand, negated } => self.is_empty_expr(operand, *negated),
             Rvalue::FunctionName { operand } => self.function_name_expr(operand, dest_ty),
             Rvalue::NumericAbs { operand } => self.numeric_abs_expr(operand),
             Rvalue::NumericRound { op, operand } => self.numeric_round_expr(*op, operand, dest_ty),
@@ -562,8 +632,14 @@ impl FunctionEmitter<'_> {
                 method,
                 operand,
                 digits,
-                ..
-            } => self.numeric_format_expr(*method, operand, digits.as_ref()),
+                digits_checked,
+            } => {
+                if *digits_checked {
+                    self.checked_numeric_format_expr(*method, operand, digits.as_ref())
+                } else {
+                    self.numeric_format_expr(*method, operand, digits.as_ref())
+                }
+            }
             Rvalue::ParseIntRadix { operand, radix } => self.parse_int_radix_expr(operand, radix),
             Rvalue::PrimitiveCast { op, operand } => {
                 self.primitive_cast_expr(*op, operand, dest_ty)
@@ -576,6 +652,9 @@ impl FunctionEmitter<'_> {
                 self.string_well_formed_expr(operand, true, dest_ty)
             }
             Rvalue::StringNormalize { form, operand } => self.string_normalize_expr(*form, operand),
+            Rvalue::StringNormalizeTo { operand, form } => {
+                self.string_normalize_to_expr(operand, form)
+            }
             Rvalue::UriTranscode { op, operand } => self.uri_transcode_expr(*op, operand),
             Rvalue::StringLocaleCompare { left, right } => {
                 self.string_locale_compare_expr(left, right)
@@ -676,6 +755,7 @@ impl FunctionEmitter<'_> {
                     self.string_repeat_expr(operand, count)
                 }
             }
+            Rvalue::StringFromCodes { kind, codes } => self.string_from_codes_expr(*kind, codes),
             Rvalue::StringPad {
                 op,
                 operand,
@@ -787,13 +867,20 @@ impl FunctionEmitter<'_> {
                 method,
                 args,
             } => self.erased_function_method_call_expr(receiver, *method, args, dest_ty),
-            Rvalue::ListCallback { op, list, callback } => {
-                self.list_callback_expr(*op, list, callback, dest_ty)
-            }
-            Rvalue::ListFromLength { length } => self.list_from_length_expr(length, dest_ty),
-            Rvalue::ListWithCapacity { capacity } => {
-                self.list_with_capacity_expr(capacity, dest_ty)
-            }
+            Rvalue::ListCallback {
+                op,
+                walk,
+                list,
+                callback,
+            } => self.list_callback_expr(*op, *walk, list, callback, dest_ty),
+            Rvalue::ListFromLength {
+                length,
+                length_checked,
+            } => self.list_from_length_expr(length, *length_checked, dest_ty),
+            Rvalue::ListWithCapacity {
+                capacity,
+                capacity_checked,
+            } => self.list_with_capacity_expr(capacity, *capacity_checked, dest_ty),
             Rvalue::ListFromLengthMap { length, callback } => {
                 self.list_from_length_map_expr(length, callback, dest_ty)
             }
@@ -813,6 +900,11 @@ impl FunctionEmitter<'_> {
                 items,
                 mutate,
             } => self.list_splice_expr(list, start, delete_count.as_ref(), items, *mutate, dest_ty),
+            Rvalue::ListResize {
+                list,
+                length,
+                length_checked,
+            } => self.list_resize_expr(list, length, *length_checked),
             Rvalue::ListFill {
                 list,
                 value: fill_value,
@@ -893,7 +985,6 @@ impl FunctionEmitter<'_> {
             } => self.list_sort_expr(list, comparator.as_ref(), key.as_ref(), *reverse, dest_ty),
             Rvalue::ListPop { list, .. } => self.list_pop_expr(list, dest_ty),
             Rvalue::ListShift { list } => self.list_shift_expr(list, dest_ty),
-            Rvalue::ListNext { list } => self.list_next_expr(list, dest_ty),
             Rvalue::TupleContains { tuple, item } => self.tuple_contains_expr(tuple, item),
             Rvalue::TupleIndex { tuple, index } => self.tuple_index_expr(tuple, *index, dest_ty),
             Rvalue::TupleSlice { tuple, start, end } => {
@@ -953,9 +1044,11 @@ impl FunctionEmitter<'_> {
                 self.dict_pop_expr(dict, key, default.as_ref(), dest_ty)
             }
             Rvalue::DictUpdate { dict, other } => self.dict_update_expr(dict, other, dest_ty),
-            Rvalue::DictAssign { target, sources } => {
-                self.dict_assign_expr(target, sources, dest_ty)
-            }
+            Rvalue::DictAssign {
+                target,
+                sources,
+                merge,
+            } => self.dict_assign_expr(target, sources, merge, dest_ty),
             Rvalue::CallableObjectAssign {
                 callable,
                 props,
@@ -971,28 +1064,44 @@ impl FunctionEmitter<'_> {
             Rvalue::CollectionIterator {
                 op,
                 set,
+                checked,
                 collection,
-            } => self.collection_iterator_expr(*op, *set, collection),
-            Rvalue::ListIterator { list } => self.list_iterator_expr(list),
-            Rvalue::CollectionLen { collection, .. } => {
-                let collection_text = self.operand_expr(collection)?;
-                Ok(RustExpr::atom(format!(
-                    "({collection}.smelt_live_len() as f64)",
-                    collection = collection_text.delimited()
-                )))
+            } => self.collection_iterator_expr(*op, *set, *checked, collection),
+            Rvalue::ListIterator { op, list } => self.list_iterator_expr(*op, list, dest_ty),
+            // The steps of a built-in iterator, which cannot throw.
+            Rvalue::GeneratorNext { builtin: true, .. }
+            | Rvalue::GeneratorCollect { builtin: true, .. }
+            | Rvalue::GeneratorTake { builtin: true, .. } => {
+                self.builtin_iterator_step_expr(value, dest_ty)
             }
+            Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
+                "{} != usize::MAX",
+                self.operand_expr(position)?.as_binary_operand()
+            ))),
+            Rvalue::CollectionNext {
+                collection,
+                after,
+                unwritten,
+                ..
+            } => self.collection_next_expr(collection, after.as_ref(), *unwritten),
             Rvalue::CollectionAt {
                 op,
                 set,
                 collection,
                 index,
-            } => self.collection_at_expr(*op, *set, collection, index),
+                unwritten,
+            } => self.collection_at_expr(*op, *set, collection, index, *unwritten),
             Rvalue::StringSplit {
                 haystack,
                 separator,
                 limit,
             } => self.string_split_expr(haystack, separator, limit.as_ref(), dest_ty),
             Rvalue::StringChars { haystack } => self.string_chars_expr(haystack, dest_ty),
+            Rvalue::PyStrByteLen { text } => self.py_str_byte_len_expr(text),
+            Rvalue::PyStrCharAt { text, byte } => self.py_str_char_at_expr(text, byte),
+            Rvalue::PyStrSlice { text, start, end } => {
+                self.py_str_slice_expr(text, start.as_ref(), end.as_ref())
+            }
             Rvalue::StringJoin { items, separator } => self.string_join_expr(items, separator),
             Rvalue::JsonStringify {
                 value: json_value,
@@ -1004,6 +1113,10 @@ impl FunctionEmitter<'_> {
                 global,
                 value: stored,
             } => self.global_set_expr(*global, stored, dest_ty),
+            Rvalue::GlobalTextPush { global, piece } => Ok(RustExpr::atom(format!(
+                "{{ {} }}",
+                self.global_text_push_statement(*global, piece)?
+            ))),
             Rvalue::DateNow => self.date_now_expr(dest_ty),
             Rvalue::DateSetNow { timestamp } => self.date_set_now_expr(timestamp, dest_ty),
             Rvalue::DateResetNow => self.date_reset_now_expr(dest_ty),

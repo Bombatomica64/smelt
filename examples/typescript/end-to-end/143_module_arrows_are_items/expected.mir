@@ -118,37 +118,30 @@ fn join (FuncId(4)) -> String
   locals
     %0 param head: String
     %1 param rest: List<String>
-    %2 temp: Float
+    %2 temp: usize
     %3 temp: Bool
-    %4 temp: Bool
-    %5 temp: Bool
-    %6 temp: Bool
-    %7 temp: String
+    %4 temp: String
+    %5 temp: String
+    %6 temp: String
+    %7 temp: List<String>
     %8 temp: String
     %9 temp: String
-    %10 temp: List<String>
-    %11 temp: String
-    %12 temp: String
   bb0:
-    %2 = len copy %1
-    %3 = copy %2 != 0.0
-    %4 = numeric_is_nan move %2
-    %5 = !move %4
-    %6 = move %3 && move %5
-    switch move %6 ? bb1 : bb2
+    %3 = is_not_empty copy %1
+    switch move %3 ? bb1 : bb2
   bb1:
-    %8 = "" + move %0
-    %9 = move %8 + "/"
-    %10 = list_slice copy %1, 1.0, _
-    %11 = call fn4(copy %1[0.0], move %10) -> bb3
+    %5 = "" + move %0
+    %6 = move %5 + "/"
+    %7 = list_slice copy %1, 1.0, _
+    %8 = call fn4(copy %1[0.0], move %7) -> bb3
   bb2:
-    %7 = move %0
+    %4 = move %0
     goto bb4
   bb3:
-    %7 = move %9 + move %11
+    %4 = move %6 + move %8
     goto bb4
   bb4:
-    return move %7
+    return move %4
 
 fn scan__module_main (FuncId(5)) -> Optional<String>
   locals
@@ -306,10 +299,10 @@ fn bump (FuncId(6)) -> Float
     %1 temp: Float
     %2 temp: Float
   bb0:
-    %1 = call fn2(copy %0.field35, 2.0) -> bb1
+    %1 = call fn2(copy %0.field8, 2.0) -> bb1
   bb1:
-    %0.field35 = move %1
-    %2 = call fn2(copy %0.field35) -> bb2
+    %0.field8 = move %1
+    %2 = call fn2(copy %0.field8) -> bb2
   bb2:
     return move %2
 
@@ -322,7 +315,7 @@ fn __smelt_get_label (FuncId(7)) -> String
     %4 temp: List<String>
     %5 temp: String
   bb0:
-    %1 = primitive_cast_string copy %0.field35
+    %1 = primitive_cast_string copy %0.field8
     %2 = call fn3(4.0) -> bb1
   bb1:
     %3 = primitive_cast_string move %2
@@ -337,7 +330,7 @@ fn reply (FuncId(8)) -> Response | Future<Response>
     %1 temp: String
     %2 temp: Response
   bb0:
-    %1 = "ok:" + copy %0.field35
+    %1 = "ok:" + copy %0.field8
     %2 = call fn1(move %1, 201.0) -> bb1
   bb1:
     return move %2
@@ -347,7 +340,7 @@ fn new (FuncId(9)) -> Counter
     %0 user this: Counter
   bb0:
     %0 = struct0 {}
-    %0.field35 = 0.0
+    %0.field8 = 0.0
     return move %0
 
 async fn main (FuncId(10)) -> None throws

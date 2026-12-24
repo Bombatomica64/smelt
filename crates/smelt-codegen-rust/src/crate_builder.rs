@@ -309,7 +309,8 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                 HirOrigin::ClassConstructor { .. }
                     | HirOrigin::ClassMethod { .. }
                     | HirOrigin::ClassStaticMethod { .. }
-            ) {
+            ) || crate::startup::is_left_out(mir, function)
+            {
                 continue;
             }
             let mut emitter = FunctionEmitter::new(mir, context, function)?;
@@ -638,16 +639,23 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
         }
         let throws = crate::startup::startup_throws(mir, self.context, None);
         let calls = crate::startup::startup_calls(mir, self.context, None, throws)?;
+        let start = format!(
+            "{}{}",
+            crate::startup::output_check(self.context),
+            crate::startup::print_scope(self.context)
+        );
+        let end = crate::startup::print_end(self.context);
         if throws {
             self.out.push_str(&format!(
-                "\nfn main() -> Result<(), {}> {{\n{calls}Ok(())\n}}\n",
+                "\nfn main() -> Result<(), {}> {{\n{start}{calls}{end}Ok(())\n}}\n",
                 crate::thrown::ERROR_BOX
             ));
         } else if calls.is_empty() {
             // A library: the manifest runs no module.
             self.out.push_str("\nfn main() {}\n");
         } else {
-            self.out.push_str(&format!("\nfn main() {{\n{calls}}}\n"));
+            self.out
+                .push_str(&format!("\nfn main() {{\n{start}{calls}{end}}}\n"));
         }
         Ok(())
     }

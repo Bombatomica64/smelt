@@ -408,6 +408,7 @@ impl ModuleBuilder<'_> {
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::ListCallback {
                 op,
+                walk: smelt_hir::ListWalk::Iterator,
                 list,
                 callback: callback.expr,
             },
@@ -462,7 +463,7 @@ impl ModuleBuilder<'_> {
         let acc = body.push_expr(HirExpr { kind: ExprKind::Local(acc_local), ty: list_ty, span });
         let push = body.push_expr(HirExpr { kind: ExprKind::ListPush { list: acc, item: pair }, ty: none_ty, span });
         body.push_stmt_to_block(loop_body, HirStmt::Expr(push));
-        body.push_stmt_to_block(outer, HirStmt::For { pat: pair_pat, iter: enumerated, body: loop_body });
+        body.push_stmt_to_block(outer, HirStmt::For { pat: pair_pat, iter: enumerated, body: loop_body, walk: smelt_hir::ListWalk::Iterator });
         let tail = body.push_expr(HirExpr { kind: ExprKind::Local(acc_local), ty: list_ty, span });
         let outer_idx = usize::try_from(outer.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[outer_idx].tail = Some(tail);
@@ -706,17 +707,19 @@ impl ModuleBuilder<'_> {
             iter
         } else {
             let raw_iter = self.expression(&generator.iter, body)?;
-            self.for_iterable(raw_iter, body)
+            self.walked_iterable(&generator.iter, raw_iter, body)
         };
         let iter_ty = Self::expr_ty(body, iter);
-        let Some(item_ty) = self.iter_item_type(iter_ty) else {
+        let Some(item_ty) = self.iter_item_type(iter_ty, self.span(generator.iter.range()))? else {
             return Err(SmeltError::unsupported(
                 self.span(generator.iter.range()),
                 "comprehensions can only iterate over a list, set, dict, or string",
             ));
         };
         let pat = self.binding_pattern_from_target(&generator.target, body, Some(item_ty))?;
-        let is_generator = matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
+        // A walk over a `dict` or `set` is a `for` loop, not an object to resume.
+        let is_walk = usize::try_from(iter.0).ok().and_then(|index| body.exprs.get(index)).is_some_and(|expr| matches!(expr.kind, ExprKind::CollectionIterator { .. }));
+        let is_generator = !is_walk && matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
         Ok(ComprehensionLevel { pat, iter, ifs: &generator.ifs, generator: is_generator })
     }
 
@@ -782,6 +785,7 @@ impl ModuleBuilder<'_> {
                 pat: level.pat,
                 iter: level.iter,
                 body: loop_body,
+                walk: smelt_hir::ListWalk::Iterator,
             },
         );
         Ok(())

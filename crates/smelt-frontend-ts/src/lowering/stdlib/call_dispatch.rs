@@ -215,6 +215,7 @@ impl<'builder> ModuleBuilder<'builder> {
         }
         // A frozen array refuses `push`/`pop`/`sort`.. (`object_integrity`).
         self.guard_list_mutator_call(call, body)?;
+        self.refuse_tuple_mutator_call(call, body)?;
         let receiver = match &call.callee {
             Expression::StaticMemberExpression(member) => Some(&member.object),
             _ => None,
@@ -496,9 +497,15 @@ impl<'builder> ModuleBuilder<'builder> {
         if let Expression::StaticMemberExpression(member) = &call.callee
             && let Expression::Identifier(object) = &member.object
             && self.names_host(object.name.as_str(), "console")
-            && matches!(member.property.name.as_str(), "log" | "warn" | "error")
+            && matches!(
+                member.property.name.as_str(),
+                "log" | "info" | "debug" | "warn" | "error"
+            )
         {
             return self.console_output_call(call, member, body);
+        }
+        if let Some(expr) = self.process_stream_write_call(call, body)? {
+            return Ok(expr);
         }
         if let Some(expr) = self.callable_static_member_call(call, body)? {
             return Ok(expr);
@@ -784,6 +791,7 @@ impl<'builder> ModuleBuilder<'builder> {
         {
             return self.namespace_member_call(call, body);
         }
+        let erased_receiver = self.checked_method_receiver(call, body)?;
         self.receiver_frames.push(ReceiverFrame::of(call));
         let lowered = match self.dispatched_receiver_owns_member(call, body) {
             Ok(false) => Self::builtin_call_handlers()
@@ -794,7 +802,57 @@ impl<'builder> ModuleBuilder<'builder> {
             Err(error) => Err(error),
         };
         self.receiver_frames.pop();
+        // The generic call reads the member, which throws by itself.
+        if let (Ok(None), Some((node, receiver))) = (&lowered, erased_receiver)
+            && let Some(slot) = self.kept_receivers.last_mut()
+        {
+            *slot = Some(KeptReceiver {
+                node,
+                expr: receiver,
+                exprs_after: body.exprs.len(),
+            });
+        }
         lowered
+    }
+
+    /// Lowers the receiver of a method call on an ERASED value for the builtin
+    /// handlers, checked to have the method (`ExprKind::MethodReceiver`), and
+    /// answers its node and the value without the check.
+    ///
+    /// A handler turns the call into an operation (`split`, `getTime`) that
+    /// reads no member, so for `undefined`, or a value with no such method, it
+    /// would answer something where JavaScript throws. The name decides what the
+    /// handler emits, so the one check here covers every one of them.
+    fn checked_method_receiver(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<(usize, smelt_hir::ExprId)>, SmeltError> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return Ok(None);
+        };
+        if self.imported_utility_object(&member.object)
+            || !self.receiver_is_statically_erased(&member.object, body)
+        {
+            return Ok(None);
+        }
+        let receiver = self.expression(&member.object, body)?;
+        let ty = Self::expr_ty(body, receiver);
+        if self.ctx.krate.types.get(ty) != Some(&Type::Unknown) {
+            self.keep_receiver(&member.object, receiver, body);
+            return Ok(None);
+        }
+        let checked = body.push_expr(Expr {
+            kind: ExprKind::MethodReceiver {
+                receiver,
+                method: member.property.name.as_str().to_owned(),
+                callee: super::present_callee::callee_text(&call.callee, &self.source),
+            },
+            ty,
+            span: self.span(member.object.span().start, member.object.span().end),
+        });
+        self.keep_receiver(&member.object, checked, body);
+        Ok(Some((std::ptr::from_ref(&member.object).addr(), receiver)))
     }
 
     /// Whether the value a member call dispatches on declares that member.
@@ -974,10 +1032,10 @@ impl<'builder> ModuleBuilder<'builder> {
         }
         match object {
             Expression::StaticMemberExpression(member) => {
-                self.receiver_is_statically_erased(&member.object, body)
+                self.member_is_statically_erased(member.span, &member.object, body)
             }
             Expression::ComputedMemberExpression(member) => {
-                self.receiver_is_statically_erased(&member.object, body)
+                self.member_is_statically_erased(member.span, &member.object, body)
             }
             Expression::ParenthesizedExpression(paren) => {
                 self.receiver_is_statically_erased(&paren.expression, body)
@@ -991,6 +1049,25 @@ impl<'builder> ModuleBuilder<'builder> {
             }
             _ => false,
         }
+    }
+
+    /// Whether the member of `owner` at `span` is erased: `owner` is, or it is a
+    /// string-keyed record whose member is `any` in the source (`bag.items` of
+    /// `bag: { items: any }`). A record of mixed members has erased values too,
+    /// but the source knows what each member is, and its handler types the call.
+    fn member_is_statically_erased(
+        &mut self,
+        span: oxc::span::Span,
+        owner: &Expression<'_>,
+        body: &Body,
+    ) -> bool {
+        if let Some(owner_ty) = self.static_receiver_type(owner, body)
+            && let Some(Type::Dict(_, value)) = self.ctx.krate.types.get(owner_ty)
+        {
+            return self.ctx.krate.types.get(*value) == Some(&Type::Unknown)
+                && self.checker_types_as_erased(span.start, span.end);
+        }
+        self.receiver_is_statically_erased(owner, body)
     }
 
     /// Normalize a global-alias namespace call and re-dispatch it stripped.

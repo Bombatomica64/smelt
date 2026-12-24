@@ -113,7 +113,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// The initializer of `local` in `body`, when a `let` binds it directly.
-    fn local_initializer(body: &smelt_hir::Body, local: LocalId) -> Option<ExprId> {
+    pub(in crate::lowering) fn local_initializer(
+        body: &smelt_hir::Body,
+        local: LocalId,
+    ) -> Option<ExprId> {
         body.stmts.iter().find_map(|stmt| match stmt {
             Stmt::Let {
                 pat,

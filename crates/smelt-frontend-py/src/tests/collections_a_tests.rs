@@ -210,7 +210,7 @@ text: str = json.dumps(values, sort_keys=True)
     let unsupported_key = lower_errors(
         py!(r#"
 import json
-values: dict[int, str] = {1: "a"}
+values: dict[float, str] = {1.5: "a"}
 text: str = json.dumps(values)
 "#),
         &mut ctx,
@@ -420,7 +420,7 @@ last_text: str = word[-3:]
         .count();
     let string_slices = code
         .exprs()
-        .filter(|expr| matches!(expr.kind, ExprKind::StringSlice { .. }))
+        .filter(|expr| matches!(expr.kind, ExprKind::PyStrSlice { .. }))
         .count();
     ensure_eq(&list_slices, &4, "list slice count")?;
     ensure_eq(&string_slices, &4, "string slice count")?;

@@ -35,6 +35,9 @@ mod expr;
 mod generics;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
 mod late_check;
+mod object_conversion;
+/// The order in which one operation evaluates its operands.
+mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
@@ -116,7 +119,15 @@ struct LoweredFunction {
     handler_marks: scope::HandlerMarks,
     /// The [`scope::HandlerMarks`] of every closure in `closures`.
     closure_handler_marks: Vec<(ClosureId, scope::HandlerMarks)>,
+    /// The [`NarrowedReads`] of the body itself.
+    narrowed_reads: NarrowedReads,
+    /// The [`NarrowedReads`] of every closure in `closures`.
+    closure_narrowed_reads: Vec<(ClosureId, NarrowedReads)>,
 }
+
+/// The temporaries of one body that hold a read of a member at a type narrower
+/// than it is declared, each with the declared type.
+type NarrowedReads = Vec<(LocalId, TypeId)>;
 
 /// What lowering knows about the bodies it produced that the MIR does not
 /// record, for the finalization passes.
@@ -124,6 +135,8 @@ struct LoweredFunction {
 struct LoweringFacts {
     /// The handler each statement of each body was lowered under.
     handler_marks: HashMap<crate::BodyOwner, scope::HandlerMarks>,
+    /// The narrowed member reads of each body (`passes::wide_reads`).
+    narrowed_reads: HashMap<crate::BodyOwner, NarrowedReads>,
     /// The functions that are module bodies (the top level of a source file).
     module_bodies: HashSet<FuncId>,
 }
@@ -144,46 +157,73 @@ impl LoweringFacts {
                 .map(|(closure, marks)| (crate::BodyOwner::Closure(closure), marks)),
         );
     }
+
+    /// Keeps the narrowed reads of one lowered function and its closures.
+    fn record_narrowed(
+        &mut self,
+        id: FuncId,
+        reads: NarrowedReads,
+        closures: Vec<(ClosureId, NarrowedReads)>,
+    ) {
+        self.narrowed_reads
+            .insert(crate::BodyOwner::Function(id), reads);
+        self.narrowed_reads.extend(
+            closures
+                .into_iter()
+                .map(|(closure, own)| (crate::BodyOwner::Closure(closure), own)),
+        );
+    }
 }
 
 /// Mapping from HIR function-item ids to their assigned MIR [`FuncId`]s.
 type FunctionIds = HashMap<smelt_hir::ItemId, FuncId>;
 
-/// Original place and temporary local used for collection mutation writeback.
-///
-/// The third field is the place's own type when the receiver was asserted at
-/// another one (`(xs as number[]).push(9)` on an `unknown[]`): the temporary
-/// is then a converted copy, and the writeback replaces the place's elements
-/// in place rather than rebinding it (see `write_back_mutation_receiver`).
-type MutationWriteback = Option<(Place, LocalId, Option<TypeId>)>;
+/// Where the temporary a collection mutation ran on is stored back to.
+struct MutationWriteback {
+    /// The place the temporary was read from.
+    place: Place,
+    /// The temporary.
+    local: LocalId,
+    /// The place's own type when the receiver was asserted at another one
+    /// (`(xs as number[]).push(9)` on an `unknown[]`): the temporary can then be
+    /// a converted copy (see `write_back_mutation_receiver`).
+    asserted_from: Option<TypeId>,
+    /// The copies the place itself is rooted in.
+    outer: PlaceWritebacks,
+}
 
 /// Lowered collection mutation receiver and its optional writeback.
-type LoweredMutationReceiver = (Operand, MutationWriteback);
+type LoweredMutationReceiver = (Operand, Option<MutationWriteback>);
 
-/// Copies of PROJECTED assignment receivers that a place write must commit back,
-/// outermost first.
+/// Copies of PROJECTED assignment receivers a place write may have to commit
+/// back, outermost first.
 ///
-/// A MIR place is rooted at a local, so `a.b[i] = v` materializes `a.b` into a
-/// temporary and writes through that. Whether the write reaches `a` then depends
-/// on the receiver's REPRESENTATION: a Smelt collection handle (`SmeltList`,
-/// `SmeltRecord`, a reference class) shares its storage across clones, so the
-/// write lands in the original, while a value representation (a plain
-/// `HashMap`/`Vec` field, a value-class struct) is deep-copied and the write is
-/// silently lost -- with no rustc error, because the generated code type-checks
-/// perfectly. MIR cannot tell the two apart: which Rust type a `Dict`/`List`
-/// becomes is a codegen representation choice.
+/// A MIR place is rooted at a local, so `a.b[i] = v` copies `a.b` into a
+/// temporary and writes through that. A shared handle
+/// ([`crate::shared_storage::is_shared_handle`]) takes the write in the storage
+/// `a.b` shares with it, and must NOT be stored back: `v` may have put another
+/// object into `a.b`, which the store would undo. A plain value (a tuple) took
+/// the write in the copy alone, so the copy is stored back into the place it was
+/// read from. Each level of a nested receiver (`a.b.c[i] = v`) has one entry;
+/// they are committed innermost first, up to the first handle, which everything
+/// outside it already shares.
 ///
-/// So the assignment path does what the collection-mutation path already does
-/// (`lower_mutation_receiver`): it records the projection it copied and stores
-/// the temporary back through it once the write has been emitted. Correct for
-/// both representations -- committing a handle stores an equal handle, and
-/// committing a value commits the copy -- and it needs no answer to the
-/// representation question. Nested receivers (`a.b.c[i] = v`) push one entry per
-/// level and are replayed INNERMOST FIRST, so each level commits into a base
-/// that is itself still live.
-///
-/// See `hono-h31-projected-receiver-writeback.md` (in git history).
+/// A read that converts what it hands out ([`ReadConversion`])
+/// gives a copy even of a handle, so that copy is stored back too.
 type PlaceWritebacks = Vec<(WritebackTarget, LocalId)>;
+
+/// Whether reading a field or an element converts it, so that the handle read is
+/// a copy of the object and not the object itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadConversion {
+    /// The read answers the stored handle.
+    Never,
+    /// It depends on the object ([`crate::shared_storage::may_be_view`]).
+    ThroughView,
+    /// An erased value converts what it hands out: a plain object is erased
+    /// anew on each read, and a typed read rebuilds the container.
+    Always,
+}
 
 /// Where a receiver copy commits back to once the write through it is done.
 #[derive(Debug, Clone)]
@@ -284,6 +324,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
+    mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
     mir.constructible_function_items = krate
         .constructible_functions
         .iter()
@@ -295,7 +336,12 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .iter()
         .map(|module| (module.source.file, module.source.path.clone()))
         .collect();
-    let volatile = volatile_locals::VolatileLocals::of(krate);
+    let languages = index_source_languages(krate);
+    let volatile = volatile_locals::VolatileLocals::of(
+        krate,
+        |span| context::language_of(&languages, span),
+        mir.objects_convert_themselves,
+    );
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
@@ -344,10 +390,15 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
 
     let mut slots = function_slots::FunctionSlots::default();
     let item_functions = assign_function_ids(krate, &mut slots)?;
+    mir.private_functions = krate
+        .private_functions
+        .iter()
+        .filter_map(|item| item_functions.get(item).copied())
+        .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
-    let languages = index_source_languages(krate);
     let rebound_host_classes = rebound_host_classes(krate);
     let tables = LoweringTables {
+        objects_convert_themselves: mir.objects_convert_themselves,
         item_functions: &item_functions,
         volatile_locals: &volatile,
         global_ids: &global_ids,
@@ -479,6 +530,8 @@ struct LoweringTables<'hir> {
     /// Source language of every file in the crate, keyed by the `FileId` that
     /// each expression's span carries.
     languages: &'hir HashMap<smelt_hir::FileId, smelt_hir::Language>,
+    /// See [`Mir::objects_convert_themselves`].
+    objects_convert_themselves: bool,
     /// Host classes the crate reassigns; see `LoweringCtx::rebound_host_classes`.
     rebound_host_classes: &'hir HashSet<smelt_hir::Symbol>,
 }
@@ -829,6 +882,7 @@ fn lower_item_functions(
             global_ids: tables.global_ids,
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
+            objects_convert_themselves: tables.objects_convert_themselves,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
@@ -862,6 +916,11 @@ fn lower_item_functions(
                     function_id,
                     lowered.handler_marks,
                     lowered.closure_handler_marks,
+                );
+                facts.record_narrowed(
+                    function_id,
+                    lowered.narrowed_reads,
+                    lowered.closure_narrowed_reads,
                 );
                 if let Err(error) = slots.fill(function_id, lowered.function) {
                     errors.push(error);
@@ -928,6 +987,7 @@ fn lower_module_bodies(
             global_ids: tables.global_ids,
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
+            objects_convert_themselves: tables.objects_convert_themselves,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
@@ -954,8 +1014,11 @@ fn lower_module_bodies(
                 closures,
                 handler_marks,
                 closure_handler_marks,
+                narrowed_reads,
+                closure_narrowed_reads,
             }) => {
                 facts.record(function_id, handler_marks, closure_handler_marks);
+                facts.record_narrowed(function_id, narrowed_reads, closure_narrowed_reads);
                 facts.module_bodies.insert(function_id);
                 // An async module body awaits, and a statement-form await is
                 // emitted as `future.await?` -- so the entry point's signature
@@ -966,6 +1029,7 @@ fn lower_module_bodies(
                 // gain) but leaves the one function whose signature is decided
                 // here unmarked.
                 function.can_throw = function.can_throw || function.is_async;
+                function.is_module_body = true;
                 mir.closures.extend(closures);
                 if let Err(error) = slots.fill(function_id, function) {
                     errors.push(error);
@@ -988,10 +1052,24 @@ fn lower_module_bodies(
 ///
 /// The throwing fixpoint did not converge within its round cap.
 fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(), LowerError> {
+    // Requires: nothing. Establishes: no branch is on a literal, except the
+    // exit test of an infinite loop, so no analysis below follows an arm that
+    // never runs. Block ids and statement positions stay as `facts` hold them.
+    crate::reachability::settle_literal_branches(mir);
+    // Requires: every body lowered. Establishes: a narrowed member read whose
+    // uses all accept its declared type has that type, and checks nothing. It
+    // appends to blocks only, so the positions `facts` recorded still hold.
+    passes::wide_reads::keep_declared_types(mir, facts);
     // Requires: every body lowered, with the statement positions `facts`
-    // recorded (nothing has rewritten a body yet). Establishes: a use of a list
-    // inside a `try` that may find a foreign value is preceded by a `ListCheck`,
-    // and `facts` hold for the blocks it split.
+    // recorded. Establishes: every default value of a record ends, a constructor's
+    // settled fields are in its struct literal, a read of a field that may be unset
+    // is an optional or preceded by a check that can throw, and `facts` hold for
+    // the statements and blocks it added. First, because it changes the types of
+    // fields and of the locals that hold what was read from them.
+    passes::unset_fields::store_unset_fields(mir, facts)?;
+    // Requires: every body lowered, with the statement positions `facts` hold.
+    // Establishes: a use of a list inside a `try` that may find a foreign value
+    // is preceded by a `ListCheck`, and `facts` hold for the blocks it split.
     passes::list_checks::check_list_reads(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: a member read
     // of an erased value inside a `try` has the handler's unwind edge, and
@@ -1003,6 +1081,12 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // every read of one the analysis cannot prove assigned is preceded by a
     // `BindingCheck`, which can throw -- so it runs before the throwing fixpoint.
     passes::unbound_bindings::check_unbound_bindings(mir, facts)?;
+    // Requires: no later pass reads the statement positions `facts` hold, which
+    // this one shifts. Establishes: a step of a loop over a Python `dict` or
+    // `set` can throw only when the loop may resize it -- so it runs before the
+    // throwing fixpoint -- and a loop that does not write its collection walks
+    // the storage.
+    passes::walk_checks::settle_unwritten_walks(mir);
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

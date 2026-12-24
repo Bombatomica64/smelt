@@ -55,6 +55,7 @@ pub mod source;
 #[cfg(feature = "compiled")]
 #[allow(
     unused_imports,
+    unused_macros,
     unused_variables,
     unused_mut,
     unused_doc_comments,
@@ -91,6 +92,7 @@ mod runtime {
     include!("runtime/accessor.rs");
     include!("runtime/presence.rs");
     include!("runtime/json_extras.rs");
+    include!("runtime/stray.rs");
     include!("runtime/array.rs");
     include!("runtime/bigint.rs");
     include!("runtime/binding.rs");
@@ -104,6 +106,7 @@ mod runtime {
     include!("runtime/clock.rs");
     include!("runtime/cycle_collector.rs");
     include!("runtime/console_inspect.rs");
+    include!("runtime/console_object.rs");
     include!("runtime/conversions.rs");
     include!("runtime/crypto.rs");
     include!("runtime/date.rs");
@@ -126,6 +129,7 @@ mod runtime {
     include!("runtime/identity.rs");
     include!("runtime/js_map.rs");
     include!("runtime/live_container.rs");
+    include!("runtime/list_link.rs");
     include!("runtime/js_set.rs");
     include!("runtime/js_string.rs");
     include!("runtime/js_null.rs");
@@ -144,6 +148,7 @@ mod runtime {
     include!("runtime/property_access.rs");
     include!("runtime/record.rs");
     include!("runtime/reflection.rs");
+    include!("runtime/py_print.rs");
     include!("runtime/py_repr.rs");
     include!("runtime/py_exception.rs");
     include!("runtime/py_int.rs");
@@ -157,6 +162,8 @@ mod runtime {
     include!("runtime/py_collections.rs");
     include!("runtime/regexp.rs");
     include!("runtime/regexp_match.rs");
+    include!("runtime/slots.rs");
+    include!("runtime/py_walk.rs");
     include!("runtime/sqlite.rs");
     include!("runtime/string_to_number.rs");
     include!("runtime/strings.rs");
@@ -201,5 +208,19 @@ mod runtime {
         use super::*;
 
         include!("runtime_properties.rs");
+    }
+    /// Loops over a collection that changes while they run, in the same scope.
+    #[cfg(test)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        clippy::indexing_slicing,
+        reason = "the keys are small whole numbers, and a bad index is a failed test"
+    )]
+    mod collection_walks {
+        use super::*;
+
+        include!("collection_walk_tests.rs");
     }
 }

@@ -52,16 +52,26 @@ impl ModuleBuilder<'_> {
         let arm_expr = self.with_immediate_updates(|this| {
             this.with_stmt_block(arm_block, |this| lower(this, body))
         })?;
-        if body.blocks[arm_block.0 as usize].stmts.is_empty() {
-            return Ok(arm_expr);
+        Ok(Self::block_value(arm_block, arm_expr, span, body))
+    }
+
+    /// `value` behind the statements of `block`, or alone where it has none.
+    pub(in crate::lowering) fn block_value(
+        block: smelt_hir::BlockId,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if body.blocks[block.0 as usize].stmts.is_empty() {
+            return value;
         }
-        body.blocks[arm_block.0 as usize].tail = Some(arm_expr);
-        let ty = Self::expr_ty(body, arm_expr);
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::Block(arm_block),
+        body.blocks[block.0 as usize].tail = Some(value);
+        let ty = Self::expr_ty(body, value);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
             ty,
             span,
-        }))
+        })
     }
 
     /// Lower a TypeScript conditional expression when it appears outside normal expression nodes.
@@ -124,6 +134,10 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(then_ty),
             Some(Type::String | Type::Float | Type::Int | Type::Bool)
         );
+        // `const l: { x: number } = c ? cursor : { x: 1.5 }`: an int32 record
+        // must not type the other arm. The whole is what was asked for, and
+        // both arms are seen as that.
+        let number_view = type_hint.filter(|hint| self.int32_narrower_than(then_ty, *hint));
         let branch_hint = if self
             .ctx
             .krate
@@ -133,6 +147,7 @@ impl ModuleBuilder<'_> {
             || self.function_returns_never(then_ty)
             || alternate_has_own_shape
             || then_is_primitive
+            || number_view.is_some()
         {
             type_hint
         } else if self.match_array_absences(then_ty).is_some() {
@@ -140,7 +155,7 @@ impl ModuleBuilder<'_> {
             // a match.
             Some(self.match_array_view_type())
         } else {
-            Some(then_ty)
+            self.operand_hint(&conditional.alternate, then_ty)
         };
         let else_narrowing = self.inverse_guard_narrowing(&conditional.test, body);
         let else_expr = self.with_narrowing(else_narrowing, |this| {
@@ -149,14 +164,26 @@ impl ModuleBuilder<'_> {
             })
         });
         let else_expr = else_expr?;
-        let ty = self.ternary_branch_type(
-            body,
-            then_expr,
-            else_expr,
-            type_hint,
-            conditional.span.start,
-            conditional.span.end,
-        )?;
+        let else_ty = Self::expr_ty(body, else_expr);
+        // Only where that can hold what the other arm gives. Otherwise the arms
+        // join as any others do, and the int32 record enters as itself.
+        let whole_view = match number_view {
+            Some(view) => self.view_holding(view, else_ty),
+            None => type_hint
+                .filter(|hint| self.int32_narrower_than(else_ty, *hint))
+                .and_then(|view| self.view_holding(view, then_ty)),
+        };
+        let ty = match whole_view {
+            Some(view) => view,
+            None => self.ternary_branch_type(
+                body,
+                then_expr,
+                else_expr,
+                type_hint,
+                conditional.span.start,
+                conditional.span.end,
+            )?,
+        };
         Ok(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
@@ -203,6 +230,42 @@ impl ModuleBuilder<'_> {
         }
         members.dedup();
         self.ctx.krate.types.intern(Type::Union(members))
+    }
+
+    /// The join of an optional class instance with an arm of another type: the
+    /// union of what the two hold when present, with the absences of both.
+    /// `c ? part : text` over `Part | null` and `string` is
+    /// `Part | string | null`.
+    ///
+    /// `None` when neither arm is optional, or neither holds a class that has a
+    /// Rust type of its own.
+    fn optional_class_arm_join(
+        &mut self,
+        then_ty: smelt_hir::TypeId,
+        else_ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let types = &self.ctx.krate.types;
+        let (then_base, then_undefined, then_null) =
+            smelt_hir::type_normalize::peel_optional(types, then_ty);
+        let (else_base, else_undefined, else_null) =
+            smelt_hir::type_normalize::peel_optional(types, else_ty);
+        let absent = then_undefined || then_null || else_undefined || else_null;
+        let erased = [then_base, else_base]
+            .iter()
+            .any(|&base| types.get(base) == Some(&Type::Unknown));
+        let class = [then_base, else_base]
+            .iter()
+            .any(|&base| self.declared_class_type(base) || self.concrete_stdlib_class_type(base));
+        if !absent || erased || !class {
+            return None;
+        }
+        let union = self.union_of_branch_types(then_base, else_base);
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            union,
+            then_undefined || else_undefined,
+            then_null || else_null,
+        ))
     }
 
     /// Whether `ty` is a function type whose declared return is `never`.
@@ -452,6 +515,8 @@ impl ModuleBuilder<'_> {
             // opaque unresolved name — and would unify a
             // `Headers`/`Headers | undefined` join to `String`.
             unified
+        } else if let Some(joined) = self.optional_class_arm_join(then_ty, else_ty) {
+            joined
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             then_ty
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {
@@ -462,6 +527,13 @@ impl ModuleBuilder<'_> {
         } else if matches!(self.ctx.krate.types.get(else_ty), Some(Type::Union(items)) if items.contains(&then_ty))
         {
             else_ty
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
+            strings
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)
@@ -513,13 +585,15 @@ impl ModuleBuilder<'_> {
             // counts a bare type parameter as string-compatible (for `+`),
             // which joined the two to `String` and converted the `T` arm.
             joined
-        } else if self.is_string_compatible_type(then_ty)
-            && (self.is_string_compatible_type(else_ty)
-                || self.union_has_string_compatible_member(else_ty))
-            || self.is_string_compatible_type(else_ty)
-                && self.union_has_string_compatible_member(then_ty)
+        } else if let Some(strings) =
+            self.string_join(then_ty, else_ty, oxc::span::Span::new(start, end))
         {
-            self.ctx.krate.types.intern(Type::String)
+            strings
+        } else if self.is_string_compatible_type(then_ty) && self.is_string_compatible_type(else_ty)
+        {
+            // An erased value, a type parameter or a union with one string arm
+            // beside another such: either can be something else than a string.
+            self.either_type(then_ty, else_ty)
         } else if matches!(self.ctx.krate.types.get(then_ty), Some(Type::Dict(_, _)))
             && matches!(self.ctx.krate.types.get(else_ty), Some(Type::Dict(_, _)))
         {
@@ -688,6 +762,13 @@ impl ModuleBuilder<'_> {
             // `unknown`.
             let item_ty = self.unify_conditional_list_item_type(then_item, else_item);
             Ok(self.ctx.krate.types.intern(Type::List(item_ty)))
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
+            Ok(strings)
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)

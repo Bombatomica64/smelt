@@ -9,6 +9,3 @@ entries = ["main.ts"]
 target = "./dist"
 crate-name = "record_pipeline"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"

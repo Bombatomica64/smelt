@@ -1,0 +1,302 @@
+// Values a view left in a property its record's field cannot hold.
+//
+// TypeScript lets `function rename(o: { v: number | string }) { o.v = "s"; }`
+// take a `{ v: number }`. The object then holds the string: every view that
+// declares the property wide enough reads it, `JSON.stringify` writes it, and
+// the record's own `f64` field cannot. Such a value is kept beside the object's
+// cell, in the table its erased views already use for one (`live_view.rs`,
+// `SmeltOpenShape::extras`), so it belongs to the object and not to a view.
+//
+// A typed read of the property while it is there throws a `TypeError`: the
+// expression's type has no way to answer the value the object holds. A typed
+// write puts the property back in its field.
+//
+// Only the properties a program can leave in that state ask these functions
+// (`crate::stray_storage` in the code generator).
+
+// @smelt:item smelt_stray_get when strays
+impl<V: 'static> SmeltAddressTable<V> {
+    //~ The metadata of the allocation at `key`, to change.
+    fn get_mut(&mut self, key: usize) -> Option<&mut V> { self.entries.get_mut(&key).map(|entry| entry.value_mut()) }
+}
+/// What the property `key` of the object at `address` holds in place of its
+/// field's value: `Some(None)` when a view deleted it.
+#[allow(clippy::option_option)]
+fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
+    smelt_open_shape_read(address, |shape| {
+        if let Some((_, value)) = shape.extras.iter().find(|(name, _)| name.as_js_str() == key) { return Some(Some(value.clone())); }
+        shape.deleted.iter().any(|name| name.as_js_str() == key).then_some(None)
+    })
+    .flatten()
+}
+// @smelt:item-end
+
+// @smelt:item smelt_stray_refuse when refuses_held_values
+/// `held` as an error names it: a number by its value, anything else by its
+/// kind. `None` is a missing property.
+fn smelt_held_text(held: Option<&SmeltUnknown>) -> String {
+    match held {
+        None | Some(SmeltUnknown::Undefined) => "undefined".to_owned(),
+        Some(SmeltUnknown::Null) => "null".to_owned(),
+        Some(SmeltUnknown::Bool(_)) => "a boolean".to_owned(),
+        Some(SmeltUnknown::Number(value)) => smelt_console_number(*value),
+        Some(SmeltUnknown::String(_)) => "a string".to_owned(),
+        Some(SmeltUnknown::Array(_)) => "an array".to_owned(),
+        Some(SmeltUnknown::Function(_)) => "a function".to_owned(),
+        Some(_) => "an object".to_owned(),
+    }
+}
+/// Throw for the property `key` read at a type that has no `held`; `None` when
+/// the property is missing.
+fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
+    let held = smelt_held_text(held);
+    smelt_throw_builtin_error("TypeError", format!("property '{key}' holds {held}, which its declared type does not allow"))
+}
+// @smelt:item-end
+
+// @smelt:item smelt_stray_check when strays
+/// Throw when the property `key` of the object at `address` holds a value its
+/// field cannot; `required` when it cannot be missing either.
+fn smelt_stray_check(address: usize, key: &str, required: bool) {
+    match smelt_stray_get(address, key) {
+        None => {}
+        Some(None) if !required => {}
+        Some(held) => smelt_stray_refuse(key, held.as_ref()),
+    }
+}
+/// `value`, kept for the property `key`, at a view's type `T`, which `take`
+/// makes of it; `nulls` and `undefineds` say which absence that type has.
+#[allow(dead_code)]
+fn smelt_stray_seen<T: SmeltFromUnknown + IntoSmeltUnknown>(key: &str, value: SmeltUnknown, nulls: bool, undefineds: bool, take: impl FnOnce(SmeltUnknown) -> T) -> T {
+    let refused = match value { SmeltUnknown::Null => !nulls, SmeltUnknown::Undefined => !undefineds, _ => false };
+    if refused || !smelt_stray_fits::<T>(&value) { smelt_stray_refuse(key, Some(&value)) }
+    take(value)
+}
+/// The cell of a record about to be read at the type of its field `key`.
+#[allow(dead_code)]
+fn smelt_typed_read<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str, required: bool) -> &'a ::std::rc::Rc<T> { smelt_stray_check(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key, required); cell }
+/// The cell of a record whose field `key` is about to be assigned.
+#[allow(dead_code)]
+fn smelt_typed_write<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str) -> &'a ::std::rc::Rc<T> { smelt_stray_clear(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key); cell }
+/// The property `key` of the object at `address` holds its field's value again.
+fn smelt_stray_clear(address: usize, key: &str) {
+    //~ The value is dropped after the table is released: dropping it can run
+    //~ code that reads the table.
+    let dropped = SMELT_OPEN_SHAPES.with(|shapes| {
+        let mut shapes = shapes.borrow_mut();
+        if shapes.len() == 0 { return None; }
+        let shape = shapes.get_mut(address)?;
+        //~ A deleted property written again is a new one, last in key order.
+        if let Some(position) = shape.deleted.iter().position(|name| name.as_js_str() == key) {
+            let name = shape.deleted.remove(position);
+            shape.order.retain(|other| *other != name);
+            shape.order.push(name);
+        }
+        shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position))
+    });
+    drop(dropped);
+}
+/// Change what the object of `cell` keeps beside its fields; `order` answers
+/// its own keys the first time.
+fn smelt_stray_change<R>(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnOnce() -> Vec<JsString>, change: impl FnOnce(&mut SmeltOpenShape) -> R) -> R {
+    let exists = smelt_open_shape_read(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, |_| ()).is_some();
+    let order = if exists { Vec::new() } else { order() };
+    SMELT_OPEN_SHAPES.with(|shapes| {
+        if shapes.borrow().wants_sweep(cell) { smelt_sweep_address_table(shapes); }
+        change(shapes.borrow_mut().slot(cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }))
+    })
+}
+/// Keep `value`, which the field `key` cannot hold, as that property of the
+/// object of `cell`.
+fn smelt_stray_put(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnOnce() -> Vec<JsString>, key: &str, value: SmeltUnknown) {
+    let replaced = smelt_stray_change(cell, order, |shape| {
+        if let Some(slot) = shape.extras.iter_mut().find(|(name, _)| name.as_js_str() == key) { return Some(::std::mem::replace(&mut slot.1, value)); }
+        let name = JsString::from(key);
+        if shape.deleted.contains(&name) { shape.deleted.retain(|other| *other != name); shape.order.retain(|other| *other != name); }
+        if !shape.order.contains(&name) { shape.order.push(name.clone()); }
+        shape.extras.push((name, value));
+        None
+    });
+    drop(replaced);
+}
+/// Keep beside `cell`, a record just built from `object`, the values its fields
+/// cannot hold: those of the properties `absent`, whose types hold only an absence,
+/// each named with whether it may be `null` and `undefined`.
+#[allow(dead_code)]
+fn smelt_stray_keep(cell: &::std::rc::Rc<dyn ::std::any::Any>, object: &SmeltObject, absent: &[(&str, bool, bool)]) {
+    for (key, nulls, undefineds) in absent {
+        let Some(value) = smelt_erased_member(object, key) else { continue };
+        if match value { SmeltUnknown::Null => *nulls, SmeltUnknown::Undefined => *undefineds, _ => false } { continue; }
+        smelt_stray_put(cell, || object.iter().into_iter().map(|(name, _)| name).collect(), key, value);
+    }
+}
+/// Delete the property `key`, whose field cannot be empty, from the object of
+/// `cell`.
+#[allow(dead_code)]
+fn smelt_stray_remove(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnOnce() -> Vec<JsString>, key: &str) {
+    let removed = smelt_stray_change(cell, order, |shape| {
+        let name = JsString::from(key);
+        shape.order.retain(|other| *other != name);
+        if !shape.deleted.contains(&name) { shape.deleted.push(name.clone()); }
+        shape.extras.iter().position(|(other, _)| *other == name).map(|position| shape.extras.remove(position))
+    });
+    drop(removed);
+}
+/// The own keys of `object`, from its fields.
+#[allow(dead_code)]
+fn smelt_stray_order(object: &dyn SmeltLiveObject) -> Vec<JsString> { smelt_live_present(object).into_iter().map(|(key, _)| key).collect() }
+/// Whether `value` is one of `T`'s, for a type with no single runtime tag: it
+/// comes back unchanged. A value a record type is asked to hold is converted,
+/// which checks it.
+#[allow(dead_code)]
+fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown) -> bool {
+    // @smelt:if int32_values
+    if !T::smelt_admits(value) { return false; }
+    // @smelt:end
+    if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { return matches!(T::smelt_from_unknown(value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined); }
+    T::HOLDS_RECORD || matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) || T::smelt_from_unknown(value.clone()).into_smelt_unknown().same_js_key(value)
+}
+/// `entries`, the fields of the object at `address`, as the object has them.
+#[allow(dead_code)]
+fn smelt_stray_overlay(address: usize, entries: &mut Vec<(String, SmeltUnknown)>) {
+    let Some((extras, deleted)) = smelt_open_shape_read(address, |shape| (shape.extras.clone(), shape.deleted.clone())) else { return };
+    entries.retain(|(name, _)| !deleted.iter().any(|key| key.as_js_str() == name.as_str()));
+    for (key, value) in extras {
+        match entries.iter_mut().find(|(name, _)| key.as_js_str() == name.as_str()) { Some(entry) => entry.1 = value, None => entries.push((key.to_string(), value)) }
+    }
+}
+// @smelt:item-end
+
+// A dictionary view (`SmeltLiveLink`) reads the same object: `Record<string,
+// number>` over a record whose `a` holds a string. A typed read of `a`, or of
+// every value, throws as the record's own does. What only passes the dictionary
+// on or prints it whole asks `live_kept`, and carries the string.
+// @smelt:item smelt_admitting when strays & live_views
+#[allow(dead_code)]
+impl<K, V> SmeltLiveLink<K, V> {
+    //~ Whether `value` is one of `V`'s: what `fits` says, else whether its
+    //~ conversion back is the same value.
+    fn admits(&self, value: &SmeltUnknown) -> bool {
+        if let Some(fits) = &self.fits { return fits(value); }
+        let back = (self.unwrap)(&(self.wrap)(value.clone()));
+        match value {
+            SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => back.same_js_key(value),
+            _ => ::std::mem::discriminant(&back) == ::std::mem::discriminant(value),
+        }
+    }
+    //~ The object's entries, each with whether it keeps the value beside its
+    //~ fields; `None` when it keeps none.
+    fn kept_entries(&self) -> Option<Vec<(JsString, bool, SmeltUnknown)>> {
+        let extras = smelt_open_shape_read(self.object.smelt_live_address(), |shape| shape.extras.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>())?;
+        (!extras.is_empty()).then(|| smelt_live_entries(&self.object).into_iter().map(|(name, value)| { let kept = extras.contains(&name); (name, kept, value) }).collect())
+    }
+}
+#[allow(dead_code)]
+impl<K, V> SmeltStoreCell<K, V> {
+    //~ A copy of a view's link, which outlives the borrow of its slot: a
+    //~ conversion can run code that reads the store.
+    fn live_link(&self) -> Option<SmeltLiveLink<K, V>> {
+        self.live.borrow().as_ref().map(|link| SmeltLiveLink { object: ::std::rc::Rc::clone(&link.object), key: link.key, wrap: ::std::rc::Rc::clone(&link.wrap), unwrap: ::std::rc::Rc::clone(&link.unwrap), same: link.same, apply: link.apply, keeps: link.keeps, fits: link.fits.clone() })
+    }
+    //~ The entries of a view of an object that keeps values beside its fields,
+    //~ each value `V` does not have as it is. `None` for every other store,
+    //~ whose entries its own methods read.
+    fn live_kept(&self) -> Option<Vec<(K, Result<V, SmeltUnknown>)>> {
+        let link = self.live_link()?;
+        Some(link.kept_entries()?.into_iter().map(|(name, kept, value)| ((link.key)(name), if kept && !link.admits(&value) { Err(value) } else { Ok((link.wrap)(value)) })).collect())
+    }
+    //~ The same entries for a reader that carries them away: a value the object
+    //~ keeps beside its fields is not converted at all.
+    fn live_carried(&self) -> Option<Vec<(K, Result<V, SmeltUnknown>)>> {
+        let link = self.live_link()?;
+        Some(link.kept_entries()?.into_iter().map(|(name, kept, value)| ((link.key)(name), if kept { Err(value) } else { Ok((link.wrap)(value)) })).collect())
+    }
+    //~ Throw when a view's object keeps a value `V` does not have: every value
+    //~ is about to be read.
+    fn check_kept(&self) {
+        let Some(link) = self.live_link() else { return };
+        for (name, kept, value) in link.kept_entries().into_iter().flatten() {
+            if kept && !link.admits(&value) { smelt_stray_refuse(&name.to_string_lossy(), Some(&value)); }
+        }
+    }
+    //~ Throw when `value`, just read from the view's object as its property
+    //~ `name`, is kept there and `V` does not have it.
+    fn check_kept_at(&self, name: JsStr<'_>, value: &SmeltUnknown) {
+        let Some(link) = self.live_link() else { return };
+        let kept = smelt_open_shape_read(link.object.smelt_live_address(), |shape| shape.extras.iter().any(|(own, _)| own.as_js_str() == name)).unwrap_or(false);
+        if kept && !link.admits(value) { smelt_stray_refuse(&name.to_string_lossy(), Some(value)); }
+    }
+}
+#[allow(dead_code)]
+impl<K, V> SmeltRecord<K, V> {
+    //~ This dictionary, whose values are those `fits` admits.
+    fn smelt_admitting(self, fits: impl Fn(&SmeltUnknown) -> bool + 'static) -> Self {
+        if let Some(link) = self.store.live.borrow_mut().as_mut() { link.fits = Some(::std::rc::Rc::new(fits)); }
+        self
+    }
+}
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: Clone> SmeltRecord<K, V> {
+    //~ The entries, for a reader that carries them to a place of another type:
+    //~ a value the object keeps beside its fields is handed over as it is.
+    fn smelt_carried(&self) -> ::std::vec::IntoIter<(K, Result<V, SmeltUnknown>)> {
+        self.store.live_carried().unwrap_or_else(|| self.iter().map(|(key, value)| (key, Ok(value))).collect()).into_iter()
+    }
+}
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
+    //~ Throw when a view's object keeps a value `V` does not have for `key`,
+    //~ which is about to be read.
+    fn check_kept_key(&self, key: &K) {
+        if let Some((object, name)) = self.live_target(key) && let Some(value) = smelt_live_get(&object, name) { self.check_kept_at(name, &value); }
+    }
+}
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> SmeltRecord<K, V> {
+    //~ Whether two dictionaries are equal when one of them keeps a value `V`
+    //~ does not have, which only another view that keeps it equals.
+    fn smelt_kept_eq(&self, other: &Self) -> Option<bool> {
+        let (left, right) = match (self.store.live_kept(), other.store.live_kept()) {
+            (Some(left), Some(right)) => (left, right),
+            (None, None) => return None,
+            _ => return Some(false),
+        };
+        Some(left.len() == right.len() && left.iter().all(|(key, value)| right.iter().any(|(found, held)| found == key && held == value)))
+    }
+}
+// @smelt:item-end
+
+// The copy `structuredClone` makes of an object holds what the object does.
+// @smelt:item smelt_stray_clone when strays & structured_clone_typed & structured_clone
+/// Give the object of `copy` what the one at `source` keeps beside its fields,
+/// cloned.
+fn smelt_stray_clone(source: usize, copy: &::std::rc::Rc<dyn ::std::any::Any>) {
+    let Some((order, extras, deleted)) = smelt_open_shape_read(source, |shape| (shape.order.clone(), shape.extras.clone(), shape.deleted.clone())) else { return };
+    let extras = extras.into_iter().map(|(key, value)| (key, smelt_structured_clone(value))).collect();
+    smelt_stray_change(copy, Vec::new, |shape| { shape.order = order; shape.extras = extras; shape.deleted = deleted; });
+}
+// @smelt:item-end
+
+// @smelt:item smelt_stray_clone_view when strays & live_views & structured_clone_typed & structured_clone
+#[allow(dead_code)]
+impl<K, V> SmeltRecord<K, V> {
+    //~ The copy of a dictionary view whose object keeps values beside its
+    //~ fields: a view, of the same type, of a copy of that object. `None` for
+    //~ every other dictionary, which is copied entry by entry.
+    fn smelt_stray_clone_view(&self) -> Option<Self> {
+        let link = self.store.live_link()?;
+        let (mut entries, mut kept) = (Vec::new(), Vec::new());
+        for (name, beside, value) in link.kept_entries()? {
+            if beside { kept.push(name.clone()); }
+            entries.push((name, smelt_structured_clone(value)));
+        }
+        let order = entries.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+        let (extras, fields) = entries.into_iter().partition::<Vec<_>, _>(|(name, _)| kept.contains(name));
+        let object = SmeltLiveDict { record: fields.into_iter().collect::<SmeltRecord<JsString, SmeltUnknown>>(), erase: ::std::rc::Rc::new(SmeltUnknown::clone) };
+        smelt_open_shape_write(&object, |shape| { shape.order = order; shape.extras = extras; });
+        let copy = Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
+        *copy.store.live.borrow_mut() = Some(SmeltLiveLink { object: ::std::rc::Rc::new(object), ..link });
+        Some(copy)
+    }
+}
+// @smelt:item-end

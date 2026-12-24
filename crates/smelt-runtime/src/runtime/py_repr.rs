@@ -19,11 +19,17 @@ trait SmeltPyRepr {
 }
 
 impl SmeltPyRepr for i64 { fn py_repr(&self) -> String { self.to_string() } }
+// @smelt:if int32_values
+impl SmeltPyRepr for i32 { fn py_repr(&self) -> String { self.to_string() } }
+// @smelt:end
 impl SmeltPyRepr for f64 { fn py_repr(&self) -> String { smelt_py_float_repr(*self) } }
 impl SmeltPyRepr for bool { fn py_repr(&self) -> String { if *self { "True".to_owned() } else { "False".to_owned() } } }
 impl SmeltPyRepr for () { fn py_repr(&self) -> String { "None".to_owned() } }
-impl<T: SmeltPyRepr> SmeltPyRepr for Option<T> { fn py_repr(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyRepr::py_repr) } }
-impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for ::std::rc::Rc<T> { fn py_repr(&self) -> String { (**self).py_repr() } }
+impl<T: SmeltPyRepr> SmeltPyRepr for Option<T> {
+    fn py_repr(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyRepr::py_repr) }
+    fn py_str(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyRepr::py_str) }
+}
+impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for ::std::rc::Rc<T> { fn py_repr(&self) -> String { (**self).py_repr() } fn py_str(&self) -> String { (**self).py_str() } }
 //~ A borrowed value has its referent's text: a closure parameter taken by
 //~ reference is formatted as `SmeltPyRepr::py_str(&param)`.
 impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for &T { fn py_repr(&self) -> String { (**self).py_repr() } fn py_str(&self) -> String { (**self).py_str() } }
@@ -86,6 +92,20 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
     fn py_repr(&self) -> String {
         let items = smelt_py_repr_items(self.store.borrow().entries.iter());
         if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
+    }
+}
+// @smelt:end
+// @smelt:if js_keyed
+//~ A set or a dict whose items have no hash of their own: a float, a tuple.
+impl<T: SmeltPyRepr> SmeltPyRepr for SmeltJsSet<T> {
+    fn py_repr(&self) -> String {
+        let items = smelt_py_repr_items(self.store.borrow().entries.iter());
+        if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
+    }
+}
+impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltJsMap<K, V> {
+    fn py_repr(&self) -> String {
+        format!("{{{}}}", self.store.borrow().entries.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
     }
 }
 // @smelt:end
@@ -199,7 +219,7 @@ impl SmeltPyJsonKey for bool { fn py_json_key(&self, out: &mut String) { out.pus
 impl<K: SmeltPyJsonKey + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltPyJson + Clone> SmeltPyJson for SmeltRecord<K, V> {
     fn py_json(&self, out: &mut String) {
         let store = self.store.borrow();
-        smelt_py_json_entries(store.entries().iter().map(|entry| (&entry.key, &entry.value)), out);
+        smelt_py_json_entries(store.entries().map(|entry| (&entry.key, &entry.value)), out);
     }
 }
 // @smelt:end

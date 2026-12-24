@@ -140,6 +140,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
+        self.declare_body_classes_ahead(statements);
         self.predeclare_forward_referenced_locals_where(
             statements,
             body,
@@ -421,6 +422,7 @@ impl ModuleBuilder<'_> {
         // `new`/`instanceof`/`Foo.prototype.x = …` in this block are synthesized
         // into classes here, before the binding is treated as a function value.
         self.synthesize_const_constructor_functions(statements)?;
+        self.declare_body_classes_ahead(statements);
         // Which sibling functions the block constructs, in one scoped walk of
         // the block for all of them.
         let sibling_names: HashSet<&str> = statements
@@ -574,6 +576,9 @@ impl ModuleBuilder<'_> {
                 }
                 continue;
             }
+            if self.declares_shared_regexp(declarator) {
+                continue;
+            }
             // A pattern the module body stores in module slots is not evaluated
             // again where a test replays the declaration.
             let stored_pattern = self.is_stored_pattern(declarator);
@@ -595,7 +600,7 @@ impl ModuleBuilder<'_> {
             // binding held a placeholder instance and `new Foo()` erased into a
             // dynamic construction whose methods answered `null` (H68).
             if let Some((name, class)) = Self::const_class_expression(declarator) {
-                let item = self.class_declaration_named(class, Some(name))?;
+                let item = self.class_declaration_named(class, Some(name), Some(body))?;
                 // A per-evaluation class (`decls::evaluation_statics`) builds
                 // this evaluation's frame where it is declared, as a class
                 // declaration does; the name then stands for that frame.
@@ -781,6 +786,13 @@ impl ModuleBuilder<'_> {
             let annotated_ty = self.absent_read_widened_binding_type(annotated_ty, value, body);
             let value =
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
+            let value = value.map(|value| {
+                if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
+                    self.collection_iterated_once(declarator, value, body)
+                } else {
+                    value
+                }
+            });
             if let BindingPattern::BindingIdentifier(binding) = &declarator.id
                 && value.is_none()
                 && let Some(previous) = predeclared_self
@@ -1085,12 +1097,14 @@ impl ModuleBuilder<'_> {
         {
             return annotated_ty;
         }
-        Some(
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(declared, smelt_hir::Absence::Undefined)),
-        )
+        let (_, _, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, value_ty);
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            declared,
+            true,
+            null,
+        ))
     }
 
     /// `value` converted for a slot of type `slot` that cannot hold
@@ -1134,11 +1148,7 @@ impl ModuleBuilder<'_> {
         else {
             return Ok(value);
         };
-        let admits_absent = self.is_nullishable_type(slot)
-            || matches!(
-                self.ctx.krate.types.get(slot),
-                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown | Type::None(_))
-            );
+        let admits_absent = self.admits_absent(slot);
         // An unproven read of a module `var` or uninitialized `let`: kept, as
         // `undefined`, only at a slot whose own type admits it (a type
         // parameter, or a mapped type over one, may stand for a type that does
@@ -1194,6 +1204,76 @@ impl ModuleBuilder<'_> {
             ty: present,
             span,
         }))
+    }
+
+    /// The value of the module slot `item` where the program uses it: what the
+    /// slot holds, at the type it stands for when it is an assertion view
+    /// (`lowering::assertion_views`).
+    pub(in crate::lowering) fn module_binding_value(
+        &mut self,
+        item: smelt_hir::ItemId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = self.module_global_read(item, ty, span, body);
+        let Some(asserted) = self.ctx.assertion_view_slots.get(&item).copied() else {
+            return value;
+        };
+        body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::UnknownCast {
+                value,
+                target: asserted,
+            },
+            ty: asserted,
+            span,
+        })
+    }
+
+    /// Whether a slot of type `slot` can hold an absent value.
+    pub(in crate::lowering) fn admits_absent(&self, slot: smelt_hir::TypeId) -> bool {
+        self.is_nullishable_type(slot)
+            || matches!(
+                self.ctx.krate.types.get(slot),
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown | Type::None(_))
+            )
+    }
+
+    /// `expression` lowered for a slot of type `slot` typed by its own
+    /// declaration: a list element, an object literal's property, a closure's
+    /// result, a parameter property.
+    ///
+    /// JavaScript stores an absent value there and throws at a later use. A
+    /// record slot has no room for it, so storing it is what throws.
+    pub(in crate::lowering) fn expression_at_slot(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+        slot: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression_with_hint(expression, body, slot)?;
+        Ok(self.present_at_slot(value, slot, body))
+    }
+
+    /// [`Self::expression_at_slot`] for an expression already lowered.
+    pub(in crate::lowering) fn present_at_slot(
+        &self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let record = slot.is_some_and(|slot| {
+            !self.admits_absent(slot)
+                && matches!(
+                    self.ctx.krate.types.get(slot),
+                    Some(Type::Class { .. } | Type::Dict(..))
+                )
+        });
+        if record {
+            self.present_value(value, &crate::context::ObjectUse::Read(None), body)
+        } else {
+            value
+        }
     }
 
     /// A read of the module global `item` (of type `ty`) at `span`.

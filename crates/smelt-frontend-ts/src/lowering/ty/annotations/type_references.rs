@@ -329,9 +329,14 @@ impl ModuleBuilder<'_> {
                     .required_record_type(base, span)?
                     .unwrap_or_else(|| self.mapped_over(base)))
             }
-            ("Extract", [_base, extracted]) => self.ts_type_to_hir(extracted),
+            ("Extract", [base, extracted]) => self
+                .extracted_arms(base, extracted)?
+                .map_or_else(|| self.ts_type_to_hir(extracted), Ok),
             ("Exclude", [base, excluded]) => {
                 let base_ty = self.ts_type_to_hir(base)?;
+                if let Some(others) = self.arms_without(base_ty, excluded)? {
+                    return Ok(others);
+                }
                 let excluded_ty = self.ts_type_to_hir(excluded)?;
                 Ok(self.union_without_members(base_ty, excluded_ty))
             }
@@ -752,11 +757,10 @@ impl ModuleBuilder<'_> {
         self.module_key
             .relative_candidates(module)
             .iter()
-            .filter_map(|candidate| std::fs::canonicalize(candidate.as_str()).ok())
-            .any(|path| {
+            .any(|candidate| {
                 self.ctx
                     .project_sources_outside_crate
-                    .contains(&path.display().to_string())
+                    .contains(candidate.as_str())
             })
             .then(|| module.to_owned())
     }

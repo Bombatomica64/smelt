@@ -206,8 +206,17 @@ impl FunctionEmitter<'_> {
         {
             let rendered = self.rendered_type(self.place_ty(place)?)?.to_string();
             if rendered.starts_with("::std::rc::Rc<dyn Fn") && !rendered.contains('\'') {
+                // The function may know another length than its type.
+                let own_length = if self.context.demand().has(Need::FunctionLengths) {
+                    format!(
+                        "{read}(&smelt_identity_source, {length}.0)",
+                        read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
+                    )
+                } else {
+                    format!("{length}.0")
+                };
                 return Ok(Some(RustExpr::atom(format!(
-                    "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {length}.0, object: None }} }}",
+                    "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
                     source = self.place_expr(place)?.cloned_value().delimited(),
                     callback = callback.delimited()
                 ))));
@@ -316,15 +325,6 @@ impl FunctionEmitter<'_> {
 
     /// Return the JavaScript `Function.length` represented by a function operand.
     pub(super) fn operand_function_length(&self, operand: &Operand) -> Result<usize, EmitError> {
-        if let Some(local) = operand.local()
-            && let Some(closure_id) = self.closure_definitions().get(&local).copied()
-            && let Some(closure) = self
-                .mir
-                .closures
-                .get(id_index(closure_id.0, "closure index does not fit usize")?)
-        {
-            return Ok(function_name::closure_length(closure));
-        }
         if let Some(length) = self.static_closure_length(operand)? {
             return Ok(length);
         }

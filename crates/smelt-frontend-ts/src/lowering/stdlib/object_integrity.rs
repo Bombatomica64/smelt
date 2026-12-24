@@ -138,13 +138,8 @@ impl ModuleBuilder<'_> {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return Ok(());
         };
-        let op = match member.property.name.as_str() {
-            "push" | "unshift" => IntegrityOp::Add,
-            "pop" | "shift" => IntegrityOp::Delete,
-            "splice" if call.arguments.len() > 2 => IntegrityOp::Add,
-            "splice" => IntegrityOp::Delete,
-            "sort" | "reverse" | "fill" | "copyWithin" => IntegrityOp::Write,
-            _ => return Ok(()),
+        let Some(op) = Self::list_mutator_op(call) else {
+            return Ok(());
         };
         let key = if op == IntegrityOp::Add {
             "length"
@@ -152,6 +147,24 @@ impl ModuleBuilder<'_> {
             "0"
         };
         self.guard_change_of(&member.object, op, key, None, true, body)
+    }
+
+    /// The change `call` makes to its receiver when that is an array, by the
+    /// method it names; `None` for a method that only reads.
+    pub(in crate::lowering) fn list_mutator_op(
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<IntegrityOp> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return None;
+        };
+        match member.property.name.as_str() {
+            "push" | "unshift" => Some(IntegrityOp::Add),
+            "pop" | "shift" => Some(IntegrityOp::Delete),
+            "splice" if call.arguments.len() > 2 => Some(IntegrityOp::Add),
+            "splice" => Some(IntegrityOp::Delete),
+            "sort" | "reverse" | "fill" | "copyWithin" => Some(IntegrityOp::Write),
+            _ => None,
+        }
     }
 
     /// [`Self::guard_property_change`]; `lists_only` restricts it to list and

@@ -31,14 +31,19 @@
     reason = "MIR structs are constructed across workspace crates during lowering and tests"
 )]
 
+/// Whether a variable can be assigned after a closure captured it.
+pub mod capture_paths;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
 /// The MIR stage as one call: lower, optimize, validate.
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
+pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
+/// Which member reads can run a getter.
+mod getters;
 pub mod index;
 /// Which list element reads may hold the list's borrow across the code their statement runs.
 pub mod list_borrow;
@@ -51,10 +56,15 @@ pub mod narrowing;
 /// MIR optimization passes.
 pub mod opt;
 
+pub mod int_bools;
 pub mod json_extras;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
+/// Which types share their storage when a value of them is copied.
+pub mod shared_storage;
+/// Properties that may hold a value their declared type does not have.
+pub mod stray_properties;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.
@@ -69,8 +79,10 @@ mod types;
 /// MIR validation and diagnostics.
 mod validate;
 
-pub use closure_sites::{ClosureSite, SiteLookup, sync_capture_sources};
-pub use compile::{CompileError, CompileOptions, Compiled, compile, compile_observed};
+pub use closure_sites::{
+    ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
+};
+pub use compile::{CompileError, compile, compile_observed};
 pub use format::format_compact;
 pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,
@@ -307,6 +319,27 @@ mod tests {
 
         assert!(output.contains("%2 = copy %1"), "{output}");
         assert!(output.contains("call @console_log(move %2)"), "{output}");
+    }
+
+    /// `let copy = x` with `copy` written by a closure is a variable of its own:
+    /// aliasing it to `x` would make the closure change `x`.
+    #[test]
+    fn copy_propagation_keeps_a_copy_a_closure_writes() {
+        let mir = compile_ts(
+            "function f(): void {\n  const x: number = 1;\n  let copy: number = x;\n  const bump = (): void => { copy = copy + 1; };\n  bump();\n  console.log(x);\n}\nf();\n",
+        );
+        let output = format_compact(&mir);
+
+        assert!(output.contains(" = copy %"), "{output}");
+        let captured = output
+            .split_once("closure ClosureId(0) [copy ")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .map_or("", |(local, _)| local);
+        assert!(captured.starts_with('%'), "{output}");
+        assert!(
+            !output.contains(&format!("call @console_log(copy {captured})")),
+            "{output}"
+        );
     }
 
     #[test]
@@ -554,6 +587,55 @@ async function run(): Promise<number> {
                 .any(|error| error.message.contains("definitely defined")),
             "expected definite-assignment error, got {errors:?}"
         );
+    }
+
+    /// A module body does nothing when it only returns; a statement, a loop
+    /// that never returns, and being a declared function each say otherwise.
+    #[test]
+    fn a_module_body_that_only_returns_is_idle() {
+        let span = smelt_hir::Span::new(FileId(0), 0, 0);
+        let mut types = smelt_hir::TypeInterner::default();
+        let mut symbols = smelt_hir::SymbolInterner::default();
+        let none_ty = types.intern(smelt_hir::Type::UNDEFINED);
+        let mut body = MirFunction::new(
+            FuncId(0),
+            symbols.intern("chunk"),
+            HirOrigin::Body(smelt_hir::BodyId(0)),
+            none_ty,
+            span,
+        );
+        let entry = body.entry;
+        let last = body.push_block(span);
+        block_mut(&mut body, entry).terminator = Some(Terminator::Goto(last));
+        block_mut(&mut body, last).terminator =
+            Some(Terminator::Return(Operand::Const(Constant::None)));
+        assert!(!body.is_idle_module_body(), "a declared function");
+        body.is_module_body = true;
+        assert!(body.is_idle_module_body(), "jumps to its return");
+
+        let mut spins = body.clone();
+        block_mut(&mut spins, last).terminator = Some(Terminator::Goto(entry));
+        assert!(!spins.is_idle_module_body(), "never returns");
+
+        let mut throws = body.clone();
+        block_mut(&mut throws, last).terminator =
+            Some(Terminator::Throw(Operand::Const(Constant::None)));
+        assert!(!throws.is_idle_module_body(), "throws");
+
+        let mut stores = body;
+        let temp = stores.push_local(LocalDecl {
+            ty: none_ty,
+            kind: LocalKind::Temp,
+            span,
+            init: LocalInit::Definite,
+        });
+        block_mut(&mut stores, last)
+            .statements
+            .push(Statement::Assign {
+                dest: temp,
+                value: Rvalue::Use(Operand::Const(Constant::None)),
+            });
+        assert!(!stores.is_idle_module_body(), "runs a statement");
     }
 
     /// Optimize a TypeScript snippet and return its formatted MIR.
@@ -855,9 +937,9 @@ export function groupBy<T, K extends PropertyKey>(
                 .statements
                 .push(Statement::Assign {
                     dest: extra,
-                    value: Rvalue::Unary {
-                        op: smelt_hir::UnaryOp::Not,
-                        operand: Operand::Copy(Place::Local(probe)),
+                    value: Rvalue::ListPush {
+                        list: Operand::Copy(Place::Local(probe)),
+                        item: Operand::Copy(Place::Local(probe)),
                     },
                 });
             return probe;
@@ -1071,7 +1153,10 @@ export function countBy<T, K extends PropertyKey>(
                 .statements
                 .push(Statement::Assign {
                     dest: extra,
-                    value: Rvalue::Use(Operand::Copy(Place::Local(dest))),
+                    value: Rvalue::ListPush {
+                        list: Operand::Copy(Place::Local(dest)),
+                        item: Operand::Copy(Place::Local(dest)),
+                    },
                 });
             return;
         }

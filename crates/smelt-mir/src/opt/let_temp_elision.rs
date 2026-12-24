@@ -166,14 +166,26 @@ fn elide_body(
 }
 
 /// Elides every branch-join temporary of a body (see the module docs); true
-/// if modified. Joins are independent (each touches its own temporary, the
-/// last statement of each arm and the first statement of the join), so they
-/// are found against one snapshot and applied together.
+/// if modified. Joins that share no block are independent (each touches its own
+/// temporary, the last statement of each arm and the first statement of the
+/// join), so those are found against one snapshot and applied together. In a
+/// chain of joins (`bb3: %5 = move %4; goto bb4`, `bb4: %2 = move %5`) one
+/// statement is the first of a join and the last of an arm: the second join is
+/// left for the next round, which sees the first one rewritten.
 fn elide_joins(locals: &[LocalDecl], blocks: &mut [BasicBlock], facts: &BodyFacts<'_>) -> bool {
     let joins = {
         let body = Body { locals, blocks };
+        let mut touched = HashSet::new();
         (0..blocks.len())
             .filter_map(|join| elidable_join(body, facts, join))
+            .filter(|found| {
+                let own = || found.arms.iter().copied().chain([found.join]);
+                let free = own().all(|block| !touched.contains(&block));
+                if free {
+                    touched.extend(own());
+                }
+                free
+            })
             .collect::<Vec<_>>()
     };
     for ElidableJoin { join, user, arms } in &joins {
@@ -525,10 +537,12 @@ mod tests {
             names: smelt_hir::OriginalNameTable::default(),
             accessor_fields: Vec::default(),
             keyed_record_reads: Vec::default(),
+            objects_convert_themselves: false,
             presence_fields: Vec::default(),
             json_extras_records: Vec::default(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
+            private_functions: std::collections::BTreeSet::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
             index: crate::index::MirIndex::default(),

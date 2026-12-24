@@ -1,5 +1,7 @@
 //! `JSON.stringify` and `JSON.parse`, and which types can cross them.
 
+use std::collections::HashSet;
+
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::support::source_spelling;
 use crate::lowering::{ModuleBuilder, SmeltError};
@@ -12,6 +14,18 @@ use smelt_stdlib::RuleId;
 /// module lowers: the call takes the target type as its type argument (the
 /// lib's `JSON.parse` has none) and returns it.
 pub(in crate::lowering) const JSON_PARSE_DECLARATION: &str = "interface JSON {\n  parse<T = any>(text: string, reviver?: (this: any, key: string, value: any) => any): T;\n}\n";
+
+/// What one query of [`ModuleBuilder::is_json_serializable_type`] has met.
+#[derive(Default)]
+struct Judged {
+    /// The classes being judged, from the queried type down.
+    path: Vec<smelt_hir::Symbol>,
+    /// The class types judged serializable. Every part of a type must be, so
+    /// one that is not makes the whole query a no and is never asked for again;
+    /// one that is need not be judged on each path to it, of which there are
+    /// factorially many through the arms of a recursive union.
+    serializable: HashSet<smelt_hir::TypeId>,
+}
 
 impl ModuleBuilder<'_> {
     /// Lower TypeScript `JSON.stringify(value)` calls for JSON-compatible values.
@@ -75,6 +89,7 @@ impl ModuleBuilder<'_> {
             string_ty
         };
         let span = self.span(call.span.start, call.span.end);
+        let value = self.inspected_value(body, value);
         let text = body.push_expr(Expr {
             kind: ExprKind::JsonStringify { value, replacer },
             ty,
@@ -400,7 +415,7 @@ impl ModuleBuilder<'_> {
 
     /// Return whether a HIR type can be serialized by the JSON mapping.
     fn is_json_serializable_type(&mut self, ty: smelt_hir::TypeId) -> bool {
-        self.is_json_serializable_type_inner(ty, &mut Vec::new(), false, false)
+        self.is_json_serializable_type_inner(ty, &mut Judged::default(), false, false)
     }
 
     /// Return whether a HIR type would be serializable if its bigints were.
@@ -410,14 +425,14 @@ impl ModuleBuilder<'_> {
     /// type that fails [`Self::is_json_serializable_type`] only because of a
     /// bigint lowers to the fallible `BigIntOp::JsonStringify` call.
     fn is_json_serializable_type_but_bigints(&mut self, ty: smelt_hir::TypeId) -> bool {
-        self.is_json_serializable_type_inner(ty, &mut Vec::new(), false, true)
+        self.is_json_serializable_type_inner(ty, &mut Judged::default(), false, true)
     }
 
     /// Return whether a HIR type can be serialized without recursing forever.
     fn is_json_serializable_type_inner(
         &mut self,
         ty: smelt_hir::TypeId,
-        seen: &mut Vec<smelt_hir::Symbol>,
+        seen: &mut Judged,
         nested: bool,
         bigint_ok: bool,
     ) -> bool {
@@ -488,7 +503,7 @@ impl ModuleBuilder<'_> {
                 {
                     return true;
                 }
-                if seen.contains(&name) {
+                if seen.path.contains(&name) || seen.serializable.contains(&ty) {
                     // A RECURSIVE shape is serializable exactly when its
                     // non-recursive parts are: `JSON.stringify` walks a value,
                     // not a type, and the walk terminates on the value. Hono's
@@ -505,12 +520,17 @@ impl ModuleBuilder<'_> {
                 // `JSONValue` is exactly that — and asking whether the alias's
                 // own lowered shape is serializable answers the real question.
                 if let Some(alias) = self.find_type_alias(name).cloned() {
-                    seen.push(name);
+                    // What the alias path took for granted goes with it when it
+                    // answers no.
+                    let known = seen.serializable.clone();
+                    seen.path.push(name);
                     let serializable = self.is_json_serializable_type_inner(alias.ty, seen, true, bigint_ok);
-                    seen.pop();
+                    seen.path.pop();
                     if serializable {
+                        seen.serializable.insert(ty);
                         return true;
                     }
+                    seen.serializable = known;
                 }
                 // A name with no declaration lowered YET is not judged here.
                 // Modules lower in value-import order, and a module imported
@@ -523,11 +543,14 @@ impl ModuleBuilder<'_> {
                 let Some(fields) = self.json_class_fields(name, &args) else {
                     return true;
                 };
-                seen.push(name);
+                seen.path.push(name);
                 let serializable = fields
                     .iter()
                     .all(|field| self.is_json_serializable_type_inner(field.ty, seen, true, bigint_ok));
-                seen.pop();
+                seen.path.pop();
+                if serializable {
+                    seen.serializable.insert(ty);
+                }
                 serializable
             }
             Type::None(_) => true,

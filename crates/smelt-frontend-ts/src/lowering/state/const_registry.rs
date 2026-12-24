@@ -34,6 +34,10 @@ pub(in crate::lowering) struct ConstRegexp {
     /// builds, so every read shares its slot, `lastIndex` included (see
     /// `lowering::module_init::identity_slots`).
     pub(in crate::lowering) site: smelt_hir::Span,
+    /// Whether a function of the module, or another module, reads the constant.
+    /// The module body then reads the shared slot as well, and its declaration
+    /// makes no local.
+    pub(in crate::lowering) is_shared: bool,
 }
 
 /// Every folded constant visible to the module being lowered. It starts empty:
@@ -51,6 +55,8 @@ pub(in crate::lowering) struct ConstRegistry {
     regexps: HashMap<String, ConstRegexp>,
     /// Object literal constants this module declares or imports.
     objects: Published<HashMap<String, ObjectConst>>,
+    /// What the object constants lifted to a module slot were declared with.
+    lifted_objects: HashMap<String, ObjectConst>,
     /// Array/set constants visible from nested function bodies.
     collections: Published<HashMap<String, ConstCollection>>,
     /// Object constants whose values can be projected by `Object.values`.
@@ -113,6 +119,14 @@ impl ConstRegistry {
         self.regexps.get(name)
     }
 
+    /// Record that `name`, if it is a `RegExp` constant, is read outside the
+    /// module body.
+    pub(in crate::lowering) fn share_regexp(&mut self, name: &str) {
+        if let Some(regexp) = self.regexps.get_mut(name) {
+            regexp.is_shared = true;
+        }
+    }
+
     /// Record a `RegExp` literal constant.
     pub(in crate::lowering) fn set_regexp(&mut self, name: String, value: ConstRegexp) {
         self.regexps.insert(name, value);
@@ -155,10 +169,21 @@ impl ConstRegistry {
     /// projection, returning whether one existed.
     ///
     /// A binding lifted to a module slot is read through the slot; a folded
-    /// copy of its initializer would be a second object.
+    /// copy of its initializer would be a second object. Its declaration is
+    /// kept apart ([`Self::lifted_object`]).
     pub(in crate::lowering) fn forget_object(&mut self, name: &str) -> bool {
         self.object_value_collections.write().remove(name);
-        self.objects.write().remove(name).is_some()
+        let Some(object) = self.objects.write().remove(name) else {
+            return false;
+        };
+        self.lifted_objects.insert(name.to_owned(), object);
+        true
+    }
+
+    /// The literal the slot `name` was declared with. Only a member no code
+    /// can change may be read off it instead of the slot.
+    pub(in crate::lowering) fn lifted_object(&self, name: &str) -> Option<&ObjectConst> {
+        self.lifted_objects.get(name)
     }
 
     /// Return the `Object.values` projection of the object constant `name`.

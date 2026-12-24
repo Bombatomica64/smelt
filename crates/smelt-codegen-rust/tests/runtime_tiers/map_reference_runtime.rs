@@ -41,7 +41,10 @@ use std::{
 fn scratch_root() -> PathBuf {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("smelt-map-runtime-{}-{seq}", std::process::id()))
+    std::env::temp_dir().join(format!(
+        "smelt-map-reference-runtime-{}-{seq}",
+        std::process::id()
+    ))
 }
 
 /// Emit `source` as a crate and run its generated Vitest tests.

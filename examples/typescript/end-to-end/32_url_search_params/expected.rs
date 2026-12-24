@@ -20,49 +20,11 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
@@ -204,24 +166,23 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_all_units(self, pattern: &[u16], replacement: JsStr<'_>) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        if pattern.is_empty() {
-            for unit in self.0 {
-                out.extend_from_slice(replacement.0);
-                out.push(*unit);
-            }
-            out.extend_from_slice(replacement.0);
-            return JsString::from(out);
-        }
-        let mut start = 0;
-        while let Some(at) = self.index_of_units(pattern, start) {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
-            out.extend_from_slice(replacement.0);
+            write(at, &mut out);
             start = at + pattern.len();
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
         JsString::from(out)
+    }
+
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+        self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
     fn map_case(self, ascii: fn(&u8) -> u8, full: fn(&str) -> String) -> JsString {
@@ -349,21 +310,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.index_of_units(pattern, 0).map_or_else(|| text.to_js_string(), |at| {
-            let mut out = Vec::with_capacity(text.0.len() - pattern.len() + replacement.0.len());
-            out.extend_from_slice(&text.0[..at]);
-            out.extend_from_slice(replacement.0);
-            out.extend_from_slice(&text.0[at + pattern.len()..]);
-            JsString::from(out)
-        }))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        let text = self.as_js_str();
-        let replacement = replacement.as_js_str();
-        pattern.with_units(|pattern| text.replace_all_units(pattern, replacement))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+    }
+
+    fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -778,7 +733,7 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
-    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } }
+    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
@@ -890,6 +845,38 @@ impl SmeltUrlSearchParams {
     pub fn size(&self) -> f64 { self.entries.borrow().len() as f64 }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() {
     let mut __smelt_for_item: (JsString, JsString);
@@ -906,51 +893,47 @@ fn main() {
     let _smelt_tmp_23: ();
     let _smelt_tmp_24: JsString;
     let _smelt_tmp_26: SmeltList<JsString>;
-    let _smelt_tmp_27: SmeltList<JsString>;
-    let _smelt_tmp_28: SmeltList<JsString>;
-    let _smelt_tmp_29: JsString;
-    let _smelt_tmp_31: SmeltList<(JsString, JsString)>;
-    let mut _smelt_tmp_32: usize;
-    let mut _smelt_tmp_33: usize;
-    let mut _smelt_tmp_34: bool;
+    let _smelt_tmp_27: JsString;
+    let _smelt_tmp_29: SmeltList<(JsString, JsString)>;
+    let mut _smelt_tmp_30: usize;
+    let mut _smelt_tmp_31: usize;
+    let mut _smelt_tmp_32: bool;
     let query: SmeltUrlSearchParams = SmeltUrlSearchParams::from_query(&JsString::from("?a=1&b=two&a=3"));
     let _smelt_tmp_5: () = query.clone().append(&JsString::from("greeting"), &JsString::from("hello world"));
     let _smelt_tmp_6: () = query.clone().set(&JsString::from("b"), &JsString::from("TWO"));
     let _smelt_tmp_7: Option<JsString> = (query.clone().get(&JsString::from("a"))).map(JsString::from);
     let _smelt_tmp_8: JsString = _smelt_tmp_7.unwrap_or(JsString::from("null"));
-    let _ = { println!("{}", _smelt_tmp_8); };
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into(SmeltList::new(query.clone().get_all(&JsString::from("a")).into_iter().map(JsString::from).collect::<Vec<_>>()));
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
+    _smelt_tmp_10 = SmeltList::new(query.clone().get_all(&JsString::from("a")).into_iter().map(JsString::from).collect::<Vec<_>>());
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
-    let _ = { println!("{}", _smelt_tmp_11); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     _smelt_tmp_13 = (query.clone().get(&JsString::from("A"))).map(JsString::from);
     _smelt_tmp_14 = _smelt_tmp_13.unwrap_or(JsString::from("null"));
-    let _ = { println!("{}", _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     _smelt_tmp_16 = query.clone().has(&JsString::from("greeting"));
     _smelt_tmp_17 = query.clone().has(&JsString::from("missing"));
-    let _ = { println!("{} {}", _smelt_tmp_16, _smelt_tmp_17); };
-    let _ = { println!("{}", smelt_console_number(query.size())); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_16, _smelt_tmp_17)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(query.size()))); };
     _smelt_tmp_20 = JsString::from(query.clone().to_text());
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     _smelt_tmp_22 = query.clone().delete(&JsString::from("a"));
     _smelt_tmp_23 = query.clone().sort();
     _smelt_tmp_24 = JsString::from(query.clone().to_text());
-    let _ = { println!("{}", _smelt_tmp_24); };
-    _smelt_tmp_26 = Into::<SmeltList<_>>::into(SmeltList::new(query.clone().keys().into_iter().map(JsString::from).collect::<Vec<_>>()));
-    _smelt_tmp_27 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_28 = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_27.into_owned_vec(); let mut smelt_concat = _smelt_tmp_26.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
-    _smelt_tmp_29 = JsString::join(_smelt_tmp_28.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_29); };
-    _smelt_tmp_31 = Into::<SmeltList<_>>::into(SmeltList::new(query.entries_in_order().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>()));
-    _smelt_tmp_32 = 0;
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
+    _smelt_tmp_26 = SmeltList::new(query.clone().keys().into_iter().map(JsString::from).collect::<Vec<_>>());
+    _smelt_tmp_27 = JsString::join(_smelt_tmp_26.borrow().iter(), &JsString::from(","));
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
+    _smelt_tmp_29 = SmeltList::new(query.entries_in_order().into_iter().map(|(smelt_name, smelt_value)| (JsString::from(smelt_name), JsString::from(smelt_value))).collect::<Vec<_>>());
+    _smelt_tmp_30 = 0;
     loop {
-    _smelt_tmp_33 = _smelt_tmp_31.len();
-    _smelt_tmp_34 = _smelt_tmp_32 < _smelt_tmp_33;
-    if !(_smelt_tmp_34) { break; }
-    __smelt_for_item = _smelt_tmp_31.borrow().get(_smelt_tmp_32).cloned().unwrap_or_else(|| (JsString::new(), JsString::new()));
+    _smelt_tmp_31 = _smelt_tmp_29.len();
+    _smelt_tmp_32 = _smelt_tmp_30 < _smelt_tmp_31;
+    if !(_smelt_tmp_32) { break; }
+    __smelt_for_item = _smelt_tmp_29.borrow()[_smelt_tmp_30].clone();
     name = __smelt_for_item.0.clone();
     value = __smelt_for_item.1.clone();
-    let _ = { println!("{} {}", name, value); };
-    _smelt_tmp_32 = _smelt_tmp_32 + 1;
+    let _ = { smelt_console_log(format_args!("{} {}", name, value)); };
+    _smelt_tmp_30 = _smelt_tmp_30 + 1;
     }
     return;
 }
