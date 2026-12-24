@@ -13,7 +13,7 @@
 //!
 //! It adds types and never rewrites one, so no existing id changes meaning.
 
-use super::generic_records::substitute_and_intern;
+use crate::type_arguments::substitute_and_intern;
 use crate::{FuncId, Mir};
 use smelt_hir::{Symbol, TypeId};
 use std::collections::{HashMap, HashSet};
@@ -34,7 +34,7 @@ pub(in crate::lower) fn intern_inherited_member_types(mir: &mut Mir) {
                 let mut types = Vec::new();
                 crate::for_each_function_type(function, |ty| types.push(ty));
                 for ty in types {
-                    let substituted = substitute_and_intern(mir, ty, &substitutions);
+                    let substituted = substitute_and_intern(&mut mir.types, ty, &substitutions);
                     if !mir.inherited_member_types.contains(&substituted) {
                         mir.inherited_member_types.push(substituted);
                     }
@@ -90,7 +90,7 @@ fn ancestor_substitutions(mir: &mut Mir, class_index: usize) -> Vec<AncestorMemb
             else {
                 break;
             };
-            let bound = substitute_and_intern(mir, arg, &outer);
+            let bound = substitute_and_intern(&mut mir.types, arg, &outer);
             map.insert(param, bound);
         }
         if !map.is_empty()

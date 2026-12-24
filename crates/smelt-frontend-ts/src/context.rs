@@ -328,6 +328,8 @@ pub enum ObjectUse {
     Iterate,
     /// `const { name } = x`.
     Destructure,
+    /// `key in x`, with the key when the source spells it.
+    Contains(Option<String>),
     /// Any other, whose message does not name the value.
     Other(String),
 }
@@ -348,6 +350,10 @@ impl ObjectUse {
             Self::Write(None) => format!("Cannot set properties of {value}"),
             Self::Iterate => format!("{value} is not iterable"),
             Self::Destructure => format!("Cannot destructure '{value}' as it is {value}."),
+            Self::Contains(Some(key)) => {
+                format!("Cannot use 'in' operator to search for '{key}' in {value}")
+            }
+            Self::Contains(None) => format!("Cannot use 'in' operator to search in {value}"),
             Self::Other(message) => message.clone(),
         }
     }
@@ -459,8 +465,11 @@ pub struct HirCtx {
     /// `undefined` until assigned (`lowering::absent_reads`).
     pub unassigned_module_slots: HashSet<ItemId>,
     /// Which reads of those slots each module makes are proven to find them
-    /// assigned, by the walk over the whole program (`find_assignment_proofs`).
+    /// assigned, by the walk over the whole program (`analyze_program`).
     pub(crate) assignment_proofs: HashMap<ModuleKey, crate::lowering::AssignmentProofs>,
+    /// What the modules of the program do with the object literals others
+    /// export (`lowering::literal_record_uses`), found by the same pass.
+    pub(crate) exported_literals: crate::lowering::ExportedLiterals,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
     pub record_reads: RecordReadFacts,
@@ -812,6 +821,7 @@ impl HirCtx {
             absent_static_storage: HashSet::new(),
             unassigned_module_slots: HashSet::new(),
             assignment_proofs: HashMap::new(),
+            exported_literals: crate::lowering::ExportedLiterals::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),

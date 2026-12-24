@@ -5153,7 +5153,6 @@ impl Registry {
     }
     _smelt_tmp_6 = self.0.borrow()._seen.clone();
     _smelt_tmp_6.insert(key.clone(), value);
-    self.0.borrow_mut()._seen = _smelt_tmp_6;
     return Ok(());
     }
     fn has(&self, key: JsString) -> JsString {

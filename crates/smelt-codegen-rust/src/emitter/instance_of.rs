@@ -70,6 +70,9 @@ impl FunctionEmitter<'_> {
         if let Some(check) = self.host_override_instance_of_expr(value, value_ty, class_name)? {
             return Ok(check);
         }
+        if let Some(check) = self.optional_record_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
+        }
         // A class the program declares is its own class, whatever host class
         // its name spells: answered by the class hierarchy, or by the erased
         // instance's class marker.
@@ -145,6 +148,53 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::path("false"));
         }
         self.host_instance_of_expr(value, class, value_ty, class_name)
+    }
+
+    /// `value instanceof C` for a record or dictionary that may be absent, whose
+    /// type settles its class; `None` for any other operand.
+    ///
+    /// Absent is `false`, whatever `C` is. One optional layer over a class the
+    /// program declares is left to [`Self::declared_class_instance_of_expr`].
+    fn optional_record_instance_of_expr(
+        &self,
+        value: &Operand,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        let (payload, undefined, null) = smelt_hir::type_normalize::peel_optional(types, value_ty);
+        let nested = undefined && null;
+        let own = match types.get(payload) {
+            Some(Type::Class { name, .. })
+                if !self.is_erased_class_type(payload)
+                    && smelt_stdlib::typescript_stdlib_class(self.symbol_name(*name)?)
+                        .is_none() =>
+            {
+                Some(*name)
+            }
+            Some(Type::Dict(..)) => None,
+            _ => return Ok(None),
+        };
+        if !(undefined || null) || (!nested && self.mir.has_class(class)) {
+            return Ok(None);
+        }
+        let mut present = self.operand_expr(value)?.cloned_value();
+        if nested {
+            present = present.postfix(".flatten()");
+        }
+        Ok(Some(match own {
+            Some(declared) => match self.tagged_instance_check(declared, class) {
+                Some(check) => present.postfix(format!(
+                    ".is_some_and(|smelt_value| {})",
+                    check("smelt_value")
+                )),
+                None if self.class_extends_or_equals(declared, class) => {
+                    present.postfix(".is_some()")
+                }
+                None => RustExpr::path("false"),
+            },
+            None => RustExpr::path("false"),
+        }))
     }
 
     /// `value instanceof C` for a typed keyed collection and `C` one of `Map`,

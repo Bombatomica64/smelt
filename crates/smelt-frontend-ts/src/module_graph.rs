@@ -441,6 +441,23 @@ impl ModuleGraph {
         }
     }
 
+    /// Whether `module` imports something under the local name `name`.
+    pub(crate) fn imports_name(&self, module: &ModuleKey, name: &str) -> bool {
+        self.modules
+            .get(module)
+            .is_some_and(|record| record.imports.contains_key(name))
+    }
+
+    /// Whether the default export of `module` is a binding of its own that
+    /// holds a copy of `name` ([`ModuleRecord::copy_default`]).
+    pub(crate) fn default_copies(&self, module: &ModuleKey, name: &str) -> bool {
+        self.modules.get(module).is_some_and(|record| {
+            record.default_copy.as_deref() == Some(name)
+                && record.exports.get(DEFAULT_EXPORT)
+                    == Some(&ExportEntry::Local(DEFAULT_EXPORT.to_owned()))
+        })
+    }
+
     /// What the module `module` exports as `name`; see the module docs.
     pub(crate) fn resolve_export(&self, module: &ModuleKey, name: &str) -> ExportResolution {
         self.resolve_export_in(module, name, Aliases::Follow, &mut HashSet::new())

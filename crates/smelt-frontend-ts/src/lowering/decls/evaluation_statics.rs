@@ -655,7 +655,7 @@ impl ModuleBuilder<'_> {
                     })
                 },
             );
-            Self::emit_parameter_property_initializers(
+            self.emit_parameter_property_initializers(
                 this_local,
                 class_ty,
                 &[(evaluation.frame_field, local, evaluation.frame_ty, span)],

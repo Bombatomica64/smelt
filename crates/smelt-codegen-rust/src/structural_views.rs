@@ -51,7 +51,7 @@
 //!   class with subclasses does (`crate::class_polymorphism`).
 //! - **An accessor lends the property in place** (`Ref::map` over the
 //!   source's cell) when the two records declare it at the same type. When
-//!   the target declares it wider ([`widens`]: `unknown`, an optional of
+//!   the target declares it wider ([`property_widens`]: `unknown`, an optional of
 //!   the stored type, a union with the stored type as an arm), the accessor
 //!   answers converting guards (`SmeltFieldRead`/`SmeltFieldWrite`): a read
 //!   is the stored value at the target's type, a write stores the value
@@ -140,6 +140,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
+use smelt_mir::stray_properties::{counts_as_number, property_widens, widened_arm};
 use smelt_mir::{Mir, MirField, MirInterface};
 
 use crate::union_arm_fit::RecordFacts;
@@ -184,7 +185,7 @@ pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface
 /// Whether a value of shape `source` can be viewed as shape `target` in
 /// place: they are two distinct viewable shapes, and every property `target`
 /// declares is declared by `source` at the same type or at a narrower one
-/// the view converts ([`widens`]).
+/// the view converts ([`property_widens`]).
 ///
 /// At the same type an accessor lends the source's own field
 /// (`Ref<'_, F>`). At a wider type (`{ n: number }` as
@@ -513,61 +514,6 @@ fn lends_as_base(mir: &Mir, cell: Symbol, base: Symbol, target: Symbol) -> bool 
         })
 }
 
-/// Whether a property stored at type `held` can be seen at the wider type
-/// `wanted` through a view that converts each access ([`field_access`]).
-///
-/// The widenings the generated Rust converts both ways without a copy of the
-/// object: to `unknown` (the erased carrier, which every stored value
-/// erases into), to an optional of the stored type (`n?: number` over
-/// `n: number`), and to a concrete union that has the stored type as an arm
-/// (`number | string` over `number`). An `int32` widens to `number`. An optional widens in what it holds when
-/// both sides have the same absence (`n?: number | string` over `n?: number`).
-/// Otherwise the stored type is a plain value type: a union `held` keeps the
-/// copying conversion, and so does a type parameter seen as a union's arm, which
-/// is another Rust enum at each instance.
-pub(crate) fn widens(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
-    if let (Some(Type::Optional(stored, own)), Some(Type::Optional(seen, asked))) =
-        (mir.types.get(held), mir.types.get(wanted))
-    {
-        return own == asked && widens(mir, *stored, *seen);
-    }
-    if held == wanted
-        || matches!(
-            mir.types.get(held),
-            Some(Type::Optional(..) | Type::Union(_) | Type::Unknown) | None
-        )
-    {
-        return false;
-    }
-    match mir.types.get(wanted) {
-        Some(Type::Unknown) => true,
-        Some(Type::Optional(inner, _)) => *inner == held || widens(mir, held, *inner),
-        Some(Type::Union(_)) if matches!(mir.types.get(held), Some(Type::TypeParam { .. })) => {
-            false
-        }
-        Some(Type::Union(items)) => arm_for(mir, items, held).is_some(),
-        _ => counts_as_number(mir, held, wanted),
-    }
-}
-
-/// Whether `held` is an integer width seen as TypeScript's `number`.
-fn counts_as_number(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
-    matches!(
-        (mir.types.get(held), mir.types.get(wanted)),
-        (Some(Type::FixedInt(_)), Some(Type::Float))
-    )
-}
-
-/// The arm of the union `items` a value stored at `held` enters: its own type,
-/// else the `number` an integer is.
-fn arm_for(mir: &Mir, items: &[TypeId], held: TypeId) -> Option<usize> {
-    items.iter().position(|item| *item == held).or_else(|| {
-        items
-            .iter()
-            .position(|item| counts_as_number(mir, held, *item))
-    })
-}
-
 /// Whether the `f64` named `number` is one of the integer type's: `-0`, `NaN`,
 /// a fraction and a number out of its range are not.
 pub(crate) fn whole_number_text(number: &str, width: smelt_hir::IntWidth) -> String {
@@ -581,7 +527,7 @@ pub(crate) fn whole_number_text(number: &str, width: smelt_hir::IntWidth) -> Str
 pub(crate) enum FieldAccess {
     /// The same type: the field is lent in place (`Ref::map`).
     Lent,
-    /// A wider type ([`widens`]): each access converts.
+    /// A wider type ([`property_widens`]): each access converts.
     Converted,
 }
 
@@ -590,7 +536,7 @@ pub(crate) enum FieldAccess {
 pub(crate) fn field_access(mir: &Mir, held: TypeId, wanted: TypeId) -> Option<FieldAccess> {
     if held == wanted {
         Some(FieldAccess::Lent)
-    } else if widens(mir, held, wanted) {
+    } else if property_widens(&mir.types, held, wanted) {
         Some(FieldAccess::Converted)
     } else {
         None
@@ -1521,7 +1467,7 @@ pub(crate) fn guard_types(
 }
 
 /// `value`, an owned value of the stored type `held`, at the wider type
-/// `wanted` ([`widens`]): erased, wrapped in `Some`, or injected into the
+/// `wanted` ([`property_widens`]): erased, wrapped in `Some`, or injected into the
 /// union arm `held` is.
 fn widened_value_text(
     mir: &Mir,
@@ -1547,19 +1493,22 @@ fn widened_value_text(
             )
         }
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = arm_for(mir, items, held).ok_or_else(|| {
+            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             format!(
                 "{}::M{arm}({})",
                 crate::emitter::union::union_name(wanted),
                 match items.get(arm) {
-                    Some(own) if counts_as_number(mir, held, *own) => format!("{value} as f64"),
+                    Some(own) if counts_as_number(&mir.types, held, *own) =>
+                        format!("{value} as f64"),
                     _ => value.to_owned(),
                 }
             )
         }
-        Some(Type::Float) if counts_as_number(mir, held, wanted) => format!("({value} as f64)"),
+        Some(Type::Float) if counts_as_number(&mir.types, held, wanted) => {
+            format!("({value} as f64)")
+        }
         // `unknown`, or a union the generated crate stores erased.
         _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),
     })
@@ -1597,7 +1546,7 @@ fn narrowed_value_text(
             narrowed_value_text(mir, context, "smelt_present", *inner, held, scope)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = arm_for(mir, items, held).ok_or_else(|| {
+            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             let own = items.get(arm).copied().unwrap_or(held);
@@ -1642,7 +1591,7 @@ fn fitting_value_text(
             fitting_value_text(mir, context, "smelt_present", *inner, held)?
         ),
         Some(Type::Union(items)) if !renders_erased(mir, context, wanted)? => {
-            let arm = arm_for(mir, items, held).ok_or_else(|| {
+            let arm = widened_arm(&mir.types, items, held).ok_or_else(|| {
                 crate::EmitError::new("a widened property is no arm of its union")
             })?;
             let own = items.get(arm).copied().unwrap_or(held);
