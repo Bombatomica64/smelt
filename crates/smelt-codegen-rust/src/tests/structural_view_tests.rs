@@ -878,3 +878,28 @@ fn a_method_called_through_a_view_makes_no_closure() {
         "{source}"
     );
 }
+
+/// A property a getter, a method or a nested record answers needs the typed guards
+/// alone, not the erased runtime; one stored at a narrower type needs its checked
+/// store.
+#[test]
+fn a_view_that_erases_nothing_carries_no_erased_runtime() {
+    for (slot, carries) in [
+        ("{ area: number }", false),
+        ("{ side: number; grow(): number }", false),
+        ("{ next?: Slot }", false),
+        ("{ side: number | string }", true),
+    ] {
+        let source = source_for(&format!(
+            "interface Slot {slot}\n\
+             class Square {{ next?: Square; constructor(public side: number) {{}} get area(): number {{ return this.side; }} grow(): number {{ this.side += 1; return this.side; }} }}\n\
+             const square = new Square(2);\nconst seen: Slot = square;\nsquare.grow();\nconsole.log(seen === square);\n",
+        ));
+        assert!(source.contains("dyn SlotSmeltView"), "{slot}: {source}");
+        assert_eq!(
+            source.contains("enum SmeltUnknown"),
+            carries,
+            "{slot}: {source}"
+        );
+    }
+}
