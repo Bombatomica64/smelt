@@ -522,7 +522,7 @@ impl FunctionEmitter<'_> {
                 // keeps the other views in step by the one element written.
                 // A plain `Vec` list (`emitter::vec_list_locals`) is linked to
                 // no view, and is written in place below.
-                if self.uses_list_group(*item)? && !base_read.is_plain_vec() {
+                if self.writes_through_group(&base_read, *item)? {
                     out.push_str(&format!(
                         "    {{ let smelt_assign_index = {index_text}; let smelt_assign_value = {rendered_value}; {base_read}.set_index(smelt_assign_index, smelt_assign_value, || {default_value}); }}\n",
                         index_text = index_text.delimited(),

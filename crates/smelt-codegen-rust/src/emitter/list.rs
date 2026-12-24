@@ -1070,10 +1070,15 @@ impl FunctionEmitter<'_> {
             };
         // The length is read before the write borrow. Each new slot makes its
         // own value, because a cloned list would be one array in every slot.
+        let resize = if self.writes_through_group(&receiver, item_ty)? {
+            receiver.postfix(".set_len")
+        } else {
+            list_write_expr(&receiver).postfix(".resize_with")
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_length = {length}; {receiver}.resize_with(smelt_length, || {hole}); }}",
+            "{{ let smelt_length = {length}; {resize}(smelt_length, || {hole}); }}",
             length = self.array_length_expr(length, length_checked)?.delimited(),
-            receiver = list_write_expr(&receiver).tight(),
+            resize = resize.tight(),
             hole = self.element_missing_value(item_ty)?.delimited()
         )))
     }

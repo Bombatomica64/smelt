@@ -544,17 +544,33 @@ impl ListUses<'_> {
         }
     }
 
+    /// Whether `statement` takes an element out of a list that may hold a
+    /// foreign value and hands it on (`xs.pop()`, `xs.shift()`), which `read`
+    /// says of a local. The element leaves the list before the throw, so the
+    /// statement itself gets the unwind edge.
+    fn takes_foreign(
+        &self,
+        statement: &Statement,
+        settled: &Settled,
+        read: &impl Fn(LocalId) -> bool,
+    ) -> bool {
+        let Statement::Assign {
+            dest,
+            value: Rvalue::ListPop { list, .. } | Rvalue::ListShift { list },
+        } = statement
+        else {
+            return false;
+        };
+        list.place()
+            .and_then(ListPlace::of)
+            .is_some_and(|place| self.is_checked(place) && !settled.contains(&place))
+            && read(*dest)
+    }
+
     /// What `statement` reads of lists, in reading order. The length alone is
     /// no read: it is right whatever the elements are.
     fn used_by_statement(&self, statement: &Statement) -> Vec<ListUse> {
         let mut used = Vec::new();
-        if let Statement::AssignPlace {
-            place: Place::Index { base, .. },
-            ..
-        } = statement
-        {
-            used.push(ListUse::whole(ListPlace::Local(*base)));
-        }
         statement.reads(|read| {
             if let Read::Operand(operand) = read {
                 indexed_lists(operand, &mut used);
@@ -738,9 +754,10 @@ fn optional_element(value: &Rvalue) -> Option<ListUse> {
     })
 }
 
-/// The operands whose elements (or length) `value` looks at or changes. One it
-/// only compares by identity, tests the kind of, stores or hands on keeps its
-/// elements unread.
+/// The operands whose elements `value` looks at. One it only compares by
+/// identity, tests the kind of, stores or hands on keeps its elements unread,
+/// and so does one it adds to or shortens. An element taken out is
+/// [`ListUses::takes_foreign`]'s.
 fn element_operands(value: &Rvalue) -> Vec<&Operand> {
     if matches!(
         value,
@@ -755,6 +772,13 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
             | Rvalue::UnionArmTest { .. }
             | Rvalue::InstanceOf { .. }
             | Rvalue::Len { .. }
+            | Rvalue::ListPush { .. }
+            | Rvalue::ListUnshift { .. }
+            | Rvalue::ListInsert { .. }
+            | Rvalue::ListResize { .. }
+            | Rvalue::ListClear { .. }
+            | Rvalue::ListPop { .. }
+            | Rvalue::ListShift { .. }
     ) {
         return Vec::new();
     }
@@ -819,12 +843,21 @@ fn check_sites(
         marks,
     );
     let incoming = settled_at_entry(body, blocks, entry, &edge_checks);
+    let is_read = |local: LocalId| {
+        blocks.iter().any(|block| {
+            let terminator = block.terminator.as_ref();
+            block.statements.iter().any(|found| found.reads_local(local))
+                || terminator.is_some_and(|found| found.reads_local(local))
+        })
+    };
     let mut sites = Vec::new();
     for block in blocks {
         let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
         let mut uses: Vec<BlockUse> = Vec::new();
         for (position, statement) in block.statements.iter().enumerate() {
-            let need = if body.looks_inside(statement) {
+            let need = if body.looks_inside(statement)
+                || body.takes_foreign(statement, &settled, &is_read)
+            {
                 Some(CheckNeed::Guard)
             } else {
                 unsettled(body.used_by_statement(statement), &settled)

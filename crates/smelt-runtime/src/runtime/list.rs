@@ -125,14 +125,23 @@ impl<T: Clone> SmeltList<T> {
     fn get_index(&self, index: usize) -> Option<T> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().get(index).cloned() }
     //~ Set the element at a numeric index, as JS `arr[i] = v`: overwrite, append at
     //~ the end, or extend with holes built by `fill`, which runs only in that case.
-    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if list_groups*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
+    fn set_index(&self, index: usize, value: T, /*@if list_groups*/mut /*@end*/fill: impl FnMut() -> T) /*@if list_groups*/where T: 'static /*@end*/{ /*@if list_groups*/if let Some(behind) = smelt_list_refusing(&self.values) { let held = self.len(); if index < held { smelt_list_splice_behind(&behind, index, 1, vec![value]); } else { smelt_list_splice_behind(&behind, held, 0, (held..index).map(|_| fill()).chain(::std::iter::once(value)).collect()); } return; } /*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if list_groups*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
     // @smelt:if list_groups
     //~ Append one element (JS `arr.push(v)`), keeping the views at
     //~ other element types in step by that one element (`smelt_list_sync`).
-    fn push_item(&self, value: T) { smelt_list_sync(&self.values, false); self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
+    fn push_item(&self, value: T) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, usize::MAX, 0, vec![value]); return; } self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
     //~ The element at `index`, asking the views at other element types for that
     //~ one element: a view may hold another the list cannot.
     fn item(&self, index: usize) -> Option<T> where T: Clone + 'static { smelt_list_item(&self.values, index) }
+    //~ Take out the last element (JS `arr.pop()`), or the first (`arr.shift()`).
+    //~ One the list cannot hold is taken out too, and then throws.
+    fn take_item(&self, last: bool) -> Option<T> where T: Clone + 'static { let count = self.len(); let index = if last { count.checked_sub(1)? } else if count == 0 { return None } else { 0 }; let item = smelt_list_try_item(&self.values, index); self.drop_item(last); item.unwrap_or_else(|error| smelt_list_throw(error)) }
+    //~ `take_item` whose answer nobody reads, so no element is looked at.
+    fn drop_item(&self, last: bool) where T: 'static { let count = self.len(); if count == 0 { return; } let index = if last { count - 1 } else { 0 }; if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 1, Vec::<T>::new()); return; } if last { self.values.borrow_mut().pop(); smelt_list_mirror(&self.values, usize::MAX); } else { self.borrow_mut().remove(0); } }
+    //~ Put `items` at `index` (JS `arr.unshift(v)`), which reads no element.
+    fn insert_items(&self, index: usize, items: Vec<T>) where T: 'static { if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, index, 0, items); return; } self.borrow_mut().splice(index..index, items).for_each(drop); }
+    //~ Set the length (JS `arr.length = n`): cut, or grown with holes built by `fill`.
+    fn set_len(&self, len: usize, mut fill: impl FnMut() -> T) where T: 'static { let count = self.len(); if let Some(behind) = smelt_list_refusing(&self.values) { smelt_list_splice_behind(&behind, len.min(count), count.saturating_sub(len), (count..len).map(|_| fill()).collect()); return; } self.values.borrow_mut().resize_with(len, fill); smelt_list_mirror(&self.values, usize::MAX); }
     // @smelt:end
     //~ Iterate a snapshot of the elements, so the buffer is not borrowed across the loop body.
     fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if list_groups*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone().into_iter() }

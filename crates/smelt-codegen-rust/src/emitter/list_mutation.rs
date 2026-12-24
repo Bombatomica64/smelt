@@ -495,13 +495,17 @@ impl FunctionEmitter<'_> {
         let list_text = self.local_value(*local)?;
         let index_text = self.operand_expr(index)?;
         let item_text = self.value_at_type(item, *item_ty)?;
-        let list_mut = list_write_expr(&list_text);
+        let insert = if self.writes_through_group(&list_text, *item_ty)? {
+            list_text.postfix(".insert_items(smelt_insert_index, vec![smelt_insert_item])")
+        } else {
+            list_write_expr(&list_text).postfix(".insert(smelt_insert_index, smelt_insert_item)")
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_len = {list_text}.len() as i64; let smelt_requested = {index_text} as i64; let smelt_insert_index = (if smelt_requested < 0 {{ (smelt_len + smelt_requested).max(0) }} else {{ smelt_requested.min(smelt_len) }}) as usize; let smelt_insert_item = {item_text}; {list_mut}.insert(smelt_insert_index, smelt_insert_item); () }}",
+            "{{ let smelt_len = {list_text}.len() as i64; let smelt_requested = {index_text} as i64; let smelt_insert_index = (if smelt_requested < 0 {{ (smelt_len + smelt_requested).max(0) }} else {{ smelt_requested.min(smelt_len) }}) as usize; let smelt_insert_item = {item_text}; {insert}; () }}",
             list_text = list_text.tight(),
             index_text = index_text.delimited(),
             item_text = item_text.delimited(),
-            list_mut = list_mut.tight()
+            insert = insert.tight()
         )))
     }
 
@@ -530,6 +534,13 @@ impl FunctionEmitter<'_> {
         // read the list (`xs.unshift(xs[0], xs[1])`).
         let insertion = match items {
             [] => String::new(),
+            _ if self.writes_through_group(&list_text, *item_ty)? => format!(
+                "let smelt_unshift_items = {items_text}; {list_text}.insert_items(0, smelt_unshift_items.into_iter().collect()); ",
+                items_text = self
+                    .list_splice_replacement_expr(items, *item_ty, list_ty)?
+                    .delimited(),
+                list_text = list_text.tight()
+            ),
             [item] if !item.spread => format!(
                 "let smelt_unshift_item = {item_text}; {list_mut}.insert(0, smelt_unshift_item); ",
                 item_text = self
@@ -615,22 +626,26 @@ impl FunctionEmitter<'_> {
         // destination (e.g. a widened/narrowed optional whose inner differs from
         // the list item type, as when the item type is a union) coerces the popped
         // value through the standard coercion seam.
-        let list_mut = list_write_expr(&list_text);
+        let popped = if self.writes_through_group(&list_text, item_ty)? {
+            list_text.postfix(".take_item(true)")
+        } else {
+            list_write_expr(&list_text).postfix(".pop()")
+        };
         let or_missing = || -> Result<RustExpr, EmitError> {
             let missing = self.element_missing_value(item_ty)?;
-            Ok(list_mut.postfix(format!(
-                ".pop().unwrap_or_else(|| {missing})",
+            Ok(popped.postfix(format!(
+                ".unwrap_or_else(|| {missing})",
                 missing = missing.delimited()
             )))
         };
         match self.mir.types.get(dest_ty) {
-            Some(Type::Optional(inner, _)) if *inner == item_ty => Ok(list_mut.postfix(".pop()")),
+            Some(Type::Optional(inner, _)) if *inner == item_ty => Ok(popped),
             _ if dest_ty == item_ty => or_missing(),
             Some(Type::Optional(..)) => {
                 let pop_ty =
                     self.type_id(Type::Optional(item_ty, smelt_hir::Absence::Undefined))?;
                 self.rendered_at_type(
-                    &list_mut.postfix(".pop()"),
+                    &popped,
                     pop_ty,
                     dest_ty,
                     &self.render_scope(),
@@ -667,6 +682,17 @@ impl FunctionEmitter<'_> {
         };
         let list_text = self.local_value(*local)?;
         let list_mut = list_write_expr(&list_text);
+        if self.writes_through_group(&list_text, item_ty)? {
+            let taken = list_text.postfix(".take_item(false)");
+            if !item_absorbs_missing {
+                return Ok(taken);
+            }
+            let missing = self.element_missing_value(item_ty)?;
+            return Ok(taken.postfix(format!(
+                ".unwrap_or_else(|| {missing})",
+                missing = missing.delimited()
+            )));
+        }
         if item_absorbs_missing {
             let missing = self.element_missing_value(item_ty)?;
             return Ok(RustExpr::loose(format!(
@@ -749,6 +775,16 @@ impl FunctionEmitter<'_> {
         let collection_text = self.assignment_place_expr(collection_place)?;
         // A list clears through its shared cell. A `SmeltRecord` has no bulk clear,
         // so its entries go key by key.
+        if let Some(&Type::List(item_ty)) = self.mir.types.get(collection_ty)
+            && self.writes_through_group(&collection_text, item_ty)?
+        {
+            let missing = self.element_missing_value(item_ty)?;
+            return Ok(RustExpr::atom(format!(
+                "{{ {list}.set_len(0, || {missing}); () }}",
+                list = collection_text.tight(),
+                missing = missing.delimited()
+            )));
+        }
         if collection_name == "list" {
             let list_mut = list_write_expr(&collection_text);
             return Ok(RustExpr::atom(format!(

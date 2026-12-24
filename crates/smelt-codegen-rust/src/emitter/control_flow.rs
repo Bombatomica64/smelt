@@ -477,6 +477,12 @@ impl FunctionEmitter<'_> {
                     }
                     return Ok(());
                 }
+                if matches!(value, Rvalue::ListPop { .. } | Rvalue::ListShift { .. })
+                    && let Some(statement) = self.discarded_list_item(*dest)?
+                {
+                    out.push_str(&format!("    {statement}\n"));
+                    return Ok(());
+                }
                 // A UNIT-typed slot read is a touch: it only forces the slot's
                 // lazy initializer (the module body touching a lifted binding at
                 // its declaration so the initializer runs in source order; see

@@ -189,9 +189,7 @@ impl FunctionEmitter<'_> {
         item: &RustExpr,
         item_ty: TypeId,
     ) -> Result<String, EmitError> {
-        // A plain `Vec` list is never linked: it is not shared with anything
-        // (`vec_list_locals`).
-        Ok(if self.uses_list_group(item_ty)? && !list.is_plain_vec() {
+        Ok(if self.writes_through_group(list, item_ty)? {
             format!(
                 "let smelt_push_item = {item}; {list}.push_item(smelt_push_item);",
                 item = item.delimited(),
@@ -206,6 +204,62 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether a write of `list`, a list of `item_ty`s, goes through its group,
+    /// where another view may hold an element this one cannot.
+    pub(super) fn writes_through_group(
+        &self,
+        list: &RustExpr,
+        item_ty: TypeId,
+    ) -> Result<bool, EmitError> {
+        // A plain `Vec` list is never linked: it is not shared with anything
+        // (`vec_list_locals`).
+        Ok(!list.is_plain_vec() && self.uses_list_group(item_ty)?)
+    }
+
+    /// The statement of an `xs.pop()` or `xs.shift()` whose answer nobody reads,
+    /// where the program links lists like `xs`: no element is looked at, so one
+    /// this view cannot hold leaves without a throw. `None` for anything else.
+    pub(super) fn discarded_list_item(&self, local: LocalId) -> Result<Option<String>, EmitError> {
+        if !matches!(self.local_decl(local)?.kind, LocalKind::Temp)
+            || self.local_assignment_count(local) != 1
+            || self.local_has_uses(local)
+        {
+            return Ok(None);
+        }
+        let taken = self
+            .function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .find_map(|statement| match statement {
+                Statement::Assign {
+                    dest,
+                    value:
+                        Rvalue::ListPop {
+                            list,
+                            raises_when_empty: false,
+                        },
+                } if *dest == local => Some((list, true)),
+                Statement::Assign {
+                    dest,
+                    value: Rvalue::ListShift { list },
+                } if *dest == local => Some((list, false)),
+                _ => None,
+            });
+        let Some((list, last)) = taken else {
+            return Ok(None);
+        };
+        let (Some(base), Some(&Type::List(item))) =
+            (list.local(), self.mir.types.get(self.operand_ty(list)?))
+        else {
+            return Ok(None);
+        };
+        let text = self.local_value(base)?;
+        Ok(self
+            .writes_through_group(&text, item)?
+            .then(|| format!("{}.drop_item({last});", text.tight())))
+    }
+
     /// The element of `list` at `index`, as an `Option`: read from its buffer,
     /// or, where the program links a list of `item_ty`s, through the group
     /// (`item`), which asks the other views for this one element.
@@ -215,7 +269,7 @@ impl FunctionEmitter<'_> {
         index: &str,
         item_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        if self.uses_list_group(item_ty)? && !list.is_plain_vec() {
+        if self.writes_through_group(list, item_ty)? {
             return Ok(list.postfix(format!(".item({index})")));
         }
         Ok(list_read_expr(list).postfix(format!(".get({index}).cloned()")))

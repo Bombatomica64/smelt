@@ -90,6 +90,9 @@ struct SmeltListEdge {
     one: ::std::rc::Rc<dyn Fn(usize) -> SmeltListStep>,
     //~ One element converted, as a `Box<T>`; `None` past the end.
     element: ::std::rc::Rc<dyn Fn(usize) -> Option<Result<Box<dyn ::std::any::Any>, SmeltPanic>>>,
+    //~ Put a `Vec` of the source's elements in the target, at a position, in
+    //~ place of a number of its own: a write by a view that is behind.
+    splice: ::std::rc::Rc<dyn Fn(usize, usize, Box<dyn ::std::any::Any>) -> SmeltListStep>,
 }
 
 /// The views of one array.
@@ -159,6 +162,26 @@ impl SmeltListGroup {
 
     //~ Record a write through `view`.
     fn wrote(&self, view: &SmeltListView) { self.now.set(self.now.get() + 1); view.at.set(self.now.get()); self.writer.set(view.address); self.refused.set(false); }
+
+    //~ Record a write through `view` of its element `index` (`usize::MAX`: none)
+    //~ or of its last ones, and copy it to the views that were in step.
+    fn spread(&self, view: &SmeltListView, index: usize) {
+        let before = self.now.get();
+        let in_step = view.at.get() == before;
+        self.wrote(view);
+        let mut work = if in_step { vec![view.address] } else { Vec::new() };
+        while let Some(from) = work.pop() {
+            for edge in self.edges_at(from, false) {
+                let Some(target) = self.view(edge.to).filter(|target| target.at.get() == before) else { continue };
+                // A value the target cannot take leaves it behind: its next use of the list decides.
+                if matches!((edge.one)(index), SmeltListStep::Done) { target.at.set(self.now.get()); work.push(target.address); }
+            }
+        }
+        self.settle_holds();
+    }
+
+    //~ An edge out of (`to`: into) the view at `address`, whose other end is up to date.
+    fn current_edge(&self, address: usize, to: bool) -> Option<::std::rc::Rc<SmeltListEdge>> { self.edges_at(address, to).into_iter().find(|edge| self.view(if to { edge.from } else { edge.to }).is_some_and(|other| other.at.get() == self.now.get())) }
 
     //~ Whether the view at `address` stands between two others, which convert
     //~ to each other by no other path.
@@ -247,18 +270,7 @@ fn smelt_list_settle(address: usize, write: bool) -> Result<(), SmeltPanic> {
 fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) {
     if ::std::rc::Rc::weak_count(values) == 0 { return; }
     let Some((group, view)) = smelt_list_entry(smelt_list_address(values)) else { return };
-    let before = group.now.get();
-    let in_step = view.at.get() == before;
-    group.wrote(&view);
-    let mut work = if in_step { vec![view.address] } else { Vec::new() };
-    while let Some(from) = work.pop() {
-        for edge in group.edges_at(from, false) {
-            let Some(target) = group.view(edge.to).filter(|target| target.at.get() == before) else { continue };
-            // A value the target cannot take leaves it behind: its next use of the list decides.
-            if matches!((edge.one)(index), SmeltListStep::Done) { target.at.set(group.now.get()); work.push(target.address); }
-        }
-    }
-    group.settle_holds();
+    group.spread(&view, index);
 }
 
 /// The view of `values` in its group when it is left behind by a value it
@@ -284,8 +296,7 @@ fn smelt_list_count<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> 
 /// view cannot hold. Such a value elsewhere in the array does not matter.
 fn smelt_list_try_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Result<Option<T>, SmeltPanic> {
     if let Some((group, view)) = smelt_list_refusing(values) {
-        let edge = group.edges_at(view.address, true).into_iter().find(|edge| group.view(edge.from).is_some_and(|source| source.at.get() == group.now.get()));
-        let Some(edge) = edge else { return smelt_list_settle(view.address, false).map(|()| None) };
+        let Some(edge) = group.current_edge(view.address, true) else { return smelt_list_settle(view.address, false).map(|()| None) };
         return match (edge.element)(index) { None => Ok(None), Some(Ok(value)) => Ok(value.downcast::<T>().ok().map(|value| *value)), Some(Err(error)) => Err(error) };
     }
     Ok(values.borrow().get(index).cloned())
@@ -293,6 +304,25 @@ fn smelt_list_try_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::R
 
 /// Element `index` of the array `values` is a view of; one it cannot hold throws.
 fn smelt_list_item<T: Clone + 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, index: usize) -> Option<T> { smelt_list_try_item(values, index).unwrap_or_else(|error| smelt_list_throw(error)) }
+
+/// Put `items` in place of `delete` elements from `start` of the array `behind`
+/// is a view of. It stays behind, left there by a value it cannot hold: the
+/// write goes to an up-to-date view, and touches that value only where it
+/// replaces it.
+fn smelt_list_splice_behind<T: 'static>((group, view): &SmeltListEntry, start: usize, delete: usize, items: Vec<T>) {
+    let Some((edge, target)) = group.current_edge(view.address, false).and_then(|edge| { let target = group.view(edge.to)?; Some((edge, target)) }) else {
+        // No view that is up to date takes this one's elements: this write throws, as a read would.
+        if let Err(error) = smelt_list_settle(view.address, false) { smelt_list_throw(error); }
+        return;
+    };
+    let (added, before) = (items.len(), (target.count)().unwrap_or(0));
+    if let SmeltListStep::Foreign(error) = (edge.splice)(start, delete, Box::new(items)) { smelt_list_throw(error); }
+    // One element, or a change at the end, reaches the other views as a store
+    // or a push does; any other change leaves them behind.
+    if (added == 1 && delete == 1) || (added.min(delete) == 0 && start.saturating_add(delete) >= before) { group.spread(&target, start); } else { group.wrote(&target); group.settle_holds(); }
+    // The value it refuses is still there.
+    if delete == 0 { view.refused_at.set(group.now.get()); }
+}
 
 /// Bring the views in use up to date with every held one no list uses, and let
 /// its buffer go. Checks the held views once per as many calls as there are.
@@ -372,7 +402,7 @@ fn smelt_list_edge<S: Clone + 'static, T: 'static>(from: &::std::rc::Rc<::std::c
             target.try_borrow_mut().map_or(SmeltListStep::Busy, |mut target| { adopt(&values, &source, 0, 0); *target = values; SmeltListStep::Done })
         })
     } };
-    let one = { let (source, convert) = (source.clone(), ::std::rc::Rc::clone(&convert)); move |index| {
+    let one = { let (source, target, convert) = (source.clone(), target.clone(), ::std::rc::Rc::clone(&convert)); move |index| {
         let (Some(source), Some(target)) = (source.upgrade(), target.upgrade()) else { return SmeltListStep::Gone };
         run(&|| {
             let (Ok(elements), Ok(mut target)) = (source.try_borrow(), target.try_borrow_mut()) else { return SmeltListStep::Busy };
@@ -383,13 +413,25 @@ fn smelt_list_edge<S: Clone + 'static, T: 'static>(from: &::std::rc::Rc<::std::c
             step
         })
     } };
+    let splice = { let convert = ::std::rc::Rc::clone(&convert); move |start: usize, delete: usize, items: Box<dyn ::std::any::Any>| {
+        let (Some(target), Ok(items)) = (target.upgrade(), items.downcast::<Vec<S>>()) else { return SmeltListStep::Gone };
+        run(&|| {
+            let mut values = Vec::with_capacity(items.len());
+            for value in items.iter() { match convert(value.clone()) { Ok(converted) => values.push(converted), Err(error) => return SmeltListStep::Foreign(error) } }
+            let mut elements = target.borrow_mut();
+            let start = start.min(elements.len());
+            let end = start.saturating_add(delete).min(elements.len());
+            elements.splice(start..end, values).for_each(drop);
+            SmeltListStep::Done
+        })
+    } };
     let element = move |index: usize| {
         let value = source.upgrade()?.try_borrow().ok()?.get(index).cloned()?;
         let mut answer = None;
         let step = smelt_list_typed_step(|| match convert(value) { Ok(converted) => { answer = Some(converted); SmeltListStep::Done } Err(error) => SmeltListStep::Foreign(error) });
         match (step, answer) { (SmeltListStep::Foreign(error), _) => Some(Err(error)), (_, Some(converted)) => Some(Ok(Box::new(converted) as Box<dyn ::std::any::Any>)), _ => None }
     };
-    ::std::rc::Rc::new(SmeltListEdge { from: smelt_list_address(from), to: smelt_list_address(to), all: ::std::rc::Rc::new(all), one: ::std::rc::Rc::new(one), element: ::std::rc::Rc::new(element) })
+    ::std::rc::Rc::new(SmeltListEdge { from: smelt_list_address(from), to: smelt_list_address(to), all: ::std::rc::Rc::new(all), one: ::std::rc::Rc::new(one), element: ::std::rc::Rc::new(element), splice: ::std::rc::Rc::new(splice) })
 }
 
 /// The buffer of the array at `address` whose elements are `T`s.
