@@ -713,10 +713,9 @@ impl ModuleBuilder<'_> {
         if !self.is_structural_object_surface(fallback_ty) {
             return Ok(None);
         }
-        let ty = match self.object_join(value_ty, fallback_ty) {
-            Some(joined) => joined,
-            None => self.erase_with(ErasureReason::DynamicOperator, "|| over objects"),
-        };
+        let joined = self.object_join(value_ty, fallback_ty);
+        let ty = joined
+            .unwrap_or_else(|| self.erase_with(ErasureReason::DynamicOperator, "|| over objects"));
         let cond = body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,

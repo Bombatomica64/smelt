@@ -11,11 +11,14 @@
 use crate::lowering::js_text::static_name_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{Expression, ModuleBuilder, Type};
-use oxc::ast::ast::{LogicalExpression, ObjectPropertyKind};
+use oxc::ast::ast::{LogicalExpression, ObjectExpression, ObjectPropertyKind};
 use oxc::span::{GetSpan, Span};
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
-use smelt_hir::{Absence, Field, FunctionOwner, Item, Symbol, TypeId};
+use smelt_hir::{
+    Absence, Field, FunctionOwner, InterfaceHeritage, Item, Symbol, TypeId, TypeParamDef,
+};
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
+use std::collections::HashMap;
 
 impl ModuleBuilder<'_> {
     /// Whether every present value of `ty` is a string.
@@ -206,12 +209,12 @@ impl ModuleBuilder<'_> {
     /// An interface holds what has each of its members at the member's own
     /// type; one it declares optional may be missing. A class holds its own
     /// instances and those of the classes that extend it.
-    fn holds_record(&self, slot: TypeId, value: TypeId) -> bool {
+    fn holds_record(&mut self, slot: TypeId, value: TypeId) -> bool {
         if slot == value {
             return true;
         }
         let types = &self.ctx.krate.types;
-        match (types.get(slot), types.get(value)) {
+        match (types.get(slot).cloned(), types.get(value).cloned()) {
             (_, Some(Type::Union(arms))) => arms.iter().all(|arm| self.holds_record(slot, *arm)),
             (Some(Type::Union(arms)), _) => arms.iter().any(|arm| self.holds_record(*arm, value)),
             (
@@ -224,15 +227,17 @@ impl ModuleBuilder<'_> {
                 if name == held {
                     return args == held_args;
                 }
-                if self.record_ancestors(*held).contains(name) {
+                let ancestors = self.record_ancestors(held, held_args);
+                if ancestors.iter().any(|(ancestor, _)| *ancestor == name) {
                     return true;
                 }
-                let wanted = self.record_members(*name);
-                if self.class_by_symbol(*name).is_some() || wanted.is_empty() {
+                if self.find_class(name).is_some() {
                     return false;
                 }
-                let own = self.record_members(*held);
-                args == held_args
+                let ancestors_of_slot = self.record_ancestors(name, args);
+                let wanted = self.members_of(ancestors_of_slot);
+                let own = self.members_of(ancestors);
+                !wanted.is_empty()
                     && wanted.iter().all(|member| {
                         own.iter()
                             .find(|candidate| candidate.name == member.name)
@@ -250,73 +255,107 @@ impl ModuleBuilder<'_> {
             return true;
         };
         let types = &self.ctx.krate.types;
-        slot == value
-            || types.get(slot) == Some(&Type::Unknown)
-            || matches!(types.get(slot), Some(Type::Optional(item, _)) if *item == value)
-            || matches!(types.get(slot), Some(Type::Union(arms)) if arms.contains(&value))
+        match (types.get(slot), types.get(value)) {
+            _ if slot == value => true,
+            (Some(Type::Unknown), _) => true,
+            (Some(Type::Optional(item, _)), _) => *item == value,
+            (Some(Type::Union(arms)), _) => arms.contains(&value),
+            // A function is called through the slot's signature, not copied.
+            (Some(Type::Function(_)), Some(Type::Function(_))) => {
+                self.type_assignable_to(value, slot)
+            }
+            _ => false,
+        }
     }
 
-    /// The declared type named `name` and every one it extends or implements.
-    fn record_ancestors(&self, name: Symbol) -> Vec<Symbol> {
-        let mut found = vec![name];
+    /// The declared type named `name` at type arguments `args`, and every one
+    /// it extends or implements, each at its own arguments.
+    fn record_ancestors(&mut self, name: Symbol, args: Vec<TypeId>) -> Vec<(Symbol, Vec<TypeId>)> {
+        let mut found = vec![(name, args)];
         let mut next = 0;
-        while let Some(current) = found.get(next).copied() {
+        while let Some((current, args)) = found.get(next).cloned() {
             next += 1;
+            let mut params = Vec::new();
             let mut parents = Vec::new();
-            if let Some(class) = self.class_by_symbol(current) {
-                parents.extend(class.base);
-                parents.extend(class.implements.iter().map(|parent| parent.parent));
+            if let Some(class) = self.find_class(current) {
+                params.clone_from(&class.type_params);
+                parents.extend(class.base.map(|base| (base, class.base_args.clone())));
+                parents.extend(class.implements.iter().map(heritage));
+            } else if let Some(interface) = self.find_interface(current) {
+                params.clone_from(&interface.type_params);
+                parents.extend(interface.extends.iter().map(heritage));
             }
-            if let Some(interface) = self.find_interface(current) {
-                parents.extend(interface.extends.iter().map(|parent| parent.parent));
+            let arguments = type_arguments(&params, &args);
+            for (parent, parent_args) in parents {
+                if found.iter().any(|(known, _)| *known == parent) {
+                    continue;
+                }
+                let parent_args = parent_args
+                    .into_iter()
+                    .map(|arg| self.substitute_type_params(arg, &arguments))
+                    .collect();
+                found.push((parent, parent_args));
             }
-            parents.retain(|parent| !found.contains(parent));
-            found.extend(parents);
         }
         found
     }
 
-    /// The members of the declared type named `name`, inherited ones included,
-    /// an own one before the one it overrides.
-    fn record_members(&self, name: Symbol) -> Vec<RecordMember> {
+    /// The members the declared types `records` have together, each at its
+    /// record's type arguments; an earlier record's come first.
+    fn members_of(&mut self, records: Vec<(Symbol, Vec<TypeId>)>) -> Vec<RecordMember> {
         let mut members = Vec::new();
-        let field = |field: &Field| RecordMember {
-            name: field.name,
-            ty: Some(field.ty),
-            optional: field.optional
-                || matches!(
-                    self.ctx.krate.types.get(field.ty),
-                    Some(Type::Optional(_, Absence::Undefined))
-                ),
-        };
-        let method = |name| RecordMember {
-            name,
-            ty: None,
-            optional: false,
-        };
-        for record in self.record_ancestors(name) {
-            if let Some(class) = self.class_by_symbol(record) {
-                members.extend(class.fields.iter().map(field));
-                members.extend(class.descriptors.iter().map(|accessor| RecordMember {
+        for (record, args) in records {
+            let mut own = Vec::new();
+            let mut params = Vec::new();
+            if let Some(class) = self.find_class(record) {
+                params.clone_from(&class.type_params);
+                own.extend(class.fields.iter().map(RecordMember::field));
+                own.extend(class.descriptors.iter().map(|accessor| RecordMember {
                     name: accessor.name,
                     ty: Some(accessor.read_ty),
                     optional: false,
                 }));
-                members.extend(class.abstract_methods.iter().map(|sig| method(sig.name)));
-                members.extend(class.methods.iter().filter_map(|id| {
-                    match self.ctx.krate.items.get(id.0 as usize) {
-                        Some(Item::Function(function)) => match function.owner {
-                            FunctionOwner::ClassMethod { method: name, .. } => Some(method(name)),
-                            _ => None,
-                        },
+                own.extend(
+                    class
+                        .abstract_methods
+                        .iter()
+                        .map(|sig| RecordMember::method(sig.name)),
+                );
+                own.extend(class.methods.iter().filter_map(|id| {
+                    let Some(Item::Function(function)) = self.ctx.krate.items.get(id.0 as usize)
+                    else {
+                        return None;
+                    };
+                    match function.owner {
+                        FunctionOwner::ClassMethod { method, .. } => {
+                            Some(RecordMember::method(method))
+                        }
                         _ => None,
                     }
                 }));
+            } else if let Some(interface) = self.find_interface(record) {
+                params.clone_from(&interface.type_params);
+                own.extend(
+                    interface
+                        .methods
+                        .iter()
+                        .map(|sig| RecordMember::method(sig.name)),
+                );
+                own.extend(interface.fields.iter().map(RecordMember::field));
             }
-            if let Some(interface) = self.find_interface(record) {
-                members.extend(interface.methods.iter().map(|sig| method(sig.name)));
-                members.extend(interface.fields.iter().map(field));
+            let arguments = type_arguments(&params, &args);
+            for member in &mut own {
+                member.ty = member
+                    .ty
+                    .map(|ty| self.substitute_type_params(ty, &arguments));
+                member.optional |= member.ty.is_some_and(|ty| {
+                    matches!(
+                        self.ctx.krate.types.get(ty),
+                        Some(Type::Optional(_, Absence::Undefined))
+                    )
+                });
             }
+            members.extend(own);
         }
         members
     }
@@ -325,39 +364,42 @@ impl ModuleBuilder<'_> {
     /// except for an object literal with a property no `other` declares
     /// (`point ?? { x: 1, label: "a" }`), which would lose it.
     pub(in crate::lowering) fn operand_hint(
-        &self,
+        &mut self,
         operand: &Expression<'_>,
         other: TypeId,
     ) -> Option<TypeId> {
         let Expression::ObjectExpression(object) = peel(operand, Wrappers::Parens) else {
             return Some(other);
         };
-        let types = &self.ctx.krate.types;
-        let arms = match types.get(peel_optional(types, other).0) {
-            Some(Type::Union(arms)) => arms.clone(),
-            _ => vec![peel_optional(types, other).0],
+        let base = peel_optional(&self.ctx.krate.types, other).0;
+        self.flatten_union_member_types(base)
+            .into_iter()
+            .any(|arm| self.declares_all(arm, object))
+            .then_some(other)
+    }
+
+    /// Whether `ty` has a member for every property the literal `object`
+    /// names. Only a declared type without an index signature can lack one.
+    fn declares_all(&mut self, ty: TypeId, object: &ObjectExpression<'_>) -> bool {
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(ty).cloned() else {
+            return true;
         };
-        let declares_all = |arm: &TypeId| {
-            let Some(Type::Class { name, .. }) = types.get(*arm) else {
+        if !self.declared_class_type(ty) || self.interfaces.index_value(name).is_some() {
+            return true;
+        }
+        let records = self.record_ancestors(name, args);
+        let members = self.members_of(records);
+        object.properties.iter().all(|property| {
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
                 return true;
             };
-            if !self.declared_class_type(*arm) || self.interfaces.index_value(*name).is_some() {
-                return true;
-            }
-            let members = self.record_members(*name);
-            object.properties.iter().all(|property| {
-                let ObjectPropertyKind::ObjectProperty(property) = property else {
-                    return true;
-                };
-                property.key.static_name().is_none_or(|key| {
-                    let key = static_name_text(key);
-                    members
-                        .iter()
-                        .any(|member| self.ctx.krate.symbols.get(member.name) == Some(key.as_ref()))
-                })
+            property.key.static_name().is_none_or(|key| {
+                let key = static_name_text(key);
+                members
+                    .iter()
+                    .any(|member| self.ctx.krate.symbols.get(member.name) == Some(key.as_ref()))
             })
-        };
-        arms.iter().any(declares_all).then_some(other)
+        })
     }
 
     /// The type holding every value of `left` and of `right`: their union, or
@@ -404,6 +446,40 @@ struct RecordMember {
     ty: Option<TypeId>,
     /// Whether an object of the type may lack it.
     optional: bool,
+}
+
+impl RecordMember {
+    /// The declared field `field`.
+    fn field(field: &Field) -> Self {
+        Self {
+            name: field.name,
+            ty: Some(field.ty),
+            optional: field.optional,
+        }
+    }
+
+    /// A method named `name`.
+    const fn method(name: Symbol) -> Self {
+        Self {
+            name,
+            ty: None,
+            optional: false,
+        }
+    }
+}
+
+/// The parent a declared type names, with the arguments it gives it.
+fn heritage(parent: &InterfaceHeritage) -> (Symbol, Vec<TypeId>) {
+    (parent.parent, parent.args.clone())
+}
+
+/// The argument given to each type parameter; one left out stands for itself.
+fn type_arguments(params: &[TypeParamDef], args: &[TypeId]) -> HashMap<Symbol, TypeId> {
+    params
+        .iter()
+        .zip(args)
+        .map(|(param, arg)| (param.name, *arg))
+        .collect()
 }
 
 /// Whether checker type `id` names `null` or `undefined`.
