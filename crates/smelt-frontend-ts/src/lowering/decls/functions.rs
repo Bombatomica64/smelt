@@ -5,14 +5,17 @@
 //! modules of `decls`.
 
 use crate::SmeltError;
+use crate::lowering::checker_types::is_lib_file;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
 use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
+use oxc::span::GetSpan;
 use smelt_hir::{
     Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl, Param, Type,
 };
+use smelt_ts_model::TsTypeKind;
 
 /// A function declaration lowered by
 /// [`ModuleBuilder::lower_function_declaration`], before it is registered.
@@ -697,6 +700,39 @@ impl ModuleBuilder<'_> {
         &mut self,
         param: &oxc::ast::ast::FormalParameter<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let ty = self.annotated_parameter_type(param)?;
+        let widened = self.presence_widened_param_type(param, ty);
+        Ok(self.omittable_parameter_type(param, widened))
+    }
+
+    /// The type of the field a parameter property declares: the parameter's as
+    /// its annotation says, whatever wider value the constructor accepts.
+    pub(in crate::lowering) fn parameter_property_type(
+        &mut self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let ty = self.annotated_parameter_type(param)?;
+        Ok(self.omittable_parameter_type(param, ty))
+    }
+
+    /// `ty`, admitting `undefined` when `param` is optional.
+    fn omittable_parameter_type(
+        &mut self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+        ty: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        if param.optional {
+            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty)
+        } else {
+            ty
+        }
+    }
+
+    /// The type `param`'s annotation, default or context gives it.
+    fn annotated_parameter_type(
+        &mut self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
         let ty = if let Some(annotation) = &param.type_annotation {
             self.ts_type_to_hir(&annotation.type_annotation)?
         } else if let Some(initializer) = &param.initializer {
@@ -709,15 +745,7 @@ impl ModuleBuilder<'_> {
                 "function parameters must have explicit type annotations or default initializers",
             ));
         };
-        let widened = self.presence_widened_param_type(param, ty);
-        if param.optional {
-            Ok(smelt_hir::type_normalize::admit_undefined(
-                &mut self.ctx.krate.types,
-                widened,
-            ))
-        } else {
-            Ok(widened)
-        }
+        Ok(ty)
     }
 
     /// The type a parameter annotated `ty` takes: what the function really
@@ -727,8 +755,11 @@ impl ModuleBuilder<'_> {
     /// (`unchecked_params`, the erased type). A parameter annotated as a
     /// record is `Option` when the body tests the parameter for presence (`presence_tested_locals`): such a function
     /// accepts an absent value whatever its annotation says (`if (!obj) return
-    /// {}`), and a record has no way to hold one. A use of the parameter as an
-    /// object where the test does not cover it throws on an absent one.
+    /// {}`), and a record has no way to hold one. So is one an `any` value
+    /// reaches (`TsTypeFacts::unchecked_absences`), with an option for each
+    /// absent value that can arrive: where both can, they are held apart,
+    /// because the error a use throws names the one found. A use of the parameter as an object where no test covers it
+    /// throws on an absent one.
     pub(in crate::lowering) fn presence_widened_param_type(
         &mut self,
         param: &oxc::ast::ast::FormalParameter<'_>,
@@ -748,34 +779,66 @@ impl ModuleBuilder<'_> {
                 "parameter of a function in an `as any` object",
             );
         }
-        let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
-            return ty;
+        // Where the parameter's name or pattern is, and what its local is
+        // declared at (`received_param_name`).
+        let (binding, declaration) = match &param.pattern {
+            BindingPattern::BindingIdentifier(binding) => (binding.span, binding.span),
+            BindingPattern::ObjectPattern(pattern) => (pattern.span, param.span),
+            _ => return ty,
         };
-        if !self
-            .presence_widened_bindings
-            .contains_key(&binding.span.start)
-        {
+        let unchecked = self
+            .ts_facts
+            .map_or_default(|facts| facts.unchecked_absences(&self.path, binding.start));
+        if unchecked.is_empty() && !self.presence_widened_bindings.contains_key(&binding.start) {
             return ty;
         }
-        // The name of an alias that already admits `null` is not a record item.
-        let object = match self.ctx.krate.types.get(ty) {
-            Some(Type::Class { name, .. }) => {
-                let item = *name;
-                self.find_interface(item).is_some() || self.class_by_symbol(item).is_some()
-            }
-            Some(Type::Dict(..)) => true,
-            _ => false,
-        };
-        if object {
-            let declaration = self.span(binding.span.start, binding.span.end);
+        if self.is_record_parameter(param, ty) {
+            let declaration = self.span(declaration.start, declaration.end);
             self.note_absent_local(declaration);
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Optional(ty, smelt_hir::Absence::Undefined))
+            smelt_hir::type_normalize::rebuild_optional(
+                &mut self.ctx.krate.types,
+                ty,
+                unchecked.undefined || unchecked.is_empty(),
+                unchecked.null,
+            )
         } else {
             ty
         }
+    }
+
+    /// Whether `param`, annotated `ty`, takes a record:
+    /// a class or interface of the program, an object type or a dictionary.
+    ///
+    /// A type imported with `import type` orders no modules, so the item of `ty`
+    /// may not be lowered yet; the checker answers for that one. (The name of an
+    /// alias that already admits `null` is no record.)
+    fn is_record_parameter(
+        &self,
+        param: &oxc::ast::ast::FormalParameter<'_>,
+        ty: smelt_hir::TypeId,
+    ) -> bool {
+        let item = match self.ctx.krate.types.get(ty) {
+            Some(Type::Class { name, .. }) => *name,
+            Some(Type::Dict(..)) => return true,
+            _ => return false,
+        };
+        if self.find_interface(item).is_some() || self.class_by_symbol(item).is_some() {
+            return true;
+        }
+        self.ts_facts.is_some_and(|facts| {
+            let annotated = param.type_annotation.as_ref().and_then(|annotation| {
+                let node = annotation.type_annotation.span();
+                facts.type_node_at(&self.path, node.start, node.end)
+            });
+            match annotated.map(|fact| &fact.kind) {
+                Some(TsTypeKind::Named { symbol, .. }) => symbol
+                    .declaration
+                    .as_ref()
+                    .is_some_and(|declaration| !is_lib_file(&declaration.file)),
+                Some(TsTypeKind::Object(_)) => true,
+                _ => false,
+            }
+        })
     }
 
     /// The implementation parameter type at `index` of the overloaded

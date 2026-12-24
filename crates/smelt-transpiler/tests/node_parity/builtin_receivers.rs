@@ -14,7 +14,7 @@ fn string_repeat_counts() -> TestResult {
     let program = verified_program("string_repeat_counts", &[])?;
     let pad = generated_fn(&program, "pad")?;
     ensure(
-        pad.starts_with("text: JsString, count: f64) -> JsString"),
+        pad.starts_with("(text: JsString, count: f64) -> JsString"),
         format!("`pad` lost its types:\n{pad}"),
     )
 }
@@ -39,4 +39,23 @@ fn present_field_methods() -> TestResult {
         !tested.contains("SmeltUnknown"),
         format!("a present field is read as an erased value:\n{tested}"),
     )
+}
+
+/// Behaviour, against Node: `test` on a regexp read out of a dictionary runs
+/// that regexp, whether the dictionary is a module constant or a parameter and
+/// the key a name or a run-time string; a `/g` regexp keeps its `lastIndex`.
+/// The call used to go to `undefined`.
+///
+/// Type preservation, on the same source: the regexp stays typed.
+#[test]
+fn dictionary_regexps() -> TestResult {
+    let program = verified_program("dictionary_regexps", &[])?;
+    for name in ["zoned", "via_param", "via_key"] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            !text.contains("SmeltUnknown"),
+            format!("`{name}` tests through an erased value:\n{text}"),
+        )?;
+    }
+    Ok(())
 }

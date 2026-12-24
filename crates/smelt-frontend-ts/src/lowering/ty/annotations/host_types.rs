@@ -218,6 +218,23 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Whether a value of `constraint` may be an object the source declares:
+    /// [`Self::is_source_object_shape`] of the type itself, or of an arm of a
+    /// union. One such arm is enough: its values answer their own property,
+    /// and the property read answers a collection's count as well.
+    fn admits_source_object_shape(&self, constraint: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(constraint) {
+            Some(Type::Union(arms)) => arms.iter().any(|arm| self.admits_source_object_shape(*arm)),
+            Some(Type::Optional(inner, _)) => self.admits_source_object_shape(*inner),
+            // `U extends T` takes the constraint of `T`.
+            Some(Type::TypeParam { .. }) => {
+                let own = self.type_param_constraint_or_self(constraint);
+                own != constraint && self.admits_source_object_shape(own)
+            }
+            _ => self.is_source_object_shape(constraint),
+        }
+    }
+
     /// Whether reading `member` off a value of `receiver_ty` is that value's
     /// ELEMENT COUNT, lowered to `ExprKind::Len`.
     ///
@@ -231,9 +248,9 @@ impl ModuleBuilder<'_> {
     ///
     /// A type parameter keeps the count reading (a source that type-checks
     /// only reads `length`/`size` off it when every instantiation has one: an
-    /// array, a string, a function's arity, a `Map`) unless its constraint is
-    /// a source object shape that declares the member as a property
-    /// (`T extends { size: number }`).
+    /// array, a string, a function's arity, a `Map`) unless its constraint
+    /// admits a source object shape, which declares the member as a property
+    /// (`T extends { size: number }`, `T extends Small | Large`).
     pub(in crate::lowering) fn element_count_member(
         &self,
         receiver_ty: smelt_hir::TypeId,
@@ -244,7 +261,8 @@ impl ModuleBuilder<'_> {
             Some(Type::TypeParam { .. } | Type::Mapped(_))
         ) {
             let constraint = self.type_param_constraint_or_self(receiver_ty);
-            return matches!(member, "length" | "size") && !self.is_source_object_shape(constraint);
+            return matches!(member, "length" | "size")
+                && !self.admits_source_object_shape(constraint);
         }
         match (member, self.ctx.krate.types.get(receiver_ty)) {
             ("length", Some(Type::List(_) | Type::String | Type::Tuple(_))) => true,

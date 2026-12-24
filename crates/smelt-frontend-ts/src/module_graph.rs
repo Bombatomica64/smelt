@@ -239,22 +239,22 @@ pub struct ModuleGraph {
 
 impl ModuleGraph {
     /// Install the manifest layer's resolution of the import specifiers of the
-    /// module at `importer`: pairs of a specifier as written and the path of
-    /// the module it names.
+    /// module `importer`: pairs of a specifier as written and the module it
+    /// names.
     ///
     /// A specifier left out names no module of the crate.
     pub fn resolve_imports<'a>(
         &mut self,
-        importer: &str,
-        resolved: impl IntoIterator<Item = (&'a str, String)>,
+        importer: ModuleKey,
+        resolved: impl IntoIterator<Item = (&'a str, ModuleKey)>,
     ) {
         let targets = resolved
             .into_iter()
-            .map(|(specifier, path)| (specifier.to_owned(), ModuleKey::of_path(&path)))
+            .map(|(specifier, module)| (specifier.to_owned(), module))
             .collect();
         self.resolutions
             .get_or_insert_default()
-            .insert(ModuleKey::of_path(importer), targets);
+            .insert(importer, targets);
     }
 
     /// Record the imports and exports of the module `key`, and those of each
@@ -439,6 +439,23 @@ impl ModuleGraph {
             ExportResolution::Found(target) => Some(target),
             _ => None,
         }
+    }
+
+    /// Whether `module` imports something under the local name `name`.
+    pub(crate) fn imports_name(&self, module: &ModuleKey, name: &str) -> bool {
+        self.modules
+            .get(module)
+            .is_some_and(|record| record.imports.contains_key(name))
+    }
+
+    /// Whether the default export of `module` is a binding of its own that
+    /// holds a copy of `name` ([`ModuleRecord::copy_default`]).
+    pub(crate) fn default_copies(&self, module: &ModuleKey, name: &str) -> bool {
+        self.modules.get(module).is_some_and(|record| {
+            record.default_copy.as_deref() == Some(name)
+                && record.exports.get(DEFAULT_EXPORT)
+                    == Some(&ExportEntry::Local(DEFAULT_EXPORT.to_owned()))
+        })
     }
 
     /// What the module `module` exports as `name`; see the module docs.

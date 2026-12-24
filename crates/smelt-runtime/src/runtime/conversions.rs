@@ -121,6 +121,20 @@ impl IntoSmeltUnknown for i64 {
     }
 // @smelt:end
 }
+// @smelt:if int32_values
+
+impl IntoSmeltUnknown for i32 {
+    fn into_smelt_unknown(self) -> SmeltUnknown {
+        SmeltUnknown::Number(f64::from(self))
+    }
+// @smelt:if json_typed
+    fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
+        smelt_json_number(f64::from(*self), out);
+        Ok(true)
+    }
+// @smelt:end
+}
+// @smelt:end
 
 impl IntoSmeltUnknown for String {
     fn into_smelt_unknown(self) -> SmeltUnknown {
@@ -273,6 +287,15 @@ impl SmeltFromUnknown for f64 {
     }
 }
 
+// @smelt:if int32_values
+impl SmeltFromUnknown for i32 {
+    // @smelt:if list_links
+    const LIST_ITEM_KIND: &'static str = "number";
+    // @smelt:end
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { f64::smelt_from_unknown(value) as Self }
+}
+
+// @smelt:end
 impl SmeltFromUnknown for i64 {
     // @smelt:if list_links
     const LIST_ITEM_KIND: &'static str = "number";
@@ -322,7 +345,7 @@ impl SmeltFromUnknown for () {
 //~ converts each element/entry through the element type's own
 //~ `SmeltFromUnknown`. A non-matching `SmeltUnknown` variant yields an empty
 //~ container (the JS-coercion fallback, matching the scalar impls above).
-impl<T: SmeltFromUnknown /*@if py_value*/+ Clone /*@end*/+ 'static> SmeltFromUnknown for SmeltList<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*/let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
+impl<T: SmeltFromUnknown /*@if py_value*/+ Clone /*@end*/+ 'static> SmeltFromUnknown for SmeltList<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*//*@if list_links*/if let Some(list) = smelt_shared_list::<T>(&array) { return list; } /*@end*/let id = array.id(); let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); list }, _ => SmeltList::new(Vec::new()) } } }
 
 //~ A string-keyed record that a generic body erases is a live view of itself
 //~ (`SmeltLiveDict`, `into_live_smelt_unknown_with`), as a typed dictionary

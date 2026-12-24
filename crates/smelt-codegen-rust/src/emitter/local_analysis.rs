@@ -67,6 +67,12 @@ impl FunctionEmitter<'_> {
                             }
                         }
                     }
+                    // It reaches the object through the handle, whose binding
+                    // needs no `mut`.
+                    Statement::AssignPlace {
+                        value: Rvalue::StoreBack(_),
+                        ..
+                    } => {}
                     Statement::AssignPlace { place, .. } => {
                         if let Place::Local(local) = place {
                             bump_u32(&mut index.writes, *local);

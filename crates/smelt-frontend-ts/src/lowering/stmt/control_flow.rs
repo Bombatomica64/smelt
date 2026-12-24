@@ -11,6 +11,22 @@ use crate::lowering::{
 };
 use smelt_hir::ErasureReason;
 
+/// What a [`ModuleBuilder::collection_positional_loop`] walks.
+pub(in crate::lowering) struct CollectionWalk {
+    /// The local holding the collection ([`ModuleBuilder::evaluated_once`]).
+    pub(in crate::lowering) collection: smelt_hir::LocalId,
+    /// Which part of an entry each item is.
+    pub(in crate::lowering) op: DictProjectionOp,
+    /// Whether the collection is a `Set`.
+    pub(in crate::lowering) set: bool,
+    /// The type of an item.
+    pub(in crate::lowering) item_ty: smelt_hir::TypeId,
+    /// The span of the loop's own expressions.
+    pub(in crate::lowering) span: smelt_hir::Span,
+    /// The span of the loop body.
+    pub(in crate::lowering) body_span: smelt_hir::Span,
+}
+
 impl ModuleBuilder<'_> {
     /// Lower a C-style TypeScript `for` statement into HIR control-flow blocks.
     pub(in crate::lowering) fn c_for_statement(
@@ -52,7 +68,8 @@ impl ModuleBuilder<'_> {
                         body.push_stmt_to_block(block, Stmt::Expr(set));
                     } else {
                         let (target, value) = self.assignment_parts(assign, body)?;
-                        body.push_stmt_to_block(block, Stmt::Assign { target, value });
+                        let store = self.store_statement(target, value, body);
+                        body.push_stmt_to_block(block, store);
                     }
                 }
                 _ => {
@@ -292,7 +309,8 @@ impl ModuleBuilder<'_> {
                     return Ok(());
                 }
                 let (target, value) = self.assignment_parts(assign, body)?;
-                body.push_stmt_to_block(loop_body, Stmt::Assign { target, value });
+                let store = self.store_statement(target, value, body);
+                body.push_stmt_to_block(loop_body, store);
                 Ok(())
             }
             Expression::UpdateExpression(update_expr) => {
@@ -301,7 +319,8 @@ impl ModuleBuilder<'_> {
                     return Ok(());
                 }
                 let (target, value) = self.update_parts(update_expr, body)?;
-                body.push_stmt_to_block(loop_body, Stmt::Assign { target, value });
+                let store = self.store_statement(target, value, body);
+                body.push_stmt_to_block(loop_body, store);
                 Ok(())
             }
             _ => Err(SmeltError::unsupported(
@@ -826,27 +845,99 @@ impl ModuleBuilder<'_> {
             .transpose()?;
         let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
         let span = self.expression_span(&for_stmt.right);
-        let collection_ty = Self::expr_ty(body, collection);
-        let number_ty = self.ctx.krate.types.intern(Type::Float);
-        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let walk = CollectionWalk {
+            collection: self.evaluated_once("__smelt_collection", collection, span, body, block),
+            op,
+            set,
+            item_ty,
+            span,
+            body_span: self.statement_span(&for_stmt.body),
+        };
+        self.collection_positional_loop(&walk, body, block, |this, item, arena, loop_body| {
+            // The body's flow facts stay inside the loop (see `for_binding_and_body`).
+            this.with_narrowing(Some(std::collections::HashMap::default()), |scoped| {
+                scoped.binding_declaration(
+                    &declarator.id,
+                    Some(item),
+                    annotated_ty,
+                    mutable,
+                    arena,
+                    loop_body,
+                )?;
+                if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
+                    scoped.predeclare_block_forward_reads(&block_stmt.body, arena, loop_body)?;
+                    for nested_statement in &block_stmt.body {
+                        scoped.statement_in_block(nested_statement, arena, loop_body)?;
+                    }
+                } else {
+                    scoped.statement_in_block(&for_stmt.body, arena, loop_body)?;
+                }
+                Ok(())
+            })
+        })
+    }
 
-        // The collection is evaluated once, as the iterable is.
-        let collection_symbol = self.intern_synthesized_name("__smelt_collection");
-        let collection_local = body.push_local(LocalDecl {
-            name: Some(collection_symbol),
-            ty: collection_ty,
+    /// Binds `value` to a new local named `name`, at this point of `block`: what
+    /// runs later reads the local and does not evaluate `value` again.
+    pub(in crate::lowering) fn evaluated_once(
+        &mut self,
+        name: &'static str,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> smelt_hir::LocalId {
+        let ty = Self::expr_ty(body, value);
+        let symbol = self.intern_synthesized_name(name);
+        let local = body.push_local(LocalDecl {
+            name: Some(symbol),
+            ty,
             mutable: false,
             span,
         });
-        let collection_pat = body.push_pattern(Pattern::Binding(collection_local));
+        let pat = body.push_pattern(Pattern::Binding(local));
         body.push_stmt_to_block(
             block,
             Stmt::Let {
-                pat: collection_pat,
-                ty: collection_ty,
-                value: Some(collection),
+                pat,
+                ty,
+                value: Some(value),
             },
         );
+        local
+    }
+
+    /// The live positional loop over a `Map` or `Set` that `for...of` and
+    /// `forEach` share (see [`Self::lower_collection_for_of`]): both walk the
+    /// collection's insertion positions up to its live length, so an entry
+    /// added while the loop runs is visited and a deleted one is not.
+    ///
+    /// `fill` lowers the loop body into its block, given a read of the current
+    /// item.
+    pub(in crate::lowering) fn collection_positional_loop(
+        &mut self,
+        walk: &CollectionWalk,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+        fill: impl FnOnce(
+            &mut Self,
+            smelt_hir::ExprId,
+            &mut Body,
+            smelt_hir::BlockId,
+        ) -> Result<(), SmeltError>,
+    ) -> Result<(), SmeltError> {
+        let &CollectionWalk {
+            collection: collection_local,
+            op,
+            set,
+            item_ty,
+            span,
+            body_span,
+        } = walk;
+        let collection_ty = Self::local_ty(body, collection_local);
+        let number_ty = self.ctx.krate.types.intern(Type::Float);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+
         let index_symbol = self.intern_synthesized_name("__smelt_index");
         let index_local = body.push_local(LocalDecl {
             name: Some(index_symbol),
@@ -873,7 +964,7 @@ impl ModuleBuilder<'_> {
         };
 
         // Body: bind the item at the current position, then the statements.
-        let loop_body = body.push_block(self.statement_span(&for_stmt.body));
+        let loop_body = body.push_block(body_span);
         let item_collection = read(ExprKind::Local(collection_local), collection_ty, body);
         let item_index = read(ExprKind::Local(index_local), number_ty, body);
         let item = read(
@@ -886,26 +977,7 @@ impl ModuleBuilder<'_> {
             item_ty,
             body,
         );
-        // The body's flow facts stay inside the loop (see `for_binding_and_body`).
-        self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
-            this.binding_declaration(
-                &declarator.id,
-                Some(item),
-                annotated_ty,
-                mutable,
-                body,
-                loop_body,
-            )?;
-            if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
-                this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
-                for nested_statement in &block_stmt.body {
-                    this.statement_in_block(nested_statement, body, loop_body)?;
-                }
-            } else {
-                this.statement_in_block(&for_stmt.body, body, loop_body)?;
-            }
-            Ok(())
-        })?;
+        fill(self, item, body, loop_body)?;
 
         // Condition: the position is below the live length.
         let cond_index = read(ExprKind::Local(index_local), number_ty, body);

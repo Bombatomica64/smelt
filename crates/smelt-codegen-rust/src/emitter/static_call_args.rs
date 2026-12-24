@@ -159,6 +159,17 @@ pub(super) enum StaticArgumentKind {
         /// The argument's own type, which is what it renders at.
         source_ty: TypeId,
     },
+    /// 5a. A parameter that is one of the callee's own generic unions (`Box<T> |
+    ///     Record<string, T>`, `SmeltUnion12<T>`) at a call that pinned it.
+    ///
+    /// The enum at the bound arguments (`SmeltUnion12<f64>`) is the callee's, and
+    /// no MIR type names it, so no rung that converts to a type can render it:
+    /// the argument is wrapped arm by arm
+    /// ([`FunctionEmitter::generic_union_argument_expr`]).
+    GenericUnion {
+        /// The union as the callee declares it.
+        declared_ty: TypeId,
+    },
     /// 6. An argument whose source and target are the same `TypeId` but whose
     ///    two SIDES render as different Rust types.
     ///
@@ -313,17 +324,13 @@ impl FunctionEmitter<'_> {
         #[cfg(not(debug_assertions))]
         let _ = index;
         // Rung 4: a `&mut` value parameter, rendered against the SUBSTITUTED
-        // target so a monomorphizing site does not erase its elements.
+        // target so a monomorphizing site does not erase its elements. The
+        // instance is interned here when the program writes it nowhere else
+        // (`Record<string, number>` of a call that infers its argument).
         if param.is_some_and(|target_param| {
             self.parameter_needs_mutable_reference_in(function, target_param)
         }) {
-            let substituted = callee_bindings.and_then(|bindings| {
-                crate::generic_bindings::substituted_type_id(self.mir, target_ty, bindings)
-            });
-            return Ok(StaticArgumentKind::MutableReference {
-                substituted_target_ty: substituted.unwrap_or(target_ty),
-                caller_side: substituted.is_some(),
-            });
+            return Ok(self.mutable_reference_kind(target_ty, callee_bindings));
         }
         // Rung 4b: an owned callback carrying the callee's own generics.
         if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
@@ -356,6 +363,16 @@ impl FunctionEmitter<'_> {
         {
             return Ok(StaticArgumentKind::MonomorphizingPassthrough { source_ty });
         }
+        // Rung 5a: a generic union of the callee, which only the call's bindings
+        // name.
+        if let Some(bindings) = callee_bindings
+            && self.type_mentions_any(target_ty, free_function_type_params)
+            && self.enters_generic_union(target_ty, source_ty, bindings)
+        {
+            return Ok(StaticArgumentKind::GenericUnion {
+                declared_ty: target_ty,
+            });
+        }
         // Rung 5b: the same parameter where the argument is a value of another
         // type, which the call converts to the instantiated one.
         if let Some(bindings) = callee_bindings
@@ -379,6 +396,17 @@ impl FunctionEmitter<'_> {
         {
             return Ok(StaticArgumentKind::DemotingErased { source_ty });
         }
+        // Rung 5a again, for a call that pins nothing: the enum's arms hold the
+        // erased carrier at each of the callee's parameters.
+        if callee_bindings.is_none()
+            && source_ty != target_ty
+            && self.mentions_own_type_params(function, target_ty)
+            && self.enters_generic_union(target_ty, source_ty, &Self::erased_bindings(function))
+        {
+            return Ok(StaticArgumentKind::GenericUnion {
+                declared_ty: target_ty,
+            });
+        }
         // Rung 7: the terminal split.
         if matches!(self.mir.types.get(source_ty), Some(Type::Function(_)))
             && !self.type_accepts_erased_function(target_ty)
@@ -386,6 +414,34 @@ impl FunctionEmitter<'_> {
             return Ok(StaticArgumentKind::ErasedFunctionDefault { target_ty });
         }
         Ok(StaticArgumentKind::Coerced { target_ty })
+    }
+
+    /// Whether `ty`, written in `function`'s signature, names a type parameter
+    /// of its own.
+    fn mentions_own_type_params(&self, function: &MirFunction, ty: TypeId) -> bool {
+        let own = function.type_params.iter().map(|param| param.name);
+        self.type_mentions_any(ty, &own.collect())
+    }
+
+    /// The bindings of a call that pins none of `function`'s type parameters.
+    fn erased_bindings(function: &MirFunction) -> CalleeTypeParamBindings {
+        CalleeTypeParamBindings::all_erased(function.type_params.iter().map(|param| param.name))
+    }
+
+    /// How an argument crosses into a `&mut` parameter of type `target_ty`, at
+    /// a call that pins the callee's type parameters to `callee_bindings`.
+    pub(super) fn mutable_reference_kind(
+        &self,
+        target_ty: TypeId,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+    ) -> StaticArgumentKind {
+        let substituted = callee_bindings.and_then(|bindings| {
+            crate::generic_bindings::substituted_type_id_interning(self.mir, target_ty, bindings)
+        });
+        StaticArgumentKind::MutableReference {
+            substituted_target_ty: substituted.unwrap_or(target_ty),
+            caller_side: substituted.is_some(),
+        }
     }
 
     /// Render one classified argument; `None` for one the call does not pass.
@@ -417,6 +473,15 @@ impl FunctionEmitter<'_> {
             | StaticArgumentKind::MonomorphizingPassthrough { source_ty: ty } => {
                 self.value_at_type(arg, *ty)?
             }
+            StaticArgumentKind::GenericUnion { declared_ty } => {
+                let (value, source_ty) = self.union_argument_value(arg, *declared_ty)?;
+                let erased = Self::erased_bindings(function);
+                let bindings = callee_bindings.unwrap_or(&erased);
+                self.generic_union_argument_expr(&value, source_ty, *declared_ty, bindings)?
+                    .ok_or_else(|| {
+                        EmitError::new("an argument does not enter its callee's generic union")
+                    })?
+            }
             StaticArgumentKind::BorrowedCallback {
                 target_ty,
                 under_bindings,
@@ -440,13 +505,7 @@ impl FunctionEmitter<'_> {
                 // `SmeltList<T>` vs `SmeltList<SmeltUnknown>` mismatch and
                 // demoted every lifted caller that forwards a mutable list to a
                 // lifted callee.
-                let scope = if *caller_side {
-                    self.current_function_type_params()
-                } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
-                    self.callee_class_type_params(function)
-                } else {
-                    self.callee_free_function_type_params(function)
-                };
+                let scope = self.mutable_target_scope(function, *caller_side);
                 self.mutable_reference_argument_expr(arg, *substituted_target_ty, Some(&scope))?
             }
             StaticArgumentKind::OwnedGenericCallback {
@@ -490,12 +549,60 @@ impl FunctionEmitter<'_> {
             // The target is the CALLEE's declared parameter type, so the
             // render scope is the seam's intersection rather than the
             // caller's own lexical scope (H42).
-            StaticArgumentKind::Coerced { target_ty } => self.value_at_type_in(
-                arg,
-                *target_ty,
-                &self.callee_parameter_render_scope(function),
-            )?,
+            StaticArgumentKind::Coerced { target_ty } => {
+                // A call that binds none of the callee's own parameters hands
+                // it the erased value at each of them.
+                let mut kept = self.callee_emitted_type_params(function);
+                if callee_bindings.is_none() {
+                    for param in self.mir.own_type_params(function) {
+                        kept.remove(&param.name);
+                    }
+                }
+                if let Some(view) = self.erased_callee_view_expr(
+                    &self.operand_expr(arg)?,
+                    self.operand_ty(arg)?,
+                    *target_ty,
+                    &kept,
+                )? {
+                    return Ok(Some(view));
+                }
+                self.value_at_type_in(
+                    arg,
+                    *target_ty,
+                    &self.callee_parameter_render_scope(function),
+                )?
+            }
         }))
+    }
+
+    /// The type parameters a `&mut` parameter's type may spell at a call.
+    fn mutable_target_scope(&self, function: &MirFunction, caller_side: bool) -> HashSet<Symbol> {
+        if caller_side {
+            self.current_function_type_params()
+        } else if matches!(function.origin, HirOrigin::ClassMethod { .. }) {
+            self.callee_class_type_params(function)
+        } else {
+            self.callee_free_function_type_params(function)
+        }
+    }
+
+    /// [`Self::container_handle_argument`] for an argument classified `kind`.
+    fn handle_argument(
+        &self,
+        kind: &StaticArgumentKind,
+        function: &MirFunction,
+        args: &[Operand],
+        index: usize,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let StaticArgumentKind::MutableReference {
+            substituted_target_ty,
+            caller_side,
+        } = kind
+        else {
+            return Ok(None);
+        };
+        let scope = self.mutable_target_scope(function, *caller_side);
+        self.container_handle_argument(args, index, *substituted_target_ty, Some(&scope))
     }
 
     /// Render the arguments of a call that `arguments` decided, in order.
@@ -533,12 +640,15 @@ impl FunctionEmitter<'_> {
                     rendered.push(RustExpr::loose(format!("&mut ({})", value.delimited())));
                 }
                 Some(value) => rendered.push(value),
-                None => rendered.extend(self.render_static_call_argument(
-                    kind,
-                    function,
-                    arg,
-                    callee_bindings,
-                )?),
+                None => match self.handle_argument(kind, function, args, index)? {
+                    Some(value) => rendered.push(value),
+                    None => rendered.extend(self.render_static_call_argument(
+                        kind,
+                        function,
+                        arg,
+                        callee_bindings,
+                    )?),
+                },
             }
         }
         Ok(rendered)
@@ -574,7 +684,7 @@ impl FunctionEmitter<'_> {
                     .map(positional)
             }
             HirOrigin::ClassStaticMethod { .. } => (0..args.len())
-                .map(|index| self.static_method_argument_kind(function, index, pinned))
+                .map(|index| self.static_method_argument_kind(call, index, pinned))
                 .collect::<Result<_, _>>()
                 .map(positional),
             HirOrigin::Body(_) => self.free_call_arguments(function, args, pinned),

@@ -25,53 +25,28 @@ fn smelt_missing<T: Default + 'static>() -> T {
     value
 }
 
-/// The shortest digits that read back as a finite `value`, as `d[.ddd]e<exp>`;
-/// of two equally close candidates, the even one.
-#[allow(dead_code)]
-fn smelt_shortest_exponential(value: f64) -> String {
-    let text = format!("{value:e}");
-    let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-    let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-    if digits < 16 { return text; }
-    let fraction = i32::try_from(digits).unwrap_or(0) - 1 - exponent.parse::<i32>().unwrap_or(0);
-    let halfway = (value.abs() * 2.0_f64.powi(fraction + 1)) % 2.0;
-    if halfway.total_cmp(&1.0).is_ne() { return text; }
-    let even = format!("{value:.*e}", digits - 1);
-    if even.parse::<f64>().is_ok_and(|read| read.to_bits() == value.to_bits()) { even } else { text }
-}
-
 /// `Number::toString(value, 10)`: JavaScript's number formatting.
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
-    if value.is_nan() { return if smelt_is_number_hole(value) { "undefined" } else { "NaN" }.to_owned(); }
-    if value == 0.0 { return "0".to_owned(); }
-    if value < 0.0 { return format!("-{}", smelt_number_to_string(-value)); }
-    if value.is_infinite() { return "Infinity".to_owned(); }
-    let exponential = smelt_shortest_exponential(value);
-    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((exponential.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    if k <= n && n <= 21 {
-        let zeros = usize::try_from(n - k).unwrap_or(0);
-        return digits + &"0".repeat(zeros);
-    }
-    if 0 < n && n <= 21 {
-        let split = usize::try_from(n).unwrap_or(0);
-        return format!("{}.{}", &digits[..split], &digits[split..]);
-    }
-    if -6 < n && n <= 0 {
-        let zeros = usize::try_from(-n).unwrap_or(0);
-        return format!("0.{}{}", "0".repeat(zeros), digits);
-    }
-    let sign = if n - 1 < 0 { '-' } else { '+' };
-    let magnitude = (n - 1).abs();
-    if k == 1 { return format!("{digits}e{sign}{magnitude}"); }
-    format!("{}.{}e{sign}{magnitude}", &digits[..1], &digits[1..])
+    if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
 /// `console.log`'s number formatting: the spec's rule, but `-0` prints `-0`.
 fn smelt_console_number<N: ::std::borrow::Borrow<f64>>(value: N) -> String { let value = *value.borrow(); if value == 0.0 && value.is_sign_negative() { return "-0".to_owned(); } smelt_number_to_string(value) }
+
+/// The shortest decimal digits that read back as `magnitude`, a finite number
+/// above zero, and the exponent that puts it at `d.ddd × 10^exponent`.
+fn smelt_shortest_digits(magnitude: f64) -> (String, i32) {
+    let mut buffer = ::ryu_js::Buffer::new();
+    let text = buffer.format_finite(magnitude);
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let written = [whole, fraction].concat();
+    let digits = written.trim_start_matches('0');
+    let point = i32::try_from(whole.len()).unwrap_or(0) - i32::try_from(written.len() - digits.len()).unwrap_or(0);
+    (digits.trim_end_matches('0').to_owned(), exponent.parse::<i32>().unwrap_or(0) + point - 1)
+}
 
 /// The digits of a positive finite `value` rounded to `count` significant
 /// digits the way `Number.prototype.toPrecision` rounds: to nearest, an
@@ -97,24 +72,8 @@ fn smelt_number_round_significant(value: f64, count: usize) -> (Vec<u8>, i32) {
 
 /// `Number.prototype.toFixed(digits)` with `digits` already checked to be in `0..=100`.
 fn smelt_number_to_fixed(value: f64, digits: usize) -> String {
-    if !value.is_finite() || value.abs() >= 1e21 { return smelt_number_to_string(value); }
-    let sign = if value < 0.0 { "-" } else { "" };
-    let magnitude = value.abs();
-    let probe = format!("{magnitude:.probe_digits$}", probe_digits = digits + 1);
-    if !probe.ends_with('5') { return format!("{sign}{magnitude:.digits$}"); }
-    let exact = format!("{magnitude:.1100}");
-    let (whole, fraction) = exact.split_once('.').unwrap_or((exact.as_str(), ""));
-    let mut kept: Vec<u8> = whole.bytes().chain(fraction.bytes().take(digits)).collect();
-    if fraction.as_bytes()[digits] >= b'5' {
-        let mut carry = true;
-        for digit in kept.iter_mut().rev() {
-            if *digit == b'9' { *digit = b'0'; } else { *digit += 1; carry = false; break; }
-        }
-        if carry { kept.insert(0, b'1'); }
-    }
-    let point = kept.len() - digits;
-    let text = String::from_utf8_lossy(&kept);
-    if digits == 0 { format!("{sign}{text}") } else { format!("{sign}{}.{}", &text[..point], &text[point..]) }
+    if !value.is_finite() { return smelt_number_to_string(value); }
+    ::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)).to_owned()
 }
 
 /// `Number.prototype.toExponential(digits)`, `digits` checked to be in `0..=100`;
@@ -128,9 +87,8 @@ fn smelt_number_to_exponential(value: f64, digits: Option<usize>) -> String {
     } else if let Some(digits) = digits {
         smelt_number_round_significant(magnitude, digits + 1)
     } else {
-        let text = smelt_shortest_exponential(magnitude);
-        let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-        (mantissa.bytes().filter(u8::is_ascii_digit).collect(), exponent.parse().unwrap_or(0))
+        let (digits, exponent) = smelt_shortest_digits(magnitude);
+        (digits.into_bytes(), exponent)
     };
     let mantissa = String::from_utf8_lossy(&mantissa);
     let point = if mantissa.len() > 1 { format!("{}.{}", &mantissa[..1], &mantissa[1..]) } else { mantissa.into_owned() };
@@ -993,7 +951,7 @@ impl<T: Clone> SmeltList<T> {
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
-    fn set_index(&self, index: usize, value: T, fill: impl FnOnce() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize(index, fill()); } values.push(value); } }
+    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
@@ -2583,6 +2541,17 @@ fn smelt_function_prototype(identity: &SmeltFunctionIdentity, constructor: Smelt
 /// Read one own property of an erased function value (JS `f.prototype`).
 fn smelt_function_value_property(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>, name: &str) -> SmeltUnknown { let identity = smelt_canonical_function_identity(function); if let Some(value) = smelt_function_property_lookup(&identity, name) { return value; } if name == "prototype" && identity.0.constructor.get() { return smelt_function_prototype(&identity, SmeltUnknown::Function(function.clone())); } if name == "name" { return SmeltUnknown::String(identity.0.name.borrow().as_deref().unwrap_or_default().into()); } if name == "length" { return SmeltUnknown::Number(identity.0.length.get().unwrap_or(0.0)); } SmeltUnknown::Undefined }
 
+/// The members a program gave an erased function value, in the order it wrote
+/// them: what `Object.keys(f)`, `{...f}` and `Object.assign(target, f)` see. Its
+/// `prototype`, `name` and `length` are not enumerable.
+#[allow(dead_code)]
+fn smelt_function_members(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> Vec<(JsString, SmeltUnknown)> { let identity = smelt_canonical_function_identity(function); let bag = identity.0.properties.borrow(); bag.iter().flat_map(|members| members.iter().collect::<Vec<_>>()).filter(|(key, _)| !key.eq_str_prefix("__smelt_method:") && !["prototype", "name", "length"].iter().any(|hidden| key == hidden)).collect() }
+
+/// An erased function value read as a dictionary: its members, and the call
+/// it answers.
+#[allow(dead_code)]
+fn smelt_function_record(function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> SmeltRecord<JsString, SmeltUnknown> { let mut members = smelt_function_members(&function); members.push((JsString::from("__smelt_call"), SmeltUnknown::Function(function))); members.into_iter().collect() }
+
 /// Mark a function value as a JavaScript constructor (a `function`
 /// declaration or expression): it owns a `prototype` object.
 #[allow(dead_code)]
@@ -3281,9 +3250,52 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
             if let Ok(index) = key_text.parse::<usize>() { array.set_index(index, value); }
             else { array.set_named_property(key_text, value); }
         }
-        other => { *other = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)]))); }
+        other => smelt_set_non_object_property(other, key, value),
     }
 }
+
+/// The `TypeError` message for writing `key` on `target` in strict code, when
+/// `target` is a value that holds no property: an absent one, or a primitive.
+fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
+    let key = key.to_string_lossy();
+    let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
+    let (kind, primitive) = match target {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => {
+            let absent = if smelt_unknown_is_undefined(target) { "undefined" } else { "null" };
+            return Some(format!("Cannot set properties of {absent} (setting '{name}')"));
+        }
+        SmeltUnknown::String(text) => {
+            if name == "length" || name.parse::<usize>().is_ok_and(|index| index < text.len()) {
+                return Some(format!("Cannot assign to read only property '{name}' of string '{text}'"));
+            }
+            ("string", text.to_string())
+        }
+        SmeltUnknown::Symbol(symbol) => ("symbol", smelt_symbol_to_string(symbol)),
+        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target.clone())),
+        SmeltUnknown::Number(_) => ("number", smelt_property_key(target.clone())),
+        
+        _ => return None,
+    };
+    Some(format!("Cannot create property '{name}' on {kind} '{primitive}'"))
+}
+
+/// Write `key` on a value that is no object, array or function: JavaScript
+/// throws for an absent value and for a primitive.
+fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsString>, value: SmeltUnknown) {
+    let key = key.into();
+    smelt_check_property_write(target, key.clone());
+    *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
+}
+
+/// Throw what writing `key` on `target` throws, if it does.
+fn smelt_check_property_write(target: &SmeltUnknown, key: impl Into<JsString>) {
+    if let Some(message) = smelt_property_write_error(target, &key.into()) { smelt_throw_builtin_error("TypeError", message); }
+}
+
+/// Throw JavaScript's `TypeError` for an operation that needs an object and
+/// was given an absent value (`delete v.x`, `Object.assign(v, ..)`).
+#[allow(dead_code)]
+fn smelt_throw_absent_object() -> ! { smelt_throw_builtin_error("TypeError", "Cannot convert undefined or null to object".to_owned()) }
 
 /// An identifier-safe, reversible encoding of a symbol description.
 fn smelt_symbol_key_escape(text: &str) -> String { let mut escaped = String::with_capacity(text.len()); for ch in text.chars() { if ch.is_ascii_alphanumeric() { escaped.push(ch); } else { escaped.push('_'); escaped.push_str(&format!("{:x}", u32::from(ch))); escaped.push('_'); } } escaped }
@@ -3685,6 +3697,20 @@ fn smelt_erased_invoke(function: &SmeltDynCallable, args: Vec<SmeltUnknown>) -> 
     (function)(args).unwrap_or_else(|error| smelt_panic_throw(error))
 }
 
+/// Call an erased value, re-raising what it throws; one that holds no function
+/// throws JavaScript's `TypeError: <name> is not a function`.
+#[allow(dead_code)]
+fn smelt_call_erased(callee: SmeltUnknown, args: Vec<SmeltUnknown>, name: &str) -> SmeltUnknown {
+    let function = match callee {
+        SmeltUnknown::Function(function) => Some(function),
+        holder => smelt_erased_callable(&holder),
+    };
+    match function {
+        Some(function) => smelt_erased_invoke(&function, args),
+        None => smelt_throw_not_callable(name),
+    }
+}
+
 /// `Array.prototype` methods an erased array answers (see `smelt_array_prototype_apply`).
 const SMELT_ERASED_ARRAY_METHODS: [&str; 32] = ["map", "filter", "forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes", "indexOf", "lastIndexOf", "join", "slice", "concat", "at", "flat", "flatMap", "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "fill", "keys", "values", "entries", "toString"];
 /// `String.prototype` methods an erased string answers (see `smelt_string_prototype_apply`).
@@ -4010,7 +4036,7 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         SmeltUnknown::String(marker) if *marker == "__smelt_proto:object" => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined),
         SmeltUnknown::String(text) if !text.starts_with("__smelt_proto:") => smelt_get_string_field(text, field),
         SmeltUnknown::Number(_) => smelt_unbound_prototype_method(SmeltPrototypeFamily::Number, value, field).or_else(|| smelt_object_prototype_member(field)).unwrap_or(SmeltUnknown::Undefined),
-        SmeltUnknown::Function(function) => match smelt_function_value_property(function, field) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Function"), SmeltUnknown::Undefined if matches!(field, "call" | "apply" | "bind") => smelt_function_method(value.clone(), field), SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), value => value },
+        SmeltUnknown::Function(function) => match smelt_function_value_property(function, field) { SmeltUnknown::Undefined if field == "constructor" => smelt_builtin_namespace("Function"), SmeltUnknown::Undefined if matches!(field, "call" | "apply" | "bind") => smelt_function_method(value.clone(), field), SmeltUnknown::Undefined => match smelt_function_value_property(function, "__smelt_method:__smelt_unmodeled") { SmeltUnknown::Undefined => smelt_object_prototype_member(field).unwrap_or(SmeltUnknown::Undefined), unmodeled => unmodeled }, value => value },
         SmeltUnknown::Promise(promise) => smelt_promise_member(promise, field),
         SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_member(value, field),
         _ => SmeltUnknown::Undefined,

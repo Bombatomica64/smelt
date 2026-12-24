@@ -58,7 +58,6 @@ fn main_ (FuncId(3)) -> None
     %2 = move %8
     %9 = copy %2[0.0]
     %9.field2 = "first"
-    %2[0.0] = move %9
     %10 = copy %2[1.0]
     %11 = copy %2[0.0] == copy %2[1.0]
     %12 = call @console_log(copy %10.field2, copy %0.field2, move %11) -> bb5

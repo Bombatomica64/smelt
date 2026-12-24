@@ -22,69 +22,65 @@ module examples/typescript/end-to-end/123_string_from_codes_and_search/input.ts 
     #13: List<Float> = %0
     #14: Float = %2
     #15: Float = #13[#14]
-    #16: List<Float> = [#15]
-    #17: String = primitive_cast_from_char_codes #16
-    #18: String = Add #12, #17
-    #19: Float = %2
-    #20: Float = 1.0
-    #21: Float = Add #19, #20
-    #22: String = %1
-    #23: None = @0(console_log)
-    #24: None = call #23(#22)
-    #25: Float = 19990.0
-    #26: Float = 30028.0
-    #27: Float = 65536.0
-    #28: Float = 65.0
-    #29: Float = Add #27, #28
-    #30: List<Float> = [#25, #26, #29]
-    #31: String = primitive_cast_from_char_codes #30
-    #32: None = @1(console_log)
-    #33: None = call #32(#31)
-    #34: Float = 128293.0
-    #35: Float = 65.0
-    #36: List<Float> = [#34, #35]
-    #37: String = primitive_cast_from_code_points #36
-    #38: None = @2(console_log)
-    #39: None = call #38(#37)
-    #40: List<Float> = []
-    #41: String = primitive_cast_from_char_codes #40
-    #42: Float = len #41
-    #43: None = @3(console_log)
-    #44: None = call #43(#42)
-    #45: String = "[&<>'"]"
-    #46: String = ""
-    #47: RegExp = new RegExp(#45, #46)
-    #48: String = "I <b>"
-    #49: RegExp = %3
-    #50: Float = string_search #48, #49
-    #51: String = "ab"
-    #52: String = "b"
-    #53: Float = string_search #51, #52
-    #54: String = "héllo<"
-    #55: String = "<"
-    #56: String = ""
-    #57: RegExp = new RegExp(#55, #56)
-    #58: Float = string_search #54, #57
-    #59: String = "x"
-    #60: String = "y"
-    #61: String = ""
-    #62: RegExp = new RegExp(#60, #61)
-    #63: Float = string_search #59, #62
-    #64: None = @4(console_log)
-    #65: None = call #64(#50, #53, #58, #63)
+    #16: String = string_from_char_codes #15
+    #17: String = Add #12, #16
+    #18: Float = %2
+    #19: Float = 1.0
+    #20: Float = Add #18, #19
+    #21: String = %1
+    #22: None = @0(console_log)
+    #23: None = call #22(#21)
+    #24: Float = 19990.0
+    #25: Float = 30028.0
+    #26: Float = 65536.0
+    #27: Float = 65.0
+    #28: Float = Add #26, #27
+    #29: String = string_from_char_codes #24, #25, #28
+    #30: None = @1(console_log)
+    #31: None = call #30(#29)
+    #32: Float = 128293.0
+    #33: Float = 65.0
+    #34: String = string_from_code_points #32, #33
+    #35: None = @2(console_log)
+    #36: None = call #35(#34)
+    #37: String = string_from_char_codes 
+    #38: Float = len #37
+    #39: None = @3(console_log)
+    #40: None = call #39(#38)
+    #41: String = "[&<>'"]"
+    #42: String = ""
+    #43: RegExp = new RegExp(#41, #42)
+    #44: String = "I <b>"
+    #45: RegExp = %3
+    #46: Float = string_search #44, #45
+    #47: String = "ab"
+    #48: String = "b"
+    #49: Float = string_search #47, #48
+    #50: String = "héllo<"
+    #51: String = "<"
+    #52: String = ""
+    #53: RegExp = new RegExp(#51, #52)
+    #54: Float = string_search #50, #53
+    #55: String = "x"
+    #56: String = "y"
+    #57: String = ""
+    #58: RegExp = new RegExp(#56, #57)
+    #59: Float = string_search #55, #58
+    #60: None = @4(console_log)
+    #61: None = call #60(#46, #49, #54, #59)
   stmts
     s0: let %0: List<Float> = #5
     s1: let %1: String = #6
     s2: let %2: Float = #7
-    s3: #12 = #18
-    s4: #19 = #21
+    s3: #12 = #17
+    s4: #18 = #20
     s5: while #11 BlockId(1) update-block BlockId(2)
-    s6: #24
-    s7: #33
-    s8: #39
-    s9: #44
-    s10: let %3: RegExp = #47
-    s11: #65
+    s6: #23
+    s7: #31
+    s8: #36
+    s9: #40
+    s10: let %3: RegExp = #43
+    s11: #61
 
 interned types
   t0 = Float

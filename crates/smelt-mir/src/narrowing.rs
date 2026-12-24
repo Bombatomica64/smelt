@@ -27,7 +27,8 @@
 //!
 //! What proves presence: a test against the absent value the optional's type
 //! has (`x === undefined` says nothing about a `T | null`), a loose test
-//! against either, and truthiness. A write to a local drops what was known of
+//! against either, truthiness, and Python's `isinstance`, which `None` passes for
+//! no class it can name here. A write to a local drops what was known of
 //! it. A local that a closure can write is never known present.
 //!
 //! An optional holding both absences (`T | null | undefined`) is two optionals
@@ -461,6 +462,9 @@ impl<'mir> Tests<'mir> {
                 Some(local) => outcome.then(|| present(local)),
                 None => facts.when.get(&(operand.local()?, outcome)).cloned(),
             };
+        }
+        if let Rvalue::PyValueInstance { value: tested, .. } = value {
+            return tracked(tested).filter(|_| outcome).map(present);
         }
         let Rvalue::Binary { op, lhs, rhs } = value else {
             return None;

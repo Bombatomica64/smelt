@@ -1657,7 +1657,10 @@ impl FunctionEmitter<'_> {
             // A widened handle may be a placeholder over a view
             // (`crate::class_widening`); its identity is the cell the view
             // roots at, which for a real cell is its own address.
-            Type::Class { name, .. } if self.context.is_widened_class(*name) => {
+            Type::Class { name, .. }
+                if self.context.is_widened_class(*name)
+                    || self.context.structural_views().retargets(*name) =>
+            {
                 Some(RustExpr::atom(format!(
                     "(({text}).smelt_identity() as usize)",
                     text = text.delimited()
@@ -2197,16 +2200,7 @@ impl FunctionEmitter<'_> {
             }
         }
         let lhs_text = self.string_like_operand_expr(lhs, "string addition")?;
-        let rhs_text = self.string_like_operand_expr(rhs, "string addition")?;
-        // The right side is only borrowed, so a copied place (`&s.clone()`)
-        // borrows the place itself. A `name: &T` parameter's copy keeps its
-        // `.clone()`: dropping it would borrow the reference (`&&T`).
-        let rhs_borrow =
-            if rhs_text.has_clone_tail() && !self.operand_renders_as_shared_reference(rhs) {
-                rhs_text.borrowed_value()
-            } else {
-                RustExpr::loose(format!("&{}", rhs_text.tight()))
-            };
+        let rhs_borrow = self.appended_text_borrow(rhs)?;
         let text = RustExpr::loose(format!(
             "{lhs_text} + {rhs_borrow}",
             lhs_text = lhs_text.as_binary_operand(),
@@ -2222,6 +2216,66 @@ impl FunctionEmitter<'_> {
             dest_ty,
             &self.render_scope(),
         )?))
+    }
+
+    /// The text `piece` adds to a string, borrowed: the right side of a
+    /// concatenation and the argument of `push_str`.
+    ///
+    /// The text is only read, so a copied place (`&s.clone()`) borrows the place
+    /// itself. A `name: &T` parameter's copy keeps its `.clone()`: dropping it
+    /// would borrow the reference (`&&T`).
+    pub(super) fn appended_text_borrow(&self, piece: &Operand) -> Result<RustExpr, EmitError> {
+        if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = piece
+            && self.code_unit_locals.contains_key(local)
+        {
+            return Ok(RustExpr::atom(format!(
+                "JsStr::from_units(&{units})",
+                units = self.local_value(*local)?.tight()
+            )));
+        }
+        let text = self.string_like_operand_expr(piece, "string addition")?;
+        Ok(
+            if text.has_clone_tail() && !self.operand_renders_as_shared_reference(piece) {
+                text.borrowed_value()
+            } else {
+                RustExpr::loose(format!("&{}", text.tight()))
+            },
+        )
+    }
+
+    /// The statement adding `piece` at the end of a string: `push` writes it from
+    /// the borrowed text it is handed.
+    ///
+    /// `push` may take a cell's mutable borrow before it evaluates its argument.
+    /// A piece that reads a cell of its own (`this.text += other.text`, where
+    /// `other` can be `this`) is therefore read first, by a `let`.
+    pub(super) fn text_append_statement(
+        &self,
+        piece: &Operand,
+        push: impl FnOnce(&str) -> String,
+    ) -> Result<String, EmitError> {
+        let holds_no_borrow = match piece {
+            Operand::Const(_) => true,
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                self.local_shared_cell(*local)?.is_none()
+                    && self
+                        .mir
+                        .types
+                        .get(self.local_decl(*local)?.ty)
+                        .is_some_and(|ty| ty.is_text() || matches!(ty, Type::Float | Type::Int))
+            }
+            Operand::Copy(_) | Operand::Move(_) => false,
+        };
+        if holds_no_borrow {
+            let text = self.appended_text_borrow(piece)?;
+            return Ok(format!("{};", push(text.delimited())));
+        }
+        let text = self.string_like_operand_expr(piece, "string addition")?;
+        Ok(format!(
+            "{{ let smelt_piece = {text}; {push}; }}",
+            text = text.delimited(),
+            push = push("&smelt_piece")
+        ))
     }
 
     /// Emits JavaScript `+` whose result the frontend typed as the erased
@@ -2633,10 +2687,21 @@ impl FunctionEmitter<'_> {
                 rhs_trunc_text = rhs_trunc_text.as_cast_operand()
             )));
         }
-        if matches!(
+        let is_bitwise = matches!(
             op,
             smelt_hir::BinOp::BitAnd | smelt_hir::BinOp::BitOr | smelt_hir::BinOp::BitXor
-        ) {
+        );
+        // Python's `&`, `|` and `^` of two `bool`s answer a `bool`. In
+        // JavaScript they always answer a number.
+        if is_bitwise && self.mir.types.get(dest_ty) == Some(&Type::Bool) {
+            return Ok(RustExpr::loose(format!(
+                "{} {} {}",
+                self.operand_expr(lhs)?.as_binary_operand(),
+                smelt_hir::bin_op_text(op),
+                self.operand_expr(rhs)?.as_binary_operand()
+            )));
+        }
+        if is_bitwise {
             // JavaScript bitwise `&`, `|`, `^` coerce both operands with
             // `ToInt32` (truncate to integer, take modulo 2^32 as a signed
             // 32-bit value), operate, and yield a signed 32-bit number.

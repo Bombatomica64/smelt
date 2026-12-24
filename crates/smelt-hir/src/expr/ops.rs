@@ -103,6 +103,14 @@ pub enum PrimitiveCastOp {
     /// conversion is exact for every such value, so it neither wraps nor
     /// checks; the proof is `smelt_frontend_ts`'s `lowering::int32`.
     ToInt32,
+    /// Store a Python `bool` in an `int` slot. The value stays that `bool`: it
+    /// prints `True` and is an instance of `bool`, where [`Self::ToInt`]
+    /// (`int(flag)`) is the number `0` or `1`.
+    BoolAtInt,
+    /// A Python `bool` as the operand of `&`, `|` or `^` beside an `int`: the
+    /// `bool` where that `int` may hold one, since two `bool`s answer a `bool`,
+    /// and its number in a program where none does. Nothing stores it.
+    BoolBesideInt,
     /// Parse a JavaScript-coerced string as a floating-point number.
     ParseFloat,
     /// Convert with JavaScript `Number(...)` and unary-plus semantics.
@@ -678,6 +686,15 @@ pub enum StringSliceKind {
     /// JavaScript `substr(start, length)`: `end` is a LENGTH; a negative start
     /// counts from the end.
     Substr,
+}
+
+/// What one number of a [`crate::ExprKind::StringFromCodes`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextCodeKind {
+    /// One UTF-16 code unit, taken modulo 2^16 (`String.fromCharCode`).
+    CodeUnit,
+    /// One code point (`String.fromCodePoint`).
+    CodePoint,
 }
 
 /// A directly lowered string padding operation.
@@ -1916,6 +1933,21 @@ pub enum ListCallbackOp {
     ForEach,
     /// Transform each item into a list and flatten one level.
     FlatMap,
+}
+
+/// Which elements a walk over a list reaches when the code it calls changes
+/// that list.
+///
+/// Both read an element when its turn comes; they differ in where they stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ListWalk {
+    /// A JavaScript array method (`xs.map(f)`): the length is read once, at the
+    /// start, so an element added meanwhile is not visited.
+    Method,
+    /// An iterator (`Array.from(xs, f)`, Python's `map`, `filter` and
+    /// comprehensions): it goes on while there is an element at the next
+    /// index, so an element added meanwhile is visited.
+    Iterator,
 }
 
 /// A directly lowered list projection operation.

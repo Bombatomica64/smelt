@@ -790,6 +790,7 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // a `SmeltList<T>` operand leaves `T` opaque even though the result
             // (a length) drops it.
             | Rvalue::Len { .. }
+            | Rvalue::CollectionLen { .. }
             // A generator step's `done` reads the step's tag (yielded or
             // complete), never the `T` it carries: `for (const x of xs)` over
             // a `Generator<T>` tests it before every element.

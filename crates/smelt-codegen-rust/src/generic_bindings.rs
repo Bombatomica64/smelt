@@ -83,14 +83,8 @@ pub(crate) struct CalleeTypeParamBindings {
 }
 
 impl CalleeTypeParamBindings {
-    /// Build a binding map declaring `names`, every entry left `Unbound`.
-    ///
-    /// Production maps are built by the collectors ([`collect_bindings`],
-    /// `collect_bindings_from_types`, `bind_class_type_params`) from a real callee
-    /// signature. Only the test constructors are test-only: they let consumers of
-    /// the binding map (notably [`crate::type_substitution`]) be unit-tested against
-    /// every binding state without standing up a whole MIR.
-    #[cfg(test)]
+    /// A binding map declaring `names`, every entry left `Unbound` for the
+    /// caller to state.
     pub(crate) fn unbound(names: impl IntoIterator<Item = Symbol>) -> Self {
         Self {
             bindings: names
@@ -585,7 +579,7 @@ pub(crate) const fn converts_element_by_element(kind: &Type) -> bool {
 /// object, so nothing written to one is missing from the other.
 ///
 /// A value enters a union that has its type as an arm, and an optional of a
-/// type it enters. A list, a map or a record of another element type is not
+/// type it enters, and an instance a slot of a class above its own. A list, a map or a record of another element type is not
 /// wrapped but rebuilt, so it does not.
 pub(crate) fn injects(
     mir: &Mir,
@@ -615,6 +609,9 @@ pub(crate) fn injects(
         // One JavaScript `number`, in two Rust types. A Python `int` and
         // `float` are two types, and print differently.
         (Type::Int | Type::FixedInt(_), Type::Float) => language == smelt_hir::Language::TypeScript,
+        (Type::Class { name, .. }, Type::Class { name: ancestor, .. }) => {
+            name != ancestor && crate::classes::is_self_or_ancestor(mir, *ancestor, *name)
+        }
         _ => false,
     }
 }
@@ -1210,6 +1207,14 @@ fn match_types_in(
         ) => {
             match_types_in(mir, *left_yield, *right_yield, scope, bindings);
             match_types_in(mir, *left_return, *right_return, scope, bindings);
+        }
+        // A present value fills an optional slot: `Box<T> | null` given a
+        // `Box<number>` binds `T = number`.
+        (Type::Optional(present, _), _)
+            if !matches!(actual_ty, Type::None(_))
+                && !actual_type_is_erased(mir, actual, scope.is_generic_arm) =>
+        {
+            match_types_in(mir, *present, actual, scope, bindings);
         }
         (Type::Union(_), _) | (_, Type::Union(_)) => bindings.observe_occurrences(
             mir,
