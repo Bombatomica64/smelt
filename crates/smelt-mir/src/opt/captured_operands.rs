@@ -66,13 +66,16 @@ impl Pass for CapturedOperands {
     }
 }
 
+/// The type of what a place reads, given the locals of its body.
+type PlaceTypes<'a> = dyn Fn(&[LocalDecl], &Place) -> Option<TypeId> + 'a;
+
 /// Bind every operand of the statement `read` names that reads one of its
 /// variables to a local of its own, right before the statement.
 fn read_first(
     read: &CapturedReads,
     locals: &mut Vec<LocalDecl>,
     blocks: &mut [BasicBlock],
-    ty: &dyn Fn(&[LocalDecl], &Place) -> Option<TypeId>,
+    ty: &PlaceTypes<'_>,
 ) {
     let (block, position) = read.site;
     let Some(block) = usize::try_from(block)
@@ -114,7 +117,7 @@ fn bind_operand(
     operand: &mut Operand,
     locals: &mut Vec<LocalDecl>,
     first: &mut Vec<Statement>,
-    ty: &dyn Fn(&[LocalDecl], &Place) -> Option<TypeId>,
+    ty: &PlaceTypes<'_>,
 ) {
     let (Operand::Copy(place) | Operand::Move(place)) = operand else {
         return;

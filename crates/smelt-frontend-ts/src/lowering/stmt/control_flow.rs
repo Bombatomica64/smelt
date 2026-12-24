@@ -853,7 +853,7 @@ impl ModuleBuilder<'_> {
             span,
             body_span: self.statement_span(&for_stmt.body),
         };
-        self.collection_positional_loop(walk, body, block, |this, item, _, arena, loop_body| {
+        self.collection_positional_loop(&walk, body, block, |this, item, _, arena, loop_body| {
             // The body's flow facts stay inside the loop (see `for_binding_and_body`).
             this.with_narrowing(Some(std::collections::HashMap::default()), |scoped| {
                 scoped.binding_declaration(
@@ -886,7 +886,7 @@ impl ModuleBuilder<'_> {
     /// item and the local holding the collection.
     pub(in crate::lowering) fn collection_positional_loop(
         &mut self,
-        walk: CollectionWalk,
+        walk: &CollectionWalk,
         body: &mut Body,
         block: smelt_hir::BlockId,
         fill: impl FnOnce(
@@ -897,7 +897,7 @@ impl ModuleBuilder<'_> {
             smelt_hir::BlockId,
         ) -> Result<(), SmeltError>,
     ) -> Result<(), SmeltError> {
-        let CollectionWalk {
+        let &CollectionWalk {
             collection,
             op,
             set,

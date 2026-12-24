@@ -147,8 +147,9 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     ]
 }
 
-/// Optimizes the MIR: [`MethodWalkBound`] once, on the loops as lowering
-/// builds them, [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the
+/// Optimizes the MIR.
+///
+/// [`MethodWalkBound`] runs once, on the loops as lowering builds them, [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the
 /// source wrote them, the fixpoint passes until a round changes nothing, then
 /// [`IntegerRange`] and [`CapturedOperands`] once.
 ///

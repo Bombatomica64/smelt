@@ -8,7 +8,8 @@
 
 use std::collections::HashMap;
 
-use super::{Analysis, BodyFacts, ReqKey};
+use super::element_local::Stretch;
+use super::{Analysis, BodyFacts};
 use crate::{BlockId, BodyKey, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
 /// One loop lowering marked as an array method's walk.
@@ -35,7 +36,7 @@ pub fn method_walks_that_write(mir: &Mir) -> Vec<MethodWalk> {
     let mut analysis = Analysis::new(mir);
     analysis.solve_effects();
     let mut writing = Vec::new();
-    let mut pending: Vec<(MethodWalk, Vec<ReqKey>)> = Vec::new();
+    let mut pending = Vec::new();
     for body in &analysis.bodies {
         let mut effects = HashMap::new();
         for (position, header) in body.blocks.iter().enumerate() {
@@ -54,7 +55,15 @@ pub fn method_walks_that_write(mir: &Mir) -> Vec<MethodWalk> {
             let until = (u32::try_from(position).unwrap_or(u32::MAX), 0);
             let requirements = block_position(body, inside).and_then(|from| {
                 analysis
-                    .writes_between(body, list, (from, 0), until, &mut effects)
+                    .writes_between(
+                        body,
+                        list,
+                        Stretch {
+                            from: (from, 0),
+                            until,
+                        },
+                        &mut effects,
+                    )
                     .ok()
             });
             match requirements {

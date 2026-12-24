@@ -118,9 +118,12 @@ fn bound(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], header: BlockId
     }
 }
 
-/// The length, the condition and the index of the header lowering builds:
+/// The length, the condition and the index of a loop's header.
+type HeaderParts = (LocalId, LocalId, LocalId);
+
+/// The parts of the header lowering builds:
 /// `length = len(list); more = index < length`.
-fn header_parts(header: &BasicBlock) -> Option<(LocalId, LocalId, LocalId)> {
+fn header_parts(header: &BasicBlock) -> Option<HeaderParts> {
     let [
         Statement::Assign { dest: length, .. },
         Statement::Assign {

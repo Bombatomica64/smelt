@@ -156,6 +156,16 @@ struct Candidate {
 /// requirements.
 pub(super) type FoundLocals = (Vec<ElementLocal>, Vec<PendingLocal>);
 
+/// The statements that run after a body is entered at `from`, until `until` is
+/// reached at its block's top.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stretch {
+    /// The first statement.
+    pub(super) from: Site,
+    /// Where the stretch ends.
+    pub(super) until: Site,
+}
+
 impl Analysis<'_> {
     /// Every element local of every body, with the requirements still to be
     /// solved for those whose range runs caller-bound code.
@@ -355,20 +365,23 @@ impl Analysis<'_> {
         // The definition's own block resumes right after it.
         let (def_block, def_statement) = candidate.site;
         let from = (def_block, def_statement.saturating_add(1));
-        self.writes_between(body, candidate.list, from, candidate.site, effects)
+        let stretch = Stretch {
+            from,
+            until: candidate.site,
+        };
+        self.writes_between(body, candidate.list, stretch, effects)
     }
 
-    /// The caller requirements under which no statement that runs after
-    /// entering `body` at `from`, before `until` is reached at its block's
-    /// top, writes or rebinds `list`; or why one may.
+    /// The caller requirements under which no statement of `stretch` in `body`
+    /// writes or rebinds `list`; or why one may.
     pub(super) fn writes_between(
         &self,
         body: &BodyFacts<'_>,
         list: LocalId,
-        from: Site,
-        until: Site,
+        stretch: Stretch,
         effects: &mut HashMap<Site, Effect>,
     ) -> Result<Vec<ReqKey>, RangeHazard> {
+        let Stretch { from, until } = stretch;
         let positions: HashMap<crate::BlockId, usize> = body
             .blocks
             .iter()

@@ -21,6 +21,14 @@ use super::context::LoweringCtx;
 use super::scope::{ControlScope, FinallyClause, LabelScope, LoopExit, LoopTargets, Protected};
 use super::{LowerError, LoweredFunction, lower_literal_as};
 
+/// A count a loop keeps.
+struct LoopCounter {
+    /// The local holding it.
+    counter: LocalId,
+    /// One, in the count's type.
+    step: Constant,
+}
+
 /// Where a `for` loop reads its items.
 enum LoopSource {
     /// The elements of a list, by position.
@@ -1100,8 +1108,8 @@ impl LoweringCtx<'_> {
         ))
     }
 
-    /// A count that starts at zero, and one, in the type `ty` holds it in.
-    fn loop_counter(&mut self, ty: TypeId, span: Span) -> Result<(LocalId, Constant), LowerError> {
+    /// A count that starts at zero, in the type `ty`.
+    fn loop_counter(&mut self, ty: TypeId, span: Span) -> Result<LoopCounter, LowerError> {
         let (zero, step) = match self.krate.types.get(ty) {
             Some(smelt_hir::Type::PyInt) => {
                 (Constant::PyInt("0".into()), Constant::PyInt("1".into()))
@@ -1114,7 +1122,7 @@ impl LoweringCtx<'_> {
             dest: counter,
             value: Rvalue::Use(Operand::Const(zero)),
         });
-        Ok((counter, step))
+        Ok(LoopCounter { counter, step })
     }
 
     /// What a `for` loop over `iter` reads its items from. The lists of
@@ -1143,7 +1151,7 @@ impl LoweringCtx<'_> {
                     Some(smelt_hir::Type::List(item)) => *item,
                     _ => return Err(self.error("keys yields a list", Some(iter_span))),
                 };
-                let (counter, step) = self.loop_counter(index_ty, iter_span)?;
+                let LoopCounter { counter, step } = self.loop_counter(index_ty, iter_span)?;
                 Ok(LoopSource::Positions {
                     counter,
                     step,
@@ -1164,7 +1172,7 @@ impl LoweringCtx<'_> {
                     Some(smelt_hir::Type::Tuple(parts)) if parts.len() == 2 => parts[0],
                     _ => return Err(self.error("enumerate yields pairs", Some(iter_span))),
                 };
-                let (counter, step) = self.loop_counter(index_ty, iter_span)?;
+                let LoopCounter { counter, step } = self.loop_counter(index_ty, iter_span)?;
                 Ok(LoopSource::Enumerated {
                     counter,
                     step,
@@ -1282,7 +1290,7 @@ impl LoweringCtx<'_> {
         idx: LocalId,
         span: Span,
     ) -> Result<Rvalue, LowerError> {
-        let (first, second) = match source {
+        let pair = match source {
             LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
                 return Ok(Rvalue::Use(Operand::Copy(Place::Local(*counter))));
             }
@@ -1295,12 +1303,12 @@ impl LoweringCtx<'_> {
                 })));
             }
             LoopSource::Enumerated { counter, inner, .. } => {
-                (&LoopSource::Counter(*counter), &**inner)
+                [&LoopSource::Counter(*counter), &**inner]
             }
-            LoopSource::Zipped { left, right, .. } => (&**left, &**right),
+            LoopSource::Zipped { left, right, .. } => [&**left, &**right],
         };
         let mut parts = Vec::with_capacity(2);
-        for part in [first, second] {
+        for part in pair {
             let part_ty = self.loop_source_ty(part, span)?;
             let value = self.loop_source_item(part, idx, span)?;
             parts.push(self.assign_temp(part_ty, span, value)?);

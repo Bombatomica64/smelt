@@ -18,7 +18,7 @@ use crate::verified_program;
 fn callbacks_change_their_list() -> TestResult {
     let program = verified_program("callbacks_change_their_list", &[])?;
     for expected in [
-        "let shared: SmeltList<f64>",
+        ": SmeltList<f64> = ",
         ".visit_slots()",
         ".visit_entries()",
         ".iterate_entries()",

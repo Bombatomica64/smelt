@@ -101,7 +101,7 @@ impl ModuleBuilder<'_> {
             span,
             body_span: span,
         };
-        self.collection_positional_loop(walk, body, outer, |this, item, source, arena, inner| {
+        self.collection_positional_loop(&walk, body, outer, |this, item, source, arena, inner| {
             let item_symbol = this.ctx.krate.symbols.intern("__for_each_entry");
             let item_local = arena.push_local(LocalDecl {
                 name: Some(item_symbol),
@@ -152,14 +152,14 @@ impl ModuleBuilder<'_> {
                 given.push(read(ExprKind::ListLit(items), list_ty));
             }
             let callee = read(ExprKind::Local(callback_local), callback_ty);
-            let called = read(
+            let outcome = read(
                 ExprKind::ClosureCall {
                     callee,
                     args: given,
                 },
                 function.return_ty,
             );
-            arena.push_stmt_to_block(inner, Stmt::Expr(called));
+            arena.push_stmt_to_block(inner, Stmt::Expr(outcome));
             Ok(())
         })?;
         Ok(Some(body.push_expr(Expr {
@@ -216,7 +216,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|name| (name.clone(), self.scope.lookup(name)))
             .collect::<Vec<_>>();
-        self.collection_positional_loop(walk, body, block, |this, item, source, arena, inner| {
+        self.collection_positional_loop(&walk, body, block, |this, item, source, arena, inner| {
             let shared = arrow.params.items.len() >= 2;
             // The item is read once a turn, whatever the callback makes of it.
             let item_local = if shared {

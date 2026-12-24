@@ -713,6 +713,24 @@ struct Bound<'a, 'mir> {
 /// How deep call and closure resolution goes before answering "unknown".
 const RESOLUTION_DEPTH: usize = 8;
 
+/// A field or accessor: its class or interface, and its name.
+type Member = (Symbol, Symbol);
+
+/// The function a read of a member runs.
+#[derive(Debug, Clone, Copy)]
+enum Accessor {
+    /// This getter.
+    Known(FuncId),
+    /// One the analysis cannot name.
+    Unknown,
+}
+
+/// The members a read or a write of runs source code.
+type Accessors = HashMap<Member, Accessor>;
+
+/// A verdict, and the requirements it still rests on.
+type RestingVerdict = (SiteVerdict, Vec<ReqKey>);
+
 /// The whole-program analysis state.
 struct Analysis<'mir> {
     /// The program.
@@ -727,10 +745,10 @@ struct Analysis<'mir> {
     /// rest-parameter functions.
     dynamic_entry: HashSet<usize>,
     /// `(class, field)` pairs read through a getter ([`accessors`]).
-    accessors: HashMap<(Symbol, Symbol), Option<FuncId>>,
+    accessors: Accessors,
     /// The declared type of every `(class or interface, field)`. A field a
     /// class inherits has no entry.
-    field_types: HashMap<(Symbol, Symbol), TypeId>,
+    field_types: HashMap<Member, TypeId>,
     /// Classes an instance of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
     /// Which static call arguments a callee only reads and keeps no handle on.
@@ -1009,7 +1027,7 @@ impl<'mir> Analysis<'mir> {
         &self,
         read: SiteRead<'_, '_>,
         target: LocalTarget,
-    ) -> Result<(SiteVerdict, Vec<ReqKey>), HazardRoute> {
+    ) -> Result<RestingVerdict, HazardRoute> {
         let body = read.body;
         if let LocalTarget::Local(list) = target
             && (body.is_confined(list) || self.unpublished(body, list))
@@ -1262,17 +1280,17 @@ impl<'mir> Analysis<'mir> {
         if let Operand::Copy(place) | Operand::Move(place) = operand
             && let Some(getter) = self.accessor(frame.body, place)
         {
-            if let Some(func) = getter {
-                self.static_call(frame, func, &[], effect);
-            } else {
-                effect.top.insert(HazardRoute::Dynamic);
+            match getter {
+                Accessor::Known(func) => self.static_call(frame, func, &[], effect),
+                Accessor::Unknown => {
+                    effect.top.insert(HazardRoute::Dynamic);
+                }
             }
         }
     }
 
-    /// The accessor `place` names, with its getter when that is known; `None`
-    /// for a place that is only read.
-    fn accessor(&self, body: &BodyFacts<'_>, place: &Place) -> Option<Option<FuncId>> {
+    /// The accessor `place` names; `None` for a place that is only read.
+    fn accessor(&self, body: &BodyFacts<'_>, place: &Place) -> Option<Accessor> {
         let Place::Field { base, field } = place else {
             return None;
         };
@@ -2012,11 +2030,11 @@ impl<'mir> Analysis<'mir> {
 /// that runs when it is known: the record fields stored as accessors, and the
 /// getters of a class for that class and every class below it. A getter in a
 /// class hierarchy may be another class's at run time, so it is not known.
-fn accessors(mir: &Mir) -> HashMap<(Symbol, Symbol), Option<FuncId>> {
-    let mut found: HashMap<(Symbol, Symbol), Option<FuncId>> = mir
+fn accessors(mir: &Mir) -> Accessors {
+    let mut found: Accessors = mir
         .accessor_fields
         .iter()
-        .map(|field| (*field, None))
+        .map(|field| (*field, Accessor::Unknown))
         .collect();
     let bases: HashSet<Symbol> = mir
         .classes
@@ -2034,8 +2052,11 @@ fn accessors(mir: &Mir) -> HashMap<(Symbol, Symbol), Option<FuncId>> {
             for owner in mir.classes.iter().filter(|owner| owner.name == name) {
                 for member in &owner.descriptors {
                     if member.getter.is_some() || member.setter.is_some() {
-                        let known = member.getter.filter(|_| alone);
-                        found.insert((class.name, member.name), known);
+                        let getter = member.getter.filter(|_| alone);
+                        found.insert(
+                            (class.name, member.name),
+                            getter.map_or(Accessor::Unknown, Accessor::Known),
+                        );
                     }
                 }
                 pending.extend(owner.program_bases());
@@ -2046,7 +2067,7 @@ fn accessors(mir: &Mir) -> HashMap<(Symbol, Symbol), Option<FuncId>> {
 }
 
 /// The declared type of each field, by class or interface and field name.
-fn field_types(mir: &Mir) -> HashMap<(Symbol, Symbol), TypeId> {
+fn field_types(mir: &Mir) -> HashMap<Member, TypeId> {
     let classes = mir.classes.iter().map(|class| (class.name, &class.fields));
     let interfaces = mir
         .interfaces

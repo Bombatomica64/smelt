@@ -134,14 +134,22 @@ impl VolatileLocals {
                 &krate.types,
                 &getters,
                 groups_of(body),
-                volatile,
-                &reassigned,
+                &CallWrites {
+                    shared: volatile,
+                    reassigned: &reassigned,
+                },
             );
             volatile.extend(later.locals);
             replaced.insert(body.id, later.replaced);
         }
         let assigned_fields = assigned_fields(krate);
         let erased = ErasedReceivers::of_hir(krate);
+        let facts = ReadFacts {
+            krate,
+            assigned_fields: &assigned_fields,
+            erased: &erased,
+            getters: &getters,
+        };
         let early_reads = krate
             .bodies
             .iter()
@@ -151,10 +159,7 @@ impl VolatileLocals {
                     early_reads(
                         body,
                         groups_of(body),
-                        krate,
-                        &assigned_fields,
-                        &erased,
-                        &getters,
+                        &facts,
                         by_body.get(&body.id).unwrap_or(&no_locals),
                     ),
                 )
@@ -601,16 +606,31 @@ fn state_updated_types(
     updated
 }
 
+/// What the crate says about its field reads.
+struct ReadFacts<'a> {
+    /// The crate.
+    krate: &'a smelt_hir::Crate,
+    /// The fields it writes.
+    assigned_fields: &'a FieldWrites,
+    /// The types whose members are read off an erased value.
+    erased: &'a ErasedReceivers,
+    /// Its getters.
+    getters: &'a Getters,
+}
+
 /// The field and element reads of `body` followed by a sibling that can run code.
 fn early_reads(
     body: &Body,
     groups: &[Vec<ExprId>],
-    krate: &smelt_hir::Crate,
-    assigned_fields: &FieldWrites,
-    erased: &ErasedReceivers,
-    getters: &Getters,
+    facts: &ReadFacts<'_>,
     volatile: &HashSet<LocalId>,
 ) -> HashSet<ExprId> {
+    let &ReadFacts {
+        krate,
+        assigned_fields,
+        erased,
+        getters,
+    } = facts;
     let types = &krate.types;
     // One memo per question, each keyed by expression within this body and
     // holding a property of that expression's subtree alone (it runs code, it
@@ -745,6 +765,14 @@ fn reassigned_globals(krate: &smelt_hir::Crate) -> HashSet<ItemId> {
         .collect()
 }
 
+/// What a call can write besides its arguments.
+struct CallWrites<'a> {
+    /// The locals a closure shares.
+    shared: &'a HashSet<LocalId>,
+    /// The globals the crate stores into.
+    reassigned: &'a HashSet<ItemId>,
+}
+
 /// What the later siblings of one body's operands write.
 struct LaterWrites {
     /// The locals an operand reads and a later one assigns.
@@ -754,16 +782,15 @@ struct LaterWrites {
 }
 
 impl LaterWrites {
-    /// The writes of `body`, whose operands are `groups`. A call can write the
-    /// locals `shared` with a closure and the `reassigned` globals.
+    /// The writes of `body`, whose operands are `groups`.
     fn of(
         body: &Body,
         types: &TypeInterner,
         getters: &Getters,
         groups: &[Vec<ExprId>],
-        shared: &HashSet<LocalId>,
-        reassigned: &HashSet<ItemId>,
+        call: &CallWrites<'_>,
     ) -> Self {
+        let &CallWrites { shared, reassigned } = call;
         let mut found = Self {
             locals: HashSet::new(),
             replaced: HashSet::new(),

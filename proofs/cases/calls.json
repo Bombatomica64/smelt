@@ -6,6 +6,8 @@
     {"name": "empty_body", "functions": [[]], "ask": 0, "answer": "keeps"},
     {"name": "callee_writes", "functions": [[{"call": [1, [0, 1]]}], [{"write": 0}]], "ask": 0, "answer": "writes"},
     {"name": "callee_writes_the_other", "functions": [[{"call": [1, [0, 1]]}], [{"write": 0}]], "ask": 1, "answer": "keeps"},
+    {"name": "callee_writes_its_second", "functions": [[{"call": [1, [0, 1]]}], [{"write": 1}]], "ask": 1, "answer": "writes"},
+    {"name": "callee_writes_its_second_only", "functions": [[{"call": [1, [0, 1]]}], [{"write": 1}]], "ask": 0, "answer": "keeps"},
     {"name": "arguments_swapped", "functions": [[{"call": [1, [1, 0]]}], [{"write": 0}]], "ask": 0, "answer": "keeps"},
     {"name": "arguments_swapped_writes", "functions": [[{"call": [1, [1, 0]]}], [{"write": 0}]], "ask": 1, "answer": "writes"},
     {"name": "same_list_twice", "functions": [[{"call": [1, [1, 1]]}], [{"write": 0}]], "ask": 1, "answer": "writes"},
