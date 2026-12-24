@@ -105,25 +105,29 @@ fn both_streams_keep_the_order_of_the_program() -> TestResult {
     )
 }
 
-/// The same for an exception a `__str__` raises, which ends the program from
-/// inside `print`.
+/// The same for an exception that ends the program from inside `print`: one a
+/// `__str__` raises, which `main` returns, and one a `__repr__` raises while a
+/// list is written, which the panic hook reports.
 #[test]
-fn an_exception_in_str_is_reported_after_the_printed_lines() -> TestResult {
-    let printed = python_golden("print_raising_text")?;
-    with_held_binary(
-        "print_raising_text",
-        |_| Ok(()),
-        |binary| {
-            let merged = merged_streams(binary)?;
-            let report = merged
-                .strip_prefix(&printed)
-                .ok_or_else(|| format!("the report is out of order:\n{merged}"))?;
-            ensure(
-                report.contains("no text"),
-                format!("no report of the exception: {report}"),
-            )
-        },
-    )
+fn an_exception_in_print_is_reported_after_the_printed_lines() -> TestResult {
+    for name in ["print_raising_text", "print_raising_repr"] {
+        let printed = python_golden(name)?;
+        with_held_binary(
+            name,
+            |_| Ok(()),
+            |binary| {
+                let merged = merged_streams(binary)?;
+                let report = merged
+                    .strip_prefix(&printed)
+                    .ok_or_else(|| format!("{name}: the report is out of order:\n{merged}"))?;
+                ensure(
+                    report.contains("no text"),
+                    format!("{name}: no report of the exception: {report}"),
+                )
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// The same for a Rust panic, put in place of the end of the program.
