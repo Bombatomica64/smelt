@@ -141,6 +141,9 @@ impl FunctionEmitter<'_> {
         // `+` and the numeric operators ask an object for its primitive before
         // they convert it (`smelt_object_to_primitive`).
         if op.converts_objects() {
+            // The answer is read off the erased value, which a typed `T` that
+            // is missing does not have.
+            self.context.note_carrier_use();
             return Ok(RustExpr::chain(format!(
                 "smelt_erased_to_primitive({value}, \"{hint}\")",
                 value = self.erase(operand)?.delimited(),
