@@ -97,12 +97,12 @@ interface Raw {
 }
 
 function chosen(raw: string | number, texts?: string[]): string {
-  const direct = texts ? texts[raw as number] : (raw as string);
+  const direct: string | undefined = texts ? texts[raw as number] : (raw as string);
   return `${direct}`;
 }
 
 function heldText(raw: Raw, texts?: string[]): string {
-  const direct = texts ? texts[raw.held as number] : (raw.held as string);
+  const direct: string | undefined = texts ? texts[raw.held as number] : (raw.held as string);
   return `${direct}`;
 }
 
