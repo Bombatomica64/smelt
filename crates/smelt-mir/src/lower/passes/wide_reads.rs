@@ -28,6 +28,10 @@
 //! A temporary that only collects values (`c ? o.v : 1`) is not a use: it is as
 //! wide as the reads it collects, if its own uses allow it ([`Carriers`]).
 //!
+//! A use that needs the narrow type is not left to convert the wide value where
+//! it takes it. The check belongs to the read: there a `try` around the use
+//! catches it, and a record handed on stays the object it is.
+//!
 //! Only reads lowering marked as narrowed by flow analysis are looked at
 //! ([`smelt_hir::Body::push_flow_narrowing`]): `o.v as string` is what the source
 //! asked for, and keeps its check.
@@ -667,9 +671,7 @@ impl Uses<'_> {
                 op: BinOp::JsStrictEq | BinOp::JsStrictNotEq,
                 lhs,
                 rhs,
-            } if self.read(lhs).is_none() || self.read(rhs).is_none() => {
-                vec![(lhs, Slot::Any), (rhs, Slot::Any)]
-            }
+            } => vec![(lhs, Slot::Any), (rhs, Slot::Any)],
             Rvalue::Binary {
                 op: BinOp::Add,
                 lhs,

@@ -62,7 +62,15 @@ fn a_tested_place_reads_as_what_it_holds() -> TestResult {
             format!("`{name}` erases nothing:\n{function}"),
         )?;
     }
-    verify_node_parity("narrowed_read_uses")
+    verify_node_parity("narrowed_read_uses")?;
+    verify_node_parity("narrowed_read_equality")
+}
+
+/// `d[k] ?? 7`, `||` and `&&` after a test found the entry or the item, where a
+/// second name removed it since: they choose by `undefined`, as Node does.
+#[test]
+fn a_tested_entry_that_is_gone_takes_the_default() -> TestResult {
+    verify_node_parity("narrowed_read_removed")
 }
 
 /// `o.v += 1` after a test that found a number, where another name put a text

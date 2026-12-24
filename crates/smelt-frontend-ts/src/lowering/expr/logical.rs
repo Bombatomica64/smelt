@@ -102,6 +102,8 @@ impl ModuleBuilder<'_> {
             self.roll_back_to(mark, body);
             return Ok(None);
         };
+        // The item or entry a test found may be gone since: then it is `undefined`.
+        let place = self.optionalize_index_receiver(place, body);
         let left_ty = Self::expr_ty(body, left);
         let place_ty = Self::expr_ty(body, place);
         let present =
@@ -129,6 +131,7 @@ impl ModuleBuilder<'_> {
             let Some(chosen) =
                 self.logical_operand_value_expression(logical, body, place, right)?
             else {
+                self.roll_back_to(mark, body);
                 return Ok(None);
             };
             self.choice_with_absence(logical.operator, chosen, place_ty, right_ty, body)

@@ -35,3 +35,19 @@ for (const [name, run] of [["literal", literal], ["list", list], ["variable", va
 }
 { const a = new Hidden(); report("private", () => new Hidden().read(a)); a.put(1); report("private", () => a.read(a)); }
 { const a: Maybe = { v: 1 }; report("choice", () => choice({ v: 1 }, a)); a.v = 1; report("choice", () => choice(a, a)); }
+// Each use that throws, inside the `try` that catches it.
+function own<T>(x: T): T { return x; }
+function text(e: unknown): string { return e instanceof TypeError ? "TypeError" : "other"; }
+function inside(o: Plain, p: Plain, m: Maybe, q: Maybe): void {
+  const change = (): void => { p.v = "s"; q.v = "s"; };
+  o.v = 1; change(); try { console.log("times", o.v * 2); } catch (e) { console.log("times", text(e)); }
+  o.v = 1; change(); try { console.log("plus", o.v + 1); } catch (e) { console.log("plus", text(e)); }
+  m.v = 1; change(); try { console.log("choice", (m.v || 7) * 2); } catch (e) { console.log("choice", text(e)); }
+  o.v = 1; change(); try { const n: number = o.v; console.log("variable", n); } catch (e) { console.log("variable", text(e)); }
+  o.v = 1; change(); try { console.log("argument", half(o.v)); } catch (e) { console.log("argument", text(e)); }
+  o.v = 1; change(); try { console.log("inferred", own(o.v)); } catch (e) { console.log("inferred", text(e)); }
+  o.v = 1; change(); try { console.log("method", o.v.toFixed(1)); } catch (e) { console.log("method", text(e)); }
+  o.v = 1; change(); try { console.log("list", [o.v].length); } catch (e) { console.log("list", text(e)); }
+  o.v = 1; change(); try { console.log("literal", JSON.stringify({ a: o.v })); } catch (e) { console.log("literal", text(e)); }
+}
+{ const a: Plain = { v: 1 }; const m: Maybe = { v: 1 }; inside(a, { v: 1 }, m, { v: 1 }); inside(a, a, m, m); }
