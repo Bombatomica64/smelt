@@ -102,3 +102,10 @@ fn captured_assertion_views() -> TestResult {
 fn getter_values_not_needed() -> TestResult {
     verified_program("getter_values_not_needed", &[]).map(drop)
 }
+
+/// Behaviour, against Node: two reads that may find nothing are `===` when they
+/// give the same object or are both absent. Two equal records are not the same.
+#[test]
+fn same_object_of_two_reads() -> TestResult {
+    verified_program("same_object_of_two_reads", &[]).map(drop)
+}
