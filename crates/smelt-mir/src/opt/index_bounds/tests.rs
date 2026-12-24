@@ -660,7 +660,8 @@ fn list_made_with_a_length_has_it() {
             1,
         ),
         (
-            "const k = ys.length; const zs: number[] = Array(k); for (let i = 0; i < k; i++) zs[i] = i;",
+            // From 0 up, another pass makes this a loop of pushes.
+            "const k = ys.length; const zs: number[] = Array(k); for (let i = 1; i < k; i++) zs[i] = i;",
             0,
             1,
         ),
