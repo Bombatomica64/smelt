@@ -48,6 +48,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
+| `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
@@ -90,6 +91,8 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **the kill rules**: that every statement that can change a value or a length forgets it;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
+- for `Captures`: which statement assigns a variable or starts it anew, that the closure itself does not write it
+  (that is another reason to share the cell);
 - the control-flow graph, and that the facts are asked for at the right place;
 - **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
   their types, and that an edge called early is only ever made while nothing points to its source
@@ -191,6 +194,21 @@ Function 0 is asked about. Every function takes the same number of lists, two in
   `"writes"` is a panic in the program.
 
 `list_borrow/call_cases.rs` turns each case into a TypeScript program and asks the analysis.
+
+### `captures.json`
+
+```json
+{"name": "loop_with_its_own_variable", "blocks": [[[], [1]], [["other"], [2, 3]], [["start", "assign", "other"], [1]], [[], []]], "answer": "copied"}
+```
+
+A block is its steps and the blocks that may run next. The closure is made just before block 0.
+
+- A step is `"assign"` (the variable changes), `"start"` (a declaration in a loop starts it anew), or
+  `"other"`.
+- `answer`: `"copied"` if the closure may hold the value the variable has now, `"shared"` if some path
+  assigns the variable before it starts anew. `"copied"` where the file says `"shared"` is a **wrong value**.
+
+The Rust test is `the_walk_answers_the_shared_cases` in `capture_paths.rs`.
 
 ### `int32.json`
 

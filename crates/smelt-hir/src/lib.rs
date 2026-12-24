@@ -100,12 +100,12 @@ pub use expr::{
     ListWalk, Literal, NumericExtremaOp, NumericFormatMethod, NumericPredicateOp, NumericRoundOp,
     NumericUnaryFuncOp, Param, PathOp, PrimitiveCastOp, PropertyLookup, PyCollectionCtor,
     PyCollectionMethod, PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueOp,
-    PythonDivisionOp, RegexMatchOp, RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp,
-    ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, SqliteOp,
-    StaticMember, StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,
-    StringReplaceOp, StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp,
-    TextEncoderOp, UnaryOp, UnboundRead, UnknownKind, UriTranscodeOp, UrlField, UrlOp,
-    UrlSearchParamsOp, bin_op_text, regex_replace_args_text,
+    PythonDivisionOp, RecordMerge, RegexMatchOp, RegexReplaceArg, RequestInitMember, RequestOp,
+    ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
+    SqliteOp, StaticMember, StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp,
+    StringPredicateOp, StringReplaceOp, StringSearchOp, StringSliceKind, StringTrimSide,
+    TextCodeKind, TextDecoderOp, TextEncoderOp, UnaryOp, UnboundRead, UnknownKind, UriTranscodeOp,
+    UrlField, UrlOp, UrlSearchParamsOp, bin_op_text, regex_replace_args_text,
 };
 pub use format::{format_compact, function_signature, string_units_text, type_display};
 pub use ids::{
