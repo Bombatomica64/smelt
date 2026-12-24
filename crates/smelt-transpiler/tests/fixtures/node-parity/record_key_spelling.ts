@@ -29,6 +29,10 @@ function both(r: Record<string, number>): number {
   return r.fooBar! * 10 + r.foo_bar!;
 }
 
+function declared(r: Record<"fooBar" | "BarBaz", number>): number {
+  return r.fooBar * 2 + r.BarBaz;
+}
+
 function maybe(r?: Record<string, number>): number | undefined {
   return r?.fooBar;
 }
@@ -58,6 +62,7 @@ reads({ fooBar: 1, Red: 2, HTTPCode: 3, snake_case: 4, plain: 5 });
 console.log(unions({ fooBar: "a", Red: 0 }));
 writes({ fooBar: 1, Red: 2 });
 console.log(both({ fooBar: 1, foo_bar: 2 }));
+console.log(declared({ fooBar: 1, BarBaz: 2 }));
 console.log(maybe({ fooBar: 7 }), maybe(), maybe({ foo_bar: 7 }));
 console.log(maybeAt("fooBar", { fooBar: 7 }), maybeAt("fooBar"), maybeAt("fooBar", {}));
 console.log(maybeList({ itemList: ["a"] }), maybeList(), maybeList({}));

@@ -18,6 +18,11 @@ fn record_key_spelling() -> TestResult {
         both.contains("\"fooBar\"") && both.contains("\"foo_bar\""),
         format!("the two keys are not read apart:\n{both}"),
     )?;
+    let declared = generated_fn(&program, "declared")?;
+    ensure(
+        declared.matches(".expect(\"missing field\")").count() == 2,
+        format!("a key the type declares is read as one that may miss:\n{declared}"),
+    )?;
     let maybe = generated_fn(&program, "maybe")?;
     ensure(
         maybe.contains("Option<f64>") && maybe.contains(".get(") && !maybe.contains("expect("),
