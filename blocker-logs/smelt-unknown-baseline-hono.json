@@ -80,7 +80,7 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "let _ = run_test({ let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordNeNeNfNcffec { skip: smelt_erased_record_member(&smelt_record_map, \"S\").cloned().and_then(|smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some({ let _smelt_conv_frame = smelt_conv_enter(\"S\", \"S\"); { let _smelt_conv_list = smelt_conv_enter_list(); { let smelt_src = smelt_value.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| __smelt_from_unknown_record_N((SmeltUnknown::String(smelt_ch)).into_smelt_unknown())).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } } } }) }), new_router: { let smelt_slot_source: SmeltUnknown = smelt_record_map.clone().into_smelt_unknown(); let smelt_slot: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = ::std::rc::Rc::new(move || { let smelt_slot_callee = { let smelt_source_value = smelt_live_member(&smelt_slot_source, \"S\").clone(); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"S\") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move || (smelt_original)()) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = ::std::rc::Rc::new(move || -> Router<SmeltUnknown> { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); __smelt_from_unknown_record_N((smelt_result).into_smelt_unknown()) }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = ::std::rc::Rc::new(move || -> Router<SmeltUnknown> { smelt_value_not_callable() }); smelt_default_callback } } }; let _smelt_this_guard = smelt_push_this(smelt_slot_source.clone()); (smelt_slot_callee)() }); smelt_slot }, _smelt_phantom: ::std::marker::PhantomData } });",
+      "shape": "let _ = run_test({ let smelt_record_map = _smelt_tmp_N.clone(); SmeltRecordNeNbaNcNacN { skip: smelt_erased_record_member(&smelt_record_map, \"S\").cloned().and_then(|smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some({ let _smelt_conv_frame = smelt_conv_enter(\"S\", \"S\"); { let _smelt_conv_list = smelt_conv_enter_list(); { let smelt_src = smelt_value.clone().into_smelt_unknown(); match smelt_src { SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), SmeltUnknown::Array(smelt_values) => match smelt_values.live_list() { Some(smelt_live) => smelt_live, None => { let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list } }, SmeltUnknown::String(smelt_value) => SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| __smelt_from_unknown_record_N((SmeltUnknown::String(smelt_ch)).into_smelt_unknown())).collect::<Vec<_>>()), SmeltUnknown::Object(smelt_value) => if let Some(smelt_bytes) = smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value.clone())) { SmeltList::new(smelt_bytes.into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else if let Some(smelt_args) = smelt_arguments_elements(&smelt_value) { SmeltList::new(smelt_args.into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"S\") { SmeltList::new(pairs.into_vec().into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"S\") { SmeltList::new(members.into_vec().into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()) } else { match smelt_value.get(\"S\") { Some(SmeltUnknown::Function(iterator)) => SmeltList::new(smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)).into_iter().map(|smelt_value| { smelt_conv_next_item(); __smelt_from_unknown_record_N((smelt_value).into_smelt_unknown()) }).collect::<Vec<_>>()), _ => panic!(\"S\") } }, _ => panic!(\"S\") } } } }) }), new_router: { let smelt_slot_source: SmeltUnknown = smelt_record_map.clone().into_smelt_unknown(); let smelt_slot: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = ::std::rc::Rc::new(move || { let smelt_slot_callee = { let smelt_source_value = smelt_live_member(&smelt_slot_source, \"S\").clone(); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"S\") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move || (smelt_original)()) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = ::std::rc::Rc::new(move || -> Router<SmeltUnknown> { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); __smelt_from_unknown_record_N((smelt_result).into_smelt_unknown()) }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> Router<SmeltUnknown>> = ::std::rc::Rc::new(move || -> Router<SmeltUnknown> { smelt_value_not_callable() }); smelt_default_callback } } }; let _smelt_this_guard = smelt_push_this(smelt_slot_source.clone()); (smelt_slot_callee)() }); smelt_slot }, _smelt_phantom: ::std::marker::PhantomData } });",
       "occurrences": 744,
       "files": 2,
       "example": "target/compat-repos/hono/dist-smelt/src/router_test_1.rs:23"
@@ -18784,13 +18784,6 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNdNcNdNfNfNaN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:14416"
-    },
-    {
-      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordNdNfaefNbN {",
       "occurrences": 1,
       "files": 1,
@@ -18805,24 +18798,10 @@
     },
     {
       "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNdeNeN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:15555"
-    },
-    {
-      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordNeNeNdNdNebN {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/hono/dist-smelt/src/main.rs:13436"
-    },
-    {
-      "category": "legitimate-boundary",
-      "shape": "impl IntoSmeltUnknown for SmeltRecordNeNeaNdaNfN {",
-      "occurrences": 1,
-      "files": 1,
-      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:15633"
     },
     {
       "category": "legitimate-boundary",
@@ -18868,10 +18847,31 @@
     },
     {
       "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordNfNbNaNfNbNdN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:14416"
+    },
+    {
+      "category": "legitimate-boundary",
       "shape": "impl IntoSmeltUnknown for SmeltRecordNfNcNfaaacbeN {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/hono/dist-smelt/src/main.rs:15995"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordaaNaN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:15633"
+    },
+    {
+      "category": "legitimate-boundary",
+      "shape": "impl IntoSmeltUnknown for SmeltRecordaeeNabNcaNbNfN {",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/hono/dist-smelt/src/main.rs:15555"
     },
     {
       "category": "legitimate-boundary",
@@ -21437,7 +21437,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "pub(crate) fn run_test(__paramN: SmeltRecordNeNeNfNcffec<SmeltUnknown>) -> () {",
+      "shape": "pub(crate) fn run_test(__paramN: SmeltRecordNeNbaNcNacN<SmeltUnknown>) -> () {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/hono/dist-smelt/src/common_case_test.rs:26"

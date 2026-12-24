@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14662,
+      "concrete": 14669,
       "generic": 471,
-      "erased": 6286
+      "erased": 6277
     },
     "reads": {
       "concrete": 399,
@@ -12,9 +12,9 @@
       "erased": 941
     },
     "calls": {
-      "concrete": 2329,
+      "concrete": 2332,
       "generic": 77,
-      "erased": 1043
+      "erased": 1040
     }
   },
   "test_files": [
@@ -1720,9 +1720,9 @@
     },
     "src/array/reduceAsync.spec.ts": {
       "values": {
-        "concrete": 195,
+        "concrete": 199,
         "generic": 0,
-        "erased": 54
+        "erased": 48
       },
       "reads": {
         "concrete": 3,
@@ -1730,9 +1730,9 @@
         "erased": 27
       },
       "calls": {
-        "concrete": 18,
+        "concrete": 20,
         "generic": 0,
-        "erased": 5
+        "erased": 3
       }
     },
     "src/array/reduceAsync.ts": {
@@ -2094,9 +2094,9 @@
     },
     "src/array/toFilled.spec.ts": {
       "values": {
-        "concrete": 35,
+        "concrete": 38,
         "generic": 0,
-        "erased": 4
+        "erased": 1
       },
       "reads": {
         "concrete": 0,
@@ -2104,9 +2104,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 6,
+        "concrete": 7,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       }
     },
     "src/array/toFilled.ts": {

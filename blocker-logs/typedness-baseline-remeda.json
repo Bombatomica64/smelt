@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14970,
+      "concrete": 14986,
       "generic": 521,
-      "erased": 6337
+      "erased": 6321
     },
     "reads": {
       "concrete": 334,
@@ -12,9 +12,9 @@
       "erased": 783
     },
     "calls": {
-      "concrete": 2843,
+      "concrete": 2859,
       "generic": 65,
-      "erased": 1682
+      "erased": 1666
     }
   },
   "test_files": [
@@ -4361,9 +4361,9 @@
     },
     "packages/remeda/src/nthBy.test.ts": {
       "values": {
-        "concrete": 130,
+        "concrete": 146,
         "generic": 0,
-        "erased": 96
+        "erased": 80
       },
       "reads": {
         "concrete": 0,
@@ -4371,9 +4371,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 32,
+        "concrete": 48,
         "generic": 0,
-        "erased": 48
+        "erased": 32
       }
     },
     "packages/remeda/src/nthBy.ts": {
