@@ -13,13 +13,14 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 6] = [
+pub(crate) const FAULTS: [&Fault; 7] = [
     &LIST_PARAMETER_ASSIGNED,
     &CATCH_THROWS_FOR_NOTHING,
     &FINALLY_RETURNS,
     &PARAMETER_IN_CELL,
     &FIELD_FROM_ALIAS,
     &CAPTURED_RECORD_ENTRY,
+    &ARGUMENT_FROM_ALIAS,
 ];
 
 /// Assigning a list parameter that is also changed in place.
@@ -90,6 +91,18 @@ pub(crate) const CAPTURED_RECORD_ENTRY: Fault = Fault {
               f();\n\
               r[\"a\"] = (r[\"a\"] ?? 0) + 1;\n\
               console.log(r[\"a\"] ?? 9);\n\
+              }\n\
+              g();",
+};
+
+/// Passing a closure a field of an object it changes under another name.
+pub(crate) const ARGUMENT_FROM_ALIAS: Fault = Fault {
+    what: "a field passed to a closure that writes the object by another name stops with a borrow error",
+    program: "function g(): void {\n\
+              const v: { n: number } = { n: 1 };\n\
+              const w: { n: number } = v;\n\
+              const f = (a: number): number => { v.n = 5; return a; };\n\
+              console.log(f(w.n));\n\
               }\n\
               g();",
 };

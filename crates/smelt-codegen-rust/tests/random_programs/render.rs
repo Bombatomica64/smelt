@@ -251,16 +251,18 @@ fn constant<'pool>(pool: &[&'pool str], pick: Pick) -> &'pool str {
     choose(pool, pick).copied().unwrap_or_default()
 }
 
+/// Whether `text` is a variable or a field of one.
+fn is_place(text: &str) -> bool {
+    text.starts_with(|ch: char| ch.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '.')
+}
+
 /// `left`, a `number` compared with `right`, at type `number`: TypeScript
 /// refuses `===` between constants it knows to differ, and takes a variable
 /// found equal to a constant for that constant. Zero changes no comparison.
 fn widened(left: &str, right: &str) -> String {
-    let is_place = |text: &str| {
-        text.starts_with(|ch: char| ch.is_ascii_lowercase())
-            && text
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == '.')
-    };
     if is_place(left) && is_place(right) {
         left.to_owned()
     } else {
@@ -389,7 +391,11 @@ impl Renderer {
         if callee.ty == Ty::Thunk {
             return Some(format!("{}()", callee.name));
         }
-        let argument = self.num(argument);
+        let mut argument = self.num(argument);
+        // See `crate::known::ARGUMENT_FROM_ALIAS`.
+        if is_place(&argument) && argument.contains('.') {
+            argument.push_str(" + 0");
+        }
         Some(format!("{}({argument})", callee.name))
     }
 
@@ -958,15 +964,15 @@ impl Renderer {
     fn branch(&mut self, test: &Cond, then: &[Stmt], other: &[Stmt]) -> bool {
         let test = self.cond(test);
         self.line(&format!("if ({test}) {{"));
-        let mut left = self.block(then);
-        if other.is_empty() {
-            left = false;
+        let then_left = self.block(then);
+        let other_left = if other.is_empty() {
+            false
         } else {
             self.line("} else {");
-            left &= self.block(other);
-        }
+            self.block(other)
+        };
         self.line("}");
-        left
+        then_left && other_left
     }
 
     /// An assignment to a variable.
