@@ -12,6 +12,7 @@ mod absent_values;
 mod asserted_values;
 mod asserted_targets;
 mod async_functions;
+mod bound_functions;
 mod bounded_members;
 mod bracket_keys;
 mod builtin_receivers;

@@ -235,6 +235,7 @@ impl LoweringCtx<'_> {
                 closure
                     .function_item
                     .and_then(|item| self.function_item_length(item))
+                    .map(smelt_hir::FunctionLength::Declared)
             }),
             name: closure.name.or_else(|| {
                 closure

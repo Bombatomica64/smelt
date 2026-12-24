@@ -55,20 +55,35 @@ pub struct ClosureExpr {
     /// name, except that a function-item wrapper (`function_item`) reports its
     /// item's name, which MIR lowering fills in.
     pub name: Option<Symbol>,
-    /// JavaScript `Function.prototype.length` this closure value reports: a
-    /// source function's `FunctionLength` (its parameters before the first
-    /// initializer or rest; an optional `b?` counts, unlike in
-    /// `required_params`), the class's constructor length for a class value,
-    /// or a builtin function's specified length (`parseInt` built as a
-    /// one-parameter adapter reports `2`, see
-    /// `smelt_stdlib::builtin_functions`). `None` reads the length off the
-    /// parameters (`required_params`, else the rest index or arity).
+    /// JavaScript `Function.prototype.length` this closure value reports.
+    /// `None` reads the length off the parameters (`required_params`, else the
+    /// rest index or arity).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub length: Option<usize>,
+    pub length: Option<FunctionLength>,
     /// Where this closure's `this` comes from (see [`ClosureThis`]).
     pub this_binding: ClosureThis,
     /// Source span covering the closure expression.
     pub span: Span,
+}
+
+/// The JavaScript `Function.prototype.length` a closure value reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FunctionLength {
+    /// Known where the closure is written: a source function's own (its
+    /// parameters before the first initializer or rest; an optional `b?`
+    /// counts, unlike in `required_params`), the class's constructor length for
+    /// a class value, or a builtin's specified one (`parseInt` built as a
+    /// one-parameter adapter reports `2`, see
+    /// `smelt_stdlib::builtin_functions`).
+    Declared(usize),
+    /// The closure is what `target.bind(this, ..)` answers. Its first capture is
+    /// the target, and its length is the target's, less the bound arguments and
+    /// never below zero (ECMA-262 `Function.prototype.bind`); its name is
+    /// `"bound "` and the target's.
+    Bound {
+        /// How many arguments the call binds after `this`.
+        arguments: usize,
+    },
 }
 
 /// One local captured by a closure expression.

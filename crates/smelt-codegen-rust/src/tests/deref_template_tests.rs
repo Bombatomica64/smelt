@@ -38,6 +38,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("callback_handle.rs", "&*({owned})"),
     ("callback_handle.rs", "&*{place_expr}"),
     ("function_name.rs", "&*{})"),
+    ("function_name.rs", "&*{}.callback)"),
     // A boxed error or panic payload (`Box<dyn Error>`, `Box<dyn Any>`).
     ("throw.rs", "&*{error_text})"),
     ("async_op.rs", "&*smelt_error)); }} }})); () }}"),
