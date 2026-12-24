@@ -35,8 +35,12 @@ fn smelt_console_number<N: ::std::borrow::Borrow<f64>>(value: N) -> String { let
 #[derive(Default)]
 struct SmeltFunctionToken(Option<(usize, Box<dyn SmeltFunctionAllocation>)>);
 /// A weak handle on a function allocation of any signature, clonable behind a box.
-trait SmeltFunctionAllocation { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>; }
-impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) } }
+trait SmeltFunctionAllocation {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>;
+}
+impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) }
+}
 #[allow(dead_code)]
 impl SmeltFunctionToken {
     /// The token of the function `function`.
