@@ -28,6 +28,25 @@ fn absent_primitive_conversions() -> TestResult {
     verified_program("absent_primitive_conversions", &[]).map(|_| ())
 }
 
+/// Behaviour, against Node: an object an `any` brings in may hold a value in a
+/// property typed only `undefined` or `null`. The conversion does not throw, and
+/// the value is there for `Object.keys` and `JSON.stringify`.
+///
+/// Type preservation, on the same source: the property keeps its unit type, and
+/// the value stays beside the object.
+#[test]
+fn absent_property_keeps_a_value() -> TestResult {
+    let program = verified_program("absent_property_keeps_a_value", &[])?;
+    ensure(
+        program
+            .contains("smelt_stray_keep(&smelt_cell, &smelt_object, &[(\"error\", false, true)])")
+            && program.contains(
+                "smelt_stray_keep(&smelt_cell, &smelt_object, &[(\"rest\", true, false)])",
+            ),
+        format!("the value is not kept beside the object:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: `a ?? b` where `b` may be absent too. The result is
 /// `null` or `undefined` as `b` is, a chain goes on to its next fallback, and a
 /// fallback is evaluated only when it is needed. A `T | null | undefined`

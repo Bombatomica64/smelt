@@ -26,6 +26,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
         excluded_modules: Vec<String>,
     ) -> Self {
         let module_key = ctx.module_key(&path);
+        let recursive_literals = ctx
+            .module_graph
+            .recursive_aliases()
+            .literals_of(&module_key);
         let type_alias_fields = ctx.type_alias_fields.clone();
         let interface_extends = ctx.interface_extends.clone();
         let interface_index_values = ctx.interface_index_values.clone();
@@ -111,6 +115,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
             empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
+            recursive_literals,
+            type_origin: super::super::TypeOrigin::Module,
             checked_early_reads: HashSet::new(),
             assignment_proofs: crate::lowering::absent_reads::AssignmentProofs::default(),
             unproven_reads: HashMap::new(),

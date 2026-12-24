@@ -336,7 +336,7 @@ impl FunctionEmitter<'_> {
             if objects > 1 {
                 return None;
             }
-            let name = union::union_name(ty);
+            let name = self.union_name(ty);
             return members
                 .iter()
                 .enumerate()

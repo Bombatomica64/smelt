@@ -60,6 +60,7 @@ mod module_graph;
 mod module_references;
 mod module_shapes;
 mod program_facts;
+mod recursive_aliases;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
