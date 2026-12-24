@@ -254,7 +254,7 @@ impl Property<'_> {
         let name = mir.symbols.source(self.field.name).unwrap_or("property");
         let owner = match self.code {
             Code::Accessor => "Object",
-            Code::Getter | Code::Method => mir.symbols.source(self.class).unwrap_or("Object"),
+            Code::Getter | Code::Method => crate::class_proto::class_source_name(mir, self.class),
         };
         format!(
             "smelt_throw_absent({:?})",
