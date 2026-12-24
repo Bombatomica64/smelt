@@ -1970,7 +1970,10 @@ pub enum RecordMerge {
 impl std::fmt::Display for RecordMerge {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Literal { own } => write!(formatter, "literal with own {own:?}"),
+            Self::Literal { own } => {
+                let own: Vec<_> = own.iter().map(ToString::to_string).collect();
+                write!(formatter, "literal with own [{}]", own.join(", "))
+            }
             Self::Assign => formatter.write_str("assign"),
         }
     }
