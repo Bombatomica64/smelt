@@ -98,11 +98,21 @@ impl FunctionEmitter<'_> {
         } else {
             return Ok(None);
         };
-        let copy = if erased {
-            self.erase(value)?
-        } else if let Some(copy) = self.lifted_param_copy(value)? {
-            copy
-        } else {
+        let negated = matches!(
+            op,
+            smelt_hir::BinOp::NotEq
+                | smelt_hir::BinOp::StrictNotEq
+                | smelt_hir::BinOp::JsStrictNotEq
+        );
+        let bang = if negated { "!" } else { "" };
+        if erased {
+            let tested = self.erase(value)?.borrowed_value();
+            return Ok(Some(RustExpr::atom(format!(
+                "{bang}smelt_unknown_is_nullish({tested})",
+                tested = tested.delimited()
+            ))));
+        }
+        let Some(copy) = self.lifted_param_copy(value)? else {
             return Ok(None);
         };
         let pattern = match (op, absent) {
@@ -112,13 +122,6 @@ impl FunctionEmitter<'_> {
             (_, Absent::Null) => "SmeltUnknown::Null",
             (_, Absent::Undefined) => "SmeltUnknown::Undefined",
         };
-        let negated = matches!(
-            op,
-            smelt_hir::BinOp::NotEq
-                | smelt_hir::BinOp::StrictNotEq
-                | smelt_hir::BinOp::JsStrictNotEq
-        );
-        let bang = if negated { "!" } else { "" };
         Ok(Some(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!("{bang}matches!({copy}, {pattern})", copy = copy.delimited()),
