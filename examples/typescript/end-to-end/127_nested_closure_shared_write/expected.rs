@@ -536,10 +536,42 @@ impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltList<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.cell(&self.values); }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() {
     let _smelt_tmp_0: f64 = run();
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_0)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_0))); };
     return;
 }
 
@@ -555,7 +587,7 @@ pub(crate) fn defer(body: &dyn Fn(::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn() ->
     let mut _smelt_tmp_7: usize;
     let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: ();
-    let smelt_capture_cleanups: ::std::rc::Rc<::std::cell::RefCell<SmeltList<::std::rc::Rc<dyn Fn() -> ()>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<::std::rc::Rc<dyn Fn() -> ()>> = vec![]; smelt_list_items }))));
+    let smelt_capture_cleanups: ::std::rc::Rc<::std::cell::RefCell<SmeltList<::std::rc::Rc<dyn Fn() -> ()>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltList::from({ let smelt_list_items: Vec<::std::rc::Rc<dyn Fn() -> ()>> = vec![]; smelt_list_items })));
     let _smelt_tmp_4 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { smelt_cc.cell(&smelt_capture_cleanups); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let smelt_capture_cleanups = smelt_capture_cleanups.clone();
     move |closure_arg_0: ::std::rc::Rc<dyn Fn() -> ()>| {
@@ -569,7 +601,7 @@ pub(crate) fn defer(body: &dyn Fn(::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn() ->
     _smelt_tmp_7 = (*smelt_capture_cleanups.borrow()).len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    cleanup = ((*smelt_capture_cleanups.borrow()).borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> ()> = ::std::rc::Rc::new(move || -> () { () }); smelt_default_callback })).clone();
+    cleanup = ((*smelt_capture_cleanups.borrow()).borrow()[_smelt_tmp_6].clone()).clone();
     _smelt_tmp_9 = (cleanup)();
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
     }

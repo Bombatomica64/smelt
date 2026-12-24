@@ -1,0 +1,8 @@
+{ kind: 'some', value: null } { kind: 'some', value: undefined }
+{"kind":"some","value":null} {"kind":"some"}
+{"item":{"kind":"some","value":null}} {"item":{"kind":"some"}}
+Holder { item: { kind: 'some', value: null } } [ { kind: 'some', value: null } ] { nothing: { kind: 'some', value: null } } Map(1) { 'k' => { kind: 'some', value: null } }
+{ chain: { k: 'more', v: null, rest: { k: 'end', last: null } } } {"chain":{"k":"more","v":null,"rest":{"k":"end","last":null}}}
+[ true, false, 'null' ]
+{ kind: 'some', value: null } {"kind":"some","value":null} kind,some,value,
+false false

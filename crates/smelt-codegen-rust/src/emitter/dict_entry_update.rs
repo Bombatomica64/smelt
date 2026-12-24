@@ -19,6 +19,16 @@
 //! proved that the stored rvalue reads nothing but `current` and constants —
 //! nothing evaluated inside the block can touch the container.
 //!
+//! A container a closure shares lives in a cell, and the slot borrows from the
+//! cell's guard. The block names that guard, or it would be dropped at the end of
+//! the `let` that makes the slot ([`FunctionEmitter::entry_base`]):
+//!
+//! ```text
+//! { let smelt_key = key;
+//!   let smelt_owner = smelt_capture_result.borrow_mut();
+//!   let mut smelt_slot = smelt_owner.entry_or_insert(smelt_key, || 0.0); .. }
+//! ```
+//!
 //! `current` is bound with a `let` INSIDE the block rather than assigned into
 //! the local's function-scope predeclaration. The MIR pass requires `current` to
 //! be a single-assignment, single-read temporary whose only reader is the stored
@@ -27,6 +37,16 @@
 //! predeclare the temporary.
 
 use super::*;
+
+/// The receiver and key of an entry accessor ([`FunctionEmitter::entry_base`]).
+pub(super) struct EntryBase {
+    /// The `let`s that go before the accessor, in its block.
+    pub(super) bindings: String,
+    /// The dictionary.
+    pub(super) dict: RustExpr,
+    /// The key.
+    pub(super) key: RustExpr,
+}
 
 impl FunctionEmitter<'_> {
     /// Whether the container of a fused entry update needs a mutable binding.
@@ -44,6 +64,43 @@ impl FunctionEmitter<'_> {
             return true;
         };
         !self.dict_uses_smelt_record(*key_ty)
+    }
+
+    /// The dictionary `base` as the receiver of an entry accessor whose slot is
+    /// bound by a `let`, with `key`.
+    ///
+    /// For a dictionary in a shared cell the bindings hold the cell's guard, so
+    /// that it outlives the slot. The key is evaluated before the guard is
+    /// taken, since it may read the same cell.
+    pub(super) fn entry_base(&self, base: LocalId, key: RustExpr) -> Result<EntryBase, EmitError> {
+        let Some(cell) = self.local_shared_cell(base)? else {
+            return Ok(EntryBase {
+                bindings: String::new(),
+                dict: self.local_mut_value(base)?,
+                key,
+            });
+        };
+        self.binding_uses.record_mut_borrow(&cell);
+        let maybe_unbound = self.local_is_maybe_unbound(base)?;
+        let mutability = if maybe_unbound || self.dict_entry_update_needs_mut_base(base) {
+            "mut "
+        } else {
+            ""
+        };
+        let owner = RustExpr::path("smelt_owner");
+        Ok(EntryBase {
+            bindings: format!(
+                "let smelt_key = {key}; let {mutability}smelt_owner = {guard}; ",
+                key = key.delimited(),
+                guard = cell.guard_expr().delimited()
+            ),
+            dict: if maybe_unbound {
+                owner.postfix(".bound_mut()")
+            } else {
+                owner
+            },
+            key: RustExpr::path("smelt_key"),
+        })
     }
 
     /// Emits a fused dict-entry update as one entry probe.
@@ -67,11 +124,10 @@ impl FunctionEmitter<'_> {
             ));
         };
         let (key_ty, entry_ty) = (*dict_key_ty, *dict_entry_ty);
-        let base_text = self.local_mut_value(base)?;
         // The key is coerced exactly as every other dict write coerces it: a
         // string-keyed container takes a JavaScript property-key string, any
         // other key type takes the container's key type directly.
-        let key_text = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
+        let entry_key = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
             let source_key = self.operand_ty(index)?;
             let index_text = self.operand_expr(index)?;
             self.property_key_to_string_expr(&index_text, source_key)?
@@ -79,6 +135,11 @@ impl FunctionEmitter<'_> {
             self.value_at_type(index, key_ty)?
         };
         let default_text = self.value_at_type(default, entry_ty)?;
+        let EntryBase {
+            bindings,
+            dict: base_text,
+            key: key_text,
+        } = self.entry_base(base, entry_key)?;
         // `SmeltJsMap` and `SmeltRecord` both expose `entry_or_insert`, which
         // seeds the entry from a CLOSURE so the seed is built only on the absent
         // path. A plain `HashMap` backing uses the standard-library spelling of
@@ -113,7 +174,7 @@ impl FunctionEmitter<'_> {
         let current_ty = self.rendered_type(self.local_decl(current)?.ty)?;
         let stored = self.rvalue_expr_for_dest(value, entry_ty)?;
         out.push_str(&format!(
-            "    {{ {slot} = {accessor}; let {current_name}: {current_ty} = (*smelt_slot).clone(); *smelt_slot = {stored}; }}\n", stored = stored.delimited()
+            "    {{ {bindings}{slot} = {accessor}; let {current_name}: {current_ty} = (*smelt_slot).clone(); *smelt_slot = {stored}; }}\n", stored = stored.delimited()
         ));
         Ok(())
     }

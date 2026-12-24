@@ -102,7 +102,7 @@ fn main (FuncId(4)) -> None
     %16 = copy %1 < move %15
     switch move %16 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %1]
+    %2 = copy %0[copy %1]!inb
     %17 = call fn0(copy %2[0], copy %2[1], copy %2[2]) -> bb5
   bb3:
     %1 = move %1 + 1
@@ -120,14 +120,14 @@ fn main (FuncId(4)) -> None
   bb8:
     %23 = closure ClosureId(0) []
     %5 = move %23
-    %6 = copy %0[0.0]
+    %6 = copy %0[0.0]!inb
     %24 = closure_call move %5(copy %6[0], copy %6[1], copy %6[2])
     %25 = call @console_log(move %24) -> bb9
   bb9:
     %26 = call fn3() -> bb10
   bb10:
     %7 = move %26
-    %8 = copy %0[1.0]
+    %8 = copy %0[1.0]!inb
     %27 = call fn2(move %7, copy %8[0], copy %8[1], copy %8[2]) -> bb11
   bb11:
     %28 = call @console_log(move %27) -> bb12
@@ -145,7 +145,7 @@ fn main (FuncId(4)) -> None
   bb16:
     %35 = ("PATCH", "/maybe", 4.0)
     %10 = [move %35]
-    %11 = copy %10[0.0]
+    %11 = copy %10[0.0]!inb
     %37 = call fn0(copy %11[0], copy %11[1], copy %11[2]) -> bb17
   bb17:
     %38 = call @console_log(move %37) -> bb18

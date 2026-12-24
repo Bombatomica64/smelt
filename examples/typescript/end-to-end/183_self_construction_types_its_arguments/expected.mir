@@ -1,5 +1,6 @@
 class ListRouter fields [Public name: String, Public items: List<T>] constructor Some(FuncId(2)) methods [FuncId(0), FuncId(1)]
-class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<Dict<String, Optional<E>>>) -> String] constructor Some(FuncId(3)) methods [FuncId(4)]
+class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String] constructor Some(FuncId(3)) methods [FuncId(4)]
+interface SmeltRecord9dd8e7fc015cd885
 interface Options
 interface Router
 
@@ -31,7 +32,7 @@ fn new (FuncId(2)) -> ListRouter<T>
     %1 temp: List<T>
   bb0:
     %0 = struct0 {}
-    %0.field22 = "list"
+    %0.field24 = "list"
     %1 = []
     %0.field7 = move %1
     return move %0
@@ -42,10 +43,11 @@ fn new (FuncId(3)) -> App<E>
     %1 param options: Options<E>
     %2 temp: Optional<Router<String>>
     %3 temp: Bool
-    %4 temp: Optional<Router<String>>
+    %4 temp: Router<String>
     %5 temp: ListRouter<String>
-    %6 temp: fn(String) -> String
-    %7 temp: fn(String, Optional<Dict<String, Optional<E>>>) -> String
+    %6 temp: Router<String>
+    %7 temp: fn(String) -> String
+    %8 temp: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
   bb0:
     %0 = struct8 {}
     %2 = copy %1.field11
@@ -61,9 +63,9 @@ fn new (FuncId(3)) -> App<E>
     goto bb4
   bb4:
     %0.field11 = move %4
-    %6 = closure ClosureId(0) []
-    %7 = copy %1.field13 ?? move %6
-    %0.field13 = move %7
+    %7 = closure ClosureId(0) []
+    %8 = copy %1.field13 ?? move %7
+    %0.field13 = move %8
     return move %0
 
 fn clone (FuncId(4)) -> App<E>

@@ -238,15 +238,23 @@ pub(crate) fn flag(context: &EmitContext, name: &str) -> Option<bool> {
     flag_for(context.demand(), ProgramFacts::of(context), name)
 }
 
+/// Whether the program has a `RegExp` that may be erased: the erased object is
+/// then a view of the regex it was made from.
+fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
+    demand.has(Need::RegexpValues) && demand.has(Need::Unknown)
+}
+
 /// Answers a flag named by a runtime marker from a closed `demand` and the
 /// program's other `facts`, or `None` for a name nothing answers.
 pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
     match name {
-        // A generated object keeps its origin slot for two different reasons.
+        // A generated object keeps its origin slot for three different reasons.
+        // An erased `RegExp` is a view of the regex it was made from.
         // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
+                || has_regexp_origins(demand)
                 || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
@@ -263,6 +271,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 || demand.has(Need::CryptoDigest)
                 || demand.has(Need::CryptoKey),
         ),
+        "regexp_origins" => Some(has_regexp_origins(demand)),
         // `[[Construct]]` and the `instanceof` walk share one callable lookup.
         "callable_of" => Some(
             demand.has(Need::Construct)
@@ -274,7 +283,16 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
         // An `Option` method that reads its payload by value clones it.
-        "optional_clones" => Some(demand.has(Need::JsonTyped) || demand.has(Need::NestedAbsence)),
+        "optional_clones" => Some(
+            demand.has(Need::JsonTyped)
+                || demand.has(Need::NestedAbsence)
+                || demand.has(Need::PyDictOrder)
+                || demand.has(Need::NullishTest),
+        ),
+        // An optional compares its value as a set member by the value's own rule.
+        "optional_members" => {
+            Some(demand.has(Need::NestedAbsence) || demand.has(Need::PyDictOrder))
+        }
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
@@ -305,6 +323,12 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // A Python program's dicts keep insertion order; JavaScript's own-key
         // order moves array-index keys to the front.
         "js_key_order" => Some(!demand.has(Need::PyDictOrder)),
+        // A Python program's tuples are set members and dict keys by value.
+        "py_tuple_keys" => Some(demand.has(Need::PyDictOrder)),
+        // A key that may be absent; a Python program always has the rule.
+        "optional_keys" => Some(demand.has(Need::OptionalKeys) || demand.has(Need::PyDictOrder)),
+        // Both a tuple's JSON text and its member test read items by borrow.
+        "cloned_tuple_items" => Some(demand.has(Need::JsonTyped) || demand.has(Need::PyDictOrder)),
         _ => need_of_flag(name).map(|need| demand.has(need)),
     }
 }
@@ -314,16 +338,18 @@ fn need_of_flag(name: &str) -> Option<Need> {
     Some(match name {
         "unknown" => Need::Unknown,
         "smelt_list" => Need::SmeltList,
+        "linked_lists" => Need::LinkedLists,
+        "record_list_links" => Need::RecordListLinks,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
+        "slots" => Need::Slots,
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
         "method_check" => Need::MethodCheck,
         "union_arm_excluded" => Need::UnionArmExcluded,
-        "union_arm_copied" => Need::UnionArmCopied,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
         "py_list_sort" => Need::PyListSort,
@@ -350,10 +376,13 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "js_null" => Need::JsNull,
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
+        "nullish_test" => Need::NullishTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
+        "global_regexp" => Need::GlobalRegexp,
+        "js_substitution" => Need::JsSubstitution,
         "shared_captures" => Need::SharedCaptures,
         "uri_encode" => Need::UriEncode,
         "uri_decode" => Need::UriDecode,
@@ -388,6 +417,13 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "crypto_key" => Need::CryptoKey,
         "node_path" => Need::NodePath,
         "node_hash" => Need::NodeHash,
+        "text_encoding" => Need::TextEncoding,
+        "py_print" => Need::PyPrint,
+        "console_line" => Need::ConsoleLine,
+        "output_errors" => Need::OutputErrors,
+        "stream_write" => Need::StreamWrite,
+        "process_stream" => Need::ProcessStream,
+        "console_object" => Need::ConsoleObject,
         "event_emitter" => Need::EventEmitter,
         "http_server" => Need::HttpServer,
         "fetch_server" => Need::FetchServer,
@@ -395,10 +431,12 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "base64" => Need::Base64,
         "python_division" => Need::PythonDivision,
         "python_dict_read" => Need::PythonDictRead,
+        "py_walk" => Need::PyWalk,
         "python_list_read" => Need::PythonListRead,
         "py_exception" => Need::PyException,
         "py_int" => Need::PyInt,
         "py_str_methods" => Need::PyStrMethods,
+        "py_str_positions" => Need::PyStrPositions,
         "py_format" => Need::PyFormat,
         "py_sort" => Need::PySort,
         "py_collections" => Need::PyCollections,
@@ -422,6 +460,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "structured_clone" => Need::StructuredClone,
         "structured_clone_typed" => Need::StructuredCloneTyped,
         "promise_any" => Need::PromiseAny,
+        "object_to_primitive" => Need::ObjectToPrimitive,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,
@@ -434,6 +473,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "promise_receiver" => Need::PromiseReceiver,
         "construct" => Need::Construct,
         "instance_of_value" => Need::InstanceOfValue,
+        "instance_of_object" => Need::InstanceOfObject,
         "class_value" => Need::ClassValue,
         "own_methods" => Need::OwnMethods,
         "host_override" => Need::HostOverride,

@@ -1,0 +1,42 @@
+readA 1
+named 2
+keyed 2
+values 3
+entries 3
+forin 3
+fallback 1
+spread 1
+spreadOther 2
+rest 2
+other 2
+keys true a,b 2
+json {"a":1,"b":2}
+truthy yes
+missing none
+add 2
+bump 2
+mapped 2,4
+fromEntries 1
+assign 1
+write 9
+readA TypeError property 'a' holds a string, which its declared type does not allow
+named TypeError property 'a' holds a string, which its declared type does not allow
+keyed TypeError property 'a' holds a string, which its declared type does not allow
+values TypeError property 'a' holds a string, which its declared type does not allow
+entries TypeError property 'a' holds a string, which its declared type does not allow
+forin TypeError property 'a' holds a string, which its declared type does not allow
+fallback TypeError property 'a' holds a string, which its declared type does not allow
+spread TypeError property 'a' holds a string, which its declared type does not allow
+spreadOther TypeError property 'a' holds a string, which its declared type does not allow
+rest TypeError property 'a' holds a string, which its declared type does not allow
+other 2
+keys true a,b 2
+json {"a":"s","b":2}
+truthy TypeError property 'a' holds a string, which its declared type does not allow
+missing none
+add TypeError property 'a' holds a string, which its declared type does not allow
+bump TypeError property 'a' holds a string, which its declared type does not allow
+mapped TypeError property 'a' holds a string, which its declared type does not allow
+fromEntries TypeError property 'a' holds a string, which its declared type does not allow
+assign TypeError property 'a' holds a string, which its declared type does not allow
+write 9

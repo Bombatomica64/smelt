@@ -707,17 +707,19 @@ impl ModuleBuilder<'_> {
             iter
         } else {
             let raw_iter = self.expression(&generator.iter, body)?;
-            self.for_iterable(raw_iter, body)
+            self.walked_iterable(&generator.iter, raw_iter, body)
         };
         let iter_ty = Self::expr_ty(body, iter);
-        let Some(item_ty) = self.iter_item_type(iter_ty) else {
+        let Some(item_ty) = self.iter_item_type(iter_ty, self.span(generator.iter.range()))? else {
             return Err(SmeltError::unsupported(
                 self.span(generator.iter.range()),
                 "comprehensions can only iterate over a list, set, dict, or string",
             ));
         };
         let pat = self.binding_pattern_from_target(&generator.target, body, Some(item_ty))?;
-        let is_generator = matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
+        // A walk over a `dict` or `set` is a `for` loop, not an object to resume.
+        let is_walk = usize::try_from(iter.0).ok().and_then(|index| body.exprs.get(index)).is_some_and(|expr| matches!(expr.kind, ExprKind::CollectionIterator { .. }));
+        let is_generator = !is_walk && matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
         Ok(ComprehensionLevel { pat, iter, ifs: &generator.ifs, generator: is_generator })
     }
 

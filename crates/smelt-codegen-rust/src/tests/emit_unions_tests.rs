@@ -106,8 +106,11 @@ function isEmpty(value: string | number): boolean {
 "#,
     );
 
+    // The one arm that can hold text is tested; nothing is erased to compare.
     assert!(
-        source.contains("SmeltUnknown::String(\"\".into())"),
+        source.contains(
+            "let _smelt_tmp_1: bool = matches!(&value, SmeltUnion2::M0(smelt_held) if *smelt_held == JsString::new());"
+        ),
         "{source}"
     );
 }
@@ -914,8 +917,9 @@ if (entry instanceof File) {
         "an optional union must not be probed as an erased record:\n{source}"
     );
     assert!(
-        source.contains("matches!(entry.clone(), Some(SmeltUnion"),
-        "the check must match the union arm under `Some`:\n{source}"
+        source.contains("match &entry.clone() { Some(SmeltUnion")
+            && source.contains("(smelt_instance)) => smelt_instance.is_file(), _ => false }"),
+        "the check must match the union arm under `Some`, and ask it for a `File`:\n{source}"
     );
 }
 

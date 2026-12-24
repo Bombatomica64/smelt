@@ -75,6 +75,9 @@ impl ModuleBuilder<'_> {
         if let Some(read) = self.pinned_read(expression, body) {
             return Ok(read);
         }
+        let expression = self
+            .incomplete_literal_at_dictionary(expression, type_hint)
+            .unwrap_or(expression);
         let anchor = self.expression_span(expression);
         // A value for an `Iterable<T>` slot is spelled as the array it most
         // often is (`[["a", 1]]` takes its tuples from `T`), then converted.
@@ -83,6 +86,7 @@ impl ModuleBuilder<'_> {
             this.expression_shape_with_hint(expression, body, shape_hint)
         })?;
         let lowered = self.keyed_read_at_named_property(expression, lowered, body);
+        let lowered = self.at_the_receivers_this_type(lowered, body);
         let lowered =
             self.kept_map_literal_at_record(oxc::span::GetSpan::span(expression), lowered, body);
         // A read of a Bun `int32` slot is a `number` to every consumer.
@@ -91,6 +95,8 @@ impl ModuleBuilder<'_> {
         // an `Iterable<T>` one, is converted as the protocol converts it.
         let lowered = self.protocol_value_at_slot(lowered, type_hint, body)?;
         let lowered = self.in_own_language_view(lowered, body);
+        let lowered = self.value_at_slot(lowered, type_hint, body);
+        self.class_at_object_slot(lowered, type_hint, body);
         Ok(self.present_at_object_position(lowered, anchor, body))
     }
 
@@ -447,6 +453,8 @@ impl ModuleBuilder<'_> {
                     UnaryOperator::UnaryNegation => UnaryOp::Neg,
                     UnaryOperator::UnaryPlus => {
                         let operand = self.expression(&unary.argument, body)?;
+                        let span = self.span(unary.span.start, unary.span.end);
+                        let operand = self.numeric_primitive_operand(operand, span, body);
                         let operand_ty = Self::expr_ty(body, operand);
                         if matches!(
                             self.ctx.krate.types.get(operand_ty),
@@ -491,13 +499,23 @@ impl ModuleBuilder<'_> {
                     Some(view) => view,
                     None => self.expression(&unary.argument, body)?,
                 };
+                if matches!(op, UnaryOp::Not)
+                    && let Some(absent) = self.absent_length(
+                        operand,
+                        self.span(unary.span.start, unary.span.end),
+                        body,
+                    )
+                {
+                    return Ok(absent);
+                }
                 let operand = if matches!(op, UnaryOp::Not) {
+                    let operand = self.inspected_value(body, operand);
                     let span = self.expression_span(&unary.argument);
                     self.optional_known_date_presence_condition(operand, span, body)
                         .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                         .unwrap_or(operand)
                 } else {
-                    operand
+                    self.negated_operand(operand, body)
                 };
                 let ty = if matches!(op, UnaryOp::Not) {
                     self.ctx.krate.types.intern(Type::Bool)
@@ -577,7 +595,7 @@ impl ModuleBuilder<'_> {
             }
             Expression::AssignmentExpression(assign) => {
                 if let Some(expr) = self.try_global_assignment_expression(assign, body)? {
-                    return Ok(expr);
+                    return Ok(self.written_value(assign, expr, body));
                 }
                 self.assignment_expression_value(assign, body)
             }
@@ -657,6 +675,7 @@ impl ModuleBuilder<'_> {
                 self.lower_in_place(body, span, |this, body| {
                     for effect in effects {
                         let operand = this.expression(effect, body)?;
+                        let operand = this.inspected_value(body, operand);
                         this.push_stmt_to_sink(body, smelt_hir::Stmt::Expr(operand));
                     }
                     this.expression_with_hint(last, body, type_hint)

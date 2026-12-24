@@ -7,8 +7,8 @@ use crate::lowering::{ModuleBuilder, SmeltError};
 use oxc::ast::ast::{Argument, CallExpression, Expression, ObjectPropertyKind, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, PropertyLookup, Span, Stmt,
-    Type,
+    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, PropertyLookup, RecordMerge,
+    Span, Stmt, Type,
 };
 
 /// Static properties and runtime-spread record sources produced when lowering
@@ -83,7 +83,11 @@ impl ModuleBuilder<'_> {
                 sources.push(self.argument(source_arg, body)?);
             }
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::DictAssign { target, sources },
+                kind: ExprKind::DictAssign {
+                    target,
+                    sources,
+                    merge: RecordMerge::Assign,
+                },
                 ty: unknown_ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -104,7 +108,11 @@ impl ModuleBuilder<'_> {
                 sources.push(self.argument(source_arg, body)?);
             }
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::DictAssign { target, sources },
+                kind: ExprKind::DictAssign {
+                    target,
+                    sources,
+                    merge: RecordMerge::Assign,
+                },
                 ty: unknown_ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -152,7 +160,7 @@ impl ModuleBuilder<'_> {
         let mut sources = Vec::with_capacity(source_args.len());
         let mut record_ty = None;
         for source_arg in source_args {
-            let mut source = self.argument_with_hint(source_arg, body, record_ty)?;
+            let mut source = self.argument(source_arg, body)?;
             let mut source_ty = Self::expr_ty(body, source);
             // A function's own members are read through its erased view.
             let resolved = self.type_param_constraint_or_self(source_ty);
@@ -168,16 +176,9 @@ impl ModuleBuilder<'_> {
                 });
             }
             if let Some(source_record_ty) = self.object_assign_record_source_type(source_ty) {
-                if let Some(expected_ty) = record_ty {
-                    if source_record_ty != expected_ty {
-                        return Err(SmeltError::unsupported(
-                            self.span(source_arg.span().start, source_arg.span().end),
-                            "Object.assign sources must share the target record type",
-                        ));
-                    }
-                } else {
-                    record_ty = Some(source_record_ty);
-                }
+                record_ty = Some(record_ty.map_or(source_record_ty, |earlier| {
+                    self.merged_dictionary_type(earlier, source_record_ty)
+                }));
             } else if self.object_assign_object_like_source(source_ty) {
                 if record_ty.is_none() {
                     record_ty = Some(self.object_assign_generic_record_type());
@@ -211,7 +212,11 @@ impl ModuleBuilder<'_> {
             && matches!(self.ctx.krate.types.get(target_ty), Some(Type::Dict(_, _)))
         {
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::DictAssign { target, sources },
+                kind: ExprKind::DictAssign {
+                    target,
+                    sources,
+                    merge: RecordMerge::Assign,
+                },
                 ty: target_ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -255,7 +260,11 @@ impl ModuleBuilder<'_> {
         }
 
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictAssign { target, sources },
+            kind: ExprKind::DictAssign {
+                target,
+                sources,
+                merge: RecordMerge::Assign,
+            },
             ty: record_ty,
             span: self.span(call.span.start, call.span.end),
         })))
@@ -483,6 +492,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::DictAssign {
                 target: erased_target,
                 sources,
+                merge: RecordMerge::Assign,
             },
             ty: unknown_ty,
             span,
@@ -590,6 +600,30 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The dictionary that holds the entries of both `earlier` and `later`.
+    ///
+    /// The merge copies each entry and converts it to the result's type, so two
+    /// sources of different value types (`Object.assign({}, counts, names)`)
+    /// make a dictionary of either.
+    fn merged_dictionary_type(
+        &mut self,
+        earlier: smelt_hir::TypeId,
+        later: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        let types = &self.ctx.krate.types;
+        let (Some(&Type::Dict(key, value)), Some(&Type::Dict(later_key, later_value))) =
+            (types.get(earlier), types.get(later))
+        else {
+            return earlier;
+        };
+        let merged_key = self.joined_inferred_type(vec![key, later_key]);
+        let merged_value = self.joined_inferred_type(vec![value, later_value]);
+        self.ctx
+            .krate
+            .types
+            .intern(Type::Dict(merged_key, merged_value))
+    }
+
     /// Return whether a source is a TypeScript object surface assignable by `Object.assign`.
     fn object_assign_object_like_source(&self, source_ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(source_ty) {
@@ -679,7 +713,11 @@ impl ModuleBuilder<'_> {
         // not a new erasure: the target already renders as the erased carrier
         let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictAssign { target, sources },
+            kind: ExprKind::DictAssign {
+                target,
+                sources,
+                merge: RecordMerge::Assign,
+            },
             ty,
             span: self.span(call.span.start, call.span.end),
         })))
@@ -725,7 +763,11 @@ impl ModuleBuilder<'_> {
             sources.push(self.argument(source_arg, body)?);
         }
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::DictAssign { target, sources },
+            kind: ExprKind::DictAssign {
+                target,
+                sources,
+                merge: RecordMerge::Assign,
+            },
             ty: unknown_ty,
             span: self.span(call.span.start, call.span.end),
         })))

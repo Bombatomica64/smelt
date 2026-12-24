@@ -388,7 +388,7 @@ impl ModuleBuilder<'_> {
         ) {
             return Vec::new();
         }
-        let Ok(method_ty) = self.class_field_type(receiver_ty, method) else {
+        let Ok(method_ty) = self.member_type_at_receiver(receiver_ty, method) else {
             return Vec::new();
         };
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
@@ -420,7 +420,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -539,7 +539,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -981,8 +981,17 @@ impl ModuleBuilder<'_> {
         } else {
             self.instantiate_generic_method_result(&method_type_params, return_ty)
         };
-        let dispatch = match receiver_this {
-            Some(receiver_class) => Some((None, receiver_class)),
+        // `super.m()` in a static method runs the base class's `m` with the
+        // same `this`.
+        let super_this = self.static_super_class(receiver).and_then(|(_, own)| own);
+        let mut member = smelt_hir::StaticMember::Call(method_name);
+        let dispatch = match receiver_this.or(super_this) {
+            Some(receiver_class) => {
+                if super_this.is_some() {
+                    member = smelt_hir::StaticMember::Super(method_name);
+                }
+                Some((None, receiver_class))
+            }
             None if !own_static && !matches!(receiver, Expression::ThisExpression(_)) => {
                 Some((Some(named_class), named_class))
             }
@@ -993,7 +1002,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::StaticDispatch {
                     receiver: dispatch_receiver,
                     class: bound,
-                    member: smelt_hir::StaticMember::Call(method_name),
+                    member,
                     args,
                     type_args: self.source_type_args(call.span),
                 },
@@ -1141,6 +1150,7 @@ impl ModuleBuilder<'_> {
                 (!self.scope.is_bound(object.name.as_str())).then(|| object.name.to_string())
             }
             Expression::ThisExpression(_) => self.static_initializer_this(),
+            Expression::Super(_) => self.static_super_class(object).map(|(base, _)| base),
             _ => self.namespace_class_path(object),
         }
     }
@@ -1728,6 +1738,17 @@ impl ModuleBuilder<'_> {
         ) else {
             return Ok(None);
         };
+        self.callable_member_value_call(call, callee, body)
+    }
+
+    /// Call `callee`, the function a member read answered, with the arguments
+    /// of `call`. `None` when its type has no callable part.
+    pub(in crate::lowering) fn callable_member_value_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        callee: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let callee_ty = Self::expr_ty(body, callee);
         let typed = self.function_member_type(callee_ty).map(|function_ty| {
             let function = match self.ctx.krate.types.get(function_ty) {

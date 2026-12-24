@@ -10,10 +10,12 @@
 //! it at all), so the argument is wrapped arm by arm: a `Box<number>` in
 //! `SmeltUnion12::M0`, and a union in the arm for each of its own.
 
-use super::union::union_name;
 use super::*;
-use crate::generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning};
+use crate::generic_bindings::{
+    CalleeTypeParamBindings, TypeParamBinding, substituted_type_id_interning,
+};
 use crate::rust::RustExpr;
+use crate::union_instances::UnionInstance;
 
 /// An argument's type, and the arms of the parameter it meets.
 struct UnionArgument {
@@ -28,6 +30,16 @@ struct UnionArgument {
     erased: bool,
 }
 
+impl crate::generic_bindings::UnionStorage for FunctionEmitter<'_> {
+    fn is_stored_union(&self, ty: TypeId) -> bool {
+        self.context.is_stored_union(self.mir, ty)
+    }
+
+    fn enum_instance(&self, ty: TypeId) -> Option<&UnionInstance> {
+        self.context.field_union(self.mir, ty)
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// Whether an argument of type `actual` enters the parameter `declared`, a
     /// generic union of the callee at `bindings`, as the object it is.
@@ -37,8 +49,82 @@ impl FunctionEmitter<'_> {
         actual: TypeId,
         bindings: &CalleeTypeParamBindings,
     ) -> bool {
-        self.union_argument(declared, bindings)
+        self.union_parameter(declared, bindings)
             .is_some_and(|parameter| self.argument_enters(&parameter, actual))
+    }
+
+    /// Whether `declared`, a type of the callee, is at `bindings` the Rust type
+    /// that stores `actual`, with a union somewhere in it: the argument is then
+    /// passed as it is, and a list of unions stays the caller's list.
+    ///
+    /// Two unions are one Rust type when one enum stores both
+    /// ([`EmitContext::union_instance`]) and its arguments are. Everything else
+    /// is compared part by part, like
+    /// [`crate::generic_bindings::substitution_matches`], which has no type to
+    /// name a substituted union by.
+    pub(super) fn is_stored_as_instance(
+        &self,
+        declared: TypeId,
+        actual: TypeId,
+        bindings: &CalleeTypeParamBindings,
+    ) -> bool {
+        let types = &self.mir.types;
+        let (Some(pattern), Some(held)) = (types.get(declared), types.get(actual)) else {
+            return false;
+        };
+        match (pattern, held) {
+            (Type::TypeParam { name }, _) => match bindings.get(*name) {
+                Some(TypeParamBinding::Concrete(bound)) => bound == actual,
+                _ => false,
+            },
+            (Type::Union(_), Type::Union(_)) => {
+                let (Some(own), Some(other)) = (
+                    self.context.field_union(self.mir, declared),
+                    self.context.field_union(self.mir, actual),
+                ) else {
+                    return crate::generic_bindings::substitution_matches(
+                        self.mir, declared, actual, bindings,
+                    );
+                };
+                own.generic == other.generic
+                    && own.arguments().all(|(name, argument)| {
+                        other.argument(name).is_some_and(|passed| {
+                            self.is_stored_as_instance(argument, passed, bindings)
+                        })
+                    })
+            }
+            _ => {
+                let mut parts = held.children();
+                pattern
+                    .try_map_children(|child| {
+                        parts
+                            .next()
+                            .filter(|part| self.is_stored_as_instance(child, *part, bindings))
+                    })
+                    .is_some_and(|rebuilt| rebuilt == *held)
+            }
+        }
+    }
+
+    /// The type at which the argument of type `source` is passed to the
+    /// parameter `declared` as it is ([`Self::is_stored_as_instance`]): its own,
+    /// or the present one of an optional the program checked.
+    pub(super) fn passed_as_stored(
+        &self,
+        declared: TypeId,
+        source: TypeId,
+        bindings: &CalleeTypeParamBindings,
+    ) -> Option<TypeId> {
+        let present = match self.mir.types.get(source) {
+            Some(Type::Optional(present, _))
+                if !matches!(self.mir.types.get(declared), Some(Type::Optional(..))) =>
+            {
+                *present
+            }
+            _ => source,
+        };
+        self.is_stored_as_instance(declared, present, bindings)
+            .then_some(present)
     }
 
     /// The argument `operand` for the generic union `declared`, and its type. An
@@ -73,7 +159,7 @@ impl FunctionEmitter<'_> {
         bindings: &CalleeTypeParamBindings,
     ) -> Result<Option<RustExpr>, EmitError> {
         let Some(parameter) = self
-            .union_argument(declared, bindings)
+            .union_parameter(declared, bindings)
             .filter(|parameter| self.argument_enters(parameter, actual))
         else {
             return Ok(None);
@@ -97,7 +183,7 @@ impl FunctionEmitter<'_> {
 
     /// The parameter `declared` at `bindings`, when it is a generic union of its
     /// callee, or one or `undefined`.
-    fn union_argument(
+    fn union_parameter(
         &self,
         declared: TypeId,
         bindings: &CalleeTypeParamBindings,
@@ -174,7 +260,7 @@ impl FunctionEmitter<'_> {
         if source == parameter.union_ty && own == Some(parameter.arms.as_slice()) {
             return Ok(value.to_owned());
         }
-        let enum_name = union_name(parameter.union_ty);
+        let enum_name = self.union_name(parameter.union_ty);
         let wrapped = |held: &RustExpr, held_ty: TypeId| {
             let (index, arm) = self.arm_entered(parameter, held_ty).ok_or_else(|| {
                 EmitError::new("an argument enters no arm of its callee's generic union")
@@ -185,7 +271,7 @@ impl FunctionEmitter<'_> {
         if self.arm_entered(parameter, source).is_some() {
             return wrapped(value, source).map(RustExpr::opaque);
         }
-        let source_name = union_name(source);
+        let source_name = self.union_name(source);
         let arms = self
             .concrete_union_members(source)
             .unwrap_or_default()

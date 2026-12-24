@@ -268,7 +268,7 @@ export function make(): number {
     assert_eq!(
         rust_items(&source, &["fn make"]),
         r"fn make() -> f64 {
-let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let _smelt_tmp_1: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let values: SmeltTypedArray = SmeltTypedArray::with_elements(SmeltTypedArrayKind::BigUint64, &_smelt_tmp_1.to_vec());
 let _smelt_tmp_3: f64 = values.length();
 return _smelt_tmp_3;
@@ -1013,7 +1013,7 @@ export function numberCount(): number {
     assert_eq!(
         rust_items(&source, &["fn number_count"]),
         r"fn number_count() -> f64 {
-let values: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMALL_NUMBERS_0.with(|smelt_value| smelt_value.borrow().clone()));
+let values: SmeltList<f64> = SMELT_GLOBAL_SMALL_NUMBERS_0.with(|smelt_value| smelt_value.borrow().clone());
 let _smelt_tmp_2: f64 = values.len() as f64;
 return _smelt_tmp_2;
 }"
@@ -1178,7 +1178,7 @@ console.log(new Tally().twice());
     assert_eq!(
         rust_items(&source, &["fn twice"]),
         r"fn twice(&self) -> f64 {
-let _ = { let smelt_call_arg_0 = self.0.borrow().total.clone(); self.bump(smelt_call_arg_0) };
+let _ = self.bump({ let smelt_field = self.0.borrow().total.clone(); smelt_field });
 return self.0.borrow().total.clone();
 }"
     );
@@ -1659,12 +1659,8 @@ console.log(counter.step(true, 2));
     assert_eq!(
         rust_items(&source, &["fn step"]),
         r"fn step(&self, flag: bool, amount: f64) -> f64 {
-let mut next: f64 = smelt_number_hole();
-if flag {
-next = self.0.borrow().total.clone() + amount;
-} else {
-next = self.0.borrow().total.clone() - amount;
-}
+let mut next: f64;
+let next: f64 = if flag { self.0.borrow().total.clone() + amount } else { self.0.borrow().total.clone() - amount };
 self.0.borrow_mut().total = next;
 return next;
 }"
@@ -1770,7 +1766,7 @@ loop {
 _smelt_tmp_5 = _smelt_tmp_3.len();
 _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
 if !(_smelt_tmp_6) { break; }
-key = _smelt_tmp_3.get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+key = _smelt_tmp_3[_smelt_tmp_4].clone();
 _smelt_tmp_7 = self.0.borrow().entries.clone().get(&key);
 _smelt_tmp_8 = _smelt_tmp_7.unwrap_or(f64::NAN);
 sum = sum + _smelt_tmp_8;
@@ -1835,6 +1831,8 @@ return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let sme
 /// Expectation corrected: it pinned `..unwrap_or_else(..).clone().clone()`; a second `.clone()` of an
 /// owned temporary (and a clone taken only to test an `Option`) computes
 /// nothing, so it now pins `..unwrap_or_else(..).clone()`.
+/// Expectation corrected: a spread copied a getter itself; it now copies what the getter answers
+/// (`smelt_copied_value`).
 #[test]
 fn a_throwing_getter_read_is_fallible_in_both_enclosures() {
     let source = source_for(
@@ -1876,7 +1874,7 @@ return Ok(self.inner.clone());
 
 fn spread(&self) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);
-let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match IntoSmeltUnknown::into_smelt_unknown(self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value))), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
+let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match IntoSmeltUnknown::into_smelt_unknown(self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| { let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone())); (smelt_key, smelt_value) })), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
 return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_2.clone()));
 }
 
@@ -1941,7 +1939,7 @@ let _smelt_tmp_1: JsString = closure_arg_0 + &JsString::from("!");
 _smelt_tmp_1
 });
 self.0.borrow_mut().pick = _smelt_tmp_2.clone();
-let _smelt_tmp_3: JsString = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().pick.clone()); (smelt_callable)(value.clone()) };
+let _smelt_tmp_3: JsString = ({ let smelt_field = self.0.borrow().pick.clone(); smelt_field })(value.clone());
 let _smelt_tmp_4: JsString = self.other(value);
 _smelt_tmp_5 = _smelt_tmp_3 + &_smelt_tmp_4;
 return Ok(_smelt_tmp_5);

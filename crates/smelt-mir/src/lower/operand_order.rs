@@ -9,7 +9,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Language, LocalId, Span, Stmt};
+use smelt_hir::{
+    BinOp, Body, Expr, ExprId, ExprKind, Language, LocalId, Span, Stmt, Type, TypeInterner,
+};
 
 use super::volatile_locals::assigned_local;
 
@@ -23,9 +25,19 @@ pub(super) fn expr_at(body: &Body, id: ExprId) -> Option<&Expr> {
 pub(super) type OperandGroups = Vec<Vec<ExprId>>;
 
 /// The operands of every expression and assignment of `body`, each in the order
-/// they are evaluated. `language` names the language of the file a span is in.
-pub(super) fn operand_groups(body: &Body, language: impl Fn(Span) -> Language) -> OperandGroups {
-    let of_expressions = body.exprs.iter().map(|expr| expr.kind.child_exprs());
+/// they are evaluated. `language` names the language of the file a span is in,
+/// `types` holds their types,
+/// and `converting` is [`crate::Mir::objects_convert_themselves`].
+pub(super) fn operand_groups(
+    types: &TypeInterner,
+    body: &Body,
+    language: impl Fn(Span) -> Language,
+    converting: bool,
+) -> OperandGroups {
+    let of_expressions = body
+        .exprs
+        .iter()
+        .flat_map(|expr| expression_operands(types, body, expr, converting));
     let of_assignments = body.stmts.iter().filter_map(|stmt| {
         let (Stmt::Assign { target, value }
         | Stmt::WhileUpdate {
@@ -50,6 +62,56 @@ pub(super) fn operand_groups(body: &Body, language: impl Fn(Span) -> Language) -
         .chain(of_assignments)
         .filter(|operands| operands.len() > 1)
         .collect()
+}
+
+/// The operands of `expr`, in groups whose later members run after its earlier
+/// ones are read.
+///
+/// A binary operator evaluates both of its operands before it converts either
+/// to a primitive, the left one first. A conversion may call a method of the
+/// program, so a value the operator reads after it is the earlier member of a
+/// group it ends. A converted operand is handed to its own conversion, which
+/// takes the left one before the right one converts. A `+` or an ordering that
+/// decides at run time between text and number binds both values before it
+/// converts any.
+fn expression_operands(
+    types: &TypeInterner,
+    body: &Body,
+    expr: &Expr,
+    converting: bool,
+) -> OperandGroups {
+    let ExprKind::BinOp { op, lhs, rhs } = &expr.kind else {
+        return vec![expr.kind.child_exprs()];
+    };
+    let (left, left_conversion) = converted_value(body, *lhs);
+    let (right, right_conversion) = converted_value(body, *rhs);
+    let mut groups = vec![vec![left, right]];
+    let decides_at_run_time = if *op == BinOp::Add {
+        types.get(expr.ty) == Some(&Type::Unknown)
+    } else {
+        matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte)
+            && left_conversion.is_some()
+            && right_conversion.is_some()
+    };
+    if converting && !decides_at_run_time {
+        groups.extend(left_conversion.map(|run| vec![right, run]));
+        if left_conversion.is_none() {
+            groups.extend(right_conversion.map(|run| vec![left, run]));
+        }
+    }
+    groups
+}
+
+/// The value `operand` converts and the conversion, when it is an object
+/// conversion; the operand itself otherwise.
+fn converted_value(body: &Body, operand: ExprId) -> (ExprId, Option<ExprId>) {
+    if let Some(ExprKind::PrimitiveCast { op, operand: value }) =
+        expr_at(body, operand).map(|found| &found.kind)
+        && op.converts_objects()
+    {
+        return (*value, Some(operand));
+    }
+    (operand, None)
 }
 
 /// Whether `target = value` stores what it computed from the target itself

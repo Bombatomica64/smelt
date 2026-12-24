@@ -62,15 +62,19 @@ impl FunctionEmitter<'_> {
         FunctionEmitter::type_renderer(mir, context, ty)?.rust_type(ty, false, substitution)
     }
 
-    /// Converts a type ID to a default expression with scoped type parameters.
-    pub(crate) fn default_value_for_with_scoped_type_params(
+    /// The value of `field` in its record's `Default`, with scoped type
+    /// parameters (see `absent_member_value`).
+    pub(crate) fn absent_member_value_for(
         mir: &Mir,
         context: &EmitContext,
-        ty: TypeId,
+        field: &MirField,
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustExpr, EmitError> {
-        FunctionEmitter::type_renderer(mir, context, ty)?
-            .default_value_with_scoped_type_params(ty, substitution)
+        FunctionEmitter::type_renderer(mir, context, field.ty)?.absent_member_value(
+            field.name,
+            field.ty,
+            substitution,
+        )
     }
 
     /// Returns the Rust suffix needed when calling a throwing function.
@@ -276,7 +280,7 @@ impl FunctionEmitter<'_> {
         arg: &Operand,
         target_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
+        if self.holds_function(target_ty) {
             return Ok(RustExpr::loose(format!(
                 "&{}",
                 self.function_value_at_slot(arg, target_ty)?.tight()
@@ -299,7 +303,14 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// A function value at the function type `ty`, pinned to that type.
+    /// Whether a slot of type `ty` holds a function, which may be absent.
+    pub(super) fn holds_function(&self, ty: TypeId) -> bool {
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        matches!(self.mir.types.get(present), Some(Type::Function(_)))
+    }
+
+    /// A function value at the type `ty` of a slot that
+    /// [holds a function](Self::holds_function), pinned to that type.
     ///
     /// A function local initialized from a closure is declared without an
     /// annotation and holds the closure's own `Rc<{closure}>`, which Rust
@@ -519,6 +530,13 @@ impl FunctionEmitter<'_> {
                 // helper receives the runtime shape it matches over (E0308). A
                 // source already spelled as `Unknown` erases to itself.
                 let erased = self.erase_rendered(value_text, source_key)?;
+                Ok(RustExpr::chain(format!(
+                    "smelt_property_key({erased})",
+                    erased = erased.delimited()
+                )))
+            }
+            Some(Type::Dict(_, _)) if self.dict_may_convert_itself(source_key) => {
+                let erased = self.erase_rendered(&owned_value_text, source_key)?;
                 Ok(RustExpr::chain(format!(
                     "smelt_property_key({erased})",
                     erased = erased.delimited()

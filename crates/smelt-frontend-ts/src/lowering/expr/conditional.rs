@@ -52,16 +52,26 @@ impl ModuleBuilder<'_> {
         let arm_expr = self.with_immediate_updates(|this| {
             this.with_stmt_block(arm_block, |this| lower(this, body))
         })?;
-        if body.blocks[arm_block.0 as usize].stmts.is_empty() {
-            return Ok(arm_expr);
+        Ok(Self::block_value(arm_block, arm_expr, span, body))
+    }
+
+    /// `value` behind the statements of `block`, or alone where it has none.
+    pub(in crate::lowering) fn block_value(
+        block: smelt_hir::BlockId,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if body.blocks[block.0 as usize].stmts.is_empty() {
+            return value;
         }
-        body.blocks[arm_block.0 as usize].tail = Some(arm_expr);
-        let ty = Self::expr_ty(body, arm_expr);
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::Block(arm_block),
+        body.blocks[block.0 as usize].tail = Some(value);
+        let ty = Self::expr_ty(body, value);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
             ty,
             span,
-        }))
+        })
     }
 
     /// Lower a TypeScript conditional expression when it appears outside normal expression nodes.
@@ -145,7 +155,7 @@ impl ModuleBuilder<'_> {
             // a match.
             Some(self.match_array_view_type())
         } else {
-            Some(then_ty)
+            self.operand_hint(&conditional.alternate, then_ty)
         };
         let else_narrowing = self.inverse_guard_narrowing(&conditional.test, body);
         let else_expr = self.with_narrowing(else_narrowing, |this| {
@@ -517,6 +527,13 @@ impl ModuleBuilder<'_> {
         } else if matches!(self.ctx.krate.types.get(else_ty), Some(Type::Union(items)) if items.contains(&then_ty))
         {
             else_ty
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
+            strings
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)
@@ -568,13 +585,15 @@ impl ModuleBuilder<'_> {
             // counts a bare type parameter as string-compatible (for `+`),
             // which joined the two to `String` and converted the `T` arm.
             joined
-        } else if self.is_string_compatible_type(then_ty)
-            && (self.is_string_compatible_type(else_ty)
-                || self.union_has_string_compatible_member(else_ty))
-            || self.is_string_compatible_type(else_ty)
-                && self.union_has_string_compatible_member(then_ty)
+        } else if let Some(strings) =
+            self.string_join(then_ty, else_ty, oxc::span::Span::new(start, end))
         {
-            self.ctx.krate.types.intern(Type::String)
+            strings
+        } else if self.is_string_compatible_type(then_ty) && self.is_string_compatible_type(else_ty)
+        {
+            // An erased value, a type parameter or a union with one string arm
+            // beside another such: either can be something else than a string.
+            self.either_type(then_ty, else_ty)
         } else if matches!(self.ctx.krate.types.get(then_ty), Some(Type::Dict(_, _)))
             && matches!(self.ctx.krate.types.get(else_ty), Some(Type::Dict(_, _)))
         {
@@ -743,6 +762,13 @@ impl ModuleBuilder<'_> {
             // `unknown`.
             let item_ty = self.unify_conditional_list_item_type(then_item, else_item);
             Ok(self.ctx.krate.types.intern(Type::List(item_ty)))
+        } else if let Some(strings) = self.erased_string_join(
+            then_ty,
+            else_ty,
+            type_hint,
+            oxc::span::Span::new(start, end),
+        ) {
+            Ok(strings)
         } else if type_hint
             .is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::Unknown))
             || self.ctx.krate.types.get(then_ty) == Some(&Type::Unknown)

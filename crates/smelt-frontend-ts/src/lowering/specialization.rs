@@ -179,7 +179,7 @@ impl ModuleBuilder<'_> {
         let wrapped =
             file_aligned_lift_source(start.saturating_add(function_start), callable_source);
         let allocator = Allocator::default();
-        let parsed = Parser::new(
+        let mut parsed = Parser::new(
             &allocator,
             &wrapped.text,
             SourceType::default().with_typescript(true),
@@ -196,6 +196,7 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         }
+        crate::asserted_targets::unwrap(&mut parsed.program, &allocator);
         let function = parsed
             .program
             .body
@@ -532,6 +533,17 @@ impl ModuleBuilder<'_> {
                 ty: field.ty,
             });
         }
+        // `super.x = v` in a static member writes the same own property: only
+        // an accessor of the base class runs instead (below).
+        if let Some((base, Some(class))) = self.static_super_class(object)
+            && let Some((field, _own)) = self.class_static_field_named(&base, name)
+        {
+            return field.mutable.then_some(StaticWriteTarget::Receiver {
+                class,
+                field: field.name,
+                ty: field.ty,
+            });
+        }
         let class_name = self.static_class_receiver(object)?;
         let Some((field, own)) = self.class_static_field_named(&class_name, name) else {
             let (setter, ty) = self.static_accessor(&class_name, name, "__smelt_set_")?;
@@ -696,6 +708,7 @@ impl ModuleBuilder<'_> {
             ))
             .then(|| class_name.name.to_string()),
             Expression::ThisExpression(_) => self.static_initializer_this(),
+            Expression::Super(_) => self.static_super_class(object).map(|(base, _)| base),
             _ => self.namespace_class_path(object),
         }
     }

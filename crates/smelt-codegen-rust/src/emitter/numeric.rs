@@ -1,7 +1,6 @@
 //! Numeric emission helpers.
 
 use super::*;
-use crate::emitter::union::union_name;
 use crate::rust::RustExpr;
 use smelt_hir::NumericFormatMethod;
 
@@ -23,11 +22,10 @@ impl FunctionEmitter<'_> {
     /// function identity instead of its static signature's.
     ///
     /// Only an owned handle (a non-parameter place: a borrowed `&dyn Fn`
-    /// parameter has no `Rc` to key the registry) that is not a closure this
-    /// function defines (whose arity IS its declaration's), and only when the
-    /// crate carries the erased runtime that records arities at all.
+    /// parameter has no `Rc` to key the registry) that is not known to hold one
+    /// closure (whose arity IS its declaration's).
     fn reads_recorded_function_length(&self, operand: &Operand) -> Result<bool, EmitError> {
-        if !self.context.demand().has(Need::Unknown) {
+        if !self.context.demand().has(Need::FunctionLengths) {
             return Ok(false);
         }
         let (Operand::Copy(place) | Operand::Move(place)) = operand else {
@@ -36,9 +34,10 @@ impl FunctionEmitter<'_> {
         if self.is_function_parameter_place(place)? {
             return Ok(false);
         }
-        if let Some(local) = operand.local()
-            && self.closure_definitions().contains_key(&local)
-        {
+        // A local that can hold only one closure has that closure's length. One
+        // that is assigned again (`let f = narrow; if (wide) f = broad`) asks
+        // the function it holds.
+        if operand.local().is_some() && self.static_closure_length(operand)?.is_some() {
             return Ok(false);
         }
         Ok(true)
@@ -68,21 +67,58 @@ impl FunctionEmitter<'_> {
             Some(Type::FixedInt(width)) => width.rust_name(),
             _ => return Err(EmitError::new("length destination must be numeric")),
         };
-        let receiver_text = self.len_operand_expr(operand)?;
+        let (len_expr, is_float_literal) = self.length_text(operand)?;
+        if let Some(width) = fixed_width {
+            return Ok(Self::fixed_int_len_expr(len_expr, is_float_literal, width));
+        }
+        Ok(RustExpr::cast(format!("{len_expr} as {cast}")))
+    }
+
+    /// The type a length is read at: the emitted one of a local that holds an
+    /// erased value, the operand's own otherwise.
+    fn measured_ty(&self, operand: &Operand) -> Result<TypeId, EmitError> {
         let operand_ty = self.operand_ty(operand)?;
         let emitted_ty = match operand.local() {
             Some(local) => self.local_decl(local)?.ty,
             None => operand_ty,
         };
-        let len_ty = if matches!(
+        let erased = matches!(
             self.mir.types.get(emitted_ty),
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
-        ) || self.is_erased_class_type(emitted_ty)
-        {
-            emitted_ty
-        } else {
-            operand_ty
-        };
+        ) || self.is_erased_class_type(emitted_ty);
+        Ok(if erased { emitted_ty } else { operand_ty })
+    }
+
+    /// Whether a value has no element, or with `negated` at least one.
+    ///
+    /// A string, a list and a set answer `is_empty()` in every Rust form they
+    /// are emitted in. A local that holds one erased still counts.
+    pub(super) fn is_empty_expr(
+        &self,
+        operand: &Operand,
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        if matches!(
+            self.mir.types.get(self.measured_ty(operand)?),
+            Some(Type::String | Type::PyStr | Type::List(_) | Type::Set(_))
+        ) {
+            let test = self.len_operand_expr(operand)?.postfix(".is_empty()");
+            return Ok(if negated {
+                RustExpr::loose(format!("!{}", test.delimited()))
+            } else {
+                test
+            });
+        }
+        let (length, _) = self.length_text(operand)?;
+        let compare = if negated { "!=" } else { "==" };
+        Ok(RustExpr::loose(format!("{length} {compare} 0")))
+    }
+
+    /// The Rust text that counts a value's elements, and whether it is a float
+    /// literal (a function's declared arity) and no `usize`.
+    fn length_text(&self, operand: &Operand) -> Result<(String, bool), EmitError> {
+        let receiver_text = self.len_operand_expr(operand)?;
+        let len_ty = self.measured_ty(operand)?;
         let mut is_float_literal = false;
         let len_expr = match self.mir.types.get(len_ty) {
             // `Function.prototype.length` is the declared parameter count, and
@@ -228,10 +264,7 @@ impl FunctionEmitter<'_> {
                 receiver_text = receiver_text.tight()
             ),
         };
-        if let Some(width) = fixed_width {
-            return Ok(Self::fixed_int_len_expr(len_expr, is_float_literal, width));
-        }
-        Ok(RustExpr::cast(format!("{len_expr} as {cast}")))
+        Ok((len_expr, is_float_literal))
     }
 
     /// Pins a float literal receiver to `f64` before a method call: a bare `5.5`
@@ -497,7 +530,7 @@ impl FunctionEmitter<'_> {
                 }
             };
             if let Some(members) = self.concrete_union_members(operand_ty) {
-                let union_enum_name = union_name(operand_ty);
+                let union_enum_name = self.union_name(operand_ty);
                 let number_arms = members
                     .iter()
                     .enumerate()

@@ -1,0 +1,8 @@
+true false false false false
+false true false true true
+false true true
+false true false false
+true false false true
+undefined object number object undefined number
+false true true false
+undefined|undefined null|null 1|1 null|null undefined|undefined 1|1

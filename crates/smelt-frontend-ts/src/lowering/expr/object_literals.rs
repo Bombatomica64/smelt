@@ -10,7 +10,7 @@ use crate::lowering::{
     ModuleBuilder, ObjectPropertyKind, PropertyKey, PropertyKind, SmeltError, Type,
 };
 use oxc::span::GetSpan;
-use smelt_hir::ErasureReason;
+use smelt_hir::{ErasureReason, RecordMerge};
 use std::collections::HashMap;
 
 /// The key under which an accessor marker (`{ __smelt_get: getter }`, the
@@ -125,118 +125,7 @@ impl ModuleBuilder<'_> {
                 entries.push((key, placeholder));
                 continue;
             }
-            if object_property.kind == PropertyKind::Set {
-                if self.is_computed_symbol_key(object_property) {
-                    continue;
-                }
-                let key = self.object_property_key_expr(object_property, body)?;
-                let Expression::FunctionExpression(function) = &object_property.value else {
-                    return Err(SmeltError::unsupported(
-                        self.span(object_property.span.start, object_property.span.end),
-                        "object literal setter without a function body",
-                    ));
-                };
-                let setter =
-                    self.function_expression_value(function, None, object_property.span, body)?;
-                let marker = self.accessor_marker(body, ACCESSOR_SET, setter, object_property);
-                entries.push((key, marker));
-                continue;
-            }
-            if object_property.kind == PropertyKind::Get {
-                if self.is_computed_symbol_key(object_property) {
-                    continue;
-                }
-                let key = self.object_property_key_expr(object_property, body)?;
-                // Under a contextual record type the getter returns the
-                // field's type (`get cachedValue(): T` of `readonly
-                // cachedValue: T`), which is what lets the record store it as
-                // an accessor of that type; see `Crate::accessor_fields`.
-                let unknown_ty = self
-                    .object_property_value_hint(object_property, type_hint)
-                    .unwrap_or_else(|| {
-                        self.erase_with(ErasureReason::UnmodeledType, "object literal getter")
-                    });
-                let getter =
-                    if let Expression::FunctionExpression(function) = &object_property.value {
-                        let getter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                            params: Vec::new(),
-                            rest: None,
-                            required_params: None,
-                            mutable_params: Vec::new(),
-                            return_ty: unknown_ty,
-                            is_async: false,
-                            may_throw: false,
-                        }));
-                        self.function_expression_value(
-                            function,
-                            Some(getter_ty),
-                            object_property.span,
-                            body,
-                        )?
-                    } else {
-                        self.object_property_value_expr(object_property, body, Some(unknown_ty))?
-                    };
-                let marker_key_ty = self.ctx.krate.types.intern(Type::String);
-                let marker_key = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::String(ACCESSOR_GET.to_owned())),
-                    ty: marker_key_ty,
-                    span: self.span(
-                        object_property.key.span().start,
-                        object_property.key.span().end,
-                    ),
-                });
-                let marker_ty = self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Dict(marker_key_ty, unknown_ty));
-                let value = body.push_expr(Expr {
-                    kind: ExprKind::DictLit(vec![(marker_key, getter)]),
-                    ty: marker_ty,
-                    span: self.span(object_property.span.start, object_property.span.end),
-                });
-                entries.push((key, value));
-                continue;
-            }
-            // A METHOD SHORTHAND is a function-valued property, and nothing
-            // else: `{ f() { .. } }` and `{ f: function () { .. } }` build the
-            // same object. Only the iterable-marker spelling was lowered as a
-            // real function; every other method became `null`, so a descriptor
-            // table's `get() { return 2 }`, an object of callbacks written in
-            // shorthand, and `{ toString() { .. } }` all silently lost their
-            // body with no diagnostic. Lowering every method through the same
-            // function-expression path removes the special case rather than
-            // adding one.
-            if object_property.method {
-                if let Expression::FunctionExpression(function) = &object_property.value {
-                    let key = self.object_property_key_expr(object_property, body)?;
-                    // The property's contextual type types the method as it
-                    // types any other property value: `swap() { .. }` under
-                    // `Pair<T>` returns `Pair<T>`, not an inferred `unknown`.
-                    let value_hint = self.object_property_value_hint(object_property, type_hint);
-                    let value = self.function_expression_value(
-                        function,
-                        value_hint,
-                        object_property.span,
-                        body,
-                    )?;
-                    entries.push((key, value));
-                    continue;
-                }
-                let key = self.object_property_key_expr(object_property, body)?;
-                let ty = self.erase_with(ErasureReason::UnmodeledType, "object method");
-                let value = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::None),
-                    ty,
-                    span: self.span(object_property.span.start, object_property.span.end),
-                });
-                entries.push((key, value));
-                continue;
-            }
-            let key = self.object_property_key_expr(object_property, body)?;
-            let value_hint = self.object_property_value_hint(object_property, type_hint);
-            let value = self.object_property_value_expr(object_property, body, value_hint)?;
-            entries.push((key, value));
+            entries.extend(self.object_property_entry(object_property, type_hint, body)?);
         }
         let entries = Self::merge_accessor_pairs(entries, body);
         let own_record = self.symbol_member_own_record(object, type_hint, &entries, body);
@@ -293,6 +182,124 @@ impl ModuleBuilder<'_> {
             return Ok(record);
         }
         self.self_bound_record(record, ty, bound_methods, object.span, body)
+    }
+
+    /// The entry of one property an object literal writes itself: a value, a
+    /// method, or an accessor as its marker. `None` for an accessor whose key
+    /// is a computed symbol, which nothing stores.
+    fn object_property_entry(
+        &mut self,
+        object_property: &oxc::ast::ast::ObjectProperty<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<Option<(smelt_hir::ExprId, smelt_hir::ExprId)>, SmeltError> {
+        if object_property.kind == PropertyKind::Set {
+            if self.is_computed_symbol_key(object_property) {
+                return Ok(None);
+            }
+            let key = self.object_property_key_expr(object_property, body)?;
+            let Expression::FunctionExpression(function) = &object_property.value else {
+                return Err(SmeltError::unsupported(
+                    self.span(object_property.span.start, object_property.span.end),
+                    "object literal setter without a function body",
+                ));
+            };
+            let setter =
+                self.function_expression_value(function, None, object_property.span, body)?;
+            let marker = self.accessor_marker(body, ACCESSOR_SET, setter, object_property);
+            return Ok(Some((key, marker)));
+        }
+        if object_property.kind == PropertyKind::Get {
+            if self.is_computed_symbol_key(object_property) {
+                return Ok(None);
+            }
+            let key = self.object_property_key_expr(object_property, body)?;
+            // Under a contextual record type the getter returns the
+            // field's type (`get cachedValue(): T` of `readonly
+            // cachedValue: T`), which is what lets the record store it as
+            // an accessor of that type; see `Crate::accessor_fields`.
+            let unknown_ty = self
+                .object_property_value_hint(object_property, type_hint)
+                .unwrap_or_else(|| {
+                    self.erase_with(ErasureReason::UnmodeledType, "object literal getter")
+                });
+            let getter = if let Expression::FunctionExpression(function) = &object_property.value {
+                let getter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+                    params: Vec::new(),
+                    rest: None,
+                    required_params: None,
+                    mutable_params: Vec::new(),
+                    return_ty: unknown_ty,
+                    is_async: false,
+                    may_throw: false,
+                }));
+                self.function_expression_value(
+                    function,
+                    Some(getter_ty),
+                    object_property.span,
+                    body,
+                )?
+            } else {
+                self.object_property_value_expr(object_property, body, Some(unknown_ty))?
+            };
+            let marker_key_ty = self.ctx.krate.types.intern(Type::String);
+            let marker_key = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(ACCESSOR_GET.to_owned())),
+                ty: marker_key_ty,
+                span: self.span(
+                    object_property.key.span().start,
+                    object_property.key.span().end,
+                ),
+            });
+            let marker_ty = self
+                .ctx
+                .krate
+                .types
+                .intern(Type::Dict(marker_key_ty, unknown_ty));
+            let value = body.push_expr(Expr {
+                kind: ExprKind::DictLit(vec![(marker_key, getter)]),
+                ty: marker_ty,
+                span: self.span(object_property.span.start, object_property.span.end),
+            });
+            return Ok(Some((key, value)));
+        }
+        // A METHOD SHORTHAND is a function-valued property, and nothing
+        // else: `{ f() { .. } }` and `{ f: function () { .. } }` build the
+        // same object. Only the iterable-marker spelling was lowered as a
+        // real function; every other method became `null`, so a descriptor
+        // table's `get() { return 2 }`, an object of callbacks written in
+        // shorthand, and `{ toString() { .. } }` all silently lost their
+        // body with no diagnostic. Lowering every method through the same
+        // function-expression path removes the special case rather than
+        // adding one.
+        if object_property.method {
+            if let Expression::FunctionExpression(function) = &object_property.value {
+                let key = self.object_property_key_expr(object_property, body)?;
+                // The property's contextual type types the method as it
+                // types any other property value: `swap() { .. }` under
+                // `Pair<T>` returns `Pair<T>`, not an inferred `unknown`.
+                let value_hint = self.object_property_value_hint(object_property, type_hint);
+                let value = self.function_expression_value(
+                    function,
+                    value_hint,
+                    object_property.span,
+                    body,
+                )?;
+                return Ok(Some((key, value)));
+            }
+            let key = self.object_property_key_expr(object_property, body)?;
+            let ty = self.erase_with(ErasureReason::UnmodeledType, "object method");
+            let value = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::None),
+                ty,
+                span: self.span(object_property.span.start, object_property.span.end),
+            });
+            return Ok(Some((key, value)));
+        }
+        let key = self.object_property_key_expr(object_property, body)?;
+        let value_hint = self.object_property_value_hint(object_property, type_hint);
+        let value = self.object_property_value_expr(object_property, body, value_hint)?;
+        Ok(Some((key, value)))
     }
 
     /// Store each getter of an object literal built as record `ty` as the
@@ -525,48 +532,31 @@ impl ModuleBuilder<'_> {
         let mut heterogeneous = false;
         let mut chunks: Vec<smelt_hir::ExprId> = Vec::new();
         let mut sources = Vec::new();
+        // Which of `sources` are the literal's own properties.
+        let mut own = Vec::new();
         let mut pending_entries = Vec::new();
         let mut erased_spread_requires_unknown_record = false;
 
         for property in &object.properties {
             match property {
                 ObjectPropertyKind::ObjectProperty(object_property) => {
-                    // Same rule as the non-spread path above: a method
-                    // shorthand is a function-valued property.
-                    if object_property.method {
-                        if let Expression::FunctionExpression(function) = &object_property.value {
-                            let key = self.object_property_key_expr(object_property, body)?;
-                            let value_hint =
-                                self.object_property_value_hint(object_property, record_ty);
-                            let value = self.function_expression_value(
-                                function,
-                                value_hint,
-                                object_property.span,
-                                body,
-                            )?;
-                            pending_entries.push((key, value));
-                            continue;
-                        }
-                        let key = self.object_property_key_expr(object_property, body)?;
-                        let ty = self.erase_with(ErasureReason::UnmodeledType, "object method");
-                        let value = body.push_expr(Expr {
-                            kind: ExprKind::Literal(Literal::None),
-                            ty,
-                            span: self.span(object_property.span.start, object_property.span.end),
-                        });
-                        pending_entries.push((key, value));
-                        continue;
-                    }
-                    let key = self.object_property_key_expr(object_property, body)?;
-                    let value_hint = self.object_property_value_hint(object_property, record_ty);
-                    let value =
-                        self.object_property_value_expr(object_property, body, value_hint)?;
-                    pending_entries.push((key, value));
+                    // An accessor is stored in a record of erased values, as
+                    // in a literal without a spread; the pieces before it say
+                    // nothing about its type.
+                    let erases = !hinted && object_property.kind != PropertyKind::Init;
+                    heterogeneous |= erases;
+                    let hint = record_ty.filter(|_| !erases);
+                    pending_entries.extend(self.object_property_entry(
+                        object_property,
+                        hint,
+                        body,
+                    )?);
                 }
                 ObjectPropertyKind::SpreadProperty(spread) => {
                     self.flush_object_spread_entries(
                         &mut pending_entries,
                         &mut sources,
+                        &mut own,
                         &mut record_ty,
                         &mut erased_spread_requires_unknown_record,
                         body,
@@ -624,7 +614,7 @@ impl ModuleBuilder<'_> {
                     if self.object_spread_source_erases_to_empty(source_ty)
                         || (!joins_erased
                             && self
-                                .accept_object_spread_source(source_ty, record_ty, spread.span)
+                                .accept_object_spread_source(source_ty, spread.span)
                                 .is_err())
                     {
                         let ty = record_ty.unwrap_or_else(|| {
@@ -654,6 +644,7 @@ impl ModuleBuilder<'_> {
                         record_ty = Some(final_source_ty);
                     } else if self.object_spread_source_needs_unknown_record(final_source_ty) {
                         erased_spread_requires_unknown_record = true;
+                        source = self.inspected_value(body, source);
                     }
                     sources.push(source);
                 }
@@ -662,6 +653,7 @@ impl ModuleBuilder<'_> {
         self.flush_object_spread_entries(
             &mut pending_entries,
             &mut sources,
+            &mut own,
             &mut record_ty,
             &mut erased_spread_requires_unknown_record,
             body,
@@ -702,7 +694,11 @@ impl ModuleBuilder<'_> {
             span: self.span(object.span.start, object.span.start),
         });
         Ok(body.push_expr(Expr {
-            kind: ExprKind::DictAssign { target, sources },
+            kind: ExprKind::DictAssign {
+                target,
+                sources,
+                merge: RecordMerge::Literal { own },
+            },
             ty: record_ty,
             span: self.span(object.span.start, object.span.end),
         }))
@@ -736,7 +732,7 @@ impl ModuleBuilder<'_> {
             this.expression_with_hint(&logical.right, body, record_ty)
         })?;
         let source_ty = Self::expr_ty(body, then_expr);
-        self.accept_object_spread_source(source_ty, record_ty, span)?;
+        self.accept_object_spread_source(source_ty, span)?;
         let else_expr = body.push_expr(Expr {
             kind: ExprKind::DictLit(Vec::new()),
             ty: source_ty,
@@ -759,7 +755,9 @@ impl ModuleBuilder<'_> {
         property: &oxc::ast::ast::ObjectProperty<'_>,
         object_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
-        let hint = object_hint?;
+        // A literal is never the absent value of an optional slot: a getter
+        // hinted `number | undefined` for a `number` field fits no record.
+        let hint = self.optional_receiver_inner_type(object_hint?);
         if let Some(Type::Dict(_, value_ty)) = self.ctx.krate.types.get(hint) {
             return self.unambiguous_property_hint(*value_ty);
         }
@@ -791,6 +789,16 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let field_ty = field_ty.ok()?;
+        // A union with an arm that is erased, or that lacks the property, says
+        // nothing of it: the property has its own type.
+        let types = &self.ctx.krate.types;
+        let erased = |ty: smelt_hir::TypeId| types.get(ty) == Some(&Type::Unknown);
+        let answers_erased = erased(field_ty)
+            || matches!(types.get(field_ty), Some(Type::Union(arms)) if arms.iter().any(|arm| erased(*arm)));
+        if answers_erased && matches!(types.get(hint), Some(Type::Union(_))) {
+            self.ctx.krate.erasures.truncate(records_before);
+            return None;
+        }
         // A nested object literal gets the field's type as its own hint, class
         // and optional-class fields included, so
         // `Outer { inner: Some(Config { count: Some(7.0) }) }` is built directly
@@ -1047,6 +1055,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         pending_entries: &mut Vec<(smelt_hir::ExprId, smelt_hir::ExprId)>,
         sources: &mut Vec<smelt_hir::ExprId>,
+        own: &mut Vec<usize>,
         record_ty: &mut Option<smelt_hir::TypeId>,
         erased_spread_requires_unknown_record: &mut bool,
         body: &mut Body,
@@ -1055,7 +1064,7 @@ impl ModuleBuilder<'_> {
         if pending_entries.is_empty() {
             return;
         }
-        let entries = std::mem::take(pending_entries);
+        let entries = Self::merge_accessor_pairs(std::mem::take(pending_entries), body);
         let force_unknown_record = record_ty.is_none()
             && *erased_spread_requires_unknown_record
             && !self.object_spread_entries_are_callable(&entries, body);
@@ -1071,6 +1080,7 @@ impl ModuleBuilder<'_> {
             *record_ty = Some(chunk_ty);
         }
         *erased_spread_requires_unknown_record = false;
+        own.push(sources.len());
         sources.push(body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
             ty: record_ty.unwrap_or(chunk_ty),
@@ -1124,47 +1134,15 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn accept_object_spread_source(
         &mut self,
         source_ty: smelt_hir::TypeId,
-        record_ty: Option<smelt_hir::TypeId>,
         span: oxc::span::Span,
     ) -> Result<(), SmeltError> {
         match self.ctx.krate.types.get(source_ty) {
-            Some(Type::Dict(_, _)) if record_ty.is_none() || record_ty == Some(source_ty) => Ok(()),
-            Some(Type::Dict(source_key, source_value)) => {
-                let Some(record_ty) = record_ty else {
-                    return Ok(());
-                };
-                let Some(Type::Dict(record_key, record_value)) =
-                    self.ctx.krate.types.get(record_ty).cloned()
-                else {
-                    return Ok(());
-                };
-                // A record whose values are the dynamic boundary holds any
-                // source value: `{ ...params }` of a `Record<string, string>`
-                // into an erased record copies the strings. Rejecting it made
-                // the caller replace the source with an EMPTY record, which
-                // silently dropped every copied property (Hono's trie-router
-                // lost a parent node's path params this way).
-                let record_holds_any =
-                    matches!(self.ctx.krate.types.get(record_value), Some(Type::Unknown));
-                if self.map_key_type_compatible(record_key, *source_key)
-                    && (record_value == *source_value
-                        || record_holds_any
-                        || self.numeric_type_compatible(record_value, *source_value)
-                        || self
-                            .non_nullish_type(*source_value)
-                            .is_some_and(|inner| self.numeric_type_compatible(record_value, inner)))
-                {
-                    Ok(())
-                } else {
-                    Err(SmeltError::unsupported(
-                        self.span(span.start, span.end),
-                        "object spread sources must be record, generic object, or unknown values",
-                    ))
-                }
-            }
-            Some(Type::Optional(inner, _)) => {
-                self.accept_object_spread_source(*inner, record_ty, span)
-            }
+            // A record's properties are copied whatever type the result holds
+            // them at: the checker has made sure each value is one of it, and
+            // the copy converts it (`{ ...counts }` of a `Record<string, number>`
+            // at `Record<string, number | string>`).
+            Some(Type::Dict(_, _)) => Ok(()),
+            Some(Type::Optional(inner, _)) => self.accept_object_spread_source(*inner, span),
             Some(Type::Class { .. } | Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) => {
                 Ok(())
             }
@@ -1327,8 +1305,12 @@ impl ModuleBuilder<'_> {
     /// `hasMany`). HIR stores literal-typed fields as their primitive, so the
     /// literal values come from the interface's recorded
     /// [`smelt_hir::FieldDecodeFacts`]. A hand port builds the matching
-    /// variant directly; anything other than exactly one fitting arm declines
-    /// and keeps the record path.
+    /// variant directly. A literal that is a value of several arms (`{}` for
+    /// `{ width?: W } | { height?: H }`) is built as the arm declaring the most
+    /// properties, the first of them on a tie: every arm describes it. A
+    /// literal is no instance of a class whose members it has too: beside `A`,
+    /// `{ n: 1, v: 2 }` is the `HasNext` of `A | HasNext`. No fitting arm
+    /// declines and keeps the record path.
     fn contextual_union_record_literal_member(
         &mut self,
         members: &[smelt_hir::TypeId],
@@ -1349,7 +1331,8 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
-        let mut fitting = Vec::new();
+        let mut fitting: Option<(usize, smelt_hir::TypeId)> = None;
+        let mut classes = Vec::new();
         for member in &flat {
             if !matches!(self.ctx.krate.types.get(*member), Some(Type::Class { .. })) {
                 continue;
@@ -1358,12 +1341,31 @@ impl ModuleBuilder<'_> {
                 && self.record_literal_keys_declared(*member, entries, body)
                 && let Some(fit) = self.contextual_record_literal_member(*member, entries, body)
             {
-                fitting.push(fit);
+                if matches!(self.ctx.krate.types.get(fit), Some(Type::Class { name, .. })
+                    if self.is_program_class(*name))
+                {
+                    classes.push(fit);
+                    continue;
+                }
+                let declared = self.record_property_count(*member);
+                if fitting.is_none_or(|(most, _)| declared > most) {
+                    fitting = Some((declared, fit));
+                }
             }
         }
-        match fitting.as_slice() {
-            [single] => Some(*single),
+        fitting.map(|(_, fit)| fit).or(match classes.as_slice() {
+            [class] => Some(*class),
             _ => None,
+        })
+    }
+
+    /// How many properties the interface `member` declares itself.
+    fn record_property_count(&self, member: smelt_hir::TypeId) -> usize {
+        match self.ctx.krate.types.get(member) {
+            Some(Type::Class { name, .. }) => self
+                .find_interface(*name)
+                .map_or(0, |interface| interface.fields.len()),
+            _ => 0,
         }
     }
 
@@ -1593,8 +1595,37 @@ impl ModuleBuilder<'_> {
         if self.function_value_adapts_generator_to(actual, expected) {
             return true;
         }
-        self.contextual_record_literal_fields(actual).is_some()
-            && self.contextual_record_literal_fields(expected).is_some()
+        self.is_record_beside_dictionary(actual, expected)
+            || self.contextual_record_literal_fields(actual).is_some()
+                && self.contextual_record_literal_fields(expected).is_some()
+    }
+
+    /// Whether a value of one of the two types is the same object at the
+    /// other: a record and a dictionary that holds each of its fields
+    /// (`{ a: number }` and `Record<string, number>`), or lists of them, which
+    /// the backend views as one list (`list_links::shares_elements`).
+    fn is_record_beside_dictionary(
+        &self,
+        actual: smelt_hir::TypeId,
+        expected: smelt_hir::TypeId,
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let (record, key, value) = match (types.get(actual), types.get(expected)) {
+            (Some(Type::List(actual)), Some(Type::List(expected))) => {
+                return self.is_record_beside_dictionary(*actual, *expected);
+            }
+            (Some(Type::Class { .. }), Some(Type::Dict(key, value))) => (actual, key, value),
+            (Some(Type::Dict(key, value)), Some(Type::Class { .. })) => (expected, key, value),
+            _ => return false,
+        };
+        matches!(types.get(*key), Some(Type::String))
+            && self
+                .contextual_record_literal_fields(record)
+                .is_some_and(|fields| {
+                    fields.iter().all(|field| {
+                        field.ty == *value || matches!(types.get(*value), Some(Type::Unknown))
+                    })
+                })
     }
 
     /// Collect fields that direct record-literal emission must initialize.

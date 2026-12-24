@@ -75,6 +75,13 @@ impl FunctionEmitter<'_> {
         {
             return false;
         }
+        // `a = [9]; a.push(1)`: the parameter names another container from there
+        // on, and the caller's keeps its elements. A `&mut` can be neither
+        // re-bound to the new one nor written through; a handle of its own can,
+        // and its writes before the assignment still reach the caller.
+        if self.parameter_is_reassigned_container(function, local) {
+            return false;
+        }
         let key = (std::ptr::from_ref(function).addr(), local);
         if seen.contains(&key) {
             return false;
@@ -193,6 +200,48 @@ impl FunctionEmitter<'_> {
         });
         seen.pop();
         needs_reference
+    }
+
+    /// Whether `function`, or a closure created in it, assigns its parameter
+    /// `local`, a container that is a shared handle, as a whole.
+    fn parameter_is_reassigned_container(&self, function: &MirFunction, local: LocalId) -> bool {
+        self.function_local_decl(function, local).is_ok_and(|decl| {
+            matches!(
+                self.mir.types.get(decl.ty),
+                Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _))
+            )
+        }) && self.blocks_assign_whole(&function.blocks, local)
+    }
+
+    /// Whether `blocks` assign their local `local` as a whole, directly or
+    /// through a closure they create that captures it, however deeply nested.
+    fn blocks_assign_whole(&self, blocks: &[BasicBlock], local: LocalId) -> bool {
+        blocks.iter().any(|block| {
+            block.terminator.as_ref().and_then(Terminator::defs) == Some(local)
+                || block.statements.iter().any(|statement| {
+                    statement.defs() == Some(local)
+                        || matches!(
+                            statement.value(),
+                            Some(Rvalue::Closure { id, .. }) if self.closure_assigns_whole(*id, local)
+                        )
+                })
+        })
+    }
+
+    /// Whether the closure `id` captures `source`, a local of the body creating
+    /// it, and assigns it as a whole ([`Self::blocks_assign_whole`]).
+    fn closure_assigns_whole(&self, id: smelt_mir::ClosureId, source: LocalId) -> bool {
+        self.mir
+            .closures
+            .get(usize::try_from(id.0).unwrap_or(usize::MAX))
+            .is_some_and(|closure| {
+                closure.captures.iter().any(|capture| {
+                    capture.source_local == source
+                        && capture
+                            .target_local
+                            .is_some_and(|target| self.blocks_assign_whole(&closure.blocks, target))
+                })
+            })
     }
 
     /// Return whether an rvalue forwards a parameter into a mutable callback slot.
@@ -427,11 +476,14 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let handle = self.place_expr(place)?.cloned_value();
-        Ok(Some(RustExpr::loose(if in_cell {
-            format!("&mut {{ {handle} }}", handle = handle.as_str())
-        } else {
-            format!("&mut {handle}", handle = handle.tight())
-        })))
+        // A read that ends its own borrow is a block already.
+        Ok(Some(RustExpr::loose(
+            if in_cell && !self.read_is_released(place) {
+                format!("&mut {{ {handle} }}", handle = handle.as_str())
+            } else {
+                format!("&mut {handle}", handle = handle.tight())
+            },
+        )))
     }
 
     /// Whether `place`, a local or a field, is read through a cell's guard: a
@@ -628,7 +680,7 @@ impl FunctionEmitter<'_> {
             return false;
         }
         if self.local_is_assigned_after_capture(capture.source_local)
-            || self.python_local_reassigned_around_capture(capture.source_local)
+            || self.local_is_reassigned_around_capture(capture.source_local)
         {
             return true;
         }
@@ -699,81 +751,27 @@ impl FunctionEmitter<'_> {
         false
     }
 
-    /// Whether, in a Python function, `local` is assigned in a block reachable
-    /// from a block that creates a closure capturing it (in particular a loop
-    /// body assigning the variable before the closure is created, reached
-    /// again through the back edge).
-    ///
-    /// A Python variable is one binding per function, and a closure reads it
-    /// when called (late binding): a closure created in a loop sees the value
-    /// of the last iteration, not of its own. [`Self::local_is_assigned_after_capture`]
-    /// scans blocks in order and misses the write that comes back around
-    /// through the loop's back edge. TypeScript's `let` is a fresh binding per
-    /// iteration, which by-value capture already models, so the rule is
-    /// Python's alone.
-    fn python_local_reassigned_around_capture(&self, local: LocalId) -> bool {
-        // Only a Python variable (a named binding or a parameter) is one
-        // binding per function; a temporary is bound once per evaluation.
-        if self.function.language != smelt_hir::Language::Python
-            || self
-                .local_decl(local)
-                .is_ok_and(|decl| matches!(decl.kind, LocalKind::Temp))
+    /// Whether an assignment to the variable `local` can run after a closure
+    /// captured it: the closure must see it, so the two share a cell
+    /// ([`smelt_mir::capture_paths`]).
+    fn local_is_reassigned_around_capture(&self, local: LocalId) -> bool {
+        // A temporary is bound once per evaluation.
+        if self
+            .local_decl(local)
+            .is_ok_and(|decl| matches!(decl.kind, LocalKind::Temp))
         {
             return false;
         }
-        let assigns = |block: &BasicBlock| {
-            block.statements.iter().any(|statement| match statement {
-                Statement::Assign { dest, .. } => *dest == local,
-                Statement::AssignPlace {
-                    place: Place::Local(candidate),
-                    ..
-                } => *candidate == local,
-                Statement::AssignPlace { .. }
-                | Statement::DictEntryUpdate { .. }
-                | Statement::StorageLive(_) => false,
-            })
-        };
-        let capturing: Vec<smelt_mir::BlockId> = self
-            .function
-            .blocks
-            .iter()
-            .filter(|block| {
-                block.statements.iter().any(|statement| {
-                    matches!(statement, Statement::Assign { value: Rvalue::Closure { id, .. }, .. }
-                        if self.mir.closures.get(usize::try_from(id.0).unwrap_or(usize::MAX)).is_some_and(|closure| {
-                            closure.captures.iter().any(|capture| capture.source_local == local)
-                        }))
-                })
-            })
-            .map(|block| block.id)
-            .collect();
-        let block_of =
-            |id: smelt_mir::BlockId| self.function.blocks.iter().find(|block| block.id == id);
-        let mut seen = HashSet::new();
-        let mut pending: Vec<smelt_mir::BlockId> = capturing
-            .iter()
-            .filter_map(|id| block_of(*id))
-            .filter_map(|block| block.terminator.as_ref())
-            .flat_map(Terminator::successors)
-            .collect();
-        while let Some(next) = pending.pop() {
-            if !seen.insert(next) {
-                continue;
-            }
-            let Some(block) = block_of(next) else {
-                continue;
-            };
-            if assigns(block) {
-                return true;
-            }
-            pending.extend(
-                block
-                    .terminator
-                    .as_ref()
-                    .map_or_default(Terminator::successors),
-            );
-        }
-        false
+        smelt_mir::capture_paths::reassigned_after(&self.function.blocks, local, |statement| {
+            matches!(statement, Statement::Assign { value: Rvalue::Closure { id, .. }, .. }
+            if self
+                .mir
+                .closures
+                .get(usize::try_from(id.0).unwrap_or(usize::MAX))
+                .is_some_and(|closure| {
+                    closure.captures.iter().any(|capture| capture.source_local == local)
+                }))
+        })
     }
 
     /// Whether `capture` is a closure capturing the very binding it is assigned to,

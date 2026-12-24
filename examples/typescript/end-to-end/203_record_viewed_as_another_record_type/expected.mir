@@ -92,7 +92,7 @@ fn shout (FuncId(5)) -> None
     %4 = copy %2 < move %3
     switch move %4 ? bb2 : bb4
   bb2:
-    %1 = copy %0[copy %2]
+    %1 = copy %0[copy %2]!inb
     %5 = string_upper copy %1.field2
     %1.field2 = move %5
     goto bb3

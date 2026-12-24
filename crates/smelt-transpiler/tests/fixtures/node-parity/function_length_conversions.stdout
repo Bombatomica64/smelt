@@ -1,0 +1,5 @@
+argument 1 1 0 2 1 1 2
+own 1 1 0 2 1 1 2
+optional 1 undefined 1 undefined 3
+stored 1,0,1 1 1 1 1 1 1 1 -1
+same true true true false 1 1

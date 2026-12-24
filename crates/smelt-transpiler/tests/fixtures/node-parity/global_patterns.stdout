@@ -1,0 +1,6 @@
+TypeError: String.prototype.replaceAll called with a non-global RegExp argument
+TypeError: String.prototype.replaceAll called with a non-global RegExp argument
+TypeError: String.prototype.replaceAll called with a non-global RegExp argument
+bb
+TypeError: String.prototype.matchAll called with a non-global RegExp argument
+bb TypeError: String.prototype.replaceAll called with a non-global RegExp argument bb

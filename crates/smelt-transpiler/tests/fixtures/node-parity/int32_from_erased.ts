@@ -53,3 +53,15 @@ const wides: Loose[] = [{ column: 1.5 }, { column: 2.5 }];
 const zipped = cursors.map((x, i) => ({ a: x, b: wides[i] }));
 console.log(zipped[0].a.column / 2, zipped[1].b.column);
 for (const [a, b] of cursors.map((x, i): [Cursor, Loose] => [x, wides[i]])) { console.log(a.column + b.column); }
+
+// The record a condition lets through, or another.
+function either(b: boolean, w: Loose) { return (b && cursor) || w; }
+function seen(b: boolean, w: Loose): Loose { return (b && cursor) || w; }
+function given(b: boolean, c: Cursor | undefined, w: Loose) { return (b && c) || w; }
+function absent(b: boolean, w?: Loose) { return (b && cursor) || w; }
+function words(b: boolean) { return (b && cursor) || "text"; }
+console.log(either(true, wide).column, either(false, wide).column);
+console.log(seen(true, wide).column, seen(false, wide).column);
+console.log(given(true, cursor, wide).column, given(true, undefined, wide).column, given(false, cursor, wide).column);
+console.log(absent(true)?.column, absent(false), absent(false, wide)?.column);
+console.log(column(words(true)), column(words(false)));

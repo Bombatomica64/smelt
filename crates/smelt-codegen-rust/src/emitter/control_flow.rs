@@ -429,6 +429,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         let _type_param_free = self.trial_boundary_for_statement(statement)?;
+        let _reads = self.enter_statement(statement.defs());
         match statement {
             Statement::Assign { dest, value } => {
                 // A member read a later erased call invokes snapshots its
@@ -459,7 +460,7 @@ impl FunctionEmitter<'_> {
                     && self.discarded_map_result(*dest)?
                 {
                     if let Some((insert, _)) = self.dict_insert(dict, key, stored, local.ty)? {
-                        out.push_str(&format!("    {insert};\n"));
+                        out.push_str(&format!("    {};\n", insert.delimited()));
                     }
                     return Ok(());
                 }
@@ -564,7 +565,7 @@ impl FunctionEmitter<'_> {
                     // (`emitter::element_ref`).
                     _ => match self.element_view_definition(*dest, value)? {
                         Some(view) => view.into_string(),
-                        None => self.rvalue_expr_for_dest(value, local.ty)?.into_string(),
+                        None => self.local_value_expr(*dest, value, local.ty)?.into_string(),
                     },
                 };
                 if self.local_is_maybe_unbound(*dest)? {
@@ -844,33 +845,6 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// Returns successor blocks for MIR terminators that continue execution.
-pub(super) fn control_flow_successors(terminator: &Terminator) -> Vec<smelt_mir::BlockId> {
-    match terminator {
-        Terminator::Goto(target) => vec![*target],
-        Terminator::Call { target, unwind, .. } | Terminator::Await { target, unwind, .. } => {
-            unwind
-                .iter()
-                .map(|handler| handler.catch_block)
-                .chain(std::iter::once(*target))
-                .collect()
-        }
-        Terminator::Switch {
-            then_block,
-            else_block,
-            ..
-        } => vec![*then_block, *else_block],
-        Terminator::Match { arms, default, .. } => {
-            let mut successors = arms.iter().map(|arm| arm.target).collect::<Vec<_>>();
-            if let Some(default_block) = default {
-                successors.push(*default_block);
-            }
-            successors
-        }
-        Terminator::Return(_) | Terminator::Throw(_) => Vec::new(),
-    }
-}
-
 impl FunctionEmitter<'_> {
     /// The operand a `return` reads. A narrowed temporary returned as
     /// `unknown` returns the erased value it was cast from, as the same tagged
@@ -984,6 +958,7 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.delimited()
                 ));
             }
+            out.push_str(self.program_end());
             if self.function.can_throw || self.function.is_async {
                 self.binding_uses.record_early_return();
                 if self.function.is_generator {

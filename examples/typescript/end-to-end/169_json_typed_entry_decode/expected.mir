@@ -5,31 +5,29 @@ interface Order
 
 fn area (FuncId(0)) -> Float
   locals
-    %0 param shape: Circle | Square
-    %1 temp: Bool
-    %2 temp: Circle
-    %3 temp: Float
-    %4 temp: Circle
-    %5 temp: Float
+    %0 param shape: Optional<Nullable<Circle | Square>>
+    %1 temp: Circle | Square
+    %2 temp: Bool
+    %3 temp: Circle | Square
+    %4 temp: Float
+    %5 temp: Circle | Square
     %6 temp: Float
-    %7 temp: Square
-    %8 temp: Square
-    %9 temp: Float
+    %7 temp: Float
+    %8 temp: Circle | Square
+    %9 temp: Circle | Square
+    %10 temp: Float
   bb0:
-    %1 = copy %0.field15 == "circle"
-    switch move %1 ? bb1 : bb2
+    %1 = present move %0 else "Cannot read properties of undefined (reading 'kind')" or "Cannot read properties of null (reading 'kind')"
+    %2 = copy %1.field15 == "circle"
+    switch move %2 ? bb1 : bb2
   bb1:
-    %2 = unknown_cast copy %0 as t0
-    %3 = 3.141592653589793 * copy %2.field16
-    %4 = unknown_cast move %0 as t0
-    %5 = move %3 * copy %4.field16
-    %6 = numeric_round move %5
-    return move %6
+    %4 = 3.141592653589793 * copy %1.field16
+    %6 = move %4 * copy %1.field16
+    %7 = numeric_round move %6
+    return move %7
   bb2:
-    %7 = unknown_cast copy %0 as t1
-    %8 = unknown_cast move %0 as t1
-    %9 = copy %7.field17 * copy %8.field17
-    return move %9
+    %10 = copy %1.field17 * copy %1.field17
+    return move %10
 
 fn count_nodes (FuncId(1)) -> Float
   locals
@@ -52,7 +50,7 @@ fn count_nodes (FuncId(1)) -> Float
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %2 = copy %3[copy %4]
+    %2 = copy %3[copy %4]!inb
     %7 = call fn1(move %2) -> bb5
   bb3:
     %4 = copy %4 + 1
@@ -122,7 +120,7 @@ async fn main (FuncId(5)) -> None throws
     %8 temp: Order
     %9 temp: Bool
     %10 temp: None
-    %11 temp: fn(Circle | Square) -> Float
+    %11 temp: fn(Optional<Nullable<Circle | Square>>) -> Float
     %12 temp: List<Float>
     %13 temp: String
     %14 temp: None
@@ -221,7 +219,7 @@ async fn main (FuncId(5)) -> None throws
 
 closure ClosureId(0) -> Float
   locals
-    %0 param shape: Circle | Square
+    %0 param shape: Optional<Nullable<Circle | Square>>
     %1 temp: Float
   bb0:
     %1 = call fn0(move %0) -> bb1

@@ -11,7 +11,9 @@
 
 use super::{EmitContext, local_analysis};
 use crate::runtime_demand::Need;
-use crate::{RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX};
+use crate::{
+    RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
+};
 use smelt_hir::TypeId;
 use smelt_mir::Mir;
 use std::cell::RefCell;
@@ -91,6 +93,15 @@ pub(crate) struct MintedItems {
     /// [`crate::RECORD_ADAPTER_HELPER_PREFIX`].
     pub(crate) record_adapter_helpers:
         ::std::cell::RefCell<::std::collections::BTreeMap<(String, String), (usize, String)>>,
+    /// One function per source type whose values erase by that type, not by
+    /// their Rust type (see `FunctionEmitter::hoisted_erasure`).
+    ///
+    /// Keyed by the type and its module-level Rust spelling: a `Chain<number |
+    /// null>` and a `Chain<number | undefined>` are spelled alike. The value is
+    /// `(ordinal, body)`; helper names start with
+    /// [`crate::VALUE_ERASURE_HELPER_PREFIX`].
+    pub(crate) value_erasure_helpers:
+        RefCell<std::collections::BTreeMap<(u32, String), (usize, String)>>,
     /// The method naming the arm a union value holds, per generated enum whose
     /// projections exclude several arms at once; keyed by the union's type.
     pub(crate) union_arm_names: RefCell<std::collections::BTreeMap<u32, String>>,
@@ -121,6 +132,8 @@ pub(super) struct MintedMark {
     record_conversion_helpers: Vec<String>,
     /// Keys of `record_adapter_helpers`.
     record_adapter_helpers: Vec<(String, String)>,
+    /// Keys of `value_erasure_helpers`.
+    value_erasure_helpers: Vec<(u32, String)>,
     /// Keys of `union_arm_names`.
     union_arm_names: Vec<u32>,
     /// `console_inspect_used`.
@@ -150,6 +163,7 @@ impl MintedItems {
             function_item_typed_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
+            value_erasure_helpers,
             union_arm_names,
             console_inspect_used,
             backend_erasures,
@@ -169,6 +183,7 @@ impl MintedItems {
                 .collect(),
             record_conversion_helpers: record_conversion_helpers.borrow().keys().cloned().collect(),
             record_adapter_helpers: record_adapter_helpers.borrow().keys().cloned().collect(),
+            value_erasure_helpers: value_erasure_helpers.borrow().keys().cloned().collect(),
             union_arm_names: union_arm_names.borrow().keys().copied().collect(),
             console_inspect_used: console_inspect_used.get(),
             backend_erasures: backend_erasures.borrow().len(),
@@ -190,6 +205,7 @@ impl MintedItems {
             function_item_typed_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
+            value_erasure_helpers,
             union_arm_names,
             console_inspect_used,
             backend_erasures,
@@ -206,6 +222,7 @@ impl MintedItems {
         );
         retain_keys(record_conversion_helpers, &mark.record_conversion_helpers);
         retain_keys(record_adapter_helpers, &mark.record_adapter_helpers);
+        retain_keys(value_erasure_helpers, &mark.value_erasure_helpers);
         retain_keys(union_arm_names, &mark.union_arm_names);
         console_inspect_used.set(mark.console_inspect_used);
         backend_erasures
@@ -225,6 +242,7 @@ impl MintedItems {
             function_item_typed_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
+            value_erasure_helpers,
             union_arm_names,
             console_inspect_used,
             backend_erasures,
@@ -240,6 +258,8 @@ impl MintedItems {
             .replace(record_conversion_helpers.into_inner());
         self.record_adapter_helpers
             .replace(record_adapter_helpers.into_inner());
+        self.value_erasure_helpers
+            .replace(value_erasure_helpers.into_inner());
         self.union_arm_names.replace(union_arm_names.into_inner());
         self.console_inspect_used
             .set(console_inspect_used.into_inner());
@@ -268,7 +288,7 @@ pub(super) struct AnalysisCaches {
     /// The indices into `catch_entries` of the entries rooted at each block.
     pub(super) catch_roots: std::cell::OnceCell<HashMap<smelt_mir::BlockId, Vec<usize>>>,
     /// Each block's predecessors along the control-flow edges.
-    pub(super) block_predecessors: std::cell::OnceCell<Vec<Vec<smelt_mir::BlockId>>>,
+    pub(super) block_predecessors: std::cell::OnceCell<Vec<Vec<usize>>>,
     /// The function's dominator tree (see `catch_region`).
     pub(super) dominator_tree: std::cell::OnceCell<super::catch_region::DominatorTree>,
     /// The blocks that lie on some cycle of the control-flow graph.
@@ -277,7 +297,7 @@ pub(super) struct AnalysisCaches {
     pub(super) binding_terminators:
         std::cell::OnceCell<HashMap<smelt_mir::LocalId, Vec<smelt_mir::BlockId>>>,
     /// The locals live at the start of each block (see `catch_region`).
-    pub(super) live_locals: std::cell::OnceCell<super::catch_region::LiveLocals>,
+    pub(super) live_locals: std::cell::OnceCell<smelt_mir::flow_graph::liveness::Liveness>,
     /// The closure each local holds (`closure_definitions`).
     pub(super) closure_definitions:
         std::cell::OnceCell<HashMap<smelt_mir::LocalId, smelt_mir::ClosureId>>,
@@ -446,6 +466,14 @@ impl EmitContext {
         {
             out.push_str(&format!(
                 "\nfn {RECORD_ADAPTER_HELPER_PREFIX}{ordinal}(smelt_value: {source_text}) -> {target_text} {{\n    {body}\n}}\n"
+            ));
+        }
+        // The erasures by source type (see `EmitContext::value_erasure_helpers`).
+        for ((_, rendered_type), (ordinal, body)) in
+            self.minted.value_erasure_helpers.borrow().iter()
+        {
+            out.push_str(&format!(
+                "\nfn {VALUE_ERASURE_HELPER_PREFIX}{ordinal}(smelt_value: {rendered_type}) -> SmeltUnknown {{\n    {body}\n}}\n"
             ));
         }
         for method in self.minted.union_arm_names.borrow().values() {

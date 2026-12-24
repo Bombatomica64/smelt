@@ -334,12 +334,14 @@ fn emits_unknown_record_literals_with_tagged_values() {
     let source = source_for(
         r#"
 const value: Record<string, unknown> = { done: false, name: "skip" };
+console.log(value);
 "#,
     );
     assert_eq!(
         rust_items(&source, &["fn main"]),
         r#"fn main() {
 let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(JsString::from("done"), SmeltUnknown::Bool(false)), (JsString::from("name"), SmeltUnknown::String("skip".into()))]);
+let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&value))); };
 return;
 }"#
     );
@@ -596,9 +598,7 @@ function wrap<T>(
         "fixed callback spread calls should append trailing arguments to the spread vector after the rest: {source}"
     );
     assert!(
-        source.contains(
-            "__smelt_spread.borrow().get({ let smelt_normalized = 2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) })"
-        ),
+        source.contains("__smelt_spread.borrow().get(2)"),
         "fixed callback spread calls should read the trailing parameter from the spread vector: {source}"
     );
 }
@@ -907,7 +907,7 @@ export function describeViews(): string {
     assert_eq!(
         rust_items(&source, &["fn describe_views"]),
         r#"fn describe_views() -> JsString {
-let names: SmeltList<JsString> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_VIEW_NAMES_0.with(|smelt_value| smelt_value.borrow().clone()));
+let names: SmeltList<JsString> = SMELT_GLOBAL_VIEW_NAMES_0.with(|smelt_value| smelt_value.borrow().clone());
 let _smelt_tmp_2: JsString = JsString::join(names.borrow().iter(), &JsString::from(","));
 return _smelt_tmp_2;
 }"#
@@ -1088,9 +1088,9 @@ export function f(items: number[]): number {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r"fn f(items: SmeltList<f64>) -> f64 {
-let mut acc: SmeltList<f64> = Into::<SmeltList<_>>::into(items.clone());
-acc = Into::<SmeltList<_>>::into(items);
-let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items }));
+let mut acc: SmeltList<f64> = items.clone();
+acc = items;
+let _smelt_tmp_2: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
 let _smelt_tmp_3 = ::std::rc::Rc::new({
 let mut acc = acc.clone();
 move |closure_arg_0: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
@@ -1132,7 +1132,7 @@ export function g(): number[] {
     assert_eq!(
         rust_items(&source, &["fn g"]),
         r"fn g() -> SmeltList<f64> {
-let smelt_capture_store: ::std::rc::Rc<::std::cell::RefCell<SmeltList<f64>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }))));
+let smelt_capture_store: ::std::rc::Rc<::std::cell::RefCell<SmeltList<f64>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items })));
 let _smelt_tmp_3 = ::std::rc::Rc::new({
 let smelt_capture_store = smelt_capture_store.clone();
 move |closure_arg_0: f64| {
@@ -1141,7 +1141,7 @@ let _smelt_tmp_2: f64 = { let smelt_push_item = closure_arg_0; (*smelt_capture_s
 }
 });
 let add = _smelt_tmp_3.clone();
-let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let _smelt_tmp_5: () = { let smelt_callback = ::std::rc::Rc::new({
 let smelt_capture_store = smelt_capture_store.clone();
 move |closure_arg_0: f64| {
@@ -1283,14 +1283,14 @@ export function build(label: string, flag: boolean): Triple | null {
         rust_items(&source, &["fn build"]),
         r"fn build(label: JsString, flag: bool) -> Option<(JsString, SmeltList<f64>, bool)> {
 let _smelt_tmp_3: SmeltList<f64>;
-let _smelt_tmp_4: Option<(JsString, SmeltList<f64>, bool)>;
+let _smelt_tmp_4: (JsString, SmeltList<f64>, bool);
 let _smelt_tmp_2: bool = !(flag);
 if _smelt_tmp_2 {
 return None::<(JsString, SmeltList<f64>, bool)>;
 } else {
-_smelt_tmp_3 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
-_smelt_tmp_4 = Some((label.clone(), _smelt_tmp_3.clone(), flag));
-return _smelt_tmp_4;
+_smelt_tmp_3 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
+_smelt_tmp_4 = (label, _smelt_tmp_3, flag);
+return Some(_smelt_tmp_4);
 }
 }"
     );

@@ -4,15 +4,14 @@ fn keep (FuncId(0)) -> T
   locals
     %0 param items: List<T>
     %1 param fallback: T
-    %2 temp: Float
+    %2 temp: usize
     %3 temp: Bool
     %4 temp: T
   bb0:
-    %2 = len copy %0
-    %3 = move %2 > 0.0
+    %3 = is_not_empty copy %0
     switch move %3 ? bb1 : bb2
   bb1:
-    %4 = copy %0[0.0]
+    %4 = copy %0[0.0]!inb
     goto bb3
   bb2:
     %4 = move %1
@@ -65,7 +64,7 @@ fn tally (FuncId(4)) -> Dict<String, Float>
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %4]
+    %2 = copy %0[copy %4]!inb
     entry_update %1[copy %2] ?? 0.0 as %7 = move %7 + 1.0
     goto bb3
   bb3:

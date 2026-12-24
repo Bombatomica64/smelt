@@ -76,14 +76,23 @@ impl<'mir> FunctionEmitter<'mir> {
                 if self.union_projection(*base).is_some() {
                     return self.local_value(*base);
                 }
-                let read = self.field_place_expr(*base, *field)?;
-                match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
+                let stored_read = self.field_place_expr(*base, *field)?;
+                let (read, _) =
+                    self.settled_read(stored_read, self.field_place_ty(*base, *field)?)?;
+                let value = match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field)
+                {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
-                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())
+                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())?
                     }
-                    None => Ok(read),
-                }
+                    None => read,
+                };
+                // Code in this statement may store into the object, as below.
+                Ok(if self.read_is_released(place) {
+                    Self::released_field_read(&value)
+                } else {
+                    value
+                })
             }
             Place::Index {
                 base,
@@ -503,13 +512,17 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// `text`, which writes through `base`, as a target behind `base`'s cell guard
     /// when `base` lives in a shared cell.
-    fn place_target_through(&self, base: LocalId, text: String) -> Result<PlaceTarget, EmitError> {
+    fn place_target_through(
+        &self,
+        base: LocalId,
+        text: impl Into<RustExpr>,
+    ) -> Result<PlaceTarget, EmitError> {
         Ok(match self.local_shared_cell(base)? {
             Some(cell) => PlaceTarget::SharedCell {
                 cell,
-                text: RustExpr::from(text),
+                text: text.into(),
             },
-            None => PlaceTarget::Direct(RustExpr::from(text)),
+            None => PlaceTarget::Direct(text.into()),
         })
     }
 
@@ -518,7 +531,7 @@ impl<'mir> FunctionEmitter<'mir> {
         match place {
             Place::Local(local) => {
                 let text = self.local_mut_value(*local)?;
-                self.place_target_through(*local, text.into_string())
+                self.place_target_through(*local, text)
             }
             // A write through a mutable global is emitted as one whole
             // statement (`global_place_assign_expr`) because the cell borrow
@@ -654,7 +667,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     {
                         let presence_place =
                             crate::presence_storage::write_place(&RustExpr::chain(text));
-                        return self.place_target_through(*base, presence_place.into_string());
+                        return self.place_target_through(*base, presence_place);
                     }
                     return self.place_target_through(*base, text);
                 }
@@ -808,7 +821,8 @@ impl<'mir> FunctionEmitter<'mir> {
     /// runtime's `smelt_missing::<T>()`, which is the number hole when `T` is
     /// instantiated at `number` (as the typed read below), never `0`. A concrete generated union element is likewise a tagged
     /// `SmeltUnion…`, so its missing value must be a union value
-    /// (`default_value` produces one) rather than an erased tag.
+    /// rather than an erased tag: [`Self::stored_union_missing_value`]'s, or
+    /// else `default_value`'s.
     pub(super) fn element_missing_value(&self, item_ty: TypeId) -> Result<RustExpr, EmitError> {
         let item_is_in_scope_type_param = matches!(
             self.mir.types.get(item_ty),
@@ -829,7 +843,36 @@ impl<'mir> FunctionEmitter<'mir> {
         if self.indexes_utf16() && matches!(self.mir.types.get(item_ty), Some(Type::Float)) {
             return Ok(RustExpr::chain("smelt_number_hole()"));
         }
+        if let Some(missing) = self.stored_union_missing_value(item_ty)? {
+            return Ok(missing);
+        }
         self.default_value(item_ty)
+    }
+
+    /// The missing value of a union that has an enum only because a generic
+    /// record's field is stored in it (`crate::union_instances`): `undefined` in
+    /// the arm of a type parameter that is the erased carrier here. Such a union
+    /// is erased anywhere else and reads `undefined` there; one that a missing
+    /// value may reach where no arm holds it has no enum
+    /// (`FieldUnions::settle`).
+    fn stored_union_missing_value(&self, ty: TypeId) -> Result<Option<RustExpr>, EmitError> {
+        if self.context.has_own_enum(self.mir, ty) {
+            return Ok(None);
+        }
+        let Some(index) = self.concrete_union_members(ty).and_then(|arms| {
+            arms.iter().position(|arm| {
+                matches!(self.mir.types.get(*arm), Some(Type::TypeParam { name })
+                    if !self.current_function_has_type_param(*name))
+            })
+        }) else {
+            return Ok(None);
+        };
+        let missing = self.carrier_expr(self.carrier()?, &RustExpr::undefined());
+        Ok(Some(RustExpr::atom(format!(
+            "{}::M{index}({})",
+            self.union_name(ty),
+            missing.delimited()
+        ))))
     }
 
     /// Whether the crate stores an element of type `item_ty` as the erased
@@ -903,6 +946,9 @@ impl<'mir> FunctionEmitter<'mir> {
         negative: NegativeIndex,
         usize_conversion: &str,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(text) = in_bounds::constant_index_text(index) {
+            return Ok(RustExpr::atom(text));
+        }
         if let Some(text) = self.fixed_int_index_expr(index, usize_conversion)? {
             return Ok(text);
         }
@@ -1871,9 +1917,9 @@ impl FunctionEmitter<'_> {
                 ))
                 .cloned_value());
         }
-        if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
+        if matches!(self.mir.types.get(base_ty), Some(Type::Class { .. }))
             && let Some(method_text) =
-                self.class_method_reference_expr(&self.local_value(base)?, *name, field)?
+                self.class_method_reference_expr(&self.local_value(base)?, base_ty, field)?
         {
             return Ok(method_text);
         }

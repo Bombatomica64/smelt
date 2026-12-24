@@ -1,6 +1,5 @@
 //! JavaScript truthiness of a value, per type.
 
-use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -50,6 +49,12 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "match {operand_expr}.map(|smelt_value| smelt_value.into_smelt_unknown()) {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(smelt_value)) => smelt_value, Some(SmeltUnknown::Number(smelt_value)) => smelt_value != 0.0 && !smelt_value.is_nan(), Some(SmeltUnknown::String(smelt_value)) => !smelt_value.is_empty(), {smelt_bigint_arm}Some(SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) => true }}", smelt_bigint_arm = self.present_tag_arms(bigint::TagReading::Truth), operand_expr = operand_expr.cloned_value().tight()
                 ))))
+            }
+            // A present value of a type with no layout (`then?: Function`) is
+            // whatever the object held there, `null` included.
+            Some(Type::Class { .. }) if self.is_erased_class_type(inner_ty) => {
+                let unknown_ty = self.type_id(Type::Unknown)?;
+                self.optional_truthy_expr(operand_expr, unknown_ty)
             }
             Some(Type::Unknown | Type::IndexedAccess { .. } | Type::TypeParam { .. } | Type::Never) => {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
@@ -121,7 +126,7 @@ impl FunctionEmitter<'_> {
     )]
     fn concrete_union_truthy_text(&self, reference: &RustExpr, union_ty: TypeId) -> Option<String> {
         let members = self.concrete_union_members(union_ty)?;
-        let name = union_name(union_ty);
+        let name = self.union_name(union_ty);
         let mut always = Vec::new();
         let mut tested = Vec::new();
         for (index, member) in members.iter().enumerate() {
@@ -189,7 +194,7 @@ impl FunctionEmitter<'_> {
             Some(Type::PropKey) => Ok(RustExpr::atom(format!("({value_text}).as_string().is_none_or(|smelt_text| !smelt_text.is_empty())", value_text = value_text.delimited()))),
             Some(Type::Union(_))
                 if let Some(test) = self.concrete_union_truthy_text(
-                    &RustExpr::loose(format!("&({})", value_text.delimited())),
+                    &RustExpr::loose(format!("&({})", value_text.inspected().delimited())),
                     ty,
                 ) =>
             {
@@ -208,8 +213,12 @@ impl FunctionEmitter<'_> {
                     "match ({value_text}) {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), {smelt_bigint_arm}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Truth), value_text = value_text.delimited()
                 ))))
             }
-            Some(Type::Optional(inner, _)) => self.optional_truthy_expr(value_text, *inner),
-            Some(Type::None(_)) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
+            Some(Type::Optional(inner, _))
+                if !matches!(self.mir.types.get(*inner), Some(Type::None(_))) =>
+            {
+                self.optional_truthy_expr(value_text, *inner)
+            }
+            Some(Type::Optional(..) | Type::None(_)) => Ok(RustExpr::atom(format!("{{ let _ = ({value_text}); false }}", value_text = value_text.delimited()))),
             Some(
                 Type::Class { .. }
                 | Type::Function(_)

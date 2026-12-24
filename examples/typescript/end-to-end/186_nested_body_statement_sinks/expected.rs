@@ -78,6 +78,38 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -106,15 +138,15 @@ struct Pair {
 
 fn main() {
     let _smelt_tmp_0: f64 = method_default(3.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_0)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_0))); };
     let _smelt_tmp_2: f64 = field_initializer(1.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_2)); };
-    let _smelt_tmp_4: f64 = method_default_in_loop(3.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_4)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_2))); };
+    let _smelt_tmp_4: f64 = method_default_in_loop(3);
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4))); };
     let _smelt_tmp_6: f64 = class_expression_in_deferring_declaration(3.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_6)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     let _smelt_tmp_8: f64 = constructor_default(2.0);
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_8)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
     return;
 }
 
@@ -132,7 +164,6 @@ impl K {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     a = a + 1.0;
@@ -169,7 +200,6 @@ impl Scaled {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     a = a + 1.0;
@@ -194,7 +224,6 @@ impl C {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_9: f64;
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     a = a + 1.0;
@@ -216,7 +245,6 @@ impl Pair {
     let _smelt_tmp_9: f64;
     let mut this: Self = Pair { v: 0.0 };
     let _smelt_tmp_5: bool = x.is_none();
-    let mut x_1: f64 = 0.0;
     if _smelt_tmp_5 {
     __smelt_update_tmp = a;
     a = a + 1.0;
@@ -265,17 +293,19 @@ pub(crate) fn field_initializer(n: f64) -> f64 {
     }
 }
 
-pub(crate) fn method_default_in_loop(n: f64) -> f64 {
+pub(crate) fn method_default_in_loop(n: usize) -> f64 {
     let mut _smelt_tmp_3: bool;
+    let mut _smelt_tmp_8: f64;
     let mut total: f64 = 0.0;
-    let mut r: f64 = 0.0;
+    let mut r: usize = 0;
     loop {
     _smelt_tmp_3 = r < n;
     if !(_smelt_tmp_3) { break; }
     let _smelt_tmp_4: Scaled = Scaled::new();
-    let _smelt_tmp_5: f64 = _smelt_tmp_4.get(r, None::<f64>);
+    _smelt_tmp_8 = r as f64;
+    let _smelt_tmp_5: f64 = _smelt_tmp_4.get(_smelt_tmp_8, None::<f64>);
     total = total + _smelt_tmp_5;
-    r = r + 1.0;
+    r = r + 1;
     }
     return total;
 }

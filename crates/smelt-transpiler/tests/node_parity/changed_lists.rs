@@ -75,6 +75,46 @@ fn callbacks_change_captured_variables() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a field read through one name of an object, in a
+/// statement that stores into the same object through another: in the closure,
+/// function or method it calls, or itself. The other name is a second
+/// variable or parameter, a wider type, a list's element or a field.
+///
+/// On the same source: the read lets go of the object at once, and one in a
+/// statement that stores nothing stays as it was.
+#[test]
+fn aliased_record_reads() -> TestResult {
+    let program = verified_program("aliased_record_reads", &[])?;
+    for expected in [
+        "{ let smelt_field = w.0.borrow().n.clone(); smelt_field }",
+        "+ v.0.borrow().n.clone();",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a parameter that closures capture is one variable,
+/// whoever writes it and when: the function, a closure, or a closure nested
+/// deeper whose own parameters have the same names. In functions, methods,
+/// static, async and generator methods, and constructors.
+///
+/// Type preservation, on the same source: an alias of the capture names the
+/// parameter's one cell and holds no copy of its value.
+#[test]
+fn captured_parameter_cells() -> TestResult {
+    let program = verified_program("captured_parameter_cells", &[])?;
+    ensure(
+        program.contains(
+            "let smelt_capture_smelt_captured_closure_arg_0 = smelt_capture_closure_arg_0.clone();",
+        ),
+        format!("the closure does not share the parameter's cell:\n{program}"),
+    )
+}
+
 /// A callback that cannot reach the list keeps the walk that borrows it once
 /// for the whole method, and the program carries none of the walks that do not.
 #[test]

@@ -70,12 +70,11 @@ impl FunctionEmitter<'_> {
         out: &mut String,
         visibility: FreeFunctionVisibility,
     ) -> Result<(), EmitError> {
-        let name = self.symbol_name(self.function.name)?;
         // A test is not a libtest `#[test]` itself: its module's test runner
         // calls it, and the `#[test]` libtest finds is the runner's report
         // stub of the same name (`crate::test_plan`).
         let visibility_text = visibility.text();
-        if !self.function.is_test && name == "main" && self.function.return_ty == self.none_ty {
+        if self.is_program_main() {
             // An async module body ends by running the event loop until the
             // program may exit, and that drain is lowered as the body's last
             // statement rather than wrapped around it here -- see
@@ -110,8 +109,12 @@ impl FunctionEmitter<'_> {
             } else {
                 out.push_str(&format!("{visibility_text}fn main() {{\n"));
             }
+            out.push_str(crate::startup::print_scope(self.context));
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));
+            }
+            if !self.function.is_async {
+                out.push_str(crate::startup::output_check(self.context));
             }
             // The entry's imports run first, each once, in start-up order
             // (`crate::startup`).
@@ -187,6 +190,23 @@ impl FunctionEmitter<'_> {
         }
         out.push_str("}\n");
         Ok(())
+    }
+
+    /// Whether this function is the program's `main`.
+    fn is_program_main(&self) -> bool {
+        !self.function.is_test
+            && matches!(self.function.origin, HirOrigin::Body(_))
+            && self.function.return_ty == self.none_ty
+            && self.mir.symbols.get(self.function.name) == Some("main")
+    }
+
+    /// The statement before a `return` that ends the program with no error.
+    pub(super) fn program_end(&self) -> &'static str {
+        if self.is_program_main() {
+            crate::startup::print_end(self.context)
+        } else {
+            ""
+        }
     }
 
     /// Emit a free function's body (parameter preludes, block, and fallthrough
@@ -314,10 +334,15 @@ impl FunctionEmitter<'_> {
     /// Emits shared cells for parameters mutated through lexical closures.
     ///
     /// Parameters already exist at function entry, so their shared binding
-    /// must be created before statements can observe it.
+    /// must be created before statements can observe it. A value class's
+    /// receiver is the one exception: it is borrowed from the caller, and no
+    /// closure shares it.
     fn emit_shared_parameter_preludes(&self, out: &mut String) -> Result<(), EmitError> {
         for local in &self.function.params {
-            if !self.local_uses_shared_capture_storage(*local) {
+            let borrowed_receiver = matches!(self.function.origin, HirOrigin::ClassMethod { .. })
+                && self.function.params.first() == Some(local)
+                && !self.method_owner_is_reference_class();
+            if borrowed_receiver || !self.local_uses_shared_capture_storage(*local) {
                 continue;
             }
             let name = self.local_name(*local)?;
@@ -351,6 +376,7 @@ impl FunctionEmitter<'_> {
         // so the structural tail is terminated either way.
         self.flow.record(flow_state::Flow::Diverges);
         let return_ty = self.body_return_ty();
+        out.push_str(self.program_end());
         if self.function.can_throw {
             self.binding_uses.record_early_return();
             out.push_str(&format!(
@@ -654,26 +680,18 @@ impl FunctionEmitter<'_> {
             }
             HirOrigin::Body(_) => return self.emit(out, FreeFunctionVisibility::Private),
         }
-        // Reference-class methods may capture `self` into an escaping closure;
-        // that receiver must be bound once as a cloned handle before the body.
-        // Value-class methods emit no prelude here, keeping their output
-        // byte-identical to the pre-reference-class emitter.
         let is_generator = self.function.is_generator;
         if is_generator {
             let mut body = String::new();
             self.binding_uses.reset_self_owned();
-            if self.method_owner_is_reference_class() {
-                self.emit_shared_parameter_preludes(&mut body)?;
-            }
+            self.emit_shared_parameter_preludes(&mut body)?;
             self.emit_block(self.entry_block()?, &mut body)?;
             if self.binding_uses.self_owned_used() {
                 out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
             }
             self.emit_generator_wrapper(&body, out);
         } else {
-            if self.method_owner_is_reference_class() {
-                self.emit_shared_parameter_preludes(out)?;
-            }
+            self.emit_shared_parameter_preludes(out)?;
             // A method body needs the same function-scope declarations a free
             // function body gets. MIR locals are function-scoped while generated
             // Rust branch bodies are lexically scoped, so a temporary first
@@ -844,9 +862,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<(), EmitError> {
         let mut body = String::new();
         self.binding_uses.reset_self_owned();
-        if self.method_owner_is_reference_class() {
-            self.emit_shared_parameter_preludes(&mut body)?;
-        }
+        self.emit_shared_parameter_preludes(&mut body)?;
         self.emit_block(self.entry_block()?, &mut body)?;
         if self.binding_uses.self_owned_used() {
             out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));

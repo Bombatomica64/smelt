@@ -42,20 +42,25 @@
 //!   structure, so it lowers to the struct the same literal written in source
 //!   lowers to).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::Statement;
+use oxc::ast::ast::{
+    ComputedMemberExpression, Expression, MemberExpression, Statement, StaticMemberExpression,
+};
 use oxc::parser::Parser;
-use oxc::span::SourceType;
+use oxc::span::{GetSpan, SourceType};
 use smelt_hir::{ErasureReason, Item, Type, TypeId};
 use smelt_ts_model::model::{
-    TsDeferredKind, TsObjectType, TsProperty, TsSymbolRef, TsTupleElement, TsTupleElementKind,
+    TsDeferredKind, TsObjectType, TsProperty, TsSignature, TsSymbolRef, TsTupleElement,
+    TsTupleElementKind, TsType,
 };
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
-use super::ModuleBuilder;
+use super::js_text::js_str_text;
+use super::{ModuleBuilder, TypeOrigin};
 use crate::context::ModuleKey;
 
 pub(in crate::lowering) mod iterator_shape;
@@ -70,6 +75,60 @@ const APPARENT_TYPE_ROOTS: [&str; 4] =
 
 /// Virtual root the checker bridge places program files under (`smelt-ts-types`).
 const PROGRAM_ROOT: &str = "/smelt/";
+
+/// The member an access names: `receiver.name`, or `receiver[key]`.
+pub(in crate::lowering) struct MemberRead<'name> {
+    /// Where the receiver is spelled.
+    receiver: oxc::span::Span,
+    /// The member's name, unless it is computed at run time or private.
+    name: Option<Cow<'name, str>>,
+}
+
+impl<'name> MemberRead<'name> {
+    /// That of `receiver.name`.
+    pub(in crate::lowering) fn of_static(member: &'name StaticMemberExpression<'_>) -> Self {
+        Self {
+            receiver: member.object.span(),
+            name: Some(Cow::Borrowed(member.property.name.as_str())),
+        }
+    }
+
+    /// That of `receiver[key]`.
+    pub(in crate::lowering) fn of_computed(member: &'name ComputedMemberExpression<'_>) -> Self {
+        Self {
+            receiver: member.object.span(),
+            name: Self::written_key(member),
+        }
+    }
+
+    /// The key of `receiver[key]`, when it is written there: `"name"`, or the
+    /// position `0`.
+    fn written_key(member: &'name ComputedMemberExpression<'_>) -> Option<Cow<'name, str>> {
+        if let Expression::NumericLiteral(position) = &member.expression {
+            return Some(Cow::Owned(position.value.to_string()));
+        }
+        member
+            .static_property_info()
+            .map(|(_, name)| js_str_text(name))
+    }
+
+    /// That of `receiver.#name`.
+    pub(in crate::lowering) const fn of_private(receiver: oxc::span::Span) -> Self {
+        Self {
+            receiver,
+            name: None,
+        }
+    }
+
+    /// That of the assigned `member`.
+    pub(in crate::lowering) fn of_target(member: &'name MemberExpression<'_>) -> Self {
+        match member {
+            MemberExpression::StaticMemberExpression(own) => Self::of_static(own),
+            MemberExpression::ComputedMemberExpression(own) => Self::of_computed(own),
+            MemberExpression::PrivateFieldExpression(own) => Self::of_private(own.object.span()),
+        }
+    }
+}
 
 impl ModuleBuilder<'_> {
     /// The checker-evaluated type of the annotation at `start..end`, lowered
@@ -109,37 +168,42 @@ impl ModuleBuilder<'_> {
         self.respell_and_lower(facts, id, start, end)
     }
 
-    /// `read`, a property read spelled at `span` whose declared type is a
-    /// union, asserted to the arms the checker's flow analysis leaves at that
-    /// position.
+    /// `read`, the value of the variable or member spelled at `span` whose
+    /// declared type is a union, asserted to the arms the checker's flow
+    /// analysis leaves at that position. `member` says which member it is, for one.
     ///
-    /// TypeScript narrows a property access path as it narrows a variable:
-    /// inside `if (typeof l.n === "number")`, `l.n` is a `number`. Smelt's own
-    /// flow narrowing follows locals only, so the read kept the union and
-    /// `l.n + 1` concatenated text. The checker's type at the read is the
-    /// narrowed one; when it lowers to an arm of the declared union (or a
-    /// union of some of its arms), the read is that type through the same
-    /// checked assertion `l.n as number` lowers to. Any other answer (no
-    /// narrowing, a type that does not lower, a type outside the union)
-    /// leaves the read as it was.
+    /// TypeScript narrows an access path as it narrows a variable: inside
+    /// `if (typeof l.n === "number")`, `l.n` is a `number`. Smelt's own flow
+    /// narrowing follows locals only, so the read kept the union and `l.n + 1`
+    /// concatenated text. The checker's type at the read is the narrowed one;
+    /// when it lowers to an arm of the declared union (or a union of some of its
+    /// arms), the read is that type through the same checked assertion `l.n as
+    /// number` lowers to. Any other answer (no narrowing, a type that does not
+    /// lower, a type outside the union) leaves the read as it was.
     ///
-    /// Only flow analysis narrows: a type at the read that is the property's
-    /// own declared type on the receiver (`receiver_span`) is no narrowing,
-    /// even where Smelt's field is wider than that declaration. A record a
-    /// callee merges other types into (`Object.assign(t, { label: 5 })`)
-    /// holds `string | number` where TypeScript still declares `label:
-    /// string`; asserting the read to `string` would reject the number the
-    /// field holds.
-    pub(in crate::lowering) fn checker_narrowed_member_read(
+    /// The absence of an optional declared type is the read's own: it is dropped
+    /// with the arms a test excluded, and kept when the checker leaves every arm.
+    /// A missing key TypeScript does not type is kept beside any arm, as it is for
+    /// a record of one type: `typeof d.k === "number"` says nothing about it on
+    /// the other branch.
+    ///
+    /// Only flow analysis narrows: a type at the read that is the member's own
+    /// declared type on its receiver is no narrowing, even where Smelt's field is
+    /// wider than that declaration. A record a callee merges other types into
+    /// (`Object.assign(t, { label: 5 })`) holds `string | number` where
+    /// TypeScript still declares `label: string`; asserting the read to `string`
+    /// would reject the number the field holds.
+    pub(in crate::lowering) fn checker_narrowed_read(
         &mut self,
         span: oxc::span::Span,
-        receiver_span: oxc::span::Span,
-        property: &str,
+        member: Option<MemberRead<'_>>,
         read: smelt_hir::ExprId,
         body: &mut smelt_hir::Body,
     ) -> smelt_hir::ExprId {
         let declared = Self::expr_ty(body, read);
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(declared).cloned() else {
+        let (present, ..) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared);
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(present).cloned() else {
             return read;
         };
         let Some(facts) = self.ts_facts else {
@@ -148,41 +212,149 @@ impl ModuleBuilder<'_> {
         let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
             return read;
         };
-        let declared_property = facts
-            .type_at(&self.path, receiver_span.start, receiver_span.end)
-            .and_then(|receiver| match &receiver.kind {
-                TsTypeKind::Object(object) => object
-                    .properties
-                    .iter()
-                    .find(|candidate| candidate.name == property),
-                _ => None,
-            });
-        if declared_property.is_some_and(|own| own.ty == id && !own.optional) {
+        let own_type = member.and_then(|own| self.checker_declared_member_type(&own));
+        if own_type == Some(id) {
             return read;
         }
+        // No test of a record entry rules out a key that is missing, unless
+        // TypeScript types the absence too.
+        let may_miss = declared != present
+            && self.record_read_may_miss(body, read)
+            && own_type.is_some_and(|own| !checker_type_admits_undefined(facts, own));
         let records_before = self.ctx.krate.erasures.len();
-        let narrowed = self.respell_and_lower(facts, id, span.start, span.end);
-        if self.ctx.krate.erasures.len() != records_before {
-            self.ctx.krate.erasures.truncate(records_before);
-            return read;
-        }
-        let Some(narrowed) = narrowed else {
+        let lowered = self.respell_and_lower(facts, id, span.start, span.end);
+        let is_clean = self.ctx.krate.erasures.len() == records_before;
+        self.ctx.krate.erasures.truncate(records_before);
+        let within = lowered.filter(|narrowed| {
+            is_clean
+                && *narrowed != declared
+                && *narrowed != present
+                && match self.ctx.krate.types.get(*narrowed) {
+                    Some(Type::Union(kept)) => {
+                        kept.len() < arms.len() && kept.iter().all(|arm| arms.contains(arm))
+                    }
+                    Some(_) => arms.contains(narrowed),
+                    None => false,
+                }
+        });
+        let Some(narrowed) = within.or_else(|| self.object_arms_left(facts, id, &arms)) else {
             return read;
         };
-        let within = match self.ctx.krate.types.get(narrowed) {
-            _ if narrowed == declared => false,
-            Some(Type::Union(kept)) => kept.iter().all(|arm| arms.contains(arm)),
-            Some(_) => arms.contains(&narrowed),
-            None => false,
+        let ty = if may_miss {
+            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
+        } else {
+            narrowed
         };
-        if !within {
-            return read;
-        }
         body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::TypeAssert { value: read },
-            ty: narrowed,
+            ty,
             span: self.span(span.start, span.end),
         })
+    }
+
+    /// The type `member` is declared with on the checker's type of its receiver:
+    /// a property's, when its presence is certain, an array's element's, or a
+    /// tuple's at a written index.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "objects, arrays and tuples declare members; every other kind declares none"
+    )]
+    fn checker_declared_member_type(&self, member: &MemberRead<'_>) -> Option<TsTypeId> {
+        let object_type =
+            self.ts_facts?
+                .type_at(&self.path, member.receiver.start, member.receiver.end)?;
+        match &object_type.kind {
+            TsTypeKind::Object(object) => {
+                let own = member.name.as_deref().and_then(|name| {
+                    object
+                        .properties
+                        .iter()
+                        .find(|candidate| candidate.name == name)
+                });
+                match (own, object.index_signatures.as_slice()) {
+                    (Some(property), _) => (!property.optional).then_some(property.ty),
+                    (None, [signature]) => Some(signature.value),
+                    (None, _) => None,
+                }
+            }
+            TsTypeKind::Array { element, .. } => Some(*element),
+            TsTypeKind::Tuple { elements, .. } => {
+                let index = member.name.as_deref()?.parse::<usize>().ok()?;
+                elements
+                    .iter()
+                    .take(index.saturating_add(1))
+                    .all(|element| element.kind == TsTupleElementKind::Required)
+                    .then(|| elements.get(index).map(|element| element.ty))?
+            }
+            _ => None,
+        }
+    }
+
+    /// The arms of a union that checker type `id` leaves, when it is an object
+    /// type or a union of them, or `None` when it leaves every arm or one of its
+    /// object types is not told apart from the others.
+    ///
+    /// An arm written in place (`{ k: "g"; o: E<T> }`) has no name the checker
+    /// could give back, and inside a generic alias its fields are spelled in the
+    /// alias's parameters. `id` is known to be some of the arms, so the
+    /// properties an arm declares and the literals they admit say which one.
+    fn object_arms_left(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        arms: &[TypeId],
+    ) -> Option<TypeId> {
+        let left = match &facts.types.get(id)?.kind {
+            TsTypeKind::Union { members, .. } => members.clone(),
+            _ => vec![id],
+        };
+        let kept = left
+            .into_iter()
+            .map(|member| {
+                let TsTypeKind::Object(object) = &facts.types.get(member)?.kind else {
+                    return None;
+                };
+                let mut found = arms
+                    .iter()
+                    .filter(|arm| self.record_declares(**arm, facts, object));
+                found.next().filter(|_| found.next().is_none()).copied()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let retained: Vec<TypeId> = arms
+            .iter()
+            .filter(|arm| kept.contains(arm))
+            .copied()
+            .collect();
+        if retained.len() == arms.len() {
+            return None;
+        }
+        self.intern_filtered_union(retained)
+    }
+
+    /// Whether the record type `record` declares exactly the properties of
+    /// `object`, each admitting the literals it has there.
+    fn record_declares(&self, record: TypeId, facts: &TsTypeFacts, object: &TsObjectType) -> bool {
+        let (Some(fields), Some(ty)) = (
+            self.contextual_record_literal_fields(record),
+            self.ctx.krate.types.get(record),
+        ) else {
+            return false;
+        };
+        object.call_signatures.is_empty()
+            && object.construct_signatures.is_empty()
+            && object.index_signatures.is_empty()
+            && fields.len() == object.properties.len()
+            && object.properties.iter().all(|property| {
+                fields.iter().any(|field| {
+                    self.ctx.krate.symbols.source(field.name) == Some(property.name.as_str())
+                }) && self
+                    .arm_field_literals(ty, &property.name)
+                    .is_none_or(|admitted| {
+                        checker_literals(facts, property.ty).is_some_and(|literals| {
+                            literals.iter().all(|literal| admitted.contains(literal))
+                        })
+                    })
+            })
     }
 
     /// The checker's type of the value spelled at `span` when it has no
@@ -426,14 +598,16 @@ impl ModuleBuilder<'_> {
     /// at each call by the class instantiation, and a call on a generic
     /// class expression substituted it differently from the emitted method
     /// (hono's `RegExpRouterWithMatcherExport<T>`: E0308). Such a return
-    /// keeps the previous lowering; only concrete returns are taken.
+    /// keeps the previous lowering; only concrete returns are taken. The type
+    /// parameters of the class inside its own `this` type do not count: a call
+    /// puts the receiver's type in its place.
     pub(in crate::lowering) fn without_type_params(
         &mut self,
         ty: Option<TypeId>,
         records_before: usize,
     ) -> Option<TypeId> {
         match ty {
-            Some(ty) if self.type_mentions_type_param(ty) => {
+            Some(ty) if self.mentions_type_param_beside_this(ty) => {
                 self.ctx.krate.erasures.truncate(records_before);
                 None
             }
@@ -564,16 +738,12 @@ impl ModuleBuilder<'_> {
         // properties (`common_literal_target`), and every other slot must
         // share with that type: the generated Rust then converts in place
         // (`smelt-codegen-rust/src/structural_views.rs`).
-        // A part computed elsewhere (`n: from`) is a primitive field only
-        // when the checker types it as one (`literal_record_uses`, rule 1).
+        // A part computed elsewhere (`n: from`) is a field only when the
+        // checker's type for it is how it is held (`literal_record_uses`,
+        // rule 1).
+        let computed = self.literal_record_uses.computed_values(start).to_vec();
         let decision = match decision {
-            LiteralDecision::Struct(_)
-                if !self.literal_record_uses.primitive_values(start).iter().all(
-                    |&(value_start, value_end)| {
-                        self.checker_types_primitive(value_start, value_end)
-                    },
-                ) =>
-            {
+            LiteralDecision::Struct(_) if !self.checker_types_held(&computed) => {
                 LiteralDecision::Map(Disqualifier::Shape)
             }
             other => other,
@@ -622,6 +792,24 @@ impl ModuleBuilder<'_> {
                     {
                         chosen = record;
                     }
+                    // One whose values share a type and that is handed to a
+                    // dictionary (`Record<K, V>`, `T extends Record<K, V>`)
+                    // is declared at that dictionary, as one handed to a
+                    // record is declared at the record; so is one a callee
+                    // takes as an object of any keys and answers one of its
+                    // type (`literal_answered_alone`). One a callee grows
+                    // or widens with values of another type is the record
+                    // that is typed for them, above.
+                    if chosen == own
+                        && merged.is_empty()
+                        && !self.literal_slots_grown(&slots)
+                        && targets.is_empty()
+                        && (self.literal_fills_dictionary(&slots)
+                            || self.literal_answered_alone(&slots))
+                        && let Some(dictionary) = self.uniform_dictionary(own)
+                    {
+                        chosen = dictionary;
+                    }
                     let unshared = targets.iter().find(|(target, _)| {
                         *target != chosen && !self.record_types_share(chosen, *target)
                     });
@@ -669,6 +857,308 @@ impl ModuleBuilder<'_> {
             }
         }
         None
+    }
+
+    /// The record of the plain-data literal spelled in place as the argument
+    /// at `start..end`, when the parameter there is a type parameter `T` (or
+    /// an array of one): the type `T` is inferred as.
+    ///
+    /// Such a literal states its own type, as an unannotated binding does
+    /// ([`Self::checker_literal_binding_type`]), and the checker types the
+    /// callbacks and results beside it with that record: `x` in
+    /// `sumBy([{ a: 1 }], x => x.a)` is `{ a: number }`. Building the literal
+    /// as a dictionary gave `T` two representations. A literal whose values
+    /// share a type keeps the dictionary where `T` extends one.
+    pub(in crate::lowering) fn inline_literal_record(&mut self, start: u32) -> Option<TypeId> {
+        let inline = self.literal_record_uses.inline_argument(start)?.clone();
+        let argument = inline.argument;
+        if !self.checker_types_held(&inline.values) || self.has_unchecked_params(&argument) {
+            return None;
+        }
+        let facts = self.ts_facts?;
+        let callee = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.callee_start,
+            argument.callee_end,
+        )?;
+        let signatures = callee_signatures(facts, callee, argument.construct, 0)?;
+        let parameters = signatures
+            .iter()
+            .filter_map(|signature| {
+                let slot = signature_parameter(facts, signature, argument.index)?;
+                checker_slot_parameter(facts, slot, 0)
+            })
+            .collect::<Vec<_>>();
+        if parameters.is_empty() {
+            return None;
+        }
+        if let Some(bound) = self.literal_bound(&argument, &signatures) {
+            return Some(bound);
+        }
+        if self.literal_value_stands_alone(&argument, &signatures) {
+            return None;
+        }
+        // Another argument may have fixed `T` at a dictionary, which this
+        // literal then is too.
+        let fixed_at_dictionary = facts
+            .instantiation(
+                self.slot_path(argument.file),
+                argument.call_start,
+                argument.call_end,
+            )
+            .is_some_and(|call| {
+                call.arguments.iter().any(|(name, ty)| {
+                    parameters.contains(&name.as_str()) && checker_slot_is_dictionary(facts, *ty, 0)
+                })
+            });
+        if fixed_at_dictionary {
+            return None;
+        }
+        let record = self.checker_record_type(argument.value_start, argument.value_end)?;
+        // `T extends readonly unknown[] | []` reads the array literal as a
+        // tuple; an array literal of one record type is a list of it.
+        let record = match self.ctx.krate.types.get(record) {
+            Some(Type::Tuple(items)) => {
+                let item = *items.first()?;
+                if items.iter().any(|other| *other != item) {
+                    return None;
+                }
+                self.ctx.krate.types.intern(Type::List(item))
+            }
+            _ => record,
+        };
+        if self.literal_fills_dictionary(&[SlotUse::Argument(argument)])
+            && self.uniform_dictionary(record).is_some()
+        {
+            return None;
+        }
+        Some(record)
+    }
+
+    /// Whether the literal at `argument` holds a function whose parameters the
+    /// source leaves unchecked (`super::unchecked_params`): the literal is
+    /// reached only through `any`, and the checker's type for it promises
+    /// parameter types no caller is held to.
+    fn has_unchecked_params(&self, argument: &ArgumentUse) -> bool {
+        let span = argument.value_start..argument.value_end;
+        self.unchecked_params
+            .iter()
+            .any(|start| span.contains(start))
+    }
+
+    /// The declared object type the type parameter at `argument` extends, when
+    /// the literal there spells exactly its properties: it is then a value of
+    /// that type (`longest<L extends HasLen>({ len: 1 }, { len: 2 })`), which
+    /// already names a struct, and needs none of its own. An array of such
+    /// literals at an array of the parameter is a list of that type.
+    fn literal_bound(
+        &mut self,
+        argument: &ArgumentUse,
+        signatures: &[&TsSignature],
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        let kind = |id: TsTypeId| facts.types.get(id).map(|ty| &ty.kind);
+        let value = facts.type_id_at(
+            self.slot_path(argument.file),
+            argument.value_start,
+            argument.value_end,
+        )?;
+        signatures.iter().find_map(|signature| {
+            let mut lists = 0_usize;
+            let mut slot = signature_parameter(facts, signature, argument.index);
+            let mut literals = vec![value];
+            while let Some(TsTypeKind::Array { element, .. }) = slot.and_then(kind) {
+                slot = Some(*element);
+                lists = lists.saturating_add(1);
+                literals = literals
+                    .into_iter()
+                    .flat_map(|literal| match kind(literal) {
+                        Some(TsTypeKind::Array { element: item, .. }) => vec![*item],
+                        Some(TsTypeKind::Tuple { elements, .. }) => {
+                            elements.iter().map(|item| item.ty).collect()
+                        }
+                        _ => Vec::new(),
+                    })
+                    .collect();
+            }
+            let Some(TsTypeKind::TypeParameter {
+                constraint: Some(bound),
+                ..
+            }) = slot.and_then(kind)
+            else {
+                return None;
+            };
+            let bound = self.checker_type_spelled(*bound)?;
+            if !matches!(self.ctx.krate.types.get(bound), Some(Type::Class { .. })) {
+                return None;
+            }
+            let fields = self.contextual_record_literal_fields(bound)?;
+            let spells_it = !literals.is_empty()
+                && literals.into_iter().all(|literal| {
+                    let Some(TsTypeKind::Object(literal)) = kind(literal) else {
+                        return false;
+                    };
+                    fields.len() == literal.properties.len()
+                        && fields.iter().all(|field| {
+                            let name = self.ctx.krate.symbols.get(field.name);
+                            literal
+                                .properties
+                                .iter()
+                                .any(|property| Some(property.name.as_str()) == name)
+                        })
+                });
+            spells_it.then(|| {
+                (0..lists).fold(bound, |item, _| {
+                    self.ctx.krate.types.intern(Type::List(item))
+                })
+            })
+        })
+    }
+
+    /// Whether the literal at `argument` is an object of one value type handed
+    /// itself to a type parameter `T` that no function type of the signature
+    /// names.
+    ///
+    /// Only code spelled beside the literal reads it by its properties: a
+    /// callback the signature types with `T`. Where there is none, the callee
+    /// treats the literal as an object of any keys (`pick`, `clone`, `blank`),
+    /// and may answer one that lacks some, which a dictionary holds and a
+    /// struct of required fields does not.
+    ///
+    /// An array of such objects at a `T[]` is of the same kind when the
+    /// signature takes a `T` itself as well (`put<T>(items: T[], x: T)`): the
+    /// call has one `T`, so its literals have one representation. An array
+    /// handed whole to a `T` is not: `first<T extends readonly unknown[]>` is
+    /// given the array, and answers its objects as they are.
+    fn literal_value_stands_alone(
+        &mut self,
+        argument: &ArgumentUse,
+        signatures: &[&TsSignature],
+    ) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let Some(held) = self.checker_record_type(argument.value_start, argument.value_end) else {
+            return false;
+        };
+        let item = match self.ctx.krate.types.get(held) {
+            Some(Type::List(item)) => Some(*item),
+            Some(Type::Tuple(items)) => items
+                .split_first()
+                .filter(|(first, rest)| rest.iter().all(|item| item == *first))
+                .map(|(first, _)| *first),
+            _ => None,
+        };
+        let record = item.unwrap_or(held);
+        let one_value_type = self
+            .contextual_record_literal_fields(record)
+            .is_some_and(|fields| fields.is_empty())
+            || self.uniform_dictionary(record).is_some();
+        one_value_type
+            && signatures.iter().all(|signature| {
+                let kind_at = |index| {
+                    signature_parameter(facts, signature, index)
+                        .and_then(|slot| facts.types.get(slot))
+                        .map(|ty| &ty.kind)
+                };
+                let name = match kind_at(argument.index) {
+                    Some(TsTypeKind::TypeParameter { name, .. }) if item.is_none() => name,
+                    Some(TsTypeKind::Array { element, .. }) => {
+                        let Some(TsTypeKind::TypeParameter { name, .. }) =
+                            facts.types.get(*element).map(|ty| &ty.kind)
+                        else {
+                            return false;
+                        };
+                        let taken_itself = (0..signature.parameters.len()).any(|index| {
+                            matches!(
+                                kind_at(index),
+                                Some(TsTypeKind::TypeParameter { name: other, .. }) if other == name
+                            )
+                        });
+                        if !taken_itself {
+                            return false;
+                        }
+                        name
+                    }
+                    _ => return false,
+                };
+                let mut walked = HashSet::new();
+                !signature
+                    .parameters
+                    .iter()
+                    .any(|parameter| function_type_names(facts, parameter.ty, name, &mut walked))
+            })
+    }
+
+    /// Whether some argument in `slots` hands the literal to a callee that
+    /// takes it as an object of any keys
+    /// ([`Self::literal_value_stands_alone`]) and answers a `T` as it does:
+    /// `make<T>(value: T): T` may answer an object that lacks a property,
+    /// where the `Omit<T, K>` of another callee is a record of its own.
+    fn literal_answered_alone(&mut self, slots: &[SlotUse]) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        slots.iter().any(|slot| {
+            let SlotUse::Argument(argument) = slot else {
+                return false;
+            };
+            let callee = facts.type_id_at(
+                self.slot_path(argument.file),
+                argument.callee_start,
+                argument.callee_end,
+            );
+            callee
+                .and_then(|callee| callee_signatures(facts, callee, argument.construct, 0))
+                .is_some_and(|signatures| {
+                    signatures.iter().any(|signature| {
+                        signature_parameter(facts, signature, argument.index)
+                            .is_some_and(|slot| slot == signature.return_type)
+                    }) && self.literal_value_stands_alone(argument, &signatures)
+                })
+        })
+    }
+
+    /// Whether some declared slot in `slots` is a dictionary parameter
+    /// ([`checker_slot_is_dictionary`]).
+    fn literal_fills_dictionary(&self, slots: &[SlotUse]) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        slots.iter().any(|slot| {
+            let SlotUse::Argument(argument) = slot else {
+                return false;
+            };
+            facts
+                .type_id_at(
+                    self.slot_path(argument.file),
+                    argument.callee_start,
+                    argument.callee_end,
+                )
+                .and_then(|callee| callee_signatures(facts, callee, argument.construct, 0))
+                .is_some_and(|signatures| {
+                    signatures.iter().any(|signature| {
+                        signature_parameter(facts, signature, argument.index).is_some_and(
+                            |parameter| checker_slot_is_dictionary(facts, parameter, 0),
+                        )
+                    })
+                })
+        })
+    }
+
+    /// The dictionary holding the properties of `record` when they are all
+    /// required and share one type.
+    pub(in crate::lowering) fn uniform_dictionary(&mut self, record: TypeId) -> Option<TypeId> {
+        let fields = self.contextual_record_literal_fields(record)?;
+        let value = fields.first()?.ty;
+        if fields
+            .iter()
+            .any(|field| field.optional || field.ty != value)
+        {
+            return None;
+        }
+        let key = self.ctx.krate.types.intern(Type::String);
+        Some(self.ctx.krate.types.intern(Type::Dict(key, value)))
     }
 
     /// The path of the module that spells a slot of `file`.
@@ -1149,6 +1639,122 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// The type parameters the return types of `call`'s callee name, by their
+    /// source names: `None` without facts or a signature to read.
+    fn checker_callee_return_names(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<TypeParameterNames> {
+        use oxc::span::GetSpan as _;
+        let facts = self.ts_facts?;
+        let callee = call.callee.span();
+        let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
+        let mut names = TypeParameterNames::default();
+        for signature in callee_signatures(facts, callee, false, 0)? {
+            collect_type_parameter_names(facts, signature.return_type, &mut names, 0);
+        }
+        Some(names)
+    }
+
+    /// The property names `call`'s own arguments left to run time, of those the
+    /// checker inferred a type parameter of the callee's result as.
+    ///
+    /// `pick<T, K extends keyof T>(obj: T, keys: K[]): Pick<T, K>` handed
+    /// `keys: ("a" | "b")[]` is typed `Pick<T, "a" | "b">`, but the array says
+    /// which of the two the object holds, and `["c"] as any` says neither.
+    /// Only a list the source fixes (`named`: an array literal of names, a
+    /// tuple of them, one literal name) settles `K`.
+    pub(in crate::lowering) fn keys_left_to_run_time(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        named: &[Vec<String>],
+    ) -> Vec<String> {
+        let open = || {
+            let facts = self.ts_facts?;
+            let instance = facts.instantiation(&self.path, call.span.start, call.span.end)?;
+            let left = instance
+                .arguments
+                .iter()
+                .filter_map(|(name, ty)| {
+                    let mut keys = Vec::new();
+                    self.collect_literal_keys(*ty, &mut keys)
+                        .then_some((name, keys))
+                })
+                .filter(|(_, keys)| {
+                    !keys.is_empty()
+                        && !named.iter().any(|list| {
+                            list.iter().all(|key| keys.contains(key))
+                                && keys.iter().all(|key| list.contains(key))
+                        })
+                })
+                .collect::<Vec<_>>();
+            if left.is_empty() {
+                return None;
+            }
+            let returned = self.checker_callee_return_names(call)?;
+            let keys = left
+                .into_iter()
+                .filter(|(name, _)| returned.opaque || returned.found.contains(*name))
+                .flat_map(|(_, keys)| keys)
+                .collect();
+            Some(keys)
+        };
+        open().unwrap_or_default()
+    }
+
+    /// Whether each property of `result`, the checker's type of `call`, is one
+    /// of an object the call was given: `pick(obj, keys)` answers a part of
+    /// `obj`. The keys of `groupBy(items, keyOf)` are the callee's own, and its
+    /// result is a dictionary in the source too.
+    ///
+    /// The object counts only where the callee's return type names the type
+    /// parameter it was given for. `mapValues<T, K extends keyof T, V>(obj: T,
+    /// f: (value: T[K]) => V): Record<K, V>` answers new values under the same
+    /// keys, also where `V` happens to be the type `obj` holds.
+    pub(in crate::lowering) fn call_keeps_properties_given(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        result: TsTypeId,
+    ) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let object = |id: TsTypeId| match facts.types.get(id).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Object(object)) => Some(object),
+            _ => None,
+        };
+        let (Some(result), Some(instance)) = (
+            object(result),
+            facts.instantiation(&self.path, call.span.start, call.span.end),
+        ) else {
+            return false;
+        };
+        let answered = self.checker_callee_return_names(call);
+        instance
+            .arguments
+            .iter()
+            .filter(|(name, _)| {
+                answered
+                    .as_ref()
+                    .is_some_and(|names| names.opaque || names.found.contains(name))
+            })
+            .filter_map(|(_, given)| object(*given))
+            .any(|given| {
+                result.properties.iter().all(|kept| {
+                    let named = given.properties.iter().find(|own| own.name == kept.name);
+                    named.map_or_else(
+                        || {
+                            given
+                                .index_signatures
+                                .iter()
+                                .any(|signature| signature.value == kept.ty)
+                        },
+                        |own| own.ty == kept.ty,
+                    )
+                })
+            })
+    }
+
     /// Whether a callee adds keys of another value type to the literal at
     /// one of `slots`, which its dictionary's one value type cannot hold:
     /// [`Self::checker_merged_keys`] answers [`MergedKeys::AddOther`]
@@ -1291,13 +1897,8 @@ impl ModuleBuilder<'_> {
             &mut self.empty_literal_lowering,
             super::EmptyLiteralLowering::NoFieldRecord,
         );
-        let previous_uniform = std::mem::replace(
-            &mut self.uniform_literal_lowering,
-            super::UniformLiteralLowering::OwnRecord,
-        );
         let lowered = self.lower_respelled_annotation(&text, start, end);
         self.empty_literal_lowering = previous_empty;
-        self.uniform_literal_lowering = previous_uniform;
         let lowered = lowered.filter(|ty| {
             self.ctx.krate.erasures.len() == records_before
                 && !self.type_mentions_never(*ty)
@@ -1586,35 +2187,47 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the checker types the expression at `start..end` as a
-    /// primitive: a string, number, boolean or bigint, a literal of one, or a
-    /// union of those. `false` without checker facts.
-    fn checker_types_primitive(&self, start: u32, end: u32) -> bool {
-        let Some(facts) = self.ts_facts else {
-            return false;
-        };
-        let Some(id) = facts.type_id_at(&self.path, start, end) else {
-            return false;
-        };
-        checker_type_is_primitive(facts, id, 0)
+    /// Whether each expression in `spans` is held as the checker types it: a
+    /// primitive ([`checker_type_is_primitive`]), or an instance of a class
+    /// the program declares, which is one struct wherever it is. `false`
+    /// without checker facts.
+    fn checker_types_held(&mut self, spans: &[(u32, u32)]) -> bool {
+        spans.iter().all(|&(start, end)| {
+            let Some(facts) = self.ts_facts else {
+                return false;
+            };
+            let Some(id) = facts.type_id_at(&self.path, start, end) else {
+                return false;
+            };
+            checker_type_is_primitive(facts, id, 0) || self.checker_type_is_own_class(facts, id)
+        })
     }
 
-    /// [`Self::checker_record_type`] with a literal whose values share one
-    /// type lowered as its own record struct, not a dictionary
-    /// (`uniform_literal_lowering`). `None` when it still lowers to something
-    /// else than a record.
+    /// Whether the checker type `id` is a class the program declares.
+    fn checker_type_is_own_class(&mut self, facts: &TsTypeFacts, id: TsTypeId) -> bool {
+        let Some(TsTypeKind::Named { symbol, .. }) = facts.types.get(id).map(|ty| &ty.kind) else {
+            return false;
+        };
+        let is_declared = symbol
+            .declaration
+            .as_ref()
+            .is_some_and(|declaration| !is_lib_file(&declaration.file));
+        is_declared
+            && self.checker_type_spelled(id).is_some_and(|ty| {
+                matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
+                    if self.class_by_symbol(*name).is_some())
+            })
+    }
+
+    /// [`Self::checker_record_type`] when it is a record struct; `None` when
+    /// the checker's type lowers to something else.
     pub(in crate::lowering) fn checker_own_record_type(
         &mut self,
         start: u32,
         end: u32,
     ) -> Option<TypeId> {
-        let previous = std::mem::replace(
-            &mut self.uniform_literal_lowering,
-            super::UniformLiteralLowering::OwnRecord,
-        );
-        let record = self.checker_record_type(start, end);
-        self.uniform_literal_lowering = previous;
-        record.filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
+        self.checker_record_type(start, end)
+            .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
     }
 
     /// The checker's type for the binding at `start..end`, lowered with
@@ -1860,8 +2473,10 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let saved_facts = self.ts_facts.take();
+        let nested = std::mem::replace(&mut self.type_origin, TypeOrigin::Respelled);
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.ts_type_to_hir(&alias.type_annotation).ok();
+        self.type_origin = nested;
         self.ts_facts = saved_facts;
         let anchor = self.span(start, end);
         for record in self.ctx.krate.erasures.iter_mut().skip(records_before) {
@@ -1940,8 +2555,19 @@ impl Respeller<'_, '_> {
                 return Some(text);
             }
         }
+        // A recursive alias has no finite structure to spell: its name is the
+        // reference back to it.
+        if let Some(alias) = ty.alias.as_ref().filter(|alias| {
+            self.is_recursive(&alias.symbol)
+                && self.builder.type_name_visible(&alias.symbol)
+                && !self.declares(&alias.symbol)
+        }) && let Some(text) = self.named(&alias.symbol.name, &alias.type_arguments, next)
+        {
+            return Some(text);
+        }
         keyword(&ty.kind)
             .map(str::to_owned)
+            .or_else(|| self.declared_object(ty, next))
             .or_else(|| self.structure(&ty.kind, next))
             .or_else(|| {
                 let alias = ty.alias.as_ref()?;
@@ -1950,6 +2576,35 @@ impl Respeller<'_, '_> {
                 }
                 self.named(&alias.symbol.name, &alias.type_arguments, next)
             })
+    }
+
+    /// Whether `symbol` is an alias that refers to itself
+    /// (`crate::recursive_aliases`).
+    fn is_recursive(&self, symbol: &TsSymbolRef) -> bool {
+        symbol.declaration.as_ref().is_some_and(|declaration| {
+            !is_lib_file(&declaration.file)
+                && self.builder.ctx.module_graph.recursive_aliases().declares(
+                    &ModuleKey::of_path(&declaration.file),
+                    declaration.start..declaration.end,
+                )
+        })
+    }
+
+    /// The name of the object type `ty` was declared under (`type Point = {
+    /// x: number }`), which is the struct that alias lowers to. Spelled by its
+    /// properties it would be a second struct of the same shape.
+    fn declared_object(&self, ty: &TsType, depth: usize) -> Option<String> {
+        let alias = ty.alias.as_ref()?;
+        let name = alias.symbol.name.as_str();
+        (self.records
+            && matches!(ty.kind, TsTypeKind::Object(_))
+            && self.builder.type_name_visible(&alias.symbol)
+            && !self.declares(&alias.symbol)
+            && self
+                .builder
+                .interfaces
+                .contains(&self.builder.types.qualify(name)))
+        .then(|| self.named(name, &alias.type_arguments, depth))?
     }
 
     /// Whether `symbol`'s declaration encloses the annotation being re-spelled.
@@ -1984,7 +2639,7 @@ impl Respeller<'_, '_> {
             TsTypeKind::Union {
                 members,
                 enum_symbol: None,
-            } => self.joined(members, " | ", depth),
+            } => self.union(members, depth),
             TsTypeKind::Intersection(members) => self.joined(members, " & ", depth),
             TsTypeKind::TypeParameter { name, is_this, .. } => self.type_parameter(name, *is_this),
             TsTypeKind::Array { element, readonly } => {
@@ -2039,6 +2694,107 @@ impl Respeller<'_, '_> {
         }
     }
 
+    /// A union, its arms of one shape spelled once where an object literal is
+    /// among them.
+    ///
+    /// `[{ a: 1, b: 1 }, { a: 1, b: 2 }] as const` holds `{ a: 1; b: 1 } |
+    /// { a: 1; b: 2 }` to the checker: one record of two numbers, whose
+    /// values it knows. Spelled as written, each arm would be a struct of its
+    /// own. Arms that declare other members than each other stay apart, and
+    /// so does a declared union (`{ kind: "a" } | { kind: "b" }`), whose arms
+    /// are the types the program names.
+    fn union(&self, members: &[TsTypeId], depth: usize) -> Option<String> {
+        let shapes = members
+            .iter()
+            .map(|&member| {
+                self.plain_object(member)
+                    .filter(|_| self.records)
+                    .and_then(|object| self.widened_record(object, depth))
+            })
+            .collect::<Vec<_>>();
+        let is_literal = |member: &TsTypeId| {
+            self.plain_object(*member).is_some_and(|object| {
+                object
+                    .symbol
+                    .as_ref()
+                    .is_some_and(TsSymbolRef::is_object_literal)
+            })
+        };
+        let mut arms = Vec::<String>::new();
+        for (&member, shape) in members.iter().zip(&shapes) {
+            let same_shape = || {
+                members
+                    .iter()
+                    .zip(&shapes)
+                    .filter(|(_, other)| *other == shape)
+                    .map(|(other, _)| other)
+            };
+            let text = match shape {
+                Some(widened) if same_shape().count() > 1 && same_shape().any(is_literal) => {
+                    widened.clone()
+                }
+                _ => self.respell(member, depth)?,
+            };
+            if !arms.contains(&text) {
+                arms.push(text);
+            }
+        }
+        if let [only] = arms.as_slice() {
+            return Some(only.clone());
+        }
+        Some(
+            arms.iter()
+                .map(|arm| format!("({arm})"))
+                .collect::<Vec<_>>()
+                .join(" | "),
+        )
+    }
+
+    /// [`Self::plain_record`] with each literal property type widened to its
+    /// primitive.
+    fn widened_record(&self, object: &TsObjectType, depth: usize) -> Option<String> {
+        let members = object
+            .properties
+            .iter()
+            .map(|property| {
+                let key = Self::property_key(property)?;
+                let ty = match self.widened_primitive(property.ty) {
+                    Some(primitive) => primitive.to_owned(),
+                    None => self.property_type(property, &key, depth)?,
+                };
+                let optional = if property.optional { "?" } else { "" };
+                Some(format!("{key}{optional}: {ty};"))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (!members.is_empty()).then(|| format!("{{ {} }}", members.join(" ")))
+    }
+
+    /// The primitive that literal type `id`, or each arm of a union of them,
+    /// belongs to.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: only a literal type widens to a primitive"
+    )]
+    fn widened_primitive(&self, id: TsTypeId) -> Option<&'static str> {
+        match &self.facts.types.get(id)?.kind {
+            TsTypeKind::StringLiteral(_) => Some("string"),
+            TsTypeKind::NumberLiteral(_) => Some("number"),
+            TsTypeKind::BooleanLiteral(_) => Some("boolean"),
+            TsTypeKind::BigIntLiteral(_) => Some("bigint"),
+            TsTypeKind::Union {
+                members,
+                enum_symbol: None,
+            } => {
+                let (first, rest) = members.split_first()?;
+                let primitive = self.widened_primitive(*first)?;
+                rest.iter()
+                    .all(|member| self.widened_primitive(*member) == Some(primitive))
+                    .then_some(primitive)
+            }
+            _ => None,
+        }
+    }
+
     /// Members joined by `separator`, each parenthesised so precedence survives.
     fn joined(&self, members: &[TsTypeId], separator: &str, depth: usize) -> Option<String> {
         let parts = members
@@ -2071,13 +2827,13 @@ impl Respeller<'_, '_> {
 
     /// A type parameter in scope.
     ///
-    /// The polymorphic `this` is declined: Smelt's own rule lowers it to the
-    /// enclosing class (`TSThisType` in `ty/annotations.rs`), and where no
-    /// class encloses the annotation the checker's class name is not
-    /// guaranteed to resolve to the same declaration in this scope.
+    /// The polymorphic `this` is spelled as itself inside a class, where its
+    /// annotation lowers (`lowering/this_types.rs`), and declined elsewhere:
+    /// the checker's class name is not guaranteed to resolve to the same
+    /// declaration in this scope.
     fn type_parameter(&self, name: &str, is_this: bool) -> Option<String> {
         if is_this {
-            return None;
+            return self.builder.this_type.as_ref().map(|_| "this".to_owned());
         }
         self.builder.types.param_type(name).map(|_| name.to_owned())
     }
@@ -2338,7 +3094,7 @@ fn callee_signatures(
     callee: TsTypeId,
     construct: bool,
     depth: usize,
-) -> Option<Vec<&smelt_ts_model::model::TsSignature>> {
+) -> Option<Vec<&TsSignature>> {
     if depth > 4 {
         return None;
     }
@@ -2367,6 +3123,53 @@ struct TypeParameterNames {
     /// Whether some part is a type the facts do not spell out, which may name
     /// any of them.
     opaque: bool,
+    /// The types walked already: a library's types share most of their parts.
+    walked: HashSet<TsTypeId>,
+}
+
+/// Whether the slot the checker types `id` holds a function whose signature
+/// names the type parameter `name`, or one the facts do not spell out.
+/// `walked` are the types looked into already.
+fn function_type_names(
+    facts: &TsTypeFacts,
+    id: TsTypeId,
+    name: &str,
+    walked: &mut HashSet<TsTypeId>,
+) -> bool {
+    if !walked.insert(id) {
+        return false;
+    }
+    let names = |signature: &TsSignature| {
+        let mut found = TypeParameterNames::default();
+        for parameter in &signature.parameters {
+            collect_type_parameter_names(facts, parameter.ty, &mut found, 0);
+        }
+        collect_type_parameter_names(facts, signature.return_type, &mut found, 0);
+        found.opaque || found.found.contains(name)
+    };
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Object(object)) => {
+            object
+                .call_signatures
+                .iter()
+                .chain(&object.construct_signatures)
+                .any(names)
+                || object
+                    .properties
+                    .iter()
+                    .any(|property| function_type_names(facts, property.ty, name, walked))
+        }
+        Some(TsTypeKind::Named {
+            call_signatures, ..
+        }) => call_signatures.iter().any(names),
+        Some(TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members)) => members
+            .iter()
+            .any(|member| function_type_names(facts, *member, name, walked)),
+        Some(TsTypeKind::Array { element, .. }) => {
+            function_type_names(facts, *element, name, walked)
+        }
+        _ => false,
+    }
 }
 
 /// Collect into `names` the type parameters `id` names, structurally.
@@ -2383,6 +3186,9 @@ fn collect_type_parameter_names(
         names.opaque = true;
         return;
     };
+    if !names.walked.insert(id) {
+        return;
+    }
     // An alias names its arguments whether or not the expansion still does:
     // `Record<K, V>` over a free `K` expands to an object with no member.
     let alias_arguments = ty
@@ -2392,8 +3198,7 @@ fn collect_type_parameter_names(
     for argument in alias_arguments {
         collect_type_parameter_names(facts, *argument, names, depth + 1);
     }
-    let signature = |signature: &smelt_ts_model::model::TsSignature,
-                     into: &mut TypeParameterNames| {
+    let signature = |signature: &TsSignature, into: &mut TypeParameterNames| {
         for parameter in &signature.parameters {
             collect_type_parameter_names(facts, parameter.ty, into, depth + 1);
         }
@@ -2468,7 +3273,7 @@ fn collect_type_parameter_names(
 /// signature declares no parameter for it.
 fn signature_parameter(
     facts: &TsTypeFacts,
-    signature: &smelt_ts_model::model::TsSignature,
+    signature: &TsSignature,
     index: usize,
 ) -> Option<TsTypeId> {
     let last = signature.parameters.len().checked_sub(1)?;
@@ -2545,6 +3350,44 @@ fn checker_slot_shares(facts: &TsTypeFacts, ty: TsTypeId, depth: usize) -> bool 
             .iter()
             .all(|element| checker_slot_shares(facts, element.ty, depth + 1)),
         TsTypeKind::Named { .. } | TsTypeKind::Intersection(_) | TsTypeKind::Truncated => false,
+    }
+}
+
+/// The type parameter the slot the checker types `id` is, or holds as an array
+/// or union member: the value handed to the slot decides it.
+fn checker_slot_parameter(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> Option<&str> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    match &facts.types.get(id)?.kind {
+        TsTypeKind::TypeParameter { name, .. } => Some(name),
+        TsTypeKind::Array { element, .. } => checker_slot_parameter(facts, *element, depth + 1),
+        TsTypeKind::Union { members, .. } => members
+            .iter()
+            .find_map(|member| checker_slot_parameter(facts, *member, depth + 1)),
+        _ => None,
+    }
+}
+
+/// Whether a slot the checker types `id` is a dictionary: an object type of
+/// index signatures only (`Record<string, V>`), a type parameter extending
+/// one, or an optional one.
+fn checker_slot_is_dictionary(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Object(object)) => {
+            object.properties.is_empty() && !object.index_signatures.is_empty()
+        }
+        Some(TsTypeKind::TypeParameter {
+            constraint: Some(constraint),
+            ..
+        }) => checker_slot_is_dictionary(facts, *constraint, depth + 1),
+        Some(TsTypeKind::Union { members, .. }) => members
+            .iter()
+            .any(|member| checker_slot_is_dictionary(facts, *member, depth + 1)),
+        _ => false,
     }
 }
 
@@ -2709,6 +3552,23 @@ const fn keyword(kind: &TsTypeKind) -> Option<&'static str> {
         | TsTypeKind::Deferred(_)
         | TsTypeKind::Truncated => return None,
     })
+}
+
+/// The literals checker type `id` is, or `None` when it admits anything else.
+/// The absence an optional property adds is no value of it.
+fn checker_literals(facts: &TsTypeFacts, id: TsTypeId) -> Option<Vec<smelt_hir::Literal>> {
+    match &facts.types.get(id)?.kind {
+        TsTypeKind::StringLiteral(text) => Some(vec![smelt_hir::Literal::String(text.clone())]),
+        TsTypeKind::NumberLiteral(value) => Some(vec![smelt_hir::Literal::Float(*value)]),
+        TsTypeKind::BooleanLiteral(value) => Some(vec![smelt_hir::Literal::Bool(*value)]),
+        TsTypeKind::Undefined | TsTypeKind::Null => Some(Vec::new()),
+        TsTypeKind::Union { members, .. } => members
+            .iter()
+            .map(|member| checker_literals(facts, *member))
+            .collect::<Option<Vec<_>>>()
+            .map(|literals| literals.concat()),
+        _ => None,
+    }
 }
 
 /// Whether `name` is a plain identifier (checker-internal names like `__type` are not spelled).
@@ -2928,7 +3788,7 @@ fn is_empty_object(object: &TsObjectType) -> bool {
 /// D`). Such a callee adds keys to the object it is handed.
 fn signature_extends_parameter(
     facts: &TsTypeFacts,
-    signature: &smelt_ts_model::model::TsSignature,
+    signature: &TsSignature,
     parameter: TsTypeId,
 ) -> bool {
     matches!(

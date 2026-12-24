@@ -41,7 +41,7 @@ fn describe_items (FuncId(0)) -> String
     %9 = copy %7 < move %8
     switch move %9 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %7]
+    %2 = copy %0[copy %7]!inb
     switch copy %2.field14 ? bb5 : bb6
   bb3:
     %7 = copy %7 + 1
@@ -49,7 +49,7 @@ fn describe_items (FuncId(0)) -> String
   bb4:
     %14 = "" + move %1
     %15 = move %14 + ":"
-    %16 = copy %0[1.0]
+    %16 = copy %0[1.0]!inb
     %17 = move %15 + copy %16.field13
     %18 = move %17 + ":"
     %19 = len move %0

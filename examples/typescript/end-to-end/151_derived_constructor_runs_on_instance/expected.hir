@@ -45,7 +45,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #16: None = @38(console_log)
     #17: None = call #16(#15)
     #18: String = "/api"
-    #19: App<Float> = new App<#41 = type 4>(#18)
+    #19: App<Float> = new App<#44 = type 4>(#18)
     #20: App<Float> = %1
     #21: fn(String) -> Float = #20.add
     #22: App<Float> = %1
@@ -133,7 +133,7 @@ module examples/typescript/end-to-end/151_derived_constructor_runs_on_instance/i
     #104: String = #103.label
     #105: None = @45(console_log)
     #106: None = call #105(#104)
-    #107: RoutedApp<Float> = new RoutedApp<#41 = type 4>()
+    #107: RoutedApp<Float> = new RoutedApp<#44 = type 4>()
     #108: RoutedApp<Float> = %6
     #109: fn(String) -> Router<Float> = #108.on_error
     #110: RoutedApp<Float> = %6
@@ -190,9 +190,9 @@ interned types
   t5 = fn(String) -> Float
   t6 = fn(String) -> String
   t7 = E
-  t8 = None
-  t9 = fn(Float) -> None
-  t10 = Bool
+  t8 = Bool
+  t9 = None
+  t10 = fn(Float) -> None
   t11 = fn() -> Float
   t12 = T
   t13 = E
@@ -201,12 +201,12 @@ interned types
   t16 = fn() -> String
   t17 = E
   t18 = SmartGreeter
-  t19 = App
+  t19 = App<Float>
   t20 = PlainApp
   t21 = DoubleTally
   t22 = Point4
   t23 = FromThree
-  t24 = RoutedApp
+  t24 = RoutedApp<Float>
   t25 = Greeter
   t26 = AppBase<E>
   t27 = App<E>
@@ -220,9 +220,7 @@ interned types
   t35 = Named
   t36 = RoutedApp<E>
   t37 = Router<E>
-  t38 = App<Float>
-  t39 = AppBase<Float>
-  t40 = Labelled<Float>
-  t41 = RoutedApp<Float>
-  t42 = Router<Float>
-  t43 = fn(String) -> Router<Float>
+  t38 = AppBase<Float>
+  t39 = Labelled<Float>
+  t40 = Router<Float>
+  t41 = fn(String) -> Router<Float>

@@ -15,8 +15,8 @@
 //!
 //! # The rule
 //!
-//! A *live record* is a non-generic object shape (an `interface` or an object
-//! type literal) emitted as a reference record. It gets an
+//! A *live record* is an object shape (an `interface` or an object type
+//! literal) emitted as a reference record. It gets an
 //! `impl SmeltLiveObject` ([`FunctionEmitter::live_object_impl_text`]), and
 //! every erasure of it is `SmeltObject::smelt_live_view`: an erased object
 //! whose store is linked to the record's own cell
@@ -52,11 +52,12 @@
 //! - A **callable object** (a shape with a call signature) crosses an erased
 //!   slot as a function value carrying its properties
 //!   (`emitter::callable_object`), not as an object view.
+//! - A **generic** record no value of which is also a typed dictionary keeps
+//!   the snapshot view in an `unknown` slot, and its typed comparisons. One
+//!   that is (passed as `Record<string, T>`, or built from one) is live, and
+//!   its impl carries the declaration's type parameters.
 //! - A shape with a **getter-backed property** keeps its by-value struct,
 //!   the only representation that stores an accessor.
-//! - A **generic** record is seen live by a typed dictionary (its impl
-//!   carries the declaration's type parameters) and keeps the snapshot view in
-//!   an `unknown` slot.
 //! - A **value** record (never written, compared or shared) has no identity to
 //!   share and stays a by-value struct; `classify` lifts it when one of its
 //!   values reaches a slot that could observe one.
@@ -68,7 +69,8 @@ use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::rust::RustExpr;
 
 /// The live records of a program (see the module docs): every non-generic
-/// object shape among `reference_classes`, in a program that carries the
+/// object shape among `reference_classes`, and every generic one a value of
+/// which is also a typed dictionary, in a program that carries the
 /// erased runtime and JavaScript strings its views are written in.
 pub(crate) fn live_records(
     mir: &Mir,
@@ -79,10 +81,14 @@ pub(crate) fn live_records(
     if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
         return std::collections::HashSet::new();
     }
+    let mut dictionaries = map_viewed_classes(mir, reference_classes, demand);
+    let flows = crate::dict_adoption::record_flows(mir);
+    dictionaries.extend(flows.adopters);
+    dictionaries.extend(flows.read_as_dictionaries);
     mir.interfaces
         .iter()
         .filter(|interface| {
-            interface.type_params.is_empty()
+            (interface.type_params.is_empty() || dictionaries.contains(&interface.name))
                 && reference_classes.contains(&interface.name)
                 && crate::classes::find_class(mir, interface.name).is_none()
                 && !crate::classify::is_callable_shape(mir, interface)
@@ -92,16 +98,15 @@ pub(crate) fn live_records(
         .collect()
 }
 
-/// The classes and generic shapes some value of which is read as a typed dictionary: passed to a
+/// The classes and generic shapes some value of which is read as a typed
+/// dictionary: passed to a
 /// parameter `o: { v?: number }`, an object type written in place whose
 /// properties have one type.
 ///
 /// Such a dictionary shows the instance's own properties and nothing of its
 /// prototype, so the instance is a live view under it exactly as a live record
 /// is, where its erasure to `unknown` keeps the snapshot (the module docs). A
-/// class with an accessor keeps it here too: the view reads stored fields. A
-/// generic shape is one for the same reason: its impl erases and restores its
-/// type parameters' values by their own conversions, whatever type a use has.
+/// class with an accessor keeps it here too: the view reads stored fields.
 pub(crate) fn map_viewed_classes(
     mir: &Mir,
     reference_classes: &std::collections::HashSet<Symbol>,
@@ -253,12 +258,19 @@ fn erased_value_fits(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
     }
 }
 
-/// [`erased_value_fits`] with an optional's one absence: `null` is no value of
-/// `T | undefined`.
+/// [`erased_value_fits`] with a type's one absence: `null` is no value of
+/// `T | undefined`, and nothing but it is one of `undefined`.
 pub(crate) fn erased_value_is(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
+    if let Some(Type::None(absence)) = mir.types.get(ty) {
+        let absent = crate::stray_storage::absent_text(*absence);
+        return Some(format!("matches!({value}, {absent})"));
+    }
     let Some(Type::Optional(inner, absence)) = mir.types.get(ty) else {
         return erased_value_fits(mir, value, ty);
     };
+    if matches!(mir.types.get(*inner), Some(Type::None(own)) if own == absence) {
+        return erased_value_is(mir, value, *inner);
+    }
     erased_value_is(mir, value, *inner).map(|fits| {
         format!(
             "(matches!({value}, {}) || {fits})",
@@ -336,6 +348,21 @@ impl FunctionEmitter<'_> {
                 .all(|held| {
                     crate::generic_bindings::injects(self.mir, self.function.language, held, *value)
                 })
+    }
+
+    /// Whether a value of type `source` is the same object at `target` because
+    /// one of them is a record and the other a dictionary of its properties, or
+    /// both are lists of such: the record adopts the dictionary, the dictionary
+    /// views the record, and the lists are linked (`crate::list_links`).
+    pub(in crate::emitter) fn is_one_object_at(&self, source: TypeId, target: TypeId) -> bool {
+        match (self.mir.types.get(source), self.mir.types.get(target)) {
+            (Some(Type::List(from)), Some(Type::List(to))) => self.is_one_object_at(*from, *to),
+            (Some(Type::Class { .. }), Some(Type::Dict(..))) => self.map_view_fits(source, target),
+            (Some(Type::Dict(..)), Some(Type::Class { .. })) => {
+                self.is_live_record_type(target) && self.map_view_fits(target, source)
+            }
+            _ => false,
+        }
     }
 
     /// Whether `ty` is a live record type.

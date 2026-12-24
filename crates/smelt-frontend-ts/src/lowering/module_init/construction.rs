@@ -26,6 +26,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
         excluded_modules: Vec<String>,
     ) -> Self {
         let module_key = ctx.module_key(&path);
+        let recursive_literals = ctx
+            .module_graph
+            .recursive_aliases()
+            .literals_of(&module_key);
         let type_alias_fields = ctx.type_alias_fields.clone();
         let interface_extends = ctx.interface_extends.clone();
         let interface_index_values = ctx.interface_index_values.clone();
@@ -62,11 +66,13 @@ impl<'ctx> ModuleBuilder<'ctx> {
             ),
             types: TypeScope::new(type_alias_fields, callable_fields, callable_object_aliases),
             current_class: None,
+            this_type: None,
             static_initializer_class: None,
             stage: super::super::Stage::Items,
             unmarked_bindings: std::collections::BTreeSet::new(),
             enums_by_symbol: HashMap::new(),
             static_method_this: None,
+            super_setters: HashMap::new(),
             class_static_blocks: HashMap::new(),
             lowering_evaluation_statics: None,
             fn_ctx: FnCtx::default(),
@@ -82,6 +88,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             hoisted_return_signatures: HashSet::new(),
             unchecked_params: HashSet::new(),
             function_names: HashMap::new(),
+            required_members: crate::lowering::assertion_views::RequiredMembers::default(),
             test_counts_assertions: false,
             test_plan: crate::lowering::testing::TestPlanBuilder::default(),
             defining_local_functions: Vec::new(),
@@ -106,9 +113,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
             enum_folding_scope: None,
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
-            uniform_literal_lowering: super::super::UniformLiteralLowering::Dictionary,
             empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
-            union_arm_literal: None,
+            recursive_literals,
+            type_origin: super::super::TypeOrigin::Module,
             checked_early_reads: HashSet::new(),
             assignment_proofs: crate::lowering::absent_reads::AssignmentProofs::default(),
             unproven_reads: HashMap::new(),

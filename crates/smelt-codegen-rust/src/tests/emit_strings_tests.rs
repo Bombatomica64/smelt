@@ -178,24 +178,26 @@ fn keeps_unknown_conditionals_erased_before_string_compatible_fallbacks() {
 const value: unknown = 1;
 const fallback: Date = new Date();
 const selected: unknown = value ? value : fallback;
+console.log(selected);
 ",
     );
 
     assert_eq!(
         rust_fn(&source, "main"),
-        r"fn main() {
+        r#"fn main() {
 let mut selected: SmeltUnknown;
 let value: SmeltUnknown = SmeltUnknown::Number(1.0 as f64);
 let _smelt_tmp_3: i64 = smelt_date_now();
 let fallback: SmeltDate = SmeltDate::new((_smelt_tmp_3) as f64);
 let _smelt_tmp_5: bool = match value.clone() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
 let selected: SmeltUnknown = if _smelt_tmp_5 { value } else { fallback.clone().into_smelt_unknown() };
+let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&selected))); };
 return;
-}"
+}"#
     );
 }
 
-/// A `number` shift is int32 (`ToInt32(a)` by `ToUint32(b) & 31`); a `bigint` shift is the unbounded, fallible runtime shift.
+/// A `number` shift is int32 (`ToInt32(a)` by `ToUint32(b) & 31`), and Rust's own on a proven integer; a `bigint` shift is the unbounded, fallible runtime shift.
 #[test]
 fn emits_radix_to_string_and_numeric_shift_surface() {
     let source = source_for(
@@ -206,6 +208,7 @@ const right = left >> 1n;
 const pivot = (4 + 10) >>> 1;
 const numberLeft = 1 << 31;
 const numberRight = -8 >> 1;
+console.log(pivot, numberLeft, numberRight);
 function shiftRaw(raw: bigint): bigint {
   return raw >> 1n;
 }
@@ -214,7 +217,7 @@ function shiftRaw(raw: bigint): bigint {
 
     assert_eq!(
         [rust_fn(&source, "shift_raw"), rust_fn(&source, "main")].join("\n\n"),
-        r"fn shift_raw(raw: ::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
+        r#"fn shift_raw(raw: ::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: ::num_bigint::BigInt = smelt_bigint_shr(&raw, &::num_bigint::BigInt::from(1_i64))?;
 return Ok(_smelt_tmp_1);
 }
@@ -223,24 +226,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 let binary: JsString;
 let left: ::num_bigint::BigInt;
 let right: ::num_bigint::BigInt;
-let pivot: f64;
+let pivot: usize;
 let number_left: f64;
-let number_right: f64;
-let _smelt_tmp_9: f64;
-let _smelt_tmp_12: f64;
+let number_right: i64;
+let _smelt_tmp_9: usize;
+let _smelt_tmp_12: i64;
+let _smelt_tmp_15: f64;
+let _smelt_tmp_16: f64;
 let _smelt_tmp_6: JsString = smelt_bigint_to_string_radix(&::num_bigint::BigInt::from(10_i64), 2.0).map(JsString::from).map(JsString::from)?;
 binary = _smelt_tmp_6;
 let _smelt_tmp_7: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(8_i64))?;
 left = _smelt_tmp_7;
 let _smelt_tmp_8: ::num_bigint::BigInt = smelt_bigint_shr(&left, &::num_bigint::BigInt::from(1_i64))?;
 right = _smelt_tmp_8;
-_smelt_tmp_9 = 4.0 + 10.0;
-pivot = { let smelt_shift_value = (_smelt_tmp_9 as f64).trunc(); let smelt_shift_value = if smelt_shift_value.is_finite() { smelt_shift_value.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; let smelt_shift_count = (1.0 as f64).trunc(); let smelt_shift_count = if smelt_shift_count.is_finite() { smelt_shift_count.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; (smelt_shift_value >> (smelt_shift_count & 31)) as f64 };
+_smelt_tmp_9 = 14;
+pivot = _smelt_tmp_9 >> 1;
 number_left = ((({ let smelt_int32_v = (1.0 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shl({ let smelt_uint32_v = (31.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
-_smelt_tmp_12 = -8.0;
-number_right = ((({ let smelt_int32_v = (_smelt_tmp_12 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shr({ let smelt_uint32_v = (1.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
+_smelt_tmp_12 = -8;
+number_right = _smelt_tmp_12 >> 1;
+_smelt_tmp_15 = pivot as f64;
+_smelt_tmp_16 = number_right as f64;
+let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(number_left), smelt_console_number(_smelt_tmp_16))); };
 return Ok(());
-}"
+}"#
     );
 }
 
@@ -342,7 +350,7 @@ export function run(): unknown[] {
     assert_eq!(
         rust_fn(&source, "run"),
         r#"fn run() -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items }));
+let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items });
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 (match closure_arg_0.clone() { SmeltUnknown::String(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number(smelt_function_length(&smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, "length") { SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key("__smelt_call") => SmeltUnknown::Number(smelt_function_length(&SmeltUnknown::Object(smelt_map))), smelt_value => smelt_value }, smelt_value => smelt_get_unknown_field(&smelt_value, "length") }).clone()
 });
@@ -365,7 +373,7 @@ const flags = words.map(word => word.startsWith("a"));
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let words: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items }));
+let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items });
 let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
 let _smelt_tmp_2: JsString = JsString::from("a");
 let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
@@ -446,7 +454,6 @@ let _smelt_tmp_4: f64 = index + 1.0;
 let next_p: Option<JsString> = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_4; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
 let _smelt_tmp_5: bool = next_p.is_none();
 let _smelt_tmp_6: bool = if _smelt_tmp_5 { !(p.clone()).is_empty() } else { false };
-let mut _smelt_tmp_7: bool = false;
 if _smelt_tmp_6 {
 _smelt_tmp_8 = p.index_of(&JsString::from("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
 _smelt_tmp_9 = p.len() as f64;

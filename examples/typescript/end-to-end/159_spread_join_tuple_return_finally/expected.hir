@@ -47,30 +47,32 @@ module examples/typescript/end-to-end/159_spread_join_tuple_return_finally/input
     #29: Unknown = json_parse #28
     #30: Unknown = #29.max_age
     #31: Float = 0.0
-    #32: Float = BitOr #30, #31
-    #33: String = "{"maxAge": "7"}"
-    #34: Unknown = json_parse #33
-    #35: Unknown = #34.max_age
-    #36: Float = 0.0
-    #37: Float = BitOr #35, #36
-    #38: None = @17(console_log)
-    #39: None = call #38(#32, #37)
-    #40: fn() -> Future<None> = @4(finally_then_catch)
-    #41: Future<None> = call #40()
-    #42: None = async_spawn_local(#41)
-    #43: Future<None> = async_exit_drain()
-    #44: None = await #43
+    #32: Unknown = primitive_cast_numeric_primitive #30
+    #33: Float = BitOr #32, #31
+    #34: String = "{"maxAge": "7"}"
+    #35: Unknown = json_parse #34
+    #36: Unknown = #35.max_age
+    #37: Float = 0.0
+    #38: Unknown = primitive_cast_numeric_primitive #36
+    #39: Float = BitOr #38, #37
+    #40: None = @17(console_log)
+    #41: None = call #40(#33, #39)
+    #42: fn() -> Future<None> = @4(finally_then_catch)
+    #43: Future<None> = call #42()
+    #44: None = async_spawn_local(#43)
+    #45: Future<None> = async_exit_drain()
+    #46: None = await #45
   stmts
     s0: #8
     s1: let %0: Float = #13
     s2: let %1: Optional<Accept> = #15
     s3: #27
-    s4: #39
-    s5: #42
-    s6: #44
+    s4: #41
+    s5: #44
+    s6: #46
   async state machine
     states [state0, state1]
-    suspend #44 on #43 -> state45
+    suspend #46 on #45 -> state47
 
 interned types
   t0 = String
@@ -105,7 +107,7 @@ interned types
   t29 = fn(Float) -> Float
   t30 = async fn() -> Future<None>
   t31 = RegExp
-  t32 = Optional<String>
-  t33 = fn(Optional<Dict<String, String>>) -> String
-  t34 = fn(String) -> (Float, Optional<Accept>)
+  t32 = fn(Optional<Dict<String, String>>) -> String
+  t33 = fn(String) -> (Float, Optional<Accept>)
+  t34 = Optional<String>
   t35 = fn() -> Future<None>

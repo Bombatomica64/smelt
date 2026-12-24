@@ -527,6 +527,46 @@ pub(crate) fn cargo_run_manifest(manifest: &Path) -> TestResult<String> {
     run_generated_crate(&mut Command::new("cargo"), manifest)
 }
 
+/// Like [`cargo_run_manifest`], returning stdout and stderr.
+pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String, String)> {
+    run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
+}
+
+/// Replaces `from`, which must be there once, in the generated `main.rs` of
+/// the crate in `dist`.
+pub(crate) fn edit_generated_main(dist: &Path, from: &str, to: &str) -> TestResult {
+    let main = dist.join("src/main.rs");
+    let text = fs::read_to_string(&main)?;
+    ensure_eq(
+        &text.matches(from).count(),
+        &1,
+        format!("`{from}` in {}", main.display()),
+    )?;
+    fs::write(main, text.replacen(from, to, 1))?;
+    Ok(())
+}
+
+/// Makes the thread that writes waiting Python prints sleep for a minute, so
+/// that a print the program itself should have written stays unwritten.
+pub(crate) fn hold_print_flusher_back(dist: &Path) -> TestResult {
+    edit_generated_main(
+        dist,
+        "::std::time::Duration = ::std::time::Duration::from_millis(1);",
+        "::std::time::Duration = ::std::time::Duration::from_secs(60);",
+    )
+}
+
+/// Builds the generated crate `manifest` and hands the path of its binary to
+/// `check`, for a test that runs it in more than one way.
+pub(crate) fn with_generated_binary(
+    manifest: &Path,
+    check: impl FnOnce(&Path) -> TestResult,
+) -> TestResult {
+    // `_build` holds the build slot until the runs are over.
+    let (binary, _build) = build_generated_crate(&mut Command::new("cargo"), manifest)?;
+    check(&binary)
+}
+
 /// Like [`cargo_run_manifest`], with the generated crate built in its
 /// `release` profile: for a program whose run time is part of what the test
 /// pins, which an unoptimized build would measure instead of the generated
@@ -755,6 +795,15 @@ fn run_generated_crate_with(
     manifest: &Path,
     configure: impl FnOnce(&mut Command),
 ) -> TestResult<String> {
+    run_generated_crate_streams(command, manifest, configure).map(|(stdout, _)| stdout)
+}
+
+/// [`run_generated_crate_with`], returning stdout and stderr.
+fn run_generated_crate_streams(
+    command: &mut Command,
+    manifest: &Path,
+    configure: impl FnOnce(&mut Command),
+) -> TestResult<(String, String)> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
     let mut run = Command::new(&binary);
@@ -769,7 +818,10 @@ fn run_generated_crate_with(
         .into());
     }
 
-    Ok(String::from_utf8(output.stdout)?)
+    Ok((
+        String::from_utf8(output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ))
 }
 
 /// Builds a generated crate through `command` (a `cargo` command, possibly
@@ -881,6 +933,15 @@ pub(crate) fn node_typescript_stdout_in_zone(
     entry: &str,
     zone: &str,
 ) -> TestResult<String> {
+    node_typescript_streams_in_zone(files, entry, zone).map(|(stdout, _)| stdout)
+}
+
+/// [`node_typescript_stdout_in_zone`], returning stdout and stderr.
+pub(crate) fn node_typescript_streams_in_zone(
+    files: &[(&str, &str)],
+    entry: &str,
+    zone: &str,
+) -> TestResult<(String, String)> {
     let project = TempProject::new()?;
     let root = project.path().join("node-oracle");
     for (relative, source) in files {
@@ -937,7 +998,10 @@ pub(crate) fn node_typescript_stdout_in_zone(
         ))
         .into());
     }
-    Ok(String::from_utf8(output.stdout)?)
+    Ok((
+        String::from_utf8(output.stdout)?,
+        String::from_utf8(output.stderr)?,
+    ))
 }
 
 /// Asserts a golden stdout is what real Node prints for the same program.
@@ -1494,85 +1558,5 @@ build = false
     // proves Smelt agrees with an earlier Smelt.
     let source = fs::read_to_string(&input)?;
     ensure_node_agrees(&[("main.ts", &source)], "main.ts", &expected_stdout, name)?;
-
-    if example.join(CERTIFIED_MIR).exists() {
-        verify_certified_bounds_example(name, &example, &input, &expected_stdout)?;
-    }
     Ok(())
-}
-
-/// The flag-on MIR golden of an example that opts into `[build] certified-bounds`.
-const CERTIFIED_MIR: &str = "expected.certified.mir";
-
-/// The flag-on half of an example that ships [`CERTIFIED_MIR`]: the MIR with
-/// `--certified-bounds` (proven reads marked `!inb`), the Rust a manifest with
-/// `[build] certified-bounds = true` generates (`expected.certified.rs`), and
-/// that program's stdout, which must be the SAME `expected.stdout` the flag-off
-/// build printed: the analysis may change how a read is spelled, never what the
-/// program prints. The build must also report no rejected certificate.
-fn verify_certified_bounds_example(
-    name: &str,
-    example: &Path,
-    input: &Path,
-    expected_stdout: &str,
-) -> TestResult {
-    let input_arg = utf8_path(input.strip_prefix(workspace_root()?)?)?;
-    let dumped = smelt(&["dump-mir", "--certified-bounds", &input_arg])?;
-    let golden = fs::read_to_string(example.join(CERTIFIED_MIR))?;
-    ensure_eq(
-        &dumped,
-        &golden,
-        format!("certified MIR mismatch for {name}"),
-    )?;
-
-    let project = TempProject::new()?;
-    let project_path = project.path();
-    fs::create_dir_all(project_path.join("src"))?;
-    fs::copy(input, project_path.join("src/main.ts"))?;
-    let shared = SharedDepsCrate::claim(format!("e2e_bounds_{name}"))?;
-    fs::write(
-        project_path.join("Smelt.toml"),
-        format!(
-            r#"[project]
-name = "example-app"
-version = "0.1.0"
-
-[sources]
-entries = ["src/main.ts"]
-
-[output]
-target = "./dist"
-crate-name = "{crate_name}"
-build = false
-
-[build]
-certified-bounds = true
-"#,
-            crate_name = shared.name()
-        ),
-    )?;
-    let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
-    smelt(&["--manifest-path", &manifest_arg, "build"])?;
-    let golden_path = example.join("expected.certified.rs");
-    let actual_rs = generated_rust_sections(&project_path.join("dist/src"), project_path)?;
-    if update_example_rust() {
-        fs::write(&golden_path, &actual_rs)?;
-    } else {
-        ensure_eq(
-            &actual_rs,
-            &fs::read_to_string(&golden_path)?,
-            format!("certified Rust mismatch for {name}"),
-        )?;
-    }
-    let sidecar = fs::read_to_string(project_path.join("dist/smelt-bounds-certificates.json"))?;
-    ensure(
-        sidecar.contains("\"rejected\": 0,"),
-        format!("{name}: a bounds certificate was rejected:\n{sidecar}"),
-    )?;
-    let actual_stdout = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
-    ensure_eq(
-        &actual_stdout,
-        &expected_stdout.to_owned(),
-        format!("certified-bounds stdout differs from the flag-off output for {name}"),
-    )
 }

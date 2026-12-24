@@ -29,8 +29,9 @@ impl ModuleBuilder<'_> {
     /// `function (target?: unknown)` at `(target?: V) => ..`); its default
     /// runs whenever that type admits `undefined`
     /// (also a default equal to the type's zero value, which an `undefined`
-    /// argument would otherwise lose). Behavior: every omitted or `undefined`
-    /// argument reads the default, a passed value (`null` included) does not.
+    /// argument would otherwise lose). A slot that never passes `undefined`
+    /// (`const f: (c: number) => number = function (c = 1) {..}`) never runs
+    /// it. Behavior: every omitted or `undefined` argument reads the default, a passed value (`null` included) does not.
     /// Types: the parameter is the annotated or default-inferred type, never
     /// erased when the source spells or initializes it.
     ///
@@ -66,9 +67,24 @@ impl ModuleBuilder<'_> {
                     widened
                 }
             }
+            None if !self.slot_may_pass_undefined(contextual) => {
+                return Ok(Some((contextual, None)));
+            }
             None => contextual,
         };
         Ok(Some(self.defaulted_parameter_abi(param, ty)))
+    }
+
+    /// Whether a slot whose parameter has type `ty` can pass `undefined`.
+    fn slot_may_pass_undefined(&self, ty: smelt_hir::TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        let (present, undefined, _) = smelt_hir::type_normalize::peel_optional(types, ty);
+        let absent = |arm: smelt_hir::TypeId| matches!(types.get(arm), Some(Type::None(_)));
+        undefined
+            || self.holds_undefined(present)
+            || absent(present)
+            || matches!(types.get(present), Some(Type::TypeParam { .. }))
+            || matches!(types.get(present), Some(Type::Union(arms)) if arms.iter().copied().any(absent))
     }
 
     /// Lower a synthetic object-table function while preserving exact key spelling.

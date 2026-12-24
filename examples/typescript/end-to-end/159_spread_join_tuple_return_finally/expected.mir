@@ -15,7 +15,7 @@ fn with_defaults (FuncId(0)) -> String
     %2 = {}
     %3 = {"path": "/"}
     %4 = {"domain": "example.com"}
-    %1 = dict_assign move %2, [move %3, move %0, move %4]
+    %1 = dict_assign move %2, [move %3, move %0, move %4], literal with own [0, 2]
     %6 = copy %1.field15 + " "
     %7 = move %6 + copy %1.field16
     return move %7

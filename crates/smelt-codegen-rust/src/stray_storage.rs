@@ -14,6 +14,9 @@
 //! record type (`crate::structural_views`) or a typed dictionary, which is what
 //! an object type written in place is (`emitter::live_view`).
 //!
+//! So is a property whose type is only an absence (`error?: undefined`), on a
+//! record an erased value reaches (`crate::absent_properties`).
+//!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
 //!
@@ -48,8 +51,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
-use smelt_mir::stray_properties::{PropertyKey, StrayProperties, property_writes};
+use smelt_mir::stray_properties::{PropertyKey, StrayProperties, only_absence, property_writes};
 use smelt_mir::{Callee, Mir, MirField, Operand, Place, Terminator};
 
 use crate::{
@@ -128,7 +132,7 @@ impl WrittenKeys {
 /// dictionary: the slot's `declared` type, and the type of its values where the
 /// record is handed over.
 fn for_each_dictionary_view(mir: &Mir, mut flow: impl FnMut(Symbol, TypeId, TypeId)) {
-    let payload = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    let payload = |ty| peel_optional(&mir.types, ty).0;
     let mut see = |source: TypeId, declared: TypeId, at: TypeId| {
         let slot = payload(declared);
         if let (Some(Type::Class { name, .. }), Some(Type::Dict(_, value))) =
@@ -190,7 +194,7 @@ fn stated_parameters(mir: &Mir, callee: &Callee) -> Vec<(usize, TypeId, TypeId)>
 fn instances(mir: &Mir) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
     let mut found: HashMap<Symbol, Vec<Vec<TypeId>>> = HashMap::new();
     let mut see = |ty: TypeId| {
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        let payload = peel_optional(&mir.types, ty).0;
         if let Some(Type::Class { name, args }) = mir.types.get(payload)
             && !args.is_empty()
             && !args
@@ -257,6 +261,10 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
+        for (record, absent) in crate::absent_properties::kept_absences(mir) {
+            plan.stored
+                .extend(absent.into_iter().map(|field| (record.0, field.0)));
+        }
         let stored: Vec<(u32, u32)> = plan.stored.iter().copied().collect();
         for (record, field) in stored {
             plan.stored.extend(
@@ -452,6 +460,30 @@ fn may_be_missing(mir: &Mir, ty: TypeId) -> bool {
     )
 }
 
+/// The stray-capable properties of the record `class` whose type is only an
+/// absence, as the Rust slice `smelt_stray_keep` takes: each with whether that
+/// type has `null` and `undefined`. `None` when it has none.
+pub(crate) fn absent_fields_text(mir: &Mir, plan: &StrayPlan, class: Symbol) -> Option<String> {
+    if !plan.stores_any(class) {
+        return None;
+    }
+    let absent: Vec<String> = structural_views::view_source_fields(mir, class)?
+        .into_iter()
+        .filter(|field| plan.stores(class, field.name))
+        .filter_map(|field| {
+            let own = only_absence(&mir.types, field.ty)?;
+            let (_, undefined, null) = peel_optional(&mir.types, field.ty);
+            Some(format!(
+                "({}, {}, {})",
+                key_text(mir, field.name),
+                null || own == Absence::Null,
+                undefined || own == Absence::Undefined
+            ))
+        })
+        .collect();
+    (!absent.is_empty()).then(|| format!("&[{}]", absent.join(", ")))
+}
+
 /// `cell`, the `Rc` of a record storing the property `field` at type `ty`, about
 /// to be borrowed to read it, or to `write` it.
 pub(crate) fn typed_cell(mir: &Mir, cell: &str, field: &MirField, write: bool) -> String {
@@ -518,6 +550,49 @@ pub(crate) fn seen_text(
         )
     } else {
         seen("smelt_stray.unwrap_or(SmeltUnknown::Undefined)")
+    }
+}
+
+/// `smelt_stray`, what an object keeps for its property `smelt_key`, at the type
+/// `wanted` a copy of the object holds its values at. `take` makes a `wanted` of
+/// the erased `smelt_present`; a value `wanted` does not have throws.
+pub(crate) fn carried_text(mir: &Mir, wanted: TypeId, take: &str) -> String {
+    format!(
+        "smelt_stray_seen(&smelt_key.to_string_lossy(), smelt_stray, {}, {}, |smelt_present| {take})",
+        admits(mir, wanted, Absence::Null),
+        admits(mir, wanted, Absence::Undefined)
+    )
+}
+
+/// `.smelt_admitting(...)`, which tells a dictionary view of value type `item`
+/// which of the values its object keeps are `item`'s. Empty when no property of
+/// the program can hold another type's value, and for a type whose values only
+/// its conversion can tell (an erased or generic one).
+pub(crate) fn admitting_text(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    item: TypeId,
+) -> String {
+    if !context.demand().has(crate::runtime_demand::Need::Strays) {
+        return String::new();
+    }
+    admitted_text(mir, "*smelt_value", item).map_or_else(String::new, |test| {
+        format!(".smelt_admitting(|smelt_value: &SmeltUnknown| {test})")
+    })
+}
+
+/// A test that the erased `value` is one of the type `ty`: for a union, one of
+/// an arm's.
+fn admitted_text(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
+    match mir.types.get(ty) {
+        Some(Type::Union(arms)) => arms
+            .iter()
+            .map(|arm| admitted_text(mir, value, *arm))
+            .collect::<Option<Vec<_>>>()
+            .map(|tests| tests.join(" || ")),
+        Some(Type::Optional(inner, absence)) => admitted_text(mir, value, *inner)
+            .map(|test| format!("matches!({value}, {}) || {test}", absent_text(*absence))),
+        _ => crate::emitter::live_view::erased_value_is(mir, value, ty),
     }
 }
 

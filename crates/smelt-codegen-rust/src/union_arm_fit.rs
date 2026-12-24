@@ -19,9 +19,9 @@
 //! - An arm that does not fit is one the program narrowed away.
 //!
 //! `crate::structural_views` plans the shared objects by this answer, and the
-//! emitter (`emitter::union`) converts by it where the value stays the object it
-//! is. Where it could only enter as a copy, the emitted arm throws: a copy would
-//! lose the writes made through it.
+//! emitter (`emitter::union`) converts by it: a value enters the arm as it enters
+//! a slot of that type alone, as the object it is where the two types share one,
+//! else as a copy.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "crate-internal module: `pub(crate)` states the visibility the items really have"
@@ -220,16 +220,21 @@ impl Properties {
 /// Whether instances of the class `name` answer `member` without storing it as
 /// a field: a method or an accessor, its own or inherited.
 fn class_answers(mir: &Mir, name: Symbol, member: Symbol) -> bool {
-    mir.class_mro(name).into_iter().any(|level| {
-        crate::classes::find_class(mir, level).is_some_and(|class| {
-            class.own_methods.iter().any(|method| method.name == member)
-                || class
-                    .abstract_methods
-                    .iter()
-                    .any(|method| method.name == member)
+    let levels = || {
+        mir.class_mro(name)
+            .into_iter()
+            .filter_map(|level| crate::classes::find_class(mir, level))
+    };
+    levels()
+        .next()
+        .is_some_and(|class| crate::classes::class_method_names(mir, class).contains(&member))
+        || levels().any(|class| {
+            class
+                .abstract_methods
+                .iter()
+                .any(|method| method.name == member)
                 || class.descriptors.iter().any(|found| found.name == member)
         })
-    })
 }
 
 /// How a literal-typed property of an arm meets the value's.
