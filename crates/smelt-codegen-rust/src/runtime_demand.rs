@@ -162,6 +162,10 @@ declare_needs! {
     ErasedPatternCall,
     /// `smelt_held_regexp`: the `RegExp` an erased pattern may hold.
     HeldRegexp,
+    /// `smelt_global_regexp`: a `RegExp` that must have the `g` flag.
+    GlobalRegexp,
+    /// `smelt_js_substitution`: the `$` patterns of a replacement text.
+    JsSubstitution,
     /// Mutable closure captures shared through the capture registry.
     SharedCaptures,
     /// `encodeURI` and friends.
@@ -549,7 +553,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The checked read indexes the identity-bearing list it is handed.
     (Need::PythonListRead, &[Need::PyException, Need::SmeltList]),
     (Need::PrimSet, &[Need::ObjectIds]),
-    (Need::DepRegress, &[Need::ObjectIds, Need::JsString]),
+    (Need::GlobalRegexp, &[Need::Unknown]),
+    (
+        Need::DepRegress,
+        &[Need::ObjectIds, Need::JsString, Need::JsSubstitution],
+    ),
     (Need::Date, &[Need::ObjectIds, Need::HostOrigins]),
     (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
     (Need::DateLocalTime, &[Need::DepChrono]),
@@ -1676,11 +1684,18 @@ impl RuntimeDemand {
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }
-        | Rvalue::StringReplace { pattern, .. } = value
+        | Rvalue::StringReplace { pattern, .. }
+        | Rvalue::GlobalPattern { pattern, .. } = value
             && crate::place_types::operand_ty(mir, locals, pattern)
                 .is_some_and(|ty| pattern_may_be_erased(mir, ty))
         {
             self.add(Need::HeldRegexp);
+        }
+        if let Rvalue::RegexReplaceCallback { pattern, .. } = value
+            && !crate::place_types::operand_ty(mir, locals, pattern)
+                .is_some_and(|ty| mir.types.get(ty).is_some_and(Type::is_text))
+        {
+            self.add(Need::RegexOps);
         }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))

@@ -274,6 +274,14 @@ fn smelt_held_regexp(value: &SmeltUnknown) -> Option<SmeltRegExp> {
 }
 // @smelt:item-end
 
+// @smelt:item smelt_global_regexp when global_regexp & unknown & dep_regress
+/// `regexp`, which `replaceAll` and `matchAll` take only with the `g` flag (`TypeError` otherwise).
+fn smelt_global_regexp(regexp: SmeltRegExp, method: &str) -> Result<SmeltRegExp, Box<dyn ::std::error::Error>> {
+    if regexp.has_flag('g') { return Ok(regexp); }
+    Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(format!("String.prototype.{method} called with a non-global RegExp argument").into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
+}
+// @smelt:item-end
+
 // @smelt:item smelt_erased_pattern_call when erased_pattern_call
 /// `receiver.match(pattern)` or `receiver.search(pattern)` on an erased receiver.
 //~

@@ -242,11 +242,13 @@ pub(crate) fn flag(context: &EmitContext, name: &str) -> Option<bool> {
 /// program's other `facts`, or `None` for a name nothing answers.
 pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
     match name {
-        // A generated object keeps its origin slot for two different reasons.
+        // A generated object keeps its origin slot for three different reasons.
+        // An erased `RegExp` is a view of the regex it was made from.
         // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
+                || (demand.has(Need::DepRegress) && demand.has(Need::Unknown))
                 || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
@@ -349,6 +351,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
+        "global_regexp" => Need::GlobalRegexp,
+        "js_substitution" => Need::JsSubstitution,
         "shared_captures" => Need::SharedCaptures,
         "uri_encode" => Need::UriEncode,
         "uri_decode" => Need::UriDecode,

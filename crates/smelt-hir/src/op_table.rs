@@ -843,6 +843,19 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@erased_{method}"))
                 => (format!("erased_{method} {receiver}, {pattern} ({callee})"));
+            /// The pattern of `replaceAll` or `matchAll`, as it is, unless it holds
+            /// a `RegExp` without the `g` flag: that throws a catchable `TypeError`.
+            ///
+            /// Only a pattern whose flags the program does not fix needs it.
+            GlobalPattern {
+                /// The method the pattern is given to.
+                method: [$crate::GlobalPatternMethod],
+                /// The pattern: a `RegExp`, or a value that may hold one.
+                pattern: one,
+            }
+                fallible(true)
+                call(format!("@global_pattern_{method}"))
+                => (format!("global_pattern_{method} {pattern}"));
             /// Test whether a regex pattern matches a string.
             RegexIsMatch {
                 /// Regex match shape to apply.
