@@ -170,6 +170,11 @@ impl Values<'_> {
             Rvalue::Dict(entries) => entries
                 .iter()
                 .all(|(key, item)| is_direct(key) && self.is_hashable(key) && is_direct(item)),
+            Rvalue::ListCopy { list } => self.is_list(list),
+            Rvalue::ListConcat { left, right } => self.is_list(left) && self.is_list(right),
+            Rvalue::ListToSet { list } => {
+                self.function.language == Language::TypeScript && self.is_list(list)
+            }
             Rvalue::SymbolUnique { base } => is_direct(base),
             Rvalue::DateFromValue { value: time } => self.is_js_scalar(time),
             Rvalue::Unary { operand, .. } => self.is_js_scalar(operand),
@@ -181,6 +186,12 @@ impl Values<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Whether `operand` is a whole local of a list type. Spreading any other
+    /// value can throw (it may not be iterable) or run its iterator.
+    fn is_list(&self, operand: &Operand) -> bool {
+        matches!(self.type_of(operand), Some(Type::List(_)))
     }
 
     /// Whether `operand` can be a set item or a dict key without a throw. Any

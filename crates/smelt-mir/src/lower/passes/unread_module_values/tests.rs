@@ -54,6 +54,8 @@ fn unread_inert_values_are_removed() {
         "const record: Record<string, string> = { a: 'b' };",
         "const map = new Map([['a', 'b']]);",
         "const set = new Set(['a']);",
+        "const some = ['a']; const all = new Set([...some, 'b', ...some]);",
+        "const some = ['a']; const copy = [...some];",
         "const pattern = /a+/g;",
         "const symbol = Symbol('s');",
         "const day = new Date(0);",
@@ -107,13 +109,15 @@ fn a_local_a_call_writes_keeps_its_assignments() {
     );
 }
 
-/// An operator that can throw or run source code keeps its statement: a
-/// bigint division, a symbol in a string, an object's `valueOf`.
+/// An operation that can throw or run source code keeps its statement: a
+/// bigint division, an object's `valueOf`, the spread of a value that may not
+/// be iterable.
 #[test]
-fn operators_that_can_throw_stay() {
+fn operations_that_can_throw_stay() {
     for source in [
         "const zero = 0n; const bad = 1n / zero;",
         "const box: any = { valueOf() { return 1; } }; const sum = box + 1;",
+        "const maybe: any = 1; const spread = [...maybe];",
     ] {
         assert!(!is_emptied(source), "{source}");
     }

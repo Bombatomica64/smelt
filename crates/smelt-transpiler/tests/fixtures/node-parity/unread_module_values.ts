@@ -30,6 +30,7 @@ function describe(text: string): string {
 const unusedNumbers = [1, 2, 3];
 const unusedNested = [unusedNumbers, [LIMIT]];
 const unusedMap = new Map<string, number[]>([["a", unusedNumbers]]);
+const unusedSet = new Set([...unusedNumbers, 4]);
 const unusedText = `${LIMIT}-${HALF}`;
 const unusedArrow = () => note("never");
 

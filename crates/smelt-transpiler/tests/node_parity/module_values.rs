@@ -23,6 +23,7 @@ fn unread_module_values() -> TestResult {
         "unused_numbers",
         "unused_nested",
         "unused_map",
+        "unused_set",
         "unused_text",
         "unused_arrow",
     ] {
