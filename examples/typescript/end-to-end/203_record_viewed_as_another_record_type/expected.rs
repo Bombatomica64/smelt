@@ -6998,7 +6998,7 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_71 = (usize::try_from(1_i64).ok()).and_then(|smelt_index| _smelt_tmp_70.borrow().get(smelt_index).cloned());
     _smelt_tmp_72 = (usize::try_from(0_i64).ok()).and_then(|smelt_index| points.borrow().get(smelt_index).cloned());
     _smelt_tmp_73 = _smelt_tmp_72.map(|smelt_value| Named(smelt_value.0.clone()));
-    _smelt_tmp_74 = match (_smelt_tmp_71.as_ref(), _smelt_tmp_73.as_ref()) { (Some(left), Some(right)) => (::std::rc::Rc::as_ptr(&(left).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(right).0) as *const () as usize), (None, None) => true, _ => false };
+    _smelt_tmp_74 = _smelt_tmp_71 == _smelt_tmp_73;
     let _ = { println!("{} {}", point.0.borrow().label.clone(), _smelt_tmp_74); };
     reading = Reading(::std::rc::Rc::new(::std::cell::RefCell::new(ReadingInner { value: 20.0, unit: JsString::from("C") })));
     let _smelt_tmp_77: Sample = calibrate(Sample(reading.clone().0.clone().smelt_as_Sample()));

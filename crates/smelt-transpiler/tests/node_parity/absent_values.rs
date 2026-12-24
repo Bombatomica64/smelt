@@ -139,3 +139,22 @@ fn optional_collection_keys() -> TestResult {
         format!("the key of the map is not typed:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: `==` between an object that may be `null` and one
+/// that may be `undefined` holds when both are absent, `===` does not; two
+/// present ones are equal when they are one object, a function's record
+/// included.
+///
+/// Type preservation, on the same source: no side is erased to be compared.
+#[test]
+fn loose_absent_objects() -> TestResult {
+    let program = verified_program("loose_absent_objects", &[])?;
+    for name in ["classes", "lists", "functions", "records", "maps"] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            !text.contains("into_smelt_unknown") && !text.contains("smelt_js_loose_eq"),
+            format!("`{name}` compares erased copies:\n{text}"),
+        )?;
+    }
+    Ok(())
+}

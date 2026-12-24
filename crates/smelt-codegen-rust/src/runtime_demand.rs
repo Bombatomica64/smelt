@@ -990,6 +990,11 @@ impl RuntimeDemand {
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
         }
+        // A record built from a function known only at run time takes its name
+        // from the registry of names (`emitter::function_name`).
+        if crate::function_identity::records_take_registered_names(mir) {
+            demand.add(Need::FunctionNames);
+        }
         // A typed JavaScript dictionary handed to an erased slot is a live
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
@@ -2255,7 +2260,8 @@ impl RuntimeDemand {
             Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
         };
         if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
-            && crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+            && (crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+                || crate::loose_equality::is_optional_object_pair(mir, left, right))
         {
             return;
         }

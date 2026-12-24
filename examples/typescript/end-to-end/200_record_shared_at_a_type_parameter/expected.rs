@@ -6080,7 +6080,7 @@ pub(crate) fn main__3() -> () {
     _smelt_tmp_10 = both.borrow().get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')"));
     _smelt_tmp_11 = (usize::try_from(0_i64).ok()).and_then(|smelt_index| both.borrow().get(smelt_index).cloned());
     _smelt_tmp_12 = (usize::try_from(1_i64).ok()).and_then(|smelt_index| both.borrow().get(smelt_index).cloned());
-    _smelt_tmp_13 = match (_smelt_tmp_11.as_ref(), _smelt_tmp_12.as_ref()) { (Some(left), Some(right)) => (::std::rc::Rc::as_ptr(&(left).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(right).0) as *const () as usize), (None, None) => true, _ => false };
+    _smelt_tmp_13 = _smelt_tmp_11 == _smelt_tmp_12;
     let _ = { println!("{} {} {}", _smelt_tmp_10.0.borrow().label.clone(), point.0.borrow().label.clone(), _smelt_tmp_13); };
     point.0.borrow_mut().x = 4.0;
     let _smelt_tmp_15: Point = first(both.clone());

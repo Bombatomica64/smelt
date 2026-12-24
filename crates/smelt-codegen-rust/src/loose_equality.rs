@@ -83,6 +83,37 @@ pub(crate) fn is_optional_scalar_pair(mir: &Mir, left: TypeId, right: TypeId) ->
     base == peel(right) && (base != left || base != right) && scalar_kind(mir, base).is_some()
 }
 
+/// Whether `left` and `right` hold nothing but objects under absences both may
+/// have: `==` then compares the present ones by reference, as `===` does, and
+/// `null` equals `undefined`.
+pub(crate) fn is_optional_object_pair(mir: &Mir, left: TypeId, right: TypeId) -> bool {
+    let holds = |ty| {
+        let base = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        base != ty && holds_only_objects(mir, base)
+    };
+    holds(left) && holds(right)
+}
+
+/// Whether every present value of `ty` is an object.
+fn holds_only_objects(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Union(members)) => members.iter().all(|arm| holds_only_objects(mir, *arm)),
+        Some(
+            Type::List(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+            | Type::JsMap(..)
+            | Type::Tuple(_)
+            | Type::Class { .. }
+            | Type::Function(_)
+            | Type::Future(_)
+            | Type::Generator { .. }
+            | Type::GeneratorResult { .. },
+        ) => true,
+        _ => false,
+    }
+}
+
 /// The kind of a literal operand, if it is one [`LooseKind`] covers.
 #[expect(
     clippy::wildcard_enum_match_arm,

@@ -1214,8 +1214,9 @@ impl ModuleBuilder<'_> {
     /// one primitive kind keep [`BinOp::Eq`], whose typed comparisons are exactly
     /// that; optional ones are [`BinOp::JsStrictEq`], since [`BinOp::Eq`] compares
     /// the number inside an optional as a leaf (`NaN` equals `NaN`), or
-    /// [`BinOp::JsLooseEq`] where a `null` can meet an `undefined`; operands that are only objects compare
-    /// by reference ([`BinOp::JsStrictEq`]), never field by field; and operands
+    /// [`BinOp::JsLooseEq`] where a `null` can meet an `undefined`; operands that
+    /// are only objects compare by reference, never field by field, under the
+    /// same two operators; and operands
     /// that can hold different kinds (a union, `unknown`, `bigint` against
     /// `number`) get [`BinOp::JsLooseEq`], which converts across kinds at run
     /// time. A generic parameter keeps the typed equality its bounds give.
@@ -1251,14 +1252,16 @@ impl ModuleBuilder<'_> {
         if against_nullish {
             return same_kind;
         }
-        if kinds.object {
-            return objects;
-        }
         let types = &self.ctx.krate.types;
         let (left, left_undefined, left_null) =
             smelt_hir::type_normalize::peel_optional(types, lhs);
         let (right, right_undefined, right_null) =
             smelt_hir::type_normalize::peel_optional(types, rhs);
+        // `===` tells the two absences apart, `==` does not.
+        let absences_meet = (left_undefined && right_null) || (left_null && right_undefined);
+        if kinds.object {
+            return if absences_meet { crossing } else { objects };
+        }
         let optional = left_undefined || left_null || right_undefined || right_null;
         if optional
             && left == right
@@ -1267,11 +1270,7 @@ impl ModuleBuilder<'_> {
                 Some(Type::Float | Type::BigInt | Type::String | Type::Bool)
             )
         {
-            return if (left_undefined && right_null) || (left_null && right_undefined) {
-                crossing
-            } else {
-                objects
-            };
+            return if absences_meet { crossing } else { objects };
         }
         same_kind
     }

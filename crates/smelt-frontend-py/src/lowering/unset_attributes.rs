@@ -134,15 +134,21 @@ impl ProgramClasses {
         self.sketches_above(class).any(|sketch| sketch.has_attribute(name))
     }
 
+    /// Whether `class` has a function `name`, a property's among them. An
+    /// instance then always finds something under that name, and what a property
+    /// returns is no field of it.
+    fn has_function(&self, class: &str, name: &str) -> bool {
+        self.sketches_above(class).any(|sketch| sketch.has_function(name))
+    }
+
     /// Whether building an instance of exactly `class` can leave it without the
     /// attribute `name`, or look for it too early.
     fn leaves_unset(&self, class: &str, name: &str) -> bool {
         let is_complete = self.hierarchy().relatives.get(class).is_some_and(|relatives| relatives.is_complete);
         let sketches = self.sketches_above(class).collect::<Vec<_>>();
-        let has = |function: &str| sketches.iter().any(|sketch| sketch.has_function(function));
         if !is_complete
             || sketches.iter().any(|sketch| sketch.valued.contains(name))
-            || ["__new__", "__getattr__", "__getattribute__"].into_iter().any(has)
+            || ["__new__", "__getattr__", "__getattribute__", name].into_iter().any(|function| self.has_function(class, function))
             || self.sketches.get(class).is_some_and(|sketch| sketch.bases.iter().any(|base| base == "Protocol"))
         {
             return false;
@@ -185,7 +191,7 @@ impl ProgramClasses {
         }
         let sharing = self.sharing_attribute(class, name);
         let is_altered = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_altered);
-        let answer = !is_altered && sharing.iter().any(|owner| self.leaves_unset(owner, name));
+        let answer = !self.has_function(class, name) && !is_altered && sharing.iter().any(|owner| self.leaves_unset(owner, name));
         self.unset.borrow_mut().insert(asked, answer);
         answer
     }

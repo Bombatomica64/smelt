@@ -542,7 +542,11 @@ impl FunctionEmitter<'_> {
             // its slot; any other target keeps its default.
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
-                if let Some(record) = self.function_record_expr(Some(arg), source_ty, *target_ty)? {
+                if let Some(record) = self.function_record_expr(
+                    crate::emitter::function_name::FunctionValue::Operand(arg),
+                    source_ty,
+                    *target_ty,
+                )? {
                     record
                 } else if let Some(wrapped) = self.callable_interface_from_function_expr(
                     Some(arg),

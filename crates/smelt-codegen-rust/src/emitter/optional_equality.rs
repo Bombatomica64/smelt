@@ -9,6 +9,9 @@
 //! `optional_scalar_equality`, `optional_reference_equality`). Type
 //! preservation: neither side is erased, a union compares arm by arm.
 //!
+//! `==` between objects of which one may be `null` and the other `undefined`:
+//! `loose_absent_objects`.
+//!
 //! `BinOp::Eq` is not answered here: `toEqual` compares by it, and there `NaN`
 //! is equal to `NaN` and two objects are equal by their contents.
 
@@ -68,6 +71,7 @@ impl FunctionEmitter<'_> {
         op: smelt_hir::BinOp,
         lhs: &Operand,
         rhs: &Operand,
+        dest_ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
         let (strict, negated) = match op {
             smelt_hir::BinOp::JsStrictEq => (true, false),
@@ -83,9 +87,14 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let scalar = crate::loose_equality::is_optional_scalar_pair(self.mir, left_ty, right_ty);
-        // `==` between two unions crosses their arms (`1 == "1"`).
         if !strict && !scalar {
-            return Ok(None);
+            // `==` between two unions crosses their arms (`1 == "1"`).
+            if !crate::loose_equality::is_optional_object_pair(self.mir, left_ty, right_ty) {
+                return Ok(None);
+            }
+            if left_base != right_base || self.present_equality(left_base, false).is_none() {
+                return self.loose_object_equality(lhs, rhs, negated, dest_ty).map(Some);
+            }
         }
         // Two values that are erased already compare as they are.
         if strict && self.renders_erased(left_base)? && self.renders_erased(right_base)? {
@@ -113,8 +122,11 @@ impl FunctionEmitter<'_> {
         } else {
             return Ok(None);
         };
-        // Two functions compare by the keys of their own rule.
-        if matches!(self.mir.types.get(base), Some(Type::Function(_))) {
+        // A function that is there may be a borrowed parameter, with no handle to
+        // wrap: the two compare by the keys of their own rule.
+        if (left == PRESENT || right == PRESENT)
+            && matches!(self.mir.types.get(base), Some(Type::Function(_)))
+        {
             return Ok(None);
         }
         let Some(equality) = self.present_equality(base, false) else {
@@ -172,6 +184,35 @@ impl FunctionEmitter<'_> {
                 )),
             ),
         }))
+    }
+
+    /// `lhs == rhs`, or its negation, over two objects that may be absent and
+    /// have no one typed test: they are both absent, or `===` holds.
+    fn loose_object_equality(
+        &self,
+        lhs: &Operand,
+        rhs: &Operand,
+        negated: bool,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let absent = |operand: &Operand| -> Result<String, EmitError> {
+            let (_, held) = self.peel_absences(self.operand_ty(operand)?);
+            let value = self.operand_value_place_expr(operand)?;
+            Ok(if held == BOTH {
+                format!("!matches!({value}, Some(Some(_)))", value = value.delimited())
+            } else {
+                format!("{value}.is_none()", value = value.tight())
+            })
+        };
+        let (left, right) = (absent(lhs)?, absent(rhs)?);
+        let same = self.binary_expr(smelt_hir::BinOp::JsStrictEq, lhs, rhs, dest_ty)?;
+        Ok(Self::negated_if(
+            negated,
+            RustExpr::loose(format!(
+                "({left} && {right}) || {same}",
+                same = same.as_binary_operand()
+            )),
+        ))
     }
 
     /// `lhs === rhs`, or its negation, over two values whose present form is the
