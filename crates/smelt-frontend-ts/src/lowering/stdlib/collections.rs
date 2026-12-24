@@ -1392,6 +1392,28 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The key or value `part` of a map entry at its slot of type `slot`: as it
+    /// is where the slot holds it, else converted to it, as `Map.set` converts
+    /// its arguments (an instance entering an interface stays that object).
+    fn entry_part_at_slot(
+        &self,
+        part: smelt_hir::ExprId,
+        slot: smelt_hir::TypeId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if self.type_assignable_to(Self::expr_ty(body, part), slot) {
+            return part;
+        }
+        let span = body
+            .expr_at(part)
+            .map_or(self.erasure_anchor, |held| held.span);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: part },
+            ty: slot,
+            span,
+        })
+    }
+
     /// Lower `new Map(...)` to a dictionary literal.
     pub(in crate::lowering) fn map_constructor_expression(
         &mut self,
@@ -1472,26 +1494,18 @@ impl ModuleBuilder<'_> {
                 let mut entries = self.map_constructor_entries(array, body, declared)?;
                 let ty = if let Some((key_ty, value_ty)) = declared {
                     // The declared `Map<K, V>` annotation states the intended
-                    // entry key/value types, so each entry only needs to be
-                    // *assignable* to those declared types rather than exactly
-                    // equal. This mirrors array literals with a type hint: a
-                    // union annotation (`Map<string, string | number>`) accepts
-                    // heterogeneous entries, and the emitter coerces each entry
-                    // to the declared type (erasing to the union ABI) when the
-                    // dict literal is emitted.
+                    // entry key/value types, so each entry enters them as an
+                    // argument of `Map.set` does. This mirrors array literals
+                    // with a type hint: a union annotation
+                    // (`Map<string, string | number>`) accepts heterogeneous
+                    // entries, and the emitter coerces each entry to the
+                    // declared type (erasing to the union ABI) when the dict
+                    // literal is emitted.
                     for (key, value) in &mut entries {
                         *key = self.present_at_slot(*key, Some(key_ty), body);
                         *value = self.present_at_slot(*value, Some(value_ty), body);
-                        let entry_key_ty = Self::expr_ty(body, *key);
-                        let entry_value_ty = Self::expr_ty(body, *value);
-                        if !self.type_assignable_to(entry_key_ty, key_ty)
-                            || !self.type_assignable_to(entry_value_ty, value_ty)
-                        {
-                            return Err(SmeltError::unsupported(
-                                self.span(new_expr.span.start, new_expr.span.end),
-                                "new Map entry key and value types must match the Map<K, V> annotation",
-                            ));
-                        }
+                        *key = self.entry_part_at_slot(*key, key_ty, body);
+                        *value = self.entry_part_at_slot(*value, value_ty, body);
                     }
                     // Preserve the source Map identity: even when the annotation
                     // spelled a `Record` (interchangeable with `Map` internally),
