@@ -560,9 +560,7 @@ impl RuntimeDemand {
             | Rvalue::PythonSliceAssign { .. }
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::ListIndex { .. }
-            | Rvalue::ListRemove { .. }
-            // `list.sort(key=..)` raises when the key changed the list.
-            | Rvalue::ListSort { key: Some(_), .. } => {
+            | Rvalue::ListRemove { .. } => {
                 self.add(Need::PyException);
             }
             Rvalue::Base64Transcode { .. } => {

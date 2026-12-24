@@ -46,6 +46,7 @@ fn smelt_py_sort_by_key<T: Clone, K: Clone>(
     items.extend(keyed.into_iter().map(|(_, item)| item));
 }
 
+// @smelt:if py_list_sort
 /// `list.sort(key=key, reverse=...)` where the key may reach the list: as in
 /// `CPython` the list is empty while it is sorted, and one the key added items
 /// to is reported as modified after the sorted items are back. They are also
@@ -72,6 +73,7 @@ fn smelt_py_sort_list_by_key<T: Clone, K: Clone>(
     smelt_py_sort_by_key(&mut taken.items, reverse, key, lt);
     !list.is_empty()
 }
+// @smelt:end
 
 /// `MIN_GALLOP`: the initial number of consecutive wins that switches a
 /// merge into galloping mode.

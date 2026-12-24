@@ -1,0 +1,175 @@
+// Callbacks that change the Map or Set they are called over: an entry added
+// meanwhile is visited and a deleted one is not.
+const run = (name: string, f: () => string): void => {
+  try {
+    console.log(name, f());
+  } catch (e) {
+    console.log(name, String(e));
+  }
+};
+run("set of delete", () => {
+  const s = new Set([1, 2, 3]);
+  let o = "";
+  for (const x of s) {
+    o += String(x);
+    s.delete(2);
+  }
+  return o;
+});
+run("set of add", () => {
+  const s = new Set([1, 2]);
+  let o = "";
+  for (const x of s) {
+    o += String(x);
+    if (s.size < 5) s.add(x + 10);
+  }
+  return o;
+});
+run("set forEach delete", () => {
+  const s = new Set([1, 2, 3]);
+  let o = "";
+  s.forEach((x) => {
+    o += String(x);
+    s.delete(2);
+  });
+  return o;
+});
+run("set forEach add", () => {
+  const s = new Set([1, 2]);
+  let o = "";
+  s.forEach((x) => {
+    o += String(x);
+    if (s.size < 5) s.add(x + 10);
+  });
+  return o;
+});
+run("set forEach clear", () => {
+  const s = new Set([1, 2]);
+  let o = "";
+  s.forEach((x) => {
+    o += String(x);
+    s.clear();
+  });
+  return o;
+});
+run("map of delete", () => {
+  const m = new Map([["a", 1], ["b", 2], ["c", 3]]);
+  let o = "";
+  for (const [k, v] of m) {
+    o += k + String(v);
+    m.delete("b");
+  }
+  return o;
+});
+run("map of set", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  for (const [k, v] of m) {
+    o += k + String(v);
+    m.set("b", 7);
+    if (m.size < 4) m.set(k + "x", 0);
+  }
+  return o;
+});
+run("map keys", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  for (const k of m.keys()) {
+    o += k;
+    if (m.size < 4) m.set(k + "x", 0);
+  }
+  return o;
+});
+run("map values", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  for (const v of m.values()) {
+    o += String(v);
+    m.set("b", 7);
+  }
+  return o;
+});
+run("map forEach delete", () => {
+  const m = new Map([["a", 1], ["b", 2], ["c", 3]]);
+  let o = "";
+  m.forEach((v, k) => {
+    o += k + String(v);
+    m.delete("b");
+  });
+  return o;
+});
+run("map forEach set", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  m.forEach((v, k) => {
+    o += k + String(v);
+    m.set("b", 9);
+    if (m.size < 4) m.set(k + "x", 0);
+  });
+  return o;
+});
+run("map forEach named", () => {
+  const m = new Map([["a", 1], ["b", 2], ["c", 3]]);
+  let o = "";
+  const cb = (v: number, k: string): void => {
+    o += k + String(v);
+    m.delete("c");
+  };
+  m.forEach(cb);
+  return o;
+});
+run("map forEach value", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  m.forEach((v) => {
+    o += String(v);
+    m.set("b", 9);
+  });
+  return o;
+});
+run("set forEach key", () => {
+  const s = new Set(["a", "b"]);
+  let o = "";
+  s.forEach((x, k, all) => {
+    o += x + k + String(all.size);
+    all.delete("b");
+  });
+  return o;
+});
+run("set forEach named", () => {
+  const s = new Set([1, 2]);
+  let o = "";
+  const cb = (x: number): void => {
+    o += String(x);
+    if (s.size < 4) s.add(x + 10);
+  };
+  s.forEach(cb);
+  return o;
+});
+run("map forEach all", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  m.forEach((v, k, all) => {
+    o += k + String(v) + String(all.size);
+    all.delete("b");
+  });
+  return o;
+});
+run("map forEach early", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  m.forEach((v, k) => {
+    if (v === 1) return;
+    o += k;
+  });
+  return o;
+});
+run("map forEach expression", () => {
+  const m = new Map([["a", 1], ["b", 2]]);
+  let o = "";
+  const walk = (f: (v: number, k: string) => void) => m.forEach(f);
+  walk((v, k) => {
+    o += k + String(v);
+  });
+  return o;
+});

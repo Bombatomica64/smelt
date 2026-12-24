@@ -87,12 +87,18 @@ impl FunctionEmitter<'_> {
         {
             return ElementBorrow::Hold;
         }
-        let (Some(body), Some(called)) = (self.list_body, callback.local()) else {
-            return ElementBorrow::Release;
+        let borrow = match (self.list_body, callback.local()) {
+            (Some(body), Some(called)) => self
+                .context
+                .list_borrow_facts(self.mir)
+                .walk_borrow(body, called),
+            _ => ElementBorrow::Release,
         };
-        self.context
-            .list_borrow_facts(self.mir)
-            .walk_borrow(body, called)
+        if borrow == ElementBorrow::Release {
+            self.context
+                .note_emitted_need(crate::runtime_demand::Need::ListWalks);
+        }
+        borrow
     }
 
     /// Whether every element read of the list local `base` must end its

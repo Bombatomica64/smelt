@@ -2194,6 +2194,8 @@ impl FunctionEmitter<'_> {
             // read when its turn comes, with no borrow held while it converts.
             // One removed meanwhile is `undefined`, which joins as nothing.
             let list_text = self.operand_expr(items)?;
+            self.context
+                .note_emitted_need(crate::runtime_demand::Need::ListWalks);
             let texts = format!(
                 "smelt_array.visit_slots().map(|(_, smelt_slot)| smelt_slot.as_ref().map_or_else(String::new, |smelt_item| {{ {item_text} }}))"
             );
