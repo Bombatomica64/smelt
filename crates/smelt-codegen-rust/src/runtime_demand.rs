@@ -262,6 +262,9 @@ declare_needs! {
     IntBools,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
+    /// The byte offset of a code point of a Python `str` (`py_str.rs`): its
+    /// indexing and slicing.
+    PyStrPositions,
     /// Python's format-spec mini-language (`py_format.rs`).
     PyFormat,
     /// `CPython`'s `list.sort` algorithm (`py_sort.rs`).
@@ -531,7 +534,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
-    (Need::PyStrMethods, &[Need::PyException]),
+    (
+        Need::PyStrMethods,
+        &[Need::PyException, Need::PyStrPositions],
+    ),
+    (Need::PyStrPositions, &[Need::PyException]),
     (
         Need::PyValue,
         &[

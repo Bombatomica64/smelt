@@ -1029,6 +1029,11 @@ impl FunctionEmitter<'_> {
                 limit,
             } => self.string_split_expr(haystack, separator, limit.as_ref(), dest_ty),
             Rvalue::StringChars { haystack } => self.string_chars_expr(haystack, dest_ty),
+            Rvalue::PyStrByteLen { text } => self.py_str_byte_len_expr(text),
+            Rvalue::PyStrCharAt { text, byte } => self.py_str_char_at_expr(text, byte),
+            Rvalue::PyStrSlice { text, start, end } => {
+                self.py_str_slice_expr(text, start.as_ref(), end.as_ref())
+            }
             Rvalue::StringJoin { items, separator } => self.string_join_expr(items, separator),
             Rvalue::JsonStringify {
                 value: json_value,

@@ -227,8 +227,8 @@ impl FunctionEmitter<'_> {
                 *item_ty,
             )),
             Some(Type::PyStr) => Ok((
-                RenderedCall::propagating(RustExpr::atom(format!(
-                    "{{ let smelt_index: i64 = {index_text}; let smelt_text = &{sequence_text}; let smelt_len = smelt_text.chars().count() as i64; {position}.and_then(|smelt_at| smelt_text.chars().nth(smelt_at)).map(String::from).ok_or_else(|| smelt_py_index_error(\"string index out of range\")) }}",
+                RenderedCall::propagating(RustExpr::chain(format!(
+                    "smelt_py_str_item(&{sequence_text}, {index_text})",
                     index_text = index_text.delimited(),
                     sequence_text = sequence_text.tight()
                 ))),

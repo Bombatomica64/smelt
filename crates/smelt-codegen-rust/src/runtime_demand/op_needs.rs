@@ -561,6 +561,10 @@ impl RuntimeDemand {
             }
             Rvalue::PythonSequenceRead { .. } => {
                 self.add(Need::PyException);
+                self.add(Need::PyStrPositions);
+            }
+            Rvalue::PyStrSlice { .. } => {
+                self.add(Need::PyStrPositions);
             }
             Rvalue::PythonStepSlice { .. }
             | Rvalue::PythonSliceDelete { .. }
@@ -713,6 +717,8 @@ impl RuntimeDemand {
             | Rvalue::CollectionLen { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }
+            | Rvalue::PyStrByteLen { .. }
+            | Rvalue::PyStrCharAt { .. }
             | Rvalue::StringJoin { .. }
             | Rvalue::FileReadText { .. }
             | Rvalue::FileWriteText { .. }
