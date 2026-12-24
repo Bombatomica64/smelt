@@ -32,3 +32,24 @@ const up = cursor.column > 3;
 const r = up ? cursor : { column: 1.5 };
 const s = up ? { column: 1.5 } : cursor;
 console.log(r.column, s.column);
+
+// A literal is built as its record: a generic one, one that extends another,
+// one seen under a wider name, and those inside a list or another literal.
+interface Named extends Cursor { name: string; }
+interface Wide { column: number; name: string; }
+interface Tag<T> { v: T; n: int32; }
+function half(t: Tag<string>): string { return t.v + t.n / 2; }
+function rename(w: Wide): void { w.name = "renamed"; }
+const named: Named = { column: 3, name: "a" };
+console.log(new Sink().pick(named));
+rename(named);
+console.log(named.name, named.column / 2);
+const tag: Tag<string> = { v: "a", n: 3 };
+console.log(half(tag), half({ v: "b", n: 5 }));
+const mixed: (Cursor | string)[] = [cursor, "text"];
+console.log(mixed.map((x) => (typeof x === "string" ? x : String(x.column / 8))).join());
+const cursors: Cursor[] = [{ column: 1 }, { column: 2 }];
+const wides: Loose[] = [{ column: 1.5 }, { column: 2.5 }];
+const zipped = cursors.map((x, i) => ({ a: x, b: wides[i] }));
+console.log(zipped[0].a.column / 2, zipped[1].b.column);
+for (const [a, b] of cursors.map((x, i): [Cursor, Loose] => [x, wides[i]])) { console.log(a.column + b.column); }

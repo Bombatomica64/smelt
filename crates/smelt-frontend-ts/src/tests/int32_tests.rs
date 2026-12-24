@@ -143,7 +143,7 @@ fn every_proven_form_of_buns_table_is_accepted() -> Result<(), String> {
 #[test]
 fn a_proven_literal_is_its_record() -> Result<(), String> {
     let ctx = accepted(
-        "import type { int32 } from \"bun\";\ninterface Labelled { column: int32; label: string; }\ninterface Line { at: Labelled; end?: int32; }\nconst p: Labelled = { column: 7, label: \"a\" };\nconst l: Line = { at: { column: 1 + 1, label: \"b\" }, end: 9 };\nconsole.log(p.column, l.at.column, l.end);\n",
+        "import type { int32 } from \"bun\";\ninterface Labelled { column: int32; label: string; }\ninterface Line { at: Labelled; end?: int32; }\ninterface Tag<T> { v: T; n: int32; }\nconst p: Labelled = { column: 7, label: \"a\" };\nconst l: Line = { at: { column: 1 + 1, label: \"b\" }, end: 9 };\nconst t: Tag<string> = { v: \"c\", n: 3 };\nconsole.log(p.column, l.at.column, l.end, t.n);\n",
     )?;
     let mut records = Vec::new();
     for expr in ctx.krate.bodies.iter().flat_map(|body| &body.exprs) {
@@ -158,7 +158,7 @@ fn a_proven_literal_is_its_record() -> Result<(), String> {
         }
     }
     records.sort_unstable();
-    ensure_eq!(records, ["Labelled", "Labelled", "Line"]);
+    ensure_eq!(records, ["Labelled", "Labelled", "Line", "Tag"]);
     Ok(())
 }
 

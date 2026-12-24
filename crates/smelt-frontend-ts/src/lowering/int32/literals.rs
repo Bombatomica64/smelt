@@ -63,7 +63,7 @@ impl ModuleBuilder<'_> {
     /// Whether the literal `value` writes exactly a value of the record of
     /// `slot`. Collects it, and the literals inside it that become records too.
     fn int32_literal_records(
-        &self,
+        &mut self,
         body: &Body,
         value: ExprId,
         slot: TypeId,
@@ -74,10 +74,7 @@ impl ModuleBuilder<'_> {
         let ExprKind::DictLit(entries) = &expr_at(body, value).kind else {
             return false;
         };
-        // The fields of a generic record are declared at its own parameters.
-        if !matches!(types.get(record), Some(Type::Class { args, .. }) if args.is_empty())
-            || self.alias_body_erased(record)
-        {
+        if self.alias_body_erased(record) {
             return false;
         }
         let Some(fields) = self.contextual_record_literal_fields(record) else {
@@ -94,10 +91,14 @@ impl ModuleBuilder<'_> {
             else {
                 return false;
             };
-            let fits = int32_slot(types, field.ty).is_some()
+            // At this record's type arguments: `v` of a `Tag<string>` is a `string`.
+            let Ok(ty) = self.class_field_type(record, field.name) else {
+                return false;
+            };
+            let fits = int32_slot(&self.ctx.krate.types, ty).is_some()
                 || (Self::accessor_marker_pairs(body, *part).is_none()
-                    && self.contextual_record_field_assignable(expr_at(body, *part).ty, field.ty))
-                || self.int32_literal_records(body, *part, field.ty, found);
+                    && self.contextual_record_field_assignable(expr_at(body, *part).ty, ty))
+                || self.int32_literal_records(body, *part, ty, found);
             if !fits {
                 return false;
             }
