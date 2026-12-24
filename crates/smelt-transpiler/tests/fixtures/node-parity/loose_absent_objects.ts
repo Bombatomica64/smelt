@@ -51,3 +51,10 @@ open(xs, [1]);
 open(step, step);
 open(1, 1);
 open<string>(null, "");
+function same<T>(a: T, b: T): void { console.log(a == b, a != b, a === b, a == null); }
+same(p, p);
+same(p, new P(1));
+same(xs, [1]);
+same(NaN, NaN);
+same<unknown>("1", 1);
+same<P | undefined>(undefined, undefined);
