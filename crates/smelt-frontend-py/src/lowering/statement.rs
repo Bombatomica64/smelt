@@ -757,6 +757,11 @@ impl ModuleBuilder<'_> {
         let Expr::Attribute(attribute) = call.func.as_ref() else {
             return None;
         };
+        Self::super_attribute(attribute)
+    }
+
+    /// The name `super().name` reads, when `attribute` is that.
+    fn super_attribute(attribute: &ruff_python_ast::ExprAttribute) -> Option<&str> {
         let Expr::Call(receiver) = attribute.value.as_ref() else {
             return None;
         };

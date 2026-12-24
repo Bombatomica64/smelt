@@ -751,15 +751,19 @@ impl ModuleBuilder<'_> {
     /// The statement that stores `value` in `target`.
     ///
     /// Every spelling of a store (`=`, `op=`, `++`, in a statement or in an
-    /// expression) goes through here, because one target is an operation and not
-    /// a place: `list.length`. Setting it resizes the list
-    /// ([`ExprKind::ListResize`]).
+    /// expression) goes through here, because two targets are an operation and
+    /// not a place: `list.length`, whose store resizes the list
+    /// ([`ExprKind::ListResize`]), and `super.x`, whose store calls the base
+    /// class's setter ([`Self::super_store`]).
     pub(in crate::lowering) fn store_statement(
         &mut self,
         target: smelt_hir::ExprId,
         value: smelt_hir::ExprId,
         body: &mut Body,
     ) -> Stmt {
+        if let Some(store) = self.super_store(target, value, body) {
+            return store;
+        }
         let Some(&ExprKind::Len { operand: list }) = body.expr_at(target).map(|expr| &expr.kind)
         else {
             return Stmt::Assign { target, value };
@@ -894,13 +898,8 @@ impl ModuleBuilder<'_> {
                 ty,
                 span: self.span(assign.left.span().start, assign.left.span().end),
             });
-            body.push_stmt_to_block(
-                block,
-                Stmt::Assign {
-                    target,
-                    value: element_value,
-                },
-            );
+            let store = self.store_statement(target, element_value, body);
+            body.push_stmt_to_block(block, store);
         }
         Ok(true)
     }
