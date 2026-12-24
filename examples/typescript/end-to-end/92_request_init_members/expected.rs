@@ -1015,6 +1015,38 @@ impl SmeltRequest {
     pub fn referrer_policy(&self) -> String { self.init.referrer_policy.clone() }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() {
     let full: SmeltRequest;
@@ -1034,39 +1066,39 @@ fn main() {
     let _smelt_tmp_34: SmeltRequest;
     let plain: SmeltRequest = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/one"), (JsString::from("GET")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), SmeltRequestInit::default());
     let _smelt_tmp_3: JsString = describe(plain);
-    let _ = { println!("{}", _smelt_tmp_3); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     full = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/two"), (JsString::from("GET")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init.cache = JsString::from("no-store").to_string(); smelt_request_init.credentials = JsString::from("include").to_string(); smelt_request_init.integrity = JsString::from("sha256-abc").to_string(); smelt_request_init.keepalive = true; smelt_request_init.mode = JsString::from("same-origin").to_string(); smelt_request_init.redirect = JsString::from("manual").to_string(); smelt_request_init.referrer = SmeltRequestInit::serialize_referrer(&JsString::from("https://c.test")); smelt_request_init.referrer_policy = JsString::from("no-referrer").to_string(); smelt_request_init });
     let _smelt_tmp_6: JsString = describe(full.clone());
-    let _ = { println!("{}", _smelt_tmp_6); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_8 = JsString::from(full.clone().cache());
     _smelt_tmp_9 = JsString::from(full.clone().credentials());
     _smelt_tmp_10 = JsString::from(full.clone().integrity());
-    let _ = { println!("{} {} {}", _smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_10); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_10)); };
     _smelt_tmp_12 = full.clone().keepalive();
     _smelt_tmp_13 = JsString::from(full.clone().mode());
     _smelt_tmp_14 = JsString::from(full.clone().redirect());
-    let _ = { println!("{} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_14)); };
     _smelt_tmp_16 = JsString::from(full.clone().referrer());
     _smelt_tmp_17 = JsString::from(full.clone().referrer_policy());
-    let _ = { println!("{} {}", _smelt_tmp_16, _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_16, _smelt_tmp_17)); };
     _smelt_tmp_19 = SmeltRequest::from_parts_with_init(&full.clone().url(), (JsString::from(full.clone().method())).to_string(), full.clone().headers(), SmeltBody::take_from_source(&full.clone().body()), { let mut smelt_request_init = full.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_20: JsString = describe(_smelt_tmp_19);
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     _smelt_tmp_22 = SmeltRequest::from_parts_with_init(&full.clone().url(), (JsString::from(full.clone().method())).to_string(), full.clone().headers(), SmeltBody::take_from_source(&full.clone().body()), { let mut smelt_request_init = full.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_23: JsString = describe(_smelt_tmp_22);
-    let _ = { println!("{}", _smelt_tmp_23); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
     _smelt_tmp_25 = SmeltRequest::from_parts_with_init(&full.clone().url(), (JsString::from("POST")).to_string(), full.clone().headers(), SmeltBody::take_from_source(&full.clone().body()), { let mut smelt_request_init = full.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_26: JsString = describe(_smelt_tmp_25);
-    let _ = { println!("{}", _smelt_tmp_26); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     _smelt_tmp_28 = SmeltRequest::from_parts_with_init(&full.clone().url(), (JsString::from(full.clone().method())).to_string(), full.clone().headers(), SmeltBody::take_from_source(&full.clone().body()), { let mut smelt_request_init = full.clone().init(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init.referrer = SmeltRequestInit::serialize_referrer(&JsString::from("https://d.test/here")); smelt_request_init });
     let _smelt_tmp_29: JsString = describe(_smelt_tmp_28);
-    let _ = { println!("{}", _smelt_tmp_29); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
     _smelt_tmp_31 = full.tee();
     let _smelt_tmp_32: JsString = describe(_smelt_tmp_31);
-    let _ = { println!("{}", _smelt_tmp_32); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };
     _smelt_tmp_34 = SmeltRequest::from_parts_with_init(&JsString::from("https://a.test/three"), (JsString::from("PUT")).to_string(), SmeltHeaders::new(), SmeltBody::empty(), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_35: JsString = describe(_smelt_tmp_34);
-    let _ = { println!("{}", _smelt_tmp_35); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     return;
 }
 

@@ -128,7 +128,7 @@ impl ModuleBuilder<'_> {
                     return Ok(());
                 }
                 let element = self.expression(target_expr, body)?;
-                let target = Self::subscript_store_target(element, body);
+                let target = self.subscript_store_target(element, body)?;
                 let slot = self.place_value_type(element, body);
                 let hint = self.holds_python_value(slot).then_some(slot);
                 let written = self.expression_with_hint(&s.value, body, hint)?;

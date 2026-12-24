@@ -785,6 +785,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -824,13 +855,13 @@ fn main() {
     if !(_smelt_tmp_16) { break; }
     __smelt_spread = routes[i].clone();
     let _smelt_tmp_17: JsString = record(__smelt_spread.0.clone(), __smelt_spread.1.clone(), __smelt_spread.2);
-    let _ = { println!("{}", _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     i = i + 1;
     }
     tail = (JsString::from("/c"), 7.0);
     __smelt_spread_1 = tail;
     let _smelt_tmp_21: JsString = record(JsString::from("DELETE"), __smelt_spread_1.0.clone(), __smelt_spread_1.1);
-    let _ = { println!("{}", _smelt_tmp_21); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
     _smelt_tmp_23 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString, closure_arg_2: f64| {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_3: JsString = record(closure_arg_0, closure_arg_1, closure_arg_2);
@@ -838,26 +869,26 @@ fn main() {
     _smelt_tmp_4
     });
     via_closure = _smelt_tmp_23.clone();
-    __smelt_spread_2 = routes.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_2 = routes[0].clone();
     _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0.clone(), __smelt_spread_2.1.clone(), __smelt_spread_2.2);
-    let _ = { println!("{}", _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     let _smelt_tmp_26: Sink = Sink::new();
     sink = _smelt_tmp_26;
-    __smelt_spread_3 = routes.get({ let smelt_normalized = 1_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_3 = routes[1].clone();
     let _smelt_tmp_27: JsString = sink.take(__smelt_spread_3.0.clone(), __smelt_spread_3.1.clone(), __smelt_spread_3.2);
-    let _ = { println!("{}", _smelt_tmp_27); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     let _smelt_tmp_29: (JsString, JsString, f64) = make_route();
     __smelt_spread_4 = _smelt_tmp_29;
     let _smelt_tmp_30: JsString = record(__smelt_spread_4.0.clone(), __smelt_spread_4.1.clone(), __smelt_spread_4.2);
-    let _ = { println!("{}", _smelt_tmp_30); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
     _smelt_tmp_32 = SMELT_GLOBAL_EVALUATIONS_0.with(::std::cell::Cell::get);
     _smelt_tmp_33 = JsString::from("evaluations: ") + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
-    let _ = { println!("{}", _smelt_tmp_33); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
     _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
     one_route = vec![_smelt_tmp_35.clone()];
-    __smelt_spread_5 = one_route.get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread_5 = one_route[0].clone();
     let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), __smelt_spread_5.1.clone(), __smelt_spread_5.2);
-    let _ = { println!("{}", _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     return;
 }
 

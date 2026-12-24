@@ -113,6 +113,9 @@ impl FunctionEmitter<'_> {
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));
             }
+            if !self.function.is_async {
+                out.push_str(crate::startup::output_check(self.context));
+            }
             // The entry's imports run first, each once, in start-up order
             // (`crate::startup`).
             out.push_str(&crate::startup::startup_calls(

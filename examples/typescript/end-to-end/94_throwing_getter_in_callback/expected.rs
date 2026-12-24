@@ -2951,8 +2951,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5123,6 +5125,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5191,15 +5224,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     registry = _smelt_tmp_2;
     let _ = registry.add(JsString::from("alpha"));
     let _ = registry.add(JsString::from("beta"));
-    let _ = { println!("{}", (registry.__smelt_get_first()?).clone()); };
+    let _ = { smelt_console_log(format_args!("{}", (registry.__smelt_get_first()?).clone())); };
     let _smelt_tmp_6: JsString = registry.describe()?;
-    let _ = { println!("{}", _smelt_tmp_6); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: JsString = registry.label();
-    let _ = { println!("{}", _smelt_tmp_8); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
     let _smelt_tmp_11: SmeltList<JsString> = registry.tagged(_smelt_tmp_10);
     _smelt_tmp_12 = JsString::join(_smelt_tmp_11.borrow().iter(), &JsString::from(","));
-    let _ = { println!("{}", _smelt_tmp_12); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _ = registry.add(JsString::from("gamma"));
     let _ = registry.add(JsString::from("delta"));
     caught = JsString::from("none");
@@ -5212,7 +5245,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     caught = JsString::from("threw");
         }
     }
-    let _ = { println!("{}", caught); };
+    let _ = { smelt_console_log(format_args!("{}", caught)); };
     return Ok(());
 }
 
@@ -5225,13 +5258,12 @@ impl Registry {
     }
     fn __smelt_get_first(&self) -> Result<JsString, Box<dyn std::error::Error>> {
     let _smelt_tmp_5: SmeltList<JsString>;
-    let _smelt_tmp_1: f64 = self.0.borrow().slots.clone().len() as f64;
-    let _smelt_tmp_2: bool = _smelt_tmp_1 == 0.0;
+    let _smelt_tmp_2: bool = self.0.borrow().slots.clone().is_empty();
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("registry is empty".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());
-    return Ok(_smelt_tmp_5.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()));
+    return Ok(_smelt_tmp_5.borrow().get(0).cloned().unwrap_or_else(|| JsString::new()));
     }
     fn add(&self, name: JsString) -> () {
     let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().slots.clone());

@@ -59,6 +59,14 @@ impl Pass for UnobservedReceiverBind {
         }
         changed
     }
+
+    /// Codegen calls a bound callee through the erased call ABI and gives the
+    /// bind the binding's own type; without this pass a bound typed callee is
+    /// Rust that does not compile (fixtures `rest_value_calls`,
+    /// `async_method_value`).
+    fn is_required(&self) -> bool {
+        true
+    }
 }
 
 /// Whether the bound callee may be a runtime builtin method, which reads the

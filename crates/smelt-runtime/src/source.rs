@@ -147,6 +147,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/console_inspect.rs"),
     },
     RuntimeModule {
+        name: "console_object",
+        source: include_str!("runtime/console_object.rs"),
+    },
+    RuntimeModule {
         name: "conversions",
         source: include_str!("runtime/conversions.rs"),
     },

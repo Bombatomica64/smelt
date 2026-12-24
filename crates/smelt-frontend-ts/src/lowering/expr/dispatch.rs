@@ -496,6 +496,15 @@ impl ModuleBuilder<'_> {
                     Some(view) => view,
                     None => self.expression(&unary.argument, body)?,
                 };
+                if matches!(op, UnaryOp::Not)
+                    && let Some(absent) = self.absent_length(
+                        operand,
+                        self.span(unary.span.start, unary.span.end),
+                        body,
+                    )
+                {
+                    return Ok(absent);
+                }
                 let operand = if matches!(op, UnaryOp::Not) {
                     let operand = self.inspected_value(body, operand);
                     let span = self.expression_span(&unary.argument);

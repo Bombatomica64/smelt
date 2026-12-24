@@ -785,6 +785,8 @@ impl ModuleBuilder<'_> {
                 ExprKind::HttpCreateServer { .. }
                     | ExprKind::HttpCreateFetchServer { .. }
                     | ExprKind::HttpServerOp { .. }
+                    // `stream.write(text, callback)` queues its callback.
+                    | ExprKind::ProcessStream { .. }
             ) {
                 return true;
             }
@@ -831,7 +833,8 @@ impl ModuleBuilder<'_> {
             ),
             ExprKind::HttpCreateServer { .. }
             | ExprKind::HttpCreateFetchServer { .. }
-            | ExprKind::HttpServerOp { .. } => true,
+            | ExprKind::HttpServerOp { .. }
+            | ExprKind::ProcessStream { .. } => true,
             ExprKind::Lambda {
                 body: lambda_body, ..
             } => self.body_schedules_work(*lambda_body, visited),

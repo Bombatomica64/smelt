@@ -19,7 +19,7 @@ impl FunctionEmitter<'_> {
         &self,
         terminator: &Terminator,
     ) -> Vec<smelt_mir::BlockId> {
-        let mut successors = control_flow_successors(terminator);
+        let mut successors = terminator.successors();
         successors.retain(|block| !self.flow.catch_is_open(*block));
         successors
     }
@@ -303,7 +303,7 @@ impl FunctionEmitter<'_> {
             // must diverge.
             Some(terminator @ (Terminator::Call { .. } | Terminator::Await { .. })) => {
                 let mut all = true;
-                for next in control_flow_successors(terminator) {
+                for next in terminator.successors() {
                     all = all && self.block_diverges_before(next, stop, visiting)?;
                 }
                 all

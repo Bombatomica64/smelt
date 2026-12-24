@@ -477,6 +477,7 @@ impl<'mir> FunctionEmitter<'mir> {
                                 || matches!(
                                     value,
                                     Rvalue::Len { .. }
+                                        | Rvalue::IsEmpty { .. }
                                         | Rvalue::FunctionName { .. }
                                         | Rvalue::Unary {
                                             op: smelt_hir::UnaryOp::Not,
@@ -693,6 +694,7 @@ impl<'mir> FunctionEmitter<'mir> {
                         && !matches!(
                             value,
                             Rvalue::Len { .. }
+                                | Rvalue::IsEmpty { .. }
                                 | Rvalue::FunctionName { .. }
                                 | Rvalue::Closure { .. }
                         )
@@ -712,7 +714,10 @@ impl<'mir> FunctionEmitter<'mir> {
                     }
                     if !matches!(
                         value,
-                        Rvalue::Len { .. } | Rvalue::FunctionName { .. } | Rvalue::Closure { .. }
+                        Rvalue::Len { .. }
+                            | Rvalue::IsEmpty { .. }
+                            | Rvalue::FunctionName { .. }
+                            | Rvalue::Closure { .. }
                     ) && !smelt_mir::rvalue_mints_fresh_list(value)
                     {
                         let mut operands: Vec<Operand> = Vec::new();
@@ -762,7 +767,10 @@ impl<'mir> FunctionEmitter<'mir> {
                     // itself, never converting it.
                     if matches!(
                         value,
-                        Rvalue::Len { .. } | Rvalue::FunctionName { .. } | Rvalue::Closure { .. }
+                        Rvalue::Len { .. }
+                            | Rvalue::IsEmpty { .. }
+                            | Rvalue::FunctionName { .. }
+                            | Rvalue::Closure { .. }
                     ) || !holds_carrier(dest_ty)
                         || mentions_own(dest_ty)
                     {

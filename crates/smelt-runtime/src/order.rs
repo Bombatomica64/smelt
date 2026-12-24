@@ -38,6 +38,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyRepr"),
     Entry::Item("SmeltPyException"),
     Entry::Item("SmeltPyInt"),
+    Entry::Item("smelt_py_str_offset"),
     Entry::Item("smelt_py_str_title"),
     Entry::Item("SmeltPyFormatSpec"),
     Entry::Item("smelt_py_sort"),
@@ -107,6 +108,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_js_member_hash_key"),
     Entry::Item("SmeltJsKeyEq"),
     Entry::Item("impl_SmeltJsKeyEq_for_SmeltList"),
+    Entry::Item("impl_SmeltJsKeyEq_for_Option"),
     Entry::Item("impl_SmeltJsKeyEq_for_tuples"),
     Entry::Item("SmeltObject"),
     Entry::Item("impl_SmeltRecord_JsString_V"),
@@ -315,6 +317,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Blank("node_path"),
     Entry::Item("smelt_path_normalize_string"),
     Entry::Blank("node_hash"),
+    Entry::Item("smelt_encoded_text_bytes"),
     Entry::Item("SmeltHashAlgorithm"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltHash"),
     Entry::Item("SmeltEventListener"),
@@ -345,6 +348,11 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltCcTrace_for_erased_values"),
     Entry::Item("impl_SmeltCcCell_for_SmeltFunctionIdentityState"),
     Entry::Item("impl_SmeltCcTrace_for_SmeltErasedFunction"),
+    Entry::Item("SmeltOutputErrors"),
+    Entry::Item("smelt_console_log"),
+    Entry::Item("smelt_stream_write"),
+    Entry::Item("smelt_process_stream"),
+    Entry::Item("smelt_console"),
 ];
 
 /// The `util.inspect` runtime, spliced in only when a `console.log` reaches it.

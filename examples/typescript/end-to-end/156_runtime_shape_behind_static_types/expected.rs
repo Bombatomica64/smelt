@@ -2852,8 +2852,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    smelt_check_output();
     loop {
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
         if done() { return true; }
         if smelt_fire_next_timers() {
@@ -4348,7 +4350,9 @@ fn smelt_fire_next_timers() -> bool {
         smelt_virtual_advance_to(exact_due);
         if let Some(period_ms) = period { let from = if now.as_millis() > exact_due.as_millis() { now } else { exact_due }; smelt_schedule_timer(id, from, period_ms, callback.clone(), Some(period_ms)); }
         (&mut *callback.borrow_mut())().unwrap_or_else(|error| smelt_panic_throw(error));
+        smelt_check_output();
         smelt_run_jobs();
+        smelt_check_output();
         smelt_check_rejections();
     }
     true
@@ -5166,6 +5170,79 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// The failed writes to one of the two output streams (its reader is gone).
+///
+/// Node reports a failed write when the current turn of the event loop ends,
+/// as an error that stops the program. `console` absorbs it, but only in the
+/// first turn in which the stream fails.
+#[derive(Default)]
+struct SmeltOutputErrors {
+    /// The last failed write of this turn.
+    failure: ::std::cell::Cell<Option<::std::io::Error>>,
+    /// Whether `console` absorbs this turn's failures.
+    absorbed: ::std::cell::Cell<bool>,
+    /// Whether an earlier turn had a failure.
+    failed_before: ::std::cell::Cell<bool>,
+}
+
+thread_local! { static SMELT_OUTPUT_ERRORS: [SmeltOutputErrors; 2] = ::std::default::Default::default(); }
+
+fn smelt_note_output_error(error: ::std::io::Error, stderr: bool, console: bool) {
+    SMELT_OUTPUT_ERRORS.with(|streams| {
+        let stream = &streams[usize::from(stderr)];
+        if console && !stream.failed_before.get() { stream.absorbed.set(true); }
+        stream.failure.set(Some(error));
+    });
+}
+
+/// Ends a turn of the event loop: a failed write nothing absorbed stops the
+/// program with exit code 1.
+fn smelt_check_output() {
+    SMELT_OUTPUT_ERRORS.with(|streams| for stream in streams {
+        let Some(error) = stream.failure.take() else { continue };
+        if !stream.absorbed.take() {
+            let _ = ::std::io::Write::write_fmt(&mut ::std::io::stderr(), format_args!("Error: write {error}\n"));
+            ::std::process::exit(1);
+        }
+        stream.failed_before.set(true);
+    });
+}
+
+/// Checks the output when a `main` without an event loop returns.
+struct SmeltOutputCheck;
+impl Drop for SmeltOutputCheck { fn drop(&mut self) { smelt_check_output(); } }
+
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    if let Err(error) = written { smelt_note_output_error(error, stderr, console); }
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5299,18 +5376,18 @@ pub(crate) async fn entry() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_20: JsString;
     let _smelt_tmp_4 = later();
     reply = _smelt_tmp_4.await?;
-    let _ = { println!("{}", reply.body.clone()); };
+    let _ = { smelt_console_log(format_args!("{}", reply.body.clone())); };
     let _smelt_tmp_7 = counted(true);
     _smelt_tmp_8 = _smelt_tmp_7.await?;
     let _smelt_tmp_9 = counted(false);
     _smelt_tmp_10 = _smelt_tmp_9.await?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_10)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_8), smelt_console_number(_smelt_tmp_10))); };
     let _smelt_tmp_12 = maybe(true);
     present = _smelt_tmp_12.await?;
     let _smelt_tmp_14 = maybe(false);
     absent = _smelt_tmp_14.await?;
     _smelt_tmp_16 = absent.is_none();
-    let _ = { println!("{} {}", match &present { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_16); };
+    let _ = { smelt_console_log(format_args!("{} {}", match &present { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, _smelt_tmp_16)); };
     _smelt_tmp_18 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
     let _smelt_tmp_2: JsString = JsString::from("hello ") + &closure_arg_0;
     let _smelt_tmp_3: JsString = closure_arg_1.unwrap_or(JsString::from("!"));
@@ -5320,6 +5397,6 @@ pub(crate) async fn entry() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_19 = { let smelt_narrowed_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_18.clone(); move |smelt_arg0: JsString| (_smelt_adapted_callback)(smelt_arg0, None::<JsString>) }); smelt_register_narrowed_callable(&smelt_narrowed_callable, { let smelt_function_value = _smelt_tmp_18.clone(); if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, if smelt_args.get(1).is_some() { { let smelt_optional_source = smelt_args.get(1).cloned().unwrap_or(SmeltUnknown::Null); if smelt_unknown_is_nullish(&smelt_optional_source) { None } else { Some(match smelt_optional_source.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) } } } else { None::<JsString> })).into()))); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } }); smelt_narrowed_callable };
     greet = _smelt_tmp_19.clone();
     _smelt_tmp_20 = (greet)(JsString::from("smelt"));
-    let _ = { println!("{}", _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
     return Ok(());
 }

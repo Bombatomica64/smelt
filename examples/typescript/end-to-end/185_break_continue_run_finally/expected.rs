@@ -2876,8 +2876,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5048,6 +5050,37 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
         Ok(if name == "test" { SmeltUnknown::Bool(found.is_some()) } else { found.map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown) })
     }))
 }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 
@@ -5088,7 +5121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_16 = _smelt_tmp_14 < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
     line = _smelt_tmp_13.borrow()[_smelt_tmp_14].clone();
-    let _ = { println!("{}", line); };
+    let _ = { smelt_console_log(format_args!("{}", line)); };
     _smelt_tmp_14 = _smelt_tmp_14 + 1;
     }
     return Ok(());
@@ -5201,9 +5234,7 @@ pub(crate) fn nested_try() -> () {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
     let mut smelt_pending_thrown: SmeltUnknown;
-    let mut _smelt_tmp_6: bool;
     let mut smelt_pending_thrown_1: SmeltUnknown;
-    let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: bool;
     let mut _smelt_tmp_10: SmeltList<JsString>;
     let mut _smelt_tmp_11: JsString;
@@ -5227,9 +5258,7 @@ pub(crate) fn nested_try() -> () {
     if !(_smelt_tmp_4) { break; }
     x = _smelt_tmp_1[_smelt_tmp_2];
     smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_6 = false;
     smelt_pending_thrown_1 = SmeltUnknown::Undefined;
-    _smelt_tmp_8 = false;
     _smelt_tmp_9 = x == 1.0;
     if _smelt_tmp_9 {
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5350,9 +5379,7 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
 
 pub(crate) fn finally_throw_skips_own_catch(fail: bool) -> JsString {
     let smelt_pending_thrown: SmeltUnknown;
-    let _smelt_tmp_2: bool;
     smelt_pending_thrown = SmeltUnknown::Undefined;
-    _smelt_tmp_2 = false;
     if fail {
     return JsString::from("outer catch");
     } else {

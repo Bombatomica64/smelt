@@ -117,7 +117,7 @@ impl FunctionEmitter<'_> {
             }
             if let Some(terminator) = &block.terminator {
                 terminator.read_locals(|read| reads |= read == local);
-                pending.extend(control_flow::control_flow_successors(terminator));
+                pending.extend(terminator.successors());
             }
             if reads {
                 return true;

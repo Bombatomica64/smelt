@@ -507,12 +507,7 @@ fn entering_guard(
     blocks: &[BasicBlock],
     target: BlockId,
 ) -> Option<(LocalId, LocalId)> {
-    let mut entries = blocks.iter().filter(|block| {
-        block
-            .terminator
-            .as_ref()
-            .is_some_and(|end| end.successors().contains(&target))
-    });
+    let mut entries = smelt_mir::flow_graph::blocks_into(blocks, target);
     let from = entries.next()?;
     if entries.next().is_some() {
         return None;

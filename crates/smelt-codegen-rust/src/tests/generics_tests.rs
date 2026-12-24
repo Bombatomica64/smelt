@@ -273,7 +273,7 @@ export function main(): void {
         r#"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
-let _ = { println!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2)); };
+let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2))); };
 return a;
 }
 
@@ -1478,9 +1478,9 @@ let out: T;
 let touched: f64 = cb(1.0);
 let _smelt_tmp_5: bool = touched < 0.0;
 if _smelt_tmp_5 {
-return SmeltUnion4::M0(items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing()));
+return SmeltUnion4::M0(items.borrow().get(0).cloned().unwrap_or_else(|| smelt_missing()));
 } else {
-out = items.borrow().get({ let smelt_normalized = 0_i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_missing());
+out = items.borrow().get(0).cloned().unwrap_or_else(|| smelt_missing());
 return SmeltUnion4::M0(out);
 }
 }"

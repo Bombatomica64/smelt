@@ -792,6 +792,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
 
 // @smelt:prelude-end — generated program below
 fn main() {
@@ -809,25 +840,25 @@ fn main() {
     let mut _smelt_tmp_30: bool;
     let mut out: f64 = ({ let smelt_bit_lhs = { let smelt_bit_v = (5.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (3.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs ^ smelt_bit_rhs) as f64 });
     out = ({ let smelt_bit_lhs = { let smelt_bit_v = (out as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (8.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
-    let _ = { println!("{}", smelt_console_number(out)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(out))); };
     mask = 255.0;
     mask = ({ let smelt_bit_lhs = { let smelt_bit_v = (mask as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (15.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs & smelt_bit_rhs) as f64 });
-    let _ = { println!("{}", smelt_console_number(mask)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(mask))); };
     shifted = 1.0;
     shifted = ((({ let smelt_int32_v = (shifted as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shl({ let smelt_uint32_v = (4.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
-    let _ = { println!("{}", smelt_console_number(shifted)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(shifted))); };
     signed = -16.0;
     signed = ((({ let smelt_int32_v = (signed as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shr({ let smelt_uint32_v = (2.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
-    let _ = { println!("{}", smelt_console_number(signed)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(signed))); };
     unsigned = -16.0;
     unsigned = { let smelt_shift_value = (unsigned as f64).trunc(); let smelt_shift_value = if smelt_shift_value.is_finite() { smelt_shift_value.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; let smelt_shift_count = (28.0 as f64).trunc(); let smelt_shift_count = if smelt_shift_count.is_finite() { smelt_shift_count.rem_euclid(4294967296.0) as u32 } else { 0_u32 }; (smelt_shift_value >> (smelt_shift_count & 31)) as f64 };
-    let _ = { println!("{}", smelt_console_number(unsigned)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(unsigned))); };
     rest = 17.0;
     rest = rest % 5.0;
-    let _ = { println!("{}", smelt_console_number(rest)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(rest))); };
     flipped = 6.0;
     flipped = ({ let smelt_bit_lhs = { let smelt_bit_v = (flipped as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (3.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs ^ smelt_bit_rhs) as f64 });
-    let _ = { println!("{}", smelt_console_number(flipped)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(flipped))); };
     values = vec![1.0, 2.0, 3.0, 4.0];
     hash = 0.0;
     _smelt_tmp_28 = 0;
@@ -839,13 +870,13 @@ fn main() {
     hash = ({ let smelt_bit_lhs = { let smelt_bit_v = (hash as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (value as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
     _smelt_tmp_28 = _smelt_tmp_28 + 1;
     }
-    let _ = { println!("{}", smelt_console_number(hash)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(hash))); };
     let _smelt_tmp_33: bool = constant_time_equal_string(JsString::from("abc"), JsString::from("abc"));
-    let _ = { println!("{}", _smelt_tmp_33); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
     let _smelt_tmp_35: bool = constant_time_equal_string(JsString::from("abc"), JsString::from("abd"));
-    let _ = { println!("{}", _smelt_tmp_35); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     let _smelt_tmp_37: bool = constant_time_equal_string(JsString::from("abc"), JsString::from("abcd"));
-    let _ = { println!("{}", _smelt_tmp_37); };
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     return;
 }
 

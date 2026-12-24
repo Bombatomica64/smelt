@@ -2964,8 +2964,10 @@ fn smelt_check_rejections() {
 }
 
 async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
+    
     loop {
         smelt_run_jobs();
+        
         smelt_check_rejections();
         if done() { return true; }
         return false;
@@ -5952,6 +5954,38 @@ fn smelt_typed_array_write_origin(record: &SmeltObject, offset: usize, encoded: 
     if let Some(storage) = record.smelt_origin::<SmeltArrayBuffer>() { storage.write_bytes_at(offset, &bytes); }
 }
 
+/// `console.log`: one line to standard output.
+#[allow(dead_code)]
+fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
+
+/// `console.error`: one line to standard error.
+#[allow(dead_code)]
+fn smelt_console_error(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), true, true); }
+
+/// Writes `text` at once and answers whether it was written. Unlike
+/// `println!`, it does not panic when the reader is gone.
+fn smelt_write_output(text: ::std::fmt::Arguments<'_>, stderr: bool, console: bool) -> bool {
+    use ::std::io::Write;
+    if cfg!(test) {
+        if stderr { eprint!("{text}"); } else { print!("{text}"); }
+        return true;
+    }
+    let written = if stderr {
+        ::std::io::stderr().write_fmt(text)
+    } else {
+        let mut stdout = ::std::io::stdout().lock();
+        stdout.write_fmt(text).and_then(|()| stdout.flush())
+    };
+    smelt_output_written(written, stderr, console)
+}
+
+/// Whether a write succeeded; a failed one is noted for the end of the turn.
+fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: bool) -> bool {
+    let done = written.is_ok();
+    let _ = (stderr, console);
+    done
+}
+
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut over_shared: SmeltTypedArray;
@@ -5994,82 +6028,82 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let plain: SmeltArrayBuffer = SmeltArrayBuffer::new(((8.0) as f64).max(0.0) as usize);
     let _smelt_tmp_10: f64 = shared.clone().byte_length();
     let _smelt_tmp_11: f64 = plain.clone().byte_length();
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_10), smelt_console_number(_smelt_tmp_11)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_10), smelt_console_number(_smelt_tmp_11))); };
     _smelt_tmp_13 = shared.clone().is_shared();
     _smelt_tmp_14 = !shared.clone().is_shared();
-    let _ = { println!("{} {}", _smelt_tmp_13, _smelt_tmp_14); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_13, _smelt_tmp_14)); };
     _smelt_tmp_16 = !plain.clone().is_shared();
     _smelt_tmp_17 = plain.clone().is_shared();
-    let _ = { println!("{} {}", _smelt_tmp_16, _smelt_tmp_17); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_16, _smelt_tmp_17)); };
     _smelt_tmp_19 = JsString::from(format!("[object {}]", shared.clone().class_name()));
     _smelt_tmp_20 = JsString::from(format!("[object {}]", plain.class_name()));
-    let _ = { println!("{} {}", _smelt_tmp_19, _smelt_tmp_20); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_19, _smelt_tmp_20)); };
     over_shared = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &shared.clone(), 0, None);
     over_shared.set_index(0.0, 7.0);
     _smelt_tmp_23 = over_shared.clone().buffer();
     _smelt_tmp_24 = _smelt_tmp_23.is_shared();
-    let _ = { println!("{} {}", smelt_console_number(over_shared.get(0.0).unwrap_or_else(smelt_number_hole)), _smelt_tmp_24); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(over_shared.get(0.0).unwrap_or_else(smelt_number_hole)), _smelt_tmp_24)); };
     copied = shared.clone().slice((0.0) as i64, Some((4.0) as i64));
     _smelt_tmp_27 = copied.clone().byte_length();
     _smelt_tmp_28 = copied.is_shared();
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_27), _smelt_tmp_28); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_27), _smelt_tmp_28)); };
     buffer = SmeltArrayBuffer::new(((16.0) as f64).max(0.0) as usize);
     view = SmeltDataView::over_buffer(&buffer.clone(), 0, None);
     _smelt_tmp_32 = view.clone().byte_length();
     _smelt_tmp_33 = view.clone().byte_offset();
     _smelt_tmp_34 = view.clone().buffer();
     _smelt_tmp_35 = _smelt_tmp_34.id() == buffer.clone().id();
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_32), smelt_console_number(_smelt_tmp_33), _smelt_tmp_35); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_32), smelt_console_number(_smelt_tmp_33), _smelt_tmp_35)); };
     _smelt_tmp_37 = true;
     _smelt_tmp_38 = JsString::from("[object DataView]".to_owned());
-    let _ = { println!("{} {} {}", _smelt_tmp_37, _smelt_tmp_38, true); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_37, _smelt_tmp_38, true)); };
     _smelt_tmp_40 = -2.0;
     let _ = smelt_data_view_set_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (0.0) as f64, _smelt_tmp_40, false)?;
     let _smelt_tmp_42: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (0.0) as f64, false)?;
     let _smelt_tmp_43: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Uint16, (0.0) as f64, false)?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_42), smelt_console_number(_smelt_tmp_43)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_42), smelt_console_number(_smelt_tmp_43))); };
     let _smelt_tmp_45: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Uint8, (0.0) as f64, false)?;
     let _smelt_tmp_46: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Uint8, (1.0) as f64, false)?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_45), smelt_console_number(_smelt_tmp_46)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_45), smelt_console_number(_smelt_tmp_46))); };
     _smelt_tmp_48 = -2.0;
     let _ = smelt_data_view_set_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (2.0) as f64, _smelt_tmp_48, true)?;
     let _smelt_tmp_50: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Uint8, (2.0) as f64, false)?;
     let _smelt_tmp_51: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Uint8, (3.0) as f64, false)?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_50), smelt_console_number(_smelt_tmp_51)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_50), smelt_console_number(_smelt_tmp_51))); };
     let _smelt_tmp_53: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (2.0) as f64, true)?;
     let _smelt_tmp_54: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (2.0) as f64, false)?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_54)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_54))); };
     let _ = smelt_data_view_set_throwing(&view.clone(), SmeltTypedArrayKind::Uint32, (4.0) as f64, 4294967295.0, false)?;
     let _smelt_tmp_57: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Uint32, (4.0) as f64, false)?;
     let _smelt_tmp_58: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Int32, (4.0) as f64, false)?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_57), smelt_console_number(_smelt_tmp_58)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_57), smelt_console_number(_smelt_tmp_58))); };
     let _ = smelt_data_view_set_throwing(&view.clone(), SmeltTypedArrayKind::Float64, (8.0) as f64, 1.5, false)?;
     let _smelt_tmp_61: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Float64, (8.0) as f64, false)?;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_61)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_61))); };
     windowed = SmeltDataView::over_buffer(&buffer, ((8.0) as f64).max(0.0) as usize, Some((((4.0)) as f64).max(0.0) as usize));
     _smelt_tmp_64 = windowed.clone().byte_offset();
     _smelt_tmp_65 = windowed.clone().byte_length();
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65))); };
     let _ = smelt_data_view_set_throwing(&windowed.clone(), SmeltTypedArrayKind::Int8, (0.0) as f64, 7.0, false)?;
     let _smelt_tmp_68: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Int8, (8.0) as f64, false)?;
     let _smelt_tmp_69: f64 = smelt_data_view_get_throwing(&windowed, SmeltTypedArrayKind::Int8, (0.0) as f64, false)?;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_68), smelt_console_number(_smelt_tmp_69)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_68), smelt_console_number(_smelt_tmp_69))); };
     shared_view = SmeltDataView::over_buffer(&shared.clone(), 0, None);
     _smelt_tmp_72 = shared_view.clone().buffer();
     _smelt_tmp_73 = _smelt_tmp_72.is_shared();
     _smelt_tmp_74 = shared_view.clone().byte_length();
-    let _ = { println!("{} {}", _smelt_tmp_73, smelt_console_number(_smelt_tmp_74)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_73, smelt_console_number(_smelt_tmp_74))); };
     let _smelt_tmp_76: f64 = smelt_data_view_get_throwing(&shared_view, SmeltTypedArrayKind::Uint8, (0.0) as f64, false)?;
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_76)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_76))); };
     _smelt_tmp_78 = JsString::from(smelt_json_stringify(&view.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     _smelt_tmp_79 = Vec::new();
     _smelt_tmp_80 = _smelt_tmp_79.len() as f64;
-    let _ = { println!("{} {}", _smelt_tmp_78, smelt_console_number(_smelt_tmp_80)); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_78, smelt_console_number(_smelt_tmp_80))); };
     _smelt_tmp_82 = JsString::from(smelt_object_to_string_tag(&(view.clone().into_smelt_unknown())));
     _smelt_tmp_83 = JsString::from(smelt_object_to_string_tag(&(shared.clone().into_smelt_unknown())));
-    let _ = { println!("{} {}", _smelt_tmp_82, _smelt_tmp_83); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_82, _smelt_tmp_83)); };
     _smelt_tmp_85 = true;
     let _smelt_tmp_86: f64 = if _smelt_tmp_85 { view.byte_length() } else { -1.0 };
-    let _ = { println!("{}", smelt_console_number(_smelt_tmp_86)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_86))); };
     return Ok(());
 }

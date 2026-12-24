@@ -393,3 +393,85 @@ fn callback_that_shortens_another_list_keeps_the_length() {
         assert_read_after_callbacks("ps: number[]", "const xs = [1, 2, 3];", "ps", write, true);
     }
 }
+
+/// A flag holds the guard's comparison until a closure that captured it writes
+/// it, in the body that declares the flag or in another closure.
+#[test]
+fn flag_a_closure_writes_is_not_a_guard() {
+    let program = |force: &str| {
+        format!(
+            "export function run(): number {{ let s = 0; const xs = [1, 2, 3]; let ok = false; const force = () => {{ {force} }}; for (let i = 0; i < 6; i++) {{ ok = !(i >= xs.length); force(); if (ok) s += xs[i]; }} return s; }}\n"
+        )
+    };
+    assert_proven(&program("ok = true;"), "run", 0);
+    assert_proven(&program("s += 1;"), "run", 1);
+}
+
+/// Asserts that a function of a list `xs` with `body` has `expected` proven reads.
+fn assert_constant_reads(body: &str, expected: usize) {
+    let source = format!("export function run(xs: number[], flag: boolean): number {{ {body} }}\n");
+    assert_proven(&source, "run", expected);
+}
+
+/// A length test before `xs[0]`, in the ways it is written.
+#[test]
+fn constant_index_behind_a_length_test_is_in_bounds() {
+    for (body, expected) in [
+        ("if (xs.length > 0) return xs[0]; return -1;", 1),
+        ("if (xs.length >= 1) return xs[0]; return -1;", 1),
+        ("if (xs.length === 2) return xs[0] + xs[1]; return -1;", 2),
+        ("if (xs.length === 0) return -1; return xs[0];", 1),
+        ("if (xs.length < 3) return -1; return xs[2];", 1),
+        ("if (xs.length !== 0) return xs[0]; return -1;", 1),
+        ("if (xs.length) return xs[0]; return -1;", 1),
+        ("if (!xs.length) return -1; return xs[0];", 1),
+        ("return xs.length ? xs[0] : -1;", 1),
+        ("if (!xs.length) return -1; return xs[xs.length - 1];", 1),
+        (
+            "const n = xs.length; if (n !== 0) return xs[0]; return -1;",
+            1,
+        ),
+        ("const ys = [1, 2, 3]; return ys[0] + ys[2];", 2),
+    ] {
+        assert_constant_reads(body, expected);
+    }
+}
+
+/// `a && b` and `a || b` say what both sides say.
+#[test]
+fn constant_index_behind_a_joined_test_is_in_bounds() {
+    for body in [
+        "if (xs.length > 0 && flag) return xs[0]; return -1;",
+        "if (flag && xs.length > 0) return xs[0]; return -1;",
+        "if (xs.length === 0 || flag) return -1; return xs[0];",
+        "if (flag || !xs.length) return -1; return xs[0];",
+        "if (flag && xs.length > 0 && xs.length < 9) return xs[0]; return -1;",
+        "return xs.length > 0 && flag ? xs[0] : -1;",
+    ] {
+        assert_constant_reads(body, 1);
+    }
+}
+
+/// Negative controls: each of these reads can be past the end.
+#[test]
+fn constant_index_past_what_is_tested_stays_total() {
+    for body in [
+        "return xs[0];",
+        "if (xs.length > 0) return xs[1]; return -1;",
+        "if (xs.length >= 0) return xs[0]; return -1;",
+        "if (xs.length === 2) return xs[2]; return -1;",
+        "if (xs.length === 0) return xs[0]; return -1;",
+        "if (xs.length !== 2) return xs[0]; return -1;",
+        "if (!xs.length) return xs[0]; return -1;",
+        "if (xs.length > 0 || flag) return xs[0]; return -1;",
+        "if (xs.length === 0 && flag) return -1; return xs[0];",
+        "if (xs.length > 0) { xs.pop(); return xs[0]; } return -1;",
+        "if (xs.length > 0) return xs[-1]; return -1;",
+        "if (xs.length > 1) return xs[0.5]; return -1;",
+        "const ys = [1, 2, 3]; return ys[3];",
+        "let ok = xs.length > 0; const set = () => { ok = true; }; set(); if (ok) return xs[0]; return -1;",
+        "let ok = false; const set = () => { ok = true; }; if (xs.length > 0) { ok = true; } else { ok = false; set(); } if (ok) return xs[0]; return -1;",
+    ] {
+        assert_constant_reads(body, 0);
+    }
+}
