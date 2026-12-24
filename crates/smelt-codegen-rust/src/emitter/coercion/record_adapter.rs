@@ -128,6 +128,15 @@ impl FunctionEmitter<'_> {
                 .any(|spelled_type| crate::class_widening::renders_placeholder(spelled_type)))
     }
 
+    /// Whether `ty` may be missing and holds no function.
+    fn is_optional_data(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Optional(inner, _))
+                if !matches!(self.mir.types.get(*inner), Some(Type::Function(_)))
+        )
+    }
+
     /// Emits a field-wise adapter between structurally compatible record types.
     pub(in crate::emitter) fn structural_record_adapter(
         &self,
@@ -340,6 +349,11 @@ impl FunctionEmitter<'_> {
                 } else {
                     adapted
                 }
+            } else if args.is_empty() && self.is_optional_data(target_field.ty) {
+                // The struct field names the type. A generic record may take
+                // its argument from this value, and a slot that is a function
+                // goes on to its declared ABI: both need the type spelled.
+                RustExpr::path("None")
             } else {
                 // No source field supplies this value, so nothing here can
                 // spell a type parameter: an explicitly empty environment.
