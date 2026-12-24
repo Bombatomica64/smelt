@@ -74,3 +74,21 @@ fn a_callback_inherited_from_a_generic_base_is_read_at_its_type() -> TestResult 
         "`Base` stores a typed callback",
     )
 }
+
+/// Rule: a class whose generic base takes a type made of the class's own type
+/// parameter (`C<U> extends A<U[]>`) reads and writes what it inherits at that type,
+/// also when its instance crosses `unknown`, and when both parameters have the same
+/// name.
+///
+/// Type preservation: a function that comes back from an erased instance keeps the
+/// class's type parameter.
+#[test]
+fn a_base_takes_a_type_made_of_the_class_parameter() -> TestResult {
+    let program = verified_program("generic_base_arguments", &[])?;
+    ensure(
+        program.contains(
+            "smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(&SmeltList<U>) -> SmeltList<U>>>",
+        ),
+        "a restored callback is typed by the class's own parameter",
+    )
+}

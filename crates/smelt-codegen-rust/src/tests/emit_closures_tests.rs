@@ -196,8 +196,7 @@ function invoke(callback: (value: number) => number, fallback?: (value: number) 
     );
 
     assert!(
-        source.contains("let smelt_not_callable:")
-            && source.contains("smelt_value_not_callable()"),
+        source.contains("let smelt_not_callable:") && source.contains("smelt_value_not_callable()"),
         "{source}"
     );
 }
