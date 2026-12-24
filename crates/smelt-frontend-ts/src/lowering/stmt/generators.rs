@@ -139,7 +139,15 @@ impl ModuleBuilder<'_> {
                     "a synchronous generator cannot delegate to an AsyncGenerator",
                 ));
             }
-            if !self.type_assignable_to(yield_ty, outer_yield_ty) {
+            // `yield* xs.keys()` in a generator of numbers: an index is one.
+            let index_as_number = matches!(
+                (
+                    self.ctx.krate.types.get(yield_ty),
+                    self.ctx.krate.types.get(outer_yield_ty)
+                ),
+                (Some(Type::Int), Some(Type::Float))
+            );
+            if !index_as_number && !self.type_assignable_to(yield_ty, outer_yield_ty) {
                 return Err(SmeltError::unsupported(
                     span,
                     "yield* item type is not assignable to the outer yield type",

@@ -1689,7 +1689,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand_ty = Self::expr_ty(body, operand);
         let float_ty = self.ctx.krate.types.intern(Type::Float);
         let codes_ty = self.ctx.krate.types.intern(Type::List(float_ty));

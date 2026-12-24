@@ -126,7 +126,7 @@ impl ModuleBuilder<'_> {
         let mut after = arguments.split_off(position.saturating_add(1));
         arguments.pop();
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
@@ -445,7 +445,7 @@ impl ModuleBuilder<'_> {
             // take it from there. This is deliberately not the `Source` arm, so the
             // assertion above still catches a path that never came through
             // `expanded_call_arguments`.
-            CallArg::UnexpandedSpread(spread) => self.expression(&spread.argument, body),
+            CallArg::UnexpandedSpread(spread) => self.spread_argument_value(spread, body),
         }
     }
 
@@ -499,7 +499,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<Vec<smelt_hir::ExprId>>, SmeltError> {
         let span = self.span(spread.span.start, spread.span.end);
-        let operand = self.expression(&spread.argument, body)?;
+        let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
@@ -647,7 +647,7 @@ impl ModuleBuilder<'_> {
                 // The fixed parameters read the list as written: only what lands in
                 // the rest takes the rest's element type, and `predicate` of
                 // `f(...args)` is not an element of `(n, predicate, ...rest: number[])`.
-                let written = self.expression(&spread.argument, body)?;
+                let written = self.spread_argument_value(spread, body)?;
                 let spread_list = if matches!(
                     self.ctx.krate.types.get(Self::expr_ty(body, written)),
                     Some(Type::List(_))
@@ -924,7 +924,7 @@ impl ModuleBuilder<'_> {
                             })
                         }));
                     }
-                    let spread_expr = self.expression(&spread.argument, body)?;
+                    let spread_expr = self.spread_argument_value(spread, body)?;
                     packed = Some(packed.map_or(spread_expr, |existing| {
                         body.push_expr(Expr {
                             kind: ExprKind::ListConcat {

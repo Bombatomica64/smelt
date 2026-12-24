@@ -639,6 +639,32 @@ impl ModuleBuilder<'_> {
             .unwrap_or(value))
     }
 
+    /// Lower `...items` as an argument of a call: a `Set` or a synchronous
+    /// iterator (`f(...xs.values())`) as the list of what it yields, which is
+    /// what the callee receives, and any other operand as it is.
+    pub(in crate::lowering) fn spread_argument_value(
+        &mut self,
+        spread: &SpreadElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression(&spread.argument, body)?;
+        if !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(
+                Type::Set(_)
+                    | Type::Generator {
+                        is_async: false,
+                        ..
+                    }
+            )
+        ) {
+            return Ok(value);
+        }
+        let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
+        let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        self.list_expr_from_spread_value(value, list_ty, spread.span, body)
+    }
+
     /// Lower `...items` in a call that adds elements to a list of `list_ty`
     /// (`push`, `unshift`, `splice`): a list of any element type as it is, any
     /// other iterable as the list of its elements.

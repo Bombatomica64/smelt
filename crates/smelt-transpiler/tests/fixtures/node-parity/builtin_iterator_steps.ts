@@ -84,3 +84,16 @@ function* twice(items: number[]): Generator<number> {
   yield* items.keys();
 }
 console.log([...twice([5, 6])].join());
+
+// An iterator spread into a call gives the arguments it has left.
+function count(...items: number[]): string {
+  return `${items.length}: ${items.join()}`;
+}
+const spreadFrom = [3, 9, 4].values();
+spreadFrom.next();
+console.log(Math.max(...spreadFrom), spreadFrom.next().done);
+console.log(Math.max(...[3, 9, 4].values()), Math.min(0, ...new Set([5, -2])));
+console.log(count(...[1, 2].values()), count(0, ...new Set([1, 1, 2])), count(...twice([7])));
+const collected: number[] = [];
+collected.push(...[1, 2].values(), ...new Set([3]).values());
+console.log(collected.join(), String.fromCharCode(...[72, 105].values()));

@@ -211,7 +211,7 @@ impl ModuleBuilder<'_> {
             // not reach here -- `lower_call_arg` asserts that -- because
             // lowering the operand as a single argument is what silently bound a
             // whole tuple to parameter 0 and let the emitter default the rest.
-            Argument::SpreadElement(spread) => self.expression(&spread.argument, body),
+            Argument::SpreadElement(spread) => self.spread_argument_value(spread, body),
             // Every other argument is an expression, and means what it means anywhere.
             _ => match argument.as_expression() {
                 Some(expression) => self.expression(expression, body),
