@@ -1,7 +1,7 @@
 fn describe (FuncId(0)) -> String
   locals
     %0 param parts: List<String | Future<String>>
-    %1 param index: Float
+    %1 param index: usize
     %2 temp: String
     %3 temp: String
   bb0:
@@ -72,11 +72,11 @@ async fn main (FuncId(1)) -> None throws
     %22 = unknown_cast move %4 as t0
     %23 = call @console_log(move %22) -> bb6
   bb6:
-    %24 = call fn0(move %0, 0.0) -> bb7
+    %24 = call fn0(move %0, 0) -> bb7
   bb7:
     %25 = call @console_log(move %24) -> bb8
   bb8:
-    %26 = call fn0(move %2, 0.0) -> bb9
+    %26 = call fn0(move %2, 0) -> bb9
   bb9:
     %27 = call @console_log(move %26) -> bb10
   bb10:
