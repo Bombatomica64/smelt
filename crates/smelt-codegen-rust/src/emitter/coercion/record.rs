@@ -2,7 +2,7 @@
 //! erased carrier, field by field.
 
 use crate::rust::RustExpr;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Type, TypeId};
 use smelt_mir::Mir;
@@ -447,6 +447,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
     identity: Option<smelt_hir::Symbol>,
     presence_owner: Option<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
+    let functions = function_field_texts(mir, context, scoped_type_params, identity, fields)?;
     writer.block(
         format!("impl{impl_generics} SmeltFromUnknown for {name}{type_args}"),
         |impl_writer| {
@@ -512,18 +513,19 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                 if hidden {
                                     continue;
                                 }
-                                emit_function_field_origin_restore(
-                                    body,
-                                    mir,
-                                    context,
-                                    scoped_type_params,
-                                    "object",
-                                    &format!("result.{field_name}"),
-                                    key,
-                                    field.ty,
-                                    presence,
-                                    None,
-                                );
+                                if let Some(converted) = functions.get(&field.name) {
+                                    emit_function_field(
+                                        body,
+                                        mir,
+                                        "object",
+                                        &format!("result.{field_name}"),
+                                        key,
+                                        field.ty,
+                                        converted,
+                                        presence,
+                                        None,
+                                    );
+                                }
                                 if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
                                     body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
                                         absent.line(format!("{throw};"));
@@ -590,7 +592,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
     Ok(())
 }
 
-/// Whether a record field holds a callback ([`emit_function_field_origin_restore`]
+/// Whether a record field holds a callback ([`emit_function_field`]
 /// restores it): a function type, or an optional one.
 pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
@@ -602,46 +604,88 @@ pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
     }
 }
 
-/// Whether [`emit_function_field_origin_restore`] can fill a field of type
-/// `field_ty`. Origins are recorded only for typed `Rc` callables (the erasure
-/// in `emitter/coercion.rs`), so a field spelled any other way (an erased
-/// `SmeltErasedFunction`) has no origin to find and keeps its `Default`.
-pub(crate) fn function_field_restores(
+/// The text of the typed callable a function-typed record field gets from the
+/// erased value `smelt_field`, `None` for a field that holds no function.
+///
+/// A record that comes back from an erased object (`v as T`, an options bag
+/// passed as a generic `T`) must hold the functions that object holds. This is
+/// the conversion of every other place that reads a function at a type
+/// ([`FunctionEmitter::extract_rendered`]): the typed function the erased one was
+/// made from, else an adapter that calls it. A value that is no function becomes
+/// one that throws when called, as in JavaScript.
+///
+/// `class` is the record's own symbol. A field inherited from a generic base is
+/// stored at the base's ABI (`Fn(&f64)` for `Fn(&T)`), so it is converted at the
+/// type the base declares.
+pub(crate) fn function_field_text(
     mir: &Mir,
     context: &EmitContext,
     scoped_type_params: &HashSet<smelt_hir::Symbol>,
-    field_ty: TypeId,
-) -> bool {
-    let function_ty = match mir.types.get(field_ty) {
+    class: Option<smelt_hir::Symbol>,
+    field: &smelt_mir::MirField,
+) -> Result<Option<String>, EmitError> {
+    if !is_callback_field(mir, field.ty) {
+        return Ok(None);
+    }
+    let host = mir
+        .functions
+        .first()
+        .ok_or_else(|| EmitError::new("a function field needs a function to render in"))?;
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone())?;
+    let value = RustExpr::path("smelt_field");
+    let present = |ty: TypeId| match mir.types.get(ty) {
         Some(Type::Optional(inner, _)) => *inner,
-        _ => field_ty,
+        _ => ty,
     };
-    is_callback_field(mir, field_ty)
-        && FunctionEmitter::rust_type_with_scoped_type_params(
-            mir,
-            context,
-            function_ty,
-            &TypeSubstitution::lexical(scoped_type_params),
-        )
-        .is_ok_and(|rendered| rendered.shape() == rust::RustShape::Callable)
+    let inherited =
+        class.and_then(|own| crate::classes::inherited_generic_slot(mir, own, field.name));
+    let converted = emitter.rendering_a_decided_type(|| match inherited {
+        Some((declared, arguments))
+            if let Some(Type::Function(function)) = mir.types.get(present(declared)) =>
+        {
+            let mut bindings = crate::generic_bindings::CalleeTypeParamBindings::unbound(
+                arguments.keys().copied(),
+            );
+            for (param, argument) in arguments {
+                bindings.state(param, argument);
+            }
+            emitter.extract_function_with_bindings(&value, present(declared), function, &bindings)
+        }
+        _ => match mir.types.get(present(field.ty)) {
+            Some(Type::Function(function))
+                if matches!(
+                    mir.types.get(function.return_ty),
+                    Some(Type::Generator { .. } | Type::GeneratorResult { .. })
+                ) =>
+            {
+                emitter.restored_function(&value, present(field.ty), function)
+            }
+            _ => emitter.extract_rendered(&value, present(field.ty), &emitter.render_scope()),
+        },
+    })?;
+    Ok(Some(converted.into_string()))
 }
 
-/// Restores a function-typed record field from an erased object, by identity.
-///
-/// A record that crosses an erased boundary and comes back (an options bag
-/// passed as a generic `T`, then `Object.assign(this, options)`) carries its
-/// callable members as erased functions. Leaving the field at its `Default`
-/// replaces a live method with a no-op: Hono's `basePath()`/`route()` build a
-/// clone whose `router` came back through here, and every route added to the
-/// clone went into a router whose `add` did nothing, so mounted routes 404'd.
-///
-/// The erasure of a typed callback registers that callback as the erased
-/// function's origin (`smelt_register_function_origin`), so the field is
-/// restored to the SAME typed `Rc` — the identity JavaScript preserves — when
-/// the origin has the field's exact type. A function that never had a typed
-/// origin of this type keeps the `Default` it had before; adapting an arbitrary
-/// erased function to a typed signature needs the per-call-site coercion the
-/// function emitter owns.
+/// [`function_field_text`] of each of `fields` that has one, by name.
+pub(crate) fn function_field_texts(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    class: Option<smelt_hir::Symbol>,
+    fields: &[smelt_mir::MirField],
+) -> Result<HashMap<smelt_hir::Symbol, String>, EmitError> {
+    let mut texts = HashMap::new();
+    for field in fields.iter().filter(|field| field.visibility.is_own_property()) {
+        if let Some(text) = function_field_text(mir, context, scoped_type_params, class, field)? {
+            texts.insert(field.name, text);
+        }
+    }
+    Ok(texts)
+}
+
+/// Fills a function-typed record field from an erased object with `converted`,
+/// what [`function_field_text`] answers for it.
 ///
 /// `presence` says the field keeps its key presence
 /// (`crate::presence_storage`): a present key then stays present, whatever it
@@ -649,46 +693,37 @@ pub(crate) fn function_field_restores(
 ///
 /// `whole` names a `bool` of the generated body that is cleared when the object
 /// holds a value here that the field does not take.
-pub(crate) fn emit_function_field_origin_restore(
+pub(crate) fn emit_function_field(
     body: &mut CodeWriter,
     mir: &Mir,
-    context: &EmitContext,
-    scoped_type_params: &HashSet<smelt_hir::Symbol>,
     object: &str,
     place: &str,
     key: &str,
     field_ty: TypeId,
+    converted: &str,
     presence: bool,
     whole: Option<&str>,
 ) {
-    // `fn?: () => T` stores the same typed `Rc`, optionally.
-    let restored = match mir.types.get(field_ty) {
-        Some(Type::Optional(..)) if presence => "SmeltPresence::Present(Some(smelt_origin))",
-        Some(Type::Optional(..)) => "Some(smelt_origin)",
-        _ => "smelt_origin",
+    let filled = match mir.types.get(field_ty) {
+        Some(Type::Optional(..)) if presence => {
+            format!("SmeltPresence::Present(Some({converted}))")
+        }
+        Some(Type::Optional(..)) => format!("Some({converted})"),
+        _ => converted.to_owned(),
     };
-    if !function_field_restores(mir, context, scoped_type_params, field_ty) {
-        return;
-    }
     body.block(format!("if let Some(smelt_field) = {object}.get({key:?})"), |assign| {
         if presence {
             assign.line(format!("{place} = SmeltPresence::Present(None);"));
         }
-        if whole.is_some() {
-            assign.line("let smelt_absent = matches!(smelt_field, SmeltUnknown::Null | SmeltUnknown::Undefined);");
-        }
-        assign.line(
-            "let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"__smelt_call\") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };",
-        );
-        // The storage place names the callable's type: a field inherited from a
-        // generic base is stored at the base's ABI (`Fn(&f64)` for `Fn(&T)`),
-        // not at the type this record declares it with.
-        let missed = whole.map_or_else(String::new, |whole| {
-            format!(" else if !smelt_absent {{ {whole} = false; }}")
+        assign.block("if !smelt_unknown_is_nullish(&smelt_field)", |held| {
+            if let Some(whole) = whole {
+                held.line(format!(
+                    "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({:?}))) {{ {whole} = false; }}",
+                    smelt_stdlib::runtime_symbols::markers::SMELT_CALL
+                ));
+            }
+            held.line(format!("{place} = {filled};"));
         });
-        assign.line(format!(
-            "if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) {{ {place} = {restored}; }}{missed}"
-        ));
     });
 }
 

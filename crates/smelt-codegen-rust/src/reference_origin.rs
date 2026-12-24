@@ -209,24 +209,26 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
     >,
     class: smelt_hir::Symbol,
     scoped_type_params: &std::collections::HashSet<smelt_hir::Symbol>,
-) {
+) -> Result<(), crate::EmitError> {
+    let functions = crate::emitter::record_coercion::function_field_texts(
+        mir,
+        context,
+        scoped_type_params,
+        Some(class),
+        fields,
+    )?;
     let mut assigns = Vec::new();
     // A live record adopts the plain object it is rebuilt from (see
     // `emitter::live_view`), but only when every property was carried over:
     // a field left at its `Default` would otherwise replace, in every view of
     // that object, the value the object still holds. What a property typed only
     // `null` or `undefined` cannot hold is carried beside the cell
-    // ([`kept_strays`]); a function is carried when its origin comes back, which
-    // only the running program knows ([`WHOLE`]).
+    // ([`kept_strays`]); a value that is no function has no place in a function
+    // field, which only the running program knows ([`WHOLE`]).
     let adopts = live
         && fields.iter().all(|field| {
             !field.visibility.is_own_property()
-                || crate::emitter::record_coercion::function_field_restores(
-                    mir,
-                    context,
-                    scoped_type_params,
-                    field.ty,
-                )
+                || crate::emitter::record_coercion::is_callback_field(mir, field.ty)
                 || crate::emitter::record_coercion::field_recovers_from_unknown(
                     mir, context, field.ty,
                 )
@@ -279,22 +281,21 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 true,
             ),
         };
-        // A callback comes back as the typed function its erasure stamped, as
-        // in the value-record recovery.
         if is_callback {
             let mut restore = crate::rust::CodeWriter::new();
-            crate::emitter::record_coercion::emit_function_field_origin_restore(
-                &mut restore,
-                mir,
-                context,
-                scoped_type_params,
-                "smelt_object",
-                &place,
-                key,
-                field.ty,
-                presence,
-                asks_whole.then_some(WHOLE),
-            );
+            if let Some(converted) = functions.get(&field.name) {
+                crate::emitter::record_coercion::emit_function_field(
+                    &mut restore,
+                    mir,
+                    "smelt_object",
+                    &place,
+                    key,
+                    field.ty,
+                    converted,
+                    presence,
+                    asks_whole.then_some(WHOLE),
+                );
+            }
             assigns.extend(restore.finish().lines().map(str::to_owned));
             if let Some(throw) = crate::emitter::record_coercion::missing_required_field_throw(
                 mir, name, key, field.ty,
@@ -362,4 +363,5 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
             });
         },
     );
+    Ok(())
 }

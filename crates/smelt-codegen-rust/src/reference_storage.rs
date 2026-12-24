@@ -823,7 +823,7 @@ pub(crate) fn emit_reference_record_storage(
                 .as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     } else if needs_unknown {
         let view_accessors =
             view_target.then(|| crate::structural_views::accessor_names(mir, context, fields));
@@ -882,7 +882,7 @@ pub(crate) fn emit_reference_record_storage(
             view_accessors.as_ref(),
             *declared_name,
             &scoped_type_params,
-        );
+        )?;
     }
     writer.blank_line();
     Ok(())
