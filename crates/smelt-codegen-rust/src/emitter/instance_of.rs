@@ -2,8 +2,37 @@
 //! host overrides.
 
 use super::call::RenderedCall;
+use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
+
+/// One union arm that can hold an instance of the class a test names.
+struct InstanceArm {
+    /// The arm's pattern, binding `smelt_instance` for `test`.
+    pattern: String,
+    /// What the value it holds has to answer, when its type does not settle it.
+    test: Option<String>,
+}
+
+/// The test of whether `value` holds one of `arms`.
+fn instance_arms_check(value: &RustExpr, arms: &[InstanceArm]) -> String {
+    let text = value.delimited();
+    if arms.is_empty() {
+        return "false".to_owned();
+    }
+    if arms.iter().all(|arm| arm.test.is_none()) {
+        let patterns: Vec<&str> = arms.iter().map(|arm| arm.pattern.as_str()).collect();
+        return format!("matches!({text}, {})", patterns.join(" | "));
+    }
+    let tests: Vec<String> = arms
+        .iter()
+        .map(|arm| {
+            let answer = arm.test.as_deref().unwrap_or("true");
+            format!("{} => {answer}", arm.pattern)
+        })
+        .collect();
+    format!("match &{text} {{ {}, _ => false }}", tests.join(", "))
+}
 
 impl FunctionEmitter<'_> {
     /// Whether an `instanceof` operand's identity is a RUNTIME fact.
@@ -59,15 +88,8 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
         let class_name = self.symbol_name(class)?;
-        if let Some(check) = self.concrete_union_class_check(value, value_ty, class) {
-            return Ok(RustExpr::from(check));
-        }
-        // The same union one optional deep. Asked here, before the marker probe
-        // below, because that probe treats any `Optional` operand as erased and
-        // would emit a `SmeltUnknown::Object` pattern against an
-        // `Option<SmeltUnion…>`.
-        if let Some(check) = self.optional_union_class_check(value, value_ty, class) {
-            return Ok(RustExpr::from(check));
+        if let Some(check) = self.union_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
         }
         // An optional of exactly this class: present means an instance, and an
         // absent value is `false` (`undefined instanceof Date`).
@@ -99,10 +121,8 @@ impl FunctionEmitter<'_> {
         // `__smelt_error` for a user class whose base chain reaches one
         // (`host_base_markers`), so the probe and the marker cannot disagree.
         if smelt_stdlib::is_error_class_name(class_name)
-            && matches!(
-                self.mir.types.get(value_ty),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::Optional(..))
-            )
+            && (self.instanceof_operand_is_dynamic(value_ty)
+                || self.erased_slot_may_hold(value_ty, class))
         {
             // `Error` is the base class, so ANY error marker satisfies it. A
             // subclass must match the class name the marker records:
@@ -159,6 +179,7 @@ impl FunctionEmitter<'_> {
             smelt_stdlib::instance_of_rule(class_name),
             Some(smelt_stdlib::InstanceOfRule::Map | smelt_stdlib::InstanceOfRule::Set)
         ) && !self.instanceof_operand_is_dynamic(value_ty)
+            && !matches!(self.mir.types.get(value_ty), Some(Type::Class { .. }))
         {
             return Ok(RustExpr::path("false"));
         }
@@ -191,6 +212,74 @@ impl FunctionEmitter<'_> {
                 check.delimited()
             )),
         }))
+    }
+
+    /// `value instanceof C` for a generated union, or an optional one: an arm
+    /// answers as a value of its type alone does, so a class is known here as
+    /// soon as it is known there. An absent value matches no arm. `None` for a
+    /// type that is no generated union.
+    fn union_instance_of_expr(
+        &self,
+        value: &RustExpr,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (union_ty, optional) = match self.mir.types.get(value_ty) {
+            Some(&Type::Optional(payload, _)) => (payload, true),
+            _ => (value_ty, false),
+        };
+        let Some(members) = self.concrete_union_members(union_ty) else {
+            return Ok(None);
+        };
+        let union_enum_name = union_name(union_ty);
+        let mut arms = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            // The probes of an erased value read a `SmeltUnknown`.
+            let held = RustExpr::path(match self.mir.types.get(*member) {
+                Some(Type::TypeParam { .. }) => "smelt_instance.clone().into_smelt_unknown()",
+                _ => "smelt_instance",
+            });
+            let check = self.single_absence_instance_of_expr(&held, *member, class)?;
+            let (binding, test) = match check.as_str() {
+                "false" => continue,
+                "true" => ("_", None),
+                test => ("smelt_instance", Some(test.to_owned())),
+            };
+            let arm = format!("{union_enum_name}::M{index}({binding})");
+            arms.push(InstanceArm {
+                pattern: if optional {
+                    format!("Some({arm})")
+                } else {
+                    arm
+                },
+                test,
+            });
+        }
+        Ok(Some(RustExpr::from(instance_arms_check(value, &arms))))
+    }
+
+    /// Whether a value typed as a class that is held erased (`Error`) may be an
+    /// instance of `class`, which extends that class: `const e: Error = new
+    /// TypeError()`. Its marker says so, not its type.
+    fn erased_slot_may_hold(&self, value_ty: TypeId, class: Symbol) -> bool {
+        self.is_erased_class_type(value_ty)
+            && matches!(
+                self.mir.types.get(value_ty),
+                Some(Type::Class { name, .. })
+                    if *name != class && self.class_extends_or_equals(class, *name)
+            )
+    }
+
+    /// The class whose data Smelt holds in a type of its own, for the types that
+    /// are no [`Type::Class`]: a `Promise` is a future, an `Array` a list or a
+    /// tuple. The keyed collections say more than their type
+    /// ([`Self::keyed_collection_instance_of_expr`]).
+    fn storage_class(&self, value_ty: TypeId) -> Option<smelt_stdlib::InstanceOfRule> {
+        match self.mir.types.get(value_ty)? {
+            Type::Future(_) => Some(smelt_stdlib::InstanceOfRule::Promise),
+            Type::List(_) | Type::Tuple(_) => Some(smelt_stdlib::InstanceOfRule::Array),
+            _ => None,
+        }
     }
 
     /// `value instanceof C` for a typed keyed collection and `C` one of `Map`,
@@ -244,6 +333,10 @@ impl FunctionEmitter<'_> {
         value_ty: TypeId,
         class_name: &str,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(own) = self.storage_class(value_ty) {
+            let is_own = smelt_stdlib::instance_of_rule(class_name) == Some(own);
+            return Ok(RustExpr::path(if is_own { "true" } else { "false" }));
+        }
         // A CONCRETE family value answers from its own type, before the erased
         // marker probes below, which would be handed a `SmeltTypedArray` /
         // `SmeltArrayBuffer` where they expect a `SmeltUnknown`.
