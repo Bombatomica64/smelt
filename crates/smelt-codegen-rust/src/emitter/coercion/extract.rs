@@ -101,7 +101,7 @@ impl FunctionEmitter<'_> {
                     && crate::runtime_prelude::flag(self.context, "js_string") == Some(true)
                 {
                     format!(
-                        "smelt_function_members(&smelt_function_value, [{call_entry}{entries}])"
+                        "smelt_function_as_members(&smelt_function_value, [{call_entry}{entries}])"
                     )
                 } else {
                     format!(

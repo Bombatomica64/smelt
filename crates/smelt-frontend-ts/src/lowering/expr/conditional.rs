@@ -103,9 +103,10 @@ impl ModuleBuilder<'_> {
         // is a ternary in ARGUMENT position (`console.log(first ? first.join(',')
         // : ..)`).
         let then_narrowing = self.guard_narrowing(&conditional.test, body);
+        let then_hint = type_hint.and_then(|hint| self.operand_hint(&conditional.consequent, hint));
         let then_expr = self.with_narrowing(then_narrowing, |this| {
             this.lower_conditional_arm(body, arm_span, |slf, body| {
-                slf.expression_with_hint(&conditional.consequent, body, type_hint)
+                slf.expression_with_hint(&conditional.consequent, body, then_hint)
             })
         });
         let then_expr = then_expr?;
@@ -149,7 +150,7 @@ impl ModuleBuilder<'_> {
             || then_is_primitive
             || number_view.is_some()
         {
-            type_hint
+            type_hint.and_then(|hint| self.operand_hint(&conditional.alternate, hint))
         } else if self.match_array_absences(then_ty).is_some() {
             // An array literal beside a match is the match's array view, not
             // a match.
@@ -617,6 +618,9 @@ impl ModuleBuilder<'_> {
             self.erased_join(&[then_ty, else_ty])
         } else if let Some(hint) = type_hint
             && !self.concrete_type_requires_never_value(hint)
+            // The hint is only the other operand's type under `??` and `||`.
+            && !self.cannot_hold(hint, then_ty)
+            && !self.cannot_hold(hint, else_ty)
         {
             hint
         } else if self.erased_or_union_surface(then_ty)

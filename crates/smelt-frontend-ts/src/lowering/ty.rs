@@ -11,4 +11,4 @@ pub(in crate::lowering) mod deferred_index;
 pub(in crate::lowering) mod element_params;
 pub(in crate::lowering) mod generics;
 mod interface_lookup;
-mod primitive_params;
+pub(in crate::lowering) mod primitive_params;
