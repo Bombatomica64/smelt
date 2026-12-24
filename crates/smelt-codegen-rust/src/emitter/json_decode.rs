@@ -132,6 +132,38 @@ fn literal_type_text(literal: &smelt_hir::Literal) -> String {
     }
 }
 
+/// How the storage of a property spells what a JSON object holds for it.
+struct PropertyStorage {
+    /// The options around the value: none for `T`, one for `T | null` or `T |
+    /// undefined`, two where both can be told apart.
+    options: usize,
+    /// Whether the property keeps its key's presence (`presence_storage`).
+    presence: bool,
+    /// The storage of a missing key.
+    absent: &'static str,
+}
+
+impl PropertyStorage {
+    /// The storage of the decoded value `decoded`.
+    fn value(&self, decoded: &str) -> String {
+        self.present((0..self.options).fold(decoded.to_owned(), |held, _| format!("Some({held})")))
+    }
+
+    /// The storage of a JSON `null`: absent in the innermost option.
+    fn null(&self) -> String {
+        self.present((1..self.options).fold("None".to_owned(), |held, _| format!("Some({held})")))
+    }
+
+    /// The storage of a key the object has, holding `held`.
+    fn present(&self, held: String) -> String {
+        if self.presence {
+            crate::presence_storage::present_expr(&RustExpr::loose(held)).into_string()
+        } else {
+            held
+        }
+    }
+}
+
 /// Decode facts for one property: what the source says beyond the storage type.
 #[derive(Clone)]
 struct PropertyFacts {
@@ -368,10 +400,20 @@ impl FunctionEmitter<'_> {
                 ))
             }
             Some(Type::Optional(item, _)) => {
-                let inner = self.flatten_optional_inner(item);
-                let item_call = self.json_decode_call(inner, &RustExpr::path("other"), deps);
+                let item_call = self.json_decode_call(item, &RustExpr::path("other"), deps);
+                // `T | null | undefined` holds a JSON `null` in its inner
+                // option; the outer one is for a value that is not there. Its
+                // issues name `T`: a parameter of type `T` takes this shape
+                // where an absent value can reach it, and the source says `T`.
+                let holds_null = matches!(self.mir.types.get(item), Some(Type::Optional(..)));
+                let (absent, named) = if holds_null {
+                    let base = self.flatten_optional_inner(item);
+                    ("Undefined", self.json_decode_expected(base))
+                } else {
+                    ("Null", expected.clone())
+                };
                 self.carrier_format(self.carrier()?, format_args!(
-                    "let at = path.len();\n    match value {{ SmeltUnknown::Null => Ok(None), other => {item_call}.map(Some).map_err(|issue| smelt_decode_widen(issue, at, {expected:?})) }}"
+                    "let at = path.len();\n    match value {{ SmeltUnknown::{absent} => Ok(None), other => {item_call}.map(Some).map_err(|issue| smelt_decode_widen(issue, at, {named:?})) }}"
                 ))
             }
             Some(Type::Union(items)) => {
@@ -435,6 +477,32 @@ impl FunctionEmitter<'_> {
                     literals: facts.literals.clone(),
                 },
             )
+    }
+
+    /// How the record `owner` stores its property `field`.
+    fn json_property_storage(&self, owner: TypeId, field: &MirField) -> PropertyStorage {
+        // `ty`, then what each option around its value holds.
+        let layers = |ty: TypeId| {
+            std::iter::successors(Some(ty), |held| match self.mir.types.get(*held) {
+                Some(Type::Optional(inner, _)) => Some(*inner),
+                _ => None,
+            })
+        };
+        if crate::presence_storage::is_presence_field_of_type(self.mir, owner, field.name) {
+            // Presence storage is an `Option` of the stored value type.
+            let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
+            PropertyStorage {
+                options: layers(stored).count(),
+                presence: true,
+                absent: crate::presence_storage::ABSENT,
+            }
+        } else {
+            PropertyStorage {
+                options: layers(field.ty).skip(1).count(),
+                presence: false,
+                absent: "None",
+            }
+        }
     }
 
     /// Render the body of an interface (struct) decoder.
@@ -512,13 +580,10 @@ impl FunctionEmitter<'_> {
                     "{call}.map_err(|issue| smelt_decode_widen(issue, at, {value_expected:?}))?"
                 )
             };
-            let present = if inner_ty.is_some() {
-                format!("{literal_check}Some({decode})")
-            } else {
-                format!("{literal_check}{decode}")
-            };
+            let stored = self.json_property_storage(ty, field);
+            let present = format!("{literal_check}{}", stored.value(&decode));
             let absent = if facts.may_be_absent {
-                "None".to_owned()
+                stored.absent.to_owned()
             } else {
                 self.carrier_format(self.carrier()?, format_args!(
                     "return smelt_decode_fail(path, {value_expected:?}, &SmeltUnknown::Undefined)"
@@ -527,7 +592,7 @@ impl FunctionEmitter<'_> {
             let null_arm = if facts.admits_null {
                 self.carrier_expr(
                     self.carrier()?,
-                    &RustExpr::loose("Some(SmeltUnknown::Null) => None, "),
+                    &RustExpr::loose(format!("Some(SmeltUnknown::Null) => {}, ", stored.null())),
                 )
             } else {
                 RustExpr::opaque("")
@@ -823,8 +888,14 @@ pub(crate) fn ts_type_text(mir: &Mir, ty: TypeId) -> String {
         Some(Type::Dict(_, value)) => {
             format!("Record<string, {}>", ts_type_text(mir, *value))
         }
+        // A JSON `null` fills a single option whichever absence it is for.
         Some(Type::Optional(item, _)) => {
-            format!("{} | null", ts_type_text(mir, *item))
+            let absence = if matches!(mir.types.get(*item), Some(Type::Optional(..))) {
+                "undefined"
+            } else {
+                "null"
+            };
+            format!("{} | {absence}", ts_type_text(mir, *item))
         }
         Some(Type::Union(items)) => items
             .iter()
