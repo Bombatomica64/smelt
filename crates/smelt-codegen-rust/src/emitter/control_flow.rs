@@ -844,33 +844,6 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// Returns successor blocks for MIR terminators that continue execution.
-pub(super) fn control_flow_successors(terminator: &Terminator) -> Vec<smelt_mir::BlockId> {
-    match terminator {
-        Terminator::Goto(target) => vec![*target],
-        Terminator::Call { target, unwind, .. } | Terminator::Await { target, unwind, .. } => {
-            unwind
-                .iter()
-                .map(|handler| handler.catch_block)
-                .chain(std::iter::once(*target))
-                .collect()
-        }
-        Terminator::Switch {
-            then_block,
-            else_block,
-            ..
-        } => vec![*then_block, *else_block],
-        Terminator::Match { arms, default, .. } => {
-            let mut successors = arms.iter().map(|arm| arm.target).collect::<Vec<_>>();
-            if let Some(default_block) = default {
-                successors.push(*default_block);
-            }
-            successors
-        }
-        Terminator::Return(_) | Terminator::Throw(_) => Vec::new(),
-    }
-}
-
 impl FunctionEmitter<'_> {
     /// The operand a `return` reads. A narrowed temporary returned as
     /// `unknown` returns the erased value it was cast from, as the same tagged

@@ -37,6 +37,7 @@ mod closure_sites;
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
+pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
 /// Which member reads can run a getter.

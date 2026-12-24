@@ -53,7 +53,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 
 use smelt_hir::{CaptureMode, Symbol, Type, TypeId};
-use smelt_mir::{BasicBlock, LocalId, Mir, MirClosure, Operand, Place, Rvalue, Statement};
+use smelt_mir::{
+    BasicBlock, LocalId, Mir, MirClosure, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 use crate::classes::{effective_class_fields, effective_interface_fields, find_class};
 use crate::emitter::weak_receiver::WeakReceiverPlan;
@@ -521,7 +523,7 @@ fn written_after(blocks: &[BasicBlock], at: (usize, usize), local: LocalId) -> b
     let mut stack: Vec<usize> = block
         .terminator
         .as_ref()
-        .map_or_default(successor_blocks)
+        .map_or_default(Terminator::successors)
         .into_iter()
         .filter_map(index_of)
         .collect();
@@ -538,17 +540,12 @@ fn written_after(blocks: &[BasicBlock], at: (usize, usize), local: LocalId) -> b
         stack.extend(
             next.terminator
                 .as_ref()
-                .map_or_default(successor_blocks)
+                .map_or_default(Terminator::successors)
                 .into_iter()
                 .filter_map(index_of),
         );
     }
     false
-}
-
-/// The blocks a terminator can continue to.
-fn successor_blocks(terminator: &smelt_mir::Terminator) -> Vec<smelt_mir::BlockId> {
-    crate::emitter::terminator_successors(terminator)
 }
 
 /// Whether the closure value defined into `dest` stays in `frame`
