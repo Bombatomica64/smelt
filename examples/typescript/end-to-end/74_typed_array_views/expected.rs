@@ -6483,7 +6483,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_93)); };
     _smelt_tmp_95 = JsString::from(smelt_json_stringify(&from_elements.clone().into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_95)); };
-    _smelt_tmp_97 = JsString::from(smelt_json_stringify(&buffer.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_97 = JsString::from(smelt_json_stringify(&buffer.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_97)); };
     _smelt_tmp_99 = SmeltList::new((0..from_elements.clone().length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_100 = JsString::join(_smelt_tmp_99.borrow().iter(), &JsString::from(","));
@@ -6534,12 +6534,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_131 = -1.0;
     _smelt_tmp_132 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![_smelt_tmp_131, 300.0]; smelt_list_items });
     _smelt_tmp_133 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Int16, &_smelt_tmp_132.to_vec());
-    _smelt_tmp_134 = JsString::from(smelt_json_stringify(&_smelt_tmp_133.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_134 = JsString::from(smelt_json_stringify(&_smelt_tmp_133.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_134)); };
     _smelt_tmp_136 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![9.0]; smelt_list_items });
     _smelt_tmp_137 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_136.to_vec());
     _smelt_tmp_138 = SmeltRecord::from([(JsString::from("payload"), _smelt_tmp_137)]);
-    _smelt_tmp_139 = JsString::from(smelt_json_stringify(&_smelt_tmp_138.clone().into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown())).expect("JSON serialization failed"));
+    _smelt_tmp_139 = JsString::from(smelt_json_stringify(&_smelt_tmp_138.into_smelt_unknown_with(|smelt_value| smelt_value.clone().into_smelt_unknown())).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_139)); };
     encoder = SmeltTextEncoder::new();
     encoded = encoder.encode(&JsString::from("hi"));

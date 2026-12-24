@@ -119,9 +119,9 @@ impl FunctionEmitter<'_> {
             && base == dest_ty
         {
             return Ok(RustExpr::atom(format!(
-                "{}({}.clone())",
+                "{}({})",
                 crate::NULLISH_UNKNOWN_OR_UNDEFINED_FN,
-                self.operand_expr(operand)?.tight()
+                self.operand_expr(operand)?.cloned_value().delimited()
             )));
         }
         if dest_erased
@@ -138,9 +138,9 @@ impl FunctionEmitter<'_> {
                 )));
             }
             return Ok(RustExpr::atom(format!(
-                "{}({}.clone())",
+                "{}({})",
                 crate::OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
-                self.operand_expr(operand)?.tight()
+                self.operand_expr(operand)?.cloned_value().delimited()
             )));
         }
         if matches!(

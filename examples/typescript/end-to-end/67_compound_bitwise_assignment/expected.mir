@@ -115,38 +115,38 @@ fn main (FuncId(1)) -> None
   bb0:
     %0 = 6
     %0 = move %0 | 8
-    %39 = primitive_cast_float copy %0
+    %39 = primitive_cast_float move %0
     %12 = call @console_log(move %39) -> bb1
   bb1:
     %1 = 255
     %1 = move %1 & 15
-    %40 = primitive_cast_float copy %1
+    %40 = primitive_cast_float move %1
     %14 = call @console_log(move %40) -> bb2
   bb2:
     %2 = 1
     %2 = move %2 << 4
-    %41 = primitive_cast_float copy %2
+    %41 = primitive_cast_float move %2
     %16 = call @console_log(move %41) -> bb3
   bb3:
     %3 = -16
     %3 = move %3 >> 2
-    %42 = primitive_cast_float copy %3
+    %42 = primitive_cast_float move %3
     %19 = call @console_log(move %42) -> bb4
   bb4:
     %4 = -16
     %43 = move %4 & 4294967295
     %4 = move %43 >> 28
-    %44 = primitive_cast_float copy %4
+    %44 = primitive_cast_float move %4
     %22 = call @console_log(move %44) -> bb5
   bb5:
     %5 = 17
     %5 = move %5 % 5
-    %45 = primitive_cast_float copy %5
+    %45 = primitive_cast_float move %5
     %24 = call @console_log(move %45) -> bb6
   bb6:
     %6 = 6
     %6 = move %6 ^ 3
-    %46 = primitive_cast_float copy %6
+    %46 = primitive_cast_float move %6
     %26 = call @console_log(move %46) -> bb7
   bb7:
     %7 = [1.0, 2.0, 3.0, 4.0]

@@ -416,7 +416,7 @@ impl FunctionEmitter<'_> {
             || self.map_op_uses_js_key_map(self.operand_ty(dict)?, *key_ty)
         {
             Ok(RustExpr::atom(format!(
-                "{{ if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ {dict_text}.insert({key_text}, {default_text}.clone()); {default_text} }} }}",
+                "{{ if let Some(smelt_value) = {dict_text}.get(&{key_text}) {{ smelt_value }} else {{ let smelt_default = {default_text}; {dict_text}.insert({key_text}, smelt_default.clone()); smelt_default }} }}",
                 dict_text = dict_text.tight(),
                 key_text = key_text.delimited(),
                 default_text = default_text.delimited()
@@ -625,8 +625,8 @@ impl FunctionEmitter<'_> {
         {
             let key_text = self.operand_expr(key)?;
             let default = self.default_value(key_ty)?;
-            return Ok(key_text.postfix(format!(
-                ".clone().unwrap_or({default})",
+            return Ok(key_text.cloned_value().postfix(format!(
+                ".unwrap_or({default})",
                 default = default.delimited()
             )));
         }
@@ -1221,7 +1221,7 @@ impl FunctionEmitter<'_> {
         target_key: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if source_key == target_key {
-            return Ok(key.postfix(".clone()"));
+            return Ok(key.cloned_value());
         }
         if self.is_prop_key_record_key(target_key) {
             return Ok(RustExpr::chain(format!(
@@ -1438,15 +1438,15 @@ impl FunctionEmitter<'_> {
         collection: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let accessor = collection_accessor(op, set);
-        let collection_text = self.operand_expr(collection)?;
+        let collection_text = self.operand_expr(collection)?.cloned_value();
         let source = collection_text.delimited();
         Ok(RustExpr::chain(if checked {
             format!(
-                "{{ let smelt_source = {source}.clone(); let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
+                "{{ let smelt_source = {source}; let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
             )
         } else {
             format!(
-                "smelt_live_iterator({{ let smelt_source = {source}.clone(); move |smelt_from| {{ let smelt_at = smelt_source.smelt_next_position(smelt_from); smelt_source.{accessor}(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }} }})"
+                "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_from| {{ let smelt_at = smelt_source.smelt_next_position(smelt_from); smelt_source.{accessor}(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }} }})"
             )
         }))
     }

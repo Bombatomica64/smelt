@@ -6005,7 +6005,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_12 = (_smelt_tmp_11.get(&JsString::from("x-a"))).map(JsString::from);
     _smelt_tmp_13 = _smelt_tmp_12.unwrap_or(JsString::from("none"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
-    let _smelt_tmp_15: SmeltFuture<JsString> = { let smelt_response = rewrapped.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_15: SmeltFuture<JsString> = { let smelt_response = rewrapped; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_16 = _smelt_tmp_15.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     _smelt_tmp_18 = BoomOptions { res: None::<SmeltResponse>, message: Some(JsString::from("missing")) };
@@ -6015,7 +6015,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     from_message = _smelt_tmp_20;
     _smelt_tmp_21 = from_message.clone().status();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_21))); };
-    let _smelt_tmp_23: SmeltFuture<JsString> = { let smelt_response = from_message.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let _smelt_tmp_23: SmeltFuture<JsString> = { let smelt_response = from_message; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_24 = _smelt_tmp_23.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
     _smelt_tmp_26 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::empty());

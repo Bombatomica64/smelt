@@ -5987,7 +5987,7 @@ pub(crate) async fn with_deadline(ms: f64) -> Result<JsString, Box<dyn std::erro
     _smelt_tmp_2
     }
 });
-    let deadline: SmeltFuture<JsString> = { let smelt_promise_callback = (_smelt_tmp_3).clone(); let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = ({ let _ = smelt_value; (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
+    let deadline: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_3.clone(); let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = ({ let _ = smelt_value; (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     let _smelt_tmp_5 = SmeltFuture::from_future_primed(Box::pin(dispatch_outer()));
     let _smelt_tmp_6: SmeltFuture<JsString> = { let smelt_awaited_0 = _smelt_tmp_5; let smelt_awaited_1 = deadline; smelt_promise_race(::std::vec![smelt_awaited_0, smelt_awaited_1]) };
     _smelt_tmp_7 = _smelt_tmp_6.await?;
@@ -6043,7 +6043,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_26 = original.status();
     copy = SmeltResponse::from_parts(_smelt_tmp_26, JsString::new(), SmeltHeaders::new(), match _smelt_tmp_25 { Some(smelt_init_body) => smelt_init_body, None => SmeltBody::empty() });
     _smelt_tmp_28 = copy.clone().status();
-    let mut _smelt_tmp_29: SmeltFuture<JsString> = { let smelt_response = copy.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
+    let mut _smelt_tmp_29: SmeltFuture<JsString> = { let smelt_response = copy; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_30 = _smelt_tmp_29.await?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_28), _smelt_tmp_30)); };
     return Ok(());

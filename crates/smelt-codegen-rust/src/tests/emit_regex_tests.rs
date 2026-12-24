@@ -66,7 +66,7 @@ let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, |smelt_match: &Smel
 let table = table.clone();
 move |closure_arg_0: JsString| {
 let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = match (table.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() };
-smelt_record_property(&_smelt_tmp_2, &closure_arg_0.clone())
+smelt_record_property(&_smelt_tmp_2, &closure_arg_0)
 }
 })(smelt_match.group_owned(0).unwrap_or_default()))));
 return _smelt_tmp_4;
@@ -97,7 +97,7 @@ function matchUnknown(value: unknown): string[] | undefined {
         "{function}"
     );
     assert!(
-        function.contains(r#"smelt_erased_pattern_call(&value, "match", _smelt_tmp_1.clone().into_smelt_unknown(), "value.match")?"#),
+        function.contains(r#"smelt_erased_pattern_call(&value, "match", _smelt_tmp_1.into_smelt_unknown(), "value.match")?"#),
         "{function}"
     );
 }
@@ -223,7 +223,7 @@ export function cloneRe(obj: unknown): RegExp {
     assert_eq!(
         rust_fn(&source, "clone_re"),
         r"fn clone_re(obj: SmeltUnknown) -> Result<SmeltRegExp, Box<dyn std::error::Error>> {
-let reg_exp: SmeltRegExp = <SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(obj.clone());
+let reg_exp: SmeltRegExp = <SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(obj);
 let _smelt_tmp_3: SmeltRegExp = smelt_regexp_compile(JsString::from(&*reg_exp.source).clone(), JsString::from(&*reg_exp.flags).clone())?;
 return Ok(_smelt_tmp_3);
 }"
@@ -440,7 +440,7 @@ if _smelt_tmp_6 {
 _smelt_tmp_12 = m.expect("optional value was absent after narrowing");
 _smelt_tmp_8 = _smelt_tmp_12.clone();
 letter = _smelt_tmp_8.named_group_owned("letter").clone();
-boxed = _smelt_tmp_12.clone().into_smelt_unknown();
+boxed = _smelt_tmp_12.into_smelt_unknown();
 let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&boxed))); };
 }

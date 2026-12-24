@@ -951,16 +951,16 @@ pub(crate) fn record_field_unknown_expr(
             value_text = value_text.as_cast_operand()
         )),
         Some(Type::PyInt) => RustExpr::atom(format!(
-            "({value_text}).clone().into_smelt_unknown()",
-            value_text = value_text.delimited()
+            "{value_text}.into_smelt_unknown()",
+            value_text = value_text.cloned_value().tight()
         )),
         Some(Type::BigInt) => RustExpr::atom(format!(
-            "SmeltUnknown::BigInt(({value_text}).clone())",
-            value_text = value_text.delimited()
+            "SmeltUnknown::BigInt({value_text})",
+            value_text = value_text.cloned_value().delimited()
         )),
         Some(Type::Symbol) => RustExpr::atom(format!(
-            "({value_text}).clone().into_smelt_unknown()",
-            value_text = value_text.delimited()
+            "{value_text}.into_smelt_unknown()",
+            value_text = value_text.cloned_value().tight()
         )),
         Some(Type::PropKey) => RustExpr::atom(format!(
             "({value_text}).to_unknown()",

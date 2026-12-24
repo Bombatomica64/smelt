@@ -6710,7 +6710,7 @@ pub(crate) fn make_record(keys: SmeltList<JsString>) -> SmeltRecord<JsString, Js
     if !(_smelt_tmp_6) { break; }
     key = keys.borrow()[_smelt_tmp_4].clone();
     _smelt_tmp_7 = key.clone() + &JsString::from("!");
-    rec.insert(key.clone(), _smelt_tmp_7);
+    rec.insert(key, _smelt_tmp_7);
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
     }
     return rec;
@@ -6738,7 +6738,7 @@ pub(crate) async fn digest_length(data: SmeltUnion30) -> Result<f64, Box<dyn std
     } else {
     source = match data { SmeltUnion30::M1(value) => SmeltUnion41::M0(value), SmeltUnion30::M2(value) => SmeltUnion41::M1(value), SmeltUnion30::M3(value) => SmeltUnion41::M2(value), SmeltUnion30::M4(value) => SmeltUnion41::M3(value), SmeltUnion30::M5(value) => SmeltUnion41::M4(value), SmeltUnion30::M6(value) => SmeltUnion41::M5(value), SmeltUnion30::M7(value) => SmeltUnion41::M6(value), SmeltUnion30::M8(value) => SmeltUnion41::M7(value), SmeltUnion30::M9(value) => SmeltUnion41::M8(value), SmeltUnion30::M10(value) => SmeltUnion41::M9(value), SmeltUnion30::M11(value) => SmeltUnion41::M10(value), SmeltUnion30::M12(value) => SmeltUnion41::M11(value), SmeltUnion30::M13(value) => SmeltUnion41::M12(value), SmeltUnion30::M0(_) => smelt_throw_union_arm("Uint8Array | Int8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array | BigInt64Array | BigUint64Array | DataView | ArrayBuffer", "string") };
     }
-    let _smelt_tmp_8: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = (JsString::from("SHA-256")).clone(); let smelt_data = match &(source) { SmeltUnion41::M0(value) => value.to_bytes(), SmeltUnion41::M1(value) => value.to_bytes(), SmeltUnion41::M2(value) => value.to_bytes(), SmeltUnion41::M3(value) => value.to_bytes(), SmeltUnion41::M4(value) => value.to_bytes(), SmeltUnion41::M5(value) => value.to_bytes(), SmeltUnion41::M6(value) => value.to_bytes(), SmeltUnion41::M7(value) => value.to_bytes(), SmeltUnion41::M8(value) => value.to_bytes(), SmeltUnion41::M9(value) => value.to_bytes(), SmeltUnion41::M10(value) => value.to_bytes(), SmeltUnion41::M11(value) => value.to_bytes(), SmeltUnion41::M12(value) => value.to_bytes() }; SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
+    let _smelt_tmp_8: SmeltFuture<SmeltArrayBuffer> = { let smelt_algorithm = JsString::from("SHA-256").clone(); let smelt_data = match &(source) { SmeltUnion41::M0(value) => value.to_bytes(), SmeltUnion41::M1(value) => value.to_bytes(), SmeltUnion41::M2(value) => value.to_bytes(), SmeltUnion41::M3(value) => value.to_bytes(), SmeltUnion41::M4(value) => value.to_bytes(), SmeltUnion41::M5(value) => value.to_bytes(), SmeltUnion41::M6(value) => value.to_bytes(), SmeltUnion41::M7(value) => value.to_bytes(), SmeltUnion41::M8(value) => value.to_bytes(), SmeltUnion41::M9(value) => value.to_bytes(), SmeltUnion41::M10(value) => value.to_bytes(), SmeltUnion41::M11(value) => value.to_bytes(), SmeltUnion41::M12(value) => value.to_bytes() }; SmeltFuture::from_future(Box::pin(async move { smelt_crypto_digest(&smelt_algorithm, &smelt_data) })) };
     buffer = _smelt_tmp_8.await?;
     _smelt_tmp_10 = SmeltTypedArray::over_buffer(SmeltTypedArrayKind::Uint8, &buffer, 0, None);
     return Ok(_smelt_tmp_10.get(0.0).unwrap_or_else(smelt_number_hole));

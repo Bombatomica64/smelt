@@ -658,12 +658,7 @@ impl FunctionEmitter<'_> {
         if self.concrete_union_members(ty).is_none() {
             return Ok(value_text.to_owned());
         }
-        // A caller that already owns a clone needs no second one; `.clone().clone()`
-        // is not what a hand-writing Rust team would produce.
-        if value_text.has_clone_tail() {
-            return self.erased_union(ty, value_text);
-        }
-        self.erased_union(ty, &value_text.postfix(".clone()"))
+        self.erased_union(ty, &value_text.cloned_value())
     }
 
     /// Wrap a concrete value in the matching variant of a target union.
@@ -2940,7 +2935,7 @@ impl FunctionEmitter<'_> {
         if crate::accessor_prelude::is_accessor_field_of_type(self.mir, member, field) {
             return Ok(crate::accessor_prelude::read_expr(&place).into_string());
         }
-        Ok(format!("{}.clone()", place.tight()))
+        Ok(place.cloned_value().into_string())
     }
 
     /// An erased read of `value.field` on a concrete union whose every arm is

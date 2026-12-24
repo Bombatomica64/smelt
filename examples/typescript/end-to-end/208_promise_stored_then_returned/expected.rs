@@ -5873,7 +5873,7 @@ pub(crate) fn remember(key: JsString) -> SmeltFuture<JsString> {
     let pending: SmeltFuture<JsString> = SmeltFuture::resolved(_smelt_tmp_2);
     SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = key.clone();              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     let _smelt_tmp_4: JsString = key + &JsString::from("!");
-    SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = _smelt_tmp_4.clone();              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
+    SMELT_GLOBAL_CACHE_0.with(|smelt_global_cell| {              let smelt_global_key = _smelt_tmp_4;              let smelt_global_value = pending.clone();              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     return pending;
 }
 

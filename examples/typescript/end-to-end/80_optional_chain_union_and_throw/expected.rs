@@ -5461,7 +5461,7 @@ impl Registry {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("empty key".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
     }
     _smelt_tmp_6 = self.0.borrow()._seen.clone();
-    _smelt_tmp_6.insert(key.clone(), value);
+    _smelt_tmp_6.insert(key, value);
     return Ok(());
     }
     fn has(&self, key: JsString) -> JsString {

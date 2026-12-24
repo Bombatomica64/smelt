@@ -5878,10 +5878,10 @@ fn main() {
     SMELT_GLOBAL_PATHS_0.with(|_| ());
     let replacement: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items });
     let _smelt_tmp_3: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/users/:id/posts/:post"));
-    _smelt_tmp_4 = JsString::from(smelt_json_stringify(&_smelt_tmp_3.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_4 = JsString::from(smelt_json_stringify(&_smelt_tmp_3.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     let _smelt_tmp_6: SmeltRecord<JsString, f64> = param_index_map(JsString::from("/tags/:tag"));
-    _smelt_tmp_7 = JsString::from(smelt_json_stringify(&_smelt_tmp_6.clone().into_smelt_unknown()).expect("JSON serialization failed"));
+    _smelt_tmp_7 = JsString::from(smelt_json_stringify(&_smelt_tmp_6.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_10: JsString = visit_order(_smelt_tmp_9);
@@ -5930,7 +5930,7 @@ pub(crate) fn param_index_map(path: JsString) -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_9: f64 = _smelt_tmp_8.borrow().get({ let smelt_normalized = closure_arg_2 as i64; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| (JsString::new(), 0.0)).1.clone();
     let _smelt_tmp_10: f64 = _smelt_tmp_6.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_9; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| smelt_number_hole()) * 10.0;
     let _smelt_tmp_11: f64 = _smelt_tmp_10 + closure_arg_2 as f64;
-    closure_arg_0.insert(key.clone(), _smelt_tmp_11);
+    closure_arg_0.insert(key, _smelt_tmp_11);
     closure_arg_0.clone()
     }
 }); _smelt_tmp_7.borrow().iter().enumerate().rev().fold(seed, |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_index = smelt_index as f64; let smelt_array = &_smelt_tmp_7; (smelt_callback)(smelt_acc, smelt_item, ((smelt_index as f64).trunc() as i64), smelt_array) }) };

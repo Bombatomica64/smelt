@@ -43,8 +43,8 @@ impl FunctionEmitter<'_> {
         };
         let name_text = match name {
             Some(name_operand) => format!(
-                "Some(({}).clone())",
-                self.operand_expr(name_operand)?.delimited()
+                "Some({})",
+                self.operand_expr(name_operand)?.cloned_value().delimited()
             ),
             None => "None::<String>".to_owned(),
         };
@@ -54,15 +54,15 @@ impl FunctionEmitter<'_> {
         };
         if let Some(constructor) = concrete_constructor {
             return Ok(RustExpr::opaque(format!(
-                "SmeltBlob::{constructor}(({parts_text}).clone().into(), ({rendered_type}).clone(), {name_text}, {last_modified_text})",
-                parts_text = parts_text.delimited(),
-                rendered_type = rendered_type.delimited()
+                "SmeltBlob::{constructor}({parts}, {rendered_type}, {name_text}, {last_modified_text})",
+                parts = parts_text.cloned_value().postfix(".into()").delimited(),
+                rendered_type = rendered_type.cloned_value().delimited()
             )));
         }
         Ok(RustExpr::atom(format!(
-            "SmeltBlob::from_parts_unknown(({parts_text}).clone(), ({rendered_type}).clone(), {name_text}, {last_modified_text})",
-            parts_text = parts_text.delimited(),
-            rendered_type = rendered_type.delimited()
+            "SmeltBlob::from_parts_unknown({parts}, {rendered_type}, {name_text}, {last_modified_text})",
+            parts = parts_text.cloned_value().delimited(),
+            rendered_type = rendered_type.cloned_value().delimited()
         )))
     }
 

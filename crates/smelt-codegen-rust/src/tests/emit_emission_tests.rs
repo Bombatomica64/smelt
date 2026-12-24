@@ -892,7 +892,7 @@ fn instanceof_boxed_primitive_wrapper_emits_marker_check() {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
 return _smelt_tmp_1;
 }"#
     );
@@ -913,7 +913,7 @@ fn instanceof_buffer_and_is_buffer_emit_marker_check() {
     assert_eq!(
         rust_items(&instance, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
 return _smelt_tmp_1;
 }"#
     );
@@ -1076,13 +1076,13 @@ const isSignal = signal instanceof AbortSignal;
     // is observed in `emission_rules_behaviour`.
     assert!(
         source.contains(
-            "matches!(controller.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
+            "matches!(controller, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
         ),
         "instanceof AbortController must check the controller marker\n{source}"
     );
     assert!(
         source.contains(
-            "matches!(signal.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
+            "matches!(signal, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
         ),
         "instanceof AbortSignal must check the signal marker\n{source}"
     );

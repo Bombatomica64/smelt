@@ -95,6 +95,30 @@ fn walked_array(borrow: ElementBorrow) -> String {
     }
 }
 
+/// The searched value of a scan that compares every element with it: the
+/// statement that builds it once before the scan, and the reference the
+/// comparison reads. A binding is read in place and needs no statement.
+pub(super) fn search_needle(value: &RustExpr) -> (String, String) {
+    let borrowed = value.borrowed_value().into_string();
+    if value.is_trivial_place() || value.has_clone_tail() {
+        (String::new(), borrowed)
+    } else {
+        (
+            format!("let smelt_needle = {borrowed}; "),
+            "smelt_needle".to_owned(),
+        )
+    }
+}
+
+/// `value` after the statements in `binding`, if there are any.
+pub(super) fn in_block(binding: &str, value: RustExpr) -> RustExpr {
+    if binding.is_empty() {
+        value
+    } else {
+        RustExpr::atom(format!("{{ {binding}{} }}", value.as_block_value()))
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// Converts a list search operation to Rust text.
     ///
@@ -180,9 +204,10 @@ impl FunctionEmitter<'_> {
                     borrowed_list_text = borrowed_list_text.tight()
                 )));
             }
-            return Ok(borrowed_list_text.postfix(format!(
-                ".iter().{method_name}(|smelt_item| smelt_item == &{item_text}).map_or(-1.0, |smelt_idx| smelt_idx as f64)", item_text = item_text.tight()
-            )));
+            let (binding, needle) = search_needle(&item_text);
+            return Ok(in_block(&binding, borrowed_list_text.postfix(format!(
+                ".iter().{method_name}(|smelt_item| smelt_item == {needle}).map_or(-1.0, |smelt_idx| smelt_idx as f64)"
+            ))));
         };
         // The `fromIndex` form keeps absolute element indexes while restricting
         // the searched window, so it enumerates and applies the same match
@@ -1368,11 +1393,14 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_needle = {item_text}; {list_text}.iter().filter(|smelt_item| smelt_item.same_js_key(&smelt_needle)).count() as i64 }}", item_text = item_text.delimited(), list_text = list_text.tight()
             ))));
         }
-        Ok(RustExpr::opaque(format!(
-            "{list_text}.iter().filter(|smelt_item| *smelt_item == &{item_text}).count() as i64",
-            list_text = list_text.tight(),
-            item_text = item_text.tight()
-        )))
+        let (binding, needle) = search_needle(&item_text);
+        Ok(in_block(
+            &binding,
+            RustExpr::opaque(format!(
+                "{list_text}.iter().filter(|smelt_item| *smelt_item == {needle}).count() as i64",
+                list_text = list_text.tight()
+            )),
+        ))
     }
 
     /// Converts a numeric list sum operation to Rust text.

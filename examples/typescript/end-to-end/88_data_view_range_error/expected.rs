@@ -6056,7 +6056,7 @@ pub(crate) fn brand_of(target: SmeltDataView) -> JsString {
     _smelt_tmp_3 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "RangeError"));
     _smelt_tmp_4 = JsString::new() + &JsString::from(_smelt_tmp_3.to_string());
     _smelt_tmp_5 = _smelt_tmp_4 + &JsString::from(" ");
-    _smelt_tmp_6 = matches!(error.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_error") || smelt_value.contains_key("__smelt_domexception"));
+    _smelt_tmp_6 = matches!(error, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_error") || smelt_value.contains_key("__smelt_domexception"));
     _smelt_tmp_7 = _smelt_tmp_5 + &JsString::from(_smelt_tmp_6.to_string());
     return _smelt_tmp_7;
         }

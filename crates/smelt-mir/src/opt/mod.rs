@@ -169,7 +169,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
-/// [`CapturedOperands`], [`InBoundsReads`] and [`EmptyTests`] once each.
+/// [`CapturedOperands`], [`MoveOnLastUse::settled`], [`InBoundsReads`] and
+/// [`EmptyTests`] once each.
 ///
 /// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
 /// fold a temporary into the assignment of a declared local, and it turns such
@@ -307,6 +308,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;
+    budget.run_pass(mir, &MoveOnLastUse::settled())?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;
     Ok(())
