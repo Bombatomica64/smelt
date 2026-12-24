@@ -497,12 +497,19 @@ impl ModuleBuilder<'_> {
         }
         match self.static_member_with_absent_fallback(member, body, true, true, false) {
             Ok(read) => {
-                let read = self.checker_narrowed_read(
-                    member.span,
-                    Some(MemberRead::of_static(member)),
-                    read,
-                    body,
-                );
+                // An optional property keeps its declared type, as an element,
+                // an entry and a private field do: only a write narrows those.
+                let declared = self.ctx.krate.types.get(Self::expr_ty(body, read));
+                let read = if matches!(declared, Some(Type::Optional(..))) {
+                    read
+                } else {
+                    self.checker_narrowed_read(
+                        member.span,
+                        Some(MemberRead::of_static(member)),
+                        read,
+                        body,
+                    )
+                };
                 Ok(self.erase_prototype_method_receiver(read, body))
             }
             Err(error) => self.detached_prototype_method(member, body)?.ok_or(error),
@@ -1915,22 +1922,6 @@ impl ModuleBuilder<'_> {
 
     /// Lower a computed member access expression.
     pub(in crate::lowering) fn computed_member(
-        &mut self,
-        member: &oxc::ast::ast::ComputedMemberExpression<'_>,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let read = self.computed_member_place(member, body)?;
-        Ok(self.checker_narrowed_read(
-            member.span,
-            Some(MemberRead::of_computed(member)),
-            read,
-            body,
-        ))
-    }
-
-    /// `receiver[key]` at the type it is declared with: the target of a write,
-    /// which stores any value of that type whatever a test left of it.
-    pub(in crate::lowering) fn computed_member_place(
         &mut self,
         member: &oxc::ast::ast::ComputedMemberExpression<'_>,
         body: &mut Body,

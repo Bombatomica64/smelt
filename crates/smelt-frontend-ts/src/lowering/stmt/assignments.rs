@@ -1576,7 +1576,7 @@ impl ModuleBuilder<'_> {
                 body,
             ),
             AssignmentTarget::ComputedMemberExpression(member) => {
-                let read = self.computed_member_place(member, body)?;
+                let read = self.computed_member(member, body)?;
                 let span = self.span(member.span.start, member.span.end);
                 self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
@@ -1675,7 +1675,7 @@ impl ModuleBuilder<'_> {
                 body,
             ),
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
-                let read = self.computed_member_place(member, body)?;
+                let read = self.computed_member(member, body)?;
                 let span = self.span(member.span.start, member.span.end);
                 self.refuse_tuple_element_target(read, span, body)?;
                 Ok(self.record_entry_place(read, body))
@@ -1685,26 +1685,6 @@ impl ModuleBuilder<'_> {
                 "update target must be a local, field, or index expression",
             )),
         }
-    }
-
-    /// Read `receiver.#name`.
-    pub(in crate::lowering) fn private_field_read(
-        &mut self,
-        member: &oxc::ast::ast::PrivateFieldExpression<'_>,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let read = self.private_field_member(
-            &member.object,
-            member.field.name.as_str(),
-            member.span,
-            body,
-        )?;
-        Ok(self.checker_narrowed_read(
-            member.span,
-            Some(MemberRead::of_private(member.object.span())),
-            read,
-            body,
-        ))
     }
 
     /// Lower access to a private class field through the same field HIR as public fields.

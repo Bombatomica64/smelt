@@ -172,7 +172,12 @@ impl ModuleBuilder<'_> {
             // `#` sigil only puts the property in a separate namespace. It is
             // delegated to the same helper the expression position uses, so
             // `f(this.#field)` and `const x = this.#field` cannot diverge.
-            Argument::PrivateFieldExpression(member) => self.private_field_read(member, body),
+            Argument::PrivateFieldExpression(member) => self.private_field_member(
+                &member.object,
+                member.field.name.as_str(),
+                member.span,
+                body,
+            ),
             // Delegated so an awaited call argument lowers through the same rule
             // as an awaited expression.
             Argument::AwaitExpression(await_expr) => self.await_expression(await_expr, None, body),
