@@ -43,10 +43,11 @@
 
 use smelt_hir::TypeId;
 
+use crate::flow_graph::LocalSet;
+use crate::flow_graph::liveness::{Liveness, Point, private_locals};
 use crate::{BasicBlock, LocalId, Mir, Operand, Place};
 
 use super::Pass;
-use super::liveness::{Liveness, LocalSet, Point, private_locals};
 use super::unread_value::{Effects, StoredFields, drop_unread};
 
 /// Rewrites the last `Copy` use of an owned local into a `Move`, and drops the

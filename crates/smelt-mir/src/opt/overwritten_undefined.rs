@@ -36,7 +36,7 @@
 use std::collections::HashSet;
 
 use super::Pass;
-use super::liveness::{Liveness, Point};
+use crate::flow_graph::liveness::{Liveness, Point};
 use crate::{
     BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalInit, Mir, Operand, Place, Rvalue,
     Statement, Terminator,
@@ -181,7 +181,7 @@ fn leads_to(blocks: &[BasicBlock], from: BlockId, to: BlockId) -> bool {
             .statements
             .iter()
             .flat_map(crate::definite_assignment::yield_edges)
-            .map(|(target, _)| target);
+            .map(|edge| edge.target);
         let jumps = block
             .terminator
             .iter()

@@ -44,6 +44,7 @@
 //! it and has no declaration form) emission falls back to the per-arm form,
 //! which is always correct.
 
+use smelt_mir::flow_graph::liveness::Liveness;
 use smelt_mir::flow_graph::{Dominators, FlowGraph};
 
 use super::control_flow::Continuation;
@@ -201,93 +202,6 @@ impl DominatorTree {
         };
         let first = entries.partition_point(|time| *time < span.enter);
         entries.get(first).is_some_and(|time| *time < span.leave)
-    }
-}
-
-/// For each block of a function, the locals some path from its start reads
-/// before writing them.
-#[derive(Debug)]
-pub(super) struct LiveLocals {
-    /// One bit per local, per block.
-    blocks: Vec<Vec<u64>>,
-}
-
-impl LiveLocals {
-    /// Backward dataflow over `function` to the least fixpoint. A call's
-    /// result is written on its normal edge and the handler's binding on its
-    /// unwind edge (`Terminator::edges`).
-    fn of(function: &MirFunction) -> Self {
-        let words = function.locals.len().div_ceil(64);
-        let mut blocks = vec![vec![0_u64; words]; function.blocks.len()];
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for (index, block) in function.blocks.iter().enumerate().rev() {
-                let mut live = vec![0_u64; words];
-                if let Some(terminator) = &block.terminator {
-                    for edge in terminator.edges() {
-                        let Some(mut incoming) = usize::try_from(edge.target.0)
-                            .ok()
-                            .and_then(|target| blocks.get(target))
-                            .cloned()
-                        else {
-                            continue;
-                        };
-                        if let Some(local) = edge.defines {
-                            Self::set(&mut incoming, local, false);
-                        }
-                        for (word, other) in live.iter_mut().zip(&incoming) {
-                            *word |= *other;
-                        }
-                    }
-                    terminator.read_locals(|local| Self::set(&mut live, local, true));
-                }
-                for statement in block.statements.iter().rev() {
-                    if let Some(local) = statement.defs() {
-                        Self::set(&mut live, local, false);
-                    }
-                    statement.read_locals(|local| Self::set(&mut live, local, true));
-                }
-                if let Some(slot) = blocks.get_mut(index)
-                    && *slot != live
-                {
-                    *slot = live;
-                    changed = true;
-                }
-            }
-        }
-        Self { blocks }
-    }
-
-    /// The word and mask of `local`.
-    pub(super) fn bit(local: LocalId) -> Option<(usize, u64)> {
-        let index = usize::try_from(local.0).ok()?;
-        let shift = u32::try_from(index.checked_rem(64)?).ok()?;
-        Some((index.checked_div(64)?, 1_u64.checked_shl(shift)?))
-    }
-
-    /// Add `local` to `set`, or remove it.
-    fn set(set: &mut [u64], local: LocalId, present: bool) {
-        if let Some((word, mask)) = Self::bit(local)
-            && let Some(slot) = set.get_mut(word)
-        {
-            if present {
-                *slot |= mask;
-            } else {
-                *slot &= !mask;
-            }
-        }
-    }
-
-    /// Whether `local` is live at the start of `block`.
-    fn at(&self, block: smelt_mir::BlockId, local: LocalId) -> bool {
-        Self::bit(local).is_some_and(|(word, mask)| {
-            usize::try_from(block.0)
-                .ok()
-                .and_then(|index| self.blocks.get(index))
-                .and_then(|set| set.get(word))
-                .is_some_and(|bits| bits & mask != 0)
-        })
     }
 }
 
@@ -679,7 +593,7 @@ impl FunctionEmitter<'_> {
         let live = self.live_locals();
         let mut after = edges.all();
         after.extend(end);
-        let read_after = |local: &LocalId| after.iter().any(|block| live.at(*block, *local));
+        let read_after = |local: &LocalId| after.iter().any(|block| live.at_entry(*block, *local));
         let mut stops = after.clone();
         let in_catch = self.bound_between(&[handler], None, &stops);
         stops.push(handler);
@@ -687,16 +601,16 @@ impl FunctionEmitter<'_> {
         let in_try = self.bound_between(&[root], skip, &stops);
         in_try
             .into_iter()
-            .filter(|local| live.at(handler, *local) || read_after(local))
+            .filter(|local| live.at_entry(handler, *local) || read_after(local))
             .chain(in_catch.into_iter().filter(read_after))
             .collect()
     }
 
     /// The locals read before they are written from each block on.
-    fn live_locals(&self) -> &LiveLocals {
-        self.caches
-            .live_locals
-            .get_or_init(|| LiveLocals::of(self.function))
+    fn live_locals(&self) -> &Liveness {
+        self.caches.live_locals.get_or_init(|| {
+            Liveness::of_terminators(&self.function.blocks, self.function.locals.len())
+        })
     }
 
     /// The declarations the escaping locals need ahead of the labelled block,
@@ -731,7 +645,7 @@ impl FunctionEmitter<'_> {
                 return Ok(None);
             }
             let ty = self.local_decl(local)?.ty;
-            let seed = if self.live_locals().at(root, local) {
+            let seed = if self.live_locals().at_entry(root, local) {
                 if !self.has_plain_default_value(ty) {
                     return Ok(None);
                 }

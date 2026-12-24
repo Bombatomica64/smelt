@@ -297,7 +297,7 @@ pub(super) struct AnalysisCaches {
     pub(super) binding_terminators:
         std::cell::OnceCell<HashMap<smelt_mir::LocalId, Vec<smelt_mir::BlockId>>>,
     /// The locals live at the start of each block (see `catch_region`).
-    pub(super) live_locals: std::cell::OnceCell<super::catch_region::LiveLocals>,
+    pub(super) live_locals: std::cell::OnceCell<smelt_mir::flow_graph::liveness::Liveness>,
     /// The closure each local holds (`closure_definitions`).
     pub(super) closure_definitions:
         std::cell::OnceCell<HashMap<smelt_mir::LocalId, smelt_mir::ClosureId>>,

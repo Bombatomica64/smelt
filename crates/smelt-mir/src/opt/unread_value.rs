@@ -73,7 +73,8 @@ use smelt_hir::{
 };
 use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 
-use super::liveness::{Liveness, LocalSet, Point};
+use crate::flow_graph::LocalSet;
+use crate::flow_graph::liveness::{Liveness, Point};
 use crate::{
     BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, MirClass, Operand, Place,
     Rvalue, Statement,
