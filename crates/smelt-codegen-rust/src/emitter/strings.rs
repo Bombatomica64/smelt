@@ -1,6 +1,7 @@
 //! Strings emission helpers.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// The local a string slice binds its receiver's length to, read by both bounds.
@@ -2221,6 +2222,35 @@ impl FunctionEmitter<'_> {
             )));
         }
         let item_text = self.join_item_text(*item_ty, 0)?;
+        let releases = match items.local() {
+            Some(local) => self.element_read_releases(local)?,
+            None => false,
+        };
+        if releases {
+            // An element's own `toString` may change the list: each element is
+            // read when its turn comes, with no borrow held while it converts.
+            // One removed meanwhile is `undefined`, which joins as nothing.
+            let list_text = self.operand_expr(items)?;
+            self.context.note_emitted_need(Need::ListWalks);
+            let texts = format!(
+                "smelt_array.visit_slots().map(|(_, smelt_slot)| smelt_slot.as_ref().map_or_else(String::new, |smelt_item| {{ {item_text} }}))"
+            );
+            let joined = if self.indexes_utf16() {
+                format!(
+                    "JsString::join({texts}.map(JsString::from), &{separator_text})",
+                    separator_text = separator_text.tight()
+                )
+            } else {
+                format!(
+                    "{texts}.collect::<Vec<_>>().join(&{separator_text})",
+                    separator_text = separator_text.tight()
+                )
+            };
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_array = {list}; let smelt_text = {joined}; smelt_text }}",
+                list = list_text.delimited()
+            )));
+        }
         if self.indexes_utf16() {
             return Ok(RustExpr::chain(format!(
                 "JsString::join({items_text}.iter().map(|smelt_item| JsString::from({{ {item_text} }})), &{separator_text})",
