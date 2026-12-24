@@ -460,7 +460,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     }
                     fn_writer.line("let mut result = Self::default();");
                     let record_text = name.to_owned();
-                    fn_writer.line(format!("let object = {};", record_source_expr(&record_text, "value", &member_keys(mir, fields))));
+                    fn_writer.line(format!("let smelt_object = {};", record_source_expr(&record_text, "value", &member_keys(mir, fields))));
                     let body = fn_writer;
                     // The object's own keys the record type does not
                     // declare stay the record's (`crate::json_extras`).
@@ -468,7 +468,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                         .filter(|owner| crate::json_extras::has_field(mir, context, *owner))
                     {
                         body.line(format!(
-                            "result.{} = {}::undeclared(&object, {});",
+                            "result.{} = {}::undeclared(&smelt_object, {});",
                             crate::json_extras::EXTRAS_FIELD,
                             crate::json_extras::EXTRAS_TYPE,
                             crate::json_extras::declared_keys(mir, owner)
@@ -483,7 +483,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             crate::class_identity::identity_from_marker_expr(
                                 mir,
                                 class,
-                                &format!("object.get(\"{}\")", smelt_stdlib::runtime_symbols::markers::SMELT_CLASS),
+                                &format!("smelt_object.get(\"{}\")", smelt_stdlib::runtime_symbols::markers::SMELT_CLASS),
                             )
                         ));
                     }
@@ -518,14 +518,14 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                 mir,
                                 context,
                                 scoped_type_params,
-                                "object",
+                                "smelt_object",
                                 &format!("result.{field_name}"),
                                 key,
                                 field.ty,
                                 presence,
                             );
                             if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
-                                body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
+                                body.block(format!("if smelt_erased_member(&smelt_object, {key:?}).is_none()"), |absent| {
                                     absent.line(format!("{throw};"));
                                 });
                             }
@@ -539,15 +539,15 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                         // impl above.
                         let read = if hidden {
                             let hidden_key = format!("{}{key}", crate::class_proto::METHOD_KEY_PREFIX);
-                            format!("object.get({hidden_key:?})")
+                            format!("smelt_object.get({hidden_key:?})")
                         } else if presence_owner.is_some_and(|owner| {
                             crate::presence_storage::is_presence_field(mir, owner, field.name)
                         }) {
                             // A presence field keeps a present `undefined`,
                             // which the member read answers as missing.
-                            format!("object.get({key:?})")
+                            format!("smelt_object.get({key:?})")
                         } else {
-                            format!("smelt_erased_member(&object, {key:?})")
+                            format!("smelt_erased_member(&smelt_object, {key:?})")
                         };
                         body.block(
                             format!("if let Some(smelt_field) = {read}"),

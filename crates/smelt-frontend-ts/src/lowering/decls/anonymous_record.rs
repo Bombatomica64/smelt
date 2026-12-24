@@ -143,7 +143,10 @@ impl ModuleBuilder<'_> {
             }
             match self.ctx.krate.types.get(ty) {
                 Some(Type::Float | Type::Int) => name == Some("length"),
-                Some(Type::Function(_)) => name.is_some_and(smelt_stdlib::is_erased_prototype_method),
+                Some(Type::Function(_)) => name.is_some_and(|member| {
+                    smelt_stdlib::is_erased_prototype_method(member)
+                        || smelt_stdlib::erased_number_prototype_method(member).is_some()
+                }),
                 _ => false,
             }
         });
