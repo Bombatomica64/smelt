@@ -973,7 +973,7 @@ fn main() {
     _smelt_tmp_15 = words.len();
     _smelt_tmp_16 = _smelt_tmp_14 < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
-    w = words.get(_smelt_tmp_14).cloned().unwrap_or_else(|| None::<JsString>);
+    w = words[_smelt_tmp_14].clone();
     _smelt_tmp_17 = w.is_none();
     _smelt_tmp_18 = !(_smelt_tmp_17);
     if _smelt_tmp_18 {

@@ -5226,7 +5226,7 @@ pub(crate) fn drop_while<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknow
     _smelt_tmp_7 = data.len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    _smelt_tmp_10 = data.borrow().get(_smelt_tmp_6).cloned().unwrap_or_else(|| smelt_missing());
+    _smelt_tmp_10 = data.borrow()[_smelt_tmp_6].clone();
     __smelt_for_item = (_smelt_tmp_5, _smelt_tmp_10);
     index = __smelt_for_item.0.clone();
     item = __smelt_for_item.1.clone();

@@ -5948,7 +5948,7 @@ pub(crate) fn keep<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 's
     _smelt_tmp_6 = items.len();
     _smelt_tmp_7 = _smelt_tmp_5 < _smelt_tmp_6;
     if !(_smelt_tmp_7) { break; }
-    item = items.borrow().get(_smelt_tmp_5).cloned().unwrap_or_else(|| smelt_missing());
+    item = items.borrow()[_smelt_tmp_5].clone();
     _smelt_tmp_8 = pred(&item);
     if _smelt_tmp_8 {
     _smelt_tmp_9 = { let smelt_push_item = item; kept.push(smelt_push_item); kept.len() as f64 };
