@@ -223,4 +223,15 @@ mod runtime {
 
         include!("collection_walk_tests.rs");
     }
+    /// Conversions of erased objects that contain themselves, in the same scope.
+    #[cfg(test)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the objects are the ones the test lists, and a bad index is a failed test"
+    )]
+    mod open_records {
+        use super::*;
+
+        include!("open_record_tests.rs");
+    }
 }
