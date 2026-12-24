@@ -1498,7 +1498,7 @@ fn widened_value_text(
             })?;
             format!(
                 "{}::M{arm}({})",
-                crate::emitter::union::union_name(wanted),
+                context.union_name(mir, wanted),
                 match items.get(arm) {
                     Some(own) if counts_as_number(&mir.types, held, *own) =>
                         format!("{value} as f64"),
@@ -1553,7 +1553,7 @@ fn narrowed_value_text(
             let kept = narrowed_value_text(mir, context, "smelt_present", own, held, scope)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {kept}, smelt_other => smelt_view_store::<{held_text}>(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         Some(Type::Float) => {
@@ -1598,7 +1598,7 @@ fn fitting_value_text(
             let fits = fitting_value_text(mir, context, "smelt_present", own, held)?;
             format!(
                 "match {value} {{ {}::M{arm}(smelt_present) => {fits}, smelt_other => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_other)) }}",
-                crate::emitter::union::union_name(wanted)
+                context.union_name(mir, wanted)
             )
         }
         Some(Type::Float) if let Some(Type::FixedInt(width)) = mir.types.get(held) => format!(

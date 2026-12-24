@@ -17,7 +17,7 @@
 //! (`into_live_smelt_unknown_with`, `into_smelt_unknown_with`) or an element
 //! inspector (`smelt_inspect_list_with` and its siblings), and its plain trait
 //! impls are those helpers over the element type's own impl. The emitter passes
-//! one only where [`FunctionEmitter::holds_null_absent`] says the element type's
+//! one only where [`FunctionEmitter::own_reading_differs`] says the element type's
 //! rendering differs from its Rust storage type's, so every other program emits
 //! exactly what it did.
 //!
@@ -245,19 +245,8 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Whether a value of `ty` holds a `T | null` (a `null`-absent optional)
-    /// somewhere a Rust-type-chosen runtime impl would convert or print it:
-    /// at the top, or inside an optional, a list, a set, a map, a record or a
-    /// tuple. A class or a generated union draws and erases its own fields and
-    /// arms (their impls are emitted per program and read the tag themselves),
-    /// so the walk stops there, except at a type parameter told by its caller
-    /// which absent value it holds ([`super::absence_policy`]).
-    pub(super) fn holds_null_absent(&self, ty: TypeId) -> bool {
-        self.holds_null_absent_in(ty, 0, &|nominal, _| self.mentions_absence_param(nominal))
-    }
-
     /// Whether [`Self::console_inspector`] draws `ty` itself: it holds a
-    /// `T | null`, as [`Self::holds_null_absent`] has it, or one in a type
+    /// `T | null`, as [`Self::holds_null_absent_in`] has it, or one in a type
     /// argument of a generic record, whose impl cannot see it (a
     /// `Cell<number | null>` stores an `Option<f64>`), or a value of a type
     /// parameter among `params`, whose drawer the caller is handed.
@@ -271,29 +260,34 @@ impl FunctionEmitter<'_> {
             if let Some(Type::TypeParam { name }) = self.mir.types.get(nominal) {
                 return params.contains(name);
             }
-            self.union_type_params(nominal)
-                .is_ok_and(|names| names.iter().any(|name| params.contains(name)))
-                || self
-                    .carried_type_args(nominal)
-                    .into_iter()
-                    .any(|arg| self.needs_inspector_in(arg, params, depth.saturating_add(1)))
+            self.carried_type_args(nominal)
+                .into_iter()
+                .any(|arg| self.needs_inspector_in(arg, params, depth.saturating_add(1)))
         })
     }
 
-    /// The type arguments of the record type `ty` its Rust struct still has
-    /// ([`crate::generic_elision`]), in order.
+    /// The type arguments of the Rust type of `ty`, in order: those a record's
+    /// struct still has ([`crate::generic_elision`]), or those of the generic
+    /// enum that stores a union (`Opt<number | null>` is a `SmeltUnionN<T>` at
+    /// `T = number | null`).
     pub(super) fn carried_type_args(&self, ty: TypeId) -> Vec<TypeId> {
         match self.mir.types.get(ty) {
             Some(Type::Class { name, args }) => self
                 .context
                 .type_param_elision()
                 .retain_carried(*name, args.clone()),
+            Some(Type::Union(_)) => self.union_type_args(ty).unwrap_or_default(),
             _ => Vec::new(),
         }
     }
 
-    /// [`Self::holds_null_absent`], bounded so a cyclic table terminates.
-    /// `nominal` answers for a type parameter, a record type and a union.
+    /// Whether a value of `ty` holds a `T | null` (a `null`-absent optional)
+    /// somewhere a Rust-type-chosen runtime impl would convert or print it:
+    /// at the top, or inside an optional, a list, a set, a map, a record or a
+    /// tuple. `nominal` answers for a type parameter, a record type and a union,
+    /// whose impls are emitted per program and read the tag themselves, except
+    /// for what their type arguments hold. Bounded by `depth`, so a cyclic table
+    /// terminates.
     pub(super) fn holds_null_absent_in(
         &self,
         ty: TypeId,
@@ -353,7 +347,7 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         param: &str,
     ) -> Result<Option<String>, EmitError> {
-        if !self.holds_null_absent(ty) && !self.holds_bare_function(ty) {
+        if !self.own_reading_differs(ty, 0) && !self.holds_bare_function(ty) {
             return Ok(None);
         }
         let erased = self.erase_rendered(&RustExpr::path(param), ty)?;
@@ -497,22 +491,7 @@ impl FunctionEmitter<'_> {
                     .position(|param| param == name)
                     .map(param_inspector_name));
             }
-            Some(Type::Union(_)) => {
-                let drawn = self
-                    .union_type_params(ty)?
-                    .into_iter()
-                    .map(|name| {
-                        let own_or_handed = params
-                            .iter()
-                            .position(|param| *param == name)
-                            .map_or_else(own, param_inspector_name);
-                        format!(", &{own_or_handed}")
-                    })
-                    .collect::<Vec<_>>()
-                    .concat();
-                format!("smelt_value.smelt_inspect_with(smelt_ctx, smelt_depth{drawn})")
-            }
-            Some(Type::Class { .. }) => {
+            Some(Type::Class { .. } | Type::Union(_)) => {
                 let drawn = self
                     .carried_type_args(ty)
                     .into_iter()

@@ -1,6 +1,5 @@
 //! List emission helpers.
 
-use super::union::union_name;
 use super::*;
 use crate::emitter::binary_ops::FunctionKeyForm;
 use crate::rust::RustExpr;
@@ -1591,7 +1590,7 @@ impl FunctionEmitter<'_> {
         }
         if let Some(members) = self.concrete_union_members(ty) {
             let arm_types = members.to_vec();
-            let union = union_name(ty);
+            let union = self.union_name(ty);
             let mut arms = String::new();
             for (index, member) in arm_types.iter().enumerate() {
                 let name = fresh();

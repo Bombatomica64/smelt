@@ -14,6 +14,9 @@
 //! record type (`crate::structural_views`) or a typed dictionary, which is what
 //! an object type written in place is (`emitter::live_view`).
 //!
+//! So is a property whose type is only an absence (`error?: undefined`), on a
+//! record an erased value reaches (`crate::absent_properties`).
+//!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
 //!
@@ -48,8 +51,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
-use smelt_mir::stray_properties::{PropertyKey, StrayProperties, property_writes};
+use smelt_mir::stray_properties::{PropertyKey, StrayProperties, only_absence, property_writes};
 use smelt_mir::{Callee, Mir, MirField, Operand, Place, Terminator};
 
 use crate::{
@@ -257,6 +261,10 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
+        for (record, absent) in crate::absent_properties::kept_absences(mir) {
+            plan.stored
+                .extend(absent.into_iter().map(|field| (record.0, field.0)));
+        }
         let stored: Vec<(u32, u32)> = plan.stored.iter().copied().collect();
         for (record, field) in stored {
             plan.stored.extend(
@@ -450,6 +458,30 @@ fn may_be_missing(mir: &Mir, ty: TypeId) -> bool {
         mir.types.get(ty),
         Some(Type::Optional(_, Absence::Undefined))
     )
+}
+
+/// The stray-capable properties of the record `class` whose type is only an
+/// absence, as the Rust slice `smelt_stray_keep` takes: each with whether that
+/// type has `null` and `undefined`. `None` when it has none.
+pub(crate) fn absent_fields_text(mir: &Mir, plan: &StrayPlan, class: Symbol) -> Option<String> {
+    if !plan.stores_any(class) {
+        return None;
+    }
+    let absent: Vec<String> = structural_views::view_source_fields(mir, class)?
+        .into_iter()
+        .filter(|field| plan.stores(class, field.name))
+        .filter_map(|field| {
+            let own = only_absence(&mir.types, field.ty)?;
+            let (_, undefined, null) = peel_optional(&mir.types, field.ty);
+            Some(format!(
+                "({}, {}, {})",
+                key_text(mir, field.name),
+                null || own == Absence::Null,
+                undefined || own == Absence::Undefined
+            ))
+        })
+        .collect();
+    (!absent.is_empty()).then(|| format!("&[{}]", absent.join(", ")))
 }
 
 /// `cell`, the `Rc` of a record storing the property `field` at type `ty`, about

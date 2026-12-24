@@ -129,7 +129,7 @@ impl FunctionEmitter<'_> {
                 let arm = self.default_value(first)?;
                 Ok(RustExpr::atom(format!(
                     "{}::M0({arm})",
-                    union::union_name(ty),
+                    self.union_name(ty),
                     arm = arm.delimited()
                 ))
                 .delegating_with([&arm]))

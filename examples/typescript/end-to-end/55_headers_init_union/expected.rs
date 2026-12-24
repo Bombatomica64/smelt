@@ -5331,8 +5331,8 @@ fn main() {
     let _smelt_tmp_20: SmeltRecord<JsString, JsString>;
     let _smelt_tmp_21: InitLike;
     let _smelt_tmp_24: InitLike;
-    let _smelt_tmp_27: SmeltList<JsString>;
-    let _smelt_tmp_28: Option<SmeltUnion5>;
+    let _smelt_tmp_27: (JsString, JsString);
+    let _smelt_tmp_28: SmeltList<(JsString, JsString)>;
     let _smelt_tmp_29: InitLike;
     let _smelt_tmp_32: SmeltList<JsString>;
     let _smelt_tmp_33: SmeltList<SmeltList<JsString>>;
@@ -5366,9 +5366,9 @@ fn main() {
     _smelt_tmp_24 = InitLike { headers: None::<SmeltUnion5> };
     let _smelt_tmp_25: JsString = first_header(_smelt_tmp_24);
     let _ = { println!("{}", _smelt_tmp_25); };
-    _smelt_tmp_27 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("3")]; smelt_list_items }));
-    _smelt_tmp_28 = Some(SmeltUnion5::M0(Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![{ let smelt_tuple_values = _smelt_tmp_27.clone().to_vec(); (smelt_tuple_values.get(0).cloned().unwrap_or(JsString::new()), smelt_tuple_values.get(1).cloned().unwrap_or(JsString::new())) }]; smelt_list_items }))));
-    _smelt_tmp_29 = InitLike { headers: _smelt_tmp_28 };
+    _smelt_tmp_27 = (JsString::from("a"), JsString::from("3"));
+    _smelt_tmp_28 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_27.clone()]; smelt_list_items }));
+    _smelt_tmp_29 = InitLike { headers: Some(SmeltUnion5::M0(_smelt_tmp_28)) };
     let _smelt_tmp_30: JsString = first_header(_smelt_tmp_29);
     let _ = { println!("{}", _smelt_tmp_30); };
     _smelt_tmp_32 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-shared"), JsString::from("original")]; smelt_list_items }));

@@ -35,6 +35,7 @@ mod operand_order;
 mod optional_calls;
 mod overloaded_callables;
 mod parameter_defaults;
+mod recursive_aliases;
 mod refused_writes;
 mod repeated_container_arguments;
 mod selected_callbacks;

@@ -890,7 +890,7 @@ impl FunctionEmitter<'_> {
                     };
                     arms.push(format!(
                         "{}::M{index}(smelt_arm) => {{ {body} }}",
-                        union::union_name(generator_ty)
+                        self.union_name(generator_ty)
                     ));
                 }
                 Ok(RustExpr::atom(format!(

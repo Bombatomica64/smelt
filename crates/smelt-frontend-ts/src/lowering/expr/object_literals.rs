@@ -759,7 +759,9 @@ impl ModuleBuilder<'_> {
         property: &oxc::ast::ast::ObjectProperty<'_>,
         object_hint: Option<smelt_hir::TypeId>,
     ) -> Option<smelt_hir::TypeId> {
-        let hint = object_hint?;
+        // A literal is a present value, so an optional slot's present type is
+        // what its properties are written against.
+        let hint = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, object_hint?).0;
         if let Some(Type::Dict(_, value_ty)) = self.ctx.krate.types.get(hint) {
             return self.unambiguous_property_hint(*value_ty);
         }

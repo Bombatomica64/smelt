@@ -197,7 +197,7 @@ impl FunctionEmitter<'_> {
             let inner = self.rvalue_expr_for_dest(value, arm_ty)?;
             return Ok(RustExpr::opaque(format!(
                 "{}::M{index}({inner})",
-                union::union_name(dest_ty),
+                self.union_name(dest_ty),
                 inner = inner.delimited()
             )));
         }
@@ -214,7 +214,7 @@ impl FunctionEmitter<'_> {
             // the erased array.
             if self.concrete_union_members(dest_ty).is_some() {
                 return Ok({
-                    let receiver = union::union_name(dest_ty);
+                    let receiver = self.union_name(dest_ty);
                     RustExpr::atom_on(
                         &receiver,
                         format!(

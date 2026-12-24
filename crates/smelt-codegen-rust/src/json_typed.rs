@@ -117,15 +117,16 @@ pub(crate) fn writes_json(
     writes_json_in(mir, context, ty, position, &mut HashSet::new())
 }
 
-/// [`writes_json`] with the set of records being proven (a recursive record
-/// writes typed when the rest of its structure does: the impls recurse the
-/// same way).
+/// [`writes_json`] with the set of records this query has met. A recursive
+/// record writes typed when the rest of its structure does: the impls recurse
+/// the same way. Each is judged once: every part must write typed, so a record
+/// that does not has already made the whole query a no.
 fn writes_json_in(
     mir: &Mir,
     context: &EmitContext,
     ty: TypeId,
     position: JsonPosition,
-    visiting: &mut HashSet<TypeId>,
+    judged: &mut HashSet<TypeId>,
 ) -> bool {
     if !context.demand().has(Need::JsonTyped) {
         return false;
@@ -145,29 +146,27 @@ fn writes_json_in(
             !matches!(
                 mir.types.get(*inner),
                 Some(Type::Optional(..) | Type::None(_))
-            ) && writes_json_in(mir, context, *inner, position, visiting)
+            ) && writes_json_in(mir, context, *inner, position, judged)
         }
         Some(Type::List(item)) => {
             context.demand().has(Need::SmeltList)
-                && writes_json_in(mir, context, *item, JsonPosition::Element, visiting)
+                && writes_json_in(mir, context, *item, JsonPosition::Element, judged)
         }
         Some(Type::Tuple(items)) => {
             (1..=2).contains(&items.len())
-                && items.iter().all(|item| {
-                    writes_json_in(mir, context, *item, JsonPosition::Element, visiting)
-                })
+                && items
+                    .iter()
+                    .all(|item| writes_json_in(mir, context, *item, JsonPosition::Element, judged))
         }
         Some(Type::Class { name, args }) if args.is_empty() => {
-            if !visiting.insert(ty) {
+            if !judged.insert(ty) {
                 return true;
             }
-            let writes = record_json_fields(mir, context, *name).is_some_and(|fields| {
+            record_json_fields(mir, context, *name).is_some_and(|fields| {
                 fields.iter().all(|field| {
-                    writes_json_in(mir, context, field.ty, JsonPosition::Field, visiting)
+                    writes_json_in(mir, context, field.ty, JsonPosition::Field, judged)
                 })
-            });
-            visiting.remove(&ty);
-            writes
+            })
         }
         _ => false,
     }
