@@ -5740,13 +5740,13 @@ impl Context {
     fn new() -> Self {
     let mut this: Self = Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { res: JsString::new(), headers: SmeltList::new(Vec::<JsString>::new()), count: 0.0 })));
     this.0.borrow_mut().res = JsString::from("init");
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().headers = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    this.0.borrow_mut().headers = _smelt_tmp_1;
     this.0.borrow_mut().count = 0.0;
     return this;
     }
     fn header(&self, value: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow().headers.clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow().headers.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_4: f64 = self.0.borrow().count.clone() + 1.0;
     self.0.borrow_mut().count = _smelt_tmp_4;

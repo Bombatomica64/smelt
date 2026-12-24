@@ -268,7 +268,7 @@ export function make(): number {
     assert_eq!(
         rust_items(&source, &["fn make"]),
         r"fn make() -> f64 {
-let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+let _smelt_tmp_1: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
 let values: SmeltTypedArray = SmeltTypedArray::with_elements(SmeltTypedArrayKind::BigUint64, &_smelt_tmp_1.to_vec());
 let _smelt_tmp_3: f64 = values.length();
 return _smelt_tmp_3;
@@ -1013,7 +1013,7 @@ export function numberCount(): number {
     assert_eq!(
         rust_items(&source, &["fn number_count"]),
         r"fn number_count() -> f64 {
-let values: SmeltList<f64> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_SMALL_NUMBERS_0.with(|smelt_value| smelt_value.borrow().clone()));
+let values: SmeltList<f64> = SMELT_GLOBAL_SMALL_NUMBERS_0.with(|smelt_value| smelt_value.borrow().clone());
 let _smelt_tmp_2: f64 = values.len() as f64;
 return _smelt_tmp_2;
 }"
@@ -1659,12 +1659,8 @@ console.log(counter.step(true, 2));
     assert_eq!(
         rust_items(&source, &["fn step"]),
         r"fn step(&self, flag: bool, amount: f64) -> f64 {
-let mut next: f64 = smelt_number_hole();
-if flag {
-next = self.0.borrow().total.clone() + amount;
-} else {
-next = self.0.borrow().total.clone() - amount;
-}
+let mut next: f64;
+let next: f64 = if flag { self.0.borrow().total.clone() + amount } else { self.0.borrow().total.clone() - amount };
 self.0.borrow_mut().total = next;
 return next;
 }"

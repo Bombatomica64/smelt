@@ -20,6 +20,7 @@ mod generic_union_containers;
 mod init_on_the_instance;
 mod instance_tests;
 mod int_in_a_float;
+mod list_copies;
 mod literal_types;
 mod loops;
 mod method_arguments;

@@ -13,10 +13,7 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 2] = [
-    &PARAMETER_IN_CELL,
-    &PARAMETER_ASSIGNED_LATER,
-];
+pub(crate) const FAULTS: [&Fault; 2] = [&PARAMETER_IN_CELL, &PARAMETER_ASSIGNED_LATER];
 
 /// A closure whose parameter is assigned in a block or by a closure inside, with
 /// another closure reading it.

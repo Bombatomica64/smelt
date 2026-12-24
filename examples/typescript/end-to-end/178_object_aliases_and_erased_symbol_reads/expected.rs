@@ -5586,10 +5586,10 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     _smelt_tmp_13 = (JsString::from("a"), JsString::from("/x"));
     _smelt_tmp_14 = (JsString::from("b"), JsString::from("/y"));
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_13.clone(), _smelt_tmp_14.clone()]; smelt_list_items }));
+    _smelt_tmp_15 = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_13.clone(), _smelt_tmp_14.clone()]; smelt_list_items });
     let _smelt_tmp_16: Request = Request::new(_smelt_tmp_15, Some(JsString::from("ctx")));
     req = _smelt_tmp_16;
-    no_routes = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![]; smelt_list_items }));
+    no_routes = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![]; smelt_list_items });
     let _smelt_tmp_18: JsString = paths(req.clone());
     let _smelt_tmp_19: JsString = context_of(req);
     let _smelt_tmp_20: Request = Request::new(no_routes, None::<JsString>);
@@ -5601,7 +5601,7 @@ fn main() {
 impl Request {
     fn new(routes: SmeltList<(JsString, JsString)>, context: Option<JsString>) -> Self {
     let mut this: Self = Request { _routes: SmeltList::new(Vec::<(JsString, JsString)>::new()), _context: None::<JsString> };
-    this._routes = Into::<SmeltList<_>>::into(routes);
+    this._routes = routes;
     this._context = context;
     return this;
     }

@@ -346,7 +346,7 @@ export function run(): unknown[] {
     assert_eq!(
         rust_fn(&source, "run"),
         r#"fn run() -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_0: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items }));
+let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("aa"), JsString::from("b")]; smelt_list_items });
 let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 (match closure_arg_0.clone() { SmeltUnknown::String(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number(smelt_function_length(&smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, "length") { SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key("__smelt_call") => SmeltUnknown::Number(smelt_function_length(&SmeltUnknown::Object(smelt_map))), smelt_value => smelt_value }, smelt_value => smelt_get_unknown_field(&smelt_value, "length") }).clone()
 });
@@ -369,7 +369,7 @@ const flags = words.map(word => word.startsWith("a"));
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let words: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items }));
+let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("apple"), JsString::from("banana")]; smelt_list_items });
 let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
 let _smelt_tmp_2: JsString = JsString::from("a");
 let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
@@ -450,7 +450,6 @@ let _smelt_tmp_4: f64 = index + 1.0;
 let next_p: Option<JsString> = parts.borrow().get({ let smelt_normalized = { let smelt_key: f64 = _smelt_tmp_4; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned();
 let _smelt_tmp_5: bool = next_p.is_none();
 let _smelt_tmp_6: bool = if _smelt_tmp_5 { !(p.clone()).is_empty() } else { false };
-let mut _smelt_tmp_7: bool = false;
 if _smelt_tmp_6 {
 _smelt_tmp_8 = p.index_of(&JsString::from("*"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
 _smelt_tmp_9 = p.len() as f64;

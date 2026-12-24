@@ -305,7 +305,8 @@ fn asserted_mutations_reach_the_array_itself() -> TestResult {
         "the parameter keeps its `unknown[]` type",
     )?;
     ensure(
-        !all.contains("v = Into::<SmeltList<_>>::into"),
+        !all.lines()
+            .any(|line| line.trim_start().starts_with("v = ")),
         "the parameter is not rebound to a converted copy",
     )?;
     ensure(

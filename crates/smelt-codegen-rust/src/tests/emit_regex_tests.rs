@@ -146,7 +146,6 @@ let _smelt_tmp_1: SmeltRegExp = SmeltRegExp::new(JsString::from("[a-z]+"), JsStr
 let _smelt_tmp_2: Option<SmeltList<JsString>> = _smelt_tmp_1.match_all_strings(&text).map(SmeltList::from);
 let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
 let _smelt_tmp_4: bool = !(_smelt_tmp_3);
-let mut _smelt_tmp_5: Option<f64> = None::<f64>;
 if _smelt_tmp_4 {
 _smelt_tmp_6 = Into::<SmeltList<_>>::into(_smelt_tmp_2.expect("optional value was absent after narrowing"));
 _smelt_tmp_7 = _smelt_tmp_6.len() as f64;
@@ -263,10 +262,10 @@ const selected = use({
 let selected: SmeltUnknown;
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("^j"), JsString::from("i"));
 let _smelt_tmp_3: SmeltRegExp = SmeltRegExp::new(JsString::from("^f"), JsString::from("i"));
-let _smelt_tmp_4: SmeltList<SmeltRegExp> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()]; smelt_list_items }));
+let _smelt_tmp_4: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()]; smelt_list_items });
 let _smelt_tmp_5: SmeltRegExp = SmeltRegExp::new(JsString::from("^ja"), JsString::from("i"));
 let _smelt_tmp_6: SmeltRegExp = SmeltRegExp::new(JsString::from("^f"), JsString::from("i"));
-let _smelt_tmp_7: SmeltList<SmeltRegExp> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_5.clone(), _smelt_tmp_6.clone()]; smelt_list_items }));
+let _smelt_tmp_7: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_5.clone(), _smelt_tmp_6.clone()]; smelt_list_items });
 let parse_month_patterns: SmeltRecord<JsString, SmeltList<SmeltRegExp>> = SmeltRecord::from([(JsString::from("narrow"), _smelt_tmp_4), (JsString::from("any"), _smelt_tmp_7)]);
 let _smelt_tmp_9: Args = Args { parse_patterns: parse_month_patterns, default_parse_width: JsString::from("any") };
 let _smelt_tmp_10: SmeltUnknown = use_(_smelt_tmp_9);

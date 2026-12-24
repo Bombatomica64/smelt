@@ -1,0 +1,18 @@
+alias true true 1,2,3,9,8 1,2,3,9,8
+spread false false 1,2,3,8 1,2,3,9
+slice false false 1,2,3,8 1,2,3,9
+from false false 1,2,3,8 1,2,3,9
+concat false false 1,2,3,8 1,2,3,9
+chosen left true true 1,9,8 1,9,8
+chosen right false false 1,9,8,8 2,9
+chosen itself true true 1,9,8,8,9,8 1,9,8,8,9,8
+chosen copy false false 1,9,8,8,9,8,8 1,9,8,8,9,8,9
+field true true 1,2,9,8 1,2,9,8
+field copy false false 1,2,9,8,8 1,2,9,8,9
+module binding true true 1,2,9,8,8,9,8 1,2,9,8,8,9,8
+module binding copy false false 1,2,9,8,8,9,8,8 1,2,9,8,8,9,8,9
+false true
+2 3 1,5
+generic true true 1,9,8,8,9,8,8,9,8 1,9,8,8,9,8,8,9,8
+generic copy false false 1,9,8,8,9,8,8,9,8,8 1,9,8,8,9,8,8,9,8,9
+literals false false 8 9

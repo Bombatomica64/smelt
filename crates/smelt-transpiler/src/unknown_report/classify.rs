@@ -333,8 +333,9 @@ const BOUNDARY_MARKERS: [&str; 62] = [
     // Deliberately narrow: a source `unknown[]` (into `unknown`, or into an
     // erased `T[]` slot) keeps a plain spelling and its avoidable
     // classification. The general list conversion
-    // `Into::<SmeltList<_>>::into(` is NOT a marker either: every list-typed
-    // rvalue goes through it, including ones that erase a concrete value. A
+    // `Into::<SmeltList<_>>::into(` is NOT a marker either: any
+    // list-typed rvalue not known to be a `SmeltList` already goes through it,
+    // including ones that erase a concrete value. A
     // concrete element list or an in-scope generic `SmeltList<T>` never
     // reaches these helpers (their signatures pin `SmeltUnknown` elements, so
     // the generated crate would not compile).

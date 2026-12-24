@@ -831,7 +831,7 @@ fn main() {
     let score: Option<f64>;
     let label: Option<JsString>;
     let _smelt_tmp_11: Option<SmeltList<f64>>;
-    let _smelt_tmp_6: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
+    let _smelt_tmp_6: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items });
     let _smelt_tmp_7: User = User::new(JsString::from("Ada"), _smelt_tmp_6);
     present = Some(_smelt_tmp_7);
     missing = None::<User>;
@@ -851,7 +851,7 @@ impl User {
     fn new(name: JsString, scores: SmeltList<f64>) -> Self {
     let mut this: Self = User { name: JsString::new(), scores: SmeltList::new(Vec::<f64>::new()) };
     this.name = name;
-    this.scores = Into::<SmeltList<_>>::into(scores);
+    this.scores = scores;
     return this;
     }
     fn label(&self) -> JsString {

@@ -26,6 +26,7 @@ mod list_copy_elision;
 mod liveness;
 mod method_walk_bound;
 mod move_on_last_use;
+mod overwritten_undefined;
 mod present_once;
 mod proven_unwrap;
 mod rest_call_fusion;
@@ -50,6 +51,7 @@ pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
+pub use overwritten_undefined::OverwrittenUndefined;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
@@ -167,11 +169,14 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
-/// [`AppendInPlace`], [`IntegerRange`], [`CapturedOperands`],
-/// [`InBoundsReads`] and [`EmptyTests`] once each.
+/// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
+/// [`CapturedOperands`], [`InBoundsReads`] and [`EmptyTests`] once each.
 ///
-/// [`AppendInPlace`] reads the settled shape of a text append, and splits a
-/// store in two where the fixpoint passes only remove statements.
+/// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
+/// fold a temporary into the assignment of a declared local, and it turns such
+/// assignments into the local's definitions. [`AppendInPlace`] reads the settled
+/// shape of a text append, and splits a store in two where the fixpoint passes
+/// only remove statements.
 /// [`InBoundsReads`] needs the integers [`IntegerRange`] found, and a mark holds
 /// only where the read stays, which [`CapturedOperands`] changes. [`EmptyTests`]
 /// is last: it moves no read, and it removes lengths the others learn from.
@@ -299,6 +304,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &ProvenUnwrap)?;
     budget.run_pass(mir, &PresentOnce)?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
+    budget.run_pass(mir, &OverwrittenUndefined)?;
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;

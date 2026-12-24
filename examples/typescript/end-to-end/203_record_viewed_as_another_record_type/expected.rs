@@ -7044,7 +7044,7 @@ fn smelt_global_init__kept_spot__7() -> Spot {
 }
 
 fn smelt_global_init__roster__8() -> SmeltList<Named> {
-    let _smelt_tmp_0: SmeltList<Named> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Named> = vec![]; smelt_list_items }));
+    let _smelt_tmp_0: SmeltList<Named> = SmeltList::from({ let smelt_list_items: Vec<Named> = vec![]; smelt_list_items });
     return _smelt_tmp_0;
 }
 
@@ -7096,12 +7096,12 @@ pub(crate) fn move_(mut target: Spot, by: f64) -> Spot {
 }
 
 pub(crate) fn tag(mut target: Marker, extra: JsString) -> Marker {
-    let mut _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into((*target.0.tags()).clone());
+    let mut _smelt_tmp_2: SmeltList<JsString> = (*target.0.tags()).clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = extra.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     let _smelt_tmp_4: JsString = extra + &JsString::from("!");
-    let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_4.clone()]; smelt_list_items }));
+    let _smelt_tmp_5: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_4.clone()]; smelt_list_items });
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_5.into_owned_vec(); let mut smelt_concat = Vec::with_capacity((*target.0.tags()).clone().len().saturating_add(smelt_rest.len())); smelt_concat.extend((*target.0.tags()).clone().borrow().iter().cloned()); smelt_concat.extend(smelt_rest); smelt_concat });
-    (*target.0.tags_mut()) = Into::<SmeltList<_>>::into(_smelt_tmp_6);
+    (*target.0.tags_mut()) = _smelt_tmp_6;
     let _smelt_tmp_7: f64 = (*target.0.x()).clone() * 2.0;
     (*target.0.x_mut()) = _smelt_tmp_7;
     return target;
@@ -7138,9 +7138,9 @@ pub(crate) fn shout(all: SmeltList<Named>) -> () {
 }
 
 pub(crate) fn enroll(member: Named) -> f64 {
-    let mut _smelt_tmp_1: SmeltList<Named> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
+    let mut _smelt_tmp_1: SmeltList<Named> = SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: f64 = { let smelt_push_item = member; _smelt_tmp_1.borrow_mut().push(smelt_push_item); _smelt_tmp_1.len() as f64 };
-    let _smelt_tmp_3: SmeltList<Named> = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
+    let _smelt_tmp_3: SmeltList<Named> = SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_4: f64 = _smelt_tmp_3.len() as f64;
     return _smelt_tmp_4;
 }
@@ -7210,7 +7210,7 @@ pub(crate) fn main__10() -> () {
     let _smelt_tmp_78: JsString;
     let _smelt_tmp_82: bool;
     let _smelt_tmp_83: JsString;
-    let _smelt_tmp_11: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("first")]; smelt_list_items }));
+    let _smelt_tmp_11: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("first")]; smelt_list_items });
     let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: JsString::from("a"), tags: _smelt_tmp_11 })));
     let _smelt_tmp_13: Named = rename(Named(point.clone().0.clone()), JsString::from("renamed"));
     named = _smelt_tmp_13;
@@ -7250,7 +7250,7 @@ pub(crate) fn main__10() -> () {
     marker = _smelt_tmp_41;
     _smelt_tmp_42 = JsString::join(point.0.borrow().tags.clone().borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x.clone()), _smelt_tmp_42)); };
-    _smelt_tmp_44 = Into::<SmeltList<_>>::into(point.0.borrow().tags.clone());
+    _smelt_tmp_44 = point.0.borrow().tags.clone();
     _smelt_tmp_45 = { let smelt_push_item = JsString::from("third"); _smelt_tmp_44.borrow_mut().push(smelt_push_item); _smelt_tmp_44.len() as f64 };
     _smelt_tmp_46 = (*marker.0.tags()).clone().len() as f64;
     _smelt_tmp_47 = Marker(point.clone().0.clone());
@@ -7262,11 +7262,11 @@ pub(crate) fn main__10() -> () {
     titled = _smelt_tmp_52;
     _smelt_tmp_53 = (::std::rc::Rc::as_ptr(&(titled).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(named).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", point.0.borrow().label.clone(), _smelt_tmp_53)); };
-    _smelt_tmp_55 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    _smelt_tmp_55 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_56 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: JsString::from("p"), tags: _smelt_tmp_55 })));
-    _smelt_tmp_57 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    _smelt_tmp_57 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_58 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 2.0, label: JsString::from("q"), tags: _smelt_tmp_57 })));
-    points = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Point> = vec![_smelt_tmp_56.clone(), _smelt_tmp_58.clone()]; smelt_list_items }));
+    points = SmeltList::from({ let smelt_list_items: Vec<Point> = vec![_smelt_tmp_56.clone(), _smelt_tmp_58.clone()]; smelt_list_items });
     let _ = shout({ let smelt_l: SmeltList<_> = points.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| Named(smelt_value.0.clone())).collect::<Vec<_>>()) });
     _smelt_tmp_61 = points.borrow().get(0).cloned().unwrap_or_else(|| Default::default());
     _smelt_tmp_62 = points.borrow().get(1).cloned().unwrap_or_else(|| Default::default());
@@ -7274,10 +7274,10 @@ pub(crate) fn main__10() -> () {
     let _smelt_tmp_64: f64 = enroll(Named(point.clone().0.clone()));
     let _smelt_tmp_65: f64 = enroll(Named(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0.clone()));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65))); };
-    _smelt_tmp_67 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
+    _smelt_tmp_67 = SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone());
     first = _smelt_tmp_67.borrow().get(0).cloned().unwrap_or_else(|| Default::default());
     (*first.0.label_mut()) = JsString::from("enrolled");
-    _smelt_tmp_68 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone()));
+    _smelt_tmp_68 = SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_69 = Named(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0.clone());
     _smelt_tmp_70 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_68.borrow().get(1).cloned().unwrap_or_else(|| Default::default())).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(_smelt_tmp_69).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", point.0.borrow().label.clone(), _smelt_tmp_70)); };

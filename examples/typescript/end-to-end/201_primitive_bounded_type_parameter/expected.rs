@@ -6044,7 +6044,7 @@ fn main() {
     let _smelt_tmp_16: JsString = describe(_smelt_tmp_15);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
     let _smelt_tmp_18: SmeltList<JsString> = wrap(mode.clone());
-    modes = Into::<SmeltList<_>>::into(_smelt_tmp_18);
+    modes = _smelt_tmp_18;
     _smelt_tmp_19 = __smelt_fn_typed_13_0();
     _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: JsString = describe(closure_arg_0);
@@ -6075,7 +6075,7 @@ fn main() {
     let _smelt_tmp_39: JsString = with_default(None::<JsString>);
     let _smelt_tmp_40: JsString = with_default(Some(JsString::from("y")));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_39, _smelt_tmp_40)); };
-    _smelt_tmp_42 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
+    _smelt_tmp_42 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_43: SmeltPropKeyRecord<f64> = counts(_smelt_tmp_42);
     by_mode = _smelt_tmp_43.into_iter().map(|(smelt_key, smelt_value)| (smelt_key.storage_key(), smelt_value)).collect::<SmeltRecord<JsString, f64>>();
     _smelt_tmp_44 = JsString::from(smelt_json_stringify(&by_mode.clone().into_smelt_unknown()).expect("JSON serialization failed"));
@@ -6091,7 +6091,7 @@ fn main() {
     let _smelt_tmp_53: bool = negate(true);
     let _smelt_tmp_54: ::num_bigint::BigInt = bump(::num_bigint::BigInt::from(41_i64));
     let _ = { smelt_console_log(format_args!("{} {} {} {}n", _smelt_tmp_51, smelt_console_number(_smelt_tmp_52), _smelt_tmp_53, _smelt_tmp_54)); };
-    _smelt_tmp_56 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
+    _smelt_tmp_56 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
     let _smelt_tmp_57: SmeltList<JsString> = tag_all(_smelt_tmp_56, JsString::from("n"));
     _smelt_tmp_58 = JsString::join(_smelt_tmp_57.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_58)); };
@@ -6130,7 +6130,7 @@ pub(crate) fn pick(first: JsString, second: JsString, use_first: bool) -> JsStri
 }
 
 pub(crate) fn wrap(text: JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![text.clone(), text.clone()]; smelt_list_items }));
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![text.clone(), text.clone()]; smelt_list_items });
     return _smelt_tmp_1;
 }
 

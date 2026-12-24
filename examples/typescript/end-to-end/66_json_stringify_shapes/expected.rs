@@ -5860,7 +5860,7 @@ fn main() {
     _smelt_tmp_22 = 1.0 / 3.0;
     _smelt_tmp_23 = JsString::from(smelt_json_text(&_smelt_tmp_22).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_23)); };
-    ratios = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.5, 1000000000000000000000.0]; smelt_list_items }));
+    ratios = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.5, 1000000000000000000000.0]; smelt_list_items });
     _smelt_tmp_26 = JsString::from(smelt_json_text(&ratios).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     _smelt_tmp_28 = JsString::from(smelt_json_stringify(&SmeltUnknown::String("seven".into())).expect("JSON serialization failed"));

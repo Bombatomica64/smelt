@@ -1478,12 +1478,12 @@ fn main() {
     index = _smelt_tmp_1;
     let _ = index.add(JsString::from("a"));
     let _ = index.add(JsString::from("c"));
-    _smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
+    _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_5: SmeltList<JsString> = index.keep(_smelt_tmp_4);
     _smelt_tmp_6 = JsString::join(_smelt_tmp_5.borrow().iter(), &JsString::from(","));
     _smelt_tmp_7 = JsString::from("kept: ") + &_smelt_tmp_6;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
-    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_10: SmeltList<JsString> = index.label(_smelt_tmp_9, JsString::from("!"));
     _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from(","));
     _smelt_tmp_12 = JsString::from("labelled: ") + &_smelt_tmp_11;

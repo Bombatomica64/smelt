@@ -5637,7 +5637,7 @@ fn main() {
     let _smelt_tmp_21: None_ = None_::new();
     _smelt_tmp_22 = SmeltUnion8::M0(JsString::from("b"));
     let _smelt_tmp_23: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_22);
-    options = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M1(_smelt_tmp_20.clone()), SmeltUnion10::M0(_smelt_tmp_21.clone()), SmeltUnion10::M1(_smelt_tmp_23.clone())]; smelt_list_items }));
+    options = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M1(_smelt_tmp_20.clone()), SmeltUnion10::M0(_smelt_tmp_21.clone()), SmeltUnion10::M1(_smelt_tmp_23.clone())]; smelt_list_items });
     _smelt_tmp_25 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: i64, _arg1: &SmeltList<SmeltUnion10>| {
     let _smelt_tmp_1: JsString = match closure_arg_0 { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
     _smelt_tmp_1
@@ -5704,7 +5704,6 @@ pub(crate) fn unwrap_or(option: SmeltUnion10, fallback: JsString) -> JsString {
     let mut _smelt_tmp_3: JsString;
     let _smelt_tmp_4: Some_<SmeltUnion8>;
     let _smelt_tmp_2: bool = matches!(option.clone(), SmeltUnion10::M1(_));
-    let mut _smelt_tmp_3: JsString = JsString::new();
     if _smelt_tmp_2 {
     _smelt_tmp_4 = match option { SmeltUnion10::M1(value) => value, SmeltUnion10::M0(_) => smelt_throw_union_arm("Some", "None") };
     _smelt_tmp_3 = match &_smelt_tmp_4.value { SmeltUnion8::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion8::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) };

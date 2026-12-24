@@ -5877,7 +5877,6 @@ pub(crate) fn header_of(arg: SmeltUnion15, name: JsString) -> JsString {
     if _smelt_tmp_4 {
     _smelt_tmp_13 = match arg { SmeltUnion15::M1(value) => SmeltUnion10::M0(value), SmeltUnion15::M2(value) => SmeltUnion10::M1(value), SmeltUnion15::M0(_) => smelt_throw_union_arm("InitLike | Response", "number") };
     _smelt_tmp_14 = matches!(_smelt_tmp_13.clone(), SmeltUnion10::M1(_));
-    let mut _smelt_tmp_15: Option<SmeltUnion6> = None::<SmeltUnion6>;
     if _smelt_tmp_14 {
     _smelt_tmp_16 = match _smelt_tmp_13 { SmeltUnion10::M1(value) => value, SmeltUnion10::M0(_) => smelt_throw_union_arm("Response", "InitLike") };
     _smelt_tmp_17 = _smelt_tmp_16.headers();
@@ -5913,7 +5912,6 @@ pub(crate) fn status_of(arg: SmeltUnion15) -> f64 {
     let _smelt_tmp_19: f64;
     let _smelt_tmp_20: InitLike<f64>;
     let _smelt_tmp_1: bool = matches!(arg, SmeltUnion15::M1(_) | SmeltUnion15::M2(_));
-    let mut _smelt_tmp_2: bool = false;
     if _smelt_tmp_1 {
     _smelt_tmp_3 = match arg.clone() { SmeltUnion15::M1(value) => SmeltUnion10::M0(value), SmeltUnion15::M2(value) => SmeltUnion10::M1(value), SmeltUnion15::M0(_) => smelt_throw_union_arm("InitLike | Response", "number") };
     _smelt_tmp_4 = matches!(_smelt_tmp_3, SmeltUnion10::M1(_));
@@ -5939,7 +5937,6 @@ pub(crate) fn status_of(arg: SmeltUnion15) -> f64 {
     if _smelt_tmp_6 {
     _smelt_tmp_15 = match arg { SmeltUnion15::M1(value) => SmeltUnion10::M0(value), SmeltUnion15::M2(value) => SmeltUnion10::M1(value), SmeltUnion15::M0(_) => smelt_throw_union_arm("InitLike | Response", "number") };
     _smelt_tmp_16 = matches!(_smelt_tmp_15.clone(), SmeltUnion10::M1(_));
-    let mut _smelt_tmp_17: Option<f64> = None::<f64>;
     if _smelt_tmp_16 {
     _smelt_tmp_18 = match _smelt_tmp_15 { SmeltUnion10::M1(value) => value, SmeltUnion10::M0(_) => smelt_throw_union_arm("Response", "InitLike") };
     _smelt_tmp_19 = _smelt_tmp_18.status();

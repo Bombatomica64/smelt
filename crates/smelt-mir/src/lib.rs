@@ -587,6 +587,55 @@ async function run(): Promise<number> {
         );
     }
 
+    /// A module body does nothing when it only returns; a statement, a loop
+    /// that never returns, and being a declared function each say otherwise.
+    #[test]
+    fn a_module_body_that_only_returns_is_idle() {
+        let span = smelt_hir::Span::new(FileId(0), 0, 0);
+        let mut types = smelt_hir::TypeInterner::default();
+        let mut symbols = smelt_hir::SymbolInterner::default();
+        let none_ty = types.intern(smelt_hir::Type::UNDEFINED);
+        let mut body = MirFunction::new(
+            FuncId(0),
+            symbols.intern("chunk"),
+            HirOrigin::Body(smelt_hir::BodyId(0)),
+            none_ty,
+            span,
+        );
+        let entry = body.entry;
+        let last = body.push_block(span);
+        block_mut(&mut body, entry).terminator = Some(Terminator::Goto(last));
+        block_mut(&mut body, last).terminator =
+            Some(Terminator::Return(Operand::Const(Constant::None)));
+        assert!(!body.is_idle_module_body(), "a declared function");
+        body.is_module_body = true;
+        assert!(body.is_idle_module_body(), "jumps to its return");
+
+        let mut spins = body.clone();
+        block_mut(&mut spins, last).terminator = Some(Terminator::Goto(entry));
+        assert!(!spins.is_idle_module_body(), "never returns");
+
+        let mut throws = body.clone();
+        block_mut(&mut throws, last).terminator =
+            Some(Terminator::Throw(Operand::Const(Constant::None)));
+        assert!(!throws.is_idle_module_body(), "throws");
+
+        let mut stores = body;
+        let temp = stores.push_local(LocalDecl {
+            ty: none_ty,
+            kind: LocalKind::Temp,
+            span,
+            init: LocalInit::Definite,
+        });
+        block_mut(&mut stores, last)
+            .statements
+            .push(Statement::Assign {
+                dest: temp,
+                value: Rvalue::Use(Operand::Const(Constant::None)),
+            });
+        assert!(!stores.is_idle_module_body(), "runs a statement");
+    }
+
     /// Optimize a TypeScript snippet and return its formatted MIR.
     fn optimized_mir(source: &str) -> String {
         let mut ctx = HirCtx::new();

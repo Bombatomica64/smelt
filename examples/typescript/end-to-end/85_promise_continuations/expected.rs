@@ -5624,7 +5624,7 @@ pub(crate) async fn run() -> Result<JsString, Box<dyn std::error::Error>> {
     });
     let _smelt_tmp_20: SmeltFuture<JsString> = { let smelt_promise_callback = (_smelt_tmp_19).clone(); let smelt_reaction_source = _smelt_tmp_18; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = (smelt_promise_callback)(smelt_value); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
     chained = _smelt_tmp_20.await?;
-    _smelt_tmp_22 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![recovered.clone(), untouched.clone(), mapped.clone(), chained.clone()]; smelt_list_items }));
+    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![recovered.clone(), untouched.clone(), mapped.clone(), chained.clone()]; smelt_list_items });
     _smelt_tmp_23 = JsString::join(_smelt_tmp_22.borrow().iter(), &JsString::from(" | "));
     return Ok(_smelt_tmp_23);
 }

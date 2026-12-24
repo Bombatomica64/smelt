@@ -995,6 +995,7 @@ fn lower_module_bodies(
                 // gain) but leaves the one function whose signature is decided
                 // here unmarked.
                 function.can_throw = function.can_throw || function.is_async;
+                function.is_module_body = true;
                 mir.closures.extend(closures);
                 if let Err(error) = slots.fill(function_id, function) {
                     errors.push(error);

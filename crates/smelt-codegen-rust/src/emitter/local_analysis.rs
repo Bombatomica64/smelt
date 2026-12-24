@@ -884,7 +884,7 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             terminator.read_locals(|local| read(&state, local));
-            if let Terminator::Call { dest, .. } = terminator {
+            if let Terminator::Call { dest, .. } | Terminator::Await { dest, .. } = terminator {
                 assign(&mut state, *dest);
             }
             for successor in terminator.successors() {

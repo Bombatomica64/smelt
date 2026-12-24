@@ -649,7 +649,8 @@ impl FunctionEmitter<'_> {
                 "SmeltList::from(vec![{}])",
                 self.value_at_type_in(operand, *target_item, scope)?
                     .delimited()
-            )));
+            ))
+            .smelt_list());
         }
         if let (Some(Type::Function(source)), Some(Type::Function(target_function))) = (
             self.mir.types.get(self.operand_ty(operand)?),
@@ -866,7 +867,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some(RustExpr::atom(format!(
                 "SmeltList::new({view}.into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())",
                 view = view.tight()
-            ))));
+            )).smelt_list()));
         }
         Ok(None)
     }
@@ -1567,7 +1568,8 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltList::from(vec![{item_text}])",
                 item_text = item_text.delimited()
-            )));
+            ))
+            .smelt_list());
         }
         if let (Some(Type::List(source_item)), Some(Type::Tuple(target_items))) =
             (self.mir.types.get(source), self.mir.types.get(target))

@@ -309,7 +309,8 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                 HirOrigin::ClassConstructor { .. }
                     | HirOrigin::ClassMethod { .. }
                     | HirOrigin::ClassStaticMethod { .. }
-            ) {
+            ) || crate::startup::is_left_out(mir, function)
+            {
                 continue;
             }
             let mut emitter = FunctionEmitter::new(mir, context, function)?;

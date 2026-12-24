@@ -993,13 +993,13 @@ impl<T: Clone + Default + 'static> Chain<T> {
     fn new(value: T) -> Self {
     let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<Chain<T>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Chain(::std::rc::Rc::new(::std::cell::RefCell::new(ChainInner { value: Default::default(), advance: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(&T) -> Chain<T>> = ::std::rc::Rc::new(move |smelt_arg0: &T| -> Chain<T> { Default::default() }); smelt_default_callback }, seen: SmeltList::new(Vec::<T>::new()), _smelt_phantom: ::std::marker::PhantomData })))));
     (*smelt_capture_this.borrow()).0.borrow_mut().value = value.clone();
-    let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone()]; smelt_list_items }));
-    (*smelt_capture_this.borrow()).0.borrow_mut().seen = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone()]; smelt_list_items });
+    (*smelt_capture_this.borrow()).0.borrow_mut().seen = _smelt_tmp_2;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move |closure_arg_0: &T| {
     (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().value = closure_arg_0.clone();
-    let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().seen).clone());
+    let mut _smelt_tmp_2: SmeltList<T> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().seen).clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = closure_arg_0.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     ((*smelt_capture_this.smelt_receiver_cell().borrow())).clone()
     }

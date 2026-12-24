@@ -6084,7 +6084,6 @@ fn main() {
     _smelt_tmp_21 = entries.clone().get(&JsString::from("a"));
     picked = _smelt_tmp_20.or(_smelt_tmp_21);
     _smelt_tmp_23 = !(picked.is_none());
-    let mut _smelt_tmp_24: JsString = JsString::new();
     if _smelt_tmp_23 {
     _smelt_tmp_25 = picked.expect("optional value was absent after narrowing");
     _smelt_tmp_24 = _smelt_tmp_25.0.borrow().handler.clone();
@@ -6096,7 +6095,6 @@ fn main() {
     _smelt_tmp_28 = entries.get(&JsString::from("other"));
     absent = _smelt_tmp_27.or(_smelt_tmp_28);
     _smelt_tmp_30 = !(absent.is_none());
-    let mut _smelt_tmp_31: JsString = JsString::new();
     if _smelt_tmp_30 {
     _smelt_tmp_32 = absent.expect("optional value was absent after narrowing");
     _smelt_tmp_31 = _smelt_tmp_32.0.borrow().handler.clone();
@@ -6119,12 +6117,12 @@ fn main() {
 impl Table {
     fn new() -> Self {
     let mut this: Self = Table(::std::rc::Rc::new(::std::cell::RefCell::new(TableInner { methods: SmeltList::new(Vec::<SmeltRecord<JsString, HandlerSet>>::new()) })));
-    let _smelt_tmp_1: SmeltList<SmeltRecord<JsString, HandlerSet>> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltRecord<JsString, HandlerSet>> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().methods = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<SmeltRecord<JsString, HandlerSet>> = SmeltList::from({ let smelt_list_items: Vec<SmeltRecord<JsString, HandlerSet>> = vec![]; smelt_list_items });
+    this.0.borrow_mut().methods = _smelt_tmp_1;
     return this;
     }
     fn add(&self, method: JsString, handler: JsString, score: f64) -> () {
-    let mut _smelt_tmp_4: SmeltList<SmeltRecord<JsString, HandlerSet>> = Into::<SmeltList<_>>::into(self.0.borrow().methods.clone());
+    let mut _smelt_tmp_4: SmeltList<SmeltRecord<JsString, HandlerSet>> = self.0.borrow().methods.clone();
     let _smelt_tmp_5: HandlerSet = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: handler, score: score })));
     let _smelt_tmp_6: SmeltRecord<JsString, HandlerSet> = SmeltRecord::from([(method, _smelt_tmp_5)]);
     let _smelt_tmp_7: f64 = { let smelt_push_item = _smelt_tmp_6; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
@@ -6150,7 +6148,7 @@ impl Table {
     _smelt_tmp_7 = self.0.borrow().methods.clone().len();
     _smelt_tmp_8 = i < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    _smelt_tmp_9 = Into::<SmeltList<_>>::into(self.0.borrow().methods.clone());
+    _smelt_tmp_9 = self.0.borrow().methods.clone();
     m = _smelt_tmp_9.borrow().get(i).cloned().unwrap_or_else(|| SmeltRecord::new());
     _smelt_tmp_10 = m.clone().get(&method.clone());
     _smelt_tmp_11 = m.get(&JsString::from("ALL"));

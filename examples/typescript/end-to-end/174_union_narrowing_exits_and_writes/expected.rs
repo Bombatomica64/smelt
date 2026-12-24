@@ -5916,7 +5916,6 @@ pub(crate) fn area(shape: Option<SmeltUnion6>) -> f64 {
     return _smelt_tmp_7;
     } else {
     _smelt_tmp_8 = shape.is_none();
-    let mut _smelt_tmp_9: f64 = 0.0;
     if _smelt_tmp_8 {
     _smelt_tmp_9 = 0.0;
     } else {
@@ -5938,7 +5937,6 @@ pub(crate) fn normalize(mut input: SmeltUnion10) -> JsString {
     let _smelt_tmp_3: JsString = match input.clone() { SmeltUnion10::M1(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
     let _smelt_tmp_4: JsString = JsString::from("http");
     let _smelt_tmp_5: bool = _smelt_tmp_3.starts_with(&_smelt_tmp_4);
-    let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
     _smelt_tmp_6 = match input { SmeltUnion10::M1(value) => value, smelt_excluded => smelt_throw_union_arm("string", smelt_excluded.type_name()) };
     } else {
@@ -5964,7 +5962,6 @@ pub(crate) fn widen(flag: bool) -> JsString {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_3))); };
     }
     _smelt_tmp_5 = matches!(value, SmeltUnion17::M1(_));
-    let mut _smelt_tmp_6: JsString = JsString::new();
     if _smelt_tmp_5 {
     _smelt_tmp_6 = match value { SmeltUnion17::M1(value) => value, SmeltUnion17::M0(_) => smelt_throw_union_arm("string", "number") };
     } else {

@@ -6870,7 +6870,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(body_text(SmeltUnion6::M0(JsString::from("hello")))));
     _smelt_tmp_3 = _smelt_tmp_2.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![104.0, 105.0, 33.0]; smelt_list_items }));
+    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![104.0, 105.0, 33.0]; smelt_list_items });
     _smelt_tmp_6 = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_5.to_vec());
     let _smelt_tmp_7 = SmeltFuture::from_future_primed(Box::pin(body_text(SmeltUnion6::M1(_smelt_tmp_6))));
     _smelt_tmp_8 = _smelt_tmp_7.await?;

@@ -5422,7 +5422,7 @@ fn main() {
     let mut _smelt_tmp_61: f64;
     let mut _smelt_tmp_62: f64;
     let mut _smelt_tmp_63: f64;
-    let xs: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0, 30.0]; smelt_list_items }));
+    let xs: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0, 30.0]; smelt_list_items });
     let s: JsString = JsString::from("abc");
     let _smelt_tmp_10: f64 = -1.0;
     let _smelt_tmp_11: f64 = -0.5;
@@ -5525,7 +5525,6 @@ pub(crate) fn describe(value: Option<SmeltUnion10>) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_3: SmeltUnion10;
     let _smelt_tmp_1: bool = value.is_none();
-    let mut _smelt_tmp_2: JsString = JsString::new();
     if _smelt_tmp_1 {
     _smelt_tmp_2 = JsString::from("undefined");
     } else {
