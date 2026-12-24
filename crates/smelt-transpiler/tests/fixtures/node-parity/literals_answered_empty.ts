@@ -20,3 +20,6 @@ const remake = (value: unknown, ...args: unknown[]): unknown => {
 const listed = remake([1, 2], 7, 8) as number[];
 console.log(JSON.stringify(listed), Array.isArray(listed), (remake([1], 3) as unknown[]).length);
 console.log(remake(s, listed) === listed, JSON.stringify(remake(s)));
+for (const length of [-1, 1.5, NaN]) {
+  try { console.log(remake([1], length)); } catch (error) { console.log(String(error), error instanceof RangeError); }
+}

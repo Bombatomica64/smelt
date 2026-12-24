@@ -3,3 +3,6 @@
 { a: 4 } 5 { a: 1 }
 [7,8] true 3
 true {}
+RangeError: Invalid array length true
+RangeError: Invalid array length true
+RangeError: Invalid array length true
