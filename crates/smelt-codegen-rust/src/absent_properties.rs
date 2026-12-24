@@ -26,6 +26,11 @@
 //! The answer is a superset of the conversions the generated program makes, and
 //! costs a record its by-value storage. A record no erased value reaches keeps it.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible items are shared with the class classifier and the stray storage"
+)]
+
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
