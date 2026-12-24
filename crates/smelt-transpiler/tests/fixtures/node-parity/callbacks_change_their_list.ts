@@ -445,8 +445,12 @@ class Popping extends Holder {
     return this.items.length;
   }
 }
-const lessBy = (xs: number[], from: Shorter): string => xs.map((x) => x + from.less).join();
-const lessByBase = (xs: number[], from: Holder): string => xs.map((x) => x + from.less).join();
+function lessBy(xs: number[], from: Shorter): string {
+  return xs.map((x) => x + from.less).join();
+}
+function lessByBase(xs: number[], from: Holder): string {
+  return xs.map((x) => x + from.less).join();
+}
 run("getter behind an interface", () => {
   const h = new Popping();
   return lessBy(h.items, h) + ":" + h.items.join();
