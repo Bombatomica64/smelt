@@ -1,0 +1,24 @@
+a 'a' a a 'a' a
+<b> Label('b') <b> Label('b') <b>
+c 'c' c 'c' c
+[    a] ['a'   ] [   a   ]
+['a'] ('a', 1) {'k': 'a'} ['a'] ('a', 1)
+a 'a' a 'a' a
+<b> c <b> c [Label('b')] ['c'] {'k': 'c'} {1: Label('b')}
+None None None None None None
+None None None None None
+None None None None None
+[ None] [None  ] [ None  ]
+[None] (None, 1) {'k': None} [None] (None, 1)
+None None None None None
+None None None None [None] [None] {'k': None} {1: None}
+it's "it's" it's it's "it's" it's
+<d> Label('d') <d> Label('d') <d>
+3 3 3 3 3
+[ it's] ["it's"] [ it's  ]
+["it's"] ("it's", 1) {'k': "it's"} ["it's"] ("it's", 1)
+it's "it's" it's "it's" it's
+<d> 3 <d> 3 [Label('d')] [3] {'k': 3} {1: Label('d')}
+home|'home'|home None|None|None
+n None n None
+v None v

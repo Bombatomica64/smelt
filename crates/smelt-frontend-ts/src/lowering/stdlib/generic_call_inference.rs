@@ -636,7 +636,30 @@ impl ModuleBuilder<'_> {
     }
 
     /// Infer generic overload substitutions while checking argument compatibility.
+    ///
+    /// Two types `new Date` takes are compatible whatever their shapes. That
+    /// says nothing about a type parameter in `expected`, so the shapes are
+    /// matched first: `Box<T>` fed a `Box<number>` binds `T = number`.
     pub(in crate::lowering) fn infer_overload_type(
+        &mut self,
+        expected: smelt_hir::TypeId,
+        actual: smelt_hir::TypeId,
+        substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) -> bool {
+        if !(self.is_date_constructor_arg_type(expected)
+            && self.is_date_constructor_arg_type(actual))
+        {
+            return self.infer_by_shape(expected, actual, substitutions);
+        }
+        let mut found = substitutions.clone();
+        if self.infer_by_shape(expected, actual, &mut found) {
+            *substitutions = found;
+        }
+        true
+    }
+
+    /// [`Self::infer_overload_type`] by the shapes of the two types alone.
+    fn infer_by_shape(
         &mut self,
         expected: smelt_hir::TypeId,
         actual: smelt_hir::TypeId,
@@ -680,11 +703,6 @@ impl ModuleBuilder<'_> {
             // A property-key record's key takes any key: every key a record
             // stores went through `ToPropertyKey`.
             (Some(Type::PropKey), _) => true,
-            _ if self.is_date_constructor_arg_type(expected)
-                && self.is_date_constructor_arg_type(actual) =>
-            {
-                true
-            }
             (Some(Type::Optional(expected_inner, _)), Some(Type::Optional(actual_inner, _))) => {
                 (self.function_member_type(expected_inner).is_some()
                     && self.function_member_type(actual_inner).is_some())

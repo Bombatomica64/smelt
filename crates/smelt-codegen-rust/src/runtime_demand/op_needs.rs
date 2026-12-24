@@ -645,6 +645,7 @@ impl RuntimeDemand {
             | Rvalue::StringAffix { .. }
             | Rvalue::StringReplace { .. }
             | Rvalue::StringRemoveAffix { .. }
+            | Rvalue::StringFromCodes { .. }
             | Rvalue::StringPad { .. }
             | Rvalue::StringPredicate { .. }
             | Rvalue::StringCharAt { .. }
@@ -754,6 +755,7 @@ impl RuntimeDemand {
             | Rvalue::Closure { .. }
             | Rvalue::GlobalGet { .. }
             | Rvalue::GlobalSet { .. }
+            | Rvalue::GlobalTextPush { .. }
             | Rvalue::Await(..)
             | Rvalue::MethodPlaceholder => {}
         }

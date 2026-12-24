@@ -71,8 +71,8 @@ impl ModuleBuilder<'_> {
     /// Return whether a value of HIR type `ty` can answer the JavaScript
     /// `typeof` string `kind`.
     ///
-    /// A union can when any member can. `None` and an optional can be `null`
-    /// (`"object"`) or `undefined`. Every other type answers through the shared
+    /// A union can when any member can. `null` answers `"object"`, `undefined`
+    /// itself, and an optional either. Every other type answers through the shared
     /// concrete-type map, [`Type::runtime_kind`], so a `Map` or a generator is
     /// an `"object"` here exactly as it is in `typeof_type_name` and in codegen.
     pub(in crate::lowering) fn type_matches_typeof(
@@ -86,7 +86,9 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .copied()
                 .any(|item| self.type_matches_typeof(item, kind)),
-            Some(Type::None(_) | Type::Optional(..)) => matches!(kind, "undefined" | "object"),
+            Some(Type::None(smelt_hir::Absence::Undefined)) => kind == "undefined",
+            Some(Type::None(smelt_hir::Absence::Null)) => kind == "object",
+            Some(Type::Optional(..)) => matches!(kind, "undefined" | "object"),
             Some(concrete) => concrete
                 .runtime_kind()
                 .is_some_and(|actual| actual.typeof_name() == kind),

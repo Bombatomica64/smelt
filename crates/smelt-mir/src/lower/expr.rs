@@ -1479,9 +1479,9 @@ impl LoweringCtx<'_> {
     ///
     /// with the fallback lowered inside the first arm only. The second is a plain
     /// read, which the emitter narrows (`Optional<T>` to `T` or to the erased
-    /// value, or the value as is). Only those result shapes take the branch; any
-    /// other (a widened union, an element read whose absence is not an `Option`)
-    /// keeps the eager form.
+    /// value, or the value as is). Where the result is wider than `T` (the union
+    /// `T | F`), it reads the `T` first, which then enters the result as itself.
+    /// An element read whose absence is not an `Option` keeps the eager form.
     ///
     /// `absent` names the operation: `null` (either absence) for `??`,
     /// `undefined` for a parameter default.
@@ -1505,13 +1505,18 @@ impl LoweringCtx<'_> {
         };
         let optional_ty = self.mir_local(*local)?.ty;
         let optional_shape = self.krate.types.get(optional_ty);
-        let shapes_agree = if let Some(Type::Optional(inner, _)) = optional_shape {
-            *inner == ty || optional_ty == ty || erases
-        } else {
-            optional_shape == Some(&Type::Unknown)
-                && self.krate.types.get(ty) == Some(&Type::Unknown)
-        };
-        if !shapes_agree {
+        // The type the present arm reads before the value enters a wider result.
+        let mut narrowed = None;
+        if let Some(Type::Optional(inner, _)) = optional_shape {
+            if !(*inner == ty || optional_ty == ty || erases) {
+                let base =
+                    smelt_hir::type_normalize::peel_optional(&self.krate.types, optional_ty).0;
+                if self.krate.types.get(base) == Some(&Type::Unknown) {
+                    return Ok(None);
+                }
+                narrowed = (base != ty).then_some(base);
+            }
+        } else if optional_shape != Some(&Type::Unknown) || !erases {
             return Ok(None);
         }
         // Read by both the test and an arm, so never moved.
@@ -1552,9 +1557,13 @@ impl LoweringCtx<'_> {
             .then_some(self.current_block);
 
         self.switch_to(present_block);
+        let present = match narrowed {
+            Some(base) => self.assign_temp(base, span, Rvalue::Use(read))?,
+            None => read,
+        };
         self.block_mut()?.statements.push(Statement::Assign {
             dest,
-            value: Rvalue::Use(read),
+            value: Rvalue::Use(present),
         });
         let present_tail = self.current_block;
 

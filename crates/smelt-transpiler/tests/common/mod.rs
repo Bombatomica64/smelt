@@ -1281,9 +1281,6 @@ entries = ["src/main.py"]
 target = "./dist"
 crate-name = "{crate_name}"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
             crate_name = shared.name()
         ),
@@ -1497,9 +1494,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "{crate_name}"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 "#,
             crate_name = shared.name()
         ),
@@ -1590,9 +1584,6 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "{crate_name}"
 build = false
-
-[runtime]
-clone-strategy = "aggressive"
 
 [build]
 certified-bounds = true

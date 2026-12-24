@@ -793,6 +793,18 @@ macro_rules! op_group_transcribed {
                 count_checked: [bool],
             }
                 => (format!("string_repeat {operand}, {count}{}", if *count_checked { " checked" } else { "" }));
+            /// The string of the numbers `codes`, each one UTF-16 code unit or one code
+            /// point: `String.fromCharCode(a, b)` / `String.fromCodePoint(a, b)`.
+            ///
+            /// Every operand is already a number. A call that spreads a list hands
+            /// over the list itself, through [`ExprKind::PrimitiveCast`].
+            StringFromCodes {
+                /// What one number stands for.
+                kind: [$crate::TextCodeKind],
+                /// The numbers, in order.
+                codes: many,
+            }
+                => (format!("{kind} {}", codes.join(", ")));
             /// Pad a string to a target length.
             StringPad {
                 /// Padding side.
@@ -1259,6 +1271,7 @@ macro_rules! op_group_transcribed {
                 /// Operation arguments (name; name and value; or a callback).
                 args: many,
             }
+                fresh(true)
                 => (format!("form_data_{op} {}{}", form, tail(", ", ", ", &args)));
             /// `new Response(body?, init?)`.
             ///
@@ -1576,6 +1589,8 @@ macro_rules! op_group_transcribed {
             ListCallback {
                 /// List callback operation to apply.
                 op: [$crate::ListCallbackOp],
+                /// Which elements are visited when the callback changes the list.
+                walk: [$crate::ListWalk],
                 /// List value to process.
                 list: one @CALLED,
                 /// Closure or callable value.
@@ -1589,7 +1604,7 @@ macro_rules! op_group_transcribed {
                         | $crate::ListCallbackOp::Filter
                         | $crate::ListCallbackOp::FlatMap
                 ))
-                => (format!("list_{op} {list}, {callback}"));
+                => (format!("list_{op} {list}, {callback}{}", if matches!(walk, $crate::ListWalk::Iterator) { " iterator" } else { "" }));
             /// Build a sparse-like unknown list from a numeric length.
             ListFromLength {
                 /// Numeric length source.
