@@ -343,7 +343,6 @@ fn callback_inference_instantiates_map_result() -> Result<(), String> {
     );
     let TsTypeKind::Array {
         element,
-        may_be_missing: false,
         readonly: false,
     } = mapped.kind
     else {
@@ -1195,7 +1194,10 @@ fn missing(source: &str) -> Result<Vec<String>, String> {
     Ok(declared
         .into_iter()
         .filter(|(start, _)| {
-            u32::try_from(*start).is_ok_and(|start| facts.member_may_be_missing(FILE, start))
+            // A quoted name starts at its quote.
+            let quoted = source[..*start].ends_with('\'');
+            u32::try_from(*start - usize::from(quoted))
+                .is_ok_and(|start| facts.member_may_be_missing(FILE, start))
         })
         .map(|(_, name)| name.to_owned())
         .collect())
@@ -1218,8 +1220,10 @@ declare function take(late: Late | null): void
 declare function choose(chosen: Chosen): void
 take({ m_name: 'n', m_inner: { m_innerKept: 1 }, m_items: [{ m_itemKept: 1 }] } as Late)
 choose({ m_other: 'o' } as Chosen)
-const inline = { m_a: 1 } as { m_a: number; m_b: number }
-take(null), console.log(JSON.stringify([inline]))
+function inline(): object {
+  const value = { m_a: 1 } as { m_a: number; m_b: number }
+  return [value].map((held) => held)
+}
 const whole: Untouched = { m_untouched: '' } as Untouched
 ";
     assert_eq!(
@@ -1262,6 +1266,10 @@ function look(): boolean {
   const seen = {} as Seen
   return 'm_seen' in seen
 }
+interface Sent { m_sent: string }
+declare function send(value: unknown): void
+const sent = {} as Sent
+send(sent)
 function make<T extends Whole<number>>(): T { return {} as T }
 make<Whole<number>>()
 ";

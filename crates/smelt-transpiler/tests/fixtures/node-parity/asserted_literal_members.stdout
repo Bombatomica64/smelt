@@ -1,0 +1,34 @@
+length TypeError Cannot read properties of undefined (reading 'length')
+push TypeError Cannot read properties of undefined (reading 'push')
+deep TypeError Cannot read properties of undefined (reading 'a')
+call TypeError make(...).run is not a function
+item TypeError Cannot read properties of undefined (reading '0')
+sum NaN
+concat vundefined
+template undefined|undefined
+not true
+if no
+compare false
+typeof undefinedundefinedundefined
+nullish [ 'd' ]
+chain undefined
+in false
+entries [["name","p"]]
+spread {"name":"p","extra":1}
+rest p{}
+destructure true 7
+nested json {"name":"n","tags":["t"],"count":1,"on":true,"inner":{"a":1},"items":[{"id":1}]}
+nested b true
+nested label true
+nested call r
+nested sum 2
+nested map 
+pass p/true/name
+pass whole w/false/name,tags
+write {"name":"p","tags":["x","y"]}
+write keys name,count4
+list true,false
+log { name: 'p' }
+local pname{"name":"p"}
+local tags true
+local length TypeError Cannot read properties of undefined (reading 'length')

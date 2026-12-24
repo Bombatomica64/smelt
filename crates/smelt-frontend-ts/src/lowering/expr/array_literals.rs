@@ -2,11 +2,12 @@
 
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_literal;
+use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{
     ArrayExpressionElement, Body, Expr, ExprKind, Literal, ModuleBuilder, SetProjectionOp,
     SmeltError, Type,
 };
-use oxc::ast::ast::SpreadElement;
+use oxc::ast::ast::{Expression, SpreadElement, TSType};
 use oxc::span::GetSpan;
 use smelt_hir::ErasureReason;
 
@@ -81,7 +82,17 @@ impl ModuleBuilder<'_> {
                 self.conditional_expression(conditional, body, None)
             }
             ArrayExpressionElement::UnaryExpression(unary) => self.unary_expression(unary, body),
-            ArrayExpressionElement::TSAsExpression(as_expr) => {
+            // An assertion says what a literal is built as, unless it is one to
+            // `any` or `unknown`; any other operand has a type of its own.
+            ArrayExpressionElement::TSAsExpression(as_expr)
+                if matches!(
+                    as_expr.type_annotation,
+                    TSType::TSAnyKeyword(_) | TSType::TSUnknownKeyword(_)
+                ) || !matches!(
+                    peel(&as_expr.expression, Wrappers::Casts),
+                    Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
+                ) =>
+            {
                 self.expression(&as_expr.expression, body)
             }
             ArrayExpressionElement::TSSatisfiesExpression(satisfies) => {

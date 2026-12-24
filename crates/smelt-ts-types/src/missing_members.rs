@@ -102,15 +102,14 @@ impl MissingMembers {
     /// Records what the values of `file` are used as.
     pub(crate) fn collect_uses(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
         for_each_node(file.as_node(), &mut |node| {
-            if is_assertion(node) {
-                if let (Some(value), Some(asserted)) = (node.expression(), node.type_node()) {
-                    let own = converter.checker().get_type_at_location(value);
-                    let target = converter
-                        .checker()
-                        .get_type_from_type_node_exported(asserted);
-                    self.relate(converter, own, target, 0);
-                }
-                return;
+            if is_assertion(node)
+                && let (Some(value), Some(asserted)) = (node.expression(), node.type_node())
+            {
+                let own = converter.checker().get_type_at_location(value);
+                let target = converter
+                    .checker()
+                    .get_type_from_type_node_exported(asserted);
+                self.relate(converter, own, target, 0);
             }
             if !holds_a_value(node) {
                 return;
@@ -257,6 +256,8 @@ fn holds_a_value(node: P<Node>) -> bool {
             | Kind::AwaitExpression
             | Kind::ArrowFunction
             | Kind::FunctionExpression
+            | Kind::AsExpression
+            | Kind::TypeAssertionExpression
     ) && node.parent().is_some_and(is_value_place)
 }
 
