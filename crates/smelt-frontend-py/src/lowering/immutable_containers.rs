@@ -43,6 +43,13 @@ impl ModuleBuilder<'_> {
             .find_map(|class| Some((class, self.immutable_item(class, source)?, self.immutable_item(class, slot)?)))
     }
 
+    /// Whether `ty` mentions one of the two containers, whose literal is typed
+    /// by the slot it is for: `(1, 2)` alone is a pair.
+    fn holds_immutable(&self, ty: TypeId) -> bool {
+        self.var_tuple_item(ty).or_else(|| self.frozen_set_item(ty)).is_some()
+            || self.ctx.krate.types.get(ty).is_some_and(|kind| kind.children().any(|child| self.holds_immutable(child)))
+    }
+
     /// Whether a value of type `source` is built anew for a slot of type `slot`
     /// that declares one of the two containers: a tuple of known length whose
     /// items the slot takes, or a container of a narrower item type.

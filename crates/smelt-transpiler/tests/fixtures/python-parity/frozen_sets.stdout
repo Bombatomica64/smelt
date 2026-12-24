@@ -5,7 +5,7 @@ True True False True False
 True
 2 1.5 None
 2 True False
-[['a', 'b'], ['c']]
+[('a', 'b'), ('c',)]
 1 2
 [1, 2, 3, 4] [2, 3] [1] [1, 4]
 [1, 2, 3, 7, 8] [3]

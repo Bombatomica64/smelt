@@ -34,7 +34,7 @@ def nested() -> None:
         [frozenset(["a", "b"]), frozenset(["b", "a"]), frozenset(["c"])]
     )
     print(len(groups), frozenset(["b", "a"]) in groups, frozenset(["a"]) in groups)
-    print(sorted(sorted(group) for group in groups))
+    print(sorted(tuple(sorted(group)) for group in groups))
     states: dict[tuple[frozenset[int], str], int] = {}
     states[(frozenset([1, 2]), "x")] = 1
     states[(frozenset([2, 1]), "x")] = 2

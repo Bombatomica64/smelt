@@ -155,7 +155,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
-        let mut list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let mut list = self.order_free_iterable_as_list(iterable, body);
         if let Some(start_expr) = start_ast {
             let list_ty = Self::expr_ty(body, list);
             let item_hint = self.list_element_type(list_ty);
@@ -230,7 +230,7 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, iterable)), Some(Type::Generator { is_async: false, .. })) {
             return self.lazy_bool_fold(op, iterable, self.span(call.range()), body).map(Some);
         }
-        let list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let list = self.order_free_iterable_as_list(iterable, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Err(SmeltError::unsupported(
@@ -339,7 +339,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
-        let list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let list = self.order_free_iterable_as_list(iterable, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Err(SmeltError::unsupported(
