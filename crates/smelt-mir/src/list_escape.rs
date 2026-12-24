@@ -843,6 +843,8 @@ struct BodyWalk<'a> {
     touched: Vec<bool>,
     /// Whether the walk answers [`analyze_list_holders`].
     holders: bool,
+    /// The lists it found made of another list, `(made, source)`.
+    converted: Vec<(LocalId, LocalId)>,
 }
 
 impl<'a> BodyWalk<'a> {
@@ -855,6 +857,7 @@ impl<'a> BodyWalk<'a> {
             groups: Groups::new(body.locals.len()),
             touched: vec![false; body.locals.len()],
             holders: false,
+            converted: Vec::new(),
         }
     }
 
@@ -1277,10 +1280,15 @@ impl<'a> BodyWalk<'a> {
                 .partition(|(source, _)| self.payload_ty(*source) == slot);
             for (source, concurrent) in &converted {
                 self.escape_local(*source, EscapeReason::StoredInContainer, !concurrent);
+                self.converted.push((target, *source));
             }
-            if !converted.is_empty() {
+            // The value of `x = (kept = list)` is the list as well, so storing
+            // it in the module variable leaves a second name for it.
+            if let Rvalue::GlobalSet { value: stored, .. } = value
+                && let Some(source) = stored.local().filter(|local| self.is_list(*local))
+            {
                 self.groups
-                    .escape(target.0, EscapeReason::UnprovenDefinition);
+                    .escape(source.0, EscapeReason::StoredInContainer);
             }
             if same.is_empty() && !converted.is_empty() {
                 return;
@@ -1301,8 +1309,28 @@ impl<'a> BodyWalk<'a> {
         }
     }
 
+    /// A list made of another one is a list of its own where nobody else held
+    /// that one, and may be linked to it otherwise.
+    fn settle_converted(&mut self) {
+        let mut open = std::mem::take(&mut self.converted);
+        loop {
+            let before = open.len();
+            open.retain(|(made, source)| {
+                let own = self.groups.fact(*source, None).class.is_frame_owned();
+                if !own {
+                    self.groups.escape(made.0, EscapeReason::UnprovenDefinition);
+                }
+                own
+            });
+            if open.len() == before {
+                return;
+            }
+        }
+    }
+
     /// Collect one fact per list-typed local that the body actually uses.
     fn finish(mut self) -> Vec<ListLocalFact> {
+        self.settle_converted();
         let mut facts = Vec::new();
         for index in 0..self.body.locals.len() {
             let local = LocalId(u32::try_from(index).unwrap_or(u32::MAX));

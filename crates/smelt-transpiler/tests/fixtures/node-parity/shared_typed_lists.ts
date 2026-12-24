@@ -153,3 +153,16 @@ try {
 } catch (error) {
   console.log((error as Error).message, partial.length);
 }
+
+// The value of an assignment to a module variable is the list assigned, also
+// one built on the spot.
+let stored: Animal[] = [];
+function assigned(given: Dog[]): void {
+  const same: Dog[] = (stored = given);
+  stored.push(new Dog("s"));
+  const fresh: Dog[] = (stored = [new Dog("t")]);
+  stored.push(new Dog("u"));
+  fresh.push(new Dog("v"));
+  console.log("assigned", names(same), same === given, names(fresh), names(stored));
+}
+assigned([new Dog("r")]);

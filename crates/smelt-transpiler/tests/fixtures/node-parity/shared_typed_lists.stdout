@@ -19,3 +19,4 @@ nested 2 2 x,y w
 for-of 36 1,2,3,10,20
 forEach 5 1,7,3,10,20
 half 1
+assigned r,s true t,u,v t,u,v

@@ -97,10 +97,9 @@ fn an_optional_list_is_linked_only_when_somebody_holds_it() {
             r"
 class Animal {{ name = 'a'; }}
 class Dog extends Animal {{ tricks = 1; }}
-let kept: Animal[] | undefined;
-export function main(dogs: Dog[], some: boolean): void {{
+export function main(dogs: Dog[], some: boolean): Animal[] | undefined {{
   const chosen: Dog[] | undefined = some ? {list} : undefined;
-  kept = chosen;
+  return chosen;
 }}
 "
         ))
@@ -109,4 +108,26 @@ export function main(dogs: Dog[], some: boolean): void {{
     assert!(!built.contains("smelt_list_link::<"), "{built}");
     let held = program("dogs");
     assert!(held.contains("smelt_list_link::<Dog, Animal>"), "{held}");
+}
+
+/// Behaviour the text decides: the value of an assignment to a module variable
+/// is the list assigned, so it has two names however it was built.
+#[test]
+fn the_value_of_a_module_assignment_is_the_list_assigned() {
+    let source = source_for(
+        r"
+class Animal { name = 'a'; }
+class Dog extends Animal { tricks = 1; }
+let kept: Animal[] = [];
+export function main(): number {
+  const dogs: Dog[] = (kept = [new Dog()]);
+  kept.push(new Animal());
+  return dogs.length;
+}
+",
+    );
+    assert!(
+        source.contains("smelt_list_link::<Dog, Animal>"),
+        "{source}"
+    );
 }
