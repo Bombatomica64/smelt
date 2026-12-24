@@ -83,6 +83,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
+#[cfg(test)]
+mod call_cases;
 mod captured_reads;
 mod element_local;
 mod method_walk;

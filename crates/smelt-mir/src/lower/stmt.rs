@@ -24,7 +24,13 @@ use super::{LowerError, LoweredFunction, lower_literal_as};
 /// Where a `for` loop reads its items.
 enum LoopSource {
     /// The elements of a list, by position.
-    List(LocalId),
+    List {
+        /// The local holding the list.
+        local: LocalId,
+        /// The list's type where the loop reads it. A narrowed value keeps the
+        /// wider type in its local.
+        ty: TypeId,
+    },
     /// The count of turns taken, as `enumerate` hands it out.
     Counter(LocalId),
     /// `xs.keys()`: the positions of a list.
@@ -62,7 +68,7 @@ impl LoopSource {
     /// The lists the loop reads, which all must have an item left.
     fn lists(&self) -> Vec<LocalId> {
         match self {
-            Self::List(list) => vec![*list],
+            Self::List { local: list, .. } => vec![*list],
             Self::Counter(_) => Vec::new(),
             Self::Positions { inner, .. } | Self::Enumerated { inner, .. } => inner.lists(),
             Self::Zipped { left, right, .. } => {
@@ -76,7 +82,7 @@ impl LoopSource {
     /// The counts to advance on every turn, with the step of each.
     fn counters(&self) -> Vec<(LocalId, Constant)> {
         match self {
-            Self::List(_) | Self::Counter(_) => Vec::new(),
+            Self::List { .. } | Self::Counter(_) => Vec::new(),
             Self::Positions {
                 counter,
                 step,
@@ -985,7 +991,12 @@ impl LoweringCtx<'_> {
         })?;
 
         self.switch_to(body_mir);
-        let (&LoopSource::List(iter_local), Some((item_local, item_pattern))) = (&source, item)
+        let (
+            &LoopSource::List {
+                local: iter_local, ..
+            },
+            Some((item_local, item_pattern)),
+        ) = (&source, item)
         else {
             self.bind_loop_source(pat, &source, idx, iter_span)?;
             return self.finish_for(body_hir, &source, idx, step, header, update_block, after);
@@ -1193,7 +1204,10 @@ impl LoweringCtx<'_> {
                 };
                 let iter_local =
                     self.materialize_operand_local(iter_operand, iter_ty, iter_span)?;
-                Ok(LoopSource::List(iter_local))
+                Ok(LoopSource::List {
+                    local: iter_local,
+                    ty: iter_ty,
+                })
             }
         }
     }
@@ -1219,7 +1233,8 @@ impl LoweringCtx<'_> {
                     self.bind_loop_source(*first, left, idx, span)?;
                     return self.bind_loop_source(*second, right, idx, span);
                 }
-                LoopSource::List(_) | LoopSource::Counter(_) | LoopSource::Positions { .. } => {}
+                LoopSource::List { .. } | LoopSource::Counter(_) | LoopSource::Positions { .. } => {
+                }
             }
         }
         let value = self.loop_source_item(source, idx, span)?;
@@ -1253,13 +1268,10 @@ impl LoweringCtx<'_> {
             LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
                 Ok(self.mir_local(*counter)?.ty)
             }
-            LoopSource::List(list) => {
-                let list_ty = self.mir_local(*list)?.ty;
-                match self.krate.types.get(list_ty) {
-                    Some(smelt_hir::Type::List(item)) => Ok(*item),
-                    _ => Err(self.error("a paired iterable must be a list", Some(span))),
-                }
-            }
+            LoopSource::List { ty, .. } => match self.krate.types.get(*ty) {
+                Some(smelt_hir::Type::List(item)) => Ok(*item),
+                _ => Err(self.error("a paired iterable must be a list", Some(span))),
+            },
         }
     }
 
@@ -1274,7 +1286,7 @@ impl LoweringCtx<'_> {
             LoopSource::Counter(counter) | LoopSource::Positions { counter, .. } => {
                 return Ok(Rvalue::Use(Operand::Copy(Place::Local(*counter))));
             }
-            LoopSource::List(list) => {
+            LoopSource::List { local: list, .. } => {
                 return Ok(Rvalue::Use(Operand::Copy(Place::Index {
                     base: *list,
                     index: Box::new(Operand::Copy(Place::Local(idx))),

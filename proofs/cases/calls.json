@@ -1,0 +1,23 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "writes_its_own", "functions": [[{"write": 0}]], "ask": 0, "answer": "writes"},
+    {"name": "writes_the_other", "functions": [[{"write": 1}]], "ask": 0, "answer": "keeps"},
+    {"name": "empty_body", "functions": [[]], "ask": 0, "answer": "keeps"},
+    {"name": "callee_writes", "functions": [[{"call": [1, [0, 1]]}], [{"write": 0}]], "ask": 0, "answer": "writes"},
+    {"name": "callee_writes_the_other", "functions": [[{"call": [1, [0, 1]]}], [{"write": 0}]], "ask": 1, "answer": "keeps"},
+    {"name": "arguments_swapped", "functions": [[{"call": [1, [1, 0]]}], [{"write": 0}]], "ask": 0, "answer": "keeps"},
+    {"name": "arguments_swapped_writes", "functions": [[{"call": [1, [1, 0]]}], [{"write": 0}]], "ask": 1, "answer": "writes"},
+    {"name": "same_list_twice", "functions": [[{"call": [1, [1, 1]]}], [{"write": 0}]], "ask": 1, "answer": "writes"},
+    {"name": "same_list_twice_spares_the_other", "functions": [[{"call": [1, [1, 1]]}], [{"write": 0}]], "ask": 0, "answer": "keeps"},
+    {"name": "two_calls_deep", "functions": [[{"call": [1, [0, 1]]}], [{"call": [2, [1, 0]]}], [{"write": 1}]], "ask": 0, "answer": "writes"},
+    {"name": "recursion_that_swaps", "functions": [[{"write": 0}, {"call": [0, [1, 0]]}]], "ask": 1, "answer": "writes"},
+    {"name": "recursion_that_only_reads", "functions": [[{"call": [1, [1, 0]]}], [{"call": [0, [0, 1]]}]], "ask": 0, "answer": "keeps"},
+    {"name": "write_after_the_call", "functions": [[{"call": [1, [0, 1]]}, {"write": 1}], []], "ask": 1, "answer": "writes"},
+    {"name": "function_nobody_calls", "functions": [[], [{"write": 0}]], "ask": 0, "answer": "keeps"},
+    {"name": "runs_a_closure", "functions": [["closure"]], "ask": "closure", "answer": "writes"},
+    {"name": "callee_runs_a_closure", "functions": [[{"call": [1, [1, 0]]}], ["closure"]], "ask": "closure", "answer": "writes"},
+    {"name": "calls_without_a_closure", "functions": [[{"call": [1, [0, 1]]}], [{"write": 0}]], "ask": "closure", "answer": "keeps"},
+    {"name": "closure_writes_no_list", "functions": [[{"call": [1, [0, 1]]}], ["closure"]], "ask": 0, "answer": "keeps"}
+  ]
+}

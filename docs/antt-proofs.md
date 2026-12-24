@@ -45,6 +45,7 @@ variables. A fact is `x - y <= c`; variable 0 is the constant zero, so `x <= c` 
 | `Point` | what is known at a point | `step_sound`, `step_exact`: `x = c`, `x = y + c`, `x = x + c`, a new fact, a forgotten variable. `merge_sound`, `merge_best`: the join. `in_bounds_sound`: a yes means `0 <= i` and `i < len` |
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
+| `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -70,6 +71,8 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **the translation of MIR into facts**: which statement gives which fact, that a variable is an
   integer at all, that a length variable is the `Vec`'s length;
 - **the kill rules**: that every statement that can change a value or a length forgets it;
+- for `Calls`: which operation writes a list, which names are the same list, and that a call the
+  analysis cannot follow counts as one that writes everything (`HazardRoute`);
 - the control-flow graph, and that the facts are asked for at the right place;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
@@ -118,6 +121,23 @@ Bounds reach the ends of `i64`. A sum that does not fit has to give no fact.
 `{"name", "op", "left", "right", "result"}`, with `op` one of `add`, `sub`, `join`, `widen`, `mul`.
 An interval is `[lo, hi]`, and `null` is no bound on that side. `widen` widens `left` by `right`, and
 has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
+
+### `calls.json`
+
+```json
+{"name": "arguments_swapped", "functions": [[{"call": [1, [1, 0]]}], [{"write": 0}]], "ask": 0, "answer": "keeps"}
+```
+
+Function 0 is asked about. Every function takes the same number of lists, two in all of these.
+
+- `{"write": k}` changes the list at position `k`; `{"call": [g, [a, b]]}` calls function `g` with the
+  lists at `a` and `b`; `"closure"` runs a closure.
+- `ask` is a position, or `"closure"`.
+- `answer`: `"writes"` if some run does it, `"keeps"` if none does. On `"keeps"` codegen holds a borrow of
+  the list, or of a captured variable for `"closure"`, across the call. So `"keeps"` where the file says
+  `"writes"` is a panic in the program.
+
+`list_borrow/call_cases.rs` turns each case into a TypeScript program and asks the analysis.
 
 ## How to write one
 

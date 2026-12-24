@@ -14,7 +14,7 @@ use super::{
 use crate::{BodyKey, LocalId, LocalKind, Mir, lower_hir, opt};
 
 /// Lower TypeScript source to the MIR the optimizer starts from.
-fn lowered(source: &str) -> Result<Mir, String> {
+pub(super) fn lowered(source: &str) -> Result<Mir, String> {
     let mut ctx = HirCtx::new();
     to_hir(source, FileId(0), &mut ctx)
         .map_err(|error| format!("HIR lowering failed: {error:?}"))?;
