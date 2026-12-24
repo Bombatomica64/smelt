@@ -2014,16 +2014,9 @@ impl LoweringCtx<'_> {
 
     /// Whether a write through `local`, a copy, reaches the value it copies.
     fn is_shared_local(&self, local: LocalId) -> bool {
-        self.function
-            .locals
-            .get(local.index())
-            .is_some_and(|decl| {
-                crate::shared_storage::is_shared_handle(
-                    &self.krate.types,
-                    &self.krate.symbols,
-                    decl.ty,
-                )
-            })
+        self.function.locals.get(local.index()).is_some_and(|decl| {
+            crate::shared_storage::is_shared_handle(&self.krate.types, &self.krate.symbols, decl.ty)
+        })
     }
 
     /// Makes a mutation of a temporary collection reach its original place.

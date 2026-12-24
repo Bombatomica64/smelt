@@ -125,7 +125,11 @@ pub fn dict_key_uses_js_key_map(
             .any(|item| dict_key_uses_js_key_map(types, symbols, *item)),
         // A tuple of record keys is a record key (`dict_key_uses_smelt_record`),
         // and so is a frozen set.
-        Some(Type::Tuple(_) | Type::Class { .. }) if dict_key_uses_smelt_record(types, symbols, key_ty) => false,
+        Some(Type::Tuple(_) | Type::Class { .. })
+            if dict_key_uses_smelt_record(types, symbols, key_ty) =>
+        {
+            false
+        }
         Some(
             Type::Unknown
             | Type::IndexedAccess { .. }
@@ -161,7 +165,8 @@ pub fn dict_renders_as_index_map(
     symbols: &SymbolInterner,
     key_ty: TypeId,
 ) -> bool {
-    !dict_key_uses_js_key_map(types, symbols, key_ty) && !dict_key_uses_smelt_record(types, symbols, key_ty)
+    !dict_key_uses_js_key_map(types, symbols, key_ty)
+        && !dict_key_uses_smelt_record(types, symbols, key_ty)
 }
 
 /// Returns whether a `Type::Dict` keyed by `key_ty` renders as `SmeltRecord`.
