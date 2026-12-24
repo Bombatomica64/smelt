@@ -86,10 +86,17 @@ pub struct UnreadValue;
 impl Pass for UnreadValue {
     fn run(&self, mir: &mut Mir) -> bool {
         let fields = StoredFields::of(mir);
+        let captures: Vec<Vec<TypeId>> = mir
+            .closures
+            .iter()
+            .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
+            .collect();
         // Most bodies hold nothing to drop, and most runs find none that do.
         let holds_candidate = |body: Body<'_>, language: Language| {
             let effects = Effects {
                 types: &mir.types,
+                symbols: &mir.symbols,
+                captures: &captures,
                 fields: &fields,
                 locals: body.locals,
                 language,
@@ -114,11 +121,6 @@ impl Pass for UnreadValue {
         let empty = HashSet::new();
         let types = &mir.types;
         let symbols = &mir.symbols;
-        let captures: Vec<Vec<TypeId>> = mir
-            .closures
-            .iter()
-            .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
-            .collect();
         let mut changed = false;
         for (index, function) in mir.functions.iter_mut().enumerate() {
             if functions.get(index) != Some(&true) {
