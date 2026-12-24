@@ -5,11 +5,12 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::resolve::ValueBinding;
 use oxc::ast::ast::{Argument, CallExpression, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasedPatternMethod, Expr, ExprKind, FunctionType, Literal, RegexMatchOp, Span,
-    StringReplaceOp, Type,
+    Body, ErasedPatternMethod, Expr, ExprKind, FunctionType, GlobalPatternMethod, Literal,
+    RegexMatchOp, Span, StringReplaceOp, Type,
 };
 use smelt_stdlib::RuleId;
 
@@ -33,6 +34,15 @@ fn regexp_construction<'e, 'a>(
     }
 }
 
+/// Whether a `replace` argument can be a replacer function: anything but a text
+/// written out.
+const fn may_be_function(argument: &Argument<'_>) -> bool {
+    !matches!(
+        argument,
+        Argument::StringLiteral(_) | Argument::TemplateLiteral(_)
+    )
+}
+
 impl ModuleBuilder<'_> {
     /// Whether a callee is the bare global `RegExp`, not a binding that
     /// shadows it.
@@ -52,10 +62,10 @@ impl ModuleBuilder<'_> {
     /// number), with one it is capture group 1 (a string that is `undefined`
     /// when the group did not participate).
     ///
-    /// `N` therefore has to be known here. It is, whenever the pattern lowered
-    /// to a string literal — which covers every regex literal, every
-    /// `new RegExp('…')` on a literal, and every module `const` bound to one,
-    /// because `regex_replacement_pattern` folds all three to `Literal::String`.
+    /// `N` therefore has to be known here. It is for a text pattern, which has
+    /// no groups, and for a regex whose source the program fixes: every regex
+    /// literal, every `new RegExp('…')` on a literal, and every module `const`
+    /// bound to one (`static_regexp_source`).
     ///
     /// # Errors
     ///
@@ -67,6 +77,7 @@ impl ModuleBuilder<'_> {
     ///   hand a number-typed parameter a string (and the reverse) with no
     ///   diagnostic.
     fn regex_replacer_arg_plan(
+        &self,
         pattern: smelt_hir::ExprId,
         declared_arity: usize,
         span: Span,
@@ -79,7 +90,14 @@ impl ModuleBuilder<'_> {
         if declared_arity <= 1 {
             return Ok(vec![RegexReplaceArg::Matched; declared_arity]);
         }
-        let Some(pattern_text) = Self::string_literal_expr_text(body, pattern) else {
+        let is_text = self.ctx.krate.types.get(Self::expr_ty(body, pattern)) == Some(&Type::String);
+        let capture_count = if is_text {
+            Some(0)
+        } else {
+            self.static_regexp_source(pattern, body)
+                .map(|source| smelt_stdlib::js_regex::capture_group_count(&source))
+        };
+        let Some(capture_count) = capture_count else {
             return Err(SmeltError::unsupported(
                 span,
                 format!(
@@ -89,7 +107,6 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         };
-        let capture_count = smelt_stdlib::js_regex::capture_group_count(&pattern_text);
         let mut roles = Vec::with_capacity(usize::try_from(capture_count).unwrap_or(0) + 3);
         roles.push(RegexReplaceArg::Matched);
         for group in 1..=capture_count {
@@ -155,18 +172,30 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// The text of a lowered string-literal expression, if it is one.
-    ///
-    /// The regex pattern argument is folded to a `Literal::String` by
-    /// `regex_replacement_pattern` for every statically known spelling, so this
-    /// is how the pattern's own text is recovered after lowering.
-    fn string_literal_expr_text(body: &Body, expr: smelt_hir::ExprId) -> Option<String> {
-        match body.expr_at(expr).map(|held| &held.kind) {
-            Some(ExprKind::Literal(Literal::String(text))) => Some(text.clone()),
-            // A regex literal's `RegExp` value: its source is the first argument.
-            Some(ExprKind::New { args, .. }) => args
-                .first()
-                .and_then(|source| Self::string_literal_expr_text(body, *source)),
+    /// The initializer of a local that is never assigned again.
+    fn const_initializer(body: &Body, local: smelt_hir::LocalId) -> Option<smelt_hir::ExprId> {
+        let declared = body.locals.get(usize::try_from(local.0).ok()?)?;
+        (!declared.mutable)
+            .then(|| Self::local_initializer(body, local))
+            .flatten()
+    }
+
+    /// The source text of a lowered `RegExp`, where its expression fixes it: a
+    /// construction from a literal, read directly, through the identity slot a
+    /// module constant shares, or through a `const` of the function.
+    fn static_regexp_source(&self, regexp: smelt_hir::ExprId, body: &Body) -> Option<String> {
+        match &body.expr_at(regexp)?.kind {
+            ExprKind::New { args, .. } => match &body.expr_at(*args.first()?)?.kind {
+                ExprKind::Literal(Literal::String(source)) => Some(source.clone()),
+                _ => None,
+            },
+            ExprKind::GlobalGet { item } => {
+                let (init_body, value) = self.identity_slot_value(*item)?;
+                self.static_regexp_source(value, init_body)
+            }
+            ExprKind::Local(local) => {
+                self.static_regexp_source(Self::const_initializer(body, *local)?, body)
+            }
             _ => None,
         }
     }
@@ -180,7 +209,7 @@ impl ModuleBuilder<'_> {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return Ok(None);
         };
-        let mut op = match member.property.name.as_str() {
+        let op = match member.property.name.as_str() {
             "replace" => StringReplaceOp::First,
             "replaceAll" => StringReplaceOp::All,
             _ => return Ok(None),
@@ -198,12 +227,17 @@ impl ModuleBuilder<'_> {
             ));
         };
         let haystack = self.expression(&member.object, body)?;
-        let Some((pattern, pattern_op)) = self.regex_replacement_pattern(pattern_arg, body)? else {
+        let Some((held, is_written)) =
+            self.regex_replacement_pattern(pattern_arg, may_be_function(replacement_arg), body)?
+        else {
             return Ok(None);
         };
-        if let Some(pattern_op) = pattern_op {
-            op = pattern_op;
-        }
+        let pattern = match op {
+            StringReplaceOp::First => held,
+            StringReplaceOp::All => {
+                self.global_pattern(held, GlobalPatternMethod::ReplaceAll, body)
+            }
+        };
         if matches!(
             replacement_arg,
             Argument::ArrowFunctionExpression(_) | Argument::FunctionExpression(_)
@@ -214,7 +248,7 @@ impl ModuleBuilder<'_> {
                 _ => 1,
             };
             let arg_span = self.span(replacement_arg.span().start, replacement_arg.span().end);
-            let args = Self::regex_replacer_arg_plan(pattern, declared_arity, arg_span, body)?;
+            let args = self.regex_replacer_arg_plan(held, declared_arity, arg_span, body)?;
             let callback_ty = self.regex_replacer_callback_type(&args);
             let callback = self.argument_with_hint(replacement_arg, body, Some(callback_ty))?;
             let callback_ty_actual = Self::expr_ty(body, callback);
@@ -261,8 +295,7 @@ impl ModuleBuilder<'_> {
             // closure must supply one argument per DECLARED parameter, not one
             // per required parameter.
             let arg_span = self.span(replacement_arg.span().start, replacement_arg.span().end);
-            let args =
-                Self::regex_replacer_arg_plan(pattern, function.params.len(), arg_span, body)?;
+            let args = self.regex_replacer_arg_plan(held, function.params.len(), arg_span, body)?;
             let ty = self.ctx.krate.types.intern(Type::String);
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::RegexReplaceCallback {
@@ -276,10 +309,12 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             })));
         }
+        if !is_written {
+            return Ok(None);
+        }
         if !(self.is_string_compatible_type(Self::expr_ty(body, haystack))
             || self.type_contains_unknown(Self::expr_ty(body, haystack)))
-            || !(self.ctx.krate.types.get(Self::expr_ty(body, pattern)) == Some(&Type::String)
-                || self.is_regexp_class_type(Self::expr_ty(body, pattern)))
+            || !self.is_regexp_class_type(Self::expr_ty(body, pattern))
             || self.ctx.krate.types.get(Self::expr_ty(body, replacement)) != Some(&Type::String)
         {
             return Err(SmeltError::unsupported(
@@ -300,65 +335,98 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Reject flags a replacement cannot honour.
-    fn require_replacement_flags(
-        &self,
-        flags: &str,
-        span: oxc::span::Span,
-    ) -> Result<(), SmeltError> {
-        if flags
-            .chars()
-            .any(|flag| !matches!(flag, 'd' | 'g' | 'i' | 'm' | 's' | 'u' | 'v'))
-        {
-            return Err(SmeltError::unsupported(
-                self.span(span.start, span.end),
-                "regex replacement does not support the sticky `y` flag",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Extract a string pattern from regex replacement pattern forms.
+    /// The pattern of a regex replacement: a literal, a construction or a
+    /// constant of `RegExp`, or, for a replacer function, any `RegExp` or text.
+    ///
+    /// With it, whether the pattern is written as a regex, so that the call is a
+    /// regex replacement whatever the replacement is. `None` leaves the call to
+    /// the plain text replacement, which also takes a pattern that may hold
+    /// either.
     pub(in crate::lowering) fn regex_replacement_pattern(
         &mut self,
         argument: &Argument<'_>,
+        has_replacer: bool,
         body: &mut Body,
-    ) -> Result<Option<(smelt_hir::ExprId, Option<StringReplaceOp>)>, SmeltError> {
+    ) -> Result<Option<(smelt_hir::ExprId, bool)>, SmeltError> {
         let Some(expression) = argument.as_expression() else {
             return Ok(None);
         };
-        if let Some((callee, arguments, span)) = regexp_construction(expression) {
-            if !self.callee_is_regexp(callee) {
-                return Ok(None);
-            }
-            let [regex_pattern_arg] = arguments else {
-                return Err(SmeltError::unsupported(
-                    self.span(span.start, span.end),
-                    "regex replacement supports RegExp(pattern) without flags",
-                ));
-            };
-            return Ok(Some((self.argument(regex_pattern_arg, body)?, None)));
+        if let Some((callee, arguments, span)) = regexp_construction(expression)
+            && self.callee_is_regexp(callee)
+        {
+            return self
+                .regexp_construction_expression(arguments, span, body)
+                .map(|pattern| Some((pattern, true)));
         }
-        match expression {
-            Expression::RegExpLiteral(literal) => {
-                let flags = literal.regex.flags.to_string();
-                self.require_replacement_flags(&flags, literal.span)?;
-                let op = flags.contains('g').then_some(StringReplaceOp::All);
-                Ok(Some((
-                    self.regexp_literal_match_operand(literal, body)?,
-                    op,
-                )))
+        if let Expression::RegExpLiteral(literal) = expression {
+            return self
+                .regexp_literal_match_operand(literal, body)
+                .map(|pattern| Some((pattern, true)));
+        }
+        // A local of the constant's name is read as any other local.
+        if let Expression::Identifier(identifier) = expression
+            && !matches!(
+                self.resolve_value(identifier.name.as_str()),
+                ValueBinding::Local(_)
+            )
+            && let Some(regexp) = self.consts.regexp(identifier.name.as_str()).cloned()
+        {
+            let span = self.span(identifier.span.start, identifier.span.end);
+            return self
+                .regexp_const_read(regexp, span, body)
+                .map(|pattern| Some((pattern, true)));
+        }
+        if !has_replacer {
+            return Ok(None);
+        }
+        let pattern = self.argument(argument, body)?;
+        let pattern_ty = Self::expr_ty(body, pattern);
+        Ok((self.is_regexp_class_type(pattern_ty)
+            || self.ctx.krate.types.get(pattern_ty) == Some(&Type::String))
+        .then_some((pattern, false)))
+    }
+
+    /// `pattern` as `replaceAll` or `matchAll` takes it.
+    ///
+    /// Rule (ECMA-262 `String.prototype.replaceAll` and `matchAll`, step 2): a
+    /// `RegExp` without the `g` flag throws a `TypeError`. Where the program
+    /// fixes the flags and they have `g`, or no `RegExp` can be there, the
+    /// pattern is used as it is; any other is tested when it is read.
+    pub(in crate::lowering) fn global_pattern(
+        &self,
+        pattern: smelt_hir::ExprId,
+        method: GlobalPatternMethod,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, pattern);
+        let is_global = self
+            .static_regexp_flags(pattern, body)
+            .is_some_and(|flags| flags.contains('g'));
+        if is_global || !self.may_hold_regexp(ty) {
+            return pattern;
+        }
+        let span = body
+            .expr_at(pattern)
+            .map_or_else(|| self.span(0, 0), |expr| expr.span);
+        body.push_expr(Expr {
+            kind: ExprKind::GlobalPattern { method, pattern },
+            ty,
+            span,
+        })
+    }
+
+    /// Whether a value of `ty` can be a `RegExp`, in a declared arm or erased.
+    fn may_hold_regexp(&self, ty: smelt_hir::TypeId) -> bool {
+        if self.is_regexp_class_type(ty) {
+            return true;
+        }
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Optional(inner, _)) => self.may_hold_regexp(*inner),
+            Some(Type::Union(members)) => {
+                members.iter().any(|member| self.may_hold_regexp(*member))
             }
-            Expression::Identifier(identifier) => {
-                let Some(regexp) = self.consts.regexp(identifier.name.as_str()).cloned() else {
-                    return Ok(None);
-                };
-                self.require_replacement_flags(&regexp.flags, identifier.span)?;
-                let op = regexp.flags.contains('g').then_some(StringReplaceOp::All);
-                let span = self.span(identifier.span.start, identifier.span.end);
-                Ok(Some((self.regexp_const_read(regexp, span, body)?, op)))
-            }
-            _ => Ok(None),
+            _ => false,
         }
     }
 
@@ -831,10 +899,11 @@ impl ModuleBuilder<'_> {
     ///
     /// A regex literal lowers to `new RegExp(pattern, "<flags>")`, read
     /// directly or through the identity slot a module-level regex constant
-    /// shares (`identity_slot_value`), a `RegExp(pattern)` construction has
+    /// shares (`identity_slot_value`) or a `const` of the function, a
+    /// `RegExp(pattern)` construction has
     /// no flags, and a STRING pattern (`text.match("x")`) is converted by
     /// `String.prototype.match` into a flagless `new RegExp(x)`. Any other
-    /// operand (a parameter, a local, a field) carries its flags in the VALUE,
+    /// operand (a parameter, a `let`, a field) carries its flags in the VALUE,
     /// so the answer is `None` rather than a guess.
     pub(in crate::lowering) fn static_regexp_flags(
         &self,
@@ -861,6 +930,9 @@ impl ModuleBuilder<'_> {
             ExprKind::GlobalGet { item } => {
                 let (init_body, value) = self.identity_slot_value(*item)?;
                 self.static_regexp_flags(value, init_body)
+            }
+            ExprKind::Local(local) if self.is_regexp_class_type(expr.ty) => {
+                self.static_regexp_flags(Self::const_initializer(body, *local)?, body)
             }
             _ if self.ctx.krate.types.get(expr.ty) == Some(&Type::String) => Some(String::new()),
             _ => None,

@@ -238,15 +238,23 @@ pub(crate) fn flag(context: &EmitContext, name: &str) -> Option<bool> {
     flag_for(context.demand(), ProgramFacts::of(context), name)
 }
 
+/// Whether the program has a `RegExp` that may be erased: the erased object is
+/// then a view of the regex it was made from.
+fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
+    demand.has(Need::RegexpValues) && demand.has(Need::Unknown)
+}
+
 /// Answers a flag named by a runtime marker from a closed `demand` and the
 /// program's other `facts`, or `None` for a name nothing answers.
 pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
     match name {
-        // A generated object keeps its origin slot for two different reasons.
+        // A generated object keeps its origin slot for three different reasons.
+        // An erased `RegExp` is a view of the regex it was made from.
         // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::HostOrigins)
+                || has_regexp_origins(demand)
                 || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
@@ -258,6 +266,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 || demand.has(Need::CryptoDigest)
                 || demand.has(Need::CryptoKey),
         ),
+        "regexp_origins" => Some(has_regexp_origins(demand)),
         // `[[Construct]]` and the `instanceof` walk share one callable lookup.
         "callable_of" => Some(
             demand.has(Need::Construct)
@@ -364,6 +373,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
+        "global_regexp" => Need::GlobalRegexp,
+        "js_substitution" => Need::JsSubstitution,
         "shared_captures" => Need::SharedCaptures,
         "uri_encode" => Need::UriEncode,
         "uri_decode" => Need::UriDecode,
@@ -444,6 +455,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "promise_receiver" => Need::PromiseReceiver,
         "construct" => Need::Construct,
         "instance_of_value" => Need::InstanceOfValue,
+        "instance_of_object" => Need::InstanceOfObject,
         "class_value" => Need::ClassValue,
         "own_methods" => Need::OwnMethods,
         "host_override" => Need::HostOverride,

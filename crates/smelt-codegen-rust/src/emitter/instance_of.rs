@@ -5,6 +5,7 @@ use super::call::RenderedCall;
 use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::UnknownKind;
 
 /// One union arm that can hold an instance of the class a test names.
 struct InstanceArm {
@@ -89,6 +90,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let class_name = self.symbol_name(class)?;
         if let Some(check) = self.union_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
+        }
+        if let Some(check) = self.root_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
         }
         // An optional of exactly this class: present means an instance, and an
@@ -184,6 +188,89 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::path("false"));
         }
         self.host_instance_of_expr(value, class, value_ty, class_name)
+    }
+
+    /// `value instanceof Object` and `value instanceof Function`, the two classes
+    /// every function and every object has at the root of its prototype chain;
+    /// `None` for another class.
+    ///
+    /// A type that is no erased one settles both: a function is an instance of
+    /// the two, any other object of `Object` alone, a primitive of none.
+    fn root_instance_of_expr(
+        &self,
+        value: &RustExpr,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let class_name = self.symbol_name(class)?;
+        let kind = self.mir.types.get(value_ty).and_then(Type::runtime_kind);
+        if !matches!(class_name, "Object" | "Function") || self.mir.has_class(class) {
+            // A function is an instance of no other class, a primitive of none.
+            let is_no_instance = kind.is_some_and(|held| {
+                !matches!(
+                    held,
+                    UnknownKind::Object | UnknownKind::Array | UnknownKind::Promise
+                )
+            });
+            return Ok(is_no_instance.then(|| RustExpr::path("false")));
+        }
+        if let Some(&Type::Optional(payload, _)) = self.mir.types.get(value_ty) {
+            let held = RustExpr::path("smelt_value");
+            let check = self.single_absence_instance_of_expr(&held, payload, class)?;
+            return Ok(Some(match check.as_str() {
+                "true" => value.postfix(".is_some()"),
+                "false" => check,
+                _ => value.postfix(format!(
+                    ".as_ref().is_some_and(|smelt_value| {})",
+                    check.delimited()
+                )),
+            }));
+        }
+        let is_erased_class = self.is_erased_class_type(value_ty);
+        let is_function = kind == Some(UnknownKind::Function)
+            || self.callable_interface_call_field_ty(value_ty).is_some()
+            || self.is_host_constructor_type(value_ty);
+        let is_object = matches!(
+            kind,
+            Some(UnknownKind::Object | UnknownKind::Array | UnknownKind::Promise)
+        );
+        let settled = if is_function || (class_name == "Object" && is_object) {
+            Some(true)
+        } else if is_erased_class || kind.is_none() {
+            None
+        } else {
+            Some(false)
+        };
+        if let Some(answer) = settled {
+            return Ok(Some(RustExpr::path(if answer { "true" } else { "false" })));
+        }
+        if matches!(
+            self.mir.types.get(value_ty),
+            Some(Type::None(_) | Type::PropKey)
+        ) {
+            return Ok(Some(RustExpr::path("false")));
+        }
+        let erased = self.erase_rendered(&value.cloned_value(), value_ty)?;
+        if class_name == "Function" {
+            return self
+                .tag_check_raw(&erased, UnknownKind::Function)
+                .map(|check| Some(RustExpr::atom(check)));
+        }
+        self.context.note_carrier_use();
+        Ok(Some(RustExpr::chain(format!(
+            "smelt_instance_of_object(&{})",
+            erased.tight()
+        ))))
+    }
+
+    /// Whether a value of type `ty` is a host's constructor (`Date` read as a
+    /// value), a function.
+    fn is_host_constructor_type(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. })
+                if self.mir.symbols.get(*name) == Some(smelt_stdlib::HOST_CONSTRUCTOR_CLASS_NAME)
+        )
     }
 
     /// `value instanceof C` for a value that may be absent and whose type,

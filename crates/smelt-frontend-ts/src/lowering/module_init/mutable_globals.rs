@@ -188,6 +188,13 @@ impl ModuleBuilder<'_> {
         // item the declaration's own statement creates later.
         let read_above = Self::collect_reads_above_declarations(program);
         read_outside_the_body.extend(read_above.iter().cloned());
+        // The order does not matter: each name is marked on its own.
+        read_outside_the_body
+            .iter()
+            .cloned()
+            .chain(Self::exported_variable_names(program))
+            .chain(self.specifier_exported_names(program))
+            .for_each(|name| self.consts.share_regexp(&name));
         if read_outside_the_body.is_empty() {
             return;
         }
@@ -364,15 +371,8 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             // A binding some OTHER const path already lowers is not ours. The
-            // regexp path is the one that matters: `const P = /x/g` read from
-            // two functions deliberately rebuilds its `SmeltRegExp` wrapper at
-            // each use site, because `lastIndex` is observable per object and a
-            // shared wrapper would fuse two source objects' scan positions —
-            // see `module-const-construction-cost.md` (in git history), which
-            // measured that decision. A slot would be the more faithful
-            // reading of `const P = /x/g` (JavaScript really does have ONE
-            // object there), but changing it is that note's decision to revisit,
-            // not this pass's to override silently.
+            // regexp path has a slot of its own, which every read shares
+            // (`regexp_const_read`).
             //
             // A folded object/array/collection literal is replayed at each
             // item-context read, which is the source's value only while no

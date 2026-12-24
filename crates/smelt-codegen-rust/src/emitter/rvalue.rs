@@ -365,6 +365,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::ListIndex { .. }
             | Rvalue::ErasedPatternCall { .. }
+            | Rvalue::GlobalPattern { .. }
             | Rvalue::GeneratorNext { .. }
             | Rvalue::GeneratorCollect { .. }
             | Rvalue::GeneratorTake { .. }

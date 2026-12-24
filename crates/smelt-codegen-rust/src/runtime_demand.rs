@@ -164,6 +164,10 @@ declare_needs! {
     ErasedPatternCall,
     /// `smelt_held_regexp`: the `RegExp` an erased pattern may hold.
     HeldRegexp,
+    /// `smelt_global_regexp`: a `RegExp` that must have the `g` flag.
+    GlobalRegexp,
+    /// `smelt_js_substitution`: the `$` patterns of a replacement text.
+    JsSubstitution,
     /// Mutable closure captures shared through the capture registry.
     SharedCaptures,
     /// `encodeURI` and friends.
@@ -344,6 +348,8 @@ declare_needs! {
     Construct,
     /// `instanceof` through a function value.
     InstanceOfValue,
+    /// `x instanceof Object` on an erased value (`smelt_instance_of_object`).
+    InstanceOfObject,
     /// A reassigned host global.
     HostOverride,
     /// Host values retained in the erased record's origin slot.
@@ -429,6 +435,9 @@ declare_needs! {
     DepRegex,
     /// The `regress` crate: what the JavaScript `SmeltRegExp` runtime is gated on.
     DepRegress,
+    /// A value of type `RegExp`. The erased carrier brings the `SmeltRegExp`
+    /// runtime along by itself, for a method called on an erased text.
+    RegexpValues,
     /// A regex op both languages lower to. Its dialect is its body's source
     /// language: [`RuntimeDemand::scan_body_in`] resolves it to [`Need::DepRegex`]
     /// in a Python body and [`Need::DepRegress`] in a TypeScript one, and it is
@@ -561,7 +570,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The checked read indexes the identity-bearing list it is handed.
     (Need::PythonListRead, &[Need::PyException, Need::SmeltList]),
     (Need::PrimSet, &[Need::ObjectIds]),
-    (Need::DepRegress, &[Need::ObjectIds, Need::JsString]),
+    (Need::GlobalRegexp, &[Need::Unknown]),
+    (
+        Need::DepRegress,
+        &[Need::ObjectIds, Need::JsString, Need::JsSubstitution],
+    ),
     (Need::Date, &[Need::ObjectIds, Need::HostOrigins]),
     (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
     (Need::DateLocalTime, &[Need::DepChrono]),
@@ -1625,7 +1638,10 @@ impl RuntimeDemand {
                 self.add(Need::DataView);
             }
             ClassRuntime::NodeHash => self.add(Need::NodeHash),
-            ClassRuntime::RegExp => self.add(Need::DepRegress),
+            ClassRuntime::RegExp => {
+                self.add(Need::DepRegress);
+                self.add(Need::RegexpValues);
+            }
             ClassRuntime::Carried => {}
         }
     }
@@ -1652,6 +1668,7 @@ impl RuntimeDemand {
                 self.scan_terminator(mir, locals, terminator);
                 if host_flow_coerces_to_collection(mir, locals, terminator, return_ty)
                     || logs_a_value_holding_a_function(mir, locals, terminator)
+                    || logs_a_match(mir, locals, terminator)
                 {
                     self.add(Need::Unknown);
                 }
@@ -1713,11 +1730,18 @@ impl RuntimeDemand {
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }
-        | Rvalue::StringReplace { pattern, .. } = value
+        | Rvalue::StringReplace { pattern, .. }
+        | Rvalue::GlobalPattern { pattern, .. } = value
             && crate::place_types::operand_ty(mir, locals, pattern)
                 .is_some_and(|ty| pattern_may_be_erased(mir, ty))
         {
             self.add(Need::HeldRegexp);
+        }
+        if let Rvalue::RegexReplaceCallback { pattern, .. } = value
+            && !crate::place_types::operand_ty(mir, locals, pattern)
+                .is_some_and(|ty| mir.types.get(ty).is_some_and(Type::is_text))
+        {
+            self.add(Need::RegexOps);
         }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
@@ -1752,6 +1776,13 @@ impl RuntimeDemand {
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
         {
             self.add(Need::FunctionLengths);
+        }
+        // A type settles `x instanceof Object` for every value but an erased one.
+        if let Rvalue::InstanceOf { class, .. } = value
+            && !mir.has_class(*class)
+            && mir.symbols.get(*class) == Some("Object")
+        {
+            self.add(Need::InstanceOfObject);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list
@@ -2344,6 +2375,33 @@ fn logs_a_value_holding_a_function(
     locals: &[LocalDecl],
     terminator: &Terminator,
 ) -> bool {
+    logs_a_value_where(locals, terminator, |ty| {
+        crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
+    })
+}
+
+/// Whether `terminator` is a `console.log` of a regex match, which is printed
+/// through its erasure (`impl SmeltInspect for SmeltMatch`).
+fn logs_a_match(mir: &Mir, locals: &[LocalDecl], terminator: &Terminator) -> bool {
+    let is_match = |name: smelt_hir::Symbol| {
+        matches!(
+            mir.symbols
+                .get(name)
+                .and_then(smelt_stdlib::typescript_stdlib_class),
+            Some(StdlibClass::Match | StdlibClass::MatchGroups)
+        )
+    };
+    logs_a_value_where(locals, terminator, |ty| {
+        crate::classes::type_holds_class(mir, ty, is_match)
+    })
+}
+
+/// Whether `terminator` is a `console.log` of a local whose type `is_wanted`.
+fn logs_a_value_where(
+    locals: &[LocalDecl],
+    terminator: &Terminator,
+    is_wanted: impl Fn(smelt_hir::TypeId) -> bool,
+) -> bool {
     let Terminator::Call {
         callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { .. }),
         args,
@@ -2356,9 +2414,7 @@ fn logs_a_value_holding_a_function(
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = arg else {
             return false;
         };
-        local_type(locals, *local).is_some_and(|ty| {
-            crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
-        })
+        local_type(locals, *local).is_some_and(&is_wanted)
     })
 }
 

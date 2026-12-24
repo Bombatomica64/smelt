@@ -948,7 +948,7 @@ impl ModuleBuilder<'_> {
                     "expect(...).toBeInstanceOf(...) requires a constructor",
                 )
             })?;
-            let holds = self.instanceof_test(actual, site.span, target, site.span, body)?;
+            let holds = self.instanceof_test(actual, target, site.span, body)?;
             let failed = if inverted {
                 holds
             } else {

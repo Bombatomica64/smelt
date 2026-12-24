@@ -34,7 +34,7 @@ export function localize(enNumber: number): string {
 let suffix: JsString = JsString::from("!");
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("\\d"), JsString::from("g"));
 let _smelt_tmp_3: JsString = JsString::from(smelt_number_to_string(en_number));
-let _smelt_tmp_5: JsString = _smelt_tmp_2.replace_with(&_smelt_tmp_3, true, |smelt_match: &SmeltMatch| ({
+let _smelt_tmp_5: JsString = _smelt_tmp_2.replace_with(&_smelt_tmp_3, |smelt_match: &SmeltMatch| ({
 let suffix = suffix.clone();
 move |closure_arg_0: JsString| {
 let _smelt_tmp_2: JsString = closure_arg_0 + &suffix;
@@ -61,7 +61,7 @@ export function replaceAll(str: string, table: unknown): string {
         rust_fn(&source, "replace_all"),
         r#"fn replace_all(str: JsString, table: SmeltUnknown) -> JsString {
 let _smelt_tmp_2: SmeltRegExp = SmeltRegExp::new(JsString::from("[&<>\"']"), JsString::from("g"));
-let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, true, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&(({
+let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&(({
 let table = table.clone();
 move |closure_arg_0: JsString| {
 let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = match (table.clone()).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() };
@@ -117,8 +117,8 @@ function parts(value: string): string[] | undefined {
         rust_fn(&source, "parts"),
         r#"fn parts(value: JsString) -> Option<SmeltList<JsString>> {
 let tokens: SmeltRegExp = SmeltRegExp::new(JsString::from("a+|b"), JsString::from("g"));
-let _smelt_tmp_3: Option<SmeltMatch> = tokens.match_string(&value);
-return _smelt_tmp_3.map(|smelt_value| SmeltList::new((smelt_value).to_array_view().into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>()));
+let _smelt_tmp_3: Option<SmeltList<JsString>> = tokens.match_all_strings(&value).map(SmeltList::from);
+return _smelt_tmp_3;
 }"#
     );
 }
@@ -497,19 +497,12 @@ return (*regex.last_index.borrow() as f64);
     );
 }
 
-/// A module-level regex `const` referenced from several functions must compile
-/// its pattern exactly once.
+/// A module-level regex `const` referenced from several functions is one object,
+/// in one module slot, and its pattern compiles once.
 ///
-/// The TypeScript frontend inlines an importable `const` initializer into every
-/// referencing body, so the `SmeltRegExp::new(..)` construction is pasted at each
-/// use site. That construction must stay per-use: `SmeltRegExp` carries JS
-/// reference identity (`id`) and observable mutable state (`lastIndex`), and
-/// `Clone` preserves both, so handing every use a clone of one shared instance
-/// would fuse distinct source objects. What *is* shared is the pure half — the
-/// compiled `fancy_regex` automaton, a function of the pattern text alone — which
-/// the prelude memoizes in `SMELT_REGEX_CACHE`. The invariant this test pins is
-/// therefore: exactly ONE `fancy_regex` compile call site exists in the whole
-/// emitted crate (the memo), no matter how many times the const is inlined.
+/// The source evaluates the literal once, so every reader shares its identity
+/// and its `lastIndex` (`lowering::module_init::identity_slots`). The pattern is
+/// compiled behind the prelude's memo, `SMELT_REGRESS_CACHE`.
 #[test]
 fn module_level_regex_const_compiles_its_pattern_once() {
     let source = source_for(
@@ -539,10 +532,12 @@ export function second(text: string): number {
         "the emitted crate must compile patterns only inside the memo, \
          so an inlined module-level const never recompiles its pattern\n{source}"
     );
-    assert!(
-        source.matches("SmeltRegExp::new(").count() >= 2,
-        "each use site must still build its own `SmeltRegExp` wrapper so JS \
-         reference identity and `lastIndex` stay per-object\n{source}"
+    assert_eq!(
+        source
+            .matches(r#"SmeltRegExp::new(JsString::from("[a-z]+|[0-9]+")"#)
+            .count(),
+        1,
+        "the constant is one object\n{source}"
     );
     assert!(
         source.contains("cache.borrow().get(&key).cloned()")
