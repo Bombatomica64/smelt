@@ -410,7 +410,7 @@ smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&closure_arg_0.clone(), "endsWith").clone();
 let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); smelt_call_erased(_smelt_tmp_1.clone(), Into::into(vec![SmeltUnknown::String("x".into())]), "value.endsWith") };
 _smelt_tmp_2
-}); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); let smelt_array = _smelt_tmp_2; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as i64, &smelt_array) }, None => SmeltUnknown::Undefined }).collect::<Vec<_>>(); smelt_value });
 return;
 }"#
     );

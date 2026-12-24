@@ -74,7 +74,9 @@ function anyPass(data: unknown, fns: Array<(value: unknown) => boolean>): boolea
     );
 
     assert!(source.contains("mut fns:"), "{source}");
-    assert!(source.contains(".iter().enumerate().any"), "{source}");
+    // A function of the list may change the list it is read from, so no borrow
+    // of it is held while one runs.
+    assert!(source.contains(".visit_entries().any"), "{source}");
     assert!(source.contains("(closure_arg_0)(&data)"), "{source}");
     assert!(!source.contains("let item = (*item).clone()"), "{source}");
     assert!(!source.contains("smelt_default_callback"), "{source}");
@@ -199,10 +201,8 @@ function invokeAll(callbacks: RestCallback[], args: unknown[]): unknown[] {
 ",
     );
 
-    assert!(
-        source.contains("smelt_array.borrow().iter().enumerate().map"),
-        "{source}"
-    );
+    // A function of the list may change the list it is read from.
+    assert!(source.contains("smelt_array.visit_slots().map"), "{source}");
     assert!(source.contains("args.clone()"), "{source}");
     assert!(source.contains("let smelt_array = callbacks;"), "{source}");
     assert!(!source.contains("callback.clone().clone()"), "{source}");

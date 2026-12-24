@@ -95,6 +95,7 @@ pub(crate) fn is_rust_prelude_name(name: &str) -> bool {
             | "FromIterator"
             | "IntoIterator"
             | "Iterator"
+            | "DoubleEndedIterator"
             | "IntoFuture"
             | "Send"
             | "Sized"
