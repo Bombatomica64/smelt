@@ -39,6 +39,7 @@ use super::{
 use crate::EmitError;
 use crate::emitter::{EmitContext, FunctionEmitter};
 use crate::generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning};
+use crate::runtime_demand::Need;
 
 /// How an object of the first type of `pair` answers the properties of the second,
 /// `None` when it is no such record.
@@ -298,6 +299,44 @@ pub(super) fn own_record_text(
     mir: &Mir,
     context: &EmitContext,
     value: &str,
+    pair: (TypeId, TypeId),
+) -> Result<String, EmitError> {
+    let own = own_record_option(mir, context, pair)?;
+    Ok(format!(
+        "{{ let smelt_struct_value = {value}; match {own} {{ Some(smelt_own) => Ok(smelt_own), None => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_struct_value)) }} }}"
+    ))
+}
+
+/// `value`, an owned view of the type `wanted`, stored at `held` where the program
+/// writes no other object through the view.
+///
+/// Another object is one the plan of the writes (`crate::stray_storage`) missed. It
+/// is converted by the erased runtime; a program without that one stops, as for any
+/// write no statement makes ([`super::unwritten_text`]).
+pub(super) fn stored_record_text(
+    mir: &Mir,
+    context: &EmitContext,
+    value: &str,
+    (wanted, held): (TypeId, TypeId),
+    held_text: &str,
+) -> Result<String, EmitError> {
+    if context.demand().has(Need::Unknown) {
+        let own = own_record_text(mir, context, value, (wanted, held))?;
+        return Ok(format!(
+            "{own}.unwrap_or_else(smelt_view_store::<{held_text}>)"
+        ));
+    }
+    let own = own_record_option(mir, context, (wanted, held))?;
+    Ok(format!(
+        "{{ let smelt_struct_value = {value}; match {own} {{ Some(smelt_own) => smelt_own, None => ::std::unreachable!(\"no statement writes another object through this view\") }} }}"
+    ))
+}
+
+/// `smelt_struct_value`, an owned view of the type `wanted`, as an `Option` of the
+/// record of type `held` it is.
+fn own_record_option(
+    mir: &Mir,
+    context: &EmitContext,
     (wanted, held): (TypeId, TypeId),
 ) -> Result<String, EmitError> {
     let host = mir
@@ -305,10 +344,7 @@ pub(super) fn own_record_text(
         .first()
         .ok_or_else(|| EmitError::new("a program with a view has no function"))?;
     let item = FunctionEmitter::for_generated_item(mir, context, host, params_of(mir, held))?;
-    let own = item
+    Ok(item
         .structural_view_downcast_expr(wanted, held)?
-        .unwrap_or_else(|| "None".to_owned());
-    Ok(format!(
-        "{{ let smelt_struct_value = {value}; match {own} {{ Some(smelt_own) => Ok(smelt_own), None => Err(IntoSmeltUnknown::into_smelt_unknown(smelt_struct_value)) }} }}"
-    ))
+        .unwrap_or_else(|| "None".to_owned()))
 }

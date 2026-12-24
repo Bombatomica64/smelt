@@ -2380,10 +2380,9 @@ fn narrowed_value_text(
         Some(Type::Float) => {
             format!("smelt_view_store::<{held_text}>(SmeltUnknown::Number({value}))")
         }
-        Some(Type::Class { .. }) => format!(
-            "{}.unwrap_or_else(smelt_view_store::<{held_text}>)",
-            nested::own_record_text(mir, context, value, (wanted, held))?
-        ),
+        Some(Type::Class { .. }) => {
+            nested::stored_record_text(mir, context, value, (wanted, held), &held_text)?
+        }
         _ => format!("smelt_view_store::<{held_text}>({value})"),
     })
 }
