@@ -4,7 +4,9 @@
 
 use super::super::ModuleBuilder;
 use oxc::ast::ast::{Declaration, Program, Statement};
+use oxc::span::GetSpan;
 use std::collections::HashSet;
+use std::ops::Range;
 
 impl ModuleBuilder<'_> {
     /// Collect class names declared in the current module before lowering eager arrow bodies.
@@ -133,42 +135,73 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower the module's type aliases and interfaces early, so that hoisted
-    /// function signatures can use them.
+    /// Lower the module's type aliases early, so that hoisted function
+    /// signatures can use them, and the interfaces an intersection repeats the
+    /// members of.
     ///
     /// TypeScript hoists types: each may name one declared further down, and an
-    /// intersection repeats the properties of the records it names, so it is the
-    /// right type only once they are lowered. The declarations are lowered in
-    /// source order as many times as that takes
-    /// (`crate::recursive_aliases`), and twice at least.
-    pub(in crate::lowering) fn predeclare_type_items(&mut self, program: &Program<'_>) {
-        let rounds = self
-            .ctx
-            .module_graph
-            .recursive_aliases()
-            .rounds_in(&self.module_key)
-            .max(2);
-        for _ in 0..rounds {
-            for statement in &program.body {
-                let declaration = match statement {
-                    Statement::ExportDeclaration(export) => Some(&export.declaration),
-                    _ => statement.as_declaration(),
-                };
-                // What cannot be lowered yet is reported when the module itself
-                // is lowered.
-                match declaration {
-                    Some(Declaration::TSTypeAliasDeclaration(alias)) => {
-                        drop(self.type_alias_declaration(alias));
-                    }
-                    Some(Declaration::TSInterfaceDeclaration(interface)) => {
-                        drop(self.interface_declaration(interface));
-                    }
-                    Some(Declaration::TSNamespaceDeclaration(namespace)) => {
-                        drop(self.type_namespace_declaration(namespace));
-                    }
-                    _ => {}
+    /// intersection is the right type only once the records it names are
+    /// lowered. The declarations are lowered in
+    /// source order, each as many times as that takes
+    /// (`crate::recursive_aliases`), and an alias twice at least.
+    ///
+    /// `is_due` says of the place of a declaration whether to lower it at all.
+    pub(in crate::lowering) fn predeclare_type_items(
+        &mut self,
+        program: &Program<'_>,
+        is_due: impl Fn(Range<u32>) -> bool,
+    ) {
+        let mut due = Vec::new();
+        for statement in &program.body {
+            let declaration = match statement {
+                Statement::ExportDeclaration(export) => Some(&export.declaration),
+                _ => statement.as_declaration(),
+            };
+            let Some(declaration) = declaration else {
+                continue;
+            };
+            let place = declaration.span().start..declaration.span().end;
+            let aliases = self.ctx.module_graph.recursive_aliases();
+            let least = match declaration {
+                Declaration::TSTypeAliasDeclaration(_) | Declaration::TSNamespaceDeclaration(_) => {
+                    2
+                }
+                Declaration::TSInterfaceDeclaration(_)
+                    if aliases.is_repeated(&self.module_key, place.clone()) =>
+                {
+                    1
+                }
+                _ => continue,
+            };
+            if is_due(place.clone()) {
+                let needed = aliases.rounds_in_modules().within(&self.module_key, place);
+                due.push((declaration, needed.max(least)));
+            }
+        }
+        let most = due.iter().map(|(_, rounds)| *rounds).max();
+        for round in 0..most.unwrap_or_default() {
+            for (declaration, rounds) in &due {
+                if round < *rounds {
+                    self.predeclare_type_item(declaration);
                 }
             }
+        }
+    }
+
+    /// Lower the types `declaration` declares. What cannot be lowered yet is
+    /// reported when the module itself is lowered.
+    fn predeclare_type_item(&mut self, declaration: &Declaration<'_>) {
+        match declaration {
+            Declaration::TSTypeAliasDeclaration(alias) => {
+                drop(self.type_alias_declaration(alias));
+            }
+            Declaration::TSInterfaceDeclaration(interface) => {
+                drop(self.interface_declaration(interface));
+            }
+            Declaration::TSNamespaceDeclaration(namespace) => {
+                drop(self.type_namespace_declaration(namespace));
+            }
+            _ => {}
         }
     }
 }

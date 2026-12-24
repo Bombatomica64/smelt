@@ -33,7 +33,7 @@
     reason = "the module graph and lowering read them; `pub` here would be an unreachable_pub"
 )]
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use oxc::ast::StaticPropertyName;
@@ -51,7 +51,8 @@ use crate::context::ModuleKey;
 /// One type alias or interface a module declares, at any depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TypeDeclaration {
-    /// The name it is declared by.
+    /// The name it is declared by; empty for an intersection outside any
+    /// declaration, which only needs what it names.
     name: String,
     /// Where the declaration starts in the source.
     start: u32,
@@ -96,9 +97,10 @@ struct Reference {
 /// What a declaration takes from a type it names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Position {
-    /// The type itself: the declaration is this type, or one of its arms is.
+    /// The type itself: the declaration is this type, or one of its arms is, or
+    /// it extends it.
     Whole,
-    /// Its properties: it is a member of an intersection, or extended.
+    /// Its properties: it is a member of an intersection.
     Members,
     /// Its name: it is the type of a property, an element, a parameter.
     Named,
@@ -138,7 +140,8 @@ impl View {
 }
 
 impl TypeDeclaration {
-    /// Every type alias and interface `program` declares.
+    /// Every type alias and interface `program` declares, and its intersections
+    /// outside them.
     pub(crate) fn collect(program: &Program<'_>) -> Vec<Self> {
         let mut collector = Collector::default();
         collector.visit_program(program);
@@ -160,11 +163,13 @@ impl<'a> Visit<'a> for Collector {
         let is_interface = is_plain_object_type(&alias.type_annotation);
         self.declarations
             .push(body.declaration(&alias.id.name, alias.span.start, is_interface));
+        if let Some(params) = &alias.type_parameters {
+            self.visit_ts_type_parameter_declaration(params);
+        }
     }
 
     fn visit_ts_interface_declaration(&mut self, interface: &TSInterfaceDeclaration<'a>) {
-        let mut body =
-            DeclarationBody::new(interface.type_parameters.as_deref(), Position::Members);
+        let mut body = DeclarationBody::new(interface.type_parameters.as_deref(), Position::Whole);
         for heritage in &interface.extends {
             body.name(
                 &heritage.type_name,
@@ -181,6 +186,16 @@ impl<'a> Visit<'a> for Collector {
         body.visit_ts_interface_body(&interface.body);
         self.declarations
             .push(body.declaration(&interface.id.name, interface.span.start, true));
+        if let Some(params) = &interface.type_parameters {
+            self.visit_ts_type_parameter_declaration(params);
+        }
+    }
+
+    fn visit_ts_intersection_type(&mut self, intersection: &TSIntersectionType<'a>) {
+        let mut body = DeclarationBody::new(None, Position::Whole);
+        body.visit_ts_intersection_type(intersection);
+        self.declarations
+            .push(body.declaration("", intersection.span.start, false));
     }
 }
 
@@ -461,59 +476,82 @@ struct Dependencies {
     /// The component of each node; a component needs only itself and those
     /// numbered below it.
     components: Vec<usize>,
+    /// The nodes an intersection repeats the members of, and those they need.
+    repeated: Vec<bool>,
+    /// The nodes that need a repeated one.
+    repeating: Vec<bool>,
 }
 
 impl Dependencies {
-    /// How many times the declarations of each module have to be lowered, in a
-    /// fixed order, for each to be lowered after everything it needs.
-    /// `is_later` says whether that order has the second declaration after the
-    /// first.
+    /// How many times each declaration has to be lowered, when all are in a
+    /// fixed order, to be lowered after everything it needs. `is_later` says
+    /// whether that order has the second declaration after the first, or is at
+    /// it still. Once is enough for a declaration that has nothing to do with
+    /// an intersection: it holds the others by name.
     ///
-    /// Repeating them until none changes would not end: a recursion through a
-    /// growing type argument is another type each time.
-    fn rounds(
-        &self,
-        is_later: impl Fn(&(ModuleKey, u32), &(ModuleKey, u32)) -> bool,
-    ) -> HashMap<ModuleKey, usize> {
+    /// Repeating them until none changes would not end, and lowering all of them
+    /// as often as the last one needs is no choice either: a recursion Smelt
+    /// writes out (`type Json = Json[] | string`) is a larger type each time.
+    fn rounds(&self, is_later: impl Fn(&(ModuleKey, u32), &(ModuleKey, u32)) -> bool) -> Rounds {
         let mut order: Vec<usize> = (0..self.needs.len()).collect();
         order.sort_by_key(|node| self.components.get(*node));
         let declaration = |node: usize| self.declarations.get(node / 2);
         let mut settled: HashMap<usize, usize> = HashMap::new();
         for group in order.chunk_by(|a, b| self.components.get(*a) == self.components.get(*b)) {
-            let Some(own) = group
-                .first()
-                .and_then(|node| self.components.get(*node).copied())
-            else {
+            let Some(own) = group.first().and_then(|node| self.components.get(*node)) else {
                 continue;
             };
             let mut rounds = 1_usize;
-            let mut is_cyclic = false;
+            let mut comes_back = false;
             for node in group {
                 for target in self.needs.get(*node).into_iter().flatten() {
-                    let component = self.components.get(*target).copied().unwrap_or_default();
-                    if component == own {
-                        is_cyclic |= declaration(*node)
-                            .zip(declaration(*target))
-                            .is_some_and(|(from, to)| from == to || is_later(from, to));
-                        continue;
-                    }
                     let waits = declaration(*node)
                         .zip(declaration(*target))
                         .is_some_and(|(from, to)| is_later(from, to));
-                    let needed = settled.get(&component).copied().unwrap_or(1);
-                    rounds = rounds.max(needed.saturating_add(usize::from(waits)));
+                    match self.components.get(*target) {
+                        Some(component) if component == own => comes_back |= waits,
+                        Some(component) => {
+                            let needed = settled.get(component).copied().unwrap_or(1);
+                            rounds = rounds.max(needed.saturating_add(usize::from(waits)));
+                        }
+                        None => {}
+                    }
                 }
             }
-            settled.insert(own, rounds.saturating_add(usize::from(is_cyclic)));
+            settled.insert(*own, rounds.saturating_add(usize::from(comes_back)));
         }
-        let mut of_modules: HashMap<ModuleKey, usize> = HashMap::new();
+        let mut found = Rounds::default();
         for (node, component) in self.components.iter().enumerate() {
-            if let Some((module, _)) = declaration(node) {
-                let rounds = of_modules.entry(module.clone()).or_default();
+            let is_concerned = |nodes: &[bool]| nodes.get(node).copied().unwrap_or_default();
+            if (is_concerned(&self.repeated) || is_concerned(&self.repeating))
+                && let Some((module, start)) = declaration(node)
+            {
+                let of_module = found.0.entry(module.clone()).or_default();
+                let rounds = of_module.entry(*start).or_default();
                 *rounds = (*rounds).max(settled.get(component).copied().unwrap_or(1));
             }
         }
-        of_modules
+        found
+    }
+}
+
+/// How many times each type declaration of a crate that an intersection is
+/// concerned with is lowered ahead of the bodies, by module and where it starts.
+#[derive(Debug, Default)]
+pub(crate) struct Rounds(HashMap<ModuleKey, BTreeMap<u32, usize>>);
+
+impl Rounds {
+    /// The most rounds a declaration of `module` within `span` needs.
+    pub(crate) fn within(&self, module: &ModuleKey, span: Range<u32>) -> usize {
+        self.0
+            .get(module)
+            .and_then(|starts| starts.range(span).map(|(_, rounds)| *rounds).max())
+            .unwrap_or(1)
+    }
+
+    /// The most rounds a declaration of `module` needs.
+    pub(crate) fn of(&self, module: &ModuleKey) -> usize {
+        self.within(module, 0..u32::MAX)
     }
 }
 
@@ -522,9 +560,11 @@ impl Dependencies {
 pub(crate) struct RecursiveAliases {
     /// Which declaration needs which.
     dependencies: Dependencies,
-    /// How many times the declarations of a module are lowered, in source
-    /// order, for each to see what it needs of the others.
-    rounds: HashMap<ModuleKey, usize>,
+    /// [`Self::rounds_in_modules`].
+    rounds: Rounds,
+    /// The interfaces an intersection repeats the members of, by module and
+    /// where they start.
+    repeated: HashMap<ModuleKey, BTreeSet<u32>>,
     /// Where each recursive alias of a module is declared.
     declarations: HashMap<ModuleKey, BTreeSet<u32>>,
     /// The object types and intersections on a cycle, by module and where they
@@ -640,6 +680,46 @@ impl RecursiveAliases {
                 }
             }
         }
+        let mut repeated = vec![false; graph.len()];
+        let mut reached: Vec<usize> = graph
+            .iter()
+            .flatten()
+            .filter(|(_, reference)| reference.position == Position::Members)
+            .map(|(target, _)| *target)
+            .collect();
+        while let Some(node) = reached.pop() {
+            if let Some(known) = repeated.get_mut(node)
+                && !std::mem::replace(known, true)
+            {
+                reached.extend(
+                    graph
+                        .get(node)
+                        .into_iter()
+                        .flatten()
+                        .map(|(target, _)| *target),
+                );
+            }
+        }
+        // What a component needs is in itself or in those numbered below it.
+        let mut by_component: Vec<usize> = (0..graph.len()).collect();
+        by_component.sort_by_key(|node| component.get(*node));
+        let mut repeating = vec![false; graph.len()];
+        let mut concerned: HashSet<usize> = HashSet::new();
+        for group in by_component.chunk_by(|a, b| component.get(*a) == component.get(*b)) {
+            let needs_repeated = group.iter().any(|node| {
+                graph.get(*node).into_iter().flatten().any(|(target, _)| {
+                    repeated.get(*target) == Some(&true) || concerned.contains(target)
+                })
+            });
+            if needs_repeated {
+                for node in group {
+                    concerned.insert(*node);
+                    if let Some(slot) = repeating.get_mut(*node) {
+                        *slot = true;
+                    }
+                }
+            }
+        }
         found.dependencies = Dependencies {
             declarations: nodes
                 .iter()
@@ -650,34 +730,48 @@ impl RecursiveAliases {
                 .map(|out| out.iter().map(|(target, _)| *target).collect())
                 .collect(),
             components: component.clone(),
+            repeated: repeated.clone(),
+            repeating,
         };
+        for (index, (module, declared)) in nodes.iter().enumerate() {
+            if declared.is_interface && repeated.get(View::Members.node(index)) == Some(&true) {
+                found
+                    .repeated
+                    .entry((*module).clone())
+                    .or_default()
+                    .insert(declared.start);
+            }
+        }
         found.rounds = found
             .dependencies
-            .rounds(|(from, start), (to, target)| from == to && target > start);
+            .rounds(|(from, start), (to, target)| from == to && target >= start);
         found
     }
 
-    /// How many times the declarations of `module` are lowered, in source order,
-    /// for each to see the declarations of the module it needs.
-    pub(crate) fn rounds_in(&self, module: &ModuleKey) -> usize {
-        self.rounds.get(module).copied().unwrap_or(1)
+    /// Whether an intersection repeats the members of an interface `module`
+    /// declares within `span`.
+    pub(crate) fn is_repeated(&self, module: &ModuleKey, span: Range<u32>) -> bool {
+        self.repeated
+            .get(module)
+            .is_some_and(|starts| starts.range(span).next().is_some())
     }
 
-    /// How many times each module of `order` is predeclared, in that order, for
-    /// its declarations to see those of other modules they need.
-    pub(crate) fn rounds_of(&self, order: &[ModuleKey]) -> Vec<usize> {
+    /// How many times each declaration is lowered, when each module's are in
+    /// source order, to see those of its module it needs.
+    pub(crate) const fn rounds_in_modules(&self) -> &Rounds {
+        &self.rounds
+    }
+
+    /// How many times each declaration is lowered, when the modules are in
+    /// `order`, to see those of other modules it needs.
+    pub(crate) fn rounds_across(&self, order: &[ModuleKey]) -> Rounds {
         let position: HashMap<&ModuleKey, usize> = order
             .iter()
             .enumerate()
             .map(|(index, module)| (module, index))
             .collect();
-        let rounds = self
-            .dependencies
-            .rounds(|(from, _), (to, _)| position.get(to) > position.get(from));
-        order
-            .iter()
-            .map(|module| rounds.get(module).copied().unwrap_or(1))
-            .collect()
+        self.dependencies
+            .rounds(|(from, _), (to, _)| position.get(to) > position.get(from))
     }
 
     /// The object types and intersections of `module` that lie on a cycle, by

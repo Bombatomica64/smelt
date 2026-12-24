@@ -158,7 +158,7 @@ impl ModuleBuilder<'_> {
         // `ModuleBuilder::source_shadows_global`.
         self.types
             .declare_module_type_names(Self::program_type_declaration_names(program));
-        self.predeclare_type_items(program);
+        self.predeclare_type_items(program, |_| true);
         self.collect_module_enums(program);
         self.collect_module_globals(program);
         ModuleTypesDeclared {
