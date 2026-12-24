@@ -1585,6 +1585,9 @@ impl ModuleBuilder<'_> {
                 | ExprKind::TupleLit(_),
                 Some(Type::Optional(inner, _)),
             ) => follow(value, *inner),
+            // A value whose own type is an arm is held as that arm, as in
+            // [`Records::agree`]: `f(up ? cursor : { column: 1.5 })`.
+            (_, Some(Type::Union(arms))) if arms.contains(&expr.ty) => Ok(()),
             (ExprKind::DictLit(entries), Some(Type::Union(arms))) => {
                 let written = |member: Symbol| {
                     entries.iter().any(|(key, _)| {

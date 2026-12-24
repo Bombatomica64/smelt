@@ -80,6 +80,13 @@ fn int32_arms() -> TestResult {
     verify_node_parity("int32_arms")
 }
 
+/// Behaviour, against Node: `up ? cursor : { column: 1.5 }` given to a function,
+/// a constructor, a method and a list of the wider type.
+#[test]
+fn int32_arm_arguments() -> TestResult {
+    verify_node_parity("int32_arm_arguments")
+}
+
 /// On purpose not what Node prints. After `1.5` is written through a name that
 /// says `number`, a read at the `int32` type throws a catchable `TypeError`,
 /// where JavaScript hands `1.5` on as the `int32` it is not. The wider name

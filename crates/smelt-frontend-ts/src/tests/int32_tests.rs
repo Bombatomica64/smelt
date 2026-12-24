@@ -552,6 +552,8 @@ fn an_int32_record_seen_as_number_is_accepted() -> Result<(), String> {
         "const c: Cursor = { column: 1 };\nfunction f(up: boolean): Loose { return up ? c : { column: 1.5 }; }\nf(true);",
         "const c: Cursor = { column: 1 };\nfunction f(up: boolean): Loose { return up ? { column: 1.5 } : c; }\nf(true);",
         "function f(p?: Cursor): Loose { return p ?? { column: 1.5 }; }\nf();",
+        "const c: Cursor = { column: 1 };\nfunction f(l: Loose): number { return l.column; }\nf(c.column > 3 ? c : { column: 1.5 });",
+        "const c: Cursor = { column: 1 };\nconst ls: Loose[] = [];\nls.push(c.column > 3 ? c : { column: 1.5 });",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column = 1.5; }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { p.column += 0.5; }\nf(c);",
         "const c: Cursor = { column: 1 };\nconst cs: Cursor[] = [c];\nfunction f(p: Loose): void { const q = p; q.column = 1.5; }\nf(c);",
@@ -585,6 +587,8 @@ fn an_int32_record_seen_as_number_is_accepted() -> Result<(), String> {
 #[test]
 fn a_number_record_used_as_an_int32_one_is_refused() -> Result<(), String> {
     all_refused(&[
+        "const c: Cursor = { column: 1 };\nconst r = c.column > 3 ? c : { column: 1.5 };\nconst d: Cursor = r;",
+        "const c: Cursor = { column: 1 };\nfunction f(d: Cursor): number { return d.column; }\nf(c.column > 3 ? c : { column: 1.5 });",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(l);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.push(...ls);",
         "const l: Loose = { column: 1.5 };\nconst ls: Loose[] = [l];\nconst cs: Cursor[] = [];\ncs.unshift(l);",
