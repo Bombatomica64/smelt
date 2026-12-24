@@ -542,10 +542,8 @@ impl FunctionEmitter<'_> {
         substitution: &HashMap<Symbol, TypeId>,
         scope: &RenderScope,
     ) -> Result<Option<String>, EmitError> {
-        let mut bindings = CalleeTypeParamBindings::unbound(substitution.keys().copied());
-        substitution
-            .iter()
-            .for_each(|(param, ty)| bindings.state(*param, *ty));
+        let bindings =
+            CalleeTypeParamBindings::stated(substitution.iter().map(|(param, ty)| (*param, *ty)));
         let in_owner_scope = |ty: TypeId| {
             crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &bindings)
                 .unwrap_or(ty)

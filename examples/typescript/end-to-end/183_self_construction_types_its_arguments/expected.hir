@@ -81,7 +81,7 @@ interned types
   t25 = Options<E>
   t26 = Options<String>
   t27 = App<String>
-  t28 = App
+  t28 = fn() -> App<String>
   t29 = List<T>
   t30 = fn(String, String, T) -> None
   t31 = fn(String, String) -> List<T>
@@ -95,9 +95,8 @@ interned types
   t39 = ListRouter<String>
   t40 = Optional<fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String>
   t41 = fn(String) -> String
-  t42 = fn() -> App<String>
+  t42 = fn(String, String, String) -> None
   t43 = fn(String, String, String) -> None
-  t44 = fn(String, String, String) -> None
-  t45 = List<String>
+  t44 = List<String>
+  t45 = fn(String, String) -> List<String>
   t46 = fn(String, String) -> List<String>
-  t47 = fn(String, String) -> List<String>

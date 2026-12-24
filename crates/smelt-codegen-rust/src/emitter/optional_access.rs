@@ -467,7 +467,7 @@ impl FunctionEmitter<'_> {
         let optional_text = self.operand_expr(optional)?;
         // `Some` of an erased value, or of a type parameter's, can hold
         // `undefined` itself: an argument or an element that is there.
-        let present = if matches!(self.mir.types.get(*inner), Some(Type::Unknown)) {
+        let present = if self.holds_erased(*inner) {
             optional_text.postfix(".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value))")
         } else if self.may_hold_absent(*inner) {
             let erased =

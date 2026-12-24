@@ -12,75 +12,124 @@ fn describe (FuncId(0)) -> String
 async fn main (FuncId(1)) -> None throws
   locals
     %0 user buffer: List<String | Future<String>>
-    %1 user joined: String
-    %2 user with_promise: List<String | Future<String>>
-    %3 user acc: String | Float
-    %4 user mixed: String | Float
-    %5 temp: List<String | Future<String>>
-    %6 temp: String | Future<String>
-    %7 temp: String | Future<String>
-    %8 temp: None
+    %1 user __smelt_held: String | Future<String>
+    %2 user __smelt_held: String | Future<String>
+    %3 user joined: String
+    %4 user with_promise: List<String | Future<String>>
+    %5 user acc: String | Float
+    %6 user mixed: String | Float
+    %7 temp: List<String | Future<String>>
+    %8 temp: Bool
     %9 temp: String
-    %10 temp: None
+    %10 temp: String
     %11 temp: String
-    %12 temp: None
-    %13 temp: Future<String>
-    %14 temp: List<String | Future<String>>
-    %15 temp: String
-    %16 temp: None
-    %17 temp: String | Float
-    %18 temp: String | Float
-    %19 temp: String | Float
-    %20 temp: None
+    %12 temp: Future<String>
+    %13 temp: String
+    %14 temp: String
+    %15 temp: Bool
+    %16 temp: String
+    %17 temp: String
+    %18 temp: String
+    %19 temp: Future<String>
+    %20 temp: String
     %21 temp: String
-    %22 temp: String
-    %23 temp: None
-    %24 temp: String
-    %25 temp: None
-    %26 temp: String
-    %27 temp: None
-    %28 temp: Future<None>
-    %29 temp: None
+    %22 temp: None
+    %23 temp: String
+    %24 temp: None
+    %25 temp: String
+    %26 temp: None
+    %27 temp: Future<String>
+    %28 temp: List<String | Future<String>>
+    %29 temp: String
+    %30 temp: None
+    %31 temp: String
+    %32 temp: String
+    %33 temp: String
+    %34 temp: String
+    %35 temp: String
+    %36 temp: String
+    %37 temp: String
+    %38 temp: None
+    %39 temp: String
+    %40 temp: String
+    %41 temp: None
+    %42 temp: String
+    %43 temp: None
+    %44 temp: String
+    %45 temp: None
+    %46 temp: Future<None>
+    %47 temp: None
   bb0:
     %0 = ["head"]
-    %6 = copy %0[0.0]!inb + "-tail"
-    %0[0.0] = move %6
-    %7 = copy %0[0.0] + "!"
-    %0[0.0] = move %7
-    %8 = call @console_log(copy %0[0.0]) -> bb1
+    %1 = copy %0[0.0]!inb
+    %8 = unknown_is String copy %1
+    switch move %8 ? bb1 : bb2
   bb1:
-    %1 = copy %0[0.0] + " and more"
-    %10 = call @console_log(move %1) -> bb2
+    %10 = move %1
+    %9 = move %10 + "-tail"
+    goto bb3
   bb2:
-    %11 = "prefix:" + copy %0[0.0]
-    %12 = call @console_log(move %11) -> bb3
+    %12 = move %1
+    %13 = primitive_cast_string move %12
+    %9 = move %13 + "-tail"
+    goto bb3
   bb3:
-    %13 = async_resolve(0.0, "second")
-    %2 = ["first", move %13]
-    %15 = "tagged:" + copy %2[1.0]!inb
-    %16 = call @console_log(move %15) -> bb4
+    %0[0.0] = move %9
+    %2 = copy %0[0.0]
+    %15 = unknown_is String copy %2
+    switch move %15 ? bb4 : bb5
   bb4:
-    %3 = "n="
-    %3 = move %3 + "1"
-    %3 = move %3 + 2.0
-    %3 = move %3 + 3.5
-    %20 = call @console_log(move %3) -> bb5
+    %17 = move %2
+    %16 = move %17 + "!"
+    goto bb6
   bb5:
-    %4 = 10.0
-    %21 = move %4 + "x"
-    %4 = move %21
-    %22 = unknown_cast move %4 as t0
-    %23 = call @console_log(move %22) -> bb6
+    %19 = move %2
+    %20 = primitive_cast_string move %19
+    %16 = move %20 + "!"
+    goto bb6
   bb6:
-    %24 = call fn0(move %0, 0.0) -> bb7
+    %0[0.0] = move %16
+    %22 = call @console_log(copy %0[0.0]) -> bb7
   bb7:
-    %25 = call @console_log(move %24) -> bb8
+    %3 = copy %0[0.0] + " and more"
+    %24 = call @console_log(move %3) -> bb8
   bb8:
-    %26 = call fn0(move %2, 0.0) -> bb9
+    %25 = "prefix:" + copy %0[0.0]
+    %26 = call @console_log(move %25) -> bb9
   bb9:
-    %27 = call @console_log(move %26) -> bb10
+    %27 = async_resolve(0.0, "second")
+    %4 = ["first", move %27]
+    %29 = "tagged:" + copy %4[1.0]!inb
+    %30 = call @console_log(move %29) -> bb10
   bb10:
-    %28 = async_exit_drain()
-    %29 = await move %28
+    %5 = "n="
+    %31 = move %5
+    %32 = move %31 + "1"
+    %5 = move %32
+    %33 = unknown_cast move %5 as t0
+    %34 = move %33 + 2.0
+    %5 = move %34
+    %35 = unknown_cast move %5 as t0
+    %36 = move %35 + 3.5
+    %5 = move %36
+    %37 = unknown_cast move %5 as t0
+    %38 = call @console_log(move %37) -> bb11
+  bb11:
+    %6 = 10.0
+    %39 = move %6 + "x"
+    %6 = move %39
+    %40 = unknown_cast move %6 as t0
+    %41 = call @console_log(move %40) -> bb12
+  bb12:
+    %42 = call fn0(move %0, 0.0) -> bb13
+  bb13:
+    %43 = call @console_log(move %42) -> bb14
+  bb14:
+    %44 = call fn0(move %4, 0.0) -> bb15
+  bb15:
+    %45 = call @console_log(move %44) -> bb16
+  bb16:
+    %46 = async_exit_drain()
+    %47 = await move %46
     return undefined
 

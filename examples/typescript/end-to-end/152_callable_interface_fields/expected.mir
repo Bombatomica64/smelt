@@ -14,8 +14,8 @@ fn get (FuncId(0)) -> Float
     %4 temp: String
     %5 temp: Float
   bb0:
-    %2 = copy %0.field21 + 1.0
-    %0.field21 = move %2
+    %2 = copy %0.field22 + 1.0
+    %0.field22 = move %2
     %3 = dict_get copy %0.field12, move %1, _
     %4 = move %3 ?? ""
     %5 = len move %4
@@ -63,7 +63,7 @@ fn header (FuncId(2)) -> None
     return undefined
   bb2:
     %4 = dict_get copy %0.field13, copy %1, _
-    %8 = move %3?.field20
+    %8 = move %3?.field21
     %9 = primitive_cast_bool move %8
     switch move %9 ? bb3 : bb4
   bb3:
@@ -118,7 +118,7 @@ fn new (FuncId(5)) -> Context
     %0.field12 = move %1
     %2 = {}
     %0.field13 = move %2
-    %0.field21 = 0.0
+    %0.field22 = 0.0
     return move %0
 
 fn main (FuncId(6)) -> None
@@ -196,7 +196,7 @@ fn main (FuncId(6)) -> None
     %24 = closure_call move %1("a")
     %25 = call @console_log(move %24) -> bb19
   bb19:
-    %26 = call @console_log(copy %0.field21) -> bb20
+    %26 = call @console_log(copy %0.field22) -> bb20
   bb20:
     return undefined
 
