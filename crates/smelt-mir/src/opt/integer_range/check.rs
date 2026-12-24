@@ -21,8 +21,11 @@ use std::collections::HashMap;
 use smelt_hir::{BinOp, IntWidth};
 
 use super::operations::{self, Form};
-use super::{Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Guard, Interval, State, Value};
-use crate::{LocalId, Operand, Rvalue, Statement};
+use super::{
+    Analysis, Definition, Definitions, EXACT_LIMIT, Forms, Guard, Hulls, Interval, State, Value,
+    defined_value,
+};
+use crate::{LocalId, Operand, Rvalue};
 
 /// The conclusions about one body.
 pub(super) struct Claims<'body> {
@@ -31,7 +34,7 @@ pub(super) struct Claims<'body> {
     /// Each candidate's definition sites.
     pub(super) definitions: &'body Definitions,
     /// Per retyped local, the range of all its values.
-    pub(super) hulls: &'body HashMap<LocalId, Interval>,
+    pub(super) hulls: &'body Hulls,
     /// The integer code of each definition.
     pub(super) forms: &'body Forms,
     /// The retyped locals.
@@ -106,9 +109,7 @@ impl Claims<'_> {
                 for earlier in statements.get(..site.statement)? {
                     analysis.apply(earlier, &mut state);
                 }
-                let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) =
-                    statements.get(site.statement)?
-                else {
+                let Some(value) = defined_value(analysis.blocks, *site) else {
                     return Some(Defect::Value(*site));
                 };
                 let form = *self.forms.get(site)?;
@@ -117,62 +118,67 @@ impl Claims<'_> {
                         .into_iter()
                         .map(|operand| corners(analysis.operand_value(operand, &state)))
                         .collect();
-                self.run_corners(*site, value, form, *width, *hull, &operands)
+                run_corners(value, form, *width, *hull, &operands).map(|defect| defect(*site))
             })
         })
     }
-
-    /// Runs one definition on the corners of its operands.
-    fn run_corners(
-        &self,
-        site: Definition,
-        value: &Rvalue,
-        form: Form,
-        width: IntWidth,
-        hull: Interval,
-        operands: &[Vec<i128>],
-    ) -> Option<Defect> {
-        let within = |result: f64| {
-            result.fract() == 0.0
-                && !(result == 0.0 && result.is_sign_negative())
-                && hull.lo.is_none_or(|lo| double(lo) <= result)
-                && hull.hi.is_none_or(|hi| result <= double(hi))
-        };
-        let pairs = match operands {
-            [only] => only.iter().map(|value| (*value, 0)).collect::<Vec<_>>(),
-            [left, right] => left
-                .iter()
-                .flat_map(|a| right.iter().map(move |b| (*a, *b)))
-                .collect(),
-            _ => Vec::new(),
-        };
-        for (a, b) in pairs {
-            let expected = expected(form, value, a, b);
-            if !within(expected) {
-                return Some(Defect::Value(site));
-            }
-            let source = match value {
-                Rvalue::Binary { op, .. } => Some(*op),
-                _ => None,
-            };
-            let found = emitted(form, source, width, a, b);
-            if form != Form::Number
-                && found.is_none_or(|found| double(found) != expected || !in_width(width, found))
-            {
-                return Some(Defect::Code(site));
-            }
-        }
-        None
-    }
 }
 
-/// What JavaScript gives for the definition `value` on the operands `a` and `b`.
+/// The defect of a definition, given where it is.
+type DefectAt = fn(Definition) -> Defect;
+
+/// Runs one definition on the corners of its operands, and says what is wrong
+/// with it.
+fn run_corners(
+    value: &Rvalue,
+    form: Form,
+    width: IntWidth,
+    hull: Interval,
+    operands: &[Vec<i128>],
+) -> Option<DefectAt> {
+    let within = |result: f64| {
+        result.fract() == 0.0_f64
+            && !(result == 0.0_f64 && result.is_sign_negative())
+            && hull.lo.is_none_or(|lo| double(lo) <= result)
+            && hull.hi.is_none_or(|hi| result <= double(hi))
+    };
+    let pairs = match operands {
+        [only] => only.iter().map(|corner| (*corner, 0_i128)).collect(),
+        [lefts, rights] => lefts
+            .iter()
+            .flat_map(|left| rights.iter().map(move |right| (*left, *right)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let source = if let Rvalue::Binary { op, .. } = value {
+        Some(*op)
+    } else {
+        None
+    };
+    for (left, right) in pairs {
+        let wanted = expected(form, value, left, right);
+        if !within(wanted) {
+            return Some(Defect::Value);
+        }
+        // `wanted` is not `-0`, so equal numbers have equal bits.
+        let is_right =
+            |found: i128| double(found).to_bits() == wanted.to_bits() && in_width(width, found);
+        if form != Form::Number && !emitted(form, source, width, left, right).is_some_and(is_right)
+        {
+            return Some(Defect::Code);
+        }
+    }
+    None
+}
+
+/// What JavaScript gives for the definition `value` on the operands `left` and
+/// `right`.
 #[expect(clippy::float_arithmetic, reason = "JavaScript divides doubles")]
-pub(super) fn expected(form: Form, value: &Rvalue, a: i128, b: i128) -> f64 {
+pub(super) fn expected(form: Form, value: &Rvalue, left: i128, right: i128) -> f64 {
     match (form, value) {
-        (Form::Quotient, _) => (double(a) / double(b)).floor(),
-        (_, Rvalue::Binary { op, .. }) => javascript(*op, double(a), double(b)),
-        _ => double(a),
+        (Form::Quotient, _) => (double(left) / double(right)).floor(),
+        (_, Rvalue::Binary { op, .. }) => javascript(*op, double(left), double(right)),
+        _ => double(left),
     }
 }
 
@@ -181,16 +187,11 @@ fn covers(outer: &State, inner: &State) -> bool {
     match (outer, inner) {
         (_, None) => true,
         (None, Some(_)) => false,
-        (Some(outer), Some(inner)) => {
-            outer
-                .iter()
-                .zip(inner)
-                .all(|(outer, inner)| match (outer, inner) {
-                    (_, None) => true,
-                    (None, Some(_)) => false,
-                    (Some(outer), Some(inner)) => outer.contains(*inner),
-                })
-        }
+        (Some(claimed), Some(given)) => claimed.iter().zip(given).all(|pair| match pair {
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some(all), Some(some)) => all.contains(*some),
+        }),
     }
 }
 
@@ -213,13 +214,13 @@ fn guard_keeps_corners(analysis: &Analysis<'_>, block: usize, entry: &State) -> 
         return true;
     };
     let sides = [&guard.lhs, &guard.rhs].map(|operand| analysis.operand_value(operand, state));
-    let [left, right] = sides.map(corners);
+    let [lefts, rights] = sides.map(corners);
     [true, false].into_iter().all(|sense| {
         let refined = analysis.refine(&exit, &guard, sense);
         let kept = |operand: &Operand, value: i128| {
-            refined.as_ref().is_some_and(|refined| {
+            refined.as_ref().is_some_and(|after| {
                 analysis
-                    .operand_value(operand, refined)
+                    .operand_value(operand, after)
                     .is_none_or(|claimed| {
                         !claimed.whole
                             || (claimed.range.lo.is_none_or(|lo| lo <= value)
@@ -227,19 +228,19 @@ fn guard_keeps_corners(analysis: &Analysis<'_>, block: usize, entry: &State) -> 
                     })
             })
         };
-        left.iter().all(|a| {
-            right.iter().all(|b| {
-                !can_meet(&guard, *a, *b)
-                    || compares(guard.op, *a, *b) != (sense != guard.negated)
-                    || (kept(&guard.lhs, *a) && kept(&guard.rhs, *b))
+        lefts.iter().all(|left| {
+            rights.iter().all(|right| {
+                !can_meet(&guard, *left, *right)
+                    || compares(guard.op, *left, *right) != (sense != guard.negated)
+                    || (kept(&guard.lhs, *left) && kept(&guard.rhs, *right))
             })
         })
     })
 }
 
-/// Whether the sides of `guard` can be `a` and `b` in one run. Two sides that
+/// Whether the sides of `guard` can be `left` and `right` in one run. Two sides that
 /// are the same local, each plus a constant, differ by those constants.
-fn can_meet(guard: &Guard, a: i128, b: i128) -> bool {
+fn can_meet(guard: &Guard, left: i128, right: i128) -> bool {
     let origin = |operand: &Operand, value: i128| {
         let local = operand.local()?;
         let found = guard.offsets.iter().find(|(sum, ..)| *sum == local);
@@ -247,32 +248,41 @@ fn can_meet(guard: &Guard, a: i128, b: i128) -> bool {
             (*base, value.saturating_sub(*offset))
         }))
     };
-    match (origin(&guard.lhs, a), origin(&guard.rhs, b)) {
-        (Some((left, x)), Some((right, y))) => left != right || x == y,
+    match (origin(&guard.lhs, left), origin(&guard.rhs, right)) {
+        (Some((left_base, left_start)), Some((right_base, right_start))) => {
+            left_base != right_base || left_start == right_start
+        }
         _ => true,
     }
 }
 
-/// Whether `a op b` holds.
-fn compares(op: BinOp, a: i128, b: i128) -> bool {
+/// Whether `left op right` holds.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a guard is a comparison, and what is not an order is an equality"
+)]
+const fn compares(op: BinOp, left: i128, right: i128) -> bool {
     match op {
-        BinOp::Lt => a < b,
-        BinOp::Lte => a <= b,
-        BinOp::Gt => a > b,
-        BinOp::Gte => a >= b,
-        op if op.is_negated_equality() => a != b,
-        _ => a == b,
+        BinOp::Lt => left < right,
+        BinOp::Lte => left <= right,
+        BinOp::Gt => left > right,
+        BinOp::Gte => left >= right,
+        _ => (left == right) != op.is_negated_equality(),
     }
 }
 
-/// The values of a whole number at which a rule can go wrong: its ends, the
-/// values next to them, and those around 0, 2^31 and 2^32.
+/// Where a rule can change its answer.
+const EDGES: [i128; 4] = [0, 1 << 31, -(1 << 31), 1 << 32];
+
+/// The values of a whole number at which a rule can go wrong: its ends, those of
+/// [`EDGES`] it contains, and the values next to them.
 fn corners(value: Option<Value>) -> Vec<i128> {
     let Some(range) = value.and_then(Value::whole_range) else {
         return Vec::new();
     };
-    let mut values: Vec<i128> = [range.lo, range.hi, 0, 1 << 31, -(1 << 31), 1 << 32]
+    let mut values: Vec<i128> = [range.lo, range.hi]
         .into_iter()
+        .chain(EDGES)
         .flat_map(|at| [at.saturating_sub(1), at, at.saturating_add(1)])
         .filter(|at| range.lo <= *at && *at <= range.hi)
         .collect();
@@ -299,30 +309,30 @@ const fn double(value: i128) -> f64 {
     reason = "this is the conversion of the specification"
 )]
 fn to_int32(value: f64) -> i32 {
-    value.trunc().rem_euclid(4_294_967_296.0) as u32 as i32
+    (value.trunc().rem_euclid(4_294_967_296.0) as u32).cast_signed()
 }
 
-/// What JavaScript gives for `x op y`.
+/// What JavaScript gives for `left op right`.
 #[expect(
     clippy::float_arithmetic,
     clippy::wildcard_enum_match_arm,
     reason = "JavaScript computes in doubles; an operator that is never integral gives NaN, which no claim admits"
 )]
-fn javascript(op: BinOp, x: f64, y: f64) -> f64 {
-    let (m, n) = (to_int32(x), to_int32(y));
-    let count = n.cast_unsigned();
+fn javascript(op: BinOp, left: f64, right: f64) -> f64 {
+    let (word, other) = (to_int32(left), to_int32(right));
+    let count = other.cast_unsigned();
     match op {
-        BinOp::Add => x + y,
-        BinOp::Sub => x - y,
-        BinOp::Mul => x * y,
-        BinOp::Rem => x % y,
-        BinOp::BitAnd => f64::from(m & n),
-        BinOp::BitOr => f64::from(m | n),
-        BinOp::BitXor => f64::from(m ^ n),
-        BinOp::Shl => f64::from(m.wrapping_shl(count)),
-        BinOp::Shr => f64::from(m.wrapping_shr(count)),
-        BinOp::UShr => f64::from(m.cast_unsigned().wrapping_shr(count)),
-        BinOp::IMul => f64::from(m.wrapping_mul(n)),
+        BinOp::Add => left + right,
+        BinOp::Sub => left - right,
+        BinOp::Mul => left * right,
+        BinOp::Rem => left % right,
+        BinOp::BitAnd => f64::from(word & other),
+        BinOp::BitOr => f64::from(word | other),
+        BinOp::BitXor => f64::from(word ^ other),
+        BinOp::Shl => f64::from(word.wrapping_shl(count)),
+        BinOp::Shr => f64::from(word.wrapping_shr(count)),
+        BinOp::UShr => f64::from(word.cast_unsigned().wrapping_shr(count)),
+        BinOp::IMul => f64::from(word.wrapping_mul(other)),
         _ => f64::NAN,
     }
 }
@@ -336,61 +346,63 @@ fn in_width(width: IntWidth, value: i128) -> bool {
     }
 }
 
-/// What the emitted code gives for the operands `a` and `b`; `None` where Rust
-/// would panic, or an operand does not fit.
+/// What the emitted code gives for the operands `left` and `right`; `None` where
+/// Rust would panic, or an operand does not fit.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the emitter renders no other operator between integers"
 )]
-fn emitted(form: Form, source: Option<BinOp>, width: IntWidth, a: i128, b: i128) -> Option<i128> {
-    let shifted = |value: i128, count: Option<i64>, left: bool| {
-        let count = count.map_or(b, i128::from);
-        let count = u32::try_from(count).ok().filter(|count| *count < 64)?;
-        if left {
-            value.checked_mul(1_i128.checked_shl(count)?)
-        } else {
-            value.checked_shr(count)
-        }
+fn emitted(
+    form: Form,
+    source: Option<BinOp>,
+    width: IntWidth,
+    left: i128,
+    right: i128,
+) -> Option<i128> {
+    let bits = |constant: Option<i64>| {
+        u32::try_from(constant.map_or(right, i128::from))
+            .ok()
+            .filter(|bits| *bits < 64)
     };
-    if form.shares_width() && !in_width(width, a) {
+    if form.shares_width() && !in_width(width, left) {
         return None;
     }
     match form {
-        Form::Plain => Some(a),
-        Form::Quotient => a.checked_div(b),
-        Form::Unsigned { count } => shifted(a & 0xffff_ffff, count, false),
+        Form::Plain => Some(left),
+        Form::Quotient => left.checked_div(right),
+        Form::Unsigned { count } => (left & 0xffff_ffff).checked_shr(bits(count)?),
         Form::Direct { op, count } => {
             // `a + -1` on a `usize` is written `a - 1`.
             let steps = matches!(op, BinOp::Add | BinOp::Sub);
-            if !steps && count.is_none() && !in_width(width, b) {
+            if !steps && count.is_none() && !in_width(width, right) {
                 return None;
             }
             match op {
-                BinOp::Add => a.checked_add(b),
-                BinOp::Sub => a.checked_sub(b),
-                BinOp::Mul => a.checked_mul(b),
-                BinOp::Rem => a.checked_rem(b),
-                BinOp::BitAnd => Some(a & b),
-                BinOp::BitOr => Some(a | b),
-                BinOp::BitXor => Some(a ^ b),
-                BinOp::Shl => shifted(a, count, true),
-                BinOp::Shr => shifted(a, count, false),
+                BinOp::Add => left.checked_add(right),
+                BinOp::Sub => left.checked_sub(right),
+                BinOp::Mul => left.checked_mul(right),
+                BinOp::Rem => left.checked_rem(right),
+                BinOp::BitAnd => Some(left & right),
+                BinOp::BitOr => Some(left | right),
+                BinOp::BitXor => Some(left ^ right),
+                BinOp::Shl => left.checked_mul(1_i128.checked_shl(bits(count)?)?),
+                BinOp::Shr => left.checked_shr(bits(count)?),
                 _ => None,
             }
         }
         Form::Int32 => {
-            let word = |value: i128| {
-                let low = u32::try_from(value & 0xffff_ffff).ok()?;
-                Some(low.cast_signed())
+            let low = |value: i128| {
+                let low_bits = u32::try_from(value & 0xffff_ffff).ok()?;
+                Some(low_bits.cast_signed())
             };
-            let (m, n) = (word(a)?, word(b)?);
+            let (word, other) = (low(left)?, low(right)?);
             Some(i128::from(match source? {
-                BinOp::BitAnd => m & n,
-                BinOp::BitOr => m | n,
-                BinOp::BitXor => m ^ n,
-                BinOp::Shl => m.wrapping_shl(n.cast_unsigned()),
-                BinOp::Shr => m.wrapping_shr(n.cast_unsigned()),
-                BinOp::IMul => m.wrapping_mul(n),
+                BinOp::BitAnd => word & other,
+                BinOp::BitOr => word | other,
+                BinOp::BitXor => word ^ other,
+                BinOp::Shl => word.wrapping_shl(other.cast_unsigned()),
+                BinOp::Shr => word.wrapping_shr(other.cast_unsigned()),
+                BinOp::IMul => word.wrapping_mul(other),
                 _ => return None,
             }))
         }

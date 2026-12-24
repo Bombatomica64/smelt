@@ -98,7 +98,7 @@ impl Range {
     }
 
     /// `lo` to `hi`, or any int32 where the result may wrap.
-    fn unwrapped(lo: i128, hi: i128) -> Self {
+    const fn unwrapped(lo: i128, hi: i128) -> Self {
         let exact = Self { lo, hi };
         if exact.is_within(Self::INT32) {
             exact
@@ -136,7 +136,7 @@ impl Range {
             return Self::INT32;
         }
         let highest = self.hi.max(other.hi);
-        let bits = i128::BITS - highest.leading_zeros();
+        let bits = highest.cast_unsigned().bit_width();
         Self::unwrapped(0, (1 << bits) - 1)
     }
 
@@ -157,19 +157,19 @@ impl Range {
     /// `a >> count` of an int32, and `a >>> count` of a uint32. `None` is a
     /// count of which nothing is known: any shift moves a value towards 0 or -1.
     pub(super) fn shifted_right(self, count: Option<i128>) -> Self {
-        match count {
-            Some(count) => {
-                let count = count.rem_euclid(WORD);
-                Self {
-                    lo: self.lo >> count,
-                    hi: self.hi >> count,
-                }
-            }
-            None => Self {
+        count.map_or_else(
+            || Self {
                 lo: self.lo.min(0),
                 hi: self.hi.max(0),
             },
-        }
+            |known| {
+                let bits = known.rem_euclid(WORD);
+                Self {
+                    lo: self.lo >> bits,
+                    hi: self.hi >> bits,
+                }
+            },
+        )
     }
 }
 
@@ -202,11 +202,33 @@ mod tests {
         })
     }
 
-    /// The Rust rule for a case's operation, `None` for one this module does not have.
-    fn answer(case: &Json) -> Option<Option<Range>> {
+    /// The operations of the cases that this module has a rule for.
+    const OPERATIONS: [&str; 11] = [
+        "mul",
+        "rem",
+        "and",
+        "shr",
+        "ushr",
+        "quotient",
+        "imul",
+        "or",
+        "xor",
+        "shifted_left",
+        "shifted_right",
+    ];
+
+    /// Whether this module has a rule for the case's operation.
+    fn has_rule(case: &Json) -> bool {
+        case["op"]
+            .as_str()
+            .is_some_and(|op| OPERATIONS.contains(&op))
+    }
+
+    /// The Rust rule's answer to a case of one of [`OPERATIONS`].
+    fn answer(case: &Json) -> Option<Range> {
         let (left, right) = (range(&case["left"]), range(&case["right"]));
         let shift = case["shift"].as_i64().map(i128::from);
-        Some(match case["op"].as_str()? {
+        match case["op"].as_str()? {
             "mul" => left.zip(right).and_then(|(a, b)| a.product(b)),
             "rem" => left.zip(right).and_then(|(a, b)| a.remainder(b)),
             "and" => Some(Range::masked(left, right)),
@@ -218,19 +240,20 @@ mod tests {
             "or" | "xor" => Some(left?.either_bits(right?)),
             "shifted_left" => Some(left?.shifted_left(shift?)),
             "shifted_right" => Some(left?.shifted_right(shift)),
-            _ => return None,
-        })
+            _ => None,
+        }
     }
 
     #[test]
     fn the_rules_answer_the_cases_of_the_model() {
         for case in cases("integers") {
-            assert_eq!(answer(&case), Some(range(&case["result"])), "{case}");
+            assert!(has_rule(&case), "{case}");
+            assert_eq!(answer(&case), range(&case["result"]), "{case}");
         }
         let mut ran = 0_usize;
         for case in cases("int32") {
-            if let Some(found) = answer(&case) {
-                assert_eq!(found, range(&case["result"]), "{case}");
+            if has_rule(&case) {
+                assert_eq!(answer(&case), range(&case["result"]), "{case}");
                 ran += 1;
             }
         }
@@ -255,35 +278,38 @@ mod tests {
         reason = "this is the conversion of the specification"
     )]
     fn to_int32(value: f64) -> i32 {
-        value.trunc().rem_euclid(4_294_967_296.0) as u32 as i32
+        (value.trunc().rem_euclid(4_294_967_296.0) as u32).cast_signed()
     }
 
     /// Whether `value`, as JavaScript computed it, is one that `range` claims.
-    fn holds(range: Option<Range>, value: f64) -> bool {
-        range.is_none_or(|range| {
-            value.fract() == 0.0
-                && !(value == 0.0 && value.is_sign_negative())
+    fn holds(claim: Option<Range>, value: f64) -> bool {
+        claim.is_none_or(|range| {
+            value.fract() == 0.0_f64
+                && !(value == 0.0_f64 && value.is_sign_negative())
                 && double(range.lo) <= value
                 && value <= double(range.hi)
         })
     }
 
-    /// A whole number near an edge that some rule turns on.
+    /// The edges that some rule turns on.
+    const EDGES: &[i128] = &[
+        0,
+        32,
+        1 << 31,
+        -(1 << 31),
+        1 << 32,
+        -(1 << 32),
+        1 << 53,
+        -(1 << 53),
+    ];
+
+    /// A whole number, often near one of [`EDGES`].
     fn member() -> impl Strategy<Value = i128> {
-        let edge = prop::sample::select(vec![
-            0,
-            32,
-            1 << 31,
-            -(1 << 31),
-            1 << 32,
-            -(1 << 32),
-            1 << 53,
-            -(1 << 53),
-        ]);
+        let edge = prop::sample::select(EDGES);
         prop_oneof![
             3 => -9_i128..=9,
-            3 => (edge, -3_i128..=3).prop_map(|(edge, offset)| edge + offset),
-            1 => -(1_i128 << 53)..=(1_i128 << 53),
+            3 => (edge, -3_i128..=3).prop_map(|(at, offset)| at + offset),
+            1 => -super::EXACT_LIMIT..=super::EXACT_LIMIT,
         ]
         .prop_map(|value| value.clamp(-super::EXACT_LIMIT, super::EXACT_LIMIT))
     }
@@ -316,7 +342,9 @@ mod tests {
             prop_assert!(holds(left.remainder(right), x % y), "{a} % {b}");
             prop_assert!(holds(left.quotient(right), (x / y).floor()), "floor({a} / {b})");
             if let Some(range) = left.quotient(right) {
-                prop_assert!(range.lo <= a / b && a / b <= range.hi && double(a / b) == (x / y).floor());
+                let exact = a / b;
+                prop_assert!(range.lo <= exact && exact <= range.hi);
+                prop_assert_eq!(double(exact).to_bits(), (x / y).floor().to_bits());
             }
 
             let (m, n) = (to_int32(x), to_int32(y));

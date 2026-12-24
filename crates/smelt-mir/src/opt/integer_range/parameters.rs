@@ -30,8 +30,21 @@ type Entries = HashMap<FuncId, Vec<Option<Value>>>;
 /// The width of each parameter that became an integer.
 pub(super) type ParameterWidths = HashMap<(FuncId, usize), IntWidth>;
 
-/// The direct calls that end the blocks of a body: block, callee, arguments.
-fn calls(blocks: &[BasicBlock]) -> impl Iterator<Item = (usize, FuncId, &[Operand])> {
+/// The values a body's parameters have on entry.
+pub(super) type Entry = HashMap<LocalId, Value>;
+
+/// A direct call, which ends its block.
+struct DirectCall<'body> {
+    /// The block it ends.
+    block: usize,
+    /// The function it calls.
+    callee: FuncId,
+    /// What it passes.
+    args: &'body [Operand],
+}
+
+/// The direct calls of a body.
+fn calls(blocks: &[BasicBlock]) -> impl Iterator<Item = DirectCall<'_>> {
     blocks.iter().enumerate().filter_map(|(index, block)| {
         if let Some(Terminator::Call {
             callee: Callee::Static(callee, _),
@@ -39,7 +52,11 @@ fn calls(blocks: &[BasicBlock]) -> impl Iterator<Item = (usize, FuncId, &[Operan
             ..
         }) = &block.terminator
         {
-            return Some((index, *callee, args.as_slice()));
+            return Some(DirectCall {
+                block: index,
+                callee: *callee,
+                args,
+            });
         }
         None
     })
@@ -81,18 +98,18 @@ pub(super) fn known<'body>(
         })
         .collect();
     for blocks in opaque {
-        for (_, callee, _) in calls(blocks) {
-            known.remove(&callee);
+        for call in calls(blocks) {
+            known.remove(&call.callee);
         }
     }
     for blocks in analyzed {
-        for (_, callee, args) in calls(blocks) {
+        for call in calls(blocks) {
             let is_short = known
-                .get(&callee)
+                .get(&call.callee)
                 .and_then(|parameters| parameters.last())
-                .is_some_and(|(position, _)| args.len() <= *position);
+                .is_some_and(|(position, _)| call.args.len() <= *position);
             if is_short {
-                known.remove(&callee);
+                known.remove(&call.callee);
             }
         }
     }
@@ -115,7 +132,7 @@ pub(super) struct Solution {
     /// The state on entry to each block.
     pub(super) states: Vec<State>,
     /// The value of each parameter that is a candidate, on entry.
-    pub(super) entry: HashMap<LocalId, Value>,
+    pub(super) entry: Entry,
 }
 
 /// Solves every body, with each known parameter holding what the calls give it.
@@ -134,7 +151,7 @@ pub(super) fn solve(bodies: &[Body<'_>], known: &Known) -> Vec<Solution> {
         .iter()
         .map(|_| Solution {
             states: Vec::new(),
-            entry: HashMap::new(),
+            entry: Entry::new(),
         })
         .collect();
     let mut queue: VecDeque<usize> = (0..bodies.len()).collect();
@@ -145,21 +162,21 @@ pub(super) fn solve(bodies: &[Body<'_>], known: &Known) -> Vec<Solution> {
             };
             *solution = solve_body(body, known, &entries);
             let analysis = body.prepared.analysis(body.blocks, &solution.entry);
-            for (block, callee, args) in calls(body.blocks) {
-                let Some(parameters) = known.get(&callee) else {
+            for call in calls(body.blocks) {
+                let Some(parameters) = known.get(&call.callee) else {
                     continue;
                 };
-                let state = solution.states.get(block).unwrap_or(&None);
-                let Some(state) = analysis.exit_state(block, state) else {
+                let before = solution.states.get(call.block).unwrap_or(&None);
+                let Some(state) = analysis.exit_state(call.block, before) else {
                     continue;
                 };
                 let given = parameters.iter().map(|(position, _)| {
-                    args.get(*position).map_or_else(
+                    call.args.get(*position).map_or_else(
                         || Some(Value::any()),
                         |arg| analysis.operand_value(arg, &state),
                     )
                 });
-                let Some(entry) = entries.get_mut(&callee) else {
+                let Some(entry) = entries.get_mut(&call.callee) else {
                     continue;
                 };
                 let joined: Vec<Option<Value>> = entry
@@ -170,22 +187,22 @@ pub(super) fn solve(bodies: &[Body<'_>], known: &Known) -> Vec<Solution> {
                 if joined == *entry {
                     continue;
                 }
-                let target = body_of.get(&callee).copied();
-                let round = rounds.entry(callee).or_default();
+                let target = body_of.get(&call.callee).copied();
+                let round = rounds.entry(call.callee).or_default();
                 *round = round.saturating_add(1);
                 let thresholds = target
-                    .and_then(|target| bodies.get(target))
-                    .map_or(&[][..], |target| &target.prepared.thresholds);
+                    .and_then(|position| bodies.get(position))
+                    .map_or(&[][..], |callee| &callee.prepared.thresholds);
                 *entry = if *round > WIDEN_AFTER {
                     super::widen_state(&Some(entry.clone()), &Some(joined), thresholds)
                         .unwrap_or_default()
                 } else {
                     joined
                 };
-                if let Some(target) = target
-                    && !queue.contains(&target)
+                if let Some(waiting) = target
+                    && !queue.contains(&waiting)
                 {
-                    queue.push_back(target);
+                    queue.push_back(waiting);
                 }
             }
         }
@@ -207,17 +224,16 @@ pub(super) fn solve(bodies: &[Body<'_>], known: &Known) -> Vec<Solution> {
 
 /// Solves one body for the present `entries`.
 fn solve_body(body: &Body<'_>, known: &Known, entries: &Entries) -> Solution {
-    let entry: HashMap<LocalId, Value> = body
+    let entry: Entry = body
         .function
         .and_then(|function| known.get(&function).zip(entries.get(&function)))
-        .map(|(parameters, values)| {
+        .map_or_default(|(parameters, values)| {
             parameters
                 .iter()
                 .zip(values)
                 .filter_map(|((_, local), value)| Some((*local, (*value)?)))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let states = body.prepared.analysis(body.blocks, &entry).solve();
     Solution { states, entry }
 }
@@ -257,29 +273,31 @@ pub(super) fn broken_call(
     known: &Known,
     solutions: &[Solution],
 ) -> Option<FuncId> {
-    let entry_of: HashMap<FuncId, &HashMap<LocalId, Value>> = bodies
+    let entry_of: HashMap<FuncId, &Entry> = bodies
         .iter()
         .zip(solutions)
         .filter_map(|(body, solution)| Some((body.function?, &solution.entry)))
         .collect();
     bodies.iter().zip(solutions).find_map(|(body, solution)| {
         let analysis = body.prepared.analysis(body.blocks, &solution.entry);
-        calls(body.blocks).find_map(|(block, callee, args)| {
-            let parameters = known.get(&callee)?;
-            let state = analysis.exit_state(block, solution.states.get(block)?)?;
+        calls(body.blocks).find_map(|call| {
+            let parameters = known.get(&call.callee)?;
+            let state = analysis.exit_state(call.block, solution.states.get(call.block)?)?;
             let holds = parameters.iter().all(|(position, local)| {
-                let claimed = entry_of.get(&callee).and_then(|entry| entry.get(local));
-                let given = args.get(*position).map_or_else(
+                let claimed = entry_of
+                    .get(&call.callee)
+                    .and_then(|entry| entry.get(local));
+                let given = call.args.get(*position).map_or_else(
                     || Some(Value::any()),
                     |arg| analysis.operand_value(arg, &state),
                 );
                 match (claimed, given) {
                     (_, None) => true,
-                    (Some(claimed), Some(given)) => claimed.contains(given),
+                    (Some(all), Some(some)) => all.contains(some),
                     (None, Some(_)) => false,
                 }
             });
-            (!holds).then_some(callee)
+            (!holds).then_some(call.callee)
         })
     })
 }

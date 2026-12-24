@@ -113,10 +113,10 @@ impl IntegerRange {
             private_functions,
             ..
         } = mir;
-        let Some(float) = types.all().iter().position(|ty| *ty == Type::Float) else {
+        let Some(position) = types.all().iter().position(|ty| *ty == Type::Float) else {
             return false;
         };
-        let float = TypeId(u32::try_from(float).unwrap_or(u32::MAX));
+        let float = TypeId(u32::try_from(position).unwrap_or(u32::MAX));
         let is_analyzed = |is_generator: bool, language: Language| {
             !is_generator && language == Language::TypeScript
         };
@@ -144,7 +144,7 @@ impl IntegerRange {
                     &body.blocks[..],
                 )
             }))
-            .partition(|(is_analyzed, _)| *is_analyzed);
+            .partition(|(analyzed, _)| *analyzed);
         let known = parameters::known(
             functions,
             private_functions,
@@ -164,7 +164,7 @@ impl IntegerRange {
                     .params
                     .iter()
                     .copied()
-                    .filter(|param| !own.iter().any(|(_, known)| known == param))
+                    .filter(|param| !own.iter().any(|(_, local)| local == param))
                     .collect(),
                 locals: &mut function.locals,
                 blocks: &mut function.blocks,
@@ -200,7 +200,7 @@ fn fold_negated_constants(blocks: &mut [BasicBlock]) {
                 op: UnaryOp::Neg,
                 operand: Operand::Const(Constant::Float(magnitude)),
             } = value
-            && *magnitude != 0.0
+            && *magnitude != 0.0_f64
         {
             *value = Rvalue::Use(Operand::Const(Constant::Float(-*magnitude)));
         }
@@ -236,10 +236,10 @@ fn retype_program(
     let views: Vec<parameters::Body<'_>> = bodies
         .iter()
         .zip(&prepared)
-        .map(|(body, prepared)| parameters::Body {
+        .map(|(body, own)| parameters::Body {
             function: body.function,
             blocks: body.blocks.as_slice(),
-            prepared,
+            prepared: own,
         })
         .collect();
     let solutions = parameters::solve(&views, known);
@@ -253,16 +253,7 @@ fn retype_program(
         .iter()
         .zip(&prepared)
         .zip(&solutions)
-        .map(|((body, prepared), solution)| {
-            Plan::new(
-                body.locals,
-                body.blocks,
-                types,
-                prepared,
-                solution,
-                &integers,
-            )
-        })
+        .map(|((body, own), solution)| Plan::new(body, types, own, solution, &integers))
         .collect();
     drop(views);
     let mut parameter_widths = ParameterWidths::new();
@@ -277,8 +268,8 @@ fn retype_program(
         }
     }
     let mut changed = false;
-    for ((body, plan), prepared) in bodies.into_iter().zip(&plans).zip(&prepared) {
-        changed |= plan.rewrite(body, &prepared.quotients, &parameter_widths, float, types);
+    for ((body, plan), own) in bodies.into_iter().zip(&plans).zip(&prepared) {
+        changed |= plan.rewrite(body, &own.quotients, &parameter_widths, types);
     }
     changed
 }
@@ -445,15 +436,16 @@ impl Value {
         if !self.whole {
             return true;
         }
-        let lower = |outer: Option<i128>, inner: Option<i128>| {
-            outer.is_none_or(|outer| inner.is_some_and(|inner| outer <= inner))
-        };
         let (outer, inner) = (self.range, other.range);
         other.whole
             && (self.maybe_nan || !other.maybe_nan)
             && (inner.is_empty()
-                || (lower(outer.lo, inner.lo)
-                    && lower(outer.hi.map(|hi| -hi), inner.hi.map(|hi| -hi))))
+                || (outer
+                    .lo
+                    .is_none_or(|end| inner.lo.is_some_and(|lo| end <= lo))
+                    && outer
+                        .hi
+                        .is_none_or(|end| inner.hi.is_some_and(|hi| hi <= end))))
     }
 
     /// The value of `a + b`; adding opposite infinities gives `NaN`.
@@ -516,6 +508,9 @@ impl Value {
 /// `None` for the whole state means the point is unreachable; `None` for one
 /// candidate means it holds no value yet on any path reaching the point.
 type State = Option<Vec<Option<Value>>>;
+
+/// Per local, the range of all its values.
+type Hulls = HashMap<LocalId, Interval>;
 
 /// Each candidate's definition sites.
 type Definitions = HashMap<LocalId, Vec<Definition>>;
@@ -731,8 +726,7 @@ struct Plan {
 impl Plan {
     /// Decides what to retype, and checks it (see [`check`]).
     fn new(
-        locals: &[LocalDecl],
-        blocks: &[BasicBlock],
+        body: &BodyMut<'_>,
         types: &TypeInterner,
         prepared: &Prepared,
         solution: &Solution,
@@ -742,6 +736,7 @@ impl Plan {
             widths: HashMap::new(),
             forms: Forms::new(),
         };
+        let (locals, blocks) = (body.locals.as_slice(), body.blocks.as_slice());
         let Prepared {
             candidates,
             definitions,
@@ -771,10 +766,9 @@ impl Plan {
             &analysis.reverse_post_order(),
         );
         let stepped = stepped_locals(blocks, definitions, &depths);
-        let lengths = compared_lengths(blocks, candidates, definitions, &accepted);
+        let lengths = compared_lengths(blocks, definitions, &accepted);
         let widths = choose_widths(
             blocks,
-            candidates,
             &accepted,
             &hulls,
             &Definers {
@@ -807,9 +801,9 @@ impl Plan {
         body: BodyMut<'_>,
         quotients: &Quotients,
         parameters: &ParameterWidths,
-        float: TypeId,
         types: &mut TypeInterner,
     ) -> bool {
+        let float = types.intern(Type::Float);
         let BodyMut { locals, blocks, .. } = body;
         let calls_retyped = blocks.iter().any(|block| {
             matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Static(callee, _), args, .. })
@@ -854,7 +848,7 @@ impl Plan {
             rewriter.rewrite_block(index, block, &divided);
         }
         for (local, ty) in retyped {
-            if let Some(decl) = locals.get_mut(local.0 as usize) {
+            if let Some(decl) = locals.get_mut(local.index()) {
                 decl.ty = ty;
             }
         }
@@ -959,7 +953,6 @@ fn useful_locals(
 /// (see [`operations::is_integer_definition`]); its type is not known here.
 fn compared_lengths(
     blocks: &[BasicBlock],
-    candidates: &Candidates,
     definitions: &Definitions,
     accepted: &LocalSet,
 ) -> LocalSet {
@@ -988,7 +981,7 @@ fn compared_lengths(
     for block in blocks {
         for statement in &block.statements {
             if let Statement::Assign { value, .. } = statement
-                && accepted_comparison(value, candidates, accepted).is_some()
+                && accepted_comparison(value, accepted).is_some()
             {
                 continue;
             }
@@ -1016,6 +1009,14 @@ fn compared_lengths(
     lengths
 }
 
+/// What the statement at `site` assigns.
+fn defined_value(blocks: &[BasicBlock], site: Definition) -> Option<&Rvalue> {
+    match blocks.get(site.block)?.statements.get(site.statement)? {
+        Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => Some(value),
+        Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => None,
+    }
+}
+
 /// Candidates defined at least once as `a + b` or `a - b` inside a loop. Outside
 /// one, a sum counts nothing: `x = -7; ..; return x + 6` is no counter.
 fn stepped_locals(
@@ -1029,20 +1030,11 @@ fn stepped_locals(
             sites.iter().any(|site| {
                 depths.get(site.block).is_some_and(|depth| *depth > 0)
                     && matches!(
-                        &blocks[site.block].statements[site.statement],
-                        Statement::Assign {
-                            value: Rvalue::Binary {
-                                op: BinOp::Add | BinOp::Sub,
-                                ..
-                            },
+                        defined_value(blocks, *site),
+                        Some(Rvalue::Binary {
+                            op: BinOp::Add | BinOp::Sub,
                             ..
-                        } | Statement::AssignPlace {
-                            value: Rvalue::Binary {
-                                op: BinOp::Add | BinOp::Sub,
-                                ..
-                            },
-                            ..
-                        }
+                        })
                     )
             })
         })
@@ -1370,20 +1362,29 @@ impl Analysis<'_> {
             | Statement::StorageLive(_) => return,
         };
         if let Some(&position) = self.candidates.index.get(&dest) {
-            state[position] = self.evaluate(value, state).map(|(value, _)| value);
+            let given = self.evaluate(value, state).map(|(result, _)| result);
+            if let Some(slot) = state.get_mut(position) {
+                *slot = given;
+            }
         }
     }
 
     /// Value of an integer definition form under `state`, and the integer code
     /// that computes it; `None` while an operand holds nothing yet.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "of any other definition nothing is known"
+    )]
     fn evaluate(&self, value: &Rvalue, state: &[Option<Value>]) -> Option<(Value, Form)> {
         if let Some(quotient) = operations::rounded_quotient(value, self.quotients) {
             let dividend = self.operand_value(&quotient.lhs, state)?.whole_range();
             let divisor = self.operand_value(&quotient.rhs, state)?.whole_range();
-            let range = dividend.zip(divisor).and_then(|(a, b)| a.quotient(b));
+            let quotient_range = dividend.zip(divisor).and_then(|(a, b)| a.quotient(b));
             // `| 0` cuts a quotient that is no int32, and rounding does not.
             let cuts = matches!(value, Rvalue::Binary { .. });
-            if let Some(range) = range.filter(|range| !cuts || range.is_within(Range::INT32)) {
+            if let Some(range) =
+                quotient_range.filter(|whole| !cuts || whole.is_within(Range::INT32))
+            {
                 return Some((Value::whole(range), Form::Quotient));
             }
         }
@@ -1653,7 +1654,7 @@ impl Analysis<'_> {
         &self,
         entry_states: &[State],
         definitions: &Definitions,
-    ) -> (HashMap<LocalId, Interval>, Forms) {
+    ) -> (Hulls, Forms) {
         let mut forms = Forms::new();
         // Each block is swept once, stopping at its definitions in statement
         // order: replaying the prefix per definition is quadratic in a long block.
@@ -1685,9 +1686,9 @@ impl Analysis<'_> {
                 swept = statement;
                 values[position][ordinal] = Some(match &statements[statement] {
                     Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                        self.evaluate(value, &state).map(|(value, form)| {
+                        self.evaluate(value, &state).map(|(result, form)| {
                             forms.insert(Definition { block, statement }, form);
-                            value
+                            result
                         })
                     }
                     Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => None,
@@ -1831,7 +1832,7 @@ const fn negate(op: BinOp) -> BinOp {
 fn accepted_locals(
     blocks: &[BasicBlock],
     definitions: &Definitions,
-    hulls: &HashMap<LocalId, Interval>,
+    hulls: &Hulls,
     quotients: &Quotients,
     forms: &mut Forms,
 ) -> HashSet<LocalId> {
@@ -1844,9 +1845,7 @@ fn accepted_locals(
         let mut rejected: Vec<LocalId> = Vec::new();
         for local in &accepted {
             for site in definitions.get(local).into_iter().flatten() {
-                let (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }) =
-                    &blocks[site.block].statements[site.statement]
-                else {
+                let Some(value) = defined_value(blocks, *site) else {
                     continue;
                 };
                 let form = forms
@@ -1907,9 +1906,8 @@ fn union(parents: &mut HashMap<LocalId, LocalId>, left: LocalId, right: LocalId)
 /// nor [`profitable`] are left out.
 fn choose_widths(
     blocks: &[BasicBlock],
-    candidates: &Candidates,
     accepted: &HashSet<LocalId>,
-    hulls: &HashMap<LocalId, Interval>,
+    hulls: &Hulls,
     definers: &Definers<'_>,
     [indexed, reassigned, stepped, lengths]: [&HashSet<LocalId>; 4],
 ) -> HashMap<LocalId, IntWidth> {
@@ -1962,7 +1960,7 @@ fn choose_widths(
                 }
                 continue;
             }
-            if let Some((lhs, rhs)) = accepted_comparison(value, candidates, accepted) {
+            if let Some((lhs, rhs)) = accepted_comparison(value, accepted) {
                 let locals: Vec<LocalId> = [&lhs, &rhs]
                     .into_iter()
                     .filter_map(Operand::local)
@@ -1972,7 +1970,7 @@ fn choose_widths(
                 }
                 let negative_constant = [&lhs, &rhs].into_iter().any(|operand| {
                     matches!(operand, Operand::Const(constant)
-                        if integral_constant(constant).is_some_and(|value| value < 0))
+                        if integral_constant(constant).is_some_and(|number| number < 0))
                 });
                 if negative_constant {
                     signed_members.extend(locals);
@@ -2120,29 +2118,21 @@ fn profitable(
 ///
 /// Both sides must be accepted locals or integral constants, and at least one
 /// side an accepted local.
-fn accepted_comparison(
-    value: &Rvalue,
-    candidates: &Candidates,
-    accepted: &HashSet<LocalId>,
-) -> Option<(Operand, Operand)> {
+fn accepted_comparison(value: &Rvalue, accepted: &HashSet<LocalId>) -> Option<(Operand, Operand)> {
     let Rvalue::Binary { op, lhs, rhs } = value else {
         return None;
     };
-    if !is_comparison(*op)
-        || !is_integer_operand(lhs, candidates)
-        || !is_integer_operand(rhs, candidates)
-    {
-        return None;
-    }
-    let side_ok = |operand: &Operand| {
-        operand
+    let is_integer = |operand: &Operand| match operand {
+        Operand::Const(constant) => integral_constant(constant).is_some(),
+        Operand::Copy(_) | Operand::Move(_) => operand
             .local()
-            .is_none_or(|local| accepted.contains(&local))
+            .is_some_and(|local| accepted.contains(&local)),
     };
     let any_local = [lhs, rhs]
         .into_iter()
         .any(|operand| operand.local().is_some());
-    (side_ok(lhs) && side_ok(rhs) && any_local).then(|| (lhs.clone(), rhs.clone()))
+    (is_comparison(*op) && is_integer(lhs) && is_integer(rhs) && any_local)
+        .then(|| (lhs.clone(), rhs.clone()))
 }
 
 /// The divisions that the statements which round them now do themselves.
@@ -2154,15 +2144,13 @@ fn divided_quotients(
 ) -> HashSet<Definition> {
     let mut divided = HashSet::new();
     for (site, form) in forms {
-        let statement = blocks
+        let is_kept = blocks
             .get(site.block)
-            .and_then(|block| block.statements.get(site.statement));
+            .and_then(|block| block.statements.get(site.statement)?.defs())
+            .is_some_and(&is_retyped);
         if *form == Form::Quotient
-            && let Some(
-                statement
-                @ (Statement::Assign { value, .. } | Statement::AssignPlace { value, .. }),
-            ) = statement
-            && statement.defs().is_some_and(&is_retyped)
+            && is_kept
+            && let Some(value) = defined_value(blocks, *site)
             && let Some(quotient) = operations::rounded_quotient(value, quotients)
         {
             divided.insert(Definition {
@@ -2330,8 +2318,8 @@ impl Rewriter<'_> {
                         return;
                     }
                     *source = op;
-                    if let Some(count) = count {
-                        *rhs = Operand::Const(Constant::Int(count));
+                    if let Some(bits) = count {
+                        *rhs = Operand::Const(Constant::Int(bits));
                     }
                     if width == IntWidth::Usize {
                         subtract_negative_constant(source, lhs, rhs);
@@ -2355,8 +2343,8 @@ impl Rewriter<'_> {
                         };
                         self.temporary(width, word, prelude)
                     };
-                    if let Some(count) = count {
-                        *rhs = Operand::Const(Constant::Int(count));
+                    if let Some(bits) = count {
+                        *rhs = Operand::Const(Constant::Int(bits));
                     }
                 }
             }
@@ -2400,18 +2388,22 @@ impl Rewriter<'_> {
             return;
         }
         let is_shift = matches!(op, BinOp::Shl | BinOp::Shr);
-        let lhs = self.int32_operand(lhs, operations::int32_constant, prelude);
-        let rhs = if is_shift {
+        let word = self.int32_operand(lhs, operations::int32_constant, prelude);
+        let other = if is_shift {
             self.int32_operand(rhs, operations::shift_count, prelude)
         } else {
             self.int32_operand(rhs, operations::int32_constant, prelude)
         };
-        let (Some(lhs), Some(rhs)) = (lhs, rhs) else {
+        let Some((left, right)) = word.zip(other) else {
             debug_assert!(false, "an integer operand has no 32 bits");
             self.rewrite_rvalue(value, prelude);
             return;
         };
-        let wrapped = Rvalue::Binary { op: *op, lhs, rhs };
+        let wrapped = Rvalue::Binary {
+            op: *op,
+            lhs: left,
+            rhs: right,
+        };
         *value = Rvalue::PrimitiveCast {
             op: PrimitiveCastOp::ToInt32,
             operand: self.temporary(IntWidth::I32, wrapped, prelude),
@@ -2422,7 +2414,7 @@ impl Rewriter<'_> {
     fn int32_operand(
         &mut self,
         operand: &Operand,
-        constant: fn(&Constant) -> Option<Constant>,
+        constant: operations::Low,
         prelude: &mut Vec<Statement>,
     ) -> Option<Operand> {
         if let Operand::Const(value) = operand {
@@ -2609,6 +2601,10 @@ fn constant_result(value: &Rvalue, form: Form, quotients: &Quotients) -> Option<
 }
 
 /// Writes `a + -1` as `a - 1`, and `a - -1` as `a + 1`, for a type without a sign.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "no other operator takes a constant's sign"
+)]
 fn subtract_negative_constant(op: &mut BinOp, lhs: &mut Operand, rhs: &mut Operand) {
     let opposite = match op {
         BinOp::Add => BinOp::Sub,
@@ -3040,8 +3036,7 @@ mod tests {
         let parameter = |source: String| {
             let output = optimized(&source);
             let line = output.lines().find(|line| line.contains(" param at: "));
-            line.unwrap_or_else(|| panic!("no parameter in:\n{output}"))
-                .to_owned()
+            line.unwrap_or_default().to_owned()
         };
         assert!(
             parameter(format!("{private}\n{call}\n")).ends_with("usize"),

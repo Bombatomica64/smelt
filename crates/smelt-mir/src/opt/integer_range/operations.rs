@@ -88,34 +88,43 @@ pub(super) const fn is_bit_operation(op: BinOp) -> bool {
 
 /// The value of `left op right`, and its form when both operands are integers.
 pub(super) fn binary(op: BinOp, left: Value, right: Value) -> (Value, Form) {
-    let (a, b) = (left.whole_range(), right.whole_range());
-    let direct = |op| Form::Direct { op, count: None };
+    let (lhs, rhs) = (left.whole_range(), right.whole_range());
+    let direct = |written| Form::Direct {
+        op: written,
+        count: None,
+    };
     let proven = |range: Option<Range>| range.map_or_else(Value::any, Value::whole);
-    let both = a.zip(b);
+    let both = lhs.zip(rhs);
     match op {
         BinOp::Add => (left.add(right), direct(op)),
         BinOp::Sub => (left.sub(right), direct(op)),
-        BinOp::Mul => (proven(both.and_then(|(a, b)| a.product(b))), direct(op)),
-        BinOp::Rem => (proven(both.and_then(|(a, b)| a.remainder(b))), direct(op)),
+        BinOp::Mul => (
+            proven(both.and_then(|(one, other)| one.product(other))),
+            direct(op),
+        ),
+        BinOp::Rem => (
+            proven(both.and_then(|(dividend, divisor)| dividend.remainder(divisor))),
+            direct(op),
+        ),
         BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => {
-            let range = bitwise(op, a, b);
+            let range = bitwise(op, lhs, rhs);
             // An `i64` holds an int32 with its sign, and a mask that is not
             // negative drops every bit in which a wider integer differs.
-            let int32s = both.is_some_and(|(a, b)| {
-                (a.is_within(Range::INT32) && b.is_within(Range::INT32))
+            let int32s = both.is_some_and(|(one, other)| {
+                (one.is_within(Range::INT32) && other.is_within(Range::INT32))
                     || (op == BinOp::BitAnd && range.lo >= 0)
             });
             (Value::whole(range), bits_form(both, int32s, direct(op)))
         }
         BinOp::IMul => {
-            let range = both.map_or(Range::INT32, |(a, b)| a.wrapping_product(b));
-            let exact = both.and_then(|(a, b)| a.product(b)) == Some(range);
+            let range = both.map_or(Range::INT32, |(one, other)| one.wrapping_product(other));
+            let exact = both.and_then(|(one, other)| one.product(other)) == Some(range);
             (
                 Value::whole(range),
                 bits_form(both, exact, direct(BinOp::Mul)),
             )
         }
-        BinOp::Shl | BinOp::Shr | BinOp::UShr => shift(op, a, b),
+        BinOp::Shl | BinOp::Shr | BinOp::UShr => shift(op, lhs, rhs),
         BinOp::Div
         | BinOp::Eq
         | BinOp::StrictEq
@@ -136,7 +145,7 @@ pub(super) fn binary(op: BinOp, left: Value, right: Value) -> (Value, Form) {
 
 /// `direct` where it is right, else the form that wraps; integers beyond 2^53
 /// and other numbers are left to JavaScript's own operator.
-fn bits_form(both: Option<(Range, Range)>, is_direct: bool, direct: Form) -> Form {
+const fn bits_form(both: Option<(Range, Range)>, is_direct: bool, direct: Form) -> Form {
     match both {
         Some(_) if is_direct => direct,
         Some(_) => Form::Int32,
@@ -145,37 +154,39 @@ fn bits_form(both: Option<(Range, Range)>, is_direct: bool, direct: Form) -> For
 }
 
 /// The range of `&`, `|` or `^`.
-fn bitwise(op: BinOp, a: Option<Range>, b: Option<Range>) -> Range {
+fn bitwise(op: BinOp, left: Option<Range>, right: Option<Range>) -> Range {
     if op == BinOp::BitAnd {
-        return Range::masked(a, b);
+        return Range::masked(left, right);
     }
-    a.zip(b).map_or(Range::INT32, |(a, b)| a.either_bits(b))
+    left.zip(right)
+        .map_or(Range::INT32, |(one, other)| one.either_bits(other))
 }
 
 /// The value and the form of a shift.
-fn shift(op: BinOp, a: Option<Range>, b: Option<Range>) -> (Value, Form) {
-    let constant = b.filter(|count| count.lo == count.hi).map(|count| count.lo);
-    let count = constant.and_then(|count| i64::try_from(count.rem_euclid(32)).ok());
+fn shift(op: BinOp, shifted: Option<Range>, by: Option<Range>) -> (Value, Form) {
+    let constant = by.filter(|bits| bits.lo == bits.hi).map(|bits| bits.lo);
+    let count = constant.and_then(|bits| i64::try_from(bits.rem_euclid(32)).ok());
     // Rust shifts by the count itself, so an unknown one has to be below 32.
-    let fits = count.is_some() || b.is_some_and(|count| count.lo >= 0 && count.hi < 32);
+    let fits = count.is_some() || by.is_some_and(|bits| bits.lo >= 0 && bits.hi < 32);
     let source = if op == BinOp::UShr {
         Range::UINT32
     } else {
         Range::INT32
     };
-    let unwrapped = a.filter(|value| value.is_within(source));
+    let unwrapped = shifted.filter(|value| value.is_within(source));
     if op == BinOp::Shl {
-        let range = a
-            .zip(constant)
-            .map_or(Range::INT32, |(value, count)| value.shifted_left(count));
-        let exact = a
-            .zip(constant)
-            .is_some_and(|(value, count)| Some(range) == value.product(Range::power_of_two(count)));
-        let form = bits_form(a.zip(b), exact, Form::Direct { op, count });
-        return (Value::whole(range), form);
+        let known = shifted.zip(constant);
+        let result = known.map_or(Range::INT32, |(value, bits)| value.shifted_left(bits));
+        let exact = known
+            .is_some_and(|(value, bits)| Some(result) == value.product(Range::power_of_two(bits)));
+        let direct = Form::Direct { op, count };
+        return (
+            Value::whole(result),
+            bits_form(shifted.zip(by), exact, direct),
+        );
     }
     let range = unwrapped.unwrap_or(source).shifted_right(constant);
-    let form = match (a.zip(b), unwrapped) {
+    let form = match (shifted.zip(by), unwrapped) {
         (None, _) => Form::Number,
         (Some(_), Some(_)) if fits => Form::Direct {
             op: BinOp::Shr,
@@ -257,8 +268,8 @@ pub(super) fn quotients(blocks: &[BasicBlock], locals: &[LocalDecl]) -> Quotient
                 stops
             });
             let mut is_read = false;
-            if let Some(reader) = reader {
-                reader.read_locals(|local| is_read |= local == *dest);
+            if let Some(first) = reader {
+                first.read_locals(|local| is_read |= local == *dest);
             }
             if is_read {
                 found.insert(
@@ -301,6 +312,10 @@ pub(super) fn rounded_quotient<'body>(
 /// Whether `value` defines an integer whenever its operands' ranges prove it. A
 /// function keeps its parameter count as an `f64`, so the length of one of
 /// `functions` is none.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "nothing else gives a whole number by a rule of this module"
+)]
 pub(super) fn is_integer_definition(
     value: &Rvalue,
     candidates: &Candidates,
@@ -327,6 +342,10 @@ pub(super) fn is_integer_definition(
 }
 
 /// A well-typed form for a definition that never runs, so has no ranges.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every definition without an operator is a plain one"
+)]
 pub(super) fn unreached_form(value: &Rvalue, quotients: &Quotients) -> Form {
     match value {
         Rvalue::Binary { op, .. } if is_bit_operation(*op) => Form::Number,
@@ -347,8 +366,7 @@ pub(super) fn operands<'body>(
 ) -> Vec<&'body Operand> {
     match (form, value) {
         (Form::Quotient, _) => rounded_quotient(value, quotients)
-            .map(|quotient| vec![&quotient.lhs, &quotient.rhs])
-            .unwrap_or_default(),
+            .map_or_default(|quotient| vec![&quotient.lhs, &quotient.rhs]),
         (_, Rvalue::Binary { lhs, rhs, .. }) => vec![lhs, rhs],
         (_, Rvalue::Use(operand)) => vec![operand],
         _ => Vec::new(),
@@ -366,6 +384,9 @@ pub(super) fn unchanged_operand<'body>(
         && matches!(rhs, Operand::Const(zero) if integral_constant(zero) == Some(0));
     (is_kept && lhs.local().is_some()).then_some(lhs)
 }
+
+/// Which `i32` constant stands for a constant operand of a bit operation.
+pub(super) type Low = fn(&Constant) -> Option<Constant>;
 
 /// The integer constant for the low 32 bits of `constant`, as an `i32` holds them.
 pub(super) fn int32_constant(constant: &Constant) -> Option<Constant> {
