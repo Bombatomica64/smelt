@@ -1215,8 +1215,8 @@ pub(crate) fn record_field_type(
 
 /// The `typeof` spelling every present value of `ty` has, when the type alone
 /// decides it. `None` leaves the question to the value: an erased, generic,
-/// optional or union type, a future, and a record that carries a call
-/// signature. The emitter and the runtime-demand scan both ask here, so a
+/// optional or union type, a future, a type with no storage of its own, and a
+/// record that carries a call signature. The emitter and the runtime-demand scan both ask here, so a
 /// `typeof` written without the erased carrier never demands it, and one that
 /// needs it always does.
 pub(crate) fn fixed_typeof(mir: &Mir, ty: smelt_hir::TypeId) -> Option<&'static str> {
@@ -1233,10 +1233,19 @@ pub(crate) fn fixed_typeof(mir: &Mir, ty: smelt_hir::TypeId) -> Option<&'static 
         {
             return Some(smelt_hir::UnknownKind::Function.typeof_name());
         }
+        // A type with no storage of its own (`Function`, `Object`) holds an
+        // erased value, which may be of any kind.
+        let stored = mir.class_named(*name).is_some()
+            || mir.interface_named(*name).is_some()
+            || mir
+                .symbols
+                .get(*name)
+                .is_some_and(|text| smelt_stdlib::typescript_stdlib_class(text).is_some());
         let call = smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
-        if record_fields(mir, *name)
-            .iter()
-            .any(|field| mir.symbols.get(field.name) == Some(call))
+        if !stored
+            || record_fields(mir, *name)
+                .iter()
+                .any(|field| mir.symbols.get(field.name) == Some(call))
         {
             return None;
         }

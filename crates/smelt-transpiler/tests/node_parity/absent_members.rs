@@ -133,7 +133,8 @@ fn function_records_that_may_be_absent() -> TestResult {
 fn asserted_values_where_read() -> TestResult {
     let program = verified_program("asserted_values_where_read", &[])?;
     ensure(
-        !program.contains("absent after narrowing"),
+        // The two `||` rows unwrap the arm their test chose; nothing else does.
+        program.matches("absent after narrowing").count() == 2,
         format!("an asserted value is unwrapped where it is only read:\n{program}"),
     )
 }
@@ -163,8 +164,11 @@ fn absent_hand_over() -> TestResult {
 #[test]
 fn typeof_optional_values() -> TestResult {
     let program = verified_program("typeof_optional_values", &[])?;
+    let (_, written) = program
+        .split_once("@smelt:prelude-end")
+        .ok_or_else(|| std::io::Error::other("the program has no prelude mark"))?;
     ensure(
-        !program.contains("SmeltUnknown"),
-        format!("a `typeof` of a typed optional needs no erased carrier:\n{program}"),
+        !written.contains("smelt_typeof("),
+        format!("a `typeof` of a typed optional is taken of an erased copy:\n{written}"),
     )
 }
