@@ -495,9 +495,11 @@ impl ModuleBuilder<'_> {
         }
         let mut body = Body::new(None, self.expression_span(init));
         let mark = self.speculation_mark(&body);
+        let outer_probe = std::mem::replace(&mut self.probing_initializer_type, true);
         let result = self
             .expression_with_hint(init, &mut body, None)
             .map(|expr| Self::expr_ty(&body, expr));
+        self.probing_initializer_type = outer_probe;
         self.roll_back_to(mark, &mut body);
         result
     }

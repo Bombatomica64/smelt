@@ -50,6 +50,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             scope: LocalScope::default(),
             module_globals: HashMap::new(),
             ambient_value_declarations: HashSet::new(),
+            probing_initializer_type: false,
             mutable_global_items: HashMap::new(),
             items: HashMap::new(),
             imports: ImportScope::default(),

@@ -2434,6 +2434,13 @@ impl ModuleBuilder<'_> {
             && !self.ambient_value_declarations.contains(name)
             && self.imports.import_source(name).is_none()
         {
+            if self.probing_initializer_type {
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::UnmodeledImport,
+                    ty,
+                    span: self.span(start, end),
+                }));
+            }
             return Err(SmeltError::unsupported(
                 self.span(start, end),
                 format!(

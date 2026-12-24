@@ -17,8 +17,8 @@ import "./wrapped.ts";
 import "./receivers.ts";
 import { later } from "./self_named.ts";
 import "./blocks.ts";
-import { ping } from "./ping.ts";
-console.log(ping(3), ping(4));
+import { serve } from "./ping.ts";
+console.log(serve(3), serve(4));
 // Arrows called above their declaration: exported, inferred, from a method, async.
 const asyncA = async (n: number): Promise<number> => (n === 0 ? 0 : (await asyncB(n - 1)) + 1);
 const asyncB = async (n: number): Promise<number> => (n === 0 ? 0 : (await asyncA(n - 1)) + 10);

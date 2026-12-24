@@ -35,9 +35,9 @@ fn module_functions_match_node() -> TestResult {
         ],
     )?;
     // Recursion through an import cycle is a call of a plain function.
-    let ping = generated_fn(&program, "ping")?;
+    let serve = generated_fn(&program, "serve")?;
     ensure(
-        ping.contains("n: f64) -> JsString") && ping.contains("pong("),
-        format!("an exported arrow of a cycle is not a function:\n{ping}"),
+        serve.contains("n: f64) -> JsString") && serve.contains("rally("),
+        format!("an exported arrow of a cycle is not a function:\n{serve}"),
     )
 }

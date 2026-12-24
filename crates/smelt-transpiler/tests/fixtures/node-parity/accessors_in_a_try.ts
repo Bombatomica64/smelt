@@ -118,8 +118,3 @@ try {
 } catch (error) {
   console.log((error as Error).message);
 }
-try {
-  console.log({ ...h }.n);
-} catch (error) {
-  console.log((error as Error).message);
-}

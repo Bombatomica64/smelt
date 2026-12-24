@@ -201,3 +201,18 @@ fn a_write_into_a_tuple_inside_a_constant_is_a_build_error() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: the object `Object.freeze`, `Object.seal` answers for
+/// a literal refuses its writes where an annotation, an assertion, a parameter or
+/// a return type names its type.
+///
+/// Type preservation, on the same source: the literal is built as that record,
+/// with no dictionary between them.
+#[test]
+fn frozen_literals_keep_their_level_at_a_named_type() -> TestResult {
+    let program = verified_program("frozen_literals", &[])?;
+    ensure(
+        !program.contains("__smelt_integrity_target: SmeltRecord<"),
+        format!("a frozen literal is built as a dictionary:\n{program}"),
+    )
+}

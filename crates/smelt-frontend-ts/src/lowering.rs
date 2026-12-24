@@ -1380,6 +1380,10 @@ struct ModuleBuilder<'ctx> {
     /// ambient-global resolution path FIRST and only fall back to the declared
     /// type when the target profile models no such global.
     ambient_value_declarations: HashSet<String>,
+    /// Whether an initializer is lowered only for its type
+    /// (`infer_module_global_initializer_type`), before the module's bindings
+    /// have their slots: a binding it reads answers its recorded type.
+    probing_initializer_type: bool,
     /// Module-level `let`/`var` bindings lifted to mutable globals, mapped to
     /// their HIR item id. Reads of these names lower to `GlobalGet` and writes
     /// to `GlobalSet` instead of the const-inline or local-assignment paths.

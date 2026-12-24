@@ -11,7 +11,7 @@ use crate::verified_program;
 fn inferred_class_instances() -> TestResult {
     let program = verified_program("inferred_class_instances", &[])?;
     ensure(
-        program.contains("Stack<f64>") && program.contains("Pair<String, f64>"),
+        program.contains("Stack<f64>") && program.contains("Pair<JsString, f64>"),
         format!("a module variable lost its type arguments:\n{program}"),
     )
 }
@@ -31,7 +31,7 @@ fn enum_values() -> TestResult {
 fn entry_literals() -> TestResult {
     let program = verified_program("entry_literals", &[])?;
     ensure(
-        program.contains("SmeltMap<String, Item>") || program.contains("<String, Item"),
+        program.contains("SmeltJsMap<JsString, Item>"),
         format!("the map does not hold records:\n{program}"),
     )
 }
