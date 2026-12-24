@@ -252,7 +252,7 @@ impl ModuleBuilder<'_> {
     fn unannotated_global_type(
         &mut self,
         init: &Expression<'_>,
-        binding: &oxc::ast::ast::BindingIdentifier<'_>,
+        binding: &BindingIdentifier<'_>,
     ) -> smelt_hir::TypeId {
         if let Ok(ty) = self.infer_module_global_literal_type(init, binding) {
             return ty;

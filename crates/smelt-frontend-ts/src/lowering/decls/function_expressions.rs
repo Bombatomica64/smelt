@@ -503,9 +503,9 @@ impl ModuleBuilder<'_> {
         }
         let closure = lowered?;
         let ty = Self::expr_ty(body, closure);
-        let bind = |local, local_ty, value, body: &mut Body| {
-            let pat = body.push_pattern(Pattern::Binding(local));
-            body.push_stmt_to_block(
+        let bind = |local, local_ty, value, arena: &mut Body| {
+            let pat = arena.push_pattern(Pattern::Binding(local));
+            arena.push_stmt_to_block(
                 block,
                 Stmt::Let {
                     pat,
@@ -538,7 +538,9 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         });
-        body.blocks[block.0 as usize].tail = Some(tail);
+        if let Some(entry) = body.block_at_mut(block) {
+            entry.tail = Some(tail);
+        }
         Ok(body.push_expr(Expr {
             kind: ExprKind::Block(block),
             ty,
