@@ -19,3 +19,14 @@ fn an_int_in_a_float_slot_is_the_float() -> TestResult {
         "an `int` past the range of a `float` rounds to infinity",
     )
 }
+
+/// The same where the `float` is an arm of the slot's union and the `int` one of
+/// the value's: each arm goes where the slot declares it.
+#[test]
+fn an_int_arm_in_a_float_union_is_the_float() -> TestResult {
+    let sources = verified_difference("int_in_a_float_union")?;
+    ensure(
+        !sources.contains("\"number | string\", \"number\""),
+        "an `int` arm throws where the slot declares `float`",
+    )
+}
