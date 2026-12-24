@@ -186,8 +186,8 @@ what is traced; everything else stays exactly as before (byte-identical output).
   of an erased object, and a record field the program can write after something points to the record.
   `cycle_collection/late_writes.rs` decides the last one for the whole program, by the field's name in every
   record, because the write may go through a base class, an interface or an erased view. A write whose field is
-  known only at run time (`x[k] = v`, `Object.assign` into a record, a property definition) makes every field
-  late, and so does every use of `this` in a constructor that may keep it, for that constructor's writes.
+  known only at run time (`x[k] = v`, `Object.assign` through an erased view, a property definition) makes
+  every field late. A constructor's own writes are late when it uses `this` in a way that may keep it.
 * **Cyclic** = a strongly connected component of that graph (or a self-edge) with a late edge inside it: early
   references alone always lead to older values and form no cycle. `proofs/src/Cycle.antt` proves both
   (`early_only`, `plain_sound`), and the shared cases are `proofs/cases/cycles.json`. A binary tree whose nodes
