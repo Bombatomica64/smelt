@@ -120,7 +120,7 @@ impl Claims<'_> {
             let hull = self.hulls.get(local)?;
             self.definitions.get(local)?.iter().find_map(|site| {
                 let entry = self.states.get(site.block)?.clone()?;
-                let mut known = analysis.known(site.block, entry, self.related);
+                let mut known = Known::at(site.block, entry, self.related);
                 let statements = &analysis.blocks.get(site.block)?.statements;
                 for earlier in statements.get(..site.statement)? {
                     analysis.advance(earlier, &mut known, self.related);

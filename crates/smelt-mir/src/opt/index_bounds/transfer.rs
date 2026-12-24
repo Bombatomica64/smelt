@@ -25,16 +25,16 @@
 //!
 //! A statement is *neutral* when it can neither run source code nor change any
 //! list's length: a copy, a constant, `+ - * / % < ...` and unary operators on
-//! primitive operands, `len`, a primitive cast, a fresh list literal, an element
+//! primitive operands, rounding, `len`, a primitive cast, a fresh list literal, an element
 //! read of a list. Anything else is *opaque*, `xs.length = n` included. A store
 //! `xs[i] = v` does what `v` does, and then writes: in place where the index is
 //! proven in bounds, which changes no length, and otherwise it is opaque, since a
 //! write at the end or past it grows the list. An opaque statement forgets
-//! the length of every list that is not *confined* and of every list it
-//! mentions. A confined list (`list_escape`: one local names its buffer
-//! for its whole lifetime and no handle leaves the frame) can only change
-//! length through a statement that names it, so an opaque statement that does
-//! not name it cannot reach it. Calls, awaits and the unknown-variant default
+//! the length of every list that is not *confined* and of every list it is
+//! given (`xs[i]` gives the element, not `xs`). A confined list (`list_escape`:
+//! one local names its buffer, and no handle leaves the frame before a move of
+//! that local, its last use) can only change length through a statement that
+//! names it, so an opaque statement that does not name it cannot reach it. Calls, awaits and the unknown-variant default
 //! fall in "opaque"; a newly added `Rvalue` variant is opaque until listed.
 //!
 //! Integer definitions: `x = c`, `x = y`, `x = a ± b` and `x = len xs` say what
@@ -51,7 +51,8 @@
 //! `else` edge. `a < b` becomes `a - b <= -1`: both sides are integers, so the
 //! strict inequality and the shifted one agree. `a != b` adds `a < b` where
 //! `a <= b` is known, and the same the other way round. An integer tested by
-//! itself (`!xs.length`) is compared with 0. Unproven `number` operands never
+//! itself (`!xs.length`) is compared with 0. A test of `a && b` says what both say
+//! where it holds, and one of `a || b` where it does not. Unproven `number` operands never
 //! produce a fact.
 //!
 //! `a && b` is computed into a flag that a block of its own tests. An edge into
@@ -633,15 +634,18 @@ impl Vars {
         match value {
             Rvalue::Use(operand) => self.is_neutral_read(operand),
             Rvalue::Binary { lhs, rhs, .. } => self.is_primitive(lhs) && self.is_primitive(rhs),
-            Rvalue::Unary { operand, .. } | Rvalue::PrimitiveCast { operand, .. } => {
-                self.is_primitive(operand)
-            }
+            Rvalue::Unary { operand, .. }
+            | Rvalue::PrimitiveCast { operand, .. }
+            | Rvalue::NumericAbs { operand }
+            | Rvalue::NumericRound { operand, .. }
+            | Rvalue::NumericPredicate { operand, .. }
+            | Rvalue::NumericUnaryFunc { operand, .. } => self.is_primitive(operand),
             // A fresh list, or an error; no getter runs.
             Rvalue::ListFromLength { length, .. } | Rvalue::ArrayLength { length } => {
                 self.is_primitive(length)
             }
             // The `Vec` or string length; no getter runs.
-            Rvalue::Len { operand } => operand
+            Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } => operand
                 .local()
                 .is_some_and(|local| self.lists.contains(&local) || self.is_primitive(operand)),
             // A fresh buffer: storing elements resizes nothing that exists.
@@ -823,11 +827,9 @@ impl Vars {
         if self.is_neutral(value) {
             return Ok(());
         }
-        let mut mentioned = HashSet::new();
-        value.read_locals(|local| {
-            mentioned.insert(local);
-        });
-        self.forget_lengths(facts, &mentioned)
+        let mut given = HashSet::new();
+        value.reads(|operand| add_given(operand, &mut given));
+        self.forget_lengths(facts, &given)
     }
 
     /// Applies the rest of a statement whose value is computed.
@@ -859,22 +861,16 @@ impl Vars {
     pub(super) fn apply_terminator(&self, terminator: &Terminator, facts: &mut Facts) -> Reached {
         match terminator {
             Terminator::Call { dest, unwind, .. } | Terminator::Await { dest, unwind, .. } => {
-                let mut mentioned = HashSet::new();
-                terminator.reads(|operand| {
-                    operand.read_locals(&mut |local| {
-                        mentioned.insert(local);
-                    });
-                });
+                let mut given = HashSet::new();
+                terminator.reads(|operand| add_given(operand, &mut given));
                 if let Terminator::Call {
                     callee: crate::Callee::Op(op, _),
                     ..
                 } = terminator
                 {
-                    op.read_locals(|local| {
-                        mentioned.insert(local);
-                    });
+                    op.reads(|operand| add_given(operand, &mut given));
                 }
-                self.forget_lengths(facts, &mentioned)?;
+                self.forget_lengths(facts, &given)?;
                 self.forget_local(facts, *dest)?;
                 unwind
                     .and_then(|handler| handler.exception_local)
@@ -961,7 +957,8 @@ impl Vars {
     /// number of `!`) of two integer operands that nothing after the
     /// comparison in the block redefines, and any local on the way to it must
     /// be out of every closure's reach (`ok = i < n; f(); if (ok)`, where `f`
-    /// sets `ok`); otherwise it says nothing.
+    /// sets `ok`); otherwise it says nothing. Where `a && b` holds, both do, and
+    /// where `a || b` does not, neither does.
     pub(super) fn apply_guard(
         &self,
         block: &BasicBlock,
@@ -969,88 +966,109 @@ impl Vars {
         sense: bool,
         facts: &mut Facts,
     ) -> Reached {
-        let Some((op, lhs, rhs)) = self.guard(block, cond) else {
-            return Ok(());
-        };
-        let tested = if sense { Some(op) } else { op.negated() };
-        let (Some(tested), Some(left), Some(right)) = (tested, self.term(&lhs), self.term(&rhs))
-        else {
-            return Ok(());
-        };
-        let column = left
-            .local
-            .or(right.local)
-            .and_then(|local| self.columns.get(&local));
-        let Some(zone) = column.and_then(|at| facts.zones.get_mut(at.group)) else {
-            return Ok(());
-        };
-        assume_comparison(
-            zone,
-            tested,
-            (self.var(left), left.offset),
-            (self.var(right), right.offset),
-        )
+        let mut tests = Vec::new();
+        self.guards(block, block.statements.len(), cond, sense, &mut tests);
+        tests.into_iter().try_for_each(|(tested, lhs, rhs)| {
+            let (Some(left), Some(right)) = (self.term(&lhs), self.term(&rhs)) else {
+                return Ok(());
+            };
+            let column = left
+                .local
+                .or(right.local)
+                .and_then(|local| self.columns.get(&local));
+            let Some(zone) = column.and_then(|at| facts.zones.get_mut(at.group)) else {
+                return Ok(());
+            };
+            assume_comparison(
+                zone,
+                tested,
+                (self.var(left), left.offset),
+                (self.var(right), right.offset),
+            )
+        })
     }
 
-    /// The comparison a `switch` condition tests, normalized so `true` means `lhs op rhs`.
+    /// Adds to `tests` the comparisons that hold where `cond`, as it is after
+    /// the first `cursor` statements of `block`, is `sense`.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "only a copy, `!` and a comparison define a guard; any other or future Rvalue defines none"
+        reason = "only a copy, `!`, `&&`, `||` and a comparison define a guard; any other or future Rvalue defines none"
     )]
-    fn guard(&self, block: &BasicBlock, cond: &Operand) -> Option<Comparison> {
+    fn guards(
+        &self,
+        block: &BasicBlock,
+        mut cursor: usize,
+        cond: &Operand,
+        mut sense: bool,
+        tests: &mut Vec<Comparison>,
+    ) {
         let statements = &block.statements;
-        let mut target = cond.local()?;
-        let mut negated = false;
-        let mut cursor = statements.len();
-        loop {
-            if self.captured.contains(&target) {
-                return None;
-            }
-            // Whether a statement from `from` on writes one of `compared`.
-            let redefined = |from: usize, compared: &[LocalId]| {
-                statements.iter().skip(from).any(|statement| {
-                    statement
-                        .defs()
-                        .is_some_and(|dest| compared.contains(&dest))
-                })
-            };
+        // Whether a statement from `from` on writes one of `compared`.
+        let redefined = |from: usize, compared: &[LocalId]| {
+            statements.iter().skip(from).any(|statement| {
+                statement
+                    .defs()
+                    .is_some_and(|dest| compared.contains(&dest))
+            })
+        };
+        let mut next = cond.local();
+        while let Some(target) = next.filter(|local| !self.captured.contains(local)) {
             if self.local_term(target, false).is_some() {
                 // An integer is true unless it is 0.
-                if redefined(cursor, &[target]) {
-                    return None;
+                if !redefined(cursor, &[target]) {
+                    let tested = if sense { BinOp::NotEq } else { BinOp::Eq };
+                    let zero = Operand::Const(Constant::Int(0));
+                    tests.push((tested, Operand::Copy(Place::Local(target)), zero));
                 }
-                let tested = if negated { BinOp::Eq } else { BinOp::NotEq };
-                let zero = Operand::Const(Constant::Int(0));
-                return Some((tested, Operand::Copy(Place::Local(target)), zero));
+                return;
             }
-            let (position, value) = last_definition(statements.get(..cursor)?, target)?;
-            match value {
-                Rvalue::Use(operand) => {
-                    target = operand.local()?;
-                    cursor = position;
-                }
+            let Some((position, value)) = statements
+                .get(..cursor)
+                .and_then(|before| last_definition(before, target))
+            else {
+                return;
+            };
+            cursor = position;
+            next = match value {
+                Rvalue::Use(operand) => operand.local(),
                 Rvalue::Unary {
                     op: UnaryOp::Not,
                     operand,
                 } => {
-                    target = operand.local()?;
-                    negated = !negated;
-                    cursor = position;
+                    sense = !sense;
+                    operand.local()
+                }
+                Rvalue::Binary { op, lhs, rhs }
+                    if *op == (if sense { BinOp::And } else { BinOp::Or }) =>
+                {
+                    self.guards(block, position, lhs, sense, tests);
+                    self.guards(block, position, rhs, sense, tests);
+                    return;
                 }
                 Rvalue::Binary { op, lhs, rhs } if op.is_comparison() => {
-                    self.term(lhs)?;
-                    self.term(rhs)?;
                     let compared: Vec<LocalId> =
                         [lhs, rhs].into_iter().filter_map(Operand::local).collect();
-                    if redefined(position.saturating_add(1), &compared) {
-                        return None;
+                    let tested = if sense { Some(*op) } else { op.negated() };
+                    if let Some(tested) = tested
+                        && !redefined(position.saturating_add(1), &compared)
+                    {
+                        tests.push((tested, lhs.clone(), rhs.clone()));
                     }
-                    let tested = if negated { op.negated()? } else { *op };
-                    return Some((tested, lhs.clone(), rhs.clone()));
+                    return;
                 }
-                _ => return None,
-            }
+                _ => return,
+            };
         }
+    }
+}
+
+/// Adds to `given` the locals that `operand` hands to an operation. Of `xs[i]` that
+/// is the element, and no operation on it changes the length of `xs`.
+fn add_given(operand: &Operand, given: &mut HashSet<LocalId>) {
+    if !matches!(operand.place(), Some(Place::Index { .. })) {
+        operand.read_locals(&mut |local| {
+            given.insert(local);
+        });
     }
 }
 

@@ -856,3 +856,83 @@ fn remainder_by_the_length_of_a_list_with_elements_is_in_bounds() {
         0,
     );
 }
+
+/// A list that the function made is its own until the function returns it, so no
+/// callback can cut it before.
+#[test]
+fn list_that_is_returned_is_private_until_then() {
+    let program = |body: &str| {
+        format!(
+            "export function run(xs: number[], f: (zs?: number[]) => void): number[] {{ const m = xs.length; const zs = new Array<number>(m); {body} return zs; }}\n"
+        )
+    };
+    let stores = "for (let i = 0; i < m; i++) { f(); zs[i] = i; }";
+    assert_proven(&program(stores), "run", 1);
+    // The callback has seen `zs`, and may have kept it.
+    assert_proven(&program(&format!("f(zs); {stores}")), "run", 0);
+    assert_proven(
+        &program("for (let i = 0; i < m; i++) { f(zs); zs[i] = i; }"),
+        "run",
+        0,
+    );
+}
+
+/// `a && b` computed as one value says both where it holds, and `a || b`
+/// neither where it does not.
+#[test]
+fn joined_comparison_is_a_guard() {
+    for (test, proven) in [
+        ("const ok = i >= 0 && i < xs.length; if (ok) n += xs[i];", 1),
+        (
+            "const ok = i >= 0 && i < xs.length; if (!ok) continue; n += xs[i];",
+            1,
+        ),
+        (
+            "const no = i < 0 || i >= xs.length; if (no) continue; n += xs[i];",
+            1,
+        ),
+        (
+            "const ok = i >= 0 && i < xs.length; if (!ok) n += xs[i];",
+            0,
+        ),
+        ("const ok = i >= 0 || i < xs.length; if (ok) n += xs[i];", 0),
+        (
+            "const ok = i >= 0 && i < xs.length; ys = xs; ys.pop(); if (ok) n += xs[i];",
+            0,
+        ),
+    ] {
+        assert_marks(
+            &format!("for (let i = -9; i < 9; i++) {{ {test} }}"),
+            proven,
+            0,
+        );
+    }
+}
+
+/// Rounding a number resizes nothing, and an operator on an element of a list
+/// does not have the list.
+#[test]
+fn operators_beside_a_list_keep_its_length() {
+    assert_marks(
+        "let k = n; for (let i = 0; i < xs.length; i++) { k = Math.floor(k / 3); if (Number.isInteger(k)) xs[i] = k; }",
+        0,
+        1,
+    );
+    assert_proven(
+        "export function run(f: (x: unknown) => any): number { const zs: any[] = [f(1), f(2)]; let n = 0; for (let i = 0; i < zs.length; i++) { zs[i] = zs[i] - 1; n += 1; } return n; }\n",
+        "run",
+        2,
+    );
+}
+
+/// How far a counter of a result list gets is how long a list can be, and no
+/// less: a product of two such counters is no exact integer.
+#[test]
+fn product_of_result_counters_stays_a_number() {
+    let text = optimized_function(
+        "export function run(xs: number[]): number { let k = 0; let s = 0; for (let i = 0; i < xs.length; i++) { if (xs[i] > 1) { s = k * k; xs[k++] = s; } } return s; }\n",
+        "run",
+    );
+    assert!(text.contains("user k: usize"), "{text}");
+    assert!(text.contains("user s: Float"), "{text}");
+}

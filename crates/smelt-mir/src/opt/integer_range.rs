@@ -257,7 +257,7 @@ fn retype_program(
     types: &mut TypeInterner,
 ) -> bool {
     for body in &mut bodies {
-        allocated::split_lengths(body, float);
+        allocated::split_lengths(body, types, float);
     }
     let prepared: Vec<Prepared> = bodies
         .iter()
@@ -782,15 +782,16 @@ impl Plan {
         let (mut hulls, mut forms) = analysis.definition_hulls(&solution.states, definitions, None);
         let mut accepted = accepted_locals(blocks, definitions, &hulls, quotients, &mut forms);
         let (indexed, mut reassigned) = useful_locals(blocks, locals, types, definitions);
-        let mut related = None;
-        if related::is_wanted(&indexed, prepared, &accepted)
+        let related = if related::is_wanted(&indexed, prepared, &accepted)
             && let Some(settled) =
                 related::settle(body, types, prepared, &analysis, &solution.states)
             && settled.accepted.len() > accepted.len()
         {
             (hulls, forms, accepted) = (settled.hulls, settled.forms, settled.accepted);
-            related = Some(settled.related);
-        }
+            Some(settled.related)
+        } else {
+            None
+        };
         if accepted.is_empty() {
             return nothing;
         }
@@ -1063,7 +1064,7 @@ fn compared_lengths(
 }
 
 /// The local that gives a new list its length.
-fn allocated_length(value: &Rvalue) -> Option<LocalId> {
+const fn allocated_length(value: &Rvalue) -> Option<LocalId> {
     if let Rvalue::ListFromLength { length, .. }
     | Rvalue::ListWithCapacity {
         capacity: length, ..
@@ -1686,14 +1687,6 @@ impl Analysis<'_> {
         Some(state)
     }
 
-    /// What is known on entry to `block`, where the candidates hold `values`.
-    fn known(&self, block: usize, values: Vec<Option<Value>>, related: Option<&Related>) -> Known {
-        match related {
-            Some(found) => found.on_entry(block, values),
-            None => Known::of(values),
-        }
-    }
-
     /// Applies one statement to what is known.
     fn advance(&self, statement: &Statement, known: &mut Known, related: Option<&Related>) {
         match related {
@@ -1741,7 +1734,7 @@ impl Analysis<'_> {
             let Some(state) = entry_states[block].clone() else {
                 continue;
             };
-            let mut known = self.known(block, state, related);
+            let mut known = Known::at(block, state, related);
             stops.sort_unstable();
             let statements = &self.blocks[block].statements;
             let mut swept = 0;

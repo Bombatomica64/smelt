@@ -56,7 +56,7 @@ use std::collections::HashSet;
 
 use self::flow::{Flow, States};
 use self::transfer::Vars;
-use crate::list_escape::{BodyKey, ListLocalClass, analyze_list_escapes};
+use crate::list_escape::{BodyKey, analyze_list_escapes};
 use crate::{BasicBlock, BlockId, LocalDecl, LocalId, Mir, Statement};
 use smelt_hir::{Language, TypeInterner};
 
@@ -76,12 +76,7 @@ impl InBoundsReads {
                 .map_or_default(|body| {
                     body.locals
                         .iter()
-                        .filter(|fact| {
-                            matches!(
-                                fact.class,
-                                ListLocalClass::LocalImmutable | ListLocalClass::LocalMutated
-                            )
-                        })
+                        .filter(|fact| fact.class.is_frame_owned())
                         .map(|fact| fact.local)
                         .collect()
                 })
@@ -156,6 +151,14 @@ fn mark_body(
     flow::mark(blocks, &vars, &states)
 }
 
+/// What [`Relations`] starts from.
+pub(super) struct Assumed<'body> {
+    /// The locals that the body shares with the one that made it.
+    pub(super) shared: &'body HashSet<LocalId>,
+    /// The `number`s to treat as integers.
+    pub(super) integers: &'body HashSet<LocalId>,
+}
+
 /// How the integers of a body relate, for [`IntegerRange`](super::IntegerRange):
 /// the facts of this pass, about `number`s that are not proven integers yet.
 ///
@@ -169,21 +172,19 @@ pub(super) struct Relations {
 }
 
 impl Relations {
-    /// The facts of a body when `integers` hold integers. The body shares
-    /// `captured` with the one that made it. `None` if there is nothing to relate.
+    /// The facts of a body under `assumed`. `None` if there is nothing to relate.
     pub(super) fn new(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
         entry: BlockId,
         types: &TypeInterner,
-        captured: HashSet<LocalId>,
-        integers: &HashSet<LocalId>,
+        assumed: &Assumed<'_>,
     ) -> Option<Self> {
         let reach = Reach {
             confined: HashSet::new(),
-            captured,
+            captured: assumed.shared.clone(),
         };
-        let vars = Vars::new(locals, blocks, types, reach, integers);
+        let vars = Vars::new(locals, blocks, types, reach, assumed.integers);
         if vars.is_empty() {
             return None;
         }

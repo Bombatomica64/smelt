@@ -29,7 +29,7 @@ fn walk(path: &Value, names: &mut HashMap<String, usize>) -> Option<Equal> {
     }
     for step in path["then"].as_array()? {
         if let Some(copied) = step.get("assign") {
-            if copied[2] != 0 || copied[1] == "zero" {
+            if copied[2] != Value::from(0_i64) || copied[1] == "zero" {
                 return None;
             }
             let (to, from) = (number(&copied[0])?, number(&copied[1])?);
@@ -59,7 +59,9 @@ fn equalities_answer_the_shared_cases() {
         let query = &case["query"];
         let asked = [&query[0], &query[1]]
             .map(|name| name.as_str().and_then(|known| names.get(known)).copied());
-        let (Some(ends), [Some(left), Some(right)], true) = (ends, asked, query[2] == 0) else {
+        let (Some(ends), [Some(left), Some(right)], true) =
+            (ends, asked, query[2] == Value::from(0_i64))
+        else {
             continue;
         };
         let Some(end) = ends.into_iter().reduce(|one, other| one.merge(&other)) else {
@@ -180,6 +182,43 @@ fn a_length_that_a_closure_writes_is_not_followed() {
 fn a_length_less_nothing_is_left_alone() {
     assert_split(
         "export function f(n: number, v: string): string[] { const out = new Array<string>(n); for (let i = n - 0; i >= 0; i--) { if (v) { out[i] = v; } } return out; }\nconsole.log(f(2, 'a'));\n",
+        0,
+    );
+}
+
+/// Whoever arrives in the handler may come from before the allocation.
+#[test]
+fn a_length_that_was_refused_is_not_known_in_the_handler() {
+    assert_split(
+        "export function f(n: number, v: string, g: () => void): string[] { let out: string[] = []; try { out = new Array<string>(n); g(); } catch { for (let i = 0; i < n; i++) { if (v) { out[i] = v; } } } return out; }\nconsole.log(f(2, 'a', () => {}));\n",
+        0,
+    );
+}
+
+/// A call gives `n` another value.
+#[test]
+fn a_length_that_a_call_gives_is_not_the_allocated_one() {
+    assert_split(
+        "function less(n: number): number { return n > 100 ? less(n - 1) : n / 2; }\nexport function f(n: number, v: string): string[] { const out = new Array<string>(n); n = less(n); for (let i = 0; i < n; i++) { if (v) { out[i] = v; } } return out; }\nconsole.log(f(2, 'a'));\n",
+        0,
+    );
+}
+
+/// A product may be a candidate for an integer itself, and is none for want of
+/// a bound. The array still says what it is.
+#[test]
+fn a_product_is_a_length_once_allocated() {
+    assert_split(
+        "export function f(xs: string[][], v: string): string[] { let total = 1; for (const x of xs) { total *= x.length; } const out = new Array<string>(total); for (let i = 0; i < total; i++) { if (v) { out[i] = v; } } return out; }\nconsole.log(f([['a']], 'a'));\n",
+        1,
+    );
+}
+
+/// A length that is an integer anyway needs no check of its own.
+#[test]
+fn a_length_that_is_an_integer_is_not_split() {
+    assert_split(
+        "export function f(xs: string[], v: string): string[] { const n = xs.length; const out = new Array<string>(n); for (let i = 0; i < n; i++) { if (v) { out[i] = v; } } return out; }\nconsole.log(f(['a'], 'a'));\n",
         0,
     );
 }

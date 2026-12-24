@@ -21,7 +21,7 @@
 
 use smelt_hir::TypeInterner;
 
-use super::super::index_bounds::{Facts, Relations};
+use super::super::index_bounds::{Assumed, Facts, Relations};
 use super::{
     Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, State, Value,
     accepted_locals,
@@ -48,11 +48,11 @@ pub(super) struct Known {
 }
 
 impl Known {
-    /// The ranges alone.
-    pub(super) const fn of(values: Vec<Option<Value>>) -> Self {
+    /// What is known on entry to `block`, where the candidates hold `values`.
+    pub(super) fn at(block: usize, values: Vec<Option<Value>>, related: Option<&Related>) -> Self {
         Self {
             values,
-            facts: None,
+            facts: related.and_then(|found| found.relations.on_entry(block)),
         }
     }
 }
@@ -70,14 +70,6 @@ pub(super) struct Settled {
 }
 
 impl Related {
-    /// What is known on entry to `block`.
-    pub(super) fn on_entry(&self, block: usize, values: Vec<Option<Value>>) -> Known {
-        Known {
-            values,
-            facts: self.relations.on_entry(block),
-        }
-    }
-
     /// Applies `statement` to `known`.
     pub(super) fn apply(&self, analysis: &Analysis<'_>, statement: &Statement, known: &mut Known) {
         analysis.apply(statement, &mut known.values);
@@ -156,8 +148,10 @@ pub(super) fn settle(
             body.blocks,
             body.entry,
             types,
-            body.shared.clone(),
-            &integers,
+            &Assumed {
+                shared: &body.shared,
+                integers: &integers,
+            },
         )?;
         let related = Related {
             integers,

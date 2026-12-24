@@ -24,11 +24,11 @@
 //!
 //! Types: `m` is a new `number`, which the pass retypes with the counter.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use smelt_hir::{BinOp, TypeId};
+use smelt_hir::{BinOp, TypeId, TypeInterner};
 
-use super::{BodyMut, LocalSet, Prepared, integral_constant};
+use super::{BodyMut, KnownParameters, LocalSet, Plan, Prepared, integral_constant, parameters};
 use crate::flow_graph::FlowGraph;
 use crate::{
     BasicBlock, LocalDecl, LocalId, LocalInit, LocalKind, Operand, Place, Rvalue, Statement,
@@ -37,6 +37,9 @@ use crate::{
 
 #[cfg(test)]
 mod tests;
+
+/// What is known on entry to each block that a run reaches.
+type Entries = Vec<Option<Equal>>;
 
 /// A statement's block, and its position there.
 type At = (usize, usize);
@@ -122,7 +125,7 @@ impl Equal {
 
 /// Splits the check from each allocation of `body` whose length a counter starts
 /// from or is compared with, and lets the counter read the result.
-pub(super) fn split_lengths(body: &mut BodyMut<'_>, float: TypeId) {
+pub(super) fn split_lengths(body: &mut BodyMut<'_>, types: &TypeInterner, float: TypeId) {
     let numbers = own_numbers(body, float);
     let mut allocations: Vec<(At, LocalId)> = Vec::new();
     for (block, data) in body.blocks.iter().enumerate() {
@@ -160,11 +163,30 @@ pub(super) fn split_lengths(body: &mut BodyMut<'_>, float: TypeId) {
         entry: body.entry,
     };
     let counters = Prepared::new(&trial, float).candidates;
-    uses.retain(|found| {
-        !counters.contains(found.number)
-            && found.counter.is_some_and(|local| counters.contains(local))
-    });
+    uses.retain(|found| found.counter.is_some_and(|local| counters.contains(local)));
+    if uses.is_empty() {
+        return;
+    }
+    // A length that is an integer anyway says what the check does.
+    let known = own_integers(body, types, float);
+    uses.retain(|found| !known.contains(&found.number));
     rewrite(body.locals, body.blocks, &uses, &allocations, float);
+}
+
+/// The locals of `body` that hold integers, whatever its callers give it.
+fn own_integers(body: &BodyMut<'_>, types: &TypeInterner, float: TypeId) -> LocalSet {
+    let prepared = Prepared::new(body, float);
+    let view = parameters::Body {
+        function: body.function,
+        blocks: body.blocks.as_slice(),
+        prepared: &prepared,
+    };
+    parameters::solve(&[view], &KnownParameters::new())
+        .first()
+        .map_or_default(|solution| {
+            let plan = Plan::new(body, types, &prepared, solution, &HashSet::new());
+            plan.widths.into_keys().collect()
+        })
 }
 
 /// Makes each of `uses` read the length of its allocation, a new local.
@@ -310,7 +332,7 @@ impl Copies<'_> {
     }
 
     /// What is known on entry to each block; `None` where no run arrives.
-    fn solve(&self, entry: usize) -> Vec<Option<Equal>> {
+    fn solve(&self, entry: usize) -> Entries {
         let graph = FlowGraph::of_terminators(self.blocks, entry);
         let order = graph.reverse_post_order();
         let predecessors = graph.predecessors();
@@ -330,7 +352,7 @@ impl Copies<'_> {
                 | Terminator::Throw(_) => None,
             })
             .collect();
-        let mut entries: Vec<Option<Equal>> = vec![None; self.blocks.len()];
+        let mut entries: Entries = vec![None; self.blocks.len()];
         let mut exits = entries.clone();
         loop {
             let mut changed = false;
