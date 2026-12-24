@@ -106,6 +106,14 @@ fn a_try_catches_what_an_accessor_throws() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a getter or a setter written in an object literal may
+/// throw, with and without `this`, alone and as a pair.
+#[test]
+fn a_literal_accessor_may_throw() -> TestResult {
+    verified_program("throwing_literal_accessors", &[])?;
+    Ok(())
+}
+
 /// Behaviour, against Node: the object, the value and the setter run in order,
 /// also in `+=`, `++`, `||=` and `&&=`; a setter's error reaches the caller.
 #[test]
