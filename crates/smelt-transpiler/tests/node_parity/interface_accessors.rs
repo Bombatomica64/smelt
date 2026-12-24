@@ -1,6 +1,6 @@
 //! Class accessors and methods that answer the members of an interface.
 
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against Node: a class with a getter is read through an interface
@@ -28,5 +28,46 @@ fn an_accessor_satisfies_an_interface_property() -> TestResult {
 #[test]
 fn a_function_member_is_answered_by_any_member() -> TestResult {
     verified_program("function_members_behind_interfaces", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: the getter and the setter of an object literal run
+/// with the literal's own record as `this`, through an interface, a union of
+/// records, an alias, `+=`, a spread (which copies the value) and `JSON.stringify`;
+/// a getter may write its record. A setter used to be replaced by the value written.
+///
+/// Type preservation: `this` in both is the record, and the literal builds the
+/// record struct.
+#[test]
+fn literal_accessors_run_on_their_record() -> TestResult {
+    let program = verified_program("literal_accessor_pairs", &[])?;
+    ensure(
+        program.contains(".define_setter(") && program.contains(".define_getter("),
+        format!("the literal's accessors are not stored in its record:\n{program}"),
+    )?;
+    verified_program("literal_accessor_this", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: `Object.keys`, `in` and `JSON.stringify` tell a
+/// property a literal computes from one that is missing and from one holding
+/// `undefined`; an optional method, which may write its object, is called with
+/// no borrow of the object held.
+#[test]
+fn computed_and_optional_members_keep_their_keys() -> TestResult {
+    verified_program("literal_accessor_keys", &[])?;
+    verified_program("optional_methods", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: an abstract property or accessor is answered by a
+/// field, a getter or a pair of a subclass, at several levels and for a generic
+/// base; methods of the base read what the subclass computes, also when its
+/// answer is narrower.
+#[test]
+fn a_subclass_answers_abstract_accessors() -> TestResult {
+    verified_program("abstract_accessors", &[])?;
+    verified_program("abstract_accessors_below", &[])?;
+    verified_program("narrower_accessors", &[])?;
     Ok(())
 }
