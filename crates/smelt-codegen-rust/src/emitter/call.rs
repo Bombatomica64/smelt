@@ -392,13 +392,6 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(function)) = self.mir.types.get(*inner_callee_ty) else {
             return Ok(None);
         };
-        // An erased destination (`SmeltUnknown`) holds `undefined` itself, so an
-        // absent callee answers it there instead of `None`.
-        let (inner_dest_ty, dest_is_optional) = match self.mir.types.get(dest_ty) {
-            Some(Type::Optional(inner, _)) => (*inner, true),
-            _ => (dest_ty, false),
-        };
-
         let callee_text = self.optional_callee_expr(callee)?;
         let rendered_args = self.indirect_call_args_expr(function, args)?;
         let (raw_call, answer_ty) = if self.function_value_call_is_fallible(function) {
@@ -417,25 +410,8 @@ impl FunctionEmitter<'_> {
         } else {
             self.present_function_call(function, &rendered_args)?
         };
-        let coerced_call =
-            self.rendered_at_type(&raw_call, answer_ty, inner_dest_ty, &self.render_scope())?;
-        let mapped = callee_text.postfix(format!(
-            ".clone().map(|smelt_function| {coerced_call})",
-            coerced_call = coerced_call.delimited()
-        ));
-        if dest_is_optional {
-            return Ok(Some(mapped));
-        }
-        let undefined_text = self.rendered_at_type(
-            &self.carrier_expr(self.carrier()?, &RustExpr::undefined()),
-            self.type_id(Type::Unknown)?,
-            dest_ty,
-            &self.render_scope(),
-        )?;
-        Ok(Some(mapped.postfix(format!(
-            ".unwrap_or({undefined_text})",
-            undefined_text = undefined_text.delimited()
-        ))))
+        self.call_where_callable(&callee_text, &raw_call, answer_ty, dest_ty)
+            .map(Some)
     }
 
     /// Converts a call expression to Rust, coercing the result to `dest_ty`.

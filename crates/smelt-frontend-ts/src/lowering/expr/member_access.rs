@@ -2033,6 +2033,16 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.enum_reverse_mapping_read(member, body)? {
             return Ok(expr);
         }
+        // An absent `o` ends `o?.[key()]` and `o?.a[key()]` before the key runs.
+        if !Self::is_effect_free_operand(&member.expression)
+            && let Some(tested) = self.value_tested_before_key(member)
+            && let Some(expr) =
+                self.where_link_present(tested, member.span, body, |this, arena| {
+                    this.computed_member(member, arena)
+                })?
+        {
+            return Ok(expr);
+        }
         // A bracket read probing an assertion view reads the erased value
         // (see `lowering::assertion_views`).
         let receiver = match self.assertion_view_read(&member.object, body) {

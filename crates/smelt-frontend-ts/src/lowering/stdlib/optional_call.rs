@@ -129,11 +129,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether the builtin method handlers are keyed on a receiver of type
-    /// `ty`: a string, an array or tuple, or a regex match value (an array
+    /// `ty`: a string, a number, an array or tuple, or a regex match value (an array
     /// with extra properties, viewed as one by [`Self::match_array_view`]).
     fn builtin_keyed_receiver_type(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::String | Type::List(_) | Type::Tuple(_)) => true,
+            Some(Type::String | Type::Float | Type::List(_) | Type::Tuple(_)) => true,
             Some(Type::Class { name, .. }) => {
                 self.match_stdlib_class(*name) == Some(smelt_stdlib::StdlibClass::Match)
             }
@@ -662,7 +662,23 @@ impl ModuleBuilder<'_> {
         // ([`Self::optional_erased_receiver_call`]).
         let tests_itself = matches!((expression, tested), (ChainElement::CallExpression(call), Some(object))
             if member_receiver(&call.callee).is_some_and(|receiver| std::ptr::eq(receiver, object)));
-        self.after_optional_member(tested, tests_itself, expression.span(), body, rest)
+        let runs_code = match expression {
+            ChainElement::CallExpression(call) => Self::arguments_run_code(call),
+            ChainElement::ComputedMemberExpression(member) => {
+                !Self::is_effect_free_operand(&member.expression)
+            }
+            ChainElement::StaticMemberExpression(_)
+            | ChainElement::PrivateFieldExpression(_)
+            | ChainElement::TSNonNullExpression(_) => false,
+        };
+        let guarded = runs_code || Self::links_run_code(below, tested);
+        self.after_optional_member(
+            (tested, guarded),
+            tests_itself,
+            expression.span(),
+            body,
+            rest,
+        )
     }
 
     /// Lower `rest`, the links after the member read `tested?.member`.
@@ -671,11 +687,13 @@ impl ModuleBuilder<'_> {
     /// the links are lowered in place. Two chains lose it: one whose value has
     /// no absence (`o?.text.length` is a count), and one with a plain link on
     /// an erased value, whose `undefined` the link throws on but a chain that
-    /// ended answers. Such a chain is lowered again, with `tested` evaluated
+    /// ended answers. A third may not run its links at all: one of them runs
+    /// code of its own (`guarded`), as `o?.a.at(next())` does. Such a chain is
+    /// lowered again, with `tested` evaluated
     /// first and the links run only where it is present.
     fn after_optional_member(
         &mut self,
-        tested: Option<&Expression<'_>>,
+        (tested, guarded): (Option<&Expression<'_>>, bool),
         tests_itself: bool,
         source_span: oxc::span::Span,
         body: &mut Body,
@@ -688,7 +706,8 @@ impl ModuleBuilder<'_> {
         let span = self.span(source_span.start, source_span.end);
         let in_place = self.speculate_statements(span, body, |this, arena| {
             let lowered = rest(this, arena)?;
-            let absence_kept = this.erased_chain_receivers == before
+            let absence_kept = !guarded
+                && this.erased_chain_receivers == before
                 && matches!(
                     this.ctx.krate.types.get(Self::expr_ty(arena, lowered)),
                     Some(Type::Optional(..))
@@ -733,12 +752,58 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// The value whose absence ends the chain of `member` before its key.
+    pub(in crate::lowering) fn value_tested_before_key<'a, 'b>(
+        &self,
+        member: &'a oxc::ast::ast::ComputedMemberExpression<'b>,
+    ) -> Option<&'a Expression<'b>> {
+        if member.optional {
+            return Some(&member.object);
+        }
+        self.continued_member_object(&member.object, false)
+    }
+
     /// Record that a plain link reads a member off the erased value of
     /// `object`, when `object` is the earlier part of an optional chain.
     pub(in crate::lowering) fn note_erased_chain_receiver(&mut self, object: &Expression<'_>) {
         if self.continued_member_object(object, false).is_some() {
             self.erased_chain_receivers += 1;
         }
+    }
+
+    /// Whether a link of the chain ending at `last`, above the value `tested`,
+    /// runs code besides its own read or call: in a key or an argument.
+    fn links_run_code(last: &Expression<'_>, tested: Option<&Expression<'_>>) -> bool {
+        let mut link = Some(last);
+        while let Some(at) = link
+            && tested.is_some_and(|value| !std::ptr::eq(at, value))
+        {
+            let runs_code = match at {
+                Expression::CallExpression(call) => Self::arguments_run_code(call),
+                Expression::ComputedMemberExpression(member) => {
+                    !Self::is_effect_free_operand(&member.expression)
+                }
+                _ => false,
+            };
+            if runs_code {
+                return true;
+            }
+            link = link_below(at);
+        }
+        false
+    }
+
+    /// Whether evaluating an argument of `call` runs source code. A function is
+    /// a value: its body runs only if the callee calls it.
+    fn arguments_run_code(call: &oxc::ast::ast::CallExpression<'_>) -> bool {
+        call.arguments.iter().any(|argument| {
+            argument.as_expression().is_none_or(|value| {
+                !matches!(
+                    value,
+                    Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                ) && !Self::is_effect_free_operand(value)
+            })
+        })
     }
 
     /// The value of `link`, which an earlier optional call of its chain ends too.
@@ -751,7 +816,8 @@ impl ModuleBuilder<'_> {
             .and_then(|below| self.continued_member_object(below, link_is_optional(link)));
         let mut read = |this: &mut Self, arena: &mut Body| this.expression(link, arena);
         let mut rest = |this: &mut Self, arena: &mut Body| {
-            this.after_optional_member(tested, false, link.span(), arena, &mut read)
+            let guarded = Self::links_run_code(link, tested);
+            this.after_optional_member((tested, guarded), false, link.span(), arena, &mut read)
         };
         let earlier = self.after_optional_call(link_below(link), link.span(), body, &mut rest)?;
         earlier.map_or_else(|| rest(self, body), Ok)
