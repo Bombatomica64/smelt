@@ -448,6 +448,26 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The type of the parameter `argument` fills, the one at `index` of
+    /// `params`, when the argument is an assertion.
+    ///
+    /// An assertion changes no value, so it takes the parameter's type where
+    /// that has room for an absent value (`type_assertion_expression`):
+    /// `box.read(json as Part)` hands a `null` over whatever kind of callee
+    /// `box.read` is. No other argument needs the type here.
+    pub(in crate::lowering) fn asserted_slot(
+        argument: &CallArg<'_>,
+        params: &[smelt_hir::TypeId],
+        index: usize,
+    ) -> Option<smelt_hir::TypeId> {
+        matches!(
+            argument,
+            CallArg::Source(Argument::TSAsExpression(_) | Argument::TSTypeAssertion(_))
+        )
+        .then(|| params.get(index).copied())
+        .flatten()
+    }
+
     /// Expand one spread argument into the arguments it contributes.
     ///
     /// A tuple has a statically known width, so it distributes positionally:
