@@ -6922,7 +6922,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let base: JsString;
     let posted: SmeltResponse;
     let plain: SmeltResponse;
-    let mut _smelt_tmp_11: bool;
+    let _smelt_tmp_11: bool;
     let _smelt_tmp_12: bool;
     let _smelt_tmp_15: AddressInfo;
     let _smelt_tmp_17: JsString;

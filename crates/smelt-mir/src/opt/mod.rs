@@ -11,6 +11,7 @@ use smelt_hir::Type;
 
 mod append_in_place;
 mod captured_operands;
+mod decided_branch;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
 mod dict_entry_update;
@@ -32,6 +33,7 @@ mod unobserved_receiver_bind;
 
 pub use append_in_place::AppendInPlace;
 pub use captured_operands::CapturedOperands;
+pub use decided_branch::DecidedBranch;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
@@ -135,6 +137,7 @@ impl Pass for CopyPropagation {
 /// The passes [`optimize`] re-runs until a whole round changes nothing.
 fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     vec![
+        Box::<DecidedBranch>::default(),
         Box::<CopyPropagation>::default(),
         Box::<MoveOnLastUse>::default(),
         Box::<LetTempElision>::default(),
