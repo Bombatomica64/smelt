@@ -289,7 +289,12 @@ impl FunctionEmitter<'_> {
                 if self.param_passed_by_mut_ref(function, index) {
                     match zero_defaulted {
                         Some(value) => Ok(RustExpr::loose(format!("&mut ({})", value.delimited()))),
-                        None => self.mutable_reference_argument_expr(arg, target_ty, None),
+                        None => self
+                            .repeated_container_argument(args, index, target_ty, None)?
+                            .map_or_else(
+                                || self.mutable_reference_argument_expr(arg, target_ty, None),
+                                Ok,
+                            ),
                     }
                 } else if self.with_declared_slot_abi(
                     slot_callee.is_some_and(|callee| self.callee_is_nested_slot(callee)),
