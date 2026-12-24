@@ -212,26 +212,27 @@ impl ModuleBuilder<'_> {
         Some(self.evaluated_in_place(body, at, statements, value))
     }
 
-    /// The chain of `operation`'s value for each arm of `place` that has a rule.
-    fn arm_values(
+    /// `operation`'s value for each absent value the place may hold.
+    fn absent_arm_values(
         &mut self,
         place: &UnionPlace,
-        held: ExprId,
         operation: ArmOperation,
         absences: (bool, bool),
         body: &mut Body,
-    ) -> Option<ExprId> {
+    ) -> Vec<(ArmGuard, ExprId)> {
         let at = self.span(place.span.start, place.span.end);
         let mut values = Vec::new();
-        for (admitted, kind, absent) in [
-            (absences.0, UnknownKind::Undefined, Literal::Undefined),
-            (absences.1, UnknownKind::Null, Literal::None),
+        for (admitted, kind, absent, absent_ty) in [
+            (
+                absences.0,
+                UnknownKind::Undefined,
+                Literal::Undefined,
+                Type::UNDEFINED,
+            ),
+            (absences.1, UnknownKind::Null, Literal::None, Type::NULL),
         ] {
             if admitted {
-                let ty = self.ctx.krate.types.intern(match kind {
-                    UnknownKind::Null => Type::NULL,
-                    _ => Type::UNDEFINED,
-                });
+                let ty = self.ctx.krate.types.intern(absent_ty);
                 let word = body.push_expr(Expr {
                     kind: ExprKind::Literal(absent),
                     ty,
@@ -242,6 +243,20 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+        values
+    }
+
+    /// The chain of `operation`'s value for each arm of `place` that has a rule.
+    fn arm_values(
+        &mut self,
+        place: &UnionPlace,
+        held: ExprId,
+        operation: ArmOperation,
+        absences: (bool, bool),
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let at = self.span(place.span.start, place.span.end);
+        let mut values = self.absent_arm_values(place, operation, absences, body);
         let mut complete = values.len() == usize::from(absences.0) + usize::from(absences.1);
         let mut beyond_test = !values.is_empty();
         let kept = self.arms_of(place.narrowed);
@@ -268,19 +283,7 @@ impl ModuleBuilder<'_> {
             return None;
         }
         if !complete {
-            // Any other arm throws, as the narrowed read does.
-            let asserted = body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: held },
-                ty: place.narrowed,
-                span: at,
-            });
-            let refused = match operation {
-                ArmOperation::Compound(op, right) => {
-                    self.operator_value(op, asserted, right, place.span, body)
-                }
-                ArmOperation::Step(op) => self.step(op, asserted, place.span, body),
-                ArmOperation::Numeric => self.number_operand_of_read(asserted, body),
-            };
+            let refused = self.refused_arm(place, held, operation, body);
             values.push((ArmGuard::None, refused));
         }
         let first = values
@@ -295,6 +298,29 @@ impl ModuleBuilder<'_> {
             peel_optional(&self.ctx.krate.types, place.declared).0
         };
         self.union_arm_chain(held, values, result, at, body)
+    }
+
+    /// `operation` on an arm that has no rule: it throws, as the narrowed read
+    /// does.
+    fn refused_arm(
+        &mut self,
+        place: &UnionPlace,
+        held: ExprId,
+        operation: ArmOperation,
+        body: &mut Body,
+    ) -> ExprId {
+        let asserted = body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: held },
+            ty: place.narrowed,
+            span: self.span(place.span.start, place.span.end),
+        });
+        match operation {
+            ArmOperation::Compound(op, right) => {
+                self.operator_value(op, asserted, right, place.span, body)
+            }
+            ArmOperation::Step(op) => self.step(op, asserted, place.span, body),
+            ArmOperation::Numeric => self.number_operand_of_read(asserted, body),
+        }
     }
 
     /// `operation` on `value`, the held arm; `None` without a rule for it, or
@@ -358,20 +384,22 @@ impl ModuleBuilder<'_> {
         let ty = Self::expr_ty(body, value);
         let number = self.ctx.krate.types.intern(Type::Float);
         let at = self.span(span.start, span.end);
-        let kind = match self.ctx.krate.types.get(ty)? {
-            Type::Float | Type::BigInt => return Some(value),
-            Type::None(smelt_hir::Absence::Undefined) => {
+        let kind = match self.ctx.krate.types.get(ty) {
+            Some(Type::Float | Type::BigInt) => return Some(value),
+            Some(Type::None(smelt_hir::Absence::Undefined)) => {
                 ExprKind::Literal(Literal::Float(f64::NAN))
             }
-            Type::None(smelt_hir::Absence::Null) => ExprKind::Literal(Literal::Float(0.0)),
-            Type::Bool | Type::String => ExprKind::PrimitiveCast {
+            Some(Type::None(smelt_hir::Absence::Null)) => ExprKind::Literal(Literal::Float(0.0)),
+            Some(Type::Bool | Type::String) => ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand: value,
             },
-            Type::Class { .. } if self.type_is_known_date_value(ty) => ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber,
-                operand: value,
-            },
+            Some(Type::Class { .. }) if self.type_is_known_date_value(ty) => {
+                ExprKind::PrimitiveCast {
+                    op: PrimitiveCastOp::ToJsNumber,
+                    operand: value,
+                }
+            }
             _ => {
                 let text = self.text_arm(value, span, body)?;
                 ExprKind::PrimitiveCast {
@@ -391,10 +419,16 @@ impl ModuleBuilder<'_> {
     /// rule here, which an object with a `valueOf` has not.
     fn text_arm(&mut self, value: ExprId, span: SourceSpan, body: &mut Body) -> Option<ExprId> {
         let ty = Self::expr_ty(body, value);
-        let converts = match self.ctx.krate.types.get(ty)? {
-            Type::Float | Type::BigInt | Type::Bool | Type::String | Type::None(_) => true,
-            Type::List(_) => true,
-            Type::Class { .. } => {
+        let converts = match self.ctx.krate.types.get(ty) {
+            Some(
+                Type::Float
+                | Type::BigInt
+                | Type::Bool
+                | Type::String
+                | Type::None(_)
+                | Type::List(_),
+            ) => true,
+            Some(Type::Class { .. }) => {
                 let value_of = self.intern_source_name("valueOf");
                 self.type_is_known_date_value(ty)
                     || self.resolve_method(ty, value_of, span).is_err()
