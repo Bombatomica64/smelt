@@ -150,9 +150,13 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ItemId, SmeltError> {
         // `const fact = function self(n) { .. self(n - 1) .. }`: the name the
         // function gives itself names the same item, inside its body only.
-        let own_name = function.id.as_ref().map(|id| id.name.as_str()).filter(|own| {
-            *own != name_text && self.function_expression_is_self_recursive(function, own)
-        });
+        let own_name = function
+            .id
+            .as_ref()
+            .map(|id| id.name.as_str())
+            .filter(|own| {
+                *own != name_text && self.function_expression_is_self_recursive(function, own)
+            });
         let reserved = self.scope.function_item(name_text).or_else(|| {
             own_name.map(|_| self.reserve_self_recursive_function_slot(name_text, function, None))
         });

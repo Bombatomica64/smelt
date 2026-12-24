@@ -357,6 +357,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<MutableGlobalRef, SmeltError> {
         let mut init_body = Body::new(None, span);
         let symbol = self.intern_synthesized_name(&format!("smelt_identity__{name}"));
+        // A message about the value (`obj.missing is not a function`) names the
+        // binding the source wrote.
+        self.ctx.krate.names.record(symbol, name);
         let items_before = self.ctx.krate.items.len();
         let push_slot = |this: &mut Self, slot_ty: TypeId| {
             let item =
