@@ -1049,8 +1049,7 @@ impl<T: Clone + Default + 'static> Chain<T> {
 
 impl<T: Clone + Default + 'static> Track<T> {
     fn new(chain: Chain<T>) -> Self {
-    let mut this: Self = Track { chain: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
-    this.chain = chain;
+    let this: Self = Track { chain: chain, _smelt_phantom: ::std::marker::PhantomData };
     return this;
     }
     fn latest(&self) -> T {

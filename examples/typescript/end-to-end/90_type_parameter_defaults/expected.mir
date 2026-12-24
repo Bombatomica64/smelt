@@ -65,9 +65,9 @@ fn new (FuncId(5)) -> Holder
   locals
     %0 user this: Holder
     %1 param slot: Slot<Bool, String, Float>
+    %2 temp: Slot<Bool, String, Float>
   bb0:
-    %0 = struct9 {}
-    %0.field11 = move %1
+    %0 = struct9 {field11: move %1}
     return move %0
 
 fn describe (FuncId(6)) -> String

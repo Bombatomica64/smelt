@@ -1014,9 +1014,8 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // fields and of the locals that hold what was read from them.
     passes::unset_fields::store_unset_fields(mir, facts)?;
     // Requires: every body lowered, with the statement positions `facts` hold.
-    // Establishes: a use of a list
-    // inside a `try` that may find a foreign value is preceded by a `ListCheck`,
-    // and `facts` hold for the blocks it split.
+    // Establishes: a use of a list inside a `try` that may find a foreign value
+    // is preceded by a `ListCheck`, and `facts` hold for the blocks it split.
     passes::list_checks::check_list_reads(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: a member read
     // of an erased value inside a `try` has the handler's unwind edge, and

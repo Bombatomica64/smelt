@@ -41,10 +41,11 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "int32", "cycles")
+CASE_FILES = ("zones", "intervals", "calls", "int32", "cycles", "defaults")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
+STORAGES = ("plain", "option")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
@@ -211,6 +212,19 @@ def render_cycle(case):
             f"{numbers[case['type']]} ≡ {case['answer']}")
 
 
+def render_default(case):
+    """The AnTT type of one case of defaults.json."""
+    only_keys(case, ("name", "finished", "fields", "field", "answer"))
+    if case["answer"] not in STORAGES:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    if case["field"] not in case["fields"]:
+        raise CaseError("the field asked about is not one of the case's")
+    place = {name: at for at, name in enumerate(case["finished"])}
+    source, made = case["field"]
+    numbers = ", ".join(str(place[name]) for name in made)
+    return f"storage (field {place[source]} [ {numbers} ]) ≡ Default.{case['answer']}"
+
+
 def positions(entry):
     """How many lists the functions of a case take: every call names all of them."""
     named = [entry["ask"]] if entry["ask"] != "closure" else []
@@ -349,6 +363,8 @@ from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
+from smelt.Default use field, storage
+use smelt.Default
 from smelt.Differ use apart, steps, walked
 use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
@@ -364,16 +380,17 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Cycle.runs Differ.runs Int32.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Cycle.runs Default.runs Differ.runs Int32.runs Interval.runs
 """
 
 
-def render(zones, intervals, calls, int32s, cycles):
+def render(zones, intervals, calls, int32s, cycles, defaults):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
-             ("int32", int32s, render_int32), ("cycle", cycles, render_cycle))
+             ("int32", int32s, render_int32), ("cycle", cycles, render_cycle),
+             ("default", defaults, render_default))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -393,6 +410,9 @@ def render(zones, intervals, calls, int32s, cycles):
     missing = set(COLLECTIONS) - {case["answer"] for case in cycles}
     if missing:
         raise CaseError(f"no cycle case expects {sorted(missing)}")
+    missing = set(STORAGES) - {case["answer"] for case in defaults}
+    if missing:
+        raise CaseError(f"no default case expects {sorted(missing)}")
     return "\n".join(text)
 
 

@@ -47,8 +47,9 @@ fn new (FuncId(3)) -> App<E>
     %5 temp: ListRouter<String>
     %6 temp: fn(String) -> String
     %7 temp: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
+    %8 temp: Router<String>
+    %9 temp: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
   bb0:
-    %0 = struct8 {}
     %2 = copy %1.field11
     %3 = copy %2 == none
     switch move %3 ? bb1 : bb2
@@ -61,10 +62,11 @@ fn new (FuncId(3)) -> App<E>
     %4 = move %5
     goto bb4
   bb4:
-    %0.field11 = move %4
+    %8 = move %4
     %6 = closure ClosureId(0) []
     %7 = copy %1.field13 ?? move %6
-    %0.field13 = move %7
+    %9 = move %7
+    %0 = struct8 {field11: move %8, field13: move %9}
     return move %0
 
 fn clone (FuncId(4)) -> App<E>

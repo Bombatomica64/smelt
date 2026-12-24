@@ -51,6 +51,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
+| `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -94,6 +95,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
   their types, and that an edge called early is only ever made while nothing points to its source
   (`cycle_collection/late_writes.rs`). A mistake there leaks memory; it never frees a live value;
+- **for `Default`, what a default value makes**: that `walk_default` names every record the generated
+  `Default` of a type builds (a missed one is a stack overflow), and that no read of `this` comes before
+  the place `construction.rs` calls its first use;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -174,6 +178,22 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
   `"malformed"`, the components are not in that order, so they decide nothing. The Rust
   test takes the components from the case; that the compiler computes the right ones is not checked
   here, but a wrong order gives `malformed`, and then every type is traced.
+
+### `defaults.json`
+
+```json
+{"name": "itself", "finished": ["node"], "fields": [["node", ["node"]]],
+ "field": ["node", ["node"]], "answer": "option"}
+```
+
+- `fields` are the class fields whose default value makes records: the class, and those records.
+- `finished` are the records in the order the walk finishes them. It starts at the class of the first
+  field, and takes the fields in order.
+- `answer` for `field`: `"plain"`, it is stored at its own type; `"option"`, it is an `Option`, because
+  one of its records is not finished before its class. `"plain"` where the file says `"option"` is a
+  default value without an end.
+
+The Rust test walks the fields, and compares every field with `finished` too.
 
 ### `calls.json`
 

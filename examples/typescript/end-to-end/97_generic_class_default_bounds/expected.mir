@@ -33,9 +33,9 @@ fn new (FuncId(2)) -> Track<T>
   locals
     %0 user this: Track<T>
     %1 param chain: Chain<T>
+    %2 temp: Chain<T>
   bb0:
-    %0 = struct7 {}
-    %0.field10 = move %1
+    %0 = struct7 {field10: move %1}
     return move %0
 
 fn latest (FuncId(3)) -> T

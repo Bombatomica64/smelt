@@ -312,3 +312,97 @@ fn arms(mir: &Mir, ty: &Type) -> Option<Vec<Symbol>> {
     });
     Some(named.flat_map(|name| mir.class_mro(name)).collect())
 }
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "a malformed shared case fails the test")]
+mod tests {
+    //! The shared cases of `proofs/src/Default.antt`, run on the Rust.
+
+    use std::collections::HashSet;
+
+    use smelt_hir::Symbol;
+
+    use super::{Record, RecordDefaults, Walk};
+
+    /// A field: its record, and the records its default value makes.
+    type Field = (String, Vec<String>);
+
+    /// The member `name` of `value`, read as a `T`.
+    fn member<T: serde::de::DeserializeOwned>(value: &serde_json::Value, name: &str) -> T {
+        let found = value.get(name).expect("the member is there").clone();
+        serde_json::from_value(found).expect("the member has its shape")
+    }
+
+    /// The position of `name` in `names`.
+    fn place(names: &[String], name: &str) -> usize {
+        let found = names.iter().position(|known| known == name);
+        found.expect("a record of the case")
+    }
+
+    /// The name of the field or record at `index`.
+    fn symbol(index: usize) -> Symbol {
+        Symbol(u32::try_from(index).expect("a small case"))
+    }
+
+    /// The numbers of the `fields` the walk stores as options.
+    fn options(names: &[String], fields: &[Field]) -> HashSet<usize> {
+        let mut records: Vec<Record> = (0..names.len())
+            .map(|at| Record {
+                name: symbol(at),
+                fields: Vec::new(),
+            })
+            .collect();
+        for (number, (source, made)) in fields.iter().enumerate() {
+            let makes = made.iter().map(|name| place(names, name)).collect();
+            let record = records.get_mut(place(names, source));
+            let owner = record.expect("a record of the case");
+            owner.fields.push((symbol(number), makes));
+        }
+        let mut walks = vec![Walk::New; records.len()];
+        let graph = RecordDefaults {
+            records,
+            needed_params: HashSet::new(),
+        };
+        let mut chosen = HashSet::new();
+        for start in 0..names.len() {
+            graph.close_cycles(start, &mut walks, &mut chosen);
+        }
+        let numbers = chosen.into_iter().map(|(_, field)| field.0);
+        numbers
+            .map(|number| usize::try_from(number).expect("a small case"))
+            .collect()
+    }
+
+    #[test]
+    fn the_shared_cases_hold() {
+        let text = include_str!("../../../../../../proofs/cases/defaults.json");
+        let file: serde_json::Value = serde_json::from_str(text).expect("the cases are JSON");
+        let cases: Vec<serde_json::Value> = member(&file, "cases");
+        assert_ne!(cases, Vec::<serde_json::Value>::new());
+        for case in &cases {
+            let name: String = member(case, "name");
+            let finished: Vec<String> = member(case, "finished");
+            let fields: Vec<Field> = member(case, "fields");
+            // The walk starts at the class of the first field.
+            let mut names: Vec<String> = Vec::new();
+            for record in fields.iter().map(|(source, _)| source).chain(&finished) {
+                if !names.contains(record) {
+                    names.push(record.clone());
+                }
+            }
+            let chosen = options(&names, &fields);
+            let asked: Field = member(case, "field");
+            let stated: String = member(case, "answer");
+            for (number, field) in fields.iter().enumerate() {
+                let (source, made) = field;
+                let own = place(&finished, source);
+                let ends = made.iter().all(|record| place(&finished, record) < own);
+                assert_eq!(chosen.contains(&number), !ends, "case {name}: {field:?}");
+                if *field == asked {
+                    let answer = if ends { "plain" } else { "option" };
+                    assert_eq!(answer, stated, "case {name}");
+                }
+            }
+        }
+    }
+}
