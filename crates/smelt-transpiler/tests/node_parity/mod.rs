@@ -66,6 +66,7 @@ mod stated_type_arguments;
 mod subclass_slots;
 mod super_members;
 mod text_appends;
+mod this_types;
 mod union_arms;
 mod union_type_arguments;
 mod union_writes;

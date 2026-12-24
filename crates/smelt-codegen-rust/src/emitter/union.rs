@@ -1086,6 +1086,39 @@ impl FunctionEmitter<'_> {
         Ok(None)
     }
 
+    /// `value`, held at the class `member`, at the one arm of the union `target`
+    /// that is a class below it: the same instance when it is one of that class,
+    /// else JavaScript's `TypeError`. `None` without such an arm.
+    fn downcast_into_a_member(
+        &self,
+        member: TypeId,
+        target: TypeId,
+    ) -> Result<Option<String>, EmitError> {
+        let mut found = None;
+        for (index, arm) in self
+            .concrete_union_members(target)
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+        {
+            if let Some(downcast) = self.polymorphic_downcast_expr(member, *arm)?
+                && found.replace((index, downcast)).is_some()
+            {
+                return Ok(None);
+            }
+        }
+        let Some((index, downcast)) = found else {
+            return Ok(None);
+        };
+        self.context.note_emitted_need(Need::UnionArmExcluded);
+        Ok(Some(format!(
+            "{{ let smelt_struct_value = value; match {downcast} {{ Some(smelt_downcast) => {}::M{index}(smelt_downcast), None => smelt_throw_union_arm(\"{}\", \"{}\") }} }}",
+            union_name(target),
+            self.js_type_name(target).escape_default(),
+            self.js_type_name(member).escape_default(),
+        )))
+    }
+
     /// The arms of `targets` a value of type `member` enters
     /// (`crate::union_arm_fit`), each with whether it does as the value it is.
     fn entered_arms(
@@ -1368,6 +1401,14 @@ impl FunctionEmitter<'_> {
                     arms.push(format!(
                         "{source_name}::M{source_index}(value) => {target_name}::M{target_index}({upcast})",
                         upcast = upcast.delimited()
+                    ));
+                    continue;
+                }
+                // A class arm above a class of the target: an instance of the
+                // class below is that arm.
+                if let Some(downcast) = self.downcast_into_a_member(*member, target)? {
+                    arms.push(format!(
+                        "{source_name}::M{source_index}(value) => {downcast}"
                     ));
                     continue;
                 }

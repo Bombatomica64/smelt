@@ -532,14 +532,16 @@ impl ModuleBuilder<'_> {
     /// at each call by the class instantiation, and a call on a generic
     /// class expression substituted it differently from the emitted method
     /// (hono's `RegExpRouterWithMatcherExport<T>`: E0308). Such a return
-    /// keeps the previous lowering; only concrete returns are taken.
+    /// keeps the previous lowering; only concrete returns are taken. The type
+    /// parameters of the class inside its own `this` type do not count: a call
+    /// puts the receiver's type in its place.
     pub(in crate::lowering) fn without_type_params(
         &mut self,
         ty: Option<TypeId>,
         records_before: usize,
     ) -> Option<TypeId> {
         match ty {
-            Some(ty) if self.type_mentions_type_param(ty) => {
+            Some(ty) if self.mentions_type_param_beside_this(ty) => {
                 self.ctx.krate.erasures.truncate(records_before);
                 None
             }
@@ -2735,13 +2737,13 @@ impl Respeller<'_, '_> {
 
     /// A type parameter in scope.
     ///
-    /// The polymorphic `this` is declined: Smelt's own rule lowers it to the
-    /// enclosing class (`TSThisType` in `ty/annotations.rs`), and where no
-    /// class encloses the annotation the checker's class name is not
-    /// guaranteed to resolve to the same declaration in this scope.
+    /// The polymorphic `this` is spelled as itself inside a class, where its
+    /// annotation lowers (`lowering/this_types.rs`), and declined elsewhere:
+    /// the checker's class name is not guaranteed to resolve to the same
+    /// declaration in this scope.
     fn type_parameter(&self, name: &str, is_this: bool) -> Option<String> {
         if is_this {
-            return None;
+            return self.builder.this_type.as_ref().map(|_| "this".to_owned());
         }
         self.builder.types.param_type(name).map(|_| name.to_owned())
     }
