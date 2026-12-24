@@ -147,6 +147,8 @@ struct Var {
     writers: Writers,
     /// Whether a closure assigns it, so a test of it proves nothing later.
     closure_written: bool,
+    /// Whether it is the parameter of a closure.
+    parameter: bool,
     /// Whether it is a `let` read at a narrowed type.
     narrowed: bool,
     /// For a closure, what calling it can do.
@@ -169,6 +171,8 @@ struct Frame {
     returns: bool,
     /// Whether this is a closure's body rather than a top-level function's.
     nested: bool,
+    /// How many blocks of the function enclose this place.
+    blocks: usize,
     /// The number of variables that belong to enclosing functions.
     outer: usize,
     /// What the function does.
@@ -320,6 +324,7 @@ impl Renderer {
             ty,
             writers,
             closure_written: false,
+            parameter: false,
             narrowed: false,
             effects,
         });
@@ -761,7 +766,9 @@ impl Renderer {
     fn block(&mut self, statements: &[Stmt]) -> bool {
         let depth = self.vars.len();
         self.indent = self.indent.saturating_add(1);
+        self.frame.blocks = self.frame.blocks.saturating_add(1);
         let left = self.statements(statements);
+        self.frame.blocks = self.frame.blocks.saturating_sub(1);
         self.indent = self.indent.saturating_sub(1);
         self.vars.truncate(depth);
         left
@@ -823,6 +830,8 @@ impl Renderer {
                         Writers::Anyone => true,
                         Writers::Closures => *index < self.frame.outer,
                     }
+                    // See `crate::known::PARAMETER_WRITTEN_IN_BLOCK`.
+                    && !(var.parameter && *index >= self.frame.outer && self.frame.blocks > 0)
             })
             .map(|(index, _)| index)
             .collect();
@@ -1049,6 +1058,15 @@ impl Renderer {
         };
         match choose(&self.names(Ty::Item), pick) {
             Some(item) if self.write() && (ty != Ty::List || self.grow()) => {
+                // See `crate::known::FIELD_FROM_ALIAS`.
+                let reads = self.names(Ty::Item).iter().any(|item| text.contains(item));
+                let text = if reads || text.contains('(') {
+                    let value = self.fresh("v");
+                    self.line(&format!("const {value}: {} = {text};", ty.annotation()));
+                    value
+                } else {
+                    text
+                };
                 self.line(&format!("{item}.{name} = {text};"));
             }
             _ => self.print(&text, ty),
@@ -1112,8 +1130,7 @@ impl Renderer {
             return self.looped(labelled, &Head::While(test.clone(), *fuel), body);
         }
         let depth = self.vars.len();
-        // See `crate::known::LABEL_SPLITS_PARAMETER`.
-        let label = (labelled && !self.frame.nested).then(|| self.fresh("l"));
+        let label = labelled.then(|| self.fresh("l"));
         let prefix = label
             .as_ref()
             .map_or_else(String::new, |label| format!("{label}: "));
@@ -1205,6 +1222,9 @@ impl Renderer {
         let ((), effects) = self.nested(true, |renderer| {
             if let Some(argument) = &argument {
                 renderer.declare(argument, Ty::Num, Writers::Anyone, Effects::default());
+                if let Some(var) = renderer.vars.last_mut() {
+                    var.parameter = true;
+                }
             }
             renderer.function_body(body, result);
             renderer.vars.truncate(depth);

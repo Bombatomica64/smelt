@@ -13,7 +13,7 @@ pub(crate) struct Fault {
 }
 
 /// Every known fault.
-pub(crate) const FAULTS: [&Fault; 11] = [
+pub(crate) const FAULTS: [&Fault; 12] = [
     &DO_CONTINUES,
     &LIST_PARAMETER_ASSIGNED,
     &CALLBACK_WRITES_LIST,
@@ -23,7 +23,8 @@ pub(crate) const FAULTS: [&Fault; 11] = [
     &LOOP_TEST_CALLS,
     &CATCH_THROWS_FOR_NOTHING,
     &FINALLY_RETURNS,
-    &LABEL_SPLITS_PARAMETER,
+    &PARAMETER_WRITTEN_IN_BLOCK,
+    &FIELD_FROM_ALIAS,
     &CAPTURED_RECORD_ENTRY,
 ];
 
@@ -118,16 +119,28 @@ pub(crate) const FINALLY_RETURNS: Fault = Fault {
               g();",
 };
 
-/// A labelled loop that changes a parameter another closure reads.
-pub(crate) const LABEL_SPLITS_PARAMETER: Fault = Fault {
-    what: "after a labelled loop writes a closure's parameter, a closure inside reads the argument",
+/// A closure that changes its parameter in a block, with a closure reading it.
+pub(crate) const PARAMETER_WRITTEN_IN_BLOCK: Fault = Fault {
+    what: "a closure inside one that assigns its parameter in a branch reads the argument",
     program: "function g(): void {\n\
               const f = (a: number): number => {\n\
-              l: for (let i = 0; i < 2; i++) { a++; }\n\
+              for (let i = 0; i < 2; i++) { if (i > 0) { a++; } }\n\
               const h = (b: number): number => a + b;\n\
               return h(0);\n\
               };\n\
               console.log(f(5));\n\
+              }\n\
+              g();",
+};
+
+/// Storing in a field what another name of the object holds.
+pub(crate) const FIELD_FROM_ALIAS: Fault = Fault {
+    what: "assigning a field from an alias of its object stops with a borrow error",
+    program: "interface Item { n: number; s: string; xs: number[]; o?: number }\n\
+              function g(): void {\n\
+              let v: Item = { n: 0, s: \"\", xs: [] };\n\
+              let w: Item = v;\n\
+              w.n = v.n;\n\
               }\n\
               g();",
 };
