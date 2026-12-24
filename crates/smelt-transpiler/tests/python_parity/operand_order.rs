@@ -42,3 +42,18 @@ fn union_attributes() -> TestResult {
 fn classes_ahead_of_their_declaration() -> TestResult {
     verify_python_parity("classes_ahead")
 }
+
+/// `a if p else b if q else None` has the union of its members beside one
+/// `None`. The inner `b | None` made the outer conditional an erased value.
+#[test]
+fn nested_conditionals() -> TestResult {
+    let program = verified_program("nested_conditionals")?;
+    for name in ["pet", "none_first", "both", "word"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("SmeltUnknown"),
+            format!("`{name}` erases a branch:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
