@@ -566,6 +566,10 @@ pub struct HirCtx {
     /// Keyed by the interned spelling of the declared name, which is what an
     /// unqualified type reference to it resolves to.
     pub class_type_params: HashMap<smelt_hir::Symbol, Vec<TypeParamDef>>,
+    /// The struct of each object type on the cycle of a recursive alias, by the
+    /// name its shape would have were it not on one
+    /// (`lowering::decls::anonymous_record`).
+    pub(crate) recursive_records: HashMap<String, TypeId>,
     /// Each class declaration's constructor parameter types, lowered in the
     /// class's own type-parameter scope by a prepass
     /// (`collect_class_constructor_param_types`), keyed like
@@ -725,6 +729,10 @@ pub struct HirCtx {
     /// built. Empty when a module is lowered on its own (a unit test,
     /// `dump-hir`), and then the path is used as before.
     pub module_identities: HashMap<String, String>,
+    /// The directory of the project's manifest. A name derived from where a
+    /// declaration is written spells its module from here
+    /// ([`Self::project_relative`]); empty when a module is lowered on its own.
+    pub project_dir: std::path::PathBuf,
     /// Module-level `const X = Symbol(..)` bindings, recorded crate-wide by
     /// [`crate::record_module_declarations`] before any module body is lowered:
     /// the symbol's value spelling.
@@ -737,6 +745,36 @@ pub struct HirCtx {
 }
 
 impl HirCtx {
+    /// `path` as seen from the project's directory, with `/` between its parts:
+    /// the same wherever the project lies. A file outside the project starts
+    /// with `..`.
+    pub(crate) fn project_relative(&self, path: &str) -> String {
+        let located = |place: &std::path::Path| {
+            let named = if place.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                place
+            };
+            std::fs::canonicalize(named)
+                .or_else(|_| std::path::absolute(named))
+                .unwrap_or_else(|_| named.to_path_buf())
+        };
+        let (from, to) = (
+            located(&self.project_dir),
+            located(std::path::Path::new(path)),
+        );
+        let shared = from
+            .components()
+            .zip(to.components())
+            .take_while(|(left, right)| left == right)
+            .count();
+        let up = from.components().skip(shared).map(|_| "..".to_owned());
+        let down = to
+            .components()
+            .skip(shared)
+            .map(|part| part.as_os_str().to_string_lossy().into_owned());
+        up.chain(down).collect::<Vec<_>>().join("/")
+    }
     /// Find which declarations a module lowered earlier imports, given the
     /// `paths` of the crate's modules in the order they lower.
     ///
@@ -857,6 +895,7 @@ impl HirCtx {
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),
             class_type_params: HashMap::new(),
+            recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
             derived_records: HashMap::new(),
             erased_item_type_params: HashMap::new(),
@@ -880,6 +919,7 @@ impl HirCtx {
             declared_getter_names: HashSet::new(),
             local_class_expressions: HashSet::new(),
             module_identities: HashMap::new(),
+            project_dir: std::path::PathBuf::new(),
             predeclared_unique_symbols: HashMap::new(),
         }
     }

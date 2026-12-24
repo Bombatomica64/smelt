@@ -371,8 +371,9 @@ impl FunctionEmitter<'_> {
             )
             && (matches!(
                 self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-            ) || self.is_erased_class_type(self.operand_ty(operand)?))
+                Some(Type::Unknown | Type::TypeParam { .. })
+            ) || self.is_erased_union(self.operand_ty(operand)?)
+                || self.is_erased_class_type(self.operand_ty(operand)?))
         {
             return self.extract(operand, target, scope);
         }

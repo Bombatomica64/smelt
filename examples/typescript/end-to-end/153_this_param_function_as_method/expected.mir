@@ -183,7 +183,7 @@ fn new (FuncId(8)) -> App
     %0 user this: App
     %1 user verbs: List<String>
     %2 user verb: String
-    %3 temp: Optional<List<String>>
+    %3 temp: List<String>
     %4 temp: List<String>
     %5 temp: List<String>
     %6 temp: List<String>

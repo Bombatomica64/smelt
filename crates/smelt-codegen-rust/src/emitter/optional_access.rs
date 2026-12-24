@@ -495,7 +495,8 @@ impl FunctionEmitter<'_> {
         let optional_ty = self.operand_ty(optional)?;
         // A value that can only be absent always takes the fallback.
         if self.is_only_absent(optional_ty) {
-            return self.value_at_type(fallback, dest_ty);
+            let value = self.value_at_type(fallback, dest_ty)?;
+            return self.after_stray_reads(&[optional], value);
         }
         if self.has_dynamic_shape(optional_ty) {
             // The nullish `match` operates on the erased `SmeltUnknown` form. A
@@ -646,13 +647,20 @@ impl FunctionEmitter<'_> {
                 // rendered at the INNER type invented a present default
                 // (`Some(value.unwrap_or(0.0))`), or dropped the value entirely
                 // for an inner type with no default (a function).
-                if matches!(self.mir.types.get(fallback_ty), Some(Type::None(_))) {
-                    return self.value_at_type(optional, dest_ty);
-                }
                 // The same for a fallback typed `undefined` under an absence of
                 // its own (`error?: undefined`).
                 if self.is_only_absent(fallback_ty) {
-                    return self.value_at_type(optional, dest_ty);
+                    let value = self.value_at_type(optional, dest_ty)?;
+                    if !self.reads_stray_property(fallback)? {
+                        return Ok(value);
+                    }
+                    let absent =
+                        self.after_stray_reads(&[fallback], RustExpr::path("smelt_value"))?;
+                    return Ok(RustExpr::atom(format!(
+                        "{{ let smelt_value = {}; if smelt_value.is_none() {} else {{ smelt_value }} }}",
+                        value.delimited(),
+                        absent.delimited()
+                    )));
                 }
                 if self.has_dynamic_shape(fallback_ty) {
                     let optional_text = self.operand_expr(optional)?;

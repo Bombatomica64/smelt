@@ -169,6 +169,9 @@ pub(super) enum StaticArgumentKind {
     GenericUnion {
         /// The union as the callee declares it.
         declared_ty: TypeId,
+        /// The type arguments of the instance a constructor builds; `None` for
+        /// the call's own.
+        bindings: Option<CalleeTypeParamBindings>,
     },
     /// 6. An argument whose source and target are the same `TypeId` but whose
     ///    two SIDES render as different Rust types.
@@ -290,9 +293,7 @@ impl FunctionEmitter<'_> {
                 return Ok(StaticArgumentKind::AtType(bound));
             }
             let pins_a_type = callee_bindings.is_none()
-                && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, &|arm| {
-                    self.is_union_arm_param(arm)
-                })
+                && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, self)
                 && !self.argument_binds_alone(function, index, *name)?;
             return Ok(if pins_a_type {
                 StaticArgumentKind::Erased
@@ -330,6 +331,16 @@ impl FunctionEmitter<'_> {
         if param.is_some_and(|target_param| {
             self.parameter_needs_mutable_reference_in(function, target_param)
         }) {
+            if let Some(bindings) = callee_bindings
+                && let source_ty = self.operand_ty(arg)?
+                && source_ty != target_ty
+                && let Some(passed_ty) = self.passed_as_stored(target_ty, source_ty, bindings)
+            {
+                return Ok(StaticArgumentKind::MutableReference {
+                    substituted_target_ty: passed_ty,
+                    caller_side: true,
+                });
+            }
             return Ok(self.mutable_reference_kind(target_ty, callee_bindings));
         }
         // Rung 4b: an owned callback carrying the callee's own generics.
@@ -363,6 +374,15 @@ impl FunctionEmitter<'_> {
         {
             return Ok(StaticArgumentKind::MonomorphizingPassthrough { source_ty });
         }
+        // The same for a type with a union in it, which no substitution names.
+        if let Some(bindings) = callee_bindings
+            && source_ty != target_ty
+            && let Some(passed_ty) = self.passed_as_stored(target_ty, source_ty, bindings)
+        {
+            return Ok(StaticArgumentKind::MonomorphizingPassthrough {
+                source_ty: passed_ty,
+            });
+        }
         // Rung 5a: a generic union of the callee, which only the call's bindings
         // name.
         if let Some(bindings) = callee_bindings
@@ -371,6 +391,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(StaticArgumentKind::GenericUnion {
                 declared_ty: target_ty,
+                bindings: None,
             });
         }
         // Rung 5b: the same parameter where the argument is a value of another
@@ -405,6 +426,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(StaticArgumentKind::GenericUnion {
                 declared_ty: target_ty,
+                bindings: None,
             });
         }
         // Rung 7: the terminal split.
@@ -473,10 +495,13 @@ impl FunctionEmitter<'_> {
             | StaticArgumentKind::MonomorphizingPassthrough { source_ty: ty } => {
                 self.value_at_type(arg, *ty)?
             }
-            StaticArgumentKind::GenericUnion { declared_ty } => {
+            StaticArgumentKind::GenericUnion {
+                declared_ty,
+                bindings: own,
+            } => {
                 let (value, source_ty) = self.union_argument_value(arg, *declared_ty)?;
                 let erased = Self::erased_bindings(function);
-                let bindings = callee_bindings.unwrap_or(&erased);
+                let bindings = own.as_ref().or(callee_bindings).unwrap_or(&erased);
                 self.generic_union_argument_expr(&value, source_ty, *declared_ty, bindings)?
                     .ok_or_else(|| {
                         EmitError::new("an argument does not enter its callee's generic union")

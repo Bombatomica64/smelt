@@ -1,0 +1,19 @@
+unread 1
+keys value,error,size,rest,none
+json {"value":1,"error":"late","size":2,"rest":3,"none":[4]}
+same object 7
+null 2{"size":2,"rest":3}
+null or undefined 2
+undefined 2
+other arm's value ebad
+null where undefined is v3
+in a list ebad,v1
+in a list, whole [{"ok":false,"value":3,"error":"bad"}]
+generic vx
+generic, whole {"ok":true,"value":"x","error":"kept"}
+through a type parameter 5
+through a type parameter, whole {"value":5,"error":"e"}
+written back undefined{"value":1}
+written through any 1{"value":1,"error":9}
+absent undefined{"value":1}
+present undefined undefined
