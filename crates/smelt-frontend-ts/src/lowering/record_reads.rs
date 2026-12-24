@@ -36,6 +36,7 @@ use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
 use super::presence_tested_locals::PresenceTest;
 use super::stdlib::present_callee::not_a_function_message;
+use super::support::source_spelling;
 use crate::context::{ObjectPosition, ObjectUse};
 
 /// What a receiver's source type says about one key.
@@ -123,7 +124,7 @@ impl ModuleBuilder<'_> {
                 self.record_lookup_may_miss(body, *receiver, key, key_span)
             }
             ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
-                let key = self.ctx.krate.symbols.get(*field);
+                let key = source_spelling(&self.ctx.krate, *field);
                 key.is_some() && self.record_lookup_may_miss(body, *receiver, key, None)
             }
             // A conversion that keeps the absent case.
@@ -386,25 +387,31 @@ impl ModuleBuilder<'_> {
         let Some(expr) = body.expr_at(read).cloned() else {
             return read;
         };
-        let (ExprKind::Index { receiver, .. } | ExprKind::Field { receiver, .. }) = expr.kind
+        let (ExprKind::Index { receiver, .. }
+        | ExprKind::Field { receiver, .. }
+        | ExprKind::OptionalField { receiver, .. }) = expr.kind
         else {
             return read;
         };
-        let Some(Type::Dict(key_ty, _)) = self
-            .ctx
-            .krate
-            .types
-            .get(Self::expr_ty(body, receiver))
-            .cloned()
-        else {
+        let receiver_ty = Self::expr_ty(body, receiver);
+        let types = &self.ctx.krate.types;
+        // `record?.key` looks the key up in the record there is.
+        let record_ty = if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+            smelt_hir::type_normalize::peel_optional(types, receiver_ty).0
+        } else {
+            receiver_ty
+        };
+        let Some(&Type::Dict(key_ty, _)) = types.get(record_ty) else {
             return read;
         };
         if !self.record_read_may_miss(body, read) {
             return read;
         }
         let kind = match expr.kind {
-            ExprKind::Field { field, .. } => {
-                let Some(key) = self.ctx.krate.symbols.get(field).map(str::to_owned) else {
+            ExprKind::Field { field, .. } | ExprKind::OptionalField { field, .. } => {
+                // The key is the name as the source spells it, not the Rust
+                // name it renders as (`fooBar`, never `foo_bar`).
+                let Some(key) = source_spelling(&self.ctx.krate, field).map(str::to_owned) else {
                     return read;
                 };
                 if self.ctx.krate.types.get(key_ty) != Some(&Type::String) {
@@ -415,7 +422,15 @@ impl ModuleBuilder<'_> {
                     ty: key_ty,
                     span: expr.span,
                 });
-                ExprKind::Index { receiver, index }
+                if matches!(expr.kind, ExprKind::OptionalField { .. }) {
+                    ExprKind::OptionalIndex {
+                        receiver,
+                        index,
+                        from_end: false,
+                    }
+                } else {
+                    ExprKind::Index { receiver, index }
+                }
             }
             kind => kind,
         };

@@ -5,7 +5,7 @@
 //! new op does not compile until it says what it needs.
 
 use super::{Need, RuntimeDemand};
-use smelt_mir::Rvalue;
+use smelt_mir::{Constant, Operand, Rvalue};
 
 impl RuntimeDemand {
     /// Records what one rvalue demands, whether it is assigned or is the callee
@@ -99,9 +99,6 @@ impl RuntimeDemand {
             Rvalue::RegexReplace { .. } => {
                 self.add(Need::RegexOps);
             }
-            Rvalue::RegexReplaceCallback { .. } => {
-                self.add(Need::RegexOps);
-            }
             Rvalue::RegexSplit { .. } => {
                 self.add(Need::RegexOps);
             }
@@ -135,6 +132,16 @@ impl RuntimeDemand {
                 ..
             } => {
                 self.add(Need::ListLength);
+            }
+            Rvalue::GlobalPattern { .. } => {
+                self.add(Need::GlobalRegexp);
+            }
+            Rvalue::StringReplace { replacement, .. } => {
+                // Only a `$` starts a replacement pattern.
+                if !matches!(replacement, Operand::Const(Constant::String(text)) if !text.contains('$'))
+                {
+                    self.add(Need::JsSubstitution);
+                }
             }
             Rvalue::ErasedPatternCall { .. } => {
                 self.add(Need::ErasedPatternCall);
@@ -627,6 +634,8 @@ impl RuntimeDemand {
             | Rvalue::NumericPow { .. }
             | Rvalue::NumericAtan2 { .. }
             | Rvalue::NumericToStringRadix { .. }
+            // By its pattern's type: `RuntimeDemand::scan_value`.
+            | Rvalue::RegexReplaceCallback { .. }
             | Rvalue::StringCase { .. }
             | Rvalue::StringIsWellFormed { .. }
             | Rvalue::StringToWellFormed { .. }
@@ -640,7 +649,6 @@ impl RuntimeDemand {
             | Rvalue::SymbolFor { .. }
             | Rvalue::StringTrim { .. }
             | Rvalue::StringAffix { .. }
-            | Rvalue::StringReplace { .. }
             | Rvalue::StringRemoveAffix { .. }
             | Rvalue::StringFromCodes { .. }
             | Rvalue::StringPad { .. }

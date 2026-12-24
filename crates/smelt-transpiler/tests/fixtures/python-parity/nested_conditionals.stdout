@@ -1,0 +1,4 @@
+cat none left int 1
+dog first none str one
+none dog dog none
+none dog none none

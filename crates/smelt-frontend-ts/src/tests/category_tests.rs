@@ -1145,21 +1145,31 @@ fn instanceof_typed_array_resolves_through_the_view_marker() -> Result<(), Strin
         )),
         "expected an erased `x instanceof Uint8Array` to emit a marker InstanceOf",
     );
-    // A plain `number[]` used to fold to `true` here, which was simply wrong: a
-    // `number[]` is not a `Uint8Array`, and answering `true` is what made
-    // `isTypedArray([1, 2, 3])` claim a plain array was a view. A concrete
-    // non-class operand now raises the same honest blocker every other host-object
-    // `instanceof` raises, instead of inventing an answer.
+    // A plain `number[]` is not a `Uint8Array`. Folding this to `true` is what
+    // made `isTypedArray([1, 2, 3])` claim a plain array was a view, so the test
+    // stays in the program and is answered from the value.
     let mut list_ctx = HirCtx::new();
-    let errors = lowering_errors(
+    let list_module_id = lower_ok(
         "function check(x: number[]): boolean { return x instanceof Uint8Array; }",
         &mut list_ctx,
     )?;
-    assert_category(
-        &errors,
-        "instanceof requires a concrete class-typed left operand",
-        DiagnosticCategory::UnsupportedLowering,
-    )
+    let list_module = module(&list_ctx, list_module_id)?;
+    let list_body = function_body(
+        &list_ctx,
+        named_function_item(&list_ctx, list_module, "check")?,
+    )?;
+    ensure!(
+        list_body.exprs.iter().any(|expr| matches!(
+            &expr.kind,
+            ExprKind::InstanceOf { class, .. }
+                if list_ctx.krate.symbols.get(*class) == Some("Uint8Array")
+        )) && !list_body
+            .exprs
+            .iter()
+            .any(|expr| matches!(&expr.kind, ExprKind::Literal(Literal::Bool(true)))),
+        "expected `number[] instanceof Uint8Array` to stay a test, not an answer",
+    );
+    Ok(())
 }
 
 /// The es-toolkit `isTypedArray` body (`ArrayBuffer.isView(x) && !(x instanceof

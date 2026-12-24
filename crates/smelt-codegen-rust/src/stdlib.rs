@@ -112,15 +112,37 @@ pub(crate) fn host_override_slot_suffix(name: &str) -> String {
 /// runtime (and therefore the unknown carrier) on. Only value-equality
 /// primitives, plus optionals, futures and unions whose members all qualify, back
 /// a `HashSet`; everything else uses `SmeltJsSet`.
+///
+/// A tuple of such members qualifies in a Python program, where a tuple hashes
+/// and compares by value. A JavaScript tuple is an array, compared by identity.
 pub(crate) fn module_hash_set_key_safe(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
     match mir.types.get(ty) {
         Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
         Some(Type::Optional(inner, _) | Type::Future(inner)) => {
             module_hash_set_key_safe(mir, *inner)
         }
-        Some(Type::Union(items)) => items
-            .iter()
-            .all(|item| module_hash_set_key_safe(mir, *item)),
+        // A Python union compares its numbers across arms (`1 == True`), which
+        // its enum's own member test does, not a derived hash.
+        Some(Type::Union(items)) => {
+            items
+                .iter()
+                .all(|item| module_hash_set_key_safe(mir, *item))
+                && !has_python(mir)
+        }
+        Some(Type::Tuple(items)) => {
+            items.iter().all(|item| {
+                matches!(mir.types.get(*item), Some(Type::None(_)))
+                    || module_hash_set_key_safe(mir, *item)
+            }) && has_python(mir)
+        }
         _ => false,
     }
+}
+
+/// Whether the program has Python source: its tuples are values, as its dicts
+/// keep insertion order ([`crate::runtime_demand::Need::PyDictOrder`]).
+pub(crate) fn has_python(mir: &Mir) -> bool {
+    mir.functions
+        .iter()
+        .any(|function| function.language == smelt_hir::Language::Python)
 }

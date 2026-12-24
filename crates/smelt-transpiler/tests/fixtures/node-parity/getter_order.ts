@@ -192,3 +192,8 @@ function throughHost(totals: Totals, bag: Bag): string {
   return three(bag.asked, totals.total, bag.asked);
 }
 console.log(throughHost({ total: 10, size: 0 }, new Bag()));
+
+// One of two classes, both with the getter.
+class Tens { seen = 10; get next(): number { this.seen += 10; return this.seen; } }
+function either(m: Meter | Tens): string { return three(m.seen, m.next, m.seen); }
+console.log(either(new Meter()), either(new Tens()));

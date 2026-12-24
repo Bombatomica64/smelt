@@ -419,6 +419,7 @@ fn is_immutable(types: &TypeInterner, ty: smelt_hir::TypeId) -> bool {
             Some(
                 Type::Bool
                     | Type::Int
+                    | Type::PyInt
                     | Type::Float
                     | Type::BigInt
                     | Type::String

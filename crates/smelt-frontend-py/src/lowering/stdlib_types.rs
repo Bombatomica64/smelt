@@ -272,7 +272,7 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.intern_type(Type::Bool);
         let raw_iter = self.expression(&clause.iter, body)?;
         let iter = self.iterable_as_list(raw_iter, body);
-        let Some(item_ty) = self.iter_item_type(Self::expr_ty(body, iter)) else {
+        let Some(item_ty) = self.iter_item_type(Self::expr_ty(body, iter), self.span(clause.iter.range()))? else {
             return Err(SmeltError::unsupported(
                 self.span(clause.iter.range()),
                 "a generator expression can only iterate over a list, set, dict, or string",

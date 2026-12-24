@@ -1440,6 +1440,10 @@ struct ModuleBuilder<'ctx> {
     /// `ExprKind::StaticDispatch` on that receiver (codegen's
     /// `static_receiver`), so `Sub.bump()` running `Base.bump` reaches `Sub`.
     static_method_this: Option<(String, smelt_hir::Symbol)>,
+    /// The setter behind each member of `super` lowered so far, by the
+    /// member's span, with the receiver it runs on
+    /// (`ModuleBuilder::super_store`).
+    super_setters: HashMap<Span, (Expr, Expr)>,
     /// The `static { .. }` blocks of each class lowered in this module, in
     /// declaration order: each is a unit-typed module slot whose one-time
     /// initializer is the block, touched where the class definition runs, in

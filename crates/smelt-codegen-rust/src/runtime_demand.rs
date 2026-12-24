@@ -31,7 +31,7 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::reachable_types::ReachableTypes;
-use crate::stdlib::{module_hash_set_key_safe, stdlib_class_of_class_symbol};
+use crate::stdlib::{has_python, module_hash_set_key_safe, stdlib_class_of_class_symbol};
 
 /// Declares [`Need`] and [`Need::ALL`] from one list, so the list of every
 /// variant cannot miss one: a variant added to the enum is in `ALL` by
@@ -66,6 +66,8 @@ declare_needs! {
     /// The containers whose keys compare by JavaScript's SameValueZero, which
     /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
     JsKeyed,
+    /// A `Map` whose key may be absent (`Map<Row | undefined, string>`).
+    OptionalKeys,
     /// The identity-bearing `SmeltList<T>`.
     SmeltList,
     /// The `smelt_next_object_id` reference-identity counter.
@@ -162,6 +164,10 @@ declare_needs! {
     ErasedPatternCall,
     /// `smelt_held_regexp`: the `RegExp` an erased pattern may hold.
     HeldRegexp,
+    /// `smelt_global_regexp`: a `RegExp` that must have the `g` flag.
+    GlobalRegexp,
+    /// `smelt_js_substitution`: the `$` patterns of a replacement text.
+    JsSubstitution,
     /// Mutable closure captures shared through the capture registry.
     SharedCaptures,
     /// `encodeURI` and friends.
@@ -342,6 +348,8 @@ declare_needs! {
     Construct,
     /// `instanceof` through a function value.
     InstanceOfValue,
+    /// `x instanceof Object` on an erased value (`smelt_instance_of_object`).
+    InstanceOfObject,
     /// A reassigned host global.
     HostOverride,
     /// Host values retained in the erased record's origin slot.
@@ -420,6 +428,9 @@ declare_needs! {
     DepRegex,
     /// The `regress` crate: what the JavaScript `SmeltRegExp` runtime is gated on.
     DepRegress,
+    /// A value of type `RegExp`. The erased carrier brings the `SmeltRegExp`
+    /// runtime along by itself, for a method called on an erased text.
+    RegexpValues,
     /// A regex op both languages lower to. Its dialect is its body's source
     /// language: [`RuntimeDemand::scan_body_in`] resolves it to [`Need::DepRegex`]
     /// in a Python body and [`Need::DepRegress`] in a TypeScript one, and it is
@@ -470,6 +481,8 @@ const DEMAND_WORDS: usize = 2;
 const REQUIRES: &[(Need, &[Need])] = &[
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
+    // The length a function was created with is on its identity.
+    (Need::FunctionLengths, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
@@ -494,6 +507,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::SmeltList, &[Need::ObjectIds]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
@@ -549,7 +563,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The checked read indexes the identity-bearing list it is handed.
     (Need::PythonListRead, &[Need::PyException, Need::SmeltList]),
     (Need::PrimSet, &[Need::ObjectIds]),
-    (Need::DepRegress, &[Need::ObjectIds, Need::JsString]),
+    (Need::GlobalRegexp, &[Need::Unknown]),
+    (
+        Need::DepRegress,
+        &[Need::ObjectIds, Need::JsString, Need::JsSubstitution],
+    ),
     (Need::Date, &[Need::ObjectIds, Need::HostOrigins]),
     (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
     (Need::DateLocalTime, &[Need::DepChrono]),
@@ -971,6 +989,11 @@ impl RuntimeDemand {
         // through the erased carrier and the live view's element rules.
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
+        }
+        // A record built from a function known only at run time takes its name
+        // from the registry of names (`emitter::function_name`).
+        if crate::function_identity::records_take_registered_names(mir) {
+            demand.add(Need::FunctionNames);
         }
         // A typed JavaScript dictionary handed to an erased slot is a live
         // view of itself (`emitter::live_view::program_erases_dicts`).
@@ -1430,6 +1453,11 @@ impl RuntimeDemand {
             self.add(Need::NestedAbsence);
         }
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
+            if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
+                && matches!(mir.types.get(*key), Some(Type::Optional(..)))
+            {
+                self.add(Need::OptionalKeys);
+            }
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
                 // entries without interning `Unknown`. A deferred `T[K]` the
@@ -1437,6 +1465,16 @@ impl RuntimeDemand {
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
                     self.add(Need::Unknown);
+                    // A Python union of numbers is a key by its exact value
+                    // (`SmeltPyNumberKey`), an `int` whatever its arms are.
+                    if let Type::Union(arms) = ty
+                        && has_python(mir)
+                        && arms.iter().any(|arm| {
+                            matches!(mir.types.get(*arm), Some(Type::Bool | Type::Float))
+                        })
+                    {
+                        self.add(Need::PyInt);
+                    }
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
                 Type::Class { name, .. } => {
@@ -1588,7 +1626,10 @@ impl RuntimeDemand {
                 self.add(Need::DataView);
             }
             ClassRuntime::NodeHash => self.add(Need::NodeHash),
-            ClassRuntime::RegExp => self.add(Need::DepRegress),
+            ClassRuntime::RegExp => {
+                self.add(Need::DepRegress);
+                self.add(Need::RegexpValues);
+            }
             ClassRuntime::Carried => {}
         }
     }
@@ -1615,6 +1656,7 @@ impl RuntimeDemand {
                 self.scan_terminator(mir, locals, terminator);
                 if host_flow_coerces_to_collection(mir, locals, terminator, return_ty)
                     || logs_a_value_holding_a_function(mir, locals, terminator)
+                    || logs_a_match(mir, locals, terminator)
                 {
                     self.add(Need::Unknown);
                 }
@@ -1676,11 +1718,18 @@ impl RuntimeDemand {
         if let Rvalue::StringSplit {
             separator: pattern, ..
         }
-        | Rvalue::StringReplace { pattern, .. } = value
+        | Rvalue::StringReplace { pattern, .. }
+        | Rvalue::GlobalPattern { pattern, .. } = value
             && crate::place_types::operand_ty(mir, locals, pattern)
                 .is_some_and(|ty| pattern_may_be_erased(mir, ty))
         {
             self.add(Need::HeldRegexp);
+        }
+        if let Rvalue::RegexReplaceCallback { pattern, .. } = value
+            && !crate::place_types::operand_ty(mir, locals, pattern)
+                .is_some_and(|ty| mir.types.get(ty).is_some_and(Type::is_text))
+        {
+            self.add(Need::RegexOps);
         }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
@@ -1711,12 +1760,17 @@ impl RuntimeDemand {
         // built for another signature, so such adapters record the length of
         // the closure they wrap. A program that never reads one pays nothing.
         if let Rvalue::Len { operand } = value
-            && operand
-                .local()
-                .and_then(|local| local_type(locals, local))
+            && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
         {
             self.add(Need::FunctionLengths);
+        }
+        // A type settles `x instanceof Object` for every value but an erased one.
+        if let Rvalue::InstanceOf { class, .. } = value
+            && !mir.has_class(*class)
+            && mir.symbols.get(*class) == Some("Object")
+        {
+            self.add(Need::InstanceOfObject);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list
@@ -2199,6 +2253,18 @@ impl RuntimeDemand {
         else {
             return;
         };
+        let local_ty = |operand: &Operand| match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                local_type(locals, *local)
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+        };
+        if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
+            && (crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+                || crate::loose_equality::is_optional_object_pair(mir, left, right))
+        {
+            return;
+        }
         let typed = |operand: &Operand| match operand {
             Operand::Const(constant) => crate::loose_equality::constant_kind(constant).is_some(),
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
@@ -2286,6 +2352,33 @@ fn logs_a_value_holding_a_function(
     locals: &[LocalDecl],
     terminator: &Terminator,
 ) -> bool {
+    logs_a_value_where(locals, terminator, |ty| {
+        crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
+    })
+}
+
+/// Whether `terminator` is a `console.log` of a regex match, which is printed
+/// through its erasure (`impl SmeltInspect for SmeltMatch`).
+fn logs_a_match(mir: &Mir, locals: &[LocalDecl], terminator: &Terminator) -> bool {
+    let is_match = |name: smelt_hir::Symbol| {
+        matches!(
+            mir.symbols
+                .get(name)
+                .and_then(smelt_stdlib::typescript_stdlib_class),
+            Some(StdlibClass::Match | StdlibClass::MatchGroups)
+        )
+    };
+    logs_a_value_where(locals, terminator, |ty| {
+        crate::classes::type_holds_class(mir, ty, is_match)
+    })
+}
+
+/// Whether `terminator` is a `console.log` of a local whose type `is_wanted`.
+fn logs_a_value_where(
+    locals: &[LocalDecl],
+    terminator: &Terminator,
+    is_wanted: impl Fn(smelt_hir::TypeId) -> bool,
+) -> bool {
     let Terminator::Call {
         callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { .. }),
         args,
@@ -2298,9 +2391,7 @@ fn logs_a_value_holding_a_function(
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = arg else {
             return false;
         };
-        local_type(locals, *local).is_some_and(|ty| {
-            crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
-        })
+        local_type(locals, *local).is_some_and(&is_wanted)
     })
 }
 

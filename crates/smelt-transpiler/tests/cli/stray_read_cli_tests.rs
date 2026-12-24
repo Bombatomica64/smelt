@@ -75,6 +75,60 @@ fn a_try_catches_an_operation_that_reads_one() -> TestResult {
     generated("operations", OPERATIONS).map(drop)
 }
 
+/// Behaviour: a dictionary view of the object throws as its own property does,
+/// where one value is read (`d.a`, `d[k]`, `d.a ?? 0`, `+=`) and where every
+/// value is (`Object.values`, `Object.entries`, a spread or `Object.assign` into
+/// a dictionary of the same type). Its keys, its other properties and JSON answer
+/// as Node does, and a typed write puts the property right.
+#[test]
+fn a_dictionary_view_throws_for_another_types_value() -> TestResult {
+    generated(
+        "dictionaries",
+        include_str!("../fixtures/stray-reads/dictionaries.txt"),
+    )
+    .map(drop)
+}
+
+/// Behaviour: a number, a boolean and `null` read as `string` throw too, though
+/// Node prints most of these programs (`7!`, `none`): the answer is the one the
+/// typed property gives. A dictionary that admits the value reads it.
+#[test]
+fn a_text_dictionary_throws_for_what_node_would_print() -> TestResult {
+    generated(
+        "dictionary_texts",
+        include_str!("../fixtures/stray-reads/dictionary_texts.txt"),
+    )
+    .map(drop)
+}
+
+/// Behaviour: a `try` catches such a read in its own body, a read of every value
+/// included.
+///
+/// Type preservation, on the same source: the values are read as numbers.
+#[test]
+fn a_try_catches_a_dictionary_views_read() -> TestResult {
+    let program = generated(
+        "dictionary_tries",
+        include_str!("../fixtures/stray-reads/dictionary_tries.txt"),
+    )?;
+    let values = generated_fn(&program, "values")?;
+    ensure(
+        values.contains("catch_unwind") && !values.contains("SmeltUnknown"),
+        format!("`values` reads numbers under its `try`:\n{values}"),
+    )
+}
+
+/// Behaviour: a write through a wider dictionary, a property that may be missing,
+/// `null` for `undefined`, and a text where a record is read.
+#[test]
+fn a_dictionary_view_checks_each_kind_of_value() -> TestResult {
+    generated(
+        "dictionary_values",
+        include_str!("../fixtures/stray-reads/dictionary_values.txt"),
+    )
+    .map(drop)
+}
+
 /// What the program `statements` prints.
 const STATEMENTS: &str = concat!(
     "4 3 yes 3 TypeError after 2\n",

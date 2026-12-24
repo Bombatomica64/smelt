@@ -138,3 +138,23 @@ fn getter_order() -> TestResult {
         format!("a member taken from a host class rules the getter's class out:\n{through_host}"),
     )
 }
+
+/// Behaviour, against Node: a member read through a union runs the getter of the
+/// arm that has one and reads the field of the arm that stores it, at its own place
+/// among the operands. The arms are classes, subclasses and an interface, behind an
+/// optional and a type parameter too. A getter arm used to answer `undefined`: a
+/// panic at a `number`, a wrong value where `undefined` is allowed.
+///
+/// Type preservation, on the same source: the read keeps the type the arms agree on.
+#[test]
+fn union_getters() -> TestResult {
+    let program = verified_program("union_getters", &[])?;
+    for name in ["mixed", "both", "inherited", "three_arms", "chained_both"] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            text.contains(".__smelt_get_v()") && !text.contains("SmeltUnknown"),
+            format!("`{name}` does not read the getter of its arm:\n{text}"),
+        )?;
+    }
+    Ok(())
+}

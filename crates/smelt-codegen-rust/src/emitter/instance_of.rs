@@ -2,8 +2,38 @@
 //! host overrides.
 
 use super::call::RenderedCall;
+use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::UnknownKind;
+
+/// One union arm that can hold an instance of the class a test names.
+struct InstanceArm {
+    /// The arm's pattern, binding `smelt_instance` for `test`.
+    pattern: String,
+    /// What the value it holds has to answer, when its type does not settle it.
+    test: Option<String>,
+}
+
+/// The test of whether `value` holds one of `arms`.
+fn instance_arms_check(value: &RustExpr, arms: &[InstanceArm]) -> String {
+    let text = value.delimited();
+    if arms.is_empty() {
+        return "false".to_owned();
+    }
+    if arms.iter().all(|arm| arm.test.is_none()) {
+        let patterns: Vec<&str> = arms.iter().map(|arm| arm.pattern.as_str()).collect();
+        return format!("matches!({text}, {})", patterns.join(" | "));
+    }
+    let tests: Vec<String> = arms
+        .iter()
+        .map(|arm| {
+            let answer = arm.test.as_deref().unwrap_or("true");
+            format!("{} => {answer}", arm.pattern)
+        })
+        .collect();
+    format!("match &{text} {{ {}, _ => false }}", tests.join(", "))
+}
 
 impl FunctionEmitter<'_> {
     /// Whether an `instanceof` operand's identity is a RUNTIME fact.
@@ -32,33 +62,48 @@ impl FunctionEmitter<'_> {
     /// `host_instance_markers` probe, ...). A host constructor the crate
     /// reassigns answers by reading its override slot. In every case the
     /// operand has already been evaluated by MIR lowering.
+    ///
+    /// No absent value is an instance of anything, so `T | null | undefined`,
+    /// held as an option in an option, is asked as the one option it flattens to.
     pub(super) fn instance_of_expr(
         &self,
-        value: &Operand,
+        operand: &Operand,
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
-        let value_ty = self.operand_ty(value)?;
-        let class_name = self.symbol_name(class)?;
-        if let Some(check) =
-            self.concrete_union_class_check(&self.operand_expr(value)?, value_ty, class)
+        let mut value_ty = self.operand_ty(operand)?;
+        let mut value = self.operand_expr(operand)?;
+        while let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty)
+            && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
         {
-            return Ok(RustExpr::from(check));
+            value_ty = inner;
+            value = value.cloned_value().postfix(".flatten()");
         }
-        // The same union one optional deep. Asked here, before the marker probe
-        // below, because that probe treats any `Optional` operand as erased and
-        // would emit a `SmeltUnknown::Object` pattern against an
-        // `Option<SmeltUnion…>`.
-        if let Some(check) =
-            self.optional_union_class_check(&self.operand_expr(value)?, value_ty, class)
-        {
-            return Ok(RustExpr::from(check));
+        self.single_absence_instance_of_expr(&value, value_ty, class)
+    }
+
+    /// [`Self::instance_of_expr`] for a value with at most one optional layer.
+    fn single_absence_instance_of_expr(
+        &self,
+        value: &RustExpr,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        let class_name = self.symbol_name(class)?;
+        if let Some(check) = self.union_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
+        }
+        if let Some(check) = self.root_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
         }
         // An optional of exactly this class: present means an instance, and an
         // absent value is `false` (`undefined instanceof Date`).
         if let Some(Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(*inner), Some(Type::Class { name, .. }) if *name == class)
         {
-            return Ok(self.operand_expr(value)?.postfix(".is_some()"));
+            return Ok(value.postfix(".is_some()"));
+        }
+        if let Some(check) = self.present_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
         }
         // A host constructor this crate REASSIGNS (`globalThis.File = class File
         // extends Blob {}`) lives in an override slot, and `instanceof` reads the
@@ -68,9 +113,6 @@ impl FunctionEmitter<'_> {
         // crate had just installed. Every other spelling of "is the global
         // present / what does it construct" already goes through the slot.
         if let Some(check) = self.host_override_instance_of_expr(value, value_ty, class_name)? {
-            return Ok(check);
-        }
-        if let Some(check) = self.optional_record_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
         }
         // A class the program declares is its own class, whatever host class
@@ -83,12 +125,9 @@ impl FunctionEmitter<'_> {
         // `__smelt_error` for a user class whose base chain reaches one
         // (`host_base_markers`), so the probe and the marker cannot disagree.
         if smelt_stdlib::is_error_class_name(class_name)
-            && matches!(
-                self.mir.types.get(value_ty),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::Optional(..))
-            )
+            && (self.instanceof_operand_is_dynamic(value_ty)
+                || self.erased_slot_may_hold(value_ty, class))
         {
-            let value_text = self.operand_expr(value)?;
             // `Error` is the base class, so ANY error marker satisfies it. A
             // subclass must match the class name the marker records:
             // `new Error('x') instanceof AggregateError` is `false`, and es-toolkit
@@ -118,14 +157,14 @@ impl FunctionEmitter<'_> {
             };
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {marker_probe})", value_text = value_text.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {marker_probe})", value_text = value.cloned_value().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {marker_probe})",
-                    value_text = value_text.cloned_value().delimited()
+                    value_text = value.cloned_value().delimited()
                 ),
             )));
         }
@@ -144,57 +183,193 @@ impl FunctionEmitter<'_> {
             smelt_stdlib::instance_of_rule(class_name),
             Some(smelt_stdlib::InstanceOfRule::Map | smelt_stdlib::InstanceOfRule::Set)
         ) && !self.instanceof_operand_is_dynamic(value_ty)
+            && !matches!(self.mir.types.get(value_ty), Some(Type::Class { .. }))
         {
             return Ok(RustExpr::path("false"));
         }
         self.host_instance_of_expr(value, class, value_ty, class_name)
     }
 
-    /// `value instanceof C` for a record or dictionary that may be absent, whose
-    /// type settles its class; `None` for any other operand.
+    /// `value instanceof Object` and `value instanceof Function`, the two classes
+    /// every function and every object has at the root of its prototype chain;
+    /// `None` for another class.
     ///
-    /// Absent is `false`, whatever `C` is. One optional layer over a class the
-    /// program declares is left to [`Self::declared_class_instance_of_expr`].
-    fn optional_record_instance_of_expr(
+    /// A type that is no erased one settles both: a function is an instance of
+    /// the two, any other object of `Object` alone, a primitive of none.
+    fn root_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
         value_ty: TypeId,
         class: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let types = &self.mir.types;
-        let (payload, undefined, null) = smelt_hir::type_normalize::peel_optional(types, value_ty);
-        let nested = undefined && null;
-        let own = match types.get(payload) {
-            Some(Type::Class { name, .. })
-                if !self.is_erased_class_type(payload)
-                    && smelt_stdlib::typescript_stdlib_class(self.symbol_name(*name)?)
-                        .is_none() =>
-            {
-                Some(*name)
-            }
-            Some(Type::Dict(..)) => None,
-            _ => return Ok(None),
+        let class_name = self.symbol_name(class)?;
+        let kind = self.mir.types.get(value_ty).and_then(Type::runtime_kind);
+        if !matches!(class_name, "Object" | "Function") || self.mir.has_class(class) {
+            // A function is an instance of no other class, a primitive of none.
+            let is_no_instance = kind.is_some_and(|held| {
+                !matches!(
+                    held,
+                    UnknownKind::Object | UnknownKind::Array | UnknownKind::Promise
+                )
+            });
+            return Ok(is_no_instance.then(|| RustExpr::path("false")));
+        }
+        if let Some(&Type::Optional(payload, _)) = self.mir.types.get(value_ty) {
+            let held = RustExpr::path("smelt_value");
+            let check = self.single_absence_instance_of_expr(&held, payload, class)?;
+            return Ok(Some(match check.as_str() {
+                "true" => value.postfix(".is_some()"),
+                "false" => check,
+                _ => value.postfix(format!(
+                    ".as_ref().is_some_and(|smelt_value| {})",
+                    check.delimited()
+                )),
+            }));
+        }
+        let is_erased_class = self.is_erased_class_type(value_ty);
+        let is_function = kind == Some(UnknownKind::Function)
+            || self.callable_interface_call_field_ty(value_ty).is_some()
+            || self.is_host_constructor_type(value_ty);
+        let is_object = matches!(
+            kind,
+            Some(UnknownKind::Object | UnknownKind::Array | UnknownKind::Promise)
+        );
+        let settled = if is_function || (class_name == "Object" && is_object) {
+            Some(true)
+        } else if is_erased_class || kind.is_none() {
+            None
+        } else {
+            Some(false)
         };
-        if !(undefined || null) || (!nested && self.mir.has_class(class)) {
+        if let Some(answer) = settled {
+            return Ok(Some(RustExpr::path(if answer { "true" } else { "false" })));
+        }
+        if matches!(
+            self.mir.types.get(value_ty),
+            Some(Type::None(_) | Type::PropKey)
+        ) {
+            return Ok(Some(RustExpr::path("false")));
+        }
+        let erased = self.erase_rendered(&value.cloned_value(), value_ty)?;
+        if class_name == "Function" {
+            return self
+                .tag_check_raw(&erased, UnknownKind::Function)
+                .map(|check| Some(RustExpr::atom(check)));
+        }
+        self.context.note_carrier_use();
+        Ok(Some(RustExpr::chain(format!(
+            "smelt_instance_of_object(&{})",
+            erased.tight()
+        ))))
+    }
+
+    /// Whether a value of type `ty` is a host's constructor (`Date` read as a
+    /// value), a function.
+    fn is_host_constructor_type(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. })
+                if self.mir.symbols.get(*name) == Some(smelt_stdlib::HOST_CONSTRUCTOR_CLASS_NAME)
+        )
+    }
+
+    /// `value instanceof C` for a value that may be absent and whose type,
+    /// when it is present, settles how the class is asked: absent is `false`,
+    /// present is the answer of the value alone. `None` for an operand that is
+    /// always there and for one whose class only its own marker names.
+    fn present_instance_of_expr(
+        &self,
+        value: &RustExpr,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Optional(payload, _)) = self.mir.types.get(value_ty) else {
+            return Ok(None);
+        };
+        if self.instanceof_operand_is_dynamic(payload) || self.is_erased_class_type(payload) {
             return Ok(None);
         }
-        let mut present = self.operand_expr(value)?.cloned_value();
-        if nested {
-            present = present.postfix(".flatten()");
-        }
-        Ok(Some(match own {
-            Some(declared) => match self.tagged_instance_check(declared, class) {
-                Some(check) => present.postfix(format!(
-                    ".is_some_and(|smelt_value| {})",
-                    check("smelt_value")
-                )),
-                None if self.class_extends_or_equals(declared, class) => {
-                    present.postfix(".is_some()")
-                }
-                None => RustExpr::path("false"),
-            },
-            None => RustExpr::path("false"),
+        let held = RustExpr::path("smelt_value");
+        let check = self.single_absence_instance_of_expr(&held, payload, class)?;
+        Ok(Some(match check.as_str() {
+            "true" => value.postfix(".is_some()"),
+            "false" => check,
+            _ => value.postfix(format!(
+                ".as_ref().is_some_and(|smelt_value| {})",
+                check.delimited()
+            )),
         }))
+    }
+
+    /// `value instanceof C` for a generated union, or an optional one: an arm
+    /// answers as a value of its type alone does, so a class is known here as
+    /// soon as it is known there. An absent value matches no arm. `None` for a
+    /// type that is no generated union.
+    fn union_instance_of_expr(
+        &self,
+        value: &RustExpr,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (union_ty, optional) = match self.mir.types.get(value_ty) {
+            Some(&Type::Optional(payload, _)) => (payload, true),
+            _ => (value_ty, false),
+        };
+        let Some(members) = self.concrete_union_members(union_ty) else {
+            return Ok(None);
+        };
+        let union_enum_name = union_name(union_ty);
+        let mut arms = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            // The probes of an erased value read a `SmeltUnknown`.
+            let held = RustExpr::path(match self.mir.types.get(*member) {
+                Some(Type::TypeParam { .. }) => "smelt_instance.clone().into_smelt_unknown()",
+                _ => "smelt_instance",
+            });
+            let check = self.single_absence_instance_of_expr(&held, *member, class)?;
+            let (binding, test) = match check.as_str() {
+                "false" => continue,
+                "true" => ("_", None),
+                test => ("smelt_instance", Some(test.to_owned())),
+            };
+            let arm = format!("{union_enum_name}::M{index}({binding})");
+            arms.push(InstanceArm {
+                pattern: if optional {
+                    format!("Some({arm})")
+                } else {
+                    arm
+                },
+                test,
+            });
+        }
+        Ok(Some(RustExpr::from(instance_arms_check(value, &arms))))
+    }
+
+    /// Whether a value typed as a class that is held erased (`Error`) may be an
+    /// instance of `class`, which extends that class: `const e: Error = new
+    /// TypeError()`. Its marker says so, not its type.
+    fn erased_slot_may_hold(&self, value_ty: TypeId, class: Symbol) -> bool {
+        self.is_erased_class_type(value_ty)
+            && matches!(
+                self.mir.types.get(value_ty),
+                Some(Type::Class { name, .. })
+                    if *name != class && self.class_extends_or_equals(class, *name)
+            )
+    }
+
+    /// The class whose data Smelt holds in a type of its own, for the types that
+    /// are no [`Type::Class`]: a `Promise` is a future, an `Array` a list or a
+    /// tuple. The keyed collections say more than their type
+    /// ([`Self::keyed_collection_instance_of_expr`]).
+    fn storage_class(&self, value_ty: TypeId) -> Option<smelt_stdlib::InstanceOfRule> {
+        let held = self.mir.types.get(value_ty)?;
+        if matches!(held, Type::Future(_)) {
+            Some(smelt_stdlib::InstanceOfRule::Promise)
+        } else if matches!(held, Type::List(_) | Type::Tuple(_)) {
+            Some(smelt_stdlib::InstanceOfRule::Array)
+        } else {
+            None
+        }
     }
 
     /// `value instanceof C` for a typed keyed collection and `C` one of `Map`,
@@ -206,7 +381,7 @@ impl FunctionEmitter<'_> {
     /// are objects. The other pair's class never matches.
     fn keyed_collection_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
         value_ty: TypeId,
         class_name: &str,
     ) -> Result<Option<RustExpr>, EmitError> {
@@ -232,8 +407,7 @@ impl FunctionEmitter<'_> {
                 "false"
             })));
         }
-        let value_text = self.operand_expr(value)?;
-        let probe = format!("{value_text}.is_weak()", value_text = value_text.tight());
+        let probe = format!("{value}.is_weak()", value = value.tight());
         Ok(Some(if class_name == weak {
             RustExpr::chain(probe)
         } else {
@@ -244,15 +418,19 @@ impl FunctionEmitter<'_> {
     /// `instanceof` against host classes, then user classes.
     fn host_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
         class: Symbol,
         value_ty: TypeId,
         class_name: &str,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(own) = self.storage_class(value_ty) {
+            let is_own = smelt_stdlib::instance_of_rule(class_name) == Some(own);
+            return Ok(RustExpr::path(if is_own { "true" } else { "false" }));
+        }
         // A CONCRETE family value answers from its own type, before the erased
         // marker probes below, which would be handed a `SmeltTypedArray` /
         // `SmeltArrayBuffer` where they expect a `SmeltUnknown`.
-        if let Some(check) = self.typed_array_instance_of_expr(value, class_name)? {
+        if let Some(check) = self.typed_array_instance_of_expr(value, value_ty, class_name)? {
             return Ok(check);
         }
         if smelt_stdlib::instance_of_rule(class_name)
@@ -262,14 +440,13 @@ impl FunctionEmitter<'_> {
                 Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::Optional(..))
             )
         {
-            let value_text = self.operand_expr(value)?;
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value_text.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.cloned_value().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value_text.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_ARRAYBUFFER}\"))", value_text = value.cloned_value().delimited()
             ))));
         }
         // A CONCRETE blob answers both spellings statically: it always is a
@@ -284,7 +461,7 @@ impl FunctionEmitter<'_> {
             if smelt_stdlib::instance_of_rule(class_name)
                 == Some(smelt_stdlib::InstanceOfRule::File)
             {
-                return Ok(self.operand_expr(value)?.postfix(".is_file()"));
+                return Ok(value.postfix(".is_file()"));
             }
             return Ok(RustExpr::path("true"));
         }
@@ -294,14 +471,13 @@ impl FunctionEmitter<'_> {
                 Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::Optional(..))
             )
         {
-            let value_text = self.operand_expr(value)?;
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value_text.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.cloned_value().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value_text.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_BLOB}\"))", value_text = value.cloned_value().delimited()
             ))));
         }
         if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Number)
@@ -310,14 +486,13 @@ impl FunctionEmitter<'_> {
                 Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::Optional(..))
             )
         {
-            let value_text = self.operand_expr(value)?;
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value_text.cloned_value().delimited()
+                    "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.cloned_value().delimited()
                 ))));
             }
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value_text.cloned_value().delimited()
+                "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"{SMELT_NUMBER}\"))", value_text = value.cloned_value().delimited()
             ))));
         }
         if smelt_stdlib::instance_of_rule(class_name) == Some(smelt_stdlib::InstanceOfRule::Promise)
@@ -326,13 +501,12 @@ impl FunctionEmitter<'_> {
                 Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_) | Type::Optional(..))
             )
         {
-            let value_text = self.operand_expr(value)?;
             if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                 return Ok(RustExpr::atom(self.carrier_format(
                     self.carrier()?,
                     format_args!(
                         "matches!({value_text}, Some(SmeltUnknown::Promise(_)))",
-                        value_text = value_text.cloned_value().delimited()
+                        value_text = value.cloned_value().delimited()
                     ),
                 )));
             }
@@ -340,7 +514,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Promise(_))",
-                    value_text = value_text.cloned_value().delimited()
+                    value_text = value.cloned_value().delimited()
                 ),
             )));
         }
@@ -373,7 +547,6 @@ impl FunctionEmitter<'_> {
         // that gains a marker is answered here without touching this function.
         if let Some(markers) = host_instance_markers(class_name) {
             if self.instanceof_operand_is_dynamic(value_ty) || self.is_erased_class_type(value_ty) {
-                let value_text = self.operand_expr(value)?;
                 let probe = markers
                     .iter()
                     .map(|marker| format!("smelt_value.contains_key(\"{marker}\")"))
@@ -381,14 +554,14 @@ impl FunctionEmitter<'_> {
                     .join(" || ");
                 if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})", value_text = value_text.cloned_value().delimited()
+                        "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})", value_text = value.cloned_value().delimited()
                     ))));
                 }
                 return Ok(RustExpr::atom(self.carrier_format(
                     self.carrier()?,
                     format_args!(
                         "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {probe})",
-                        value_text = value_text.cloned_value().delimited()
+                        value_text = value.cloned_value().delimited()
                     ),
                 )));
             }
@@ -437,7 +610,7 @@ impl FunctionEmitter<'_> {
     /// `value instanceof C` for a class `C` the program declares.
     fn declared_class_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
         value_ty: TypeId,
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
@@ -458,7 +631,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Answer `value instanceof Sub` for a value statically typed as a STRICT
-    /// ancestor `Base` of `Sub` (or an optional one).
+    /// ancestor `Base` of `Sub`.
     ///
     /// The static type cannot settle it: a `Base` slot holds any instance of
     /// `Base` or of a subclass (`function f(): Base { return new Sub(); }`).
@@ -468,31 +641,18 @@ impl FunctionEmitter<'_> {
     /// target, or the two are unrelated) or the class carries no tag.
     fn tagged_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
         value_ty: TypeId,
         class: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let (static_class, optional) = match self.mir.types.get(value_ty) {
-            Some(Type::Class { name, .. }) => (*name, false),
-            Some(Type::Optional(inner, _)) => match self.mir.types.get(*inner) {
-                Some(Type::Class { name, .. }) => (*name, true),
-                _ => return Ok(None),
-            },
-            _ => return Ok(None),
+        let Some(Type::Class { name, .. }) = self.mir.types.get(value_ty) else {
+            return Ok(None);
         };
+        let static_class = *name;
         let Some(check) = self.tagged_instance_check(static_class, class) else {
             return Ok(None);
         };
-        let value_text = self.operand_expr(value)?;
-        Ok(Some(RustExpr::atom(if optional {
-            format!(
-                "{}.as_ref().is_some_and(|smelt_value| {})",
-                value_text.tight(),
-                check("smelt_value"),
-            )
-        } else {
-            check(value_text.tight().as_ref())
-        })))
+        Ok(Some(RustExpr::atom(check(value.tight().as_ref()))))
     }
 
     /// The test of whether an instance held at `static_class`, given as a place
@@ -552,7 +712,7 @@ impl FunctionEmitter<'_> {
     /// so the caller keeps its existing answer.
     fn erased_user_class_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
         value_ty: TypeId,
         class: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
@@ -585,13 +745,12 @@ impl FunctionEmitter<'_> {
             "matches!(smelt_value.get(\"{SMELT_CLASS}\"), Some(SmeltUnknown::String(smelt_class_name)) if {})",
             names.iter().map(|name| format!("smelt_class_name.eq_str({name})")).collect::<Vec<_>>().join(" || ")
         ));
-        let value_text = self.operand_expr(value)?;
         Ok(Some(if optional {
             RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, Some(SmeltUnknown::Object(smelt_value)) if {probe})",
-                    value_text = value_text.cloned_value().delimited()
+                    value_text = value.cloned_value().delimited()
                 ),
             ))
         } else {
@@ -599,7 +758,7 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "matches!({value_text}, SmeltUnknown::Object(smelt_value) if {probe})",
-                    value_text = value_text.cloned_value().delimited()
+                    value_text = value.cloned_value().delimited()
                 ),
             ))
         }))
@@ -693,7 +852,7 @@ impl FunctionEmitter<'_> {
     /// other case exactly as it was.
     fn host_override_instance_of_expr(
         &self,
-        value: &Operand,
+        value: &RustExpr,
         value_ty: TypeId,
         class_name: &str,
     ) -> Result<Option<RustExpr>, EmitError> {
@@ -713,20 +872,16 @@ impl FunctionEmitter<'_> {
         if !(value_is_dynamic || self.is_erased_class_type(value_ty)) {
             return Ok(None);
         }
-        let value_text = self.operand_expr(value)?;
         let probed = if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
             self.carrier_format(
                 self.carrier()?,
                 format_args!(
                     "{value_text}.unwrap_or(SmeltUnknown::Undefined)",
-                    value_text = value_text.cloned_value().tight()
+                    value_text = value.cloned_value().tight()
                 ),
             )
         } else {
-            format!(
-                "{value_text}",
-                value_text = value_text.cloned_value().tight()
-            )
+            format!("{value_text}", value_text = value.cloned_value().tight())
         };
         let marker_list = markers
             .iter()

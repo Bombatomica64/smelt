@@ -27,6 +27,11 @@ def texts(m: Fancy) -> str:
     return f"{m.seen} {m.next} {m.seen} {len(marks)} {[m.next, m.seen]} {(m.seen, m.next, m.seen)}"
 
 
+def beside(m: Meter, n: int) -> str:
+    return three(m.next, n + 1, n)
+
+
+print(beside(Meter(), 4))
 print(fields(Meter()))
 print(texts(Fancy()))
 g = Meter()
