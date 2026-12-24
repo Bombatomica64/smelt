@@ -1108,7 +1108,7 @@ impl LoweringCtx<'_> {
         text: LocalId,
         item: LocalId,
         body_hir: smelt_hir::BlockId,
-        span: smelt_hir::Span,
+        span: Span,
     ) -> Result<(), LowerError> {
         let (offset_ty, bool_ty) = (self.loop_usize_ty, self.loop_bool_ty);
         let copy = |local: LocalId| Operand::Copy(Place::Local(local));
