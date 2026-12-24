@@ -5384,7 +5384,7 @@ fn main() {
     _smelt_tmp_8 = (handler)(ctx.clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads.clone()))); };
-    _smelt_tmp_11 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("accept"), JsString::from("x-missing"), JsString::from("content-type")]; smelt_list_items }));
+    _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("accept"), JsString::from("x-missing"), JsString::from("content-type")]; smelt_list_items });
     let _smelt_tmp_12: SmeltList<JsString> = present(ctx.clone(), _smelt_tmp_11);
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };

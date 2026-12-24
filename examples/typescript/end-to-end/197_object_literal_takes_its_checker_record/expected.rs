@@ -6967,7 +6967,7 @@ fn main() {
     let mut _smelt_tmp_21: JsString;
     let config: SmeltRecordd266e6396da13c4f = SmeltRecordd266e6396da13c4f { label: JsString::from("retry"), times: 3.0, verbose: false };
     let swapped: SmeltRecordae6f9ba9b8802fd3 = SmeltRecordae6f9ba9b8802fd3 { a: JsString::from("y"), b: 2.0 };
-    let _smelt_tmp_5: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
+    let _smelt_tmp_5: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let person: SmeltRecorddb69fa9d0b776f56 = SmeltRecorddb69fa9d0b776f56 { name: JsString::from("mike"), age: 20.0, tags: _smelt_tmp_5 };
     let _smelt_tmp_7: JsString = describe_items();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
@@ -6977,7 +6977,7 @@ fn main() {
     _smelt_tmp_12 = person.name.clone().to_upper_case();
     _smelt_tmp_13 = person.age + 1.0;
     _smelt_tmp_14 = person.tags.len() as f64;
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into(person.tags.clone());
+    _smelt_tmp_15 = person.tags.clone();
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_12, smelt_console_number(_smelt_tmp_13), smelt_console_number(_smelt_tmp_14), _smelt_tmp_15.borrow().get(1).cloned().unwrap_or_else(|| JsString::new()))); };
     _smelt_tmp_17 = JsString::from(smelt_json_text(&person).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };

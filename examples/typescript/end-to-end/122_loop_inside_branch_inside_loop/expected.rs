@@ -858,7 +858,7 @@ fn main() {
     let mut _smelt_tmp_62: f64;
     let mut _smelt_tmp_63: f64;
     let mut _smelt_tmp_64: f64;
-    let mut out: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let mut out: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     let mut i: usize = 0;
     let len: usize = 3;
     loop {
@@ -912,9 +912,9 @@ fn main() {
     x_1 = JsString::from("inner");
     let _ = { smelt_console_log(format_args!("{}", x_1)); };
     let _ = { smelt_console_log(format_args!("{}", x)); };
-    seen = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
-    _smelt_tmp_43 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("*")]; smelt_list_items }));
-    _smelt_tmp_44 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b")]; smelt_list_items }));
+    seen = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
+    _smelt_tmp_43 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("*")]; smelt_list_items });
+    _smelt_tmp_44 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b")]; smelt_list_items });
     rows = vec![_smelt_tmp_43.clone(), _smelt_tmp_44.clone()];
     r = 0;
     loop {
@@ -928,7 +928,7 @@ fn main() {
     _smelt_tmp_50 = { let smelt_push_item = JsString::from("last"); seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
     } else {
     }
-    _smelt_tmp_51 = Into::<SmeltList<_>>::into(rows[j_1].clone());
+    _smelt_tmp_51 = rows[j_1].clone();
     _smelt_tmp_52 = 0;
     loop {
     _smelt_tmp_53 = _smelt_tmp_51.len();

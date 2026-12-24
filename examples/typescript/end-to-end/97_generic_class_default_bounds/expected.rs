@@ -1026,12 +1026,12 @@ impl<T: Clone + Default + 'static> Chain<T> {
     fn new(value: T) -> Self {
     let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<Chain<T>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Chain(::std::rc::Rc::new(::std::cell::RefCell::new(ChainInner { value: Default::default(), history: SmeltList::new(Vec::<T>::new()), rewind: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> Chain<T>> = ::std::rc::Rc::new(move || -> Chain<T> { Default::default() }); smelt_default_callback }, _smelt_phantom: ::std::marker::PhantomData })))));
     (*smelt_capture_this.borrow()).0.borrow_mut().value = value.clone();
-    let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone()]; smelt_list_items }));
-    (*smelt_capture_this.borrow()).0.borrow_mut().history = Into::<SmeltList<_>>::into(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![value.clone()]; smelt_list_items });
+    (*smelt_capture_this.borrow()).0.borrow_mut().history = _smelt_tmp_2;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move || {
-    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().history).clone());
+    let _smelt_tmp_1: SmeltList<T> = ((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().history).clone();
     (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().value = _smelt_tmp_1.borrow().get(0).cloned().unwrap_or_else(|| smelt_missing());
     ((*smelt_capture_this.smelt_receiver_cell().borrow())).clone()
     }
@@ -1040,7 +1040,7 @@ impl<T: Clone + Default + 'static> Chain<T> {
     return ((*smelt_capture_this.borrow())).clone();
     }
     fn push(&self, next: T) -> Chain<T> {
-    let mut _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().history.clone());
+    let mut _smelt_tmp_2: SmeltList<T> = self.0.borrow().history.clone();
     let _smelt_tmp_3: f64 = { let smelt_push_item = next.clone(); _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
     self.0.borrow_mut().value = next;
     return self.clone();

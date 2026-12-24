@@ -5817,11 +5817,11 @@ pub(crate) fn run() -> () {
     let _smelt_tmp_21: Option<f64>;
     let _smelt_tmp_22: SmeltList<JsString>;
     let _smelt_tmp_23: JsString;
-    let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 4.0]; smelt_list_items }));
+    let _smelt_tmp_2: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 4.0]; smelt_list_items });
     let _smelt_tmp_3: f64 = keep(_smelt_tmp_2, 9.0);
-    _smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
+    _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
     let _smelt_tmp_5: f64 = keep(_smelt_tmp_4, 9.0);
-    _smelt_tmp_6 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items }));
+    _smelt_tmp_6 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
     let _smelt_tmp_7: JsString = keep(_smelt_tmp_6, JsString::from("z"));
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_3), smelt_console_number(_smelt_tmp_5), _smelt_tmp_7)); };
     _smelt_tmp_9 = ::std::rc::Rc::new(|closure_arg_0: f64| {
@@ -5837,7 +5837,7 @@ pub(crate) fn run() -> () {
     _smelt_tmp_15 = labelled.0.borrow().size.clone() + 1.0;
     labelled.0.borrow_mut().size = _smelt_tmp_15;
     let _ = { smelt_console_log(format_args!("{} {} {}", labelled.0.borrow().label.clone(), labelled.0.borrow().loud.clone(), smelt_console_number(labelled.0.borrow().size.clone()))); };
-    _smelt_tmp_17 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y"), JsString::from("x")]; smelt_list_items }));
+    _smelt_tmp_17 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y"), JsString::from("x")]; smelt_list_items });
     let _smelt_tmp_18: SmeltRecord<JsString, f64> = tally(_smelt_tmp_17);
     counts = _smelt_tmp_18;
     counts.insert(JsString::from("z"), 0.0);

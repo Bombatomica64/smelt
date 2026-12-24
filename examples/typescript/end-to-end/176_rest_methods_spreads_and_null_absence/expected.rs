@@ -5899,22 +5899,22 @@ fn main() {
     let _smelt_tmp_52: JsString;
     let _smelt_tmp_8: Bag = Bag::new();
     bag = _smelt_tmp_8;
-    extra = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0]; smelt_list_items }));
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion3> = vec![]; smelt_list_items }));
+    extra = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0]; smelt_list_items });
+    _smelt_tmp_10 = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion3> = vec![]; smelt_list_items });
     let _smelt_tmp_11: f64 = bag.count(_smelt_tmp_10);
-    _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltUnion3> = vec![SmeltUnion3::M0(1.0), SmeltUnion3::M1(JsString::from("a")), SmeltUnion3::M2(true)]; smelt_list_items }));
+    _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion3> = vec![SmeltUnion3::M0(1.0), SmeltUnion3::M1(JsString::from("a")), SmeltUnion3::M2(true)]; smelt_list_items });
     let _smelt_tmp_13: f64 = bag.count(_smelt_tmp_12);
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
+    _smelt_tmp_14 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
     let _smelt_tmp_15: f64 = bag.add(1.0, _smelt_tmp_14);
-    _smelt_tmp_16 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
+    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items });
     let _smelt_tmp_17: f64 = bag.add(2.0, _smelt_tmp_16);
     let _smelt_tmp_18: f64 = bag.add(6.0, extra);
     let _ = { smelt_console_log(format_args!("{} {} {} {} {}", smelt_console_number(_smelt_tmp_11), smelt_console_number(_smelt_tmp_13), smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_17), smelt_console_number(_smelt_tmp_18))); };
-    _smelt_tmp_20 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
+    _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_21: JsString = Bag::join(JsString::from("-"), _smelt_tmp_20);
-    _smelt_tmp_22 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     let _smelt_tmp_23: JsString = Bag::join(JsString::from("+"), _smelt_tmp_22);
-    _smelt_tmp_24 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items }));
+    _smelt_tmp_24 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items });
     _smelt_tmp_25 = JsString::join(_smelt_tmp_24.borrow().iter(), &JsString::from("/"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_21, _smelt_tmp_23, _smelt_tmp_25)); };
     one = (JsString::from("a"),);
@@ -5955,8 +5955,8 @@ fn main() {
 impl Bag {
     fn new() -> Self {
     let mut this: Self = Bag(::std::rc::Rc::new(::std::cell::RefCell::new(BagInner { items: SmeltList::new(Vec::<f64>::new()) })));
-    let _smelt_tmp_1: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn count(&self, args: SmeltList<SmeltUnion3>) -> f64 {
@@ -5964,8 +5964,8 @@ impl Bag {
     return _smelt_tmp_2;
     }
     fn add(&self, first: f64, more: SmeltList<f64>) -> f64 {
-    let mut _smelt_tmp_3: SmeltList<f64> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
-    let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![first]; smelt_list_items }));
+    let mut _smelt_tmp_3: SmeltList<f64> = self.0.borrow().items.clone();
+    let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![first]; smelt_list_items });
     let _smelt_tmp_5: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_rest = more.into_owned_vec(); let mut smelt_concat = _smelt_tmp_4.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     let _smelt_tmp_6: f64 = { let smelt_extend_list = _smelt_tmp_5; let smelt_extend_from: Vec<_> = smelt_extend_list.borrow().iter().cloned().collect(); _smelt_tmp_3.borrow_mut().extend(smelt_extend_from); _smelt_tmp_3.len() as f64 };
     let _smelt_tmp_7: f64 = self.0.borrow().items.clone().len() as f64;

@@ -5871,10 +5871,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_15 = &huge + &::num_bigint::BigInt::from(1_i64);
     _smelt_tmp_16 = &huge * &huge;
     let _ = { smelt_console_log(format_args!("{} {}n {}n {}n", JsString::from("2^73 and up:"), huge.clone(), _smelt_tmp_15, _smelt_tmp_16)); };
-    _smelt_tmp_18 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![195.0, 17.0, 34.0, 51.0, 68.0, 85.0, 102.0, 119.0]; smelt_list_items }));
+    _smelt_tmp_18 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![195.0, 17.0, 34.0, 51.0, 68.0, 85.0, 102.0, 119.0]; smelt_list_items });
     let _smelt_tmp_19: ::num_bigint::BigInt = as_big_int(_smelt_tmp_18)?;
     let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("bytes:"), _smelt_tmp_19)); };
-    _smelt_tmp_21 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![33.0, 225.0, 158.0, 12.0, 155.0, 171.0, 35.0, 255.0, 255.0, 240.0]; smelt_list_items }));
+    _smelt_tmp_21 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![33.0, 225.0, 158.0, 12.0, 155.0, 171.0, 35.0, 255.0, 255.0, 240.0]; smelt_list_items });
     let _smelt_tmp_22: ::num_bigint::BigInt = as_big_int(_smelt_tmp_21)?;
     let _ = { smelt_console_log(format_args!("{} {}n", JsString::from("ten bytes:"), _smelt_tmp_22)); };
     _smelt_tmp_24 = -(&::num_bigint::BigInt::from(7_i64));
@@ -6013,7 +6013,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_153 = unique.contains(&two_64);
     let _ = { smelt_console_log(format_args!("{} {} {} {} {}", JsString::from("collections:"), match &_smelt_tmp_149 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_151, smelt_console_number(_smelt_tmp_152), _smelt_tmp_153)); };
     _smelt_tmp_155 = -(&::num_bigint::BigInt::from(1_i64));
-    _smelt_tmp_156 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<::num_bigint::BigInt> = vec![huge.clone(), _smelt_tmp_155.clone(), two_53.clone(), ::num_bigint::BigInt::from(0_i64)]; smelt_list_items }));
+    _smelt_tmp_156 = SmeltList::from({ let smelt_list_items: Vec<::num_bigint::BigInt> = vec![huge.clone(), _smelt_tmp_155.clone(), two_53.clone(), ::num_bigint::BigInt::from(0_i64)]; smelt_list_items });
     ordered = Into::<SmeltList<_>>::into({ let mut smelt_comparator = ::std::rc::Rc::new(|closure_arg_0: ::num_bigint::BigInt, closure_arg_1: ::num_bigint::BigInt| {
     let mut _smelt_tmp_3: f64;
     let _smelt_tmp_5: bool;
@@ -6086,6 +6086,6 @@ pub(crate) fn power(base: ::num_bigint::BigInt, exponent: ::num_bigint::BigInt) 
 }
 
 pub(crate) fn both<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(first: T, second: T) -> SmeltList<T> {
-    let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![first.clone(), second.clone()]; smelt_list_items }));
+    let _smelt_tmp_2: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![first.clone(), second.clone()]; smelt_list_items });
     return _smelt_tmp_2;
 }

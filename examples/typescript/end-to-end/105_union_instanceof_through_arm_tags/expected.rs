@@ -5604,7 +5604,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     let _smelt_tmp_7: JsString = size(SmeltUnion5::M0(JsString::from("abc")));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
-    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items }));
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_10: JsString = size(SmeltUnion5::M1(_smelt_tmp_9));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     let _smelt_tmp_12: JsString = lookup(SmeltUnion9::M0(7.0));

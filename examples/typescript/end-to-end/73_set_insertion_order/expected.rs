@@ -5292,7 +5292,7 @@ fn main() {
     let _smelt_tmp_15: SmeltList<JsString> = Into::<SmeltList<_>>::into(letters.iter().collect::<Vec<_>>());
     let _smelt_tmp_16: JsString = JsString::join(_smelt_tmp_15.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    seen = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    seen = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     __smelt_index = 0.0;
     loop {
     _smelt_tmp_19 = (letters.clone().smelt_live_len() as f64);
@@ -5304,7 +5304,7 @@ fn main() {
     }
     _smelt_tmp_24 = JsString::join(seen.borrow().iter(), &JsString::from("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
-    iterated = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    iterated = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     __smelt_index_1 = 0.0;
     loop {
     _smelt_tmp_27 = (letters.clone().smelt_live_len() as f64);

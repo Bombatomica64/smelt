@@ -6575,7 +6575,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     window = _smelt_tmp_27.await?;
     _smelt_tmp_29 = window.clone().length();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_29), smelt_console_number(window.get(0.0).unwrap_or_else(smelt_number_hole)), true)); };
-    _smelt_tmp_31 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items }));
+    _smelt_tmp_31 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
     wide = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint32, &_smelt_tmp_31.to_vec());
     _smelt_tmp_33 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_bytes(wide.to_bytes()));
     let _smelt_tmp_34: SmeltFuture<SmeltArrayBuffer> = { let smelt_response = _smelt_tmp_33.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) })) };
@@ -6615,7 +6615,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_69 = JsString::from("multipart/form-data; boundary=");
     _smelt_tmp_70 = form_type.starts_with(&_smelt_tmp_69);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_70)); };
-    _smelt_tmp_72 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items }));
+    _smelt_tmp_72 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
     blob = SmeltBlob::from_string_parts((_smelt_tmp_72).clone().into(), (JsString::from("text/plain")).clone(), None::<String>, None);
     _smelt_tmp_74 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_blob(blob.clone().to_bytes(), blob.clone().blob_type()));
     _smelt_tmp_75 = _smelt_tmp_74.headers();

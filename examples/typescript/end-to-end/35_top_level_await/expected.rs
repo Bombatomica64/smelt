@@ -5300,7 +5300,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(greet(JsString::from("ada"))));
     first = _smelt_tmp_2.await?;
     let _ = { smelt_console_log(format_args!("{}", first)); };
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     let _smelt_tmp_6 = SmeltFuture::from_future_primed(Box::pin(sum(_smelt_tmp_5)));
     total = _smelt_tmp_6.await?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(total))); };

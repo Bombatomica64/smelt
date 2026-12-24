@@ -5606,18 +5606,18 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_2: JsString = pick(JsString::from("*"), JsString::from("x"), JsString::from("/"));
     let _smelt_tmp_3: JsString = pick(JsString::from("x"), JsString::new(), JsString::new());
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_0, _smelt_tmp_1, _smelt_tmp_2, _smelt_tmp_3)); };
-    _smelt_tmp_5 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items }));
+    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_6: JsString = label_of(_smelt_tmp_5, 0.0);
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items }));
+    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_8: JsString = label_of(_smelt_tmp_7, 1.0);
-    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items }));
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
     let _smelt_tmp_10: JsString = label_of(_smelt_tmp_9, 5.0);
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_6, _smelt_tmp_8, _smelt_tmp_10)); };
-    _smelt_tmp_12 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![8080.0]; smelt_list_items }));
+    _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![8080.0]; smelt_list_items });
     let _smelt_tmp_13: f64 = port_of(_smelt_tmp_12);
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![0.0]; smelt_list_items }));
+    _smelt_tmp_14 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![0.0]; smelt_list_items });
     let _smelt_tmp_15: f64 = port_of(_smelt_tmp_14);
-    _smelt_tmp_16 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
+    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
     let _smelt_tmp_17: f64 = port_of(_smelt_tmp_16);
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_13), smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_17))); };
     let _smelt_tmp_19 = SmeltFuture::from_future_primed(Box::pin(response_facts()));
@@ -5652,9 +5652,9 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     } else {
     _smelt_tmp_8 = prev == "/";
     if _smelt_tmp_8 {
-    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("label")]; smelt_list_items }));
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("label")]; smelt_list_items });
     } else {
-    _smelt_tmp_9 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("prefixed")]; smelt_list_items }));
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("prefixed")]; smelt_list_items });
     }
     _smelt_tmp_7 = Some(_smelt_tmp_9);
     }
@@ -5663,7 +5663,6 @@ pub(crate) fn pick(token: JsString, next: JsString, prev: JsString) -> JsString 
     pattern = None::<SmeltList<JsString>>;
     }
     _smelt_tmp_12 = !(pattern.is_none());
-    let mut _smelt_tmp_13: JsString = JsString::new();
     if _smelt_tmp_12 {
     _smelt_tmp_14 = Into::<SmeltList<_>>::into(pattern.expect("optional value was absent after narrowing"));
     _smelt_tmp_13 = _smelt_tmp_14.borrow().get(2).cloned().unwrap_or_else(|| JsString::new());

@@ -5945,7 +5945,7 @@ fn main() {
     let _smelt_tmp_28: () = form.clone().append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("1")).to_string()));
     let _smelt_tmp_29: () = form.clone().append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("2")).to_string()));
     let _smelt_tmp_30: () = form.clone().append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("3")).to_string()));
-    let mut seen: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    let mut seen: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     let _smelt_tmp_32: Vec<(JsString, SmeltUnion7)> = Into::<Vec<_>>::into(SmeltList::new(form.clone().entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion7::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion7::M1(smelt_file) })).collect::<Vec<_>>()));
     let mut _smelt_tmp_33: usize = 0;
     loop {
@@ -5968,7 +5968,7 @@ fn main() {
     }
     _smelt_tmp_48 = JsString::join(seen.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_48)); };
-    values = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    values = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_51 = Into::<Vec<_>>::into(SmeltList::new(form.clone().values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion7::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion7::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_52 = 0;
     loop {
@@ -6002,7 +6002,7 @@ fn main() {
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(present))); };
     map = SmeltJsMap::from([(JsString::from("x"), 1.0), (JsString::from("y"), 2.0)]);
-    pairs = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }));
+    pairs = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     __smelt_index = 0.0;
     loop {
     _smelt_tmp_70 = (map.clone().smelt_live_len() as f64);

@@ -5304,14 +5304,14 @@ fn main() {
     let _smelt_tmp_4: JsString = header_of(SmeltUnion6::M1(_smelt_tmp_3), JsString::from("content-type"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     _smelt_tmp_6 = (JsString::from("x-kind"), JsString::from("pairs"));
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_6.clone()]; smelt_list_items }));
+    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_6.clone()]; smelt_list_items });
     let _smelt_tmp_8: JsString = header_of(SmeltUnion6::M0(_smelt_tmp_7), JsString::from("x-kind"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     _smelt_tmp_10 = SmeltRecord::from([(JsString::from("x-kind"), JsString::from("record"))]);
     let _smelt_tmp_11: JsString = header_of(SmeltUnion6::M1(_smelt_tmp_10), JsString::from("x-kind"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
-    _smelt_tmp_13 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-kind"), JsString::from("headers")]; smelt_list_items }));
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_13.clone()]; smelt_list_items }));
+    _smelt_tmp_13 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x-kind"), JsString::from("headers")]; smelt_list_items });
+    _smelt_tmp_14 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_13.clone()]; smelt_list_items });
     _smelt_tmp_15 = SmeltHeaders::from_pairs(_smelt_tmp_14.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_16: JsString = header_of(SmeltUnion6::M2(_smelt_tmp_15), JsString::from("x-kind"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };

@@ -6314,7 +6314,7 @@ thread_local! {
 }
 fn smelt_global_init__plain__0() -> Todo {
     let _smelt_tmp_0: Tag = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from("perf"), weight: 0.5 })));
-    let _smelt_tmp_1: SmeltList<Tag> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_0.clone()]; smelt_list_items }));
+    let _smelt_tmp_1: SmeltList<Tag> = SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_0.clone()]; smelt_list_items });
     let _smelt_tmp_2: (JsString, f64) = (JsString::from("a"), 2.0);
     let _smelt_tmp_3: Todo = Todo(::std::rc::Rc::new(::std::cell::RefCell::new(TodoInner { id: 1.0, title: JsString::from("write the serializer"), done: false, owner: None::<JsString>, tags: _smelt_tmp_1, pair: _smelt_tmp_2, note: SmeltPresence::Absent })));
     return _smelt_tmp_3;
@@ -6422,7 +6422,7 @@ fn main() {
     _smelt_tmp_31 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from_units(&[0xD800]), weight: 1.0 })));
     _smelt_tmp_32 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from_units(&[0x0078, 0xDC00, 0x0079]), weight: 2.0 })));
     _smelt_tmp_33 = Tag(::std::rc::Rc::new(::std::cell::RefCell::new(TagInner { name: JsString::from("\u{10ffff}"), weight: 3.0 })));
-    __smelt_spread_value_2 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_31.clone(), _smelt_tmp_32.clone(), _smelt_tmp_33.clone()]; smelt_list_items }));
+    __smelt_spread_value_2 = SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_31.clone(), _smelt_tmp_32.clone(), _smelt_tmp_33.clone()]; smelt_list_items });
     strings = Todo(::std::rc::Rc::new(::std::cell::RefCell::new(TodoInner { id: __smelt_spread.0.borrow().id.clone(), title: __smelt_spread_value, done: __smelt_spread.0.borrow().done.clone(), owner: Some(__smelt_spread_value_1), tags: __smelt_spread_value_2, pair: __smelt_spread.0.borrow().pair.clone(), note: __smelt_spread.0.borrow().note.clone().or(SmeltPresence::Absent) })));
     _smelt_tmp_36 = JsString::from(smelt_json_text(&strings).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_36)); };
@@ -6435,10 +6435,10 @@ fn main() {
     _smelt_tmp_44 = (2.0 as f64).powf(53.0 as f64);
     _smelt_tmp_45 = _smelt_tmp_44 + 2.0;
     _smelt_tmp_46 = -0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000025;
-    numbers = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![0.0, _smelt_tmp_38, 1.0, _smelt_tmp_39, 1.5, _smelt_tmp_40, _smelt_tmp_41, f64::NAN, f64::INFINITY, _smelt_tmp_42, 1000000000000000000000.0, 0.0000001, 0.000001, 123456789012345683968.0, _smelt_tmp_43, _smelt_tmp_45, 9007199254740992.0, 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0, _smelt_tmp_46, 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005]; smelt_list_items }));
+    numbers = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![0.0, _smelt_tmp_38, 1.0, _smelt_tmp_39, 1.5, _smelt_tmp_40, _smelt_tmp_41, f64::NAN, f64::INFINITY, _smelt_tmp_42, 1000000000000000000000.0, 0.0000001, 0.000001, 123456789012345683968.0, _smelt_tmp_43, _smelt_tmp_45, 9007199254740992.0, 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0, _smelt_tmp_46, 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005]; smelt_list_items });
     _smelt_tmp_48 = JsString::from(smelt_json_text(&numbers.clone()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_48)); };
-    weights = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![]; smelt_list_items }));
+    weights = SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![]; smelt_list_items });
     _smelt_tmp_51 = 0;
     loop {
     _smelt_tmp_52 = numbers.len();
@@ -6453,25 +6453,25 @@ fn main() {
     }
     _smelt_tmp_58 = JsString::from(smelt_json_text(&weights).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_58)); };
-    empty = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![]; smelt_list_items }));
+    empty = SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![]; smelt_list_items });
     _smelt_tmp_61 = JsString::from(smelt_json_text(&empty).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_61)); };
-    _smelt_tmp_63 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items }));
-    _smelt_tmp_64 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items }));
-    _smelt_tmp_65 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items }));
-    nested = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_63.clone(), _smelt_tmp_64.clone(), _smelt_tmp_65.clone()]; smelt_list_items }));
+    _smelt_tmp_63 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
+    _smelt_tmp_64 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    _smelt_tmp_65 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items });
+    nested = SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_63.clone(), _smelt_tmp_64.clone(), _smelt_tmp_65.clone()]; smelt_list_items });
     _smelt_tmp_67 = JsString::from(smelt_json_text(&nested).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_67)); };
-    sparse = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![Some(JsString::from("a")), None::<JsString>, Some(JsString::from("c"))]; smelt_list_items }));
+    sparse = SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![Some(JsString::from("a")), None::<JsString>, Some(JsString::from("c"))]; smelt_list_items });
     _smelt_tmp_70 = JsString::from(smelt_json_text(&sparse).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_70)); };
-    nullable = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Option<f64>> = vec![Some(1.0), None::<f64>, Some(3.0)]; smelt_list_items }));
+    nullable = SmeltList::from({ let smelt_list_items: Vec<Option<f64>> = vec![Some(1.0), None::<f64>, Some(3.0)]; smelt_list_items });
     _smelt_tmp_73 = JsString::from(smelt_json_text(&nullable).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_73)); };
     _smelt_tmp_75 = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_76 = SMELT_GLOBAL_NOTED_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_77 = SMELT_GLOBAL_CLEARED_2.with(|smelt_value| smelt_value.borrow().clone());
-    todos = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Todo> = vec![_smelt_tmp_75.clone(), _smelt_tmp_76.clone(), _smelt_tmp_77.clone()]; smelt_list_items }));
+    todos = SmeltList::from({ let smelt_list_items: Vec<Todo> = vec![_smelt_tmp_75.clone(), _smelt_tmp_76.clone(), _smelt_tmp_77.clone()]; smelt_list_items });
     _smelt_tmp_79 = JsString::from(smelt_json_text(&todos.clone()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_79)); };
     flag = true;
@@ -6490,7 +6490,7 @@ fn main() {
     let _smelt_tmp_90: Row = to_row(2.0, JsString::from_units(&[0x0073, 0x0065, 0x0063, 0x006F, 0x006E, 0x0064, 0x0020, 0xD83D, 0xDE00, 0x0020, 0xD800]), Some(JsString::from("me")), Some(7.0));
     _smelt_tmp_91 = -0.0;
     let _smelt_tmp_92: Row = to_row(3.0, JsString::new(), Some(JsString::new()), Some(_smelt_tmp_91));
-    rows = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<Row> = vec![_smelt_tmp_89.clone(), _smelt_tmp_90.clone(), _smelt_tmp_92.clone()]; smelt_list_items }));
+    rows = SmeltList::from({ let smelt_list_items: Vec<Row> = vec![_smelt_tmp_89.clone(), _smelt_tmp_90.clone(), _smelt_tmp_92.clone()]; smelt_list_items });
     _smelt_tmp_94 = JsString::from(smelt_json_text(&rows.borrow()[0].clone()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_94)); };
     _smelt_tmp_96 = JsString::from(smelt_json_text(&rows.clone()).expect("JSON serialization failed"));

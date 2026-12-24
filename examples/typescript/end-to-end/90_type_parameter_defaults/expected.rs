@@ -959,7 +959,7 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_14, smelt_console_number(_smelt_tmp_15))); };
     let _smelt_tmp_17: JsString = read_config(config);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
-    _smelt_tmp_19 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<bool> = vec![false, true]; smelt_list_items }));
+    _smelt_tmp_19 = SmeltList::from({ let smelt_list_items: Vec<bool> = vec![false, true]; smelt_list_items });
     let _smelt_tmp_20: Pair<bool, SmeltList<bool>> = Pair::new(true, _smelt_tmp_19);
     pair = _smelt_tmp_20;
     _smelt_tmp_21 = pair.head;
