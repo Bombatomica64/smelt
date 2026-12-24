@@ -965,7 +965,7 @@ type KeptRead = (usize, Option<usize>, Place);
 ///
 /// Answers whether it changed anything.
 pub fn read_kept_values(mir: &mut Mir, kept: &dyn Fn(Symbol, Symbol) -> bool) -> bool {
-    let found: Vec<(BodyOwner, Vec<KeptRead>)> = {
+    let found = {
         let program = &*mir;
         let records = Records::of(program);
         program
@@ -982,7 +982,7 @@ pub fn read_kept_values(mir: &mut Mir, kept: &dyn Fn(Symbol, Symbol) -> bool) ->
                 let reads = kept_reads(&uses, body.blocks);
                 (!reads.is_empty()).then_some((body.owner, reads))
             })
-            .collect()
+            .collect::<Vec<_>>()
     };
     if found.is_empty() {
         return false;

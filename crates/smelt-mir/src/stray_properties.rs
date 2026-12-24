@@ -302,10 +302,7 @@ impl Seen {
 
 /// Whether a property of type `ty` may be missing from an object.
 fn may_be_missing(types: &TypeInterner, ty: TypeId) -> bool {
-    matches!(
-        types.get(ty),
-        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
-    )
+    matches!(types.get(ty), Some(Type::Optional(_, Absence::Undefined)))
 }
 
 /// Whether a property stored at `held` can be seen at `wanted`, a type parameter
@@ -417,7 +414,7 @@ impl StrayProperties {
         let erased = self.types.intern(Type::Unknown);
         // The views with an optional property, by one that they require: a source
         // without that one is not seen as them. `None` for those that require none.
-        let mut views: HashMap<Option<Symbol>, Vec<&Seen>> = HashMap::new();
+        let mut views = HashMap::<_, Vec<&Seen>>::new();
         for view in self.seen.values() {
             let Seen::Record(_, wanted) = view else {
                 continue;
