@@ -8,9 +8,7 @@ use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::{ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
 use oxc::ast::ast::Argument;
-use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef,
-};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef};
 use std::collections::HashMap;
 
 /// What a resolved function item declares about its own call surface.
@@ -822,11 +820,7 @@ impl ModuleBuilder<'_> {
         // A module slot's item has no value type of its own; its binding does.
         let item_ty = self
             .mutable_global_type(item)
-            .or_else(|| {
-                self.module_globals
-                    .get(callee_ident.name.as_str())
-                    .copied()
-            })
+            .or_else(|| self.module_globals.get(callee_ident.name.as_str()).copied())
             .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Function(_))))
             .unwrap_or(item_ty);
         if let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() {

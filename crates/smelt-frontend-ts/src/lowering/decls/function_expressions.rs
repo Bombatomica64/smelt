@@ -454,7 +454,7 @@ impl ModuleBuilder<'_> {
     /// resolves to neither an annotation nor a hint gets `unknown` here — the real
     /// lift raises the named error for that shape, at which point this reservation
     /// is discarded along with the lift.
-    fn reserve_self_recursive_function_slot(
+    pub(in crate::lowering) fn reserve_self_recursive_function_slot(
         &mut self,
         name_text: &str,
         function: &oxc::ast::ast::Function<'_>,

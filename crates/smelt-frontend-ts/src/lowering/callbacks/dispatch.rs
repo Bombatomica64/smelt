@@ -30,7 +30,12 @@ impl ModuleBuilder<'_> {
         context: &'static str,
         body: &mut Body,
     ) -> Result<ClosureCallback, SmeltError> {
-        if self.scope.lookup(name).is_some() {
+        // A module binding can hold a function some other expression made.
+        let holds_value = self
+            .items
+            .get(name)
+            .is_some_and(|item| !matches!(self.item_ref(*item), Item::Function(_)));
+        if holds_value || self.scope.lookup(name).is_some() {
             let value = self.identifier_expression(name, span_start, span_end, body)?;
             let span = self.span(span_start, span_end);
             let (expr, function) = self.present_function_value(value, span, body);

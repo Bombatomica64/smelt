@@ -300,10 +300,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         decl: &oxc::ast::ast::VariableDeclaration<'_>,
         read_in_items: &HashSet<String>,
-        (later_items, test_only_reads): (
-            &HashSet<String>,
-            &HashSet<String>,
-        ),
+        (later_items, test_only_reads): (&HashSet<String>, &HashSet<String>),
         (identity_observed, inner_observed, exported_here, exported_any, read_above): (
             &HashSet<String>,
             &HashSet<String>,
@@ -351,13 +348,15 @@ impl ModuleBuilder<'_> {
             let Some(init) = &declarator.init else {
                 continue;
             };
-            // A class-typed binding whose initializer is a FUNCTION is a
-            // callable, not an instance, and reaches its uses through the
-            // function-value path.
-            if matches!(
-                init,
-                Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
-            ) {
+            // A `const` holding a function is that function's item
+            // (`forward_arrows`). A `let` or `var` has no item: the item reading
+            // it needs the slot, also when nothing assigns it again.
+            if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
+                && matches!(
+                    init,
+                    Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                )
+            {
                 continue;
             }
             // A binding some OTHER const path already lowers is not ours. The
@@ -430,6 +429,16 @@ impl ModuleBuilder<'_> {
                                 || source_erased
                         })
                 });
+            // A function's body can call what no pass has lowered yet; the checker
+            // knows its type all the same.
+            let ty = ty.or_else(|| {
+                (decl.kind != oxc::ast::ast::VariableDeclarationKind::Const)
+                    .then(|| self.checker_binding_type(binding.span.start, binding.span.end))
+                    .flatten()
+                    .filter(|checked| {
+                        !matches!(self.ctx.krate.types.get(*checked), Some(Type::Unknown))
+                    })
+            });
             let Some(ty) = ty else {
                 continue;
             };

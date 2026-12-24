@@ -77,11 +77,12 @@ impl ModuleBuilder<'_> {
         }
         !decl.declarations.is_empty()
             && decl.declarations.iter().all(|declarator| {
-                ConstFunction::of(declarator.init.as_ref()).is_some() && matches!(
-                    &declarator.id,
-                    BindingPattern::BindingIdentifier(binding)
-                        if self.items.contains_key(binding.name.as_str())
-                )
+                ConstFunction::of(declarator.init.as_ref()).is_some()
+                    && matches!(
+                        &declarator.id,
+                        BindingPattern::BindingIdentifier(binding)
+                            if self.items.contains_key(binding.name.as_str())
+                    )
             })
     }
 
@@ -157,8 +158,9 @@ impl ModuleBuilder<'_> {
                 let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
                     return None;
                 };
-                ConstFunction::of(declarator.init.as_ref()).is_some()
-                .then(|| binding.name.to_string())
+                ConstFunction::of(declarator.init.as_ref())
+                    .is_some()
+                    .then(|| binding.name.to_string())
             })
             .collect()
     }

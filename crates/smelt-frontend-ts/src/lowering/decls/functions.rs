@@ -148,13 +148,32 @@ impl ModuleBuilder<'_> {
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
+        // `const fact = function self(n) { .. self(n - 1) .. }`: the name the
+        // function gives itself names the same item, inside its body only.
+        let own_name = function.id.as_ref().map(|id| id.name.as_str()).filter(|own| {
+            *own != name_text && self.function_expression_is_self_recursive(function, own)
+        });
+        let reserved = self.scope.function_item(name_text).or_else(|| {
+            own_name.map(|_| self.reserve_self_recursive_function_slot(name_text, function, None))
+        });
+        let shadowed = own_name
+            .zip(reserved)
+            .map(|(own, item)| (own, self.items.insert(own.to_owned(), item)));
+        let lowered = self.lower_function_declaration(function, name_text, None);
+        if let Some((own, previous)) = shadowed {
+            if let Some(item) = previous {
+                self.items.insert(own.to_owned(), item);
+            } else {
+                self.items.remove(own);
+            }
+        }
         let LoweredDeclaration {
             function: function_item,
             rest,
             assertion_return,
             predicate_return,
-        } = self.lower_function_declaration(function, name_text, None)?;
-        let item = if let Some(item) = self.scope.function_item(name_text) {
+        } = lowered?;
+        let item = if let Some(item) = reserved {
             let index = usize::try_from(item.0).unwrap_or(usize::MAX);
             if let Some(slot) = self.ctx.krate.items.get_mut(index) {
                 *slot = Item::Function(function_item);
