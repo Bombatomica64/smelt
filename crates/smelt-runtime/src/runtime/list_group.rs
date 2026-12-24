@@ -289,7 +289,8 @@ fn smelt_list_mirror<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>, in
 /// The view of `values` in its group when it is left behind by a value it
 /// cannot hold; `None` once its own buffer is the answer.
 #[inline]
-fn smelt_list_refusing<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<SmeltListEntry> {
+fn smelt_list_refusing<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<SmeltListEntry> {
+    if !smelt_list_may_link::<T>() { return None; }
     if SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { smelt_list_release_orphans(); }
     if ::std::rc::Rc::weak_count(values) == 0 { return None; }
     smelt_list_refusing_linked(smelt_list_address(values))
@@ -307,7 +308,7 @@ fn smelt_list_refusing_linked(address: usize) -> Option<SmeltListEntry> {
 /// The length of the array `values` is a view of, while it holds a value this
 /// view cannot; `None` when the buffer's own length is the answer.
 #[inline]
-fn smelt_list_count<T>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
+fn smelt_list_count<T: 'static>(values: &::std::rc::Rc<::std::cell::RefCell<Vec<T>>>) -> Option<usize> {
     let (group, _) = smelt_list_refusing(values)?;
     let writer = group.view(group.writer.get())?;
     (writer.count)()

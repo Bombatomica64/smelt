@@ -5,6 +5,7 @@
 //! into each other without a conflict; two modules do not.
 
 mod bool_in_an_int;
+mod changed_lists;
 mod container_text;
 mod dynamic_values;
 mod function_identity;
