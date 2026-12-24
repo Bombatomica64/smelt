@@ -1,7 +1,7 @@
 //! One container passed to several parameters of a call that write it.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_node_parity};
 
 /// Each such argument was a `&mut` borrow of the one local, which rustc
 /// refuses (E0499). The local is a shared handle, so each gets a handle.
