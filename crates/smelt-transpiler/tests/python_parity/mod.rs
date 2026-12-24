@@ -25,6 +25,7 @@ mod loops;
 mod method_arguments;
 mod module_values;
 mod operand_order;
+mod printed_text;
 mod subclass_slots;
 mod super_members;
 mod text_appends;

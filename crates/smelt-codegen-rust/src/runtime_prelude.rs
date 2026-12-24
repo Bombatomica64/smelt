@@ -412,6 +412,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "node_path" => Need::NodePath,
         "node_hash" => Need::NodeHash,
         "text_encoding" => Need::TextEncoding,
+        "py_print" => Need::PyPrint,
         "console_line" => Need::ConsoleLine,
         "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,

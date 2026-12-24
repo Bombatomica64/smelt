@@ -172,6 +172,13 @@ fn ts_imports_py_functions() -> TestResult {
     verify_case("ts_imports_py_functions")
 }
 
+/// Python's `print` and TypeScript's `console.log` in one program, each in a
+/// burst: the lines come out in program order.
+#[test]
+fn ts_imports_py_printing() -> TestResult {
+    verify_case("ts_imports_py_printing")
+}
+
 /// TypeScript constructs a Python class, calls its methods and reads and
 /// writes its fields, `camelCase` names included.
 #[test]

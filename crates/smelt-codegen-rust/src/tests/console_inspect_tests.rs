@@ -105,9 +105,9 @@ fn python_print_spells_booleans_and_none_like_python() {
         r#"fn run() -> () {
 let nothing: ();
 let flag: bool = true;
-let _ = { println!("{}", if flag { "True" } else { "False" }); };
+let _ = { smelt_print(format_args!("{}\n", if flag { "True" } else { "False" })); };
 nothing = ();
-let _ = { println!("{}", "None"); };
+let _ = { smelt_print(format_args!("{}\n", "None")); };
 return;
 }"#
     );

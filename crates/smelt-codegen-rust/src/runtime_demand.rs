@@ -245,6 +245,8 @@ declare_needs! {
     NodeHash,
     /// The bytes of a string under a Node encoding name.
     TextEncoding,
+    /// The text Python's `print` writes.
+    PyPrint,
     /// The lines of JavaScript's `console`.
     ConsoleLine,
     /// Failed writes remembered until the turn of the event loop ends.
@@ -1724,11 +1726,24 @@ impl RuntimeDemand {
                     ..
                 } = terminator
                 {
-                    self.add(if *absent == smelt_mir::AbsentSpelling::None {
-                        Need::PyRepr
+                    if *absent == smelt_mir::AbsentSpelling::None {
+                        self.add(Need::PyRepr);
+                        self.add(Need::PyPrint);
                     } else {
-                        Need::ConsoleLine
-                    });
+                        self.add(Need::ConsoleLine);
+                    }
+                }
+                // What a decorator printed when Python ran it, written again.
+                if let Terminator::Call {
+                    callee:
+                        Callee::Builtin(
+                            smelt_mir::BuiltinFn::ConsoleWrite
+                            | smelt_mir::BuiltinFn::ConsoleErrorWrite,
+                        ),
+                    ..
+                } = terminator
+                {
+                    self.add(Need::PyPrint);
                 }
                 // A class value returned at `string` is its string conversion,
                 // which goes through the erased form.
