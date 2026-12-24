@@ -736,372 +736,6 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
-thread_local! {
-    static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
-}
-
-#[allow(dead_code)]
-fn smelt_next_object_id() -> usize {
-    SMELT_NEXT_OBJECT_ID.with(|next| { let id = next.get(); next.set(id.saturating_add(1)); id })
-}
-
-use ::std::hash::Hash;
-
-#[derive(Default, Clone, Copy)]
-pub struct SmeltFieldHasher(u64);
-
-impl ::std::hash::Hasher for SmeltFieldHasher {
-    fn finish(&self) -> u64 {
-        let mut mixed = self.0;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        let mut hash = self.0;
-        let mut rest = bytes;
-        while rest.len() >= 8 {
-            let (head, tail) = rest.split_at(8);
-            let word = u64::from_le_bytes(head.try_into().unwrap_or([0; 8]));
-            hash = smelt_field_hash_mix(hash, word);
-            rest = tail;
-        }
-        if !rest.is_empty() {
-            let mut buf = [0_u8; 8];
-            buf[..rest.len()].copy_from_slice(rest);
-            let word = u64::from_le_bytes(buf);
-            hash = smelt_field_hash_mix(hash, word);
-        }
-        self.0 = hash;
-    }
-}
-
-/// The map behind a JavaScript object/record, keyed by property name.
-pub type SmeltFieldMap<K, V> = ::std::collections::HashMap<K, V, ::std::hash::BuildHasherDefault<SmeltFieldHasher>>;
-
-/// Hash a property key's bytes into a property store's key space.
-#[inline]
-fn smelt_field_hash_bytes(bytes: &[u8]) -> u64 {
-    let mut hash = bytes.len() as u64;
-    let mut rest = bytes;
-    while rest.len() >= 8 {
-        let (head, tail) = rest.split_at(8);
-        let word = u64::from_le_bytes(head.try_into().unwrap_or([0; 8]));
-        hash = smelt_field_hash_mix(hash, word);
-        rest = tail;
-    }
-    if !rest.is_empty() {
-        let mut buf = [0_u8; 8];
-        buf[..rest.len()].copy_from_slice(rest);
-        let word = u64::from_le_bytes(buf);
-        hash = smelt_field_hash_mix(hash, word);
-    }
-    hash
-}
-
-/// One step of [`smelt_field_hash_bytes`]: fold an 8-byte word into the hash.
-#[inline]
-const fn smelt_field_hash_mix(hash: u64, word: u64) -> u64 {
-    const SMELT_FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
-    (hash.rotate_left(5) ^ word).wrapping_mul(SMELT_FX_SEED)
-}
-
-/// [`smelt_field_hash_bytes`] of UTF-16 code units' little-endian bytes,
-/// read from the units themselves: four units are one 8-byte word.
-#[inline]
-fn smelt_field_hash_units(units: &[u16]) -> u64 {
-    let mut hash = (units.len() * 2) as u64;
-    for chunk in units.chunks(4) {
-        let word = chunk.iter().rev().fold(0_u64, |word, unit| (word << 16) | u64::from(*unit));
-        hash = smelt_field_hash_mix(hash, word);
-    }
-    hash
-}
-
-/// A cheap same-length tie-break for a property key: length, first byte, last byte.
-#[inline]
-fn smelt_field_fingerprint(bytes: &[u8]) -> u32 { smelt_field_fingerprint_of(bytes.len(), bytes.first().copied().unwrap_or(0), bytes.last().copied().unwrap_or(0)) }
-
-#[inline]
-#[allow(dead_code)]
-fn smelt_field_marker_print_units(units: &[u16]) -> u32 { smelt_field_fingerprint_of(units.len(), units.first().map_or(0, |unit| unit.to_le_bytes()[0]), units.last().map_or(0, |unit| unit.to_le_bytes()[0])) }
-
-#[inline]
-const fn smelt_field_fingerprint_of(len: usize, first: u8, last: u8) -> u32 { ((len as u32) << 16) | ((first as u32) << 8) | last as u32 }
-
-#[inline]
-const fn smelt_fingerprint_bit(fingerprint: u32) -> u64 { 1u64 << (fingerprint.wrapping_mul(0x9E37_79B9) >> 26) }
-
-/// [`smelt_field_fingerprint`] of UTF-16 code units' little-endian bytes: the
-/// first byte is the low half of the first unit, the last byte the high half
-/// of the last.
-#[inline]
-fn smelt_field_fingerprint_units(units: &[u16]) -> u32 {
-    let first = units.first().map_or(0, |unit| u32::from(*unit & 0xFF));
-    let last = units.last().map_or(0, |unit| u32::from(*unit >> 8));
-    let bytes = u32::try_from(units.len()).unwrap_or(u32::MAX).wrapping_mul(2);
-    (bytes << 16) | (first << 8) | last
-}
-
-#[inline]
-fn smelt_entry_tag(units: &[u16]) -> u64 {
-    if units.len() > 7 { return u64::from(smelt_field_fingerprint_units(units)); }
-    let mut tag = 0_u64;
-    for &unit in units.iter().rev() {
-        if unit > 0x7f { return u64::from(smelt_field_fingerprint_units(units)); }
-        tag = (tag << 8) | u64::from(unit);
-    }
-    tag | ((units.len() as u64 + 1) << 56)
-}
-
-/// One property of a store: its key, its value, and the key's fingerprint.
-#[derive(Debug)]
-pub struct SmeltFieldEntry<K, V> {
-    fingerprint: u64,
-    key: K,
-    value: V,
-}
-
-/// Entries a property store scans linearly before it builds a hash index.
-const SMELT_FIELD_SCAN_LIMIT: usize = 12;
-
-/// The ordered property store behind a JavaScript object or record.
-#[derive(Debug)]
-pub struct SmeltFieldStore<K, V> {
-    entries: Vec<SmeltFieldEntry<K, V>>,
-    index: Option<SmeltFieldMap<u64, usize>>,
-    internal: u32,
-    internal_prints: u64,
-    origin: Option<Box<dyn ::std::any::Any>>,
-}
-
-impl<K, V> SmeltFieldStore<K, V> {
-    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0, internal_prints: 0, origin: None } }
-    #[inline]
-    fn len(&self) -> usize { self.entries.len() }
-    #[inline]
-    fn entries(&self) -> &[SmeltFieldEntry<K, V>] { &self.entries }
-    #[inline]
-    fn has_internal_keys(&self) -> bool { self.internal != 0 }
-    #[inline]
-    #[allow(dead_code)]
-    const fn lacks_internal_fingerprint(&self, fingerprint: u32) -> bool { self.internal_prints & smelt_fingerprint_bit(fingerprint) == 0 }
-}
-
-impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0, internal_prints: 0, origin: None } }
-}
-
-impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
-    fn reindex(&mut self) {
-        if self.entries.len() <= SMELT_FIELD_SCAN_LIMIT { self.index = None; return; }
-        let mut index: SmeltFieldMap<u64, usize> = SmeltFieldMap::with_capacity_and_hasher(self.entries.len(), ::std::default::Default::default());
-        for (position, entry) in self.entries.iter().enumerate() { index.entry(entry.key.smelt_key_hash()).or_insert(position); }
-        self.index = Some(index);
-    }
-    #[inline]
-    fn position<Q>(&self, key: &Q) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        if self.internal_prints == 0 && key.smelt_is_internal_key() { return None; }
-        if self.internal_prints & smelt_fingerprint_bit(key.smelt_marker_print()) == 0 && key.smelt_is_internal_key() { return None; }
-        let fingerprint = key.smelt_entry_tag();
-        if let Some(index) = self.index.as_ref() {
-            let start = *index.get(&key.smelt_key_hash())?;
-            let entry = &self.entries[start];
-            if entry.fingerprint == fingerprint && entry.key.borrow() == key { return Some(start); }
-        }
-        self.entries.iter().position(|entry| entry.fingerprint == fingerprint && entry.key.borrow() == key)
-    }
-    #[inline]
-    fn get<Q>(&self, key: &Q) -> Option<&V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        self.position(key).map(|position| &self.entries[position].value)
-    }
-    fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        let position = self.position(key)?;
-        Some(&mut self.entries[position].value)
-    }
-    #[inline]
-    fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        self.position(key).is_some()
-    }
-    fn remove<Q>(&mut self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        let position = self.position(key)?;
-        let entry = self.entries.remove(position);
-        if entry.key.smelt_is_internal_key() { self.internal -= 1; if self.internal == 0 { self.internal_prints = 0; } }
-        let value = entry.value;
-        self.reindex();
-        Some(value)
-    }
-    fn insert(&mut self, key: K, value: V) -> Option<V> {
-        if let Some(position) = self.position(&key) { return Some(::std::mem::replace(&mut self.entries[position].value, value)); }
-        if key.smelt_is_internal_key() { self.internal += 1; self.internal_prints |= smelt_fingerprint_bit(key.smelt_marker_print()); }
-        let position = smelt_js_key_order_position(&self.entries, &key);
-        if position == self.entries.len() {
-            let hash = if self.index.is_some() { key.smelt_key_hash() } else { 0 };
-            let fingerprint = key.smelt_entry_tag();
-            self.entries.push(SmeltFieldEntry { fingerprint, key, value });
-            match self.index.as_mut() {
-                Some(index) => { index.entry(hash).or_insert(position); }
-                None => self.reindex(),
-            }
-        } else {
-            let fingerprint = key.smelt_entry_tag();
-            self.entries.insert(position, SmeltFieldEntry { fingerprint, key, value });
-            self.reindex();
-        }
-        None
-    }
-}
-
-/// A snapshot an erased view builds the first time its store is read.
-struct SmeltPendingFill<K, V> {
-    build: Box<dyn FnOnce() -> Vec<(K, V)>>,
-    insert: fn(&mut SmeltFieldStore<K, V>, Vec<(K, V)>),
-}
-
-/// The `RefCell` around a field store, building a pending snapshot on first use.
-pub struct SmeltStoreCell<K, V> {
-    cell: ::std::cell::RefCell<SmeltFieldStore<K, V>>,
-    pending: ::std::cell::Cell<Option<SmeltPendingFill<K, V>>>,
-}
-
-#[allow(dead_code)]
-impl<K, V> SmeltStoreCell<K, V> {
-    #[inline]
-    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None) } }
-    fn lazy(store: SmeltFieldStore<K, V>, build: Box<dyn FnOnce() -> Vec<(K, V)>>, insert: fn(&mut SmeltFieldStore<K, V>, Vec<(K, V)>)) -> Self {
-        Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert })) }
-    }
-    #[inline]
-    fn materialize(&self) {
-        if let Some(fill) = self.pending.take() {
-            let entries = (fill.build)();
-            (fill.insert)(&mut self.cell.borrow_mut(), entries);
-        }
-    }
-    #[inline]
-    fn borrow(&self) -> ::std::cell::Ref<'_, SmeltFieldStore<K, V>> { self.materialize(); self.cell.borrow() }
-    #[inline]
-    fn borrow_mut(&self) -> ::std::cell::RefMut<'_, SmeltFieldStore<K, V>> { self.materialize(); self.cell.borrow_mut() }
-    #[inline]
-    fn origin(&self) -> ::std::cell::Ref<'_, Option<Box<dyn ::std::any::Any>>> { ::std::cell::Ref::map(self.cell.borrow(), |store| &store.origin) }
-    #[inline]
-    fn origin_mut(&self) -> ::std::cell::RefMut<'_, Option<Box<dyn ::std::any::Any>>> { ::std::cell::RefMut::map(self.cell.borrow_mut(), |store| &mut store.origin) }
-}
-
-impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltStoreCell<K, V> {
-    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.borrow().fmt(formatter) }
-}
-
-#[derive(Debug)]
-pub struct SmeltRecord<K, V> {
-    id: usize,
-    store: ::std::rc::Rc<SmeltStoreCell<K, V>>,
-}
-
-impl<K, V> Clone for SmeltRecord<K, V> {
-    fn clone(&self) -> Self { Self { id: self.id, store: self.store.clone() } }
-}
-
-trait SmeltOwnedOptionCloned<T> {
-    fn cloned(self) -> Option<T>;
-}
-
-impl<T> SmeltOwnedOptionCloned<T> for Option<T> {
-    fn cloned(self) -> Option<T> { self }
-}
-
-/// Return the canonical array index a JavaScript property key spells.
-fn smelt_canonical_array_index(key: &str) -> Option<u32> {
-    if key.is_empty() || key.len() > 10 { return None; }
-    if key.len() > 1 && key.starts_with('0') { return None; }
-    if !key.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
-    key.parse::<u32>().ok().filter(|index| *index != u32::MAX)
-}
-
-/// A key of an erased JavaScript object or record.
-pub trait SmeltPropertyKey {
-    fn smelt_array_index(&self) -> Option<u32>;
-    fn smelt_key_hash(&self) -> u64;
-    fn smelt_key_fingerprint(&self) -> u32;
-    fn smelt_entry_tag(&self) -> u64 { u64::from(self.smelt_key_fingerprint()) }
-    fn smelt_marker_print(&self) -> u32 { self.smelt_key_fingerprint() }
-    fn smelt_is_internal_key(&self) -> bool;
-}
-
-impl SmeltPropertyKey for str { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
-impl SmeltPropertyKey for String { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
-impl SmeltPropertyKey for [u16] { fn smelt_array_index(&self) -> Option<u32> { if self.len() > 10 || !self.iter().all(|unit| (u16::from(b'0')..=u16::from(b'9')).contains(unit)) { return None; } smelt_canonical_array_index(&JsStr::from_units(self).to_string_lossy()) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_units(self) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint_units(self) } #[inline] fn smelt_is_internal_key(&self) -> bool { JsStr::from_units(self).eq_str_prefix("__smelt") }  #[inline] fn smelt_marker_print(&self) -> u32 { smelt_field_marker_print_units(self) } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self) } }
-impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> { self.units().smelt_array_index() } #[inline] fn smelt_key_hash(&self) -> u64 { self.units().smelt_key_hash() } #[inline] fn smelt_key_fingerprint(&self) -> u32 { self.units().smelt_key_fingerprint() } #[inline] fn smelt_is_internal_key(&self) -> bool { self.units().smelt_is_internal_key() }  #[inline] fn smelt_marker_print(&self) -> u32 { self.units().smelt_marker_print() } #[inline] fn smelt_entry_tag(&self) -> u64 { smelt_entry_tag(self.units()) } }
-
-/// Return the position a newly inserted key takes in a JavaScript own-key order.
-fn smelt_js_key_order_position<K: SmeltPropertyKey, V>(entries: &[SmeltFieldEntry<K, V>], key: &K) -> usize {
-    let Some(index) = key.smelt_array_index() else { return entries.len() };
-    let indexed = entries.partition_point(|entry| entry.key.smelt_array_index().is_some());
-    entries[..indexed].partition_point(|entry| entry.key.smelt_array_index().is_some_and(|existing| existing < index))
-}
-
-impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> {
-    #[allow(dead_code)]
-    fn smelt_live_len(&self) -> usize { self.store.borrow().entries().iter().filter(|entry| !entry.key.smelt_is_internal_key()).count() }
-    #[allow(dead_code)]
-    fn smelt_entry_at(&self, index: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries().iter().filter(|entry| !entry.key.smelt_is_internal_key()).nth(index).map(|entry| (entry.key.clone(), entry.value.clone())) }
-    #[allow(dead_code)]
-    fn smelt_key_at(&self, index: usize) -> Option<K> where V: Clone { self.smelt_entry_at(index).map(|(key, _)| key) }
-    #[allow(dead_code)]
-    fn smelt_value_at(&self, index: usize) -> Option<V> where V: Clone { self.smelt_entry_at(index).map(|(_, value)| value) }
-    fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) } }
-    fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) }; record.extend(iter); record }
-    fn len(&self) -> usize { self.store.borrow().len() }
-    fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { self.store.borrow().contains_key(key) }
-    fn insert(&self, key: K, value: V) -> Option<V> { self.store.borrow_mut().insert(key, value) }
-    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { self.store.borrow_mut().remove(key) }
-    fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { self.store.borrow().get(key).cloned() }
-    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { self.store.borrow().entries().iter().map(|entry| (entry.key.clone(), entry.value.clone())).collect::<Vec<_>>().into_iter() }
-    fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries().iter().map(|entry| entry.key.clone()).collect::<Vec<_>>().into_iter() }
-    fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { self.store.borrow().entries().iter().map(|entry| entry.value.clone()).collect::<Vec<_>>().into_iter() }
-    fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn clear(&self) { *self.store.borrow_mut() = SmeltFieldStore::default(); }
-    fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
-        let missing = !self.store.borrow().contains_key(&key);
-        if missing { self.insert(key.clone(), default()); }
-        ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| store.get_mut(&key).expect("record entry just inserted"))
-    }
-}
-
-impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> Default for SmeltRecord<K, V> {
-    fn default() -> Self { Self::new() }
-}
-
-impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V, const N: usize> From<[(K, V); N]> for SmeltRecord<K, V> {
-    fn from(values: [(K, V); N]) -> Self { values.into_iter().collect() }
-}
-
-impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> ::std::iter::FromIterator<(K, V)> for SmeltRecord<K, V> {
-    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self { let record = Self::new(); record.extend(iter); record }
-}
-
-impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: Clone> IntoIterator for SmeltRecord<K, V> {
-    type Item = (K, V);
-    type IntoIter = ::std::vec::IntoIter<(K, V)>;
-    fn into_iter(self) -> Self::IntoIter { self.iter() }
-}
-
-impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> PartialEq for SmeltRecord<K, V> {
-    fn eq(&self, other: &Self) -> bool { let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().iter().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
-}
-
-impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: Eq> Eq for SmeltRecord<K, V> {}
-
-impl<K, V> PartialEq<::std::collections::HashMap<K, V>> for SmeltRecord<K, V> where K: Eq + ::std::hash::Hash, V: PartialEq {
-    fn eq(&self, other: &::std::collections::HashMap<K, V>) -> bool { let store = self.store.borrow(); store.len() == other.len() && store.entries().iter().all(|entry| other.get(&entry.key).is_some_and(|found| *found == entry.value)) }
-}
-
-impl<V> SmeltRecord<JsString, V> {
-    #[allow(dead_code)]
-    fn has_text_key(&self, key: &str) -> bool { key.with_js_key(|key| self.store.borrow().contains_key(key.units())) }
-    #[allow(dead_code)]
-    fn get_text(&self, key: &str) -> Option<V> where V: Clone { key.with_js_key(|key| self.store.borrow().get(key.units()).cloned()) }
-}
 #[inline]
 fn smelt_short_name(bytes: &[u8]) -> u64 {
     let mut tag = [0_u8; 8];
@@ -1188,41 +822,44 @@ fn main() {
     let _smelt_tmp_13: i32;
     let _smelt_tmp_15: f64;
     let _smelt_tmp_16: f64;
-    let _smelt_tmp_18: f64;
-    let _smelt_tmp_19: SmeltRecord<JsString, f64>;
-    let _smelt_tmp_20: f64;
-    let _smelt_tmp_21: f64;
+    let _smelt_tmp_18: i32;
+    let _smelt_tmp_19: f64;
+    let _smelt_tmp_20: i32;
     let _smelt_tmp_22: f64;
-    let _smelt_tmp_23: Option<f64>;
-    let _smelt_tmp_24: bool;
-    let _smelt_tmp_25: f64;
-    let _smelt_tmp_26: JsString;
-    let _smelt_tmp_27: JsString;
-    let _smelt_tmp_28: f64;
+    let _smelt_tmp_23: f64;
+    let _smelt_tmp_24: f64;
+    let _smelt_tmp_25: Option<f64>;
+    let _smelt_tmp_26: bool;
+    let _smelt_tmp_27: f64;
+    let _smelt_tmp_28: JsString;
     let _smelt_tmp_29: JsString;
-    let _smelt_tmp_31: SmeltRecord<JsString, f64>;
-    let _smelt_tmp_32: Option<f64>;
-    let _smelt_tmp_33: Option<f64>;
-    let _smelt_tmp_34: f64;
-    let _smelt_tmp_35: f64;
-    let _smelt_tmp_37: i32;
-    let _smelt_tmp_38: i32;
+    let _smelt_tmp_30: f64;
+    let _smelt_tmp_31: JsString;
+    let _smelt_tmp_33: i32;
+    let _smelt_tmp_34: i32;
+    let _smelt_tmp_35: i32;
+    let _smelt_tmp_37: Option<f64>;
+    let _smelt_tmp_38: Option<f64>;
+    let _smelt_tmp_39: f64;
     let _smelt_tmp_40: f64;
-    let _smelt_tmp_41: f64;
     let _smelt_tmp_42: i32;
     let _smelt_tmp_43: i32;
     let _smelt_tmp_45: f64;
-    let _smelt_tmp_48: f64;
-    let _smelt_tmp_49: f64;
-    let _smelt_tmp_51: f64;
-    let _smelt_tmp_52: f64;
+    let _smelt_tmp_46: f64;
+    let _smelt_tmp_47: i32;
+    let _smelt_tmp_48: i32;
+    let _smelt_tmp_50: f64;
     let _smelt_tmp_53: f64;
-    let _smelt_tmp_55: f64;
+    let _smelt_tmp_54: f64;
+    let _smelt_tmp_56: f64;
+    let _smelt_tmp_57: f64;
     let _smelt_tmp_58: f64;
     let _smelt_tmp_60: f64;
     let _smelt_tmp_63: f64;
-    let _smelt_tmp_64: f64;
-    let _smelt_tmp_66: f64;
+    let _smelt_tmp_65: f64;
+    let _smelt_tmp_68: f64;
+    let _smelt_tmp_69: f64;
+    let _smelt_tmp_71: f64;
     let _smelt_tmp_3: Cursor = Cursor::new();
     c = _smelt_tmp_3;
     _smelt_tmp_4 = 3.0 as i32;
@@ -1239,58 +876,61 @@ fn main() {
     _smelt_tmp_15 = _smelt_tmp_14 as f64;
     _smelt_tmp_16 = c.0.borrow().column.clone() as f64;
     let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_16)); };
-    _smelt_tmp_18 = -4.0;
-    _smelt_tmp_19 = SmeltRecord::from([(JsString::from("x"), 3.0), (JsString::from("y"), _smelt_tmp_18)]);
-    p = { let smelt_record_map = _smelt_tmp_19.clone(); Pixel { x: smelt_record_map.get_text("x").cloned().map_or(0, |smelt_value| (smelt_value as i32)), y: smelt_record_map.get_text("y").cloned().map_or(0, |smelt_value| (smelt_value as i32)), alpha: smelt_record_map.get_text("alpha").cloned().map(|smelt_value| (smelt_value as i32)) } };
-    _smelt_tmp_20 = p.x as f64;
-    _smelt_tmp_21 = p.y as f64;
-    _smelt_tmp_22 = _smelt_tmp_20 + _smelt_tmp_21;
-    _smelt_tmp_23 = p.alpha.clone().map(f64::from);
-    _smelt_tmp_24 = _smelt_tmp_23.is_none();
-    _smelt_tmp_25 = p.x as f64;
-    _smelt_tmp_26 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_25));
-    _smelt_tmp_27 = _smelt_tmp_26 + &JsString::from(",");
-    _smelt_tmp_28 = p.y as f64;
-    _smelt_tmp_29 = _smelt_tmp_27 + &JsString::from(smelt_number_to_string(_smelt_tmp_28));
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_22), _smelt_tmp_24, _smelt_tmp_29); };
-    _smelt_tmp_31 = SmeltRecord::from([(JsString::from("x"), 1.0), (JsString::from("y"), 2.0), (JsString::from("alpha"), 255.0)]);
-    q = { let smelt_record_map = _smelt_tmp_31.clone(); Pixel { x: smelt_record_map.get_text("x").cloned().map_or(0, |smelt_value| (smelt_value as i32)), y: smelt_record_map.get_text("y").cloned().map_or(0, |smelt_value| (smelt_value as i32)), alpha: smelt_record_map.get_text("alpha").cloned().map(|smelt_value| (smelt_value as i32)) } };
-    _smelt_tmp_32 = q.alpha.clone().map(f64::from);
-    _smelt_tmp_33 = q.alpha.clone().map(f64::from);
-    _smelt_tmp_34 = _smelt_tmp_33.unwrap_or(0.0);
-    _smelt_tmp_35 = _smelt_tmp_34 + 1.0;
-    let _ = { println!("{} {}", match &_smelt_tmp_32 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_35)); };
-    _smelt_tmp_37 = 65536.0 as i32;
-    _smelt_tmp_38 = 65536.0 as i32;
-    let _smelt_tmp_39: i32 = mix(_smelt_tmp_37, _smelt_tmp_38);
-    _smelt_tmp_40 = _smelt_tmp_39 as f64;
-    _smelt_tmp_41 = -7.0;
-    _smelt_tmp_42 = _smelt_tmp_41 as i32;
-    _smelt_tmp_43 = 3.0 as i32;
+    _smelt_tmp_18 = 3.0 as i32;
+    _smelt_tmp_19 = -4.0;
+    _smelt_tmp_20 = _smelt_tmp_19 as i32;
+    p = Pixel { x: _smelt_tmp_18, y: _smelt_tmp_20, alpha: None::<i32> };
+    _smelt_tmp_22 = p.x as f64;
+    _smelt_tmp_23 = p.y as f64;
+    _smelt_tmp_24 = _smelt_tmp_22 + _smelt_tmp_23;
+    _smelt_tmp_25 = p.alpha.clone().map(f64::from);
+    _smelt_tmp_26 = _smelt_tmp_25.is_none();
+    _smelt_tmp_27 = p.x as f64;
+    _smelt_tmp_28 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_27));
+    _smelt_tmp_29 = _smelt_tmp_28 + &JsString::from(",");
+    _smelt_tmp_30 = p.y as f64;
+    _smelt_tmp_31 = _smelt_tmp_29 + &JsString::from(smelt_number_to_string(_smelt_tmp_30));
+    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_24), _smelt_tmp_26, _smelt_tmp_31); };
+    _smelt_tmp_33 = 1.0 as i32;
+    _smelt_tmp_34 = 2.0 as i32;
+    _smelt_tmp_35 = 255.0 as i32;
+    q = Pixel { x: _smelt_tmp_33, y: _smelt_tmp_34, alpha: Some(_smelt_tmp_35) };
+    _smelt_tmp_37 = q.alpha.clone().map(f64::from);
+    _smelt_tmp_38 = q.alpha.clone().map(f64::from);
+    _smelt_tmp_39 = _smelt_tmp_38.unwrap_or(0.0);
+    _smelt_tmp_40 = _smelt_tmp_39 + 1.0;
+    let _ = { println!("{} {}", match &_smelt_tmp_37 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_40)); };
+    _smelt_tmp_42 = 65536.0 as i32;
+    _smelt_tmp_43 = 65536.0 as i32;
     let _smelt_tmp_44: i32 = mix(_smelt_tmp_42, _smelt_tmp_43);
     _smelt_tmp_45 = _smelt_tmp_44 as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_40), smelt_console_number(_smelt_tmp_45)); };
-    let _smelt_tmp_47: i32 = bits(1000.0);
-    _smelt_tmp_48 = _smelt_tmp_47 as f64;
-    _smelt_tmp_49 = -1.0;
-    let _smelt_tmp_50: i32 = bits(_smelt_tmp_49);
-    _smelt_tmp_51 = _smelt_tmp_50 as f64;
-    _smelt_tmp_52 = (2.0 as f64).powf(40.0 as f64);
-    _smelt_tmp_53 = _smelt_tmp_52 + 5.0;
-    let _smelt_tmp_54: i32 = bits(_smelt_tmp_53);
-    _smelt_tmp_55 = _smelt_tmp_54 as f64;
-    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_48), smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_55)); };
-    let _smelt_tmp_57: i32 = count(JsString::from("banana"), JsString::from("a"));
-    _smelt_tmp_58 = _smelt_tmp_57 as f64;
-    let _smelt_tmp_59: i32 = count(JsString::new(), JsString::from("a"));
+    _smelt_tmp_46 = -7.0;
+    _smelt_tmp_47 = _smelt_tmp_46 as i32;
+    _smelt_tmp_48 = 3.0 as i32;
+    let _smelt_tmp_49: i32 = mix(_smelt_tmp_47, _smelt_tmp_48);
+    _smelt_tmp_50 = _smelt_tmp_49 as f64;
+    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_45), smelt_console_number(_smelt_tmp_50)); };
+    let _smelt_tmp_52: i32 = bits(1000.0);
+    _smelt_tmp_53 = _smelt_tmp_52 as f64;
+    _smelt_tmp_54 = -1.0;
+    let _smelt_tmp_55: i32 = bits(_smelt_tmp_54);
+    _smelt_tmp_56 = _smelt_tmp_55 as f64;
+    _smelt_tmp_57 = (2.0 as f64).powf(40.0 as f64);
+    _smelt_tmp_58 = _smelt_tmp_57 + 5.0;
+    let _smelt_tmp_59: i32 = bits(_smelt_tmp_58);
     _smelt_tmp_60 = _smelt_tmp_59 as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_58), smelt_console_number(_smelt_tmp_60)); };
-    let _smelt_tmp_62: i32 = wrap_around(7.0);
+    let _ = { println!("{} {} {}", smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_56), smelt_console_number(_smelt_tmp_60)); };
+    let _smelt_tmp_62: i32 = count(JsString::from("banana"), JsString::from("a"));
     _smelt_tmp_63 = _smelt_tmp_62 as f64;
-    _smelt_tmp_64 = -2147483648.0;
-    let _smelt_tmp_65: i32 = wrap_around(_smelt_tmp_64);
-    _smelt_tmp_66 = _smelt_tmp_65 as f64;
-    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_66)); };
+    let _smelt_tmp_64: i32 = count(JsString::new(), JsString::from("a"));
+    _smelt_tmp_65 = _smelt_tmp_64 as f64;
+    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_65)); };
+    let _smelt_tmp_67: i32 = wrap_around(7.0);
+    _smelt_tmp_68 = _smelt_tmp_67 as f64;
+    _smelt_tmp_69 = -2147483648.0;
+    let _smelt_tmp_70: i32 = wrap_around(_smelt_tmp_69);
+    _smelt_tmp_71 = _smelt_tmp_70 as f64;
+    let _ = { println!("{} {}", smelt_console_number(_smelt_tmp_68), smelt_console_number(_smelt_tmp_71)); };
     return;
 }
 

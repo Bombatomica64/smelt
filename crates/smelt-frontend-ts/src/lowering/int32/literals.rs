@@ -42,10 +42,9 @@ impl ModuleBuilder<'_> {
             let ExprKind::DictLit(mut entries) = body.exprs[index].kind.clone() else {
                 continue;
             };
-            let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(record) else {
+            let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(record) else {
                 continue;
             };
-            let name = *name;
             for (key, part) in &mut entries {
                 if let Some(text) = Self::int32_key_text(body, *key)
                     && let Some(Slot::Of(ty, place)) = self.int32_field_slot(records, name, &text)
