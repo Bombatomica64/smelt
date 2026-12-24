@@ -1554,11 +1554,10 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
             let Statement::Assign { dest, value } = statement else {
                 return false;
             };
-            match value {
-                Rvalue::Len { operand } | Rvalue::FunctionName { operand } => {
-                    function_type(operand).is_some()
-                }
-                Rvalue::Use(operand) => function_type(operand).is_some_and(|held| {
+            if let Rvalue::Len { operand } | Rvalue::FunctionName { operand } = value {
+                function_type(operand).is_some()
+            } else if let Rvalue::Use(operand) = value {
+                function_type(operand).is_some_and(|held| {
                     crate::place_types::operand_ty(
                         mir,
                         &function.locals,
@@ -1567,8 +1566,9 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
                     .is_some_and(|stored| {
                         stored != held && matches!(mir.types.get(stored), Some(Type::Function(_)))
                     })
-                }),
-                _ => false,
+                })
+            } else {
+                false
             }
         });
     if !needs_identity {
