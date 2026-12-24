@@ -37,6 +37,11 @@ const names = new Map<Ring, string>();
 names.set(link, "link");
 console.log(names.get(link.next), names.get(other), names.has(seen));
 
+// Held as `unknown`, which reads the getter as well.
+const erased: unknown = link.next;
+const instance: unknown = link;
+console.log(erased === instance, erased === (other as unknown));
+
 // An optional property, an inherited getter, a getter that answers the class.
 interface Part { n: number; up?: Part }
 class Base {

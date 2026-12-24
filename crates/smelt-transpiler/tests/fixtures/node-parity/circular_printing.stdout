@@ -42,6 +42,7 @@ Map(1) {
   name: 'a',
   loud: true
 }
+<ref *1> Linked { n: 1, peer: [Circular *1] }
 <ref *1> Wide { text: '--------------------------', me: [Circular *1] }
 <ref *1> Wide { text: '---------------------------', me: [Circular *1] }
 <ref *1> Wide {

@@ -1185,9 +1185,11 @@ impl FunctionEmitter<'_> {
         //
         // The reference view also holds the live handle, so narrowing it back
         // yields this instance rather than a rebuilt copy (`reference_origin`).
+        let object_id =
+            crate::function_identity::reference_object_id(self.context, name, "smelt_struct_value");
         let object_ctor = if self.is_reference_class_type(target) {
             crate::reference_origin::with_origin_expr(
-                "SmeltObject::with_id(smelt_reference_object_identity(&smelt_struct_value.0), smelt_object_entries)",
+                &format!("SmeltObject::with_id({object_id}, smelt_object_entries)"),
                 "smelt_struct_value",
             )
         } else if crate::json_extras::has_field(self.mir, self.context, name) {
@@ -1261,7 +1263,7 @@ impl FunctionEmitter<'_> {
             && self.rust_shape(target)? != RustShape::GenericClass
         {
             let lazy = crate::lazy_view::lazy_reference_object_expr(
-                &RustExpr::chain("smelt_reference_object_identity(&smelt_struct_value.0)"),
+                &RustExpr::chain(object_id),
                 &format!(
                     "{entries} {host_markers}{class_marker}{own_and_proto_entries}{write_through}",
                     write_through = write_through.delimited()

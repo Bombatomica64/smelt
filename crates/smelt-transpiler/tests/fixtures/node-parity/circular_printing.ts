@@ -88,6 +88,17 @@ dog.friend = new Animal();
 dog.friend.friend = dog;
 console.log(dog);
 
+// Through an interface the class answers with a getter.
+interface Peer { up: Peer; n: number }
+class Linked {
+  peer: Peer | null = null;
+  constructor(public n: number) {}
+  get up(): Peer { return this; }
+}
+const linked = new Linked(1);
+linked.peer = linked.up;
+console.log(linked);
+
 // The reference counts toward the width of the line.
 class Wide {
   me: Wide | null = null;

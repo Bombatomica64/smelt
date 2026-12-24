@@ -436,13 +436,21 @@ fn record_impl_generics(
 /// id its erased view has, so a cycle through both is found, or the address of
 /// its cell in a program without erased values. A widened handle may stand for
 /// another record's cell (`crate::class_widening`), whose address it answers.
-fn inspected_identity(context: &EmitContext, symbol: Symbol) -> &'static str {
+fn inspected_identity(context: &EmitContext, symbol: Symbol) -> String {
     if context.is_widened_class(symbol) || context.structural_views().retargets(symbol) {
-        "self.smelt_identity() as usize"
+        "self.smelt_identity() as usize".to_owned()
     } else if context.demand().has(Need::Unknown) {
-        "smelt_reference_object_identity(&self.0)"
+        crate::function_identity::reference_object_id(context, symbol, "self")
     } else {
-        "::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize"
+        let address = "::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize";
+        if context.carries_function_identity(symbol) {
+            format!(
+                "self.0.borrow().{}.key().unwrap_or({address})",
+                crate::function_identity::FUNCTION_IDENTITY_FIELD
+            )
+        } else {
+            address.to_owned()
+        }
     }
 }
 
@@ -600,7 +608,8 @@ pub(crate) fn emit_console_inspect_support(
             &fields,
             record
                 .reference
-                .then(|| inspected_identity(context, *symbol)),
+                .then(|| inspected_identity(context, *symbol))
+                .as_deref(),
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
             context.is_live_record(*symbol) || context.strays().stores_any(*symbol),

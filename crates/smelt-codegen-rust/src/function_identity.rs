@@ -49,8 +49,10 @@
 //! Only the records some MIR statement converts a function value into carry
 //! the token ([`token_records`]): a program that never wraps a function emits
 //! exactly what it emitted before. The token is not an own property (keys,
-//! JSON, inspection and deep equality never see it), and an erased record does
-//! not carry it.
+//! JSON, inspection and deep equality never see it). An erased record does not
+//! carry it, but has the object id of what it was built from
+//! ([`reference_object_id`]), so two erased views of one instance are one
+//! object, and a getter that answers its own instance is erased once.
 //!
 //! # Limits
 //!
@@ -69,6 +71,7 @@
 
 use std::collections::HashSet;
 
+use crate::emitter::EmitContext;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, Callee, Constant, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
@@ -88,6 +91,19 @@ pub(crate) const FUNCTION_TOKEN_TYPE: &str = "SmeltFunctionToken";
 pub(crate) fn field_declaration(serde: bool) -> String {
     let skip = if serde { "#[serde(skip)] " } else { "" };
     format!("{skip}{FUNCTION_IDENTITY_FIELD}: {FUNCTION_TOKEN_TYPE},")
+}
+
+/// The object id of the reference record `record` held by `handle`: the one id
+/// every handle on the object, and every erased view of it, answers.
+pub(crate) fn reference_object_id(context: &EmitContext, record: Symbol, handle: &str) -> String {
+    if context.carries_function_identity(record) {
+        // Bound by a `let`, so the borrow ends before the handle is moved.
+        format!(
+            "{{ let smelt_cell = &{handle}.0; let smelt_id = smelt_cell.borrow().{FUNCTION_IDENTITY_FIELD}.object_id_or(smelt_cell); smelt_id }}"
+        )
+    } else {
+        format!("smelt_reference_object_identity(&{handle}.0)")
+    }
 }
 
 /// The records whose values carry the function-identity token: every
