@@ -83,14 +83,8 @@ pub(crate) struct CalleeTypeParamBindings {
 }
 
 impl CalleeTypeParamBindings {
-    /// Build a binding map declaring `names`, every entry left `Unbound`.
-    ///
-    /// Production maps are built by the collectors ([`collect_bindings`],
-    /// `collect_bindings_from_types`, `bind_class_type_params`) from a real callee
-    /// signature. Only the test constructors are test-only: they let consumers of
-    /// the binding map (notably [`crate::type_substitution`]) be unit-tested against
-    /// every binding state without standing up a whole MIR.
-    #[cfg(test)]
+    /// A binding map declaring `names`, every entry left `Unbound` for the
+    /// caller to state.
     pub(crate) fn unbound(names: impl IntoIterator<Item = Symbol>) -> Self {
         Self {
             bindings: names

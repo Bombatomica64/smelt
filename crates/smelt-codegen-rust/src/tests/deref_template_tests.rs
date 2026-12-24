@@ -20,7 +20,7 @@ use std::path::Path;
 /// what it dereferences. None is a `JsString`.
 const REVIEWED: &[(&str, &str)] = &[
     // A `Ref`/`RefMut` guard of a `RefCell`.
-    ("structural_view.rs", "&*{base}.0.borrow()))"),
+    ("structural_view.rs", "&*{cell}.borrow()))"),
     ("weak_receiver.rs", "&*smelt_capture_{name}.borrow());"),
     ("class_polymorphism.rs", "&*{guard}))"),
     ("class_widening.rs", "&*smelt_source))"),
@@ -29,12 +29,7 @@ const REVIEWED: &[(&str, &str)] = &[
         "structural_views.rs",
         "&*::std::cell::RefCell::borrow(self), formatter) }",
     ),
-    (
-        "console_inspect_prelude.rs",
-        "&*smelt_field_{index} {{ entries.push(({key:?}, value)); }}\\n",
-    ),
-    ("console_inspect_prelude.rs", "&*smelt_field_{index}));\\n"),
-    ("console_inspect_prelude.rs", "&*{receiver}.{name}.value()"),
+    ("console_inspect_prelude.rs", "&*{read}.value()"),
     // An `Rc` of a class's shared state, borrowed as the trait object.
     ("class_polymorphism.rs", "&*self.0)"),
     // An `Rc<dyn Fn ..>` callback handle, borrowed as `&dyn Fn`.

@@ -16,6 +16,13 @@
 // The two arms are normalised: a value that fits `i64` is always `Small`, so
 // the derived `PartialEq`/`Hash` (arm, then payload) is value equality.
 //
+// A program that stores a `bool` where an `int` is declared (`flag: int = True`)
+// has a third arm, `Bool(bool)`. Python's `bool` is an `int`, and the object in
+// the slot is still `True`: it prints `True`, `is` it, and is an instance of
+// `bool`. Everything that computes reads it as `0` or `1` and answers a plain
+// `int`, except `&`, `|` and `^` of two of them. `Bool(true)` equals and hashes
+// as `Small(1)`, so equality is written out there instead of derived.
+//
 // `CPython` also caps the digits `str(n)` writes and `int(text)` reads in a
 // base that is not a power of two (4300 by default, a configurable defence
 // against quadratic-time conversion, `sys.set_int_max_str_digits`). That cap
@@ -33,13 +40,21 @@
 
 // @smelt:item SmeltPyInt when py_int
 /// A Python `int`: arbitrary precision, with a machine-word fast path.
-#[derive(Clone, PartialEq, Eq, Hash)]
+// @smelt:if int_bools
+#[derive(Clone)]
+// @smelt:else
+//= #[derive(Clone, PartialEq, Eq, Hash)]
+// @smelt:end
 #[allow(dead_code)]
 pub enum SmeltPyInt {
     //~ Every value in `i64` range.
     Small(i64),
     //~ Every value outside `i64` range; never one that fits it.
     Big(::std::rc::Rc<::num_bigint::BigInt>),
+    // @smelt:if int_bools
+    //~ A `bool` in an `int` slot, still the object it was.
+    Bool(bool),
+    // @smelt:end
 }
 
 /// The code point of the digit zero of every Unicode `Nd` block outside ASCII
@@ -100,6 +115,9 @@ impl SmeltPyInt {
         match self {
             Self::Small(value) => ::num_bigint::BigInt::from(*value),
             Self::Big(value) => (**value).clone(),
+            // @smelt:if int_bools
+            Self::Bool(flag) => ::num_bigint::BigInt::from(u8::from(*flag)),
+            // @smelt:end
         }
     }
 
@@ -114,12 +132,15 @@ impl SmeltPyInt {
         match self {
             Self::Small(value) => Some(*value),
             Self::Big(_) => None,
+            // @smelt:if int_bools
+            Self::Bool(flag) => Some(*flag as i64),
+            // @smelt:end
         }
     }
 
     //~ Whether the value is zero.
     const fn is_zero(&self) -> bool {
-        matches!(self, Self::Small(0))
+        matches!(self, Self::Small(0)/*@if int_bools*/ | Self::Bool(false)/*@end*/)
     }
 
     //~ Whether the value is below zero.
@@ -127,6 +148,9 @@ impl SmeltPyInt {
         match self {
             Self::Small(value) => *value < 0,
             Self::Big(value) => value.sign() == ::num_bigint::Sign::Minus,
+            // @smelt:if int_bools
+            Self::Bool(_) => false,
+            // @smelt:end
         }
     }
 
@@ -135,9 +159,24 @@ impl SmeltPyInt {
         !self.is_zero()
     }
 
+    // @smelt:if int_bools
+    //~ The value as a plain `int`: `int(n)`, `+n`, and what every computation
+    //~ that may answer its operand answers.
+    fn plain(&self) -> Self {
+        if let Self::Bool(flag) = self {
+            return Self::from(*flag);
+        }
+        self.clone()
+    }
+
+    // @smelt:end
     //~ `abs(n)`.
     fn abs(&self) -> Self {
-        if self.is_negative() { -self } else { self.clone() }
+        // @smelt:if int_bools
+        if self.is_negative() { -self } else { self.plain() }
+        // @smelt:else
+//=         if self.is_negative() { -self } else { self.clone() }
+        // @smelt:end
     }
 
     //~ `n.bit_length()`.
@@ -145,6 +184,9 @@ impl SmeltPyInt {
         match self {
             Self::Small(value) => Self::Small(i64::from(64 - value.unsigned_abs().leading_zeros())),
             Self::Big(value) => Self::from(value.bits()),
+            // @smelt:if int_bools
+            Self::Bool(flag) => Self::from(*flag),
+            // @smelt:end
         }
     }
 
@@ -325,6 +367,9 @@ impl SmeltPyInt {
         let value = match self {
             Self::Small(value) => *value as f64,
             Self::Big(value) => ::num_traits::ToPrimitive::to_f64(&**value).unwrap_or(f64::INFINITY),
+            // @smelt:if int_bools
+            Self::Bool(flag) => f64::from(*flag),
+            // @smelt:end
         };
         if value.is_infinite() {
             return Err(smelt_py_overflow_error("int too large to convert to float"));
@@ -339,6 +384,9 @@ impl SmeltPyInt {
         match self {
             Self::Small(value) => *value as f64,
             Self::Big(value) => ::num_traits::ToPrimitive::to_f64(&**value).unwrap_or(f64::INFINITY),
+            // @smelt:if int_bools
+            Self::Bool(flag) => f64::from(*flag),
+            // @smelt:end
         }
     }
 
@@ -376,6 +424,9 @@ impl SmeltPyInt {
         match self {
             Self::Small(value) => *value,
             Self::Big(value) => if value.sign() == ::num_bigint::Sign::Minus { i64::MIN } else { i64::MAX },
+            // @smelt:if int_bools
+            Self::Bool(flag) => i64::from(*flag),
+            // @smelt:end
         }
     }
 
@@ -428,7 +479,11 @@ impl SmeltPyInt {
             return values;
         }
         let ascending = !step.is_negative();
-        let mut current = start.clone();
+        // @smelt:if int_bools
+        let mut current = start.plain();
+        // @smelt:else
+//=         let mut current = start.clone();
+        // @smelt:end
         while (ascending && current < *limit) || (!ascending && current > *limit) {
             let next = &current + step;
             values.push(current);
@@ -590,7 +645,11 @@ fn smelt_py_round_float(value: f64, ndigits: i64) -> f64 {
 #[allow(dead_code)]
 fn smelt_py_round_int(value: &SmeltPyInt, ndigits: i64) -> SmeltPyInt {
     if ndigits >= 0 {
-        return value.clone();
+        // @smelt:if int_bools
+        return value.plain();
+        // @smelt:else
+//=         return value.clone();
+        // @smelt:end
     }
     let Ok(power) = u32::try_from(ndigits.unsigned_abs()) else {
         return SmeltPyInt::Small(0);
@@ -693,6 +752,9 @@ impl ::std::fmt::Display for SmeltPyInt {
         match self {
             Self::Small(value) => ::std::fmt::Display::fmt(value, formatter),
             Self::Big(value) => ::std::fmt::Display::fmt(&**value, formatter),
+            // @smelt:if int_bools
+            Self::Bool(flag) => formatter.pad(if *flag { "True" } else { "False" }),
+            // @smelt:end
         }
     }
 }
@@ -703,6 +765,28 @@ impl ::std::fmt::Debug for SmeltPyInt {
     }
 }
 
+// @smelt:if int_bools
+impl PartialEq for SmeltPyInt {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Big(lhs), Self::Big(rhs)) => lhs == rhs,
+            (lhs, rhs) => lhs.as_small().is_some_and(|value| rhs.as_small() == Some(value)),
+        }
+    }
+}
+
+impl Eq for SmeltPyInt {}
+
+impl ::std::hash::Hash for SmeltPyInt {
+    fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Big(value) => value.hash(state),
+            value => value.to_i64_saturating().hash(state),
+        }
+    }
+}
+
+// @smelt:end
 impl PartialOrd for SmeltPyInt {
     fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> {
         Some(self.cmp(other))
@@ -728,10 +812,16 @@ impl SmeltPyRepr for SmeltPyInt {
 /// operation when both are small, the `BigInt` one otherwise. Every owned and
 /// borrowed operand combination forwards to the borrowed one.
 macro_rules! smelt_py_int_binary {
-    ($trait:ident, $method:ident, $checked:expr) => {
+    ($trait:ident, $method:ident, $checked:expr/*@if int_bools*/ $(, $flags:expr)?/*@end*/) => {
         impl ::std::ops::$trait<&SmeltPyInt> for &SmeltPyInt {
             type Output = SmeltPyInt;
             fn $method(self, rhs: &SmeltPyInt) -> SmeltPyInt {
+                // @smelt:if int_bools
+                $(if let (SmeltPyInt::Bool(lhs), SmeltPyInt::Bool(rhs)) = (self, rhs) {
+                    let flags: fn(bool, bool) -> bool = $flags;
+                    return SmeltPyInt::Bool(flags(*lhs, *rhs));
+                })?
+                // @smelt:end
                 if let (SmeltPyInt::Small(lhs), SmeltPyInt::Small(rhs)) = (self, rhs) {
                     let checked: fn(i64, i64) -> Option<i64> = $checked;
                     if let Some(value) = checked(*lhs, *rhs) {
@@ -765,9 +855,9 @@ macro_rules! smelt_py_int_binary {
 smelt_py_int_binary!(Add, add, i64::checked_add);
 smelt_py_int_binary!(Sub, sub, i64::checked_sub);
 smelt_py_int_binary!(Mul, mul, i64::checked_mul);
-smelt_py_int_binary!(BitAnd, bitand, |lhs, rhs| Some(lhs & rhs));
-smelt_py_int_binary!(BitOr, bitor, |lhs, rhs| Some(lhs | rhs));
-smelt_py_int_binary!(BitXor, bitxor, |lhs, rhs| Some(lhs ^ rhs));
+smelt_py_int_binary!(BitAnd, bitand, |lhs, rhs| Some(lhs & rhs)/*@if int_bools*/, |lhs, rhs| lhs & rhs/*@end*/);
+smelt_py_int_binary!(BitOr, bitor, |lhs, rhs| Some(lhs | rhs)/*@if int_bools*/, |lhs, rhs| lhs | rhs/*@end*/);
+smelt_py_int_binary!(BitXor, bitxor, |lhs, rhs| Some(lhs ^ rhs)/*@if int_bools*/, |lhs, rhs| lhs ^ rhs/*@end*/);
 
 impl ::std::ops::Neg for &SmeltPyInt {
     type Output = SmeltPyInt;
@@ -775,6 +865,9 @@ impl ::std::ops::Neg for &SmeltPyInt {
         match self {
             SmeltPyInt::Small(value) => value.checked_neg().map_or_else(|| SmeltPyInt::from_big(-::num_bigint::BigInt::from(*value)), SmeltPyInt::Small),
             SmeltPyInt::Big(value) => SmeltPyInt::from_big(-&**value),
+            // @smelt:if int_bools
+            SmeltPyInt::Bool(flag) => SmeltPyInt::Small(-i64::from(*flag)),
+            // @smelt:end
         }
     }
 }
@@ -793,6 +886,9 @@ impl ::std::ops::Not for &SmeltPyInt {
         match self {
             SmeltPyInt::Small(value) => SmeltPyInt::Small(!value),
             SmeltPyInt::Big(value) => SmeltPyInt::from_big(!&**value),
+            // @smelt:if int_bools
+            SmeltPyInt::Bool(flag) => SmeltPyInt::Small(!i64::from(*flag)),
+            // @smelt:end
         }
     }
 }
@@ -809,6 +905,12 @@ impl ::std::ops::Not for SmeltPyInt {
 //~ as those digits quoted, at every magnitude.
 impl SmeltPyJson for SmeltPyInt {
     fn py_json(&self, out: &mut String) {
+        // @smelt:if int_bools
+        if let Self::Bool(flag) = self {
+            flag.py_json(out);
+            return;
+        }
+        // @smelt:end
         out.push_str(&self.to_string());
     }
 }
@@ -816,6 +918,13 @@ impl SmeltPyJson for SmeltPyInt {
 impl SmeltPyJsonKey for SmeltPyInt {
     fn py_json_key(&self, out: &mut String) {
         out.push('"');
+        // @smelt:if int_bools
+        if let Self::Bool(flag) = self {
+            flag.py_json(out);
+            out.push('"');
+            return;
+        }
+        // @smelt:end
         out.push_str(&self.to_string());
         out.push('"');
     }
@@ -851,6 +960,9 @@ impl SmeltPyInt {
         match self {
             Self::Small(value) => value.to_le_bytes().to_vec(),
             Self::Big(value) => value.to_signed_bytes_le(),
+            // @smelt:if int_bools
+            Self::Bool(flag) => i64::from(*flag).to_le_bytes().to_vec(),
+            // @smelt:end
         }
     }
 }
@@ -862,6 +974,11 @@ impl SmeltPyInt {
 //~ reads for a Python integer: exact up to 2^53, the nearest double beyond.
 impl IntoSmeltUnknown for SmeltPyInt {
     fn into_smelt_unknown(self) -> SmeltUnknown {
+        // @smelt:if int_bools
+        if let Self::Bool(flag) = self {
+            return SmeltUnknown::Bool(flag);
+        }
+        // @smelt:end
         SmeltUnknown::Number(self.to_f64_lossy())
     }
 }
@@ -876,7 +993,11 @@ impl SmeltFromUnknown for SmeltPyInt {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match value {
             SmeltUnknown::Number(value) => Self::from_f64(value).unwrap_or_default(),
-            SmeltUnknown::Bool(value) => Self::from(value),
+            // @smelt:if int_bools
+            SmeltUnknown::Bool(value) => Self::Bool(value),
+            // @smelt:else
+//=             SmeltUnknown::Bool(value) => Self::from(value),
+            // @smelt:end
             // @smelt:if py_value
             SmeltUnknown::Python(value) => SmeltPyTyped::from_py_value(&value).unwrap_or_default(),
             // @smelt:end

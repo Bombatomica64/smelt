@@ -69,6 +69,16 @@ fn class_arms_check(
     format!("match &{value} {{ {}, _ => false }}", tests.join(", "))
 }
 
+/// One union member's method, as a call on that member sees it.
+struct UnionMemberMethod {
+    /// The types of its parameters, without the receiver.
+    params: Vec<TypeId>,
+    /// The type it returns.
+    return_ty: TypeId,
+    /// Whether it can throw.
+    can_throw: bool,
+}
+
 impl FunctionEmitter<'_> {
     /// Render a concrete union storage type at a use site of the current
     /// function, with its generic arguments resolved in this function's
@@ -233,15 +243,22 @@ impl FunctionEmitter<'_> {
         };
         let receiver_text = self.operand_expr(receiver)?;
         let method_name = self.method_rust_name(method)?;
-        let args_text = args
-            .iter()
-            .map(|arg| self.operand_expr(arg))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
         let union = union_name(receiver_ty);
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().copied().enumerate() {
-            let (return_ty, can_throw) = self.union_member_method_return_type(member, method)?;
+            let UnionMemberMethod {
+                params,
+                return_ty,
+                can_throw,
+            } = self.union_member_method(member, method)?;
+            // Each arm declares its own parameters, so each converts the
+            // arguments to them.
+            let args_text = args
+                .iter()
+                .enumerate()
+                .map(|(position, arg)| self.union_method_argument(arg, params.get(position)))
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ");
             // An arm's method that can throw returns `Result`. Its error leaves
             // as a panic, which the enclosing `try` catches (the call has an
             // unwind edge there) or the caller's channel carries on.
@@ -265,13 +282,29 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Resolve and instantiate one union member's declared method return type,
-    /// with whether that method can throw.
-    fn union_member_method_return_type(
+    /// An argument of a union method call, at the type `param` one arm's method
+    /// declares for it.
+    fn union_method_argument(
+        &self,
+        arg: &Operand,
+        param: Option<&TypeId>,
+    ) -> Result<RustExpr, EmitError> {
+        let text = self.operand_expr(arg)?;
+        let source = self.operand_ty(arg)?;
+        match param {
+            Some(slot) if *slot != source => {
+                self.rendered_at_type(&text, source, *slot, &self.render_scope())
+            }
+            _ => Ok(text),
+        }
+    }
+
+    /// Resolve and instantiate one union member's declared method.
+    fn union_member_method(
         &self,
         member_ty: TypeId,
         method: Symbol,
-    ) -> Result<(TypeId, bool), EmitError> {
+    ) -> Result<UnionMemberMethod, EmitError> {
         let Some(Type::Class { name, args }) = self.mir.types.get(member_ty) else {
             return Err(EmitError::new("union method member must be a class value"));
         };
@@ -300,14 +333,20 @@ impl FunctionEmitter<'_> {
             .zip(args.iter().copied())
             .map(|(param, arg)| (param.name, arg))
             .collect::<HashMap<_, _>>();
-        Ok((
-            crate::generic_bindings::substitute_existing_type(
-                self.mir,
-                function.return_ty,
-                &substitutions,
-            ),
-            function.can_throw,
-        ))
+        let instantiated =
+            |ty| crate::generic_bindings::substitute_existing_type(self.mir, ty, &substitutions);
+        Ok(UnionMemberMethod {
+            // The first parameter is the receiver.
+            params: function
+                .params
+                .iter()
+                .skip(1)
+                .filter_map(|param| function.locals.get(param.index()))
+                .map(|decl| instantiated(decl.ty))
+                .collect(),
+            return_ty: instantiated(function.return_ty),
+            can_throw: function.can_throw,
+        })
     }
 
     /// Return canonical members when a union has fully concrete Rust storage.
@@ -2683,32 +2722,195 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(base_ty) else {
             return Ok(None);
         };
-        let resolved: Option<Vec<TypeId>> = members
-            .iter()
-            .map(|member| self.class_named_field_ty(*member, field))
-            .collect();
-        let Some(field_types) = resolved else {
-            return Ok(None);
+        // Asked before anything renders: a value rendered for a statement that
+        // is then given up would leave its erasures on record.
+        let is_written = |member: &TypeId| {
+            self.shared_dictionary_arm(*member).is_some()
+                || self.descriptor_for_field(*member, field).map_or_else(
+                    || self.class_named_field_ty(*member, field).is_some(),
+                    |(_, descriptor)| descriptor.setter.is_some(),
+                )
         };
+        if !members.iter().all(is_written) {
+            return Ok(None);
+        }
         let union_enum_name = union_name(base_ty);
-        let field_name = self.context.names().field_text(self.mir, field);
-        let mut arms = Vec::with_capacity(field_types.len());
-        for (index, (field_ty, member)) in field_types.into_iter().zip(members).enumerate() {
-            let rendered_value = self.rvalue_expr_for_dest(value, field_ty)?;
-            // A reference class keeps its fields in its shared cell.
-            let slot = if self.is_reference_class_type(*member) {
-                self.reference_field_write_place("smelt_union_arm", *member, field)?
+        let arm = RustExpr::path("smelt_union_arm");
+        let mut arms = Vec::with_capacity(members.len());
+        for (index, member) in members.iter().enumerate() {
+            let write = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
+                let key_text = self.dict_field_key_expr(key_ty, field)?;
+                let stored = self.rvalue_expr_for_dest(value, item_ty)?;
+                let store = self.dict_store_text(&arm, *member, key_ty, &key_text, &stored);
+                format!("{store};")
+            } else if let Some(write) = self.descriptor_write(&arm, *member, field, value)? {
+                write
+            } else if let Some(field_ty) = self.union_arm_field_ty(*member, field) {
+                format!(
+                    "{} = {};",
+                    self.union_arm_write_place(*member, field)?,
+                    self.rvalue_expr_for_dest(value, field_ty)?.delimited()
+                )
             } else {
-                format!("smelt_union_arm.{field_name}")
+                return Ok(None);
             };
             arms.push(format!(
-                "{union_enum_name}::M{index}(smelt_union_arm) => {{ {slot} = {rendered_value}; }}",
-                rendered_value = rendered_value.delimited()
+                "{union_enum_name}::M{index}(smelt_union_arm) => {{ {write} }}"
             ));
         }
         Ok(Some(RustExpr::atom(format!(
-            "match &mut {} {{ {} }}",
-            self.local_mut_value(base)?.tight(),
+            "match {} {{ {} }}",
+            self.union_written_receiver(base, members)?,
+            arms.join(", ")
+        ))))
+    }
+
+    /// The key and value types of the union arm `member` when it is a
+    /// dictionary with text keys behind a shared handle: a property written
+    /// through the arm is an entry of the caller's dictionary.
+    fn shared_dictionary_arm(&self, member: TypeId) -> Option<(TypeId, TypeId)> {
+        match self.mir.types.get(member) {
+            Some(Type::Dict(key, item))
+                if self.mir.types.get(*key) == Some(&Type::String)
+                    && self.map_op_uses_smelt_record(member, *key) =>
+            {
+                Some((*key, *item))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type of the property `field` of the union arm `member` at the arm's
+    /// own type arguments: `f64` for the `v: T` of a `Box<number>`.
+    fn union_arm_field_ty(&self, member: TypeId, field: Symbol) -> Option<TypeId> {
+        self.structural_record_field(member, field)
+            .map(|found| found.ty)
+            .or_else(|| self.class_named_field_ty(member, field))
+    }
+
+    /// The property `field` of the arm bound as `smelt_union_arm`, an object of
+    /// type `member`, for writing. A reference class keeps its fields in its
+    /// shared cell.
+    fn union_arm_write_place(&self, member: TypeId, field: Symbol) -> Result<String, EmitError> {
+        if self.is_reference_class_type(member) {
+            return self.reference_field_write_place("smelt_union_arm", member, field);
+        }
+        Ok(format!(
+            "smelt_union_arm.{}",
+            self.context.names().field_text(self.mir, field)
+        ))
+    }
+
+    /// The union `base` as the scrutinee of a `match` whose arms write a
+    /// property. Handles are written through a shared borrow, so the value
+    /// written can read the same object (`s.size = s.width`).
+    fn union_written_receiver(
+        &self,
+        base: LocalId,
+        members: &[TypeId],
+    ) -> Result<String, EmitError> {
+        Ok(
+            if members.iter().all(|member| {
+                self.is_reference_class_type(*member)
+                    || self.shared_dictionary_arm(*member).is_some()
+            }) {
+                format!("&{}", self.local_value(base)?.tight())
+            } else {
+                format!("&mut {}", self.local_mut_value(base)?.tight())
+            },
+        )
+    }
+
+    /// `value[key] = written` where every arm of the union `base` is a record
+    /// with a property that can hold the value: each arm writes its own
+    /// property the key names. `None` when an arm is not such a record.
+    pub(super) fn concrete_union_keyed_assign_expr(
+        &self,
+        base: LocalId,
+        key: &Operand,
+        value: &Rvalue,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let base_ty = self.local_decl(base)?.ty;
+        let (Some(members), Rvalue::Use(written)) = (self.concrete_union_members(base_ty), value)
+        else {
+            return Ok(None);
+        };
+        let union_enum_name = union_name(base_ty);
+        let mut arms = Vec::with_capacity(members.len());
+        for (index, member) in members.iter().enumerate() {
+            if self.class_index_store_types(*member).is_some() {
+                return Ok(None);
+            }
+            let keyed = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
+                self.keyed_entry_write(*member, (key_ty, item_ty), written)?
+            } else {
+                self.keyed_field_write_match(*member, written, |field| {
+                    self.union_arm_write_place(*member, field)
+                })?
+            };
+            let Some(write) = keyed else {
+                return Ok(None);
+            };
+            arms.push(format!(
+                "{union_enum_name}::M{index}(smelt_union_arm) => {write}"
+            ));
+        }
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_keyed_value = {}; let smelt_key = {}; match {} {{ {} }} }}",
+            self.operand_expr(written)?.delimited(),
+            self.record_key_text(key)?,
+            self.union_written_receiver(base, members)?,
+            arms.join(", ")
+        ))))
+    }
+
+    /// `delete value.key` where every arm of the union `base` is an object:
+    /// each arm that declares the property as an optional one loses it, a
+    /// dictionary loses the entry, and the others have none to lose. `None` when an arm is another kind of value.
+    pub(super) fn concrete_union_delete_expr(
+        &self,
+        base: LocalId,
+        key: &str,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let base_ty = self.local_decl(base)?.ty;
+        let Some(members) = self.concrete_union_members(base_ty) else {
+            return Ok(None);
+        };
+        let union_enum_name = union_name(base_ty);
+        let mut arms = Vec::with_capacity(members.len());
+        for (index, member) in members.iter().enumerate() {
+            if let Some((key_ty, _)) = self.shared_dictionary_arm(*member) {
+                let key_text = self.rendered_at_type(
+                    &RustExpr::js_string_literal(key),
+                    self.type_id(Type::String)?,
+                    key_ty,
+                    &self.render_scope(),
+                )?;
+                arms.push(format!(
+                    "{union_enum_name}::M{index}(smelt_union_arm) => {{ smelt_union_arm.remove(&{}); }}",
+                    key_text.tight()
+                ));
+                continue;
+            }
+            let Some(Type::Class { name, .. }) = self.mir.types.get(*member) else {
+                return Ok(None);
+            };
+            if self.class_index_store_types(*member).is_some() {
+                return Ok(None);
+            }
+            arms.push(match self.deletable_field(*name, key)? {
+                Some(_) if !self.is_reference_class_type(*member) => return Ok(None),
+                Some(field) => {
+                    let removed =
+                        self.record_property_removal("smelt_union_arm", None, *member, field)?;
+                    format!("{union_enum_name}::M{index}(smelt_union_arm) => {{ {removed}; }}")
+                }
+                None => format!("{union_enum_name}::M{index}(_) => {{}}"),
+            });
+        }
+        Ok(Some(RustExpr::atom(format!(
+            "{{ match {} {{ {} }} true }}",
+            self.union_written_receiver(base, members)?,
             arms.join(", ")
         ))))
     }

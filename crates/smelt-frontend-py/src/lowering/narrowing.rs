@@ -17,7 +17,9 @@
 //
 // A value of a type parameter or of `Any` is tested when it runs. Its local
 // keeps its own type, and only the reads that need the tested type take it
-// (`NarrowKey::Tested`).
+// (`NarrowKey::Tested`). The test also proves an optional of one present
+// (`seen.append(v)` on a `v: T | None` appends a `T`). Both facts may name a
+// local stored more than once: a store drops them (`forget_stored`).
 //
 // An `is None` test on a field read through such a local (`self.tree is None`)
 // narrows that field the same way, unless the function stores to the field
@@ -185,14 +187,14 @@ impl ModuleBuilder<'_> {
     /// Drops what a test proved about each local `stmts` store to: the new
     /// value was not tested.
     fn forget_stored(&mut self, stmts: &[Stmt]) {
-        if !self.scope.narrowed.keys().any(|key| matches!(key, NarrowKey::Tested(_))) {
+        if self.scope.narrowed.is_empty() {
             return;
         }
         let (stored, _) = Self::name_stores(stmts);
         let locals = &self.scope.locals;
         self.scope.narrowed.retain(|key, _| match key {
-            NarrowKey::Tested(local) => !stored.keys().any(|name| locals.get(*name) == Some(local)),
-            NarrowKey::Local(_) | NarrowKey::Field(..) => true,
+            NarrowKey::Tested(local) | NarrowKey::Local(local) => !stored.keys().any(|name| locals.get(*name) == Some(local)),
+            NarrowKey::Field(..) => true,
         });
     }
 
@@ -259,6 +261,11 @@ impl ModuleBuilder<'_> {
         // function is instantiated, so the test is a method of that type.
         let member_decides = members.iter().any(|&member| self.instance_answer(member, targets) == InstanceAnswer::Always);
         if !member_decides && members.iter().any(|&member| matches!(self.ctx.krate.types.get(member), Some(Type::TypeParam { .. }))) {
+            let kind = ExprKind::PyValueInstance { value, targets: targets.to_vec() };
+            return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind, ty: bool_ty, span })));
+        }
+        // An `int` slot may hold a `bool`, which only running tells.
+        if !member_decides && targets.contains(&PyInstanceTarget::Bool) && matches!(self.ctx.krate.types.get(value_ty), Some(Type::PyInt)) {
             let kind = ExprKind::PyValueInstance { value, targets: targets.to_vec() };
             return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind, ty: bool_ty, span })));
         }
@@ -595,11 +602,17 @@ impl ModuleBuilder<'_> {
         // (`forget_stored`).
         if self.tests_at_run_time(base_ty) {
             let targets = self.instance_targets(target_ast, self.span(call.range())).ok()?;
-            let [target] = targets.as_slice() else {
-                return None;
-            };
-            let tested = self.tested_type(*target)?;
-            return Some(NarrowingFacts { then_facts: vec![(NarrowKey::Tested(local), tested)], else_facts: Vec::new() });
+            let mut then_facts = Vec::new();
+            // No target has `None` as an instance, so an optional is present.
+            if let Some(&Type::Optional(present, _)) = self.ctx.krate.types.get(base_ty) {
+                then_facts.push((NarrowKey::Local(local), present));
+            }
+            if let [target] = targets.as_slice()
+                && let Some(tested) = self.tested_type(*target)
+            {
+                then_facts.push((NarrowKey::Tested(local), tested));
+            }
+            return Some(NarrowingFacts { then_facts, else_facts: Vec::new() });
         }
         if !self.scope.single_binding.contains(name.id.as_str()) {
             return None;
@@ -865,6 +878,7 @@ impl ModuleBuilder<'_> {
             }
             if let Some(&member) = self.scope.narrowed.get(&NarrowKey::Local(source))
                 && body.params.contains(&source)
+                && self.scope.single_binding.contains(name)
             {
                 facts.insert(NarrowKey::Local(local), member);
             }
