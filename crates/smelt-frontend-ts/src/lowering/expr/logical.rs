@@ -3,6 +3,7 @@
 
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{
     BinOp, Body, Expr, ExprKind, Expression, Literal, LocalDecl, LogicalOperator, ModuleBuilder,
@@ -21,32 +22,6 @@ pub(in crate::lowering) enum MatchArrayFallback {
     NotArray(smelt_hir::ExprId),
     /// The whole `||` expression, typed as the match's array view.
     Selected(smelt_hir::ExprId),
-}
-
-/// Whether `expression` is a name, `this`, a literal, or a property read of
-/// those (`a.b`, `a?.[k]`): written twice, it reads the same value twice.
-fn is_plain_read(expression: &Expression<'_>) -> bool {
-    let is_plain_member = |member: &MemberExpression<'_>| {
-        is_plain_read(member.object())
-            && match member {
-                MemberExpression::ComputedMemberExpression(computed) => {
-                    is_plain_read(&computed.expression)
-                }
-                MemberExpression::StaticMemberExpression(_)
-                | MemberExpression::PrivateFieldExpression(_) => true,
-            }
-    };
-    match peel(expression, Wrappers::Transparent) {
-        Expression::Identifier(_)
-        | Expression::ThisExpression(_)
-        | Expression::NumericLiteral(_)
-        | Expression::StringLiteral(_) => true,
-        Expression::ChainExpression(chain) => chain
-            .expression
-            .as_member_expression()
-            .is_some_and(is_plain_member),
-        other => other.as_member_expression().is_some_and(is_plain_member),
-    }
 }
 
 impl ModuleBuilder<'_> {
@@ -800,6 +775,96 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// Whether `expression` is a name, `this`, a literal, or a chain of stored
+    /// properties of those (`a.b`, `a?.[k]`): written twice, it reads the same
+    /// value twice.
+    ///
+    /// A property some module answers with a getter is not one, whatever its
+    /// receiver: which class stands behind an interface is only settled once
+    /// every module is lowered, so the name decides
+    /// (`HirCtx::declared_getter_names`). [`Self::read_may_run_code`] has the
+    /// half the receivers' types decide.
+    fn is_plain_read(&self, expression: &Expression<'_>) -> bool {
+        let stored = |name: &str| !self.ctx.declared_getter_names.contains(name);
+        let is_plain_member = |member: &MemberExpression<'_>| {
+            self.is_plain_read(member.object())
+                && match member {
+                    MemberExpression::ComputedMemberExpression(computed) => {
+                        self.is_plain_read(&computed.expression)
+                            && member
+                                .static_property_name()
+                                .is_none_or(|name| stored(&js_str_text(name)))
+                    }
+                    MemberExpression::StaticMemberExpression(field) => {
+                        stored(field.property.name.as_str())
+                    }
+                    MemberExpression::PrivateFieldExpression(private) => {
+                        stored(&format!("#{}", private.field.name))
+                    }
+                }
+        };
+        match peel(expression, Wrappers::Transparent) {
+            Expression::Identifier(_)
+            | Expression::ThisExpression(_)
+            | Expression::NumericLiteral(_)
+            | Expression::StringLiteral(_) => true,
+            Expression::ChainExpression(chain) => chain
+                .expression
+                .as_member_expression()
+                .is_some_and(is_plain_member),
+            other => other.as_member_expression().is_some_and(is_plain_member),
+        }
+    }
+
+    /// Whether evaluating the lowered read `value` can run source code: a step
+    /// of it calls (a static getter does), or reads a member of a value held
+    /// erased, which can carry a getter or be a proxy.
+    fn read_may_run_code(&self, value: smelt_hir::ExprId, body: &Body) -> bool {
+        let Some(expr) = body.expr_at(value) else {
+            return false;
+        };
+        let kind = &expr.kind;
+        let runs = match kind {
+            ExprKind::Field { receiver, .. } | ExprKind::OptionalField { receiver, .. } => {
+                self.member_read_may_run_code(Self::expr_ty(body, *receiver), true)
+            }
+            ExprKind::Index {
+                receiver, index, ..
+            }
+            | ExprKind::OptionalIndex {
+                receiver, index, ..
+            } => {
+                let named = body
+                    .expr_at(*index)
+                    .is_some_and(|key| matches!(key.kind, ExprKind::Literal(_)));
+                self.member_read_may_run_code(Self::expr_ty(body, *receiver), named)
+            }
+            _ => kind.runs_code_or_stores(),
+        };
+        runs || kind
+            .child_exprs()
+            .into_iter()
+            .any(|child| self.read_may_run_code(child, body))
+    }
+
+    /// Whether a member read of a `receiver` can run a getter or a proxy trap
+    /// for what the receiver's type is: erased, a record of erased values
+    /// (where an object literal stores its `get`), or, when the key is not
+    /// `named` in the source, an object that may have a getter at it.
+    fn member_read_may_run_code(&self, receiver: smelt_hir::TypeId, named: bool) -> bool {
+        let types = &self.ctx.krate.types;
+        match types.get(receiver) {
+            Some(Type::Unknown | Type::TypeParam { .. }) => true,
+            Some(Type::Optional(inner, _)) => self.member_read_may_run_code(*inner, named),
+            Some(Type::Dict(_, value)) => self.type_contains_unknown(*value),
+            Some(Type::Union(arms)) => arms
+                .iter()
+                .any(|arm| self.member_read_may_run_code(*arm, named)),
+            Some(Type::Class { .. }) => !named,
+            _ => false,
+        }
+    }
+
     /// Lower JavaScript `(guard && value) || fallback` as a value fallback.
     ///
     /// The normal logical lowering produces booleans because `&&`/`||` are also
@@ -809,8 +874,8 @@ impl ModuleBuilder<'_> {
     /// type.
     ///
     /// `value` is read by the truthiness test and by the selected arm. A name
-    /// or a member read is written in both; anything else (a call, an update)
-    /// must run once, so `guard ? value : undefined` is the one HIR value both
+    /// or a stored field is written in both; anything else (a call, an update,
+    /// a getter, a read a proxy can answer) must run once, so `guard ? value : undefined` is the one HIR value both
     /// read. Two booleans need no selection: the boolean `||` yields the same.
     pub(in crate::lowering) fn logical_and_value_fallback_expression(
         &mut self,
@@ -836,22 +901,23 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let span = self.span(outer.span.start, outer.span.end);
-        let (cond, then_expr) = if is_plain_read(&left.right) {
-            (self.condition_expression(&outer.left, body)?, value)
-        } else {
-            let guarded = self.guarded_value(left, value, body)?;
-            let cond = self.lowered_condition_expression(guarded, span, body)?;
-            let present = if Self::expr_ty(body, guarded) == value_ty {
-                guarded
+        let (cond, then_expr) =
+            if self.is_plain_read(&left.right) && !self.read_may_run_code(value, body) {
+                (self.condition_expression(&outer.left, body)?, value)
             } else {
-                body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: guarded },
-                    ty: value_ty,
-                    span,
-                })
+                let guarded = self.guarded_value(left, value, body)?;
+                let cond = self.lowered_condition_expression(guarded, span, body)?;
+                let present = if Self::expr_ty(body, guarded) == value_ty {
+                    guarded
+                } else {
+                    body.push_expr(Expr {
+                        kind: ExprKind::TypeAssert { value: guarded },
+                        ty: value_ty,
+                        span,
+                    })
+                };
+                (cond, present)
             };
-            (cond, present)
-        };
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
