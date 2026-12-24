@@ -377,6 +377,22 @@ impl FunctionEmitter<'_> {
                 }
             }
         };
+        // A stored setter runs program code, which may use this global: the
+        // handle is taken out and the borrow ends before the store.
+        if self.map_op_uses_smelt_record(ty, key_ty) && self.dict_holds_erased_values(ty) {
+            return Ok(RustExpr::chain(format!(
+                "{name}.with(|smelt_global_cell| {{ let smelt_global_key = {key_text}; let smelt_global_value = {rendered_value}; let smelt_global_record = smelt_global_cell.borrow().clone(); {store}; }})",
+                key_text = key_text.delimited(),
+                rendered_value = rendered_value.delimited(),
+                store = self.dict_store_text(
+                    &RustExpr::path("smelt_global_record"),
+                    ty,
+                    key_ty,
+                    &RustExpr::path("smelt_global_key"),
+                    &RustExpr::path("smelt_global_value"),
+                )
+            )));
+        }
         Ok(RustExpr::chain(format!(
             "{name}.with(|smelt_global_cell| {{              let smelt_global_key = {key_text};              let smelt_global_value = {rendered_value};              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); }})",
             key_text = key_text.delimited(),
