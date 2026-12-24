@@ -1257,6 +1257,79 @@ pub(crate) enum SlotOwner {
     Declaration,
 }
 
+/// The type of what `place` holds: a local, a record's field or a container's
+/// element. A module-level binding is read into a local first.
+fn stored_type(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    place: &Place,
+) -> Option<smelt_hir::TypeId> {
+    let holder = |base: LocalId| {
+        declared_local_type(locals, base).and_then(|ty| mir.types.get(strip_optionals(mir, ty)))
+    };
+    match place {
+        Place::Local(local) => declared_local_type(locals, *local),
+        Place::Field { base, field } => match holder(*base) {
+            Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
+            _ => None,
+        },
+        Place::Index { base, .. } => match holder(*base) {
+            Some(Type::List(element) | Type::Dict(_, element)) => Some(*element),
+            _ => None,
+        },
+        Place::Global { .. } => None,
+    }
+}
+
+/// The signature of the function value `callee`, looked through `Optional`.
+fn called_signature<'mir>(
+    mir: &'mir Mir,
+    locals: &[smelt_mir::LocalDecl],
+    callee: &Operand,
+) -> Option<&'mir smelt_hir::FunctionType> {
+    let (Operand::Copy(place) | Operand::Move(place)) = callee else {
+        return None;
+    };
+    let ty = stored_type(mir, locals, place)?;
+    match mir.types.get(strip_optionals(mir, ty)) {
+        Some(Type::Function(function)) => Some(function),
+        _ => None,
+    }
+}
+
+/// Call `hand(argument, parameter type)` for every argument `value` passes to a
+/// function value it calls. A call that cannot throw is an rvalue; one that can
+/// is a terminator ([`smelt_mir::Callee::Indirect`]).
+fn for_each_closure_argument(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    value: &Rvalue,
+    mut hand: impl FnMut(&Operand, smelt_hir::TypeId),
+) {
+    if let Rvalue::ClosureCall { callee, args } = value {
+        let signature = called_signature(mir, locals, callee);
+        for (operand, slot) in args
+            .iter()
+            .zip(signature.iter().flat_map(|called| &called.params))
+        {
+            hand(operand, *slot);
+        }
+    } else if let Rvalue::ClosureCallSpread { callee, args } = value
+        && let Some(slot) =
+            called_signature(mir, locals, callee).and_then(|called| called.params.first())
+    {
+        hand(args, *slot);
+    } else if let Rvalue::ClosureCallRest { callee, items } = value
+        && let Some(slot) =
+            called_signature(mir, locals, callee).and_then(|called| called.params.first())
+        && let Some(Type::List(element)) = mir.types.get(*slot)
+    {
+        for operand in items {
+            hand(operand, *element);
+        }
+    }
+}
+
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
 /// with the slot's declared type.
 ///
@@ -1280,6 +1353,11 @@ pub(crate) fn for_each_operand_flow(
                 && let Some(slot) = local_ty(locals, *dest)
             {
                 hand(operand, slot, SlotOwner::Local(*dest));
+            }
+            if let Some(value) = statement.value() {
+                for_each_closure_argument(mir, locals, value, |operand, slot| {
+                    hand(operand, slot, SlotOwner::Declaration);
+                });
             }
             if !parts {
                 continue;
@@ -1377,15 +1455,11 @@ pub(crate) fn for_each_operand_flow(
                         (args.get(1..).unwrap_or_default(), static_params(function))
                     }
                     smelt_mir::Callee::Indirect(operand) => {
-                        let params = operand
-                            .local()
-                            .and_then(|local| local_ty(locals, local))
-                            .and_then(|ty| mir.types.get(strip(ty)));
-                        if let Some(Type::Function(function)) = params {
-                            (args, function.params.clone())
-                        } else {
-                            (args, Vec::new())
-                        }
+                        let signature = called_signature(mir, locals, operand);
+                        (
+                            args,
+                            signature.map_or_default(|called| called.params.clone()),
+                        )
                     }
                     // A builtin's or an op's operands are not parameters
                     // of a body: what they keep is read beside the
@@ -1425,25 +1499,12 @@ fn scan_value_flows(
                 let (Operand::Copy(place) | Operand::Move(place)) = operand else {
                     return;
                 };
-                let handed = match place {
-                    Place::Local(local) => local_ty(locals, *local),
-                    // A value read out of a record's field or a container's
-                    // element, handed on without a local of its own.
-                    Place::Field { base, field } if parts => {
-                        match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::Class { name, .. }) => record_field_type(mir, *name, *field),
-                            _ => None,
-                        }
-                    }
-                    Place::Index { base, .. } if parts => {
-                        match local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty))) {
-                            Some(Type::List(element) | Type::Dict(_, element)) => Some(*element),
-                            _ => None,
-                        }
-                    }
-                    Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,
-                };
-                if let Some(source) = handed {
+                // A value read out of a record's field or a container's
+                // element, handed on without a local of its own, is a part.
+                if !parts && !matches!(place, Place::Local(_)) {
+                    return;
+                }
+                if let Some(source) = stored_type(mir, locals, place) {
                     flow(source, slot);
                 }
             },
