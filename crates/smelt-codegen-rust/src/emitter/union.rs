@@ -3430,13 +3430,21 @@ impl FunctionEmitter<'_> {
         let read_is_optional = matches!(self.mir.types.get(read_ty), Some(Type::Optional(..)));
         let union_enum_name = union_name(union_ty);
         let field_name = self.context.names().field_text(self.mir, field);
+        let members = self.concrete_union_members(union_ty).unwrap_or_default();
         let arms = reads
             .iter()
+            .zip(members)
             .enumerate()
-            .map(|(index, read)| {
+            .map(|(index, (read, member))| {
                 let (value, ty) = match read {
                     UnionArmRead::Absent => {
-                        return format!("{union_enum_name}::M{index}(_) => None");
+                        return Ok(format!("{union_enum_name}::M{index}(_) => None"));
+                    }
+                    // A reference class keeps its fields in its shared cell.
+                    UnionArmRead::Field(ty) if self.is_reference_class_type(*member) => {
+                        let place =
+                            self.reference_field_read_place("smelt_union_arm", *member, field)?;
+                        (format!("{place}.clone()"), *ty)
                     }
                     UnionArmRead::Field(ty) => {
                         (format!("smelt_union_arm.{field_name}.clone()"), *ty)
@@ -3457,9 +3465,11 @@ impl FunctionEmitter<'_> {
                 } else {
                     value
                 };
-                format!("{union_enum_name}::M{index}(smelt_union_arm) => {value}")
+                Ok(format!(
+                    "{union_enum_name}::M{index}(smelt_union_arm) => {value}"
+                ))
             })
-            .collect::<Vec<_>>()
+            .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
         Ok(Some(RustExpr::atom(format!(
             "match &{receiver_text} {{ {arms} }}",
