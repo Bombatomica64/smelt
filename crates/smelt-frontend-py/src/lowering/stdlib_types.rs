@@ -942,15 +942,10 @@ impl ModuleBuilder<'_> {
         let element_ty = *list_element_ty;
         let (key, reverse) =
             self.sort_keyword_arguments(&call.arguments.keywords, element_ty, body)?;
-        if key.is_none()
-            && !matches!(
-                self.ctx.krate.types.get(element_ty),
-                Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)
-            )
-        {
+        if key.is_none() && !self.is_python_orderable(element_ty) {
             return Err(SmeltError::unsupported(
                 self.span(attr.value.range()),
-                "list.sort() supports bool, int, float, and str lists for now",
+                "list.sort() supports bool, int, float, str and tuple items",
             ));
         }
         let ty = self.intern_type(Type::UNDEFINED);

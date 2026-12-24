@@ -43,6 +43,19 @@ impl ModuleBuilder<'_> {
             .find_map(|class| Some((class, self.immutable_item(class, source)?, self.immutable_item(class, slot)?)))
     }
 
+    /// The item type of the container `declared` and those of a `supplied` that
+    /// goes into it: the same container, or a tuple of known length. Its items
+    /// are read only, so each may be of a narrower type.
+    fn immutable_items_beside(&self, declared: TypeId, supplied: TypeId) -> Option<(TypeId, Vec<TypeId>)> {
+        if let Some((_, item, held)) = self.immutable_pair(declared, supplied) {
+            return Some((item, vec![held]));
+        }
+        match self.ctx.krate.types.get(supplied) {
+            Some(Type::Tuple(parts)) => Some((self.var_tuple_item(declared)?, parts.clone())),
+            _ => None,
+        }
+    }
+
     /// Whether `ty` mentions one of the two containers, whose literal is typed
     /// by the slot it is for: `(1, 2)` alone is a pair.
     fn holds_immutable(&self, ty: TypeId) -> bool {

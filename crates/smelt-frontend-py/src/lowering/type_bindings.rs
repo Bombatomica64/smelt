@@ -157,6 +157,12 @@ impl ModuleBuilder<'_> {
         let (Some(declared_ty), Some(supplied_ty)) = (types.get(declared), types.get(supplied)) else {
             return;
         };
+        if let Some((item, held)) = self.immutable_items_beside(declared, supplied) {
+            for part in held {
+                self.collect_type_evidence(item, part, position, instantiation);
+            }
+            return;
+        }
         match (declared_ty, supplied_ty) {
             (Type::TypeParam { name }, _) => {
                 if instantiation.params.contains(name) {
