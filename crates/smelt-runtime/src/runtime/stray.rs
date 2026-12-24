@@ -80,6 +80,7 @@ fn smelt_stray_admits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnkno
 /// The cell of a record about to be read at the type of its field `key`.
 #[allow(dead_code)]
 fn smelt_typed_read<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str, required: bool) -> &'a ::std::rc::Rc<T> { smelt_stray_check(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key, required); cell }
+// @smelt:if stand_ins
 /// The cell a typed read borrows: the record's own, or one made to hold what stands
 /// in for a kept object.
 #[allow(dead_code)]
@@ -116,6 +117,7 @@ fn smelt_stand_in<T: SmeltFromUnknown, C: ?Sized + 'static>(value: SmeltUnknown,
 /// record may stand in for another.
 #[allow(dead_code)]
 fn smelt_record_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>) -> usize { if SMELT_KEEPS_RECORDS.with(::std::cell::Cell::get) { smelt_reference_object_identity(cell) } else { ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize } }
+// @smelt:end
 /// The cell of a record whose field `key` is about to be assigned.
 #[allow(dead_code)]
 fn smelt_typed_write<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str) -> &'a ::std::rc::Rc<T> { smelt_stray_clear(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key); cell }
@@ -150,7 +152,9 @@ fn smelt_stray_change<R>(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl 
 /// Keep `value`, which the field `key` cannot hold, as that property of the
 /// object of `cell`.
 fn smelt_stray_put(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnOnce() -> Vec<JsString>, key: &str, value: SmeltUnknown) {
+    // @smelt:if stand_ins
     if matches!(value, SmeltUnknown::Object(_)) { SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true)); }
+    // @smelt:end
     let replaced = smelt_stray_change(cell, order, |shape| {
         if let Some(slot) = shape.extras.iter_mut().find(|(name, _)| name.as_js_str() == key) { return Some(::std::mem::replace(&mut slot.1, value)); }
         let name = JsString::from(key);

@@ -67,8 +67,9 @@ fn instance_view_methods() -> TestResult {
 }
 
 /// Behaviour, against Node: a record held by a record is seen in place too, at any
-/// depth, and one written through the outer view is the one read.
+/// depth, and one written through the outer view is the one read. A property the
+/// object lacks is kept beside it there too.
 #[test]
 fn nested_record_views() -> TestResult {
-    verify_node_parity_with("nested_record_views", &["shared.ts"])
+    verify_node_parity_with("nested_record_views", &["shared.ts", "lacking.ts"])
 }

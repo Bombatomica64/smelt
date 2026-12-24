@@ -6,3 +6,9 @@ null null {"child":null,"x":1,"y":40}
 5 {"inner":{"a":5},"n":9}
 41 31 {"child":{"child":null,"x":31,"y":4},"x":1,"y":41}
 true true
+true n {"id":1,"left":{"id":2,"note":"n"}}
+9 [ 'id', 'note' ]
+3 4
+1 2 3 undefined
+kg [ 'unit' ] {"unit":"kg"} true
+5 m6 m6

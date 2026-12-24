@@ -169,15 +169,25 @@ impl StrayPlan {
     pub(super) fn find_records(&mut self, mir: &Mir, views: &StructuralViews) {
         let mut found = BTreeSet::new();
         for (owner, name) in &self.stored {
-            let Some(field) = structural_views::view_source_fields(mir, Symbol(*owner))
-                .into_iter()
-                .flatten()
-                .find(|field| field.name.0 == *name)
-            else {
-                continue;
+            let declared = |record: Symbol| {
+                structural_views::view_source_fields(mir, record)
+                    .into_iter()
+                    .flatten()
+                    .find(|field| field.name.0 == *name)
+                    .map(|field| smelt_hir::type_normalize::peel_optional(&mir.types, field.ty).0)
             };
-            let held = smelt_hir::type_normalize::peel_optional(&mir.types, field.ty).0;
-            if let Some(Type::Class { name: record, .. }) = mir.types.get(held) {
+            // One it does not declare has the types of the views that do.
+            let types = declared(Symbol(*owner)).map_or_else(
+                || {
+                    let seen = views.targets(Symbol(*owner)).iter();
+                    seen.filter_map(|target| declared(*target)).collect()
+                },
+                |own| vec![own],
+            );
+            for held in types {
+                let Some(Type::Class { name: record, .. }) = mir.types.get(held) else {
+                    continue;
+                };
                 for kin in hierarchy(mir, *record).into_iter().chain([*record]) {
                     found.insert(kin.0);
                     found.extend(views.targets(kin).iter().map(|target| target.0));
