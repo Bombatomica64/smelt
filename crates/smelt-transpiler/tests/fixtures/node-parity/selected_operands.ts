@@ -1,0 +1,102 @@
+// Which operand `||`, `??`, `&&` and `?:` select, and that it comes out unchanged.
+interface Named { name: string }
+class Point { constructor(readonly x: number) {} }
+const show = (label: string, value: unknown): void => {
+  const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
+  console.log(`${label}: ${typeof value} ${text}`);
+};
+const samples: any[] = [3, 0, NaN, true, false, null, undefined, "s", "", { k: 1 }, [1, 2]];
+const name = (value: unknown): string => typeof value === "object" && value !== null ? JSON.stringify(value) : typeof value === "string" ? `"${value}"` : String(value);
+
+function strings(on: boolean, o: any, u: unknown, text: string, maybe: string | undefined): void {
+  const l = name(o.n);
+  show(`${l} on && o.n || "x"`, (on && o.n) || "x");
+  show(`${l} o.n || "x"`, o.n || "x");
+  show(`${l} o.n ?? "x"`, o.n ?? "x");
+  show(`${l} on && o.n`, on && o.n);
+  show(`${l} on ? o.n : "x"`, on ? o.n : "x");
+  show(`${l} on ? "x" : o.n`, on ? "x" : o.n);
+  show(`${l} o.n && "x"`, o.n && "x");
+  show(`${l} text || o.n`, text || o.n);
+  show(`${l} maybe || o.n`, maybe || o.n);
+  show(`${l} maybe ?? o.n`, maybe ?? o.n);
+  show(`${l} text && o.n`, text && o.n);
+  show(`${l} (on && text) || o.n`, (on && text) || o.n);
+  show(`${l} (on && maybe) || o.n`, (on && maybe) || o.n);
+  show(`${l} u || "x"`, u || "x");
+  show(`${l} u ?? "x"`, u ?? "x");
+  show(`${l} on && u`, on && u);
+  show(`${l} on ? u : "x"`, on ? u : "x");
+  const one = (on && o.n) || "x"; show(`${l} const one`, one);
+  const two = o.n || "x"; show(`${l} const two`, two);
+  const three = o.n ?? "x"; show(`${l} const three`, three);
+  const four = on ? o.n : "x"; show(`${l} const four`, four);
+  const five = o?.n || "x"; show(`${l} const five`, five);
+}
+function others(on: boolean, o: any, n: number, flag: boolean, named: Named, point: Point, list: number[]): void {
+  const l = name(o.n);
+  show(`${l} (on && o.n) || 7`, (on && o.n) || 7);
+  show(`${l} o.n || 7`, o.n || 7);
+  show(`${l} o.n ?? 7`, o.n ?? 7);
+  show(`${l} on ? o.n : 7`, on ? o.n : 7);
+  show(`${l} n || o.n`, n || o.n);
+  show(`${l} n && o.n`, n && o.n);
+  show(`${l} (on && n) || o.n`, (on && n) || o.n);
+  show(`${l} o.n && 7`, o.n && 7);
+  show(`${l} (on && o.n) || flag`, (on && o.n) || flag);
+  show(`${l} o.n || flag`, o.n || flag);
+  show(`${l} flag || o.n`, flag || o.n);
+  show(`${l} o.n ?? flag`, o.n ?? flag);
+  show(`${l} on ? o.n : flag`, on ? o.n : flag);
+  show(`${l} (on && o.n) || named`, (on && o.n) || named);
+  show(`${l} o.n || named`, o.n || named);
+  show(`${l} o.n ?? named`, o.n ?? named);
+  show(`${l} on ? o.n : named`, on ? o.n : named);
+  show(`${l} (on && o.n) || point`, (on && o.n) || point);
+  show(`${l} o.n || point`, o.n || point);
+  show(`${l} on ? o.n : point`, on ? o.n : point);
+  show(`${l} (on && o.n) || list`, (on && o.n) || list);
+  show(`${l} o.n || list`, o.n || list);
+  show(`${l} o.n ?? list`, o.n ?? list);
+  show(`${l} on ? o.n : list`, on ? o.n : list);
+  show(`${l} (on && o.n) || null`, (on && o.n) || null);
+  show(`${l} o.n || null`, o.n || null);
+  show(`${l} on ? o.n : null`, on ? o.n : null);
+}
+// A typed operand that is no string beside a string.
+function typed(on: boolean, named: Named, point: Point, id: number | string, maybe: Point | undefined): void {
+  show("(on && named) || text", (on && named) || "x");
+  show("named || text", named || "x");
+  show("(on && point) || text", (on && point) || "x");
+  show("(on && id) || text", (on && id) || "x");
+  show("id || text", id || "x");
+  show("id ?? text", id ?? "x");
+  show("on ? id : text", on ? id : "x");
+  show("on ? named : text", on ? named : "x");
+  show("on ? point : text", on ? point : "x");
+  show("(on && maybe) || text", (on && maybe) || "x");
+  show("maybe || text", maybe || "x");
+  show("maybe ?? text", maybe ?? "x");
+  show("on && point", on && point);
+}
+function generic<T>(on: boolean, value: T, fallback: string): void {
+  show("(on && value) || fallback", (on && value) || fallback);
+  show("value || fallback", value || fallback);
+  show("value ?? fallback", value ?? fallback);
+  show("on ? value : fallback", on ? value : fallback);
+  show("on && value", on && value);
+}
+// The source gives the result a type: nothing to widen where it fits.
+function asked(on: boolean, o: any): string { return (on && o.s) || "none"; }
+function askedNumber(on: boolean, o: any): number { return (on && o.i) || 7; }
+for (const on of [true, false]) for (const n of samples) {
+  strings(on, { n }, n, "t", undefined);
+  strings(on, { n }, n, "", "m");
+  others(on, { n }, 2, true, { name: "a" }, new Point(1), [9]);
+  others(on, { n }, 0, false, { name: "a" }, new Point(1), [9]);
+}
+for (const on of [true, false]) {
+  typed(on, { name: "a" }, new Point(1), 5, new Point(2)); typed(on, { name: "a" }, new Point(1), "five", undefined); typed(on, { name: "a" }, new Point(1), 0, undefined);
+  generic(on, 5, "f"); generic(on, 0, "f"); generic(on, true, "f"); generic<Point | null>(on, null, "f"); generic(on, new Point(3), "f"); generic(on, "g", "f");
+  show("asked", asked(on, { s: "own" })); show("asked empty", asked(on, { s: "" })); show("asked number", askedNumber(on, { i: 4 }));
+}

@@ -513,13 +513,15 @@ impl ModuleBuilder<'_> {
             // counts a bare type parameter as string-compatible (for `+`),
             // which joined the two to `String` and converted the `T` arm.
             joined
-        } else if self.is_string_compatible_type(then_ty)
-            && (self.is_string_compatible_type(else_ty)
-                || self.union_has_string_compatible_member(else_ty))
-            || self.is_string_compatible_type(else_ty)
-                && self.union_has_string_compatible_member(then_ty)
+        } else if let Some(strings) =
+            self.string_join(then_ty, else_ty, oxc::span::Span::new(start, end))
         {
-            self.ctx.krate.types.intern(Type::String)
+            strings
+        } else if self.is_string_compatible_type(then_ty) && self.is_string_compatible_type(else_ty)
+        {
+            // An erased value, a type parameter or a union with one string arm
+            // beside another such: either can be something else than a string.
+            self.either_type(then_ty, else_ty)
         } else if matches!(self.ctx.krate.types.get(then_ty), Some(Type::Dict(_, _)))
             && matches!(self.ctx.krate.types.get(else_ty), Some(Type::Dict(_, _)))
         {

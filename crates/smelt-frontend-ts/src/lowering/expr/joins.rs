@@ -1,0 +1,99 @@
+//! The type of an expression that answers one of two operands: `a || b`,
+//! `a ?? b`, `a && b` and `c ? a : b`.
+//!
+//! The type holds every value either operand can answer, unchanged: a number
+//! read off an `any` stays that number beside a string. So two operands join to
+//! `string` only when each holds nothing but strings, and an operand held
+//! erased keeps the join erased, unless the checker knows better: TypeScript
+//! types `a || b` over operands Smelt had to erase as what they really are, and
+//! a value of that type needs no conversion.
+
+use crate::lowering::{ModuleBuilder, Type};
+use oxc::span::Span;
+use smelt_hir::TypeId;
+use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
+
+impl ModuleBuilder<'_> {
+    /// Whether every present value of `ty` is a string.
+    pub(in crate::lowering) fn holds_only_strings(&self, ty: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        match types.get(self.type_param_constraint_or_self(ty)) {
+            Some(Type::String) => true,
+            Some(Type::Optional(item, _)) => self.holds_only_strings(*item),
+            Some(Type::Union(items)) => {
+                let mut present = items
+                    .iter()
+                    .filter(|item| !types.get(**item).is_some_and(Type::is_bare_absent))
+                    .peekable();
+                present.peek().is_some() && present.all(|item| self.holds_only_strings(*item))
+            }
+            _ => false,
+        }
+    }
+
+    /// The type the checker gives the expression at `span`, when its present
+    /// values are of type `present`. `None` without facts.
+    pub(in crate::lowering) fn checker_type_of(
+        &mut self,
+        span: Span,
+        present: TypeId,
+    ) -> Option<TypeId> {
+        let id = self
+            .ts_facts?
+            .type_id_at(&self.path, span.start, span.end)?;
+        let ty = self.checker_type_spelled(id)?;
+        (peel_optional(&self.ctx.krate.types, ty).0 == present).then_some(ty)
+    }
+
+    /// The `string` type of the join at `span` of two operands of types `left`
+    /// and `right`, `right` being the one whose absence the join can answer.
+    /// `None` when it can be anything but a string.
+    pub(in crate::lowering) fn string_join(
+        &mut self,
+        left: TypeId,
+        right: TypeId,
+        span: Span,
+    ) -> Option<TypeId> {
+        if !self.is_string_compatible_type(left) || !self.is_string_compatible_type(right) {
+            return None;
+        }
+        let string = self.ctx.krate.types.intern(Type::String);
+        if self.holds_only_strings(left) && self.holds_only_strings(right) {
+            Some(self.admitting_absences_of(string, right))
+        } else {
+            self.checker_type_of(span, string)
+        }
+    }
+
+    /// The type holding every value of `left` and of `right`: their union, or
+    /// the erased type when one of them is held erased.
+    pub(in crate::lowering) fn either_type(&mut self, left: TypeId, right: TypeId) -> TypeId {
+        let (left_base, left_undefined, left_null) = peel_optional(&self.ctx.krate.types, left);
+        let (right_base, right_undefined, right_null) = peel_optional(&self.ctx.krate.types, right);
+        let mut arms = self.flatten_union_member_types(left_base);
+        for arm in self.flatten_union_member_types(right_base) {
+            if !arms.contains(&arm) {
+                arms.push(arm);
+            }
+        }
+        if arms.iter().any(|arm| self.is_held_erased(*arm)) {
+            return self.erased_join(&[left, right]);
+        }
+        let base = self.union_of_types_or_unknown(arms);
+        rebuild_optional(
+            &mut self.ctx.krate.types,
+            base,
+            left_undefined || right_undefined,
+            left_null || right_null,
+        )
+    }
+
+    /// Whether a value of `ty` has no Rust type of its own: `unknown`, or an
+    /// object type that names neither a declaration nor a modelled host class.
+    fn is_held_erased(&self, ty: TypeId) -> bool {
+        self.type_contains_unknown(ty)
+            || matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+                && !self.declared_class_type(ty)
+                && !self.concrete_stdlib_class_type(ty)
+    }
+}
