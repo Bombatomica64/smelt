@@ -133,6 +133,11 @@ impl ModuleBuilder<'_> {
             {
                 return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
+            // A class whose own module, or declaration, lowers later: its
+            // methods are predeclared by its type symbol.
+            if let Some(return_ty) = self.predeclared_method_return(name, &args, method) {
+                return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
+            }
             // The class is still being lowered and does not DECLARE this method,
             // so it is inherited: resolve it through the recorded base, exactly
             // as the lowered-class path below does. Falling through instead
@@ -164,11 +169,6 @@ impl ModuleBuilder<'_> {
                         self.substitute_type_params(method_sig.return_ty, &substitutions);
                     return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
                 }
-            }
-            // A class whose own module, or declaration, lowers later: its
-            // methods are predeclared by its type symbol.
-            if let Some(return_ty) = self.predeclared_method_return(name, &args, method) {
-                return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
             return Ok((receiver_ty, smelt_hir::ItemId(u32::MAX)));
         };
@@ -285,7 +285,11 @@ impl ModuleBuilder<'_> {
         // never terminates. The symbol-keyed map answers only for classes the
         // module currently being lowered declared, which is the only set whose
         // in-progress bases this recovery path is entitled to speak for.
-        let (base, base_args) = self.classes.base_of_symbol(class).cloned()?;
+        let (base, base_args) = self
+            .classes
+            .base_of_symbol(class)
+            .or_else(|| self.types.class_base_ahead(class))
+            .cloned()?;
         if base == class {
             return None;
         }

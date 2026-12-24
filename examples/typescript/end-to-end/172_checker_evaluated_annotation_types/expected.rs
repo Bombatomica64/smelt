@@ -833,9 +833,9 @@ fn main() {
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_13: f64;
     let _smelt_tmp_15: f64;
-    let words: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items }));
+    let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("y")]; smelt_list_items });
     let port: f64 = 8080.0;
-    let tags: SmeltList<JsString> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items }));
+    let tags: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b"), JsString::from("c")]; smelt_list_items });
     let _smelt_tmp_6: Store = Store::new();
     let _smelt_tmp_7: f64 = _smelt_tmp_6.get(JsString::from("abcd"));
     got = _smelt_tmp_7;

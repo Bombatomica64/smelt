@@ -26,6 +26,7 @@ use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, PrimitiveCastOp, Type};
 use smelt_ts_model::TsTypeKind;
 
 use super::ModuleBuilder;
+use super::to_primitive::PrimitiveHint;
 
 impl ModuleBuilder<'_> {
     /// Apply the string-conversion rule to the operands of a `+`.
@@ -48,21 +49,35 @@ impl ModuleBuilder<'_> {
         let is_string = |builder: &Self, expr| {
             builder.ctx.krate.types.get(Self::expr_ty(body, expr)) == Some(&Type::String)
         };
-        if is_string(self, lhs) {
-            let span = binary.right.span();
-            (
-                lhs,
-                self.string_conversion_operand(rhs, span.start, span.end, body),
-            )
+        // `+` converts an object under the `default` hint, and only the
+        // primitives it answers say whether the operator adds or concatenates.
+        let default = Some(PrimitiveHint::Default);
+        let hints = if is_string(self, lhs) {
+            [None, default]
         } else if is_string(self, rhs) {
-            let span = binary.left.span();
-            (
-                self.string_conversion_operand(lhs, span.start, span.end, body),
-                rhs,
-            )
+            [default, None]
+        } else if self.addition_is_dynamic(Self::expr_ty(body, lhs), Self::expr_ty(body, rhs)) {
+            [lhs, rhs].map(|operand| {
+                self.may_be_object(Self::expr_ty(body, operand))
+                    .then_some(PrimitiveHint::Default)
+            })
         } else {
-            (lhs, rhs)
+            [None, None]
+        };
+        let [lhs_hint, rhs_hint] = hints;
+        let concatenates = is_string(self, lhs) || is_string(self, rhs);
+        let (lhs, rhs) = self.primitive_operands(
+            [
+                (lhs, lhs_hint, binary.left.span()),
+                (rhs, rhs_hint, binary.right.span()),
+            ],
+            body,
+        );
+        if concatenates {
+            self.read_primitive_as_text(lhs, body);
+            self.read_primitive_as_text(rhs, body);
         }
+        (lhs, rhs)
     }
 
     /// Whether the TS7 checker has a type for the expression at `start..end`
@@ -327,11 +342,11 @@ impl ModuleBuilder<'_> {
     /// - A union asserted to some of its arms is the text of the arm it holds
     ///   (`asserted_union_text`).
     /// - A value only ever absent (`null`, `undefined`) is its word.
-    /// - A class instance whose class has a `toString` method of its own (or
-    ///   inherited) is converted by calling it, as `ToPrimitive` does: the
-    ///   result is `x.toString()`.
-    /// - A list of such class instances converts as the list of their
-    ///   strings (`${[p, q]}` is `p.toString() + "," + q.toString()`).
+    /// - An object whose type declares a converting member (`toString`,
+    ///   `valueOf`, `[Symbol.toPrimitive]`) is converted by calling it, as
+    ///   `ToPrimitive` does (`lowering::to_primitive`).
+    /// - An array of such objects converts as the list of their strings
+    ///   (`${[p, q]}` is `p.toString() + "," + q.toString()`).
     /// - An `Optional` whose checker type admits only `null` reads its absent
     ///   case as `"null"`: `x ?? "null"` for a string and
     ///   `x !== undefined ? String(x) : "null"`, with `x` bound once,
@@ -348,6 +363,19 @@ impl ModuleBuilder<'_> {
         if let Some(text) = self.asserted_union_text(operand, start, end, body) {
             return text;
         }
+        self.primitive_operand(operand, PrimitiveHint::String, start, end, body)
+    }
+
+    /// [`Self::string_conversion_operand`] where an object converts under
+    /// `hint`: `"" + x` asks for its `default` primitive, not its string.
+    pub(in crate::lowering) fn primitive_operand(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        hint: PrimitiveHint,
+        start: u32,
+        end: u32,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
         let operand = self.inspected_value(body, operand);
         let operand_ty = Self::expr_ty(body, operand);
         // A value that is only ever absent is the word for which absent
@@ -409,61 +437,64 @@ impl ModuleBuilder<'_> {
                 span: self.span(start, end),
             });
         }
-        if matches!(
-            self.ctx.krate.types.get(operand_ty),
-            Some(Type::Class { .. })
-        ) && self.declares_to_string(operand_ty)
-        {
-            let method = self.intern_source_name("toString");
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            let return_ty = self
-                .resolve_method(operand_ty, method, oxc::span::Span::new(start, end))
-                .map_or(string_ty, |(return_ty, _)| return_ty);
-            return body.push_expr(Expr {
-                kind: ExprKind::Method {
-                    receiver: operand,
-                    method,
-                    args: Vec::new(),
-                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
-                },
-                ty: return_ty,
-                span: self.span(start, end),
-            });
+        if let Some(conversion) = self.own_conversion(operand_ty, hint) {
+            let span = self.span(start, end);
+            return self.call_own_conversion(operand, conversion, hint, span, body);
         }
         if self.inherits_error_to_string(operand_ty) {
             return self.error_to_string(operand, operand_ty, self.span(start, end), body);
         }
-        // An array's string is its elements' strings joined with `,`, so a
-        // list of such class instances converts each through its `toString`.
-        if let Some(Type::List(item_ty)) = self.ctx.krate.types.get(operand_ty).cloned()
-            && matches!(self.ctx.krate.types.get(item_ty), Some(Type::Class { .. }))
-            && self.declares_to_string(item_ty)
-        {
-            return self.list_items_to_string(
-                operand,
-                item_ty,
-                oxc::span::Span::new(start, end),
-                body,
-            );
+        // An array's string is its elements' strings joined with `,` under
+        // either hint, so elements that convert themselves are converted here.
+        let source_span = oxc::span::Span::new(start, end);
+        match self.ctx.krate.types.get(operand_ty).cloned() {
+            Some(Type::List(item_ty)) if self.element_converts_itself(item_ty) => {
+                return self.list_items_to_string(operand, item_ty, source_span, body);
+            }
+            Some(Type::Tuple(items)) if self.element_converts_itself(operand_ty) => {
+                return self.tuple_items_to_string(operand, &items, source_span, body);
+            }
+            // An optional object that converts itself (or through
+            // `Error.prototype.toString`, or a `Date`) converts its PRESENT
+            // value by those same rules: `String(maybeVersion)` is
+            // `maybeVersion.toString()` when present.
+            Some(Type::Optional(inner, absence))
+                if self.own_conversion(inner, hint).is_some()
+                    || self.inherits_error_to_string(inner)
+                    || (matches!(self.ctx.krate.types.get(inner), Some(Type::Class { .. }))
+                        && self.type_is_known_date_value(inner))
+                    || self.element_converts_itself(inner) =>
+            {
+                let span = self.span(start, end);
+                let absent = if absence == smelt_hir::Absence::Null
+                    || self.checker_absent_is_null(body, operand, start, end)
+                {
+                    "null"
+                } else {
+                    "undefined"
+                };
+                return self.text_of_optional(
+                    operand,
+                    inner,
+                    absent,
+                    span,
+                    body,
+                    |this, present, arena| this.primitive_operand(present, hint, start, end, arena),
+                );
+            }
+            _ => {}
         }
-        // An optional class instance whose class converts through its own
-        // `toString` (or `Error.prototype.toString`) converts its PRESENT
-        // value by those same rules: `String(maybeVersion)` is
-        // `maybeVersion.toString()` when present. It rendered `""` (the
-        // optional-structure placeholder of codegen's string seam).
-        if let Some(Type::Optional(inner, _)) = self.ctx.krate.types.get(operand_ty).cloned()
-            && matches!(self.ctx.krate.types.get(inner), Some(Type::Class { .. }))
-            && (self.declares_to_string(inner)
-                || self.inherits_error_to_string(inner)
-                || self.type_is_known_date_value(inner))
-        {
-            return self.optional_class_to_string(operand, operand_ty, start, end, body);
-        }
+        // An object only the running program can convert answers its primitive
+        // first; the text of that primitive is the conversion below.
+        let dynamic = hint != PrimitiveHint::String && self.may_convert_dynamically(operand_ty);
         if !matches!(
             self.ctx.krate.types.get(operand_ty),
             Some(Type::Optional(..))
         ) || !self.checker_absent_is_null(body, operand, start, end)
         {
+            if dynamic {
+                return self.dynamic_primitive(operand, hint, self.span(start, end), body);
+            }
             return operand;
         }
         let span = self.span(start, end);
@@ -512,94 +543,22 @@ impl ModuleBuilder<'_> {
             span,
         });
         let present = read(body);
-        let then_expr = body.push_expr(Expr {
-            kind: ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToString,
-                operand: present,
-            },
-            ty: string_ty,
-            span,
-        });
-        let else_expr = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::String("null".to_owned())),
-            ty: string_ty,
-            span,
-        });
-        body.push_expr(Expr {
-            kind: ExprKind::Conditional {
-                cond,
-                then_expr,
-                else_expr,
-            },
-            ty: string_ty,
-            span,
-        })
-    }
-
-    /// `ToString` of an optional class instance `operand` (of `operand_ty`)
-    /// whose class converts through a method:
-    /// `x !== undefined ? ToString(x!) : "undefined"` (`"null"` where the
-    /// checker types the absent case as `null`), with `x` bound once and the
-    /// present arm converted by [`Self::string_conversion_operand`].
-    fn optional_class_to_string(
-        &mut self,
-        operand: smelt_hir::ExprId,
-        operand_ty: smelt_hir::TypeId,
-        start: u32,
-        end: u32,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let span = self.span(start, end);
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let absent_word = if self.checker_absent_is_null(body, operand, start, end) {
-            "null"
-        } else {
-            "undefined"
-        };
-        let name = self.intern_synthesized_name("__smelt_optional_object");
-        let local = self.capture_bind_value(operand, operand_ty, name, span, body);
-        let tested = body.push_expr(Expr {
-            kind: ExprKind::Local(local),
-            ty: operand_ty,
-            span,
-        });
-        let absent = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Undefined),
-            ty: none_ty,
-            span,
-        });
-        let cond = body.push_expr(Expr {
-            kind: ExprKind::BinOp {
-                op: BinOp::JsStrictNotEq,
-                lhs: tested,
-                rhs: absent,
-            },
-            ty: bool_ty,
-            span,
-        });
-        let present = body.push_expr(Expr {
-            kind: ExprKind::Local(local),
-            ty: operand_ty,
-            span,
-        });
-        let present = self.non_null_assertion_value(present, span, body);
-        let converted = self.string_conversion_operand(present, start, end, body);
-        let then_expr = if Self::expr_ty(body, converted) == string_ty {
-            converted
+        let then_expr = if dynamic {
+            let primitive = self.dynamic_primitive(present, hint, span, body);
+            self.read_primitive_as_text(primitive, body);
+            primitive
         } else {
             body.push_expr(Expr {
                 kind: ExprKind::PrimitiveCast {
                     op: PrimitiveCastOp::ToString,
-                    operand: converted,
+                    operand: present,
                 },
                 ty: string_ty,
                 span,
             })
         };
         let else_expr = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::String(absent_word.to_owned())),
+            kind: ExprKind::Literal(Literal::String("null".to_owned())),
             ty: string_ty,
             span,
         });

@@ -216,7 +216,7 @@ impl SmeltPyJsonKey for bool { fn py_json_key(&self, out: &mut String) { out.pus
 impl<K: SmeltPyJsonKey + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltPyJson + Clone> SmeltPyJson for SmeltRecord<K, V> {
     fn py_json(&self, out: &mut String) {
         let store = self.store.borrow();
-        smelt_py_json_entries(store.entries().iter().map(|entry| (&entry.key, &entry.value)), out);
+        smelt_py_json_entries(store.entries().map(|entry| (&entry.key, &entry.value)), out);
     }
 }
 // @smelt:end

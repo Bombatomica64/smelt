@@ -317,6 +317,7 @@ impl ModuleBuilder<'_> {
                 ExprKind::CollectionIterator {
                     op: DictProjectionOp::Values,
                     set: true,
+                    checked: false,
                     collection: value,
                 },
                 item,
@@ -329,6 +330,7 @@ impl ModuleBuilder<'_> {
                     ExprKind::CollectionIterator {
                         op: DictProjectionOp::Entries,
                         set: false,
+                        checked: false,
                         collection: value,
                     },
                     pair,

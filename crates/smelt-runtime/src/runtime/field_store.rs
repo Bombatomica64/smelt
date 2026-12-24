@@ -222,20 +222,26 @@ pub struct SmeltFieldEntry<K, V> {
 //~ Set where an object stops looking like a record and starts looking like a
 //~ dictionary: below it a length-first key scan beats hashing plus a probe,
 //~ above it dictionary-shaped objects need their O(1) lookup back.
-const SMELT_FIELD_SCAN_LIMIT: usize = 12;
+//~
+//~ The limit is `SmeltSlots`'s own: up to it a removal shifts, so a store
+//~ without an index has no hole and its scan reads one plain vector.
+const SMELT_FIELD_SCAN_LIMIT: usize = SMELT_SLOT_SHIFT_LIMIT;
 
 /// The ordered property store behind a JavaScript object or record.
 //~
 //~ `entries` is held in JavaScript own-key order (array-index keys first, in
 //~ ascending numeric order, then the remaining string keys in insertion
 //~ order), so `keys()`/`iter()` read the order as a fact rather than
-//~ re-deriving it. `index` maps a key hash to the FIRST entry position
+//~ re-deriving it. `index` maps a key hash to the FIRST entry slot
 //~ carrying it and exists ONLY while the store is larger than
 //~ `SMELT_FIELD_SCAN_LIMIT` — a small store never hashes a key at all.
 #[derive(Debug)]
 pub struct SmeltFieldStore<K, V> {
-    entries: Vec<SmeltFieldEntry<K, V>>,
+    entries: SmeltSlots<SmeltFieldEntry<K, V>>,
     index: Option<SmeltFieldMap<u64, usize>>,
+    //~ Whether two keys ever shared one hash since the index was built: it
+    //~ remembers one of them, so a removal then rebuilds it.
+    collided: bool,
     //~ How many keys live in the runtime's internal `__smelt` namespace.
     internal: u32,
     //~ One bit per internal key's fingerprint (`smelt_fingerprint_bit`): a
@@ -264,12 +270,12 @@ impl<K, V> SmeltFieldStore<K, V> {
     fn smelt_liveness(&mut self) -> ::std::rc::Weak<()> { ::std::rc::Rc::downgrade(self.liveness.get_or_insert_with(|| ::std::rc::Rc::new(()))) }
 // @smelt:end
     //~ Build an empty store sized for `capacity` entries.
-    fn with_capacity(capacity: usize) -> Self { Self { entries: Vec::with_capacity(capacity), index: None, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn with_capacity(capacity: usize) -> Self { Self { entries: SmeltSlots::with_capacity(capacity), index: None, collided: false, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
     #[inline]
     fn len(&self) -> usize { self.entries.len() }
-    //~ Borrow the key/value pairs in JavaScript own-key order.
+    //~ The key/value pairs in JavaScript own-key order.
     #[inline]
-    fn entries(&self) -> &[SmeltFieldEntry<K, V>] { &self.entries }
+    fn entries(&self) -> impl Iterator<Item = &SmeltFieldEntry<K, V>> { self.entries.iter() }
     //~ Whether any key is in the internal `__smelt` namespace (markers, slots).
     //~
     //~ Every marker probe (`smelt_object_has_host_marker`, the byte-buffer
@@ -286,18 +292,20 @@ impl<K, V> SmeltFieldStore<K, V> {
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: Vec::new(), index: None, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn default() -> Self { Self { entries: SmeltSlots::new(), index: None, collided: false, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ Rebuild the hash index, or drop it when the store is small enough to scan.
     fn reindex(&mut self) {
-        if self.entries.len() <= SMELT_FIELD_SCAN_LIMIT { self.index = None; return; }
+        self.collided = false;
+        if self.entries.len() <= SMELT_FIELD_SCAN_LIMIT { self.entries.close_holes(); self.index = None; return; }
         let mut index: SmeltFieldMap<u64, usize> = SmeltFieldMap::with_capacity_and_hasher(self.entries.len(), ::std::default::Default::default());
-        for (position, entry) in self.entries.iter().enumerate() { index.entry(entry.key.smelt_key_hash()).or_insert(position); }
+        self.entries.close_holes();
+        for (slot, entry) in self.entries.iter().enumerate() { if *index.entry(entry.key.smelt_key_hash()).or_insert(slot) != slot { self.collided = true; } }
         self.index = Some(index);
     }
-    //~ Return the entry position holding `key`, or `None`.
+    //~ Return the slot of the entry holding `key`, or `None`.
     //~
     //~ A small store is SCANNED, comparing keys directly: `str` equality checks
     //~ the length first, so a handful of differently sized property names are
@@ -321,34 +329,42 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     fn position<Q>(&self, key: &Q) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         if self.internal_prints == 0 && key.smelt_is_internal_key() { return None; }
         if self.internal_prints & smelt_fingerprint_bit(key.smelt_marker_print()) == 0 && key.smelt_is_internal_key() { return None; }
-        let fingerprint = key.smelt_entry_tag();
-        if let Some(index) = self.index.as_ref() {
-            let start = *index.get(&key.smelt_key_hash())?;
-            let entry = &self.entries[start];
-            if entry.fingerprint == fingerprint && entry.key.borrow() == key { return Some(start); }
-        }
-        self.entries.iter().position(|entry| entry.fingerprint == fingerprint && entry.key.borrow() == key)
+        self.position_by_tag(key, key.smelt_entry_tag())
+    }
+    //~ `position` of a key whose tag is known.
+    #[inline]
+    fn position_by_tag<Q>(&self, key: &Q, fingerprint: u64) -> Option<usize> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
+        let holds = |entry: &SmeltFieldEntry<K, V>| entry.fingerprint == fingerprint && entry.key.borrow() == key;
+        // A store without an index has no hole: one plain vector is scanned.
+        let Some(index) = self.index.as_ref() else { return self.entries.values.iter().position(holds) };
+        let start = *index.get(&key.smelt_key_hash())?;
+        if self.entries.get(start).is_some_and(holds) { return Some(start); }
+        self.entries.find_slot(holds)
     }
     #[inline]
     fn get<Q>(&self, key: &Q) -> Option<&V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        self.position(key).map(|position| &self.entries[position].value)
+        self.entries.get(self.position(key)?).map(|entry| &entry.value)
     }
     fn get_mut<Q>(&mut self, key: &Q) -> Option<&mut V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        let position = self.position(key)?;
-        Some(&mut self.entries[position].value)
+        let slot = self.position(key)?;
+        self.entries.get_mut(slot).map(|entry| &mut entry.value)
     }
     #[inline]
     fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         self.position(key).is_some()
     }
-    //~ Remove `key`, returning its value; later positions shift, so reindex.
+    //~ Remove `key`, returning its value. A dictionary-sized store keeps its
+    //~ index: it forgets the one slot, and follows the others when they move.
     fn remove<Q>(&mut self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
-        let position = self.position(key)?;
-        let entry = self.entries.remove(position);
+        let slot = self.position(key)?;
+        let (entry, moves) = self.entries.take(slot);
         if entry.key.smelt_is_internal_key() { self.internal -= 1; if self.internal == 0 { self.internal_prints = 0; } }
-        let value = entry.value;
-        self.reindex();
-        Some(value)
+        if let Some(index) = self.index.as_mut() {
+            if self.collided || self.entries.slot_count() <= SMELT_FIELD_SCAN_LIMIT { self.reindex(); return Some(entry.value); }
+            index.remove(&key.smelt_key_hash());
+            if !moves.is_none() { for slot in index.values_mut() { *slot = moves.of(*slot); } }
+        }
+        Some(entry.value)
     }
     //~ Insert or overwrite `key`, keeping JavaScript own-key order.
     //~
@@ -356,21 +372,23 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ single added mapping; only an array-index key landing before an existing
     //~ entry shifts later positions and forces a rebuild.
     fn insert(&mut self, key: K, value: V) -> Option<V> {
-        if let Some(position) = self.position(&key) { return Some(::std::mem::replace(&mut self.entries[position].value, value)); }
+        let fingerprint = key.smelt_entry_tag();
+        if let Some(entry) = self.position_by_tag(&key, fingerprint).and_then(|slot| self.entries.get_mut(slot)) { return Some(::std::mem::replace(&mut entry.value, value)); }
         if key.smelt_is_internal_key() { self.internal += 1; self.internal_prints |= smelt_fingerprint_bit(key.smelt_marker_print()); }
-        let position = smelt_js_key_order_position(&self.entries, &key);
-        if position == self.entries.len() {
-            let hash = if self.index.is_some() { key.smelt_key_hash() } else { 0 };
-            let fingerprint = key.smelt_entry_tag();
-            self.entries.push(SmeltFieldEntry { fingerprint, key, value });
-            match self.index.as_mut() {
-                Some(index) => { index.entry(hash).or_insert(position); }
-                None => self.reindex(),
-            }
-        } else {
-            let fingerprint = key.smelt_entry_tag();
-            self.entries.insert(position, SmeltFieldEntry { fingerprint, key, value });
+// @smelt:if js_key_order
+        if let Some(index) = key.smelt_array_index() && self.entries.last_value().is_some_and(|last| last.key.smelt_array_index().is_none_or(|existing| existing > index)) {
+            let entries = ::std::mem::take(&mut self.entries);
+            self.entries = entries.with_inserted(SmeltFieldEntry { fingerprint, key, value }, |entry| entry.key.smelt_array_index().is_some_and(|existing| existing < index));
             self.reindex();
+            return None;
+        }
+// @smelt:end
+        let slot = self.entries.slot_count();
+        let hash = if self.index.is_some() { key.smelt_key_hash() } else { 0 };
+        self.entries.push(SmeltFieldEntry { fingerprint, key, value });
+        match self.index.as_mut() {
+            Some(index) => if *index.entry(hash).or_insert(slot) != slot { self.collided = true; },
+            None => if self.entries.len() > SMELT_FIELD_SCAN_LIMIT { self.reindex(); },
         }
         None
     }
@@ -494,7 +512,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
         let (object, key) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key))?;
         let mut keys = smelt_live_keys(&object).into_iter().map(key).collect::<Vec<_>>();
-        if let Ok(store) = self.cell.try_borrow() && store.has_internal_keys() { keys.extend(store.entries().iter().filter(|entry| entry.key.smelt_is_internal_key() && !entry.key.smelt_live_key().is_some_and(|name| object.smelt_owns_internal_key(name))).map(|entry| entry.key.clone())); }
+        if let Ok(store) = self.cell.try_borrow() && store.has_internal_keys() { keys.extend(store.entries().filter(|entry| entry.key.smelt_is_internal_key() && !entry.key.smelt_live_key().is_some_and(|name| object.smelt_owns_internal_key(name))).map(|entry| entry.key.clone())); }
         Some(keys)
     }
     //~ The data entries of a live view, read from its record and not from
@@ -611,8 +629,9 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
             for (entry, (_, value)) in self.entries.iter_mut().zip(fresh) { if !same(&entry.value, &value) { entry.value = value; } }
             return;
         }
-        let mut cached = ::std::mem::take(&mut self.entries).into_iter().map(Some).collect::<Vec<_>>();
+        let mut cached = ::std::mem::take(&mut self.entries).into_vec().into_iter().map(Some).collect::<Vec<_>>();
         self.index = None;
+        self.collided = false;
         self.internal = 0;
         self.internal_prints = 0;
         for (key, value) in fresh {

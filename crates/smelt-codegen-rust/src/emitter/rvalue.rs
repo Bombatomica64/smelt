@@ -27,16 +27,46 @@ impl FunctionEmitter<'_> {
         }
         // List-producing operations (concat/slice/flat/map/copy/…) emit a bare
         // `Vec`, but `Type::List` lowers to the identity-bearing `SmeltList`.
-        // Coerce through `Into` at this single choke point: it is a no-op when the
-        // rvalue already produced a `SmeltList` (the blanket `From<T> for T`) and
-        // wraps a fresh-identity list otherwise (`From<Vec<T>>`).
+        // Coerce through `Into` at this single choke point: it wraps a bare `Vec`
+        // in a list of its own (`From<Vec<T>>`), and is a no-op on a rvalue that
+        // already produced a `SmeltList` (the blanket `From<T> for T`). A value
+        // known to be a `SmeltList` is written without it: the no-op hands on the
+        // same list, so the aliasing is the same either way.
         if matches!(self.mir.types.get(dest_ty), Some(Type::List(_))) {
+            if text.is_smelt_list() || self.reads_smelt_list(value, dest_ty)? {
+                return Ok(text);
+            }
             return Ok(RustExpr::atom(format!(
                 "Into::<SmeltList<_>>::into({text})",
                 text = text.delimited()
             )));
         }
         Ok(text)
+    }
+
+    /// Whether `value` reads a list held at the destination's own type
+    /// `dest_ty`: the read is then the held `SmeltList`, a handle on the same
+    /// list. Only a local kept in a plain `Vec` (`emitter::vec_list_locals`)
+    /// holds a list as anything else.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: only a plain read hands on a list held elsewhere"
+    )]
+    fn reads_smelt_list(&self, value: &Rvalue, dest_ty: TypeId) -> Result<bool, EmitError> {
+        let held = match value {
+            Rvalue::Use(operand @ (Operand::Copy(place) | Operand::Move(place))) => {
+                if matches!(place, Place::Local(local) if self.local_is_vec_list(*local)) {
+                    return Ok(false);
+                }
+                self.operand_ty(operand)?
+            }
+            Rvalue::GlobalGet { global } => match self.mir.global(*global) {
+                Some(slot) => slot.ty,
+                None => return Ok(false),
+            },
+            _ => return Ok(false),
+        };
+        Ok(self.mir.types.stored(held) == dest_ty)
     }
 
     /// A fresh list (`smelt_mir::rvalue_mints_fresh_list`) bound to a local
@@ -303,11 +333,19 @@ impl FunctionEmitter<'_> {
             Rvalue::PyExceptionTypeName { exception } => Ok(self
                 .operand_expr(exception)?
                 .postfix(".type_name().to_owned()")),
-            Rvalue::PyWrite { text, stderr } => {
+            Rvalue::PyWrite {
+                text,
+                stderr,
+                flush,
+            } => {
                 let written = self.operand_expr(text)?;
-                let writer = if *stderr { "eprint" } else { "print" };
+                let writer = match (stderr, flush) {
+                    (true, _) => "smelt_print_error",
+                    (false, true) => "smelt_print_now",
+                    (false, false) => "smelt_print",
+                };
                 Ok(RustExpr::atom(format!(
-                    "{{ {writer}!(\"{{}}\", {}); }}",
+                    "{{ {writer}(format_args!(\"{{}}\", {})); }}",
                     written.delimited()
                 )))
             }
@@ -357,6 +395,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::PropertyWriteCheck { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::PythonSequenceRead { .. }
             | Rvalue::PythonStepSlice { .. }
             | Rvalue::PyJsonLoads { .. }
@@ -1026,16 +1065,17 @@ impl FunctionEmitter<'_> {
             Rvalue::CollectionIterator {
                 op,
                 set,
+                checked,
                 collection,
-            } => self.collection_iterator_expr(*op, *set, collection),
+            } => self.collection_iterator_expr(*op, *set, *checked, collection),
             Rvalue::ListIterator { list } => self.list_iterator_expr(list),
-            Rvalue::CollectionLen { collection, .. } => {
-                let collection_text = self.operand_expr(collection)?;
-                Ok(RustExpr::atom(format!(
-                    "({collection}.smelt_live_len() as f64)",
-                    collection = collection_text.delimited()
-                )))
-            }
+            Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
+                "{} != usize::MAX",
+                self.operand_expr(position)?.as_binary_operand()
+            ))),
+            Rvalue::CollectionNext {
+                collection, after, ..
+            } => self.collection_next_expr(collection, after.as_ref()),
             Rvalue::CollectionAt {
                 op,
                 set,

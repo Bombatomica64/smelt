@@ -57,8 +57,8 @@ pub struct SmeltJsMap<K, V> {
 //~ The index lives INSIDE the `RefCell` alongside the entries because a JS Map
 //~ is a reference value: a write through any alias must be seen by every other
 //~ alias, and an index kept outside the shared store would go stale the moment
-//~ another handle inserted. `entries` stays a plain insertion-ordered `Vec`, so
-//~ iteration order, `IntoIterator`, and the erasure adapters are unchanged.
+//~ another handle inserted. `entries` keeps insertion order and the position a
+//~ running loop is at (`SmeltSlots`).
 #[derive(Clone, Debug)]
 enum SmeltMapIndex {
     General(SmeltJsSlotIndex),
@@ -68,12 +68,12 @@ enum SmeltMapIndex {
 
 #[derive(Clone, Debug)]
 struct SmeltJsMapStore<K, V> {
-    entries: Vec<(K, V)>,
+    entries: SmeltSlots<(K, V)>,
     index: SmeltMapIndex,
 }
 
 impl<K, V> SmeltJsMapStore<K, V> {
-    fn new() -> Self { Self { entries: Vec::new(), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()) } }
+    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()) } }
 }
 
 impl<K: SmeltJsKeyEq, V> SmeltJsMapStore<K, V> {
@@ -83,24 +83,25 @@ impl<K: SmeltJsKeyEq, V> SmeltJsMapStore<K, V> {
     //~ to keep duplicate keys as separate slots: `new Map([["p", 1], ["p", 3]])`
     //~ answered `size` 2 and `get("p")` 1.
     fn from_entries(entries: Vec<(K, V)>) -> Self {
-        let mut store = Self { entries: Vec::with_capacity(entries.len()), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()) };
+        let mut store = Self { entries: SmeltSlots::with_capacity(entries.len()), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()) };
         for (key, value) in entries {
             let hash = key.js_key_hash();
             if let Some(slot) = store.position(&key, hash) {
-                store.entries[slot].1 = value;
+                store.replace(slot, value);
             } else {
                 store.append(key, value, hash);
             }
         }
         store
     }
+    //~ The slot of `key`'s entry.
     fn position(&self, key: &K, hash: Option<u64>) -> Option<usize> {
         match &self.index {
-            SmeltMapIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries[*slot].0.same_js_key(key)),
+            SmeltMapIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries.get(*slot).is_some_and(|entry| entry.0.same_js_key(key))),
             SmeltMapIndex::Consecutive(first) => {
                 let key = key.js_integer_key()?;
                 let slot = first.abs_diff(key) as usize;
-                (key >= *first && slot < self.entries.len()).then_some(slot)
+                (key >= *first && slot < self.entries.slot_count()).then_some(slot)
             }
         }
     }
@@ -119,8 +120,18 @@ impl<K: SmeltJsKeyEq, V> SmeltJsMapStore<K, V> {
         index
     }
 
+    fn replace(&mut self, slot: usize, value: V) -> V { ::std::mem::replace(&mut self.entries.get_mut(slot).expect("an indexed slot holds its entry").1, value) }
+
+    //~ Remove the entry of `slot`, whose key hashes to `hash`.
+    fn remove(&mut self, slot: usize, hash: Option<u64>) -> V {
+        self.general_index().forget(slot, hash);
+        let ((_, value), moves) = self.entries.take(slot);
+        self.general_index().renumber(&moves);
+        value
+    }
+
     fn append(&mut self, key: K, value: V, hash: Option<u64>) {
-        let slot = self.entries.len();
+        let slot = self.entries.slot_count();
         if slot == 0 && let Some(first) = key.js_integer_key() {
             self.index = SmeltMapIndex::Consecutive(first);
         }
@@ -135,17 +146,22 @@ impl<K: SmeltJsKeyEq, V> SmeltJsMapStore<K, V> {
 impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsMap<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let mut smelt_debug = formatter.debug_struct("SmeltJsMap"); smelt_debug.field("id", &self.id); if self.weak { smelt_debug.field("weak", &self.weak); } smelt_debug.field("entries", &self.store.borrow().entries).finish() } }
 
 impl<K, V> SmeltJsMap<K, V> {
-    //~ The key, value and entry at insertion position `index`, read live: an
-    //~ iterator over the map (`keys()`, `values()`, `entries()`) steps
-    //~ through these, so it sees entries added after it was made.
+    //~ What a loop or an iterator over the map steps through: the first
+    //~ entry's position at or after `from` (`usize::MAX` when none is left), and
+    //~ the key, value or entry at a position that answered. All are read live,
+    //~ and a position outlives any removal (`SmeltSlots`).
     #[allow(dead_code)]
-    fn smelt_live_len(&self) -> usize { self.store.borrow().entries.len() }
+    #[inline]
+    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
-    fn smelt_key_at(&self, index: usize) -> Option<K> where K: Clone { self.store.borrow().entries.get(index).map(|(key, _)| key.clone()) }
+    #[inline]
+    fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { self.store.borrow().entries.at(position).map(|(key, _)| key.clone()) }
     #[allow(dead_code)]
-    fn smelt_value_at(&self, index: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(index).map(|(_, value)| value.clone()) }
+    #[inline]
+    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|(_, value)| value.clone()) }
     #[allow(dead_code)]
-    fn smelt_entry_at(&self, index: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.get(index).cloned() }
+    #[inline]
+    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     //~ This map as a `WeakMap` (`new WeakMap()`), set once at construction.
     #[allow(dead_code)]
@@ -155,26 +171,24 @@ impl<K, V> SmeltJsMap<K, V> {
     const fn is_weak(&self) -> bool { self.weak }
     //~ `clear` removes every entry without comparing keys, so it needs no
     //~ `SmeltJsKeyEq`/`Clone` bounds and lives on the unbounded impl block. It
-    //~ replaces the store in place (through the shared `RefCell`, so every alias
-    //~ sees the clear) rather than reallocating the handle, which would detach
-    //~ the other aliases.
-    fn clear(&mut self) { *self.store.borrow_mut() = SmeltJsMapStore::new(); }
+    //~ empties the shared store, so every alias sees the clear.
+    fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { self.store.borrow().entries.len() }
     fn contains_key(&self, key: &K) -> bool { let hash = key.js_key_hash(); self.store.borrow().position(key, hash).is_some() }
-    fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.position(key, hash).map(|slot| store.entries[slot].1.clone()) }
-    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(::std::mem::replace(&mut store.entries[slot].1, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(key, hash); match existing { Some(slot) => { store.general_index().forget(slot); let removed = store.entries.remove(slot).1; Some(removed) }, None => None } }
-    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.clone().into_iter() }
+    fn get(&self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
+    fn insert(&mut self, key: K, value: V) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
+    fn remove(&mut self, key: &K) -> Option<V> { let hash = key.js_key_hash(); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
     //~ Move values out of the last handle in insertion order. An alias still
     //~ observes the original map, so snapshot only the values in that case.
     fn into_values(self) -> Vec<V> {
         match ::std::rc::Rc::try_unwrap(self.store) {
-            Ok(cell) => cell.into_inner().entries.into_iter().map(|(_, value)| value).collect(),
+            Ok(cell) => cell.into_inner().entries.into_vec().into_iter().map(|(_, value)| value).collect(),
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
         }
     }
@@ -198,8 +212,8 @@ impl<K: SmeltJsKeyEq + Clone, V: Clone> SmeltJsMap<K, V> {
     //~ and, the store being shared, it is visible through every alias.
     fn entry_or_insert(&mut self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
         let hash = key.js_key_hash();
-        let slot = { let mut store = self.store.borrow_mut(); match store.position(&key, hash) { Some(slot) => slot, None => { let slot = store.entries.len(); store.append(key, default(), hash); slot } } };
-        ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries[slot].1)
+        let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
+        ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
     }
 }
 
@@ -221,7 +235,7 @@ impl<K: SmeltJsKeyEq, V> ::std::iter::FromIterator<(K, V)> for SmeltJsMap<K, V> 
 impl<K: Clone, V: Clone> IntoIterator for SmeltJsMap<K, V> {
     type Item = (K, V);
     type IntoIter = ::std::vec::IntoIter<(K, V)>;
-    fn into_iter(self) -> Self::IntoIter { ::std::rc::Rc::try_unwrap(self.store).map(|cell| cell.into_inner()).unwrap_or_else(|shared| shared.borrow().clone()).entries.into_iter() }
+    fn into_iter(self) -> Self::IntoIter { ::std::rc::Rc::try_unwrap(self.store).map(::std::cell::RefCell::into_inner).map_or_else(|shared| shared.borrow().entries.to_vec(), |store| store.entries.into_vec()).into_iter() }
 }
 
 impl<K: SmeltJsKeyEq + Clone, V: PartialEq + Clone> PartialEq for SmeltJsMap<K, V> {
@@ -248,7 +262,7 @@ impl<K: Clone, V: Clone> SmeltJsMap<K, V> {
     //~ `erase_key`/`erase_value`: the element types' `IntoSmeltUnknown`, or the
     //~ emitter's typed erasure where an element type erases differently from its
     //~ Rust storage (a `number | null` value, whose `None` is `null`).
-    fn into_smelt_unknown_with(self, erase_key: &dyn Fn(K) -> SmeltUnknown, erase_value: &dyn Fn(V) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let pairs = self.store.borrow().entries.clone().into_iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakmap" } else { "__smelt_map" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), pairs)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
+    fn into_smelt_unknown_with(self, erase_key: &dyn Fn(K) -> SmeltUnknown, erase_value: &dyn Fn(V) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let pairs = self.store.borrow().entries.to_vec().into_iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakmap" } else { "__smelt_map" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), pairs)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 
 // @smelt:end

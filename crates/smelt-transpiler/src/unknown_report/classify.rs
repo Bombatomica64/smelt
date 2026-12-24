@@ -283,7 +283,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 61] = [
+const BOUNDARY_MARKERS: [&str; 62] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -333,8 +333,9 @@ const BOUNDARY_MARKERS: [&str; 61] = [
     // Deliberately narrow: a source `unknown[]` (into `unknown`, or into an
     // erased `T[]` slot) keeps a plain spelling and its avoidable
     // classification. The general list conversion
-    // `Into::<SmeltList<_>>::into(` is NOT a marker either: every list-typed
-    // rvalue goes through it, including ones that erase a concrete value. A
+    // `Into::<SmeltList<_>>::into(` is NOT a marker either: any
+    // list-typed rvalue not known to be a `SmeltList` already goes through it,
+    // including ones that erase a concrete value. A
     // concrete element list or an in-scope generic `SmeltList<T>` never
     // reaches these helpers (their signatures pin `SmeltUnknown` elements, so
     // the generated crate would not compile).
@@ -426,6 +427,15 @@ const BOUNDARY_MARKERS: [&str; 61] = [
     // not reach this marker -- it stays an inline per-member match and names
     // no `SmeltUnknown` at all. Proven in `erased_typeof_call_is_a_boundary`.
     boundary::TYPEOF_CALL,
+    // `ToNumber` of an erased value: which conversion runs is decided by the
+    // value's runtime tag. The inline table a program without converting
+    // objects emits is classified here through its last arm, the
+    // `SmeltUnknown::Function` and `Promise` tags that answer `NaN`. A program
+    // with a `valueOf` calls this helper at the same site, for the same
+    // operand, and is classified the same way. A number conversion of a
+    // concrete value names no `SmeltUnknown`. Proven in
+    // `erased_number_conversion_call_is_a_boundary`.
+    boundary::UNKNOWN_TO_NUMBER_CALL,
     boundary::TAG_CHECK,
     boundary::UNKNOWN_IS_PREFIX,
     // The exception-payload ABI (`crates/smelt-codegen-rust/src/thrown.rs`).

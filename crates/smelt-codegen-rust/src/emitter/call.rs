@@ -174,23 +174,22 @@ impl FunctionEmitter<'_> {
                 .into())
             }
             Callee::Builtin(BuiltinFn::ConsoleWrite | BuiltinFn::ConsoleErrorWrite) => {
-                // `process.stdout.write` takes a string, so the optional arm is
-                // unreachable from here; the TypeScript spelling is the right
-                // default for a write that only comes from that surface.
+                // The text a Python decorator printed when it ran, so the
+                // optional arm is unreachable from here.
                 let (format_spec, value) = args
                     .first()
                     .map(|argument| self.console_arg(argument, AbsentSpelling::Undefined))
                     .transpose()?
                     .unwrap_or_else(|| ("{}", "\"\"".to_owned()));
-                let macro_name = if matches!(callee, Callee::Builtin(BuiltinFn::ConsoleWrite)) {
-                    "print"
+                let writer = if matches!(callee, Callee::Builtin(BuiltinFn::ConsoleWrite)) {
+                    "smelt_print"
                 } else {
-                    "eprint"
+                    "smelt_print_error"
                 };
-                Ok(
-                    RustExpr::atom(format!("{{ {macro_name}!(\"{format_spec}\", {value}); }}"))
-                        .into(),
-                )
+                Ok(RustExpr::atom(format!(
+                    "{{ {writer}(format_args!(\"{format_spec}\", {value})); }}"
+                ))
+                .into())
             }
             Callee::Op(op, Some(ty)) => Ok(self.rvalue_expr_for_dest(op, *ty)?.into()),
             Callee::Op(op, None) => Ok(self.fallible_op_call(op, dest_ty)?.text),
@@ -904,17 +903,16 @@ impl FunctionEmitter<'_> {
             .map(|(format, _)| *format)
             .collect::<Vec<_>>()
             .join(" ");
-        let mut line = format!("\"{format}\"");
+        let python = absent == AbsentSpelling::None;
+        let end = if python { "\\n" } else { "" };
+        let mut line = format!("\"{format}{end}\"");
         for (_, value) in &rendered_args {
             line.push_str(", ");
             line.push_str(value);
         }
-        // Python's `print` fails when the reader is gone; `console` does not.
-        let call = match (absent == AbsentSpelling::None, stderr) {
-            (true, false) if rendered_args.is_empty() => "println!()".to_owned(),
-            (true, true) if rendered_args.is_empty() => "eprintln!()".to_owned(),
-            (true, false) => format!("println!({line})"),
-            (true, true) => format!("eprintln!({line})"),
+        let call = match (python, stderr) {
+            (true, false) => format!("smelt_print(format_args!({line}))"),
+            (true, true) => format!("smelt_print_error(format_args!({line}))"),
             (false, false) => format!("smelt_console_log(format_args!({line}))"),
             (false, true) => format!("smelt_console_error(format_args!({line}))"),
         };

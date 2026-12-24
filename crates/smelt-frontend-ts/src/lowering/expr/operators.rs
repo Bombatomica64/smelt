@@ -150,6 +150,9 @@ impl ModuleBuilder<'_> {
         if self.binary_operands_are_numeric(op, lhs, rhs, body) {
             lhs = self.number_operand_of_read(lhs, body);
             rhs = self.number_operand_of_read(rhs, body);
+            if op != BinOp::Add {
+                (lhs, rhs) = self.numeric_primitive_operands(op, lhs, rhs, body);
+            }
         }
         (lhs, rhs)
     }
@@ -244,6 +247,63 @@ impl ModuleBuilder<'_> {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand,
             },
+            ty: present,
+            span,
+        })
+    }
+
+    /// The operand of a unary `-` or `~`, at the type the operator answers: a
+    /// `bigint` stays one and everything else is a `number`, as `ToNumeric`
+    /// converts it (`-"3"`, `-true`, `~date`).
+    ///
+    /// A value that may be absent by its type is present here, or TypeScript
+    /// would not allow the operator: `r.value` after `!r.done`, a field after
+    /// its test.
+    /// An erased value keeps its type, since only the run time knows which of
+    /// the two it is.
+    pub(in crate::lowering) fn numeric_operand(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = self.present_bigint_operand(operand, body);
+        let ty = Self::expr_ty(body, value);
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        let kind = self.ctx.krate.types.get(present);
+        let converts = (present != ty
+            || matches!(kind, Some(Type::Bool | Type::String | Type::Class { .. })))
+            && (kind == Some(&Type::Bool) || self.is_date_constructor_arg_type(present));
+        if !converts {
+            return value;
+        }
+        let float = self.ctx.krate.types.intern(Type::Float);
+        let span = self.operand_span(value, body);
+        body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: value,
+            },
+            ty: float,
+            span,
+        })
+    }
+
+    /// `operand` without the absence its type allows, when it may hold a
+    /// `bigint`: an absent value has no `bigint` to convert to, and TypeScript
+    /// lets an operator take only one that is present.
+    fn present_bigint_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, operand);
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if present == ty || !self.type_may_hold_bigint(present) {
+            return operand;
+        }
+        let span = self.operand_span(operand, body);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: operand },
             ty: present,
             span,
         })
@@ -773,6 +833,8 @@ impl ModuleBuilder<'_> {
             UnaryOperator::UnaryNegation => UnaryOp::Neg,
             UnaryOperator::UnaryPlus => {
                 let operand = self.expression(&unary.argument, body)?;
+                let span = self.span(unary.span.start, unary.span.end);
+                let operand = self.numeric_primitive_operand(operand, span, body);
                 let operand_ty = Self::expr_ty(body, operand);
                 if self.is_numeric_like_type(operand_ty) {
                     return Ok(operand);
@@ -835,7 +897,7 @@ impl ModuleBuilder<'_> {
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                 .unwrap_or(operand)
         } else {
-            operand
+            self.negated_operand(operand, body)
         };
         let ty = match op {
             UnaryOp::Not => self.ctx.krate.types.intern(Type::Bool),

@@ -429,6 +429,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         let _type_param_free = self.trial_boundary_for_statement(statement)?;
+        let _reads = self.enter_statement(statement.defs());
         match statement {
             Statement::Assign { dest, value } => {
                 // A member read a later erased call invokes snapshots its
@@ -459,7 +460,7 @@ impl FunctionEmitter<'_> {
                     && self.discarded_map_result(*dest)?
                 {
                     if let Some((insert, _)) = self.dict_insert(dict, key, stored, local.ty)? {
-                        out.push_str(&format!("    {insert};\n"));
+                        out.push_str(&format!("    {};\n", insert.delimited()));
                     }
                     return Ok(());
                 }
@@ -957,6 +958,7 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.delimited()
                 ));
             }
+            out.push_str(self.program_end());
             if self.function.can_throw || self.function.is_async {
                 self.binding_uses.record_early_return();
                 if self.function.is_generator {

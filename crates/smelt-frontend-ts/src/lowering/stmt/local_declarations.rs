@@ -140,6 +140,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
+        self.declare_body_classes_ahead(statements);
         self.predeclare_forward_referenced_locals_where(
             statements,
             body,
@@ -421,6 +422,7 @@ impl ModuleBuilder<'_> {
         // `new`/`instanceof`/`Foo.prototype.x = …` in this block are synthesized
         // into classes here, before the binding is treated as a function value.
         self.synthesize_const_constructor_functions(statements)?;
+        self.declare_body_classes_ahead(statements);
         // Which sibling functions the block constructs, in one scoped walk of
         // the block for all of them.
         let sibling_names: HashSet<&str> = statements
@@ -598,7 +600,7 @@ impl ModuleBuilder<'_> {
             // binding held a placeholder instance and `new Foo()` erased into a
             // dynamic construction whose methods answered `null` (H68).
             if let Some((name, class)) = Self::const_class_expression(declarator) {
-                let item = self.class_declaration_named(class, Some(name))?;
+                let item = self.class_declaration_named(class, Some(name), Some(body))?;
                 // A per-evaluation class (`decls::evaluation_statics`) builds
                 // this evaluation's frame where it is declared, as a class
                 // declaration does; the name then stands for that frame.

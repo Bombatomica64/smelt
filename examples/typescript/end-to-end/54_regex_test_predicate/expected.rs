@@ -1246,7 +1246,7 @@ fn main() {
     continue;
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(matched))); };
-    words = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("alpha"), JsString::from("beta"), JsString::from("gamma"), JsString::from("delta")]; smelt_list_items }));
+    words = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("alpha"), JsString::from("beta"), JsString::from("gamma"), JsString::from("delta")]; smelt_list_items });
     _smelt_tmp_49 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);

@@ -131,6 +131,14 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
             .filter(|class| mir.in_multiple_inheritance_hierarchy(class.name))
             .map(|class| class.name),
     );
+    // A class value is one object, which every instance of the class and every
+    // name of it share (`crate::emitter`'s statics frames).
+    references.extend(
+        mir.classes
+            .iter()
+            .filter(|class| class.statics_of.is_some())
+            .map(|class| class.name),
+    );
     collect_thrown_class_triggers(mir, &mut references);
     collect_dynamic_class_triggers(mir, &mut references);
     // A subclass instance in a slot of an ancestor whose struct cannot hold

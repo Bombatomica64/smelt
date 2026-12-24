@@ -32,7 +32,7 @@ fn main (FuncId(0)) -> None
     %29 temp: String
     %30 temp: None
     %31 temp: Bool
-    %32 temp: Float
+    %32 temp: usize
     %33 temp: Bool
     %34 temp: usize
     %35 temp: Bool
@@ -64,7 +64,6 @@ fn main (FuncId(0)) -> None
     %61 temp: None
     %62 temp: Float
     %63 temp: Float
-    %64 temp: Float
   bb0:
     %0 = []
     %1 = 0
@@ -112,9 +111,8 @@ fn main (FuncId(0)) -> None
     %31 = copy %7 < 3
     switch move %31 ? bb13 : bb14
   bb13:
-    %63 = primitive_cast_float copy %7
-    %32 = move %63 % 2.0
-    %33 = move %32 == 0.0
+    %32 = copy %7 % 2
+    %33 = move %32 == 0
     switch move %33 ? bb15 : bb16
   bb14:
     %39 = call @console_log(move %6) -> bb20
@@ -129,8 +127,8 @@ fn main (FuncId(0)) -> None
     %35 = copy %8 < move %34
     switch move %35 ? bb18 : bb19
   bb18:
-    %64 = primitive_cast_float copy %8
-    %6 = move %6 + move %64
+    %63 = primitive_cast_float copy %8
+    %6 = move %6 + move %63
     %8 = move %8 + 1
     goto bb17
   bb19:

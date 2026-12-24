@@ -36,7 +36,9 @@ impl FunctionEmitter<'_> {
             value_text = value_text.delimited()
         );
         if yield_ty == item_ty {
-            return Ok(Some(RustExpr::atom(format!("SmeltList::new({collected})"))));
+            return Ok(Some(
+                RustExpr::atom(format!("SmeltList::new({collected})")).smelt_list(),
+            ));
         }
         let item_text = self.rendered_at_type(
             &RustExpr::path("smelt_value"),
@@ -47,7 +49,7 @@ impl FunctionEmitter<'_> {
         Ok(Some(RustExpr::atom(format!(
             "SmeltList::new({collected}.into_iter().map(|smelt_value| {item_text}).collect::<Vec<_>>())",
             item_text = item_text.delimited()
-        ))))
+        )).smelt_list()))
     }
 
     /// Converts a list containment operation to Rust text.
@@ -485,12 +487,18 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(*left_item), Some(Type::Never))
             && self.is_empty_list_operand(left)?
         {
-            return Ok(self.operand_expr(right)?.postfix(".fresh_copy()"));
+            return Ok(self
+                .operand_expr(right)?
+                .postfix(".fresh_copy()")
+                .smelt_list());
         }
         if matches!(self.mir.types.get(*right_item), Some(Type::Never))
             && self.is_empty_list_operand(right)?
         {
-            return Ok(self.operand_expr(left)?.postfix(".fresh_copy()"));
+            return Ok(self
+                .operand_expr(left)?
+                .postfix(".fresh_copy()")
+                .smelt_list());
         }
         let has_never_item = matches!(self.mir.types.get(*left_item), Some(Type::Never))
             || matches!(self.mir.types.get(*right_item), Some(Type::Never));
@@ -1284,7 +1292,7 @@ impl FunctionEmitter<'_> {
         if inner_ty != list_ty && matches!(self.mir.types.get(inner_ty), Some(Type::List(_))) {
             let present = self.use_expr(list, inner_ty)?;
             if inner_ty == dest_ty {
-                return Ok(present.postfix(".fresh_copy()"));
+                return Ok(present.postfix(".fresh_copy()").smelt_list());
             }
             let converted =
                 self.rendered_at_type(&present, inner_ty, dest_ty, &self.render_scope())?;
@@ -1337,9 +1345,13 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltList::from({}.into_owned_vec())",
                 owned.tight()
-            )));
+            ))
+            .smelt_list());
         }
-        Ok(self.operand_expr(list)?.postfix(".fresh_copy()"))
+        Ok(self
+            .operand_expr(list)?
+            .postfix(".fresh_copy()")
+            .smelt_list())
     }
 
     /// Converts an array `with` operation to Rust text.

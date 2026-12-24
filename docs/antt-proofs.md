@@ -47,9 +47,10 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Flow` | merges and loop heads | `loop_head`: facts true on entry that the body preserves hold at every iteration. `invariant`: the same for any control-flow graph, so for branches, nested loops and several back edges |
 | `Sum` | `x = y + d` for a bounded `d`, and `x = a + b`, `x = a - b` | `move_sound`, `sum_sound`, `difference_sound`: every state after the assignment is kept. No precision is claimed: a sum of two variables is not a difference bound |
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
-| `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means |
+| `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means. `walk_checks.rs` asks the same summary, counting writes to dicts and sets, whether a loop over a Python `dict` or `set` can drop its size check |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
+| `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 
@@ -79,6 +80,14 @@ There is no axiom and no hole. Notes on the edges:
 - A comparison with a number that is not whole may come out either way. That covers `NaN`, for which
   `a < b` is false and `a >= b` is not true.
 
+`Integers` proves the rest of what `integer_range.rs` uses:
+
+- `+`, `-`, `*`, `%`, `&` and `>>>` follow the rules of `Int32`, so they have no theorem here.
+- `floor_exact` takes the double nearest `a / b` as a fraction, and asks two things of it: it is not below a
+  whole number that `a / b` reaches, and it is above `a / b` by at most a part in 2^53. IEEE 754 gives both.
+- A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
+  `Flow.invariant` holds for any graph.
+
 ## What stays trusted
 
 The proofs do not show that the Rust is correct. Trusted are:
@@ -91,6 +100,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **the kill rules**: that every statement that can change a value or a length forgets it;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
   analysis cannot follow counts as one that writes everything (`HazardRoute`);
+- for `Calls`, where `Effect` counts stores into records (`list_borrow/record_stores.rs`): a record's type
+  stands for the list, and every call passes each type on unchanged, so `covers_sound` applies as it is.
+  Trusted are which statement stores through which type, and which two types may be one object;
 - for `Captures`: which statement assigns a variable or starts it anew, that the closure itself does not write it
   (that is another reason to share the cell);
 - the control-flow graph, and that the facts are asked for at the right place;
@@ -233,6 +245,13 @@ their own ahead of the test, `{"i": [0, 9007199254740992]}` for a counter. A tes
   `&&` or `||` can look;
 - `true`, `false`, or `"opaque"`, a test the prover does not read.
 
+### `integers.json`
+
+`{"name", "op", "left", "right", "result"}`, with `op` one of `quotient`, `imul`, `or`, `xor`; `shifted_left`
+and `shifted_right` have a `shift` in place of `right`. Ranges are as in `int32.json`. `result` is `null`
+only for a `quotient` that is not proven. `or` and `xor` also have `bits`, the least number of bits that
+covers both operands: the model takes it, and the Rust has to find it.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -315,3 +334,13 @@ And in the Rust of `Int32Prover`, where only the shared cases and the frontend's
 | `\|\|` that narrows when true | 1 | 0 |
 | `<` read as `<=` | 7 | 2 |
 | a range past 2^53 at one end | 3 | 1 |
+
+In `Integers` (2026-12-23). Each was refused by the theorem named and by at least one shared case.
+
+| Planted | Refused at |
+| --- | --- |
+| a quotient whose ends do not cross; of a dividend of 2^53; of a negative one; by a divisor of 0 | `quotient_sound`, all four |
+| `Math.imul` and `<<` that never wrap | `unwrapped_sound` |
+| `<<` by a count that is not taken modulo 32 | `shifted_left_sound` |
+| <code>\|</code> of a negative operand; with the top of the wider operand; up to 2^32 - 1 | `either_sound`, all three |
+| `>>` by an unknown count that keeps the ends | `shifted_right_sound` |

@@ -79,13 +79,20 @@ impl<'mir> FunctionEmitter<'mir> {
                 let stored_read = self.field_place_expr(*base, *field)?;
                 let (read, _) =
                     self.settled_read(stored_read, self.field_place_ty(*base, *field)?)?;
-                match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field) {
+                let value = match self.redeclared_field_storage(self.local_decl(*base)?.ty, *field)
+                {
                     Some(stored) => {
                         let narrow = self.place_ty(place)?;
-                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())
+                        self.rendered_at_type(&read, stored, narrow, &self.render_scope())?
                     }
-                    None => Ok(read),
-                }
+                    None => read,
+                };
+                // Code in this statement may store into the object, as below.
+                Ok(if self.read_is_released(place) {
+                    Self::released_field_read(&value)
+                } else {
+                    value
+                })
             }
             Place::Index {
                 base,
@@ -505,13 +512,17 @@ impl<'mir> FunctionEmitter<'mir> {
 
     /// `text`, which writes through `base`, as a target behind `base`'s cell guard
     /// when `base` lives in a shared cell.
-    fn place_target_through(&self, base: LocalId, text: String) -> Result<PlaceTarget, EmitError> {
+    fn place_target_through(
+        &self,
+        base: LocalId,
+        text: impl Into<RustExpr>,
+    ) -> Result<PlaceTarget, EmitError> {
         Ok(match self.local_shared_cell(base)? {
             Some(cell) => PlaceTarget::SharedCell {
                 cell,
-                text: RustExpr::from(text),
+                text: text.into(),
             },
-            None => PlaceTarget::Direct(RustExpr::from(text)),
+            None => PlaceTarget::Direct(text.into()),
         })
     }
 
@@ -520,7 +531,7 @@ impl<'mir> FunctionEmitter<'mir> {
         match place {
             Place::Local(local) => {
                 let text = self.local_mut_value(*local)?;
-                self.place_target_through(*local, text.into_string())
+                self.place_target_through(*local, text)
             }
             // A write through a mutable global is emitted as one whole
             // statement (`global_place_assign_expr`) because the cell borrow
@@ -656,7 +667,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     {
                         let presence_place =
                             crate::presence_storage::write_place(&RustExpr::chain(text));
-                        return self.place_target_through(*base, presence_place.into_string());
+                        return self.place_target_through(*base, presence_place);
                     }
                     return self.place_target_through(*base, text);
                 }

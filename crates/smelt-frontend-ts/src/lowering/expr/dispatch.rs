@@ -453,6 +453,8 @@ impl ModuleBuilder<'_> {
                     UnaryOperator::UnaryNegation => UnaryOp::Neg,
                     UnaryOperator::UnaryPlus => {
                         let operand = self.expression(&unary.argument, body)?;
+                        let span = self.span(unary.span.start, unary.span.end);
+                        let operand = self.numeric_primitive_operand(operand, span, body);
                         let operand_ty = Self::expr_ty(body, operand);
                         if matches!(
                             self.ctx.krate.types.get(operand_ty),
@@ -513,7 +515,7 @@ impl ModuleBuilder<'_> {
                         .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                         .unwrap_or(operand)
                 } else {
-                    operand
+                    self.negated_operand(operand, body)
                 };
                 let ty = if matches!(op, UnaryOp::Not) {
                     self.ctx.krate.types.intern(Type::Bool)

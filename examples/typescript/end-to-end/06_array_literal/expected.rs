@@ -493,7 +493,7 @@ fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut Smelt
 
 // @smelt:prelude-end — generated program below
 fn main() {
-    let values: SmeltList<f64> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+    let values: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&values))); };
     return;
 }

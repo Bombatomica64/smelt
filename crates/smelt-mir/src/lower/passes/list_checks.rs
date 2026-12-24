@@ -729,9 +729,9 @@ fn checks_on_edges(
     for block in blocks {
         let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
         for statement in &block.statements {
-            for (target, _) in yield_edges(statement) {
+            for edge in yield_edges(statement) {
                 entering
-                    .entry(target)
+                    .entry(edge.target)
                     .or_default()
                     .push((block, Settled::new()));
             }
@@ -801,9 +801,9 @@ fn settled_at_entry(
     let mut reached: HashSet<BlockId> = HashSet::new();
     for block in blocks {
         for statement in &block.statements {
-            for (target, _) in yield_edges(statement) {
-                reached.insert(target);
-                incoming.insert(target, Settled::new());
+            for edge in yield_edges(statement) {
+                reached.insert(edge.target);
+                incoming.insert(edge.target, Settled::new());
             }
         }
         let Some(terminator) = &block.terminator else {

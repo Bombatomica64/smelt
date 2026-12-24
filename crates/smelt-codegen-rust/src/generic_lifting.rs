@@ -433,7 +433,11 @@ fn body_only_moves(
             // concrete value claimed to be a `T`, not a container of `T`.
             let builds_bare = matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
                 && statement_destination_is_bare(mir, locals, statement, name);
-            if operates_on_bare || builds_bare {
+            // The primitive of a value holding a `T` leaves in an erased slot,
+            // which is no hand-off either: a missing `T` has none to give.
+            let converts = matches!(value, Rvalue::PrimitiveCast { op, operand }
+                if op.converts_objects() && mentions(operand));
+            if operates_on_bare || builds_bare || converts {
                 return false;
             }
             if rvalue_preserves_opacity(value)
@@ -796,8 +800,10 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // a `SmeltList<T>` operand leaves `T` opaque even though the result
             // (a length) drops it.
             | Rvalue::Len { .. }
+            | Rvalue::WalkGoesOn { .. }
+            | Rvalue::CollectionNext { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::IsEmpty { .. }
-            | Rvalue::CollectionLen { .. }
             // A generator step's `done` reads the step's tag (yielded or
             // complete), never the `T` it carries: `for (const x of xs)` over
             // a `Generator<T>` tests it before every element.

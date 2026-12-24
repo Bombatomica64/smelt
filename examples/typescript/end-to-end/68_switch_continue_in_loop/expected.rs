@@ -825,10 +825,10 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_0)); };
     let _smelt_tmp_2: JsString = escape_html(JsString::from("nothing to escape"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    _smelt_tmp_4 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items }));
+    _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0, 5.0]; smelt_list_items });
     let _smelt_tmp_5: f64 = sum_odd(_smelt_tmp_4);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_5))); };
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items }));
+    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     let _smelt_tmp_8: JsString = classify(_smelt_tmp_7);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     return;

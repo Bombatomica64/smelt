@@ -432,8 +432,18 @@ impl RuntimeDemand {
                 self.add(Need::Typeof);
             }
             // A collection or array iterator is a generator (`smelt_live_iterator`).
-            Rvalue::CollectionIterator { .. } | Rvalue::ListIterator { .. } => {
+            Rvalue::CollectionIterator { checked, .. } => {
                 self.add(Need::IteratorResult);
+                if *checked {
+                    self.add(Need::PyWalk);
+                }
+            }
+            Rvalue::ListIterator { .. } => {
+                self.add(Need::IteratorResult);
+            }
+            // A step that raises when the walked `dict` or `set` changed size.
+            Rvalue::CheckedCollectionNext { .. } => {
+                self.add(Need::PyWalk);
             }
             Rvalue::DefineProperties { .. } => {
                 self.add(Need::DefineProperties);
@@ -477,6 +487,7 @@ impl RuntimeDemand {
             Rvalue::ConsoleValue => self.add(Need::ConsoleObject),
             Rvalue::ProcessStream { .. } => self.add(Need::ProcessStream),
             Rvalue::StreamWrite { .. } => self.add(Need::StreamWrite),
+            Rvalue::PyWrite { .. } => self.add(Need::PyPrint),
             Rvalue::HostModuleCall { op, .. } => {
                 if matches!(op, smelt_hir::HostModuleOp::Path(_)) {
                     self.add(Need::NodePath);
@@ -623,7 +634,6 @@ impl RuntimeDemand {
             | Rvalue::GeneratorTake { .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
-            | Rvalue::PyWrite { .. }
             | Rvalue::GeneratorValue { .. }
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
@@ -718,7 +728,8 @@ impl RuntimeDemand {
             | Rvalue::DictCopy { .. }
             | Rvalue::RecordSpread { .. }
             | Rvalue::DictProjection { .. }
-            | Rvalue::CollectionLen { .. }
+            | Rvalue::WalkGoesOn { .. }
+            | Rvalue::CollectionNext { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }
             | Rvalue::PyStrByteLen { .. }

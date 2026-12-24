@@ -57,10 +57,14 @@ fn exact_console_write_renders_lists_like_the_console() {
     }
     let source = emit_source(&mir).unwrap_or_else(|error| panic!("Rust source: {error}"));
     assert!(
-        source.contains("print!(\"{}\", SmeltInspect::smelt_console_text(&values"),
+        source
+            .contains("smelt_print(format_args!(\"{}\", SmeltInspect::smelt_console_text(&values"),
         "{source}"
     );
-    assert!(!source.contains("print!(\"{:?}\", values"), "{source}");
+    assert!(
+        !source.contains("format_args!(\"{:?}\", values"),
+        "{source}"
+    );
 }
 
 #[test]

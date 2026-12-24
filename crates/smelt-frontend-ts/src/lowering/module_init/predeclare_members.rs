@@ -1,9 +1,16 @@
 //! Class and interface member predeclaration: method fields of module classes
 //! and call signatures of callable interfaces, declared before bodies read them.
 
+use std::collections::HashSet;
+
 use super::super::ModuleBuilder;
-use oxc::ast::ast::{Declaration, Program, Statement};
-use smelt_hir::{Field, Type, Visibility};
+use oxc::ast::ast::{
+    BindingPattern, Class, ClassElement, Declaration, Expression, FormalParameter,
+    IdentifierReference, MethodDefinitionKind, Program, PropertyKey, Statement,
+};
+use oxc::ast_visit::Visit;
+use oxc::span::{GetSpan, Span};
+use smelt_hir::{Field, Symbol, Type, Visibility};
 
 impl ModuleBuilder<'_> {
     /// Predeclare instance-method member types for classes in a manifest-wide type pass.
@@ -21,48 +28,240 @@ impl ModuleBuilder<'_> {
                 _ => None,
             };
             let Some(class) = class else { continue };
-            let Some(id) = &class.id else { continue };
-            // Same symbol the declaration will use, so a crate-ambiguous class
-            // name attaches its predeclared method surface to ITS class rather
-            // than to the other module's class of the same spelling (see
-            // `module_qualified_type_name`).
-            let name = self
-                .module_qualified_type_name(id.name.as_str())
-                .unwrap_or_else(|| self.intern_type_name(id.name.as_str()));
-            let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
-            else {
+            let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
             };
-            let enclosing_this = self.enter_this_type(name, &type_params);
-            let signatures = self.class_method_signatures(&class.body.body);
-            let members = self.predeclared_class_member_fields(&class.body.body);
-            self.record_receiver_predicates(&class.body.body);
-            self.predeclare_class_base(name, class);
-            self.this_type = enclosing_this;
-            self.pop_type_parameter_scope();
-            let Ok(signatures) = signatures else { continue };
-            let mut fields = signatures
-                .into_iter()
-                .map(|method| {
-                    let ty = self.signature_function_type(&method);
-                    Field {
-                        name: method.name,
-                        ty,
-                        visibility: Visibility::Public,
-                        optional: false,
-                        span: method.span,
-                    }
-                })
-                .collect::<Vec<_>>();
-            let members = members
-                .into_iter()
-                .filter(|member| fields.iter().all(|method| method.name != member.name))
-                .collect::<Vec<_>>();
-            fields.extend(members);
-            if !fields.is_empty() {
+            if let Some(fields) = self.predeclared_class_fields(name, class)
+                && !fields.is_empty()
+            {
                 self.ctx.type_alias_fields.write().insert(name, fields);
             }
         }
+    }
+
+    /// The symbol the declaration of `class` will use, so a crate-ambiguous class
+    /// name attaches its predeclared members to ITS class rather than to the
+    /// other module's class of the same spelling (see
+    /// `module_qualified_type_name`).
+    fn class_symbol_ahead(&mut self, class: &Class<'_>) -> Option<Symbol> {
+        let name = class.id.as_ref()?.name.as_str();
+        Some(
+            self.classes
+                .scoped_type_name(name)
+                .or_else(|| self.module_qualified_type_name(name))
+                .unwrap_or_else(|| self.intern_type_name(name)),
+        )
+    }
+
+    /// The members of `class` its annotations type: its methods, and the fields
+    /// of [`Self::predeclared_class_member_fields`]. Records its base and what
+    /// its methods prove of their receiver as well.
+    fn predeclared_class_fields(&mut self, name: Symbol, class: &Class<'_>) -> Option<Vec<Field>> {
+        let type_params = self
+            .push_type_parameter_scope(class.type_parameters.as_deref())
+            .ok()?;
+        let enclosing_this = self.enter_this_type(name, &type_params);
+        let signatures = self.class_method_signatures(&class.body.body);
+        let members = self.predeclared_class_member_fields(&class.body.body);
+        self.record_receiver_predicates(&class.body.body);
+        self.predeclare_class_base(name, class);
+        self.this_type = enclosing_this;
+        self.pop_type_parameter_scope();
+        let mut fields = signatures
+            .ok()?
+            .into_iter()
+            .map(|method| {
+                let ty = self.signature_function_type(&method);
+                Field {
+                    name: method.name,
+                    ty,
+                    visibility: Visibility::Public,
+                    optional: false,
+                    span: method.span,
+                }
+            })
+            .collect::<Vec<_>>();
+        add_missing(&mut fields, members);
+        Some(fields)
+    }
+
+    /// Record, for every class of this module, the base it extends and the types
+    /// of the fields only an initializer gives (`n = 1`).
+    ///
+    /// The annotated members are predeclared for the whole crate
+    /// ([`Self::predeclare_class_method_fields`]). An initializer may call a
+    /// function, so it is typed here, once this module's signatures are known.
+    pub(in crate::lowering) fn declare_module_class_fields(&mut self, program: &Program<'_>) {
+        for statement in &program.body {
+            let class = match statement {
+                Statement::ExportDeclaration(export) => class_of(&export.declaration),
+                other => other.as_declaration().and_then(class_of),
+            };
+            let Some(class) = class else { continue };
+            let Some(name) = self.class_symbol_ahead(class) else {
+                continue;
+            };
+            self.declare_class_ahead(name, class, Vec::new());
+            if let Some(fields) = self.types.alias_fields(name).cloned() {
+                self.ctx.type_alias_fields.write().insert(name, fields);
+            }
+        }
+    }
+
+    /// Record the members and the base of each class that `statements` of a body
+    /// declare below a statement that names it, or that such a class names.
+    ///
+    /// JavaScript binds a class for its whole block, so a method or closure above
+    /// the declaration may take an instance and read its fields.
+    pub(in crate::lowering) fn declare_body_classes_ahead(&mut self, statements: &[Statement<'_>]) {
+        let mut above = NamesRead::default();
+        let mut classes = Vec::new();
+        let mut waiting = Vec::new();
+        for statement in statements {
+            if let Statement::ClassDeclaration(class) = statement
+                && let Some(id) = &class.id
+            {
+                if above.names.contains(id.name.as_str()) {
+                    classes.push(&**class);
+                } else {
+                    waiting.push((id.name.as_str(), &**class));
+                }
+            }
+            above.visit_statement(statement);
+        }
+        // A class needed above its declaration needs its base and the classes its
+        // members name.
+        let mut visited = 0;
+        while let Some(class) = classes.get(visited).copied() {
+            let mut needed = NamesRead::default();
+            needed.visit_class(class);
+            waiting.retain(|&(name, declared)| {
+                let named = needed.names.contains(name);
+                if named {
+                    classes.push(declared);
+                }
+                !named
+            });
+            visited += 1;
+        }
+        // A member may name another of the classes, so every name is bound first.
+        for class in &classes {
+            self.shadow_outer_class(class);
+        }
+        for class in classes {
+            let Some(name) = self.class_symbol_ahead(class) else {
+                continue;
+            };
+            let erasures = self.ctx.krate.erasures.len();
+            let annotated = self
+                .predeclared_class_fields(name, class)
+                .unwrap_or_default();
+            // The class's own lowering logs the erasure of its types.
+            self.ctx.krate.erasures.truncate(erasures);
+            self.declare_class_ahead(name, class, annotated);
+        }
+    }
+
+    /// Record the members `annotated` of `class`, the fields its initializers
+    /// type, and its base, under `name`.
+    fn declare_class_ahead(&mut self, name: Symbol, class: &Class<'_>, annotated: Vec<Field>) {
+        let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
+        else {
+            return;
+        };
+        let enclosing_this = self.enter_this_type(name, &type_params);
+        let erasures = self.ctx.krate.erasures.len();
+        if let Some(heritage) = &class.heritage
+            && let Expression::Identifier(identifier) = heritage.expression.without_parentheses()
+            && let Ok((base, base_args)) =
+                self.base_class_reference(identifier.name.as_str(), heritage)
+            && base != name
+        {
+            self.types.set_class_base_ahead(name, base, base_args);
+        }
+        let initialized = self.initialized_class_fields(&class.body.body);
+        self.ctx.krate.erasures.truncate(erasures);
+        self.this_type = enclosing_this;
+        self.pop_type_parameter_scope();
+        let mut fields = self.types.alias_fields(name).cloned().unwrap_or_default();
+        let known = fields.len();
+        add_missing(&mut fields, annotated);
+        add_missing(&mut fields, initialized);
+        if fields.len() > known {
+            self.types.set_alias_fields(name, fields);
+        }
+    }
+
+    /// The own fields among `elements` that have an initializer and no
+    /// annotation, at the type the initializer gives them.
+    ///
+    /// The class's own lowering reads the type here ([`Self::field_type_ahead`]),
+    /// so a field has one type whichever comes first. Left out, and typed there,
+    /// is a field whose type is not known in full yet, and a callable one, which
+    /// is no method (see [`Self::predeclared_class_member_fields`]).
+    fn initialized_class_fields(&mut self, elements: &[ClassElement<'_>]) -> Vec<Field> {
+        let mut fields = Vec::new();
+        for element in elements {
+            let ClassElement::PropertyDefinition(property) = element else {
+                continue;
+            };
+            if property.r#static
+                || property.type_annotation.is_some()
+                || matches!(property.key, PropertyKey::PrivateIdentifier(_))
+                || !self.is_resolvable_property_key(&property.key)
+            {
+                continue;
+            }
+            let (Some(value), Ok(name)) =
+                (&property.value, self.property_key_symbol(&property.key))
+            else {
+                continue;
+            };
+            fields.extend(self.initialized_field(name, value, property.key.span()));
+        }
+        for param in parameter_properties(elements) {
+            if let (BindingPattern::BindingIdentifier(binding), None, Some(value)) =
+                (&param.pattern, &param.type_annotation, &param.initializer)
+            {
+                let name = self.intern_source_name(binding.name.as_str());
+                fields.extend(self.initialized_field(name, value, binding.span));
+            }
+        }
+        fields
+    }
+
+    /// The field `name`, declared at `declared`, at the type of its initializer
+    /// `value`, unless [`Self::initialized_class_fields`] leaves it out.
+    fn initialized_field(
+        &mut self,
+        name: Symbol,
+        value: &Expression<'_>,
+        declared: Span,
+    ) -> Option<Field> {
+        let ty = self.declared_initializer_type(value, declared).ok()?;
+        let known = !self.type_mentions_unknown(ty)
+            && !matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_)));
+        known.then(|| Field {
+            name,
+            ty,
+            visibility: Visibility::Public,
+            optional: false,
+            span: self.span(declared.start, declared.end),
+        })
+    }
+
+    /// The type a statement above the class `class` already reads its field
+    /// `name` at.
+    pub(in crate::lowering) fn field_type_ahead(
+        &self,
+        class: Symbol,
+        name: Symbol,
+    ) -> Option<smelt_hir::TypeId> {
+        self.types
+            .alias_fields(class)?
+            .iter()
+            .find(|field| field.name == name)
+            .map(|field| field.ty)
     }
 
     /// Predeclare the call signatures of this module's callable interfaces
@@ -154,7 +353,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// The non-method half of a class's predeclared member surface: every
-    /// instance getter and own data property whose type the source annotates.
+    /// instance getter, own data property and constructor parameter property
+    /// whose type the source annotates.
     ///
     /// An import cycle can lower a module that reads `c.req` or `c[KEY]` before
     /// the module declaring `c`'s class; without these entries the read had no
@@ -166,8 +366,8 @@ impl ModuleBuilder<'_> {
     ///
     /// Left out, so the surface never claims more than it knows:
     /// * static members and `#private` names (not readable from another module);
-    /// * members with no annotation (their type comes from the initializer or
-    ///   body, which this pass does not lower);
+    /// * members with no annotation (their type comes from the body, or from the
+    ///   initializer, which [`Self::declare_module_class_fields`] types);
     /// * keys that are not static, including a computed key no const resolves;
     /// * callable members (a function type, or a callable interface such as
     ///   `get text(): TextRespond`): a predeclared callable entry is how a
@@ -175,12 +375,8 @@ impl ModuleBuilder<'_> {
     ///   member-call path), and a callable property or getter is not one — its
     ///   call must read the member first, which only the lowered class knows
     ///   how to do.
-    fn predeclared_class_member_fields(
-        &mut self,
-        elements: &[oxc::ast::ast::ClassElement<'_>],
-    ) -> Vec<Field> {
-        use oxc::ast::ast::{ClassElement, MethodDefinitionKind, PropertyKey};
-        let mut fields = Vec::new();
+    fn predeclared_class_member_fields(&mut self, elements: &[ClassElement<'_>]) -> Vec<Field> {
+        let mut fields = self.predeclared_parameter_properties(elements);
         for element in elements {
             let (key, annotation, optional, span) = match element {
                 ClassElement::MethodDefinition(method)
@@ -227,5 +423,81 @@ impl ModuleBuilder<'_> {
             });
         }
         fields
+    }
+
+    /// The annotated parameter properties of the constructor among `elements`
+    /// (`constructor(public n: number)`), as
+    /// [`Self::predeclared_class_member_fields`] records them.
+    fn predeclared_parameter_properties(&mut self, elements: &[ClassElement<'_>]) -> Vec<Field> {
+        let mut fields = Vec::new();
+        for param in parameter_properties(elements) {
+            let (BindingPattern::BindingIdentifier(binding), Some(annotation)) =
+                (&param.pattern, &param.type_annotation)
+            else {
+                continue;
+            };
+            let Ok(annotated) = self.ts_type_to_hir(&annotation.type_annotation) else {
+                continue;
+            };
+            if matches!(self.ctx.krate.types.get(annotated), Some(Type::Function(_))) {
+                continue;
+            }
+            fields.push(Field {
+                name: self.intern_source_name(binding.name.as_str()),
+                ty: self.field_type_with_optional(annotated, param.optional),
+                visibility: Visibility::Public,
+                optional: false,
+                span: self.span(param.span.start, param.span.end),
+            });
+        }
+        fields
+    }
+}
+
+/// The parameters among the constructor's in `elements` that declare a field.
+fn parameter_properties<'a, 'b>(
+    elements: &'b [ClassElement<'a>],
+) -> impl Iterator<Item = &'b FormalParameter<'a>> {
+    elements
+        .iter()
+        .filter_map(|element| match element {
+            ClassElement::MethodDefinition(method)
+                if method.kind == MethodDefinitionKind::Constructor =>
+            {
+                Some(&method.value.params.items)
+            }
+            _ => None,
+        })
+        .flatten()
+        .filter(|param| param.accessibility.is_some() || param.readonly)
+}
+
+/// Append the fields of `more` that `fields` has no field of that name for.
+fn add_missing(fields: &mut Vec<Field>, more: Vec<Field>) {
+    for field in more {
+        if fields.iter().all(|known| known.name != field.name) {
+            fields.push(field);
+        }
+    }
+}
+
+/// The class `declaration` declares.
+fn class_of<'a, 'b>(declaration: &'b Declaration<'a>) -> Option<&'b Class<'a>> {
+    match declaration {
+        Declaration::ClassDeclaration(class) if !class.declare => Some(class),
+        _ => None,
+    }
+}
+
+/// The names the visited statements read, as values and as types.
+#[derive(Default)]
+struct NamesRead<'a> {
+    /// The names found.
+    names: HashSet<&'a str>,
+}
+
+impl<'a> Visit<'a> for NamesRead<'a> {
+    fn visit_identifier_reference(&mut self, reference: &IdentifierReference<'a>) {
+        self.names.insert(reference.name.as_str());
     }
 }

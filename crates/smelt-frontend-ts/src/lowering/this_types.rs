@@ -348,6 +348,7 @@ impl ModuleBuilder<'_> {
             None => self
                 .classes
                 .base_of_symbol(class)
+                .or_else(|| self.types.class_base_ahead(class))
                 .or_else(|| self.ctx.class_bases.get(&class))
                 .cloned(),
         }
@@ -382,12 +383,18 @@ impl ModuleBuilder<'_> {
         for _ in 0..64_u32 {
             let (name, class_args) = next?;
             let at_args = self.class_parameters_at(name, &class_args)?;
-            let predeclared = self.ctx.type_alias_fields.get(&name).and_then(|fields| {
-                let field = fields.iter().find(|field| field.name == method)?;
-                match self.ctx.krate.types.get(field.ty) {
-                    Some(Type::Function(function)) => Some(function.return_ty),
-                    _ => None,
-                }
+            // A class declared in a body is known to this module alone.
+            let predeclared = [
+                self.types.alias_fields(name),
+                self.ctx.type_alias_fields.get(&name),
+            ]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|field| field.name == method)
+            .find_map(|field| match self.ctx.krate.types.get(field.ty) {
+                Some(Type::Function(function)) => Some(function.return_ty),
+                _ => None,
             });
             if let Some(return_ty) = predeclared {
                 return Some(self.substitute_type_params(return_ty, &at_args));

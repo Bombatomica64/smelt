@@ -4810,7 +4810,7 @@ fn overload_through_barrel() -> TestResult {
     let program = verified_program("overload_through_barrel", &["partition.ts", "index.ts"])?;
     for line in [
         "fn split_active(list: SmeltList<Account>) -> (SmeltList<Account>, SmeltList<Account>)",
-        ": (SmeltList<Account>, SmeltList<Account>) = partition_",
+        ": (SmeltList<Account>, SmeltList<Account>) = partition(",
         ": (SmeltList<f64>, ",
     ] {
         ensure(
@@ -5065,10 +5065,10 @@ fn purry_folding() -> TestResult {
 /// the dictionary, and `Object.assign` onto an empty literal, a record literal
 /// and a dictionary, each of which gains the keys.
 ///
-/// Type preservation, on the same source: `plain` is the one
-/// empty record struct, `holder` is a struct whose `inner` field is that
-/// record, the literals `Object.assign` grows are record structs too (open
-/// records, `open_record_growth`), and the spread keeps the dictionary.
+/// Type preservation, on the same source: `plain` is the empty record struct,
+/// `holder` is a struct whose `inner` field is that record, the literals
+/// `Object.assign` grows are record structs too (open records,
+/// `open_record_growth`), and the spread keeps the dictionary.
 #[test]
 fn empty_object_literal() -> TestResult {
     let program = verified_program("empty_object_literal", &[])?;
@@ -5696,8 +5696,8 @@ fn erased_alias_record_literal() -> TestResult {
 fn assignment_narrows_optional() -> TestResult {
     let program = verified_program("assignment_narrows_optional", &[])?;
     for expected in [
-        "let mut words: Option<SmeltList<JsString>>",
-        "let mut list: Option<SmeltList<f64>>",
+        "let words: Option<SmeltList<JsString>>",
+        "let list: Option<SmeltList<f64>>",
         "fn local() -> JsString",
     ] {
         ensure(

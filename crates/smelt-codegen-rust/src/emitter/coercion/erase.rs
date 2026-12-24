@@ -993,19 +993,13 @@ impl FunctionEmitter<'_> {
                         self.virtual_method_storage_field_expr(target, target, field.name)?
                     {
                         self.erase_rendered(&value, field.ty)?
+                    } else if accessor {
+                        self.erase_rendered(&optional_read, field.ty)?
                     } else if self.is_reference_class_type(target) {
                         // Reading through `.0.borrow()` yields a `Ref` guard; the value
                         // must be cloned out rather than moved.
                         self.erase_rendered(
                             &field_place(field.name, &field_name)?.cloned_value(),
-                            field.ty,
-                        )?
-                    } else if accessor {
-                        self.erase_rendered(
-                            &RustExpr::atom(format!(
-                                "({})",
-                                crate::accessor_prelude::read_expr(&RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()))).delimited()
-                            )),
                             field.ty,
                         )?
                     } else {

@@ -305,28 +305,14 @@ impl ModuleBuilder<'_> {
         let Some(Expr { kind, ty, span }) = body.expr_at(expr).cloned() else {
             return expr;
         };
-        let mut looked_at = |arm| {
-            let throws = matches!(
-                body.expr_at(arm).map(|found| &found.kind),
-                Some(ExprKind::UnknownCast { value, .. })
-                    if matches!(
-                        body.expr_at(*value).map(|found| &found.kind),
-                        Some(ExprKind::PresentValue { .. })
-                    )
-            );
-            if throws {
-                self.asserted_read_or_absent(arm, body)
-            } else {
-                self.inspected_choice(body, arm)
-            }
-        };
         let kind = match kind {
             ExprKind::Conditional {
                 cond,
                 then_expr,
                 else_expr,
             } => {
-                let (then_seen, else_seen) = (looked_at(then_expr), looked_at(else_expr));
+                let then_seen = self.inspected_arm(body, then_expr);
+                let else_seen = self.inspected_arm(body, else_expr);
                 if (then_seen, else_seen) == (then_expr, else_expr) {
                     return expr;
                 }
@@ -337,7 +323,7 @@ impl ModuleBuilder<'_> {
                 }
             }
             ExprKind::OptionalCoalesce { optional, fallback } => {
-                let seen = looked_at(fallback);
+                let seen = self.inspected_arm(body, fallback);
                 if seen == fallback {
                     return expr;
                 }
@@ -346,11 +332,47 @@ impl ModuleBuilder<'_> {
                     fallback: seen,
                 }
             }
+            // The statements that bind an operand of the choice stay in front
+            // of it. The block is a new one: the caller may still use `expr`.
+            ExprKind::Block(block) => {
+                let Some(mut in_place) = body.block_at(block).cloned() else {
+                    return expr;
+                };
+                let Some(tail) = in_place.tail else {
+                    return expr;
+                };
+                let seen = self.inspected_arm(body, tail);
+                if seen == tail {
+                    return expr;
+                }
+                in_place.tail = Some(seen);
+                let copy = body.push_block(span);
+                body.blocks[copy.0 as usize] = in_place;
+                ExprKind::Block(copy)
+            }
             _ => return expr,
         };
         let ty =
             smelt_hir::type_normalize::rebuild_optional(&mut self.ctx.krate.types, ty, true, true);
         body.push_expr(Expr { kind, ty, span })
+    }
+
+    /// `arm`, one of the values a choice answers: optional where it is an
+    /// asserted read that would throw when absent.
+    fn inspected_arm(&mut self, body: &mut Body, arm: smelt_hir::ExprId) -> smelt_hir::ExprId {
+        let throws = matches!(
+            body.expr_at(arm).map(|found| &found.kind),
+            Some(ExprKind::UnknownCast { value, .. })
+                if matches!(
+                    body.expr_at(*value).map(|found| &found.kind),
+                    Some(ExprKind::PresentValue { .. })
+                )
+        );
+        if throws {
+            self.asserted_read_or_absent(arm, body)
+        } else {
+            self.inspected_choice(body, arm)
+        }
     }
 
     /// `found`, the search of `receiver` for `sought`, as it is for an asserted

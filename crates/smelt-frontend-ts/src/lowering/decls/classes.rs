@@ -167,7 +167,17 @@ impl ModuleBuilder<'_> {
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
-        self.class_declaration_named(class, None)
+        self.class_declaration_named(class, None, None)
+    }
+
+    /// [`Self::class_declaration`] for a class declared in `body`, whose
+    /// bindings its members may capture.
+    pub(in crate::lowering) fn class_declaration_in(
+        &mut self,
+        class: &oxc::ast::ast::Class<'_>,
+        body: &Body,
+    ) -> Result<smelt_hir::ItemId, SmeltError> {
+        self.class_declaration_named(class, None, Some(body))
     }
 
     /// [`Self::class_declaration`] for a class EXPRESSION that initializes a
@@ -178,11 +188,12 @@ impl ModuleBuilder<'_> {
     /// nominally. The name is passed to exactly this call, so a class
     /// expression nested deeper inside the same initializer still takes its
     /// synthetic anonymous name. A class DECLARATION always uses its own
-    /// identifier.
+    /// identifier. `enclosing` is the body the class is declared in, if any.
     pub(in crate::lowering) fn class_declaration_named(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
         binding_name: Option<&str>,
+        enclosing: Option<&Body>,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
         // Named classes use their source identifier; anonymous class expressions
         // fall back to a synthetic name so the class still registers and can be
@@ -334,6 +345,7 @@ impl ModuleBuilder<'_> {
                         class_name,
                         &type_params,
                         base_evaluation,
+                        enclosing,
                     )
                 } else {
                     None
@@ -510,7 +522,9 @@ impl ModuleBuilder<'_> {
                                 this.property_type_in_class(name, |builder| {
                                     builder.ts_type_to_hir(&annotation.type_annotation)
                                 })?
-                            } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name) {
+                            } else if let Some(ty) = Self::shell_field_type(shell.as_ref(), name)
+                                .or_else(|| this.field_type_ahead(class_name, name))
+                            {
                                 ty
                             } else if this.declaring_class()
                                 && let Some(value) = &property.value
@@ -1396,7 +1410,7 @@ impl ModuleBuilder<'_> {
         class: &oxc::ast::ast::Class<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let item = self.class_declaration(class)?;
+        let item = self.class_declaration_in(class, body)?;
         // A per-evaluation class expression evaluates to this evaluation's
         // statics frame, which is the class value (`decls::evaluation_statics`).
         // A named class expression's name is bound only inside its own body.
@@ -1503,6 +1517,37 @@ impl ModuleBuilder<'_> {
         if name == "Object" && !self.classes.contains(name) && !self.names_import_value(name) {
             return Ok((None, Vec::new()));
         }
+        // A modeled JavaScript host constructor (`Blob`, `File`, `ArrayBuffer`, the
+        // boxed primitive wrappers, …) is a legitimate base even though it is not a
+        // source-declared class: `smelt_stdlib::host_object` gives it a concrete
+        // constructed identity, so `class File extends Blob {}` resolves the same
+        // way the error/collection builtins below do. Keying on the shared registry
+        // covers modeled host constructors; the error and collection builtins below
+        // are a hard-coded name list kept alongside it.
+        let allowed_builtin = smelt_stdlib::host_object_by_class(name).is_some()
+            || smelt_stdlib::is_error_class_name(name)
+            || matches!(name, "Date" | "Map" | "ReadonlyMap" | "Set" | "ReadonlySet");
+        if !allowed_builtin
+            && !self.classes.contains(name)
+            && !self.names_import_value(name)
+            && !name.contains('.')
+        {
+            return Err(SmeltError::unsupported(
+                self.span(super_class.span().start, super_class.span().end),
+                format!("base class `{name}` is not declared"),
+            ));
+        }
+        let (base, args) = self.base_class_reference(name, heritage)?;
+        Ok((Some(base), args))
+    }
+
+    /// The class the clause `heritage`, spelled `name`, extends, and the type
+    /// arguments it gives it. The class need not be lowered yet.
+    pub(in crate::lowering) fn base_class_reference(
+        &mut self,
+        name: &str,
+        heritage: &oxc::ast::ast::ClassHeritage<'_>,
+    ) -> Result<(smelt_hir::Symbol, Vec<smelt_hir::TypeId>), SmeltError> {
         // An `extends` clause names a TYPE, so it resolves like every other type
         // reference in this module: through the module's import aliases and
         // through the crate rename map for a name two modules both declare.
@@ -1526,26 +1571,6 @@ impl ModuleBuilder<'_> {
             && let Item::Class(declared) = self.item_ref(item)
         {
             base = declared.name;
-        }
-        // A modeled JavaScript host constructor (`Blob`, `File`, `ArrayBuffer`, the
-        // boxed primitive wrappers, …) is a legitimate base even though it is not a
-        // source-declared class: `smelt_stdlib::host_object` gives it a concrete
-        // constructed identity, so `class File extends Blob {}` resolves the same
-        // way the error/collection builtins below do. Keying on the shared registry
-        // covers modeled host constructors; the error and collection builtins below
-        // are a hard-coded name list kept alongside it.
-        let allowed_builtin = smelt_stdlib::host_object_by_class(name).is_some()
-            || smelt_stdlib::is_error_class_name(name)
-            || matches!(name, "Date" | "Map" | "ReadonlyMap" | "Set" | "ReadonlySet");
-        if !allowed_builtin
-            && !self.classes.contains(name)
-            && !self.names_import_value(name)
-            && !name.contains('.')
-        {
-            return Err(SmeltError::unsupported(
-                self.span(super_class.span().start, super_class.span().end),
-                format!("base class `{name}` is not declared"),
-            ));
         }
         let mut args = heritage
             .type_arguments
@@ -1578,7 +1603,7 @@ impl ModuleBuilder<'_> {
         {
             args = completed;
         }
-        Ok((Some(base), args))
+        Ok((base, args))
     }
 }
 

@@ -14,8 +14,8 @@ reads, per source file:
 | Kind | Counted |
 | --- | --- |
 | values | every local of every function and closure: parameters, bindings, temporaries |
-| reads | every assignment of a property/element read: `Use` of a field/index place, `OptionalField`, `OptionalIndex`, `ListIndex`, `TupleIndex`, `DictGet`; classified by the type of the local it lands in |
-| calls | every `Call` terminator and every `ClosureCall`/`ClosureCallSpread` statement (lowering picks between the two by context: inside a guarded `try` a closure call is a terminator); classified by its result type and, for a call through a value, by the callee value's type (the worse wins). Statements counted since round 6 of TS7 parity phase 2 |
+| reads | every assignment of a property/element read: `Use` of a field/index place, `OptionalField`, `OptionalIndex`, `ListIndex`, `TupleIndex`, `DictGet`; classified by the type of the local it lands in. A declaration and a later assignment to the local count alike (since 2026-12-24) |
+| calls | every `Call` terminator and every `ClosureCall`/`ClosureCallSpread` statement (lowering picks between the two by context: inside a guarded `try` a closure call is a terminator); classified by its result type and, for a call through a value, by the callee value's type (the worse wins). Statements counted since round 6 of TS7 parity phase 2, and those that assign a local declared earlier since 2026-12-24 |
 
 Each entry is:
 
@@ -286,6 +286,27 @@ generic, a separate project.
   6787 -> 6783). No other program's record rose in hono, es-toolkit or remeda.
 - **Why the guarantee is preserved**: no value lost a type it had: the tuple type the predicate
   was read at was not its type. Any other rise still blocks.
+
+### Assignments count like declarations (2026-12-24)
+
+A change of what is counted, not a corrected expectation: no type changed.
+
+- **Old requirement**: a statement's read or call counted only in `Statement::Assign`, the form of a
+  declaration. `Statement::AssignPlace` to a local, the form of a later assignment, did not count.
+- **Evidence**: which of the two MIR holds depends on where a declaration is placed. #897 turns
+  `let req; req = create_request(..)` into `let req = create_request(..)`; eight erased calls of
+  hono's `body.test.ts` then entered the count although their types were the same before.
+- **New requirement**: both count (`Statement::assigned_local`). A value stored straight into a
+  field or an entry still does not.
+- **Accepted records** (erased, both numbers on main at 46b5331c6): es-toolkit
+  `src/compat/array/reduce.ts` and `reduceRight.ts` calls 0 -> 1, `src/function/flow.ts` calls
+  1 -> 2, `src/function/retry.ts` reads 2 -> 3; remeda `src/pipe.ts` calls 3 -> 4; hono
+  `src/router/trie-router/node.test.ts` reads 396 -> 397, `src/utils/body.test.ts` calls 57 -> 65.
+  The examples' and Python baselines hold no erased count that moves. The three library baselines
+  were re-snapshotted whole at that commit, so records that main had already lowered are tightened
+  too.
+- **Why the guarantee is preserved**: the count only gains entries. The generated crates are
+  byte-identical, and no count of any program falls.
 
 | Baseline | Corpus | CI |
 | --- | --- | --- |

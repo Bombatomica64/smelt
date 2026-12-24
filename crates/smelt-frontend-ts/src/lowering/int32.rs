@@ -871,7 +871,8 @@ impl ModuleBuilder<'_> {
         unary: &oxc::ast::ast::UnaryExpression<'_>,
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
-        let operand = self.expression(&unary.argument, body)?;
+        let argument = self.expression(&unary.argument, body)?;
+        let operand = self.negated_operand(argument, body);
         let span = self.span(unary.span.start, unary.span.end);
         if let Some(not) = self.bigint_bitwise_not(operand, span, body) {
             return Ok(not);

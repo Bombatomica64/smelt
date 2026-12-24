@@ -498,6 +498,13 @@ impl FunctionEmitter<'_> {
         source_ty: TypeId,
         operand_expr: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
+        // A generated union at `bool` is its truthiness (`on && id` as a
+        // condition), and no `SmeltUnknown` for the extraction below to match.
+        if self.mir.types.get(target) == Some(&Type::Bool)
+            && self.concrete_union_members(source_ty).is_some()
+        {
+            return self.value_truthy_expr(operand_expr, source_ty);
+        }
         if matches!(
             self.mir.types.get(self.operand_ty(operand)?),
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
@@ -650,7 +657,8 @@ impl FunctionEmitter<'_> {
                 "SmeltList::from(vec![{}])",
                 self.value_at_type_in(operand, *target_item, scope)?
                     .delimited()
-            )));
+            ))
+            .smelt_list());
         }
         if let (Some(Type::Function(source)), Some(Type::Function(target_function))) = (
             self.mir.types.get(self.operand_ty(operand)?),
@@ -867,7 +875,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some(RustExpr::atom(format!(
                 "SmeltList::new({view}.into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())",
                 view = view.tight()
-            ))));
+            )).smelt_list()));
         }
         Ok(None)
     }
@@ -1568,7 +1576,8 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "SmeltList::from(vec![{item_text}])",
                 item_text = item_text.delimited()
-            )));
+            ))
+            .smelt_list());
         }
         if let (Some(Type::List(source_item)), Some(Type::Tuple(target_items))) =
             (self.mir.types.get(source), self.mir.types.get(target))
