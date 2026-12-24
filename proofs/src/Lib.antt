@@ -6,6 +6,7 @@ pub mod Cases
 pub mod Closure
 pub mod Complete
 pub mod Cycle
+pub mod Default
 pub mod Differ
 pub mod Fact
 pub mod Flow

@@ -61,6 +61,7 @@ mod unchecked_params;
 mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
+mod unset_fields;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},

@@ -1,0 +1,11 @@
+n,n,undefined,false,false,false,true false,true,true,false 1 1 undefined no true 0 true undefined gone none
+undefined undefined
+true true undefined
+unset
+false false object
+set
+true
+true TypeError: Cannot set properties of undefined (setting 'n')
+TypeError: Cannot read properties of undefined (reading 'add') 0
+y,y,object,true,true,true,false true,false,false,false 4 4 4 n4 4 false object here some
+4 true

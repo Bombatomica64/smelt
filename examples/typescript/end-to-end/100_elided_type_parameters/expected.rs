@@ -5725,11 +5725,12 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Cell<T>
 
 impl<Carried: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Pair<Carried> {
     fn new(value: Carried, path: JsString) -> Self {
-    let mut this: Self = Pair { left: Default::default(), right: Default::default(), _smelt_phantom: ::std::marker::PhantomData };
+    let this: Pair<Carried>;
+    let _smelt_tmp_5: Cell<Carried>;
     let _smelt_tmp_3: Cell<Carried> = Cell::new(value);
-    this.left = _smelt_tmp_3;
+    _smelt_tmp_5 = _smelt_tmp_3;
     let _smelt_tmp_4: Route = Route::new(path);
-    this.right = _smelt_tmp_4;
+    this = Pair { left: _smelt_tmp_5, right: _smelt_tmp_4, _smelt_phantom: ::std::marker::PhantomData };
     return this;
     }
     fn carried(&self) -> Carried {

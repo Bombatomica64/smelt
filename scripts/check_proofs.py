@@ -41,10 +41,11 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles")
+CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
+STORAGES = ("plain", "option")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 CAPTURE_ANSWERS = ("copied", "shared")
@@ -230,6 +231,23 @@ def render_cycle(case):
 
     return (f"collection {items(edges)} {items([str(number) for _, number in members])} "
             f"{numbers[case['type']]} ≡ {case['answer']}")
+
+
+def render_default(case):
+    """The AnTT type of one case of defaults.json."""
+    only_keys(case, ("name", "finished", "fields", "field", "answer"))
+    if case["answer"] not in STORAGES:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    if case["field"] not in case["fields"]:
+        raise CaseError("the field asked about is not one of the case's")
+    place = {name: at for at, name in enumerate(case["finished"])}
+    if len(place) != len(case["finished"]):
+        raise CaseError("a record finishes twice")
+    source, made = case["field"]
+    if not {source, *made} <= place.keys():
+        raise CaseError("a record of the field does not finish")
+    numbers = ", ".join(str(place[name]) for name in made)
+    return f"storage (field {place[source]} [ {numbers} ]) ≡ Default.{case['answer']}"
 
 
 def positions(entry):
@@ -420,6 +438,8 @@ from smelt.Captures use capture, copied, other, shared, start
 use smelt.Captures
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
+from smelt.Default use field, storage
+use smelt.Default
 from smelt.Differ use apart, cuts, shrinks, steps, walked
 use smelt.Differ
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
@@ -437,17 +457,17 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Differ.runs Int32.runs Integers.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
-             ("cycle", cycles, render_cycle))
+             ("cycle", cycles, render_cycle), ("default", defaults, render_default))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -467,6 +487,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles):
     missing = set(COLLECTIONS) - {case["answer"] for case in cycles}
     if missing:
         raise CaseError(f"no cycle case expects {sorted(missing)}")
+    missing = set(STORAGES) - {case["answer"] for case in defaults}
+    if missing:
+        raise CaseError(f"no default case expects {sorted(missing)}")
     return "\n".join(text)
 
 

@@ -62,6 +62,8 @@ pub mod language_view;
 /// C3 method resolution order over class bases.
 pub mod mro;
 pub mod record_views;
+/// The records a value cannot be without.
+mod required_records;
 /// Calls whose callee settles statically at the call site.
 pub mod static_calls;
 /// Symbol interning and original-name tracking.
@@ -124,6 +126,7 @@ pub use krate::{
     CONSOLE_LOG_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate, Import, Language, Module, PANIC_THROW_SYMBOL,
     PlannedTest, SourceFile, TestPlan, TestScope,
 };
+pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.
 pub use smelt_stdlib::TypedArrayElement;
