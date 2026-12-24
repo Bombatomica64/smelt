@@ -490,6 +490,7 @@ impl ModuleBuilder<'_> {
         let mut passed = Vec::with_capacity(call_args.len());
         // `args` keeps the positional arguments only; `__init__` takes them all.
         let mut by_parameter = keyword_call.map(|written| self.member_call_args(written, init, body)).transpose()?.unwrap_or_default().into_iter();
+        let mut declared = self.parameter_types(init).into_iter();
         for arg in call_args {
             if matches!(arg, Expr::Starred(_)) {
                 return Err(SmeltError::unsupported(
@@ -514,7 +515,8 @@ impl ModuleBuilder<'_> {
                 local
             };
             packed_reads.push(body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
-            passed.push(body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
+            let given = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
+            passed.push(declared.next().map_or(Ok(given), |slot| self.float_at_slot(given, slot, body))?);
         }
         let packed = body.push_expr(HirExpr { kind: ExprKind::PyExceptionArgsNew { args: packed_reads }, ty: args_ty, span });
         let mut args = vec![packed];
