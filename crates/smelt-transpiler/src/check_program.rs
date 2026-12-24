@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::manifest::ManifestSource;
+use crate::manifest::{ManifestSource, canonical_path, source_index};
 use crate::source_files::SourceLang;
 
 /// The resolved module graph of one run, over its sources.
@@ -37,18 +37,16 @@ pub(crate) struct ModuleGraph<'run> {
     /// Every source, in dependency order.
     sources: &'run [&'run ManifestSource],
     /// Source index by canonical path.
-    by_path: HashMap<PathBuf, usize>,
+    by_path: HashMap<&'run Path, usize>,
 }
 
 impl<'run> ModuleGraph<'run> {
     /// The graph of `sources`.
     pub(crate) fn new(sources: &'run [&'run ManifestSource]) -> Self {
-        let by_path = sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| (canonical(&source.path), index))
-            .collect();
-        Self { sources, by_path }
+        Self {
+            sources,
+            by_path: source_index(sources),
+        }
     }
 
     /// Every source.
@@ -56,10 +54,10 @@ impl<'run> ModuleGraph<'run> {
         self.sources
     }
 
-    /// The source a resolved edge's target is.
+    /// The source whose canonical path is `target`, as a resolved edge names it.
     fn source_at(&self, target: &Path) -> Option<&'run ManifestSource> {
         self.by_path
-            .get(&canonical(target))
+            .get(target)
             .and_then(|index| self.sources.get(*index))
             .copied()
     }
@@ -67,13 +65,14 @@ impl<'run> ModuleGraph<'run> {
     /// Whether `importer` (a source path as the checker reports it) has an
     /// import of `specifier` that Smelt resolved.
     pub(crate) fn resolved_specifier(&self, importer: &Path, specifier: &str) -> bool {
-        self.source_at(importer).is_some_and(|source| {
-            source
-                .resolved_imports
-                .iter()
-                .chain(&source.excluded_targets)
-                .any(|edge| edge.specifier == specifier)
-        })
+        self.source_at(&canonical_path(importer))
+            .is_some_and(|source| {
+                source
+                    .resolved_imports
+                    .iter()
+                    .chain(&source.excluded_targets)
+                    .any(|edge| edge.specifier == specifier)
+            })
     }
 
     /// The modules of `provider` language that a source of the other language
@@ -103,10 +102,10 @@ impl<'run> ModuleGraph<'run> {
         let mut wanted = vec![false; self.sources.len()];
         let mut pending = roots
             .iter()
-            .map(|root| canonical(&root.path))
+            .map(|root| root.canonical.as_path())
             .collect::<Vec<_>>();
         while let Some(path) = pending.pop() {
-            let Some(&index) = self.by_path.get(&path) else {
+            let Some(&index) = self.by_path.get(path) else {
                 continue;
             };
             let Some(seen) = wanted.get_mut(index) else {
@@ -117,12 +116,7 @@ impl<'run> ModuleGraph<'run> {
             }
             *seen = true;
             if let Some(source) = self.sources.get(index) {
-                pending.extend(
-                    source
-                        .dependencies
-                        .iter()
-                        .map(|dependency| canonical(dependency)),
-                );
+                pending.extend(source.dependencies.iter().map(PathBuf::as_path));
             }
         }
         self.sources
@@ -172,14 +166,14 @@ pub(crate) struct CrossLanguageStubs {
 }
 
 impl CrossLanguageStubs {
-    /// Record the `.d.ts` of the Python module at `provider`.
-    pub(crate) fn add_typescript(&mut self, provider: &Path, text: String) {
-        self.typescript.insert(canonical(provider), text);
+    /// Record the `.d.ts` of the Python module `provider`.
+    pub(crate) fn add_typescript(&mut self, provider: &ManifestSource, text: String) {
+        self.typescript.insert(provider.canonical.clone(), text);
     }
 
-    /// Record the `.pyi` of the TypeScript module at `provider`.
-    pub(crate) fn add_python(&mut self, provider: &Path, text: String) {
-        self.python.insert(canonical(provider), text);
+    /// Record the `.pyi` of the TypeScript module `provider`.
+    pub(crate) fn add_python(&mut self, provider: &ManifestSource, text: String) {
+        self.python.insert(provider.canonical.clone(), text);
     }
 
     /// The `.d.ts` stubs, each as a checker input at the path a TypeScript
@@ -229,7 +223,7 @@ fn stub_path(provider: &Path, extension: &str, package_entry: &str) -> PathBuf {
 /// `real/src/x.ts`, and the two copies' types did not meet. The name the
 /// facts are filed under stays the spelled path ([`SourceInput::new`]).
 pub(crate) fn checker_location(source: &ManifestSource) -> PathBuf {
-    let absolute = canonical(&source.path);
+    let absolute = source.canonical.clone();
     if source.lang != SourceLang::TypeScript {
         return absolute;
     }
@@ -244,12 +238,6 @@ pub(crate) fn checker_location(source: &ManifestSource) -> PathBuf {
         _ => return absolute,
     };
     absolute.with_extension(swapped)
-}
-
-/// `path` canonicalized when it exists, made absolute otherwise.
-fn canonical(path: &Path) -> PathBuf {
-    path.canonicalize()
-        .unwrap_or_else(|_| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()))
 }
 
 /// Whether `specifier` is bare (a package name), not relative or absolute.
@@ -297,12 +285,12 @@ pub(crate) fn typescript_program(
         .iter()
         .flat_map(|importer| &importer.excluded_targets)
     {
-        let target = canonical(&edge.target);
+        let target = &edge.target;
         let is_typescript = SourceLang::from_path(&target.display().to_string())
             .is_ok_and(SourceLang::is_typescript);
         if is_typescript
-            && !excluded.contains(&target)
-            && let Ok(text) = std::fs::read_to_string(&target)
+            && !excluded.contains(target)
+            && let Ok(text) = std::fs::read_to_string(target)
         {
             declarations.push(smelt_ts_types::SourceInput::new(
                 target.display().to_string(),
@@ -344,7 +332,7 @@ pub(crate) fn typescript_program(
         {
             module_paths
                 .entry(edge.specifier.clone())
-                .or_insert_with(|| canonical(&edge.target).display().to_string());
+                .or_insert_with(|| edge.target.display().to_string());
         }
         for edge in importer
             .resolved_imports
@@ -356,7 +344,7 @@ pub(crate) fn typescript_program(
             };
             let location = match Language::of(target.lang) {
                 Language::TypeScript => checker_location(target),
-                Language::Python => stub_path(&canonical(&target.path), "d.ts", "index"),
+                Language::Python => stub_path(&target.canonical, "d.ts", "index"),
             };
             module_paths
                 .entry(edge.specifier.clone())

@@ -28,7 +28,7 @@ case "${1:-}" in
     python3 scripts/check_clippy_ratchet.py --baseline blocker-logs/clippy-baseline.json \
       --messages "$messages" --cargo-status "$status"
     python3 scripts/check_source_rules.py
-    cargo test
+    cargo test --workspace
     exit
     ;;
   *)

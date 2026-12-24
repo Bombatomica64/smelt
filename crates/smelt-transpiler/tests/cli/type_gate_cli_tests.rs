@@ -19,7 +19,7 @@ fn project(dir: &Path, entry: &str, source: &str, extra: &str) -> TestResult {
     fs::write(
         dir.join("Smelt.toml"),
         format!(
-            "[project]\nname = \"gate\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/{entry}\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"gate\"\nbuild = false\n\n[runtime]\nclone-strategy = \"aggressive\"\n{extra}"
+            "[project]\nname = \"gate\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/{entry}\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"gate\"\nbuild = false\n{extra}"
         ),
     )?;
     Ok(())

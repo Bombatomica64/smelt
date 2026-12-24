@@ -9,6 +9,9 @@ use crate::{LocalId, Mir, MirFunction, Operand, Place, ReadMut, Rvalue, Statemen
 use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
+mod append_in_place;
+mod captured_operands;
+mod decided_branch;
 mod dict_default_insert_elision;
 mod dict_entry_mutation;
 mod dict_entry_update;
@@ -19,6 +22,7 @@ pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
 mod list_ascending_fill;
 mod list_copy_elision;
+mod method_walk_bound;
 mod move_on_last_use;
 mod present_once;
 mod proven_unwrap;
@@ -27,6 +31,9 @@ pub mod shared_locals;
 mod temp_copy_forwarding;
 mod unobserved_receiver_bind;
 
+pub use append_in_place::AppendInPlace;
+pub use captured_operands::CapturedOperands;
+pub use decided_branch::DecidedBranch;
 pub use dict_default_insert_elision::DictDefaultInsertElision;
 pub use dict_entry_mutation::DictEntryInPlaceMutation;
 pub use dict_entry_update::DictEntryUpdate;
@@ -37,6 +44,7 @@ pub use integer_range::IntegerRange;
 pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
+pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
@@ -59,8 +67,8 @@ pub trait Pass {
         std::any::type_name::<Self>()
     }
 
-    /// Whether codegen needs this pass's rewrite to emit Rust that compiles,
-    /// so [`try_optimize_limited`] never leaves it out.
+    /// Whether a program can fail to compile or behave otherwise than its source
+    /// without this pass, so [`try_optimize_limited`] never leaves it out.
     fn is_required(&self) -> bool {
         false
     }
@@ -135,6 +143,7 @@ impl Pass for CopyPropagation {
 /// The passes [`optimize`] re-runs until a whole round changes nothing.
 fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     vec![
+        Box::<DecidedBranch>::default(),
         Box::<CopyPropagation>::default(),
         Box::<MoveOnLastUse>::default(),
         Box::<LetTempElision>::default(),
@@ -149,9 +158,15 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     ]
 }
 
-/// Optimizes the MIR: [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as
-/// the source wrote them, the fixpoint passes until a round changes nothing, then
-/// [`IntegerRange`] once.
+/// Optimizes the MIR.
+///
+/// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
+/// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
+/// them, the fixpoint passes until a round changes nothing, then
+/// [`AppendInPlace`], [`IntegerRange`] and [`CapturedOperands`] once each.
+///
+/// [`AppendInPlace`] reads the settled shape of a text append, and splits a
+/// store in two where the fixpoint passes only remove statements.
 ///
 /// The ordering is structural: [`IntegerRange`] is not a [`Pass`], so putting it
 /// into the fixpoint is a type error. It reasons about the final shape of every
@@ -222,6 +237,17 @@ impl PassBudget {
         self.limit.is_some_and(|limit| self.applied.len() >= limit)
     }
 
+    /// Runs `pass`: a required one always, an optional one unless the budget is
+    /// spent. Returns whether it changed the MIR.
+    fn run_pass(&mut self, mir: &mut Mir, pass: &dyn Pass) -> Result<bool, OptimizeError> {
+        let run = |program: &mut Mir| pass.run(program);
+        if pass.is_required() {
+            run_checked(mir, pass.name(), run)
+        } else {
+            self.run(mir, pass.name(), run)
+        }
+    }
+
     /// Runs one optional pass, unless the budget is spent. Returns whether it
     /// changed the MIR.
     fn run(
@@ -259,12 +285,13 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     check_after(mir, "lowering")?;
     // Part of what the MIR means, not an optimization, so no budget skips it.
     run_checked(mir, "int_bools", crate::int_bools::settle)?;
-    budget.run(mir, ProvenUnwrap.name(), |program| {
-        ProvenUnwrap.run(program)
-    })?;
-    budget.run(mir, PresentOnce.name(), |program| PresentOnce.run(program))?;
+    budget.run_pass(mir, &MethodWalkBound)?;
+    budget.run_pass(mir, &ProvenUnwrap)?;
+    budget.run_pass(mir, &PresentOnce)?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
+    budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
+    budget.run_pass(mir, &CapturedOperands)?;
     Ok(())
 }
 
@@ -279,12 +306,7 @@ fn run_fixpoint(
     for _ in 0..MAX_OPTIMIZE_ROUNDS {
         changing.clear();
         for pass in passes {
-            let run = |program: &mut Mir| pass.run(program);
-            let changed = if pass.is_required() {
-                run_checked(mir, pass.name(), run)?
-            } else {
-                budget.run(mir, pass.name(), run)?
-            };
+            let changed = budget.run_pass(mir, pass.as_ref())?;
             if changed {
                 changing.push(pass.name());
             }
