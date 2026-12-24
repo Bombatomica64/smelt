@@ -336,10 +336,10 @@ fn check<W: Walked>(mut walked: W, actions: &[Action]) -> Result<(), TestCaseErr
                 let (place, from, at) = &mut loops[index];
                 let expected = specified.step(place);
                 let position = walked.next(*from);
-                let found = if position != usize::MAX {
-                    walked.read(position)
-                } else {
+                let found = if position == usize::MAX {
                     None
+                } else {
+                    walked.read(position)
                 };
                 prop_assert_eq!(found, expected, "step of loop {} at turn {}", index, turn);
                 if found.is_some() {
