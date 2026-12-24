@@ -174,6 +174,10 @@ fn a_print_nobody_reads_raises_when_it_must_write() -> TestResult {
             "the first print did not fail\ncaught [Errno 32] Broken pipe\nafter\n",
         ),
         ("print_closed_flush", ""),
+        (
+            "print_closed_keywords",
+            "end: BrokenPipeError [Errno 32] Broken pipe\nflush: BrokenPipeError [Errno 32] Broken pipe\n",
+        ),
     ] {
         if python_runs_corpus() {
             let script = python_fixtures()?.join(format!("{name}.py"));

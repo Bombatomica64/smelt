@@ -589,9 +589,12 @@ impl FunctionEmitter<'_> {
         let from_message = match self.mir.types.get(ty) {
             Some(Type::String) => RustExpr::chain("JsString::from(__smelt_error.as_str())"),
             Some(Type::PyStr) => RustExpr::path("__smelt_error"),
-            // A panic is an error the runtime raised without a Python class.
             _ if self.is_py_exception_type(ty) => {
-                RustExpr::atom("SmeltPyException::from_message(__smelt_error)")
+                return Ok(FailingArm {
+                    pattern: "Err(__smelt_panic)".to_owned(),
+                    message: String::new(),
+                    caught: RustExpr::atom("SmeltPyException::from_panic(&*__smelt_panic)"),
+                });
             }
             Some(Type::Unknown) => {
                 return Ok(FailingArm {

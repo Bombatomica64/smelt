@@ -29,6 +29,16 @@ struct SmeltPyException {
     instance: Option<::std::rc::Rc<dyn SmeltPyExceptionObject>>,
 }
 
+// @smelt:if panic_route
+//~ A panic payload is `Send` and an exception is not, so it waits here for the
+//~ `except` that catches the panic, like `SMELT_PANIC_VALUE`.
+thread_local! {
+    /// The Python exception the last panic-routed error was, if it was one.
+    static SMELT_PANIC_EXCEPTION: ::std::cell::RefCell<Option<SmeltPyException>> = const { ::std::cell::RefCell::new(None) };
+}
+fn smelt_park_exception(error: &(dyn ::std::error::Error + 'static)) { SMELT_PANIC_EXCEPTION.with(|parked| parked.replace(error.downcast_ref::<SmeltPyException>().cloned())); }
+// @smelt:end
+
 /// An instance of a user exception class: a generated class handle whose
 /// class derives from a builtin exception class.
 //~ The generated crate implements it for every exception class from the class's
@@ -108,8 +118,17 @@ impl SmeltPyException {
         error.downcast_ref::<Self>().cloned().unwrap_or_else(|| Self::from_message(error.to_string()))
     }
 
-    //~ The exception a caught panic carries: an error the runtime raised
-    //~ without a Python class, whose one argument is the panic's message.
+// @smelt:if panic_route
+    //~ The exception a caught panic carries: the one a `raise` parked, or for
+    //~ an error the runtime raised without a Python class its message.
+    fn from_panic(panic: &(dyn ::std::any::Any + Send)) -> Self {
+        let parked = SMELT_PANIC_EXCEPTION.with(::std::cell::RefCell::take);
+        parked.filter(|_| panic.is::<SmeltPanic>()).unwrap_or_else(|| Self::from_message(smelt_panic_message(panic)))
+    }
+// @smelt:end
+
+    //~ An error the runtime raised without a Python class, whose one argument
+    //~ is its message.
     fn from_message(text: String) -> Self {
         let repr = text.py_repr();
         Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None }

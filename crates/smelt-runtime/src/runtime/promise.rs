@@ -413,6 +413,9 @@ fn smelt_promise_body<T: 'static>(body: ::std::pin::Pin<Box<dyn ::std::future::F
         let polled = { let _armed = SmeltBodyCatch; ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| inner.as_mut().poll(cx))) };
         match polled {
             Ok(poll) => poll,
+// @smelt:if py_exception
+            Err(panic) if panic.is::<SmeltPanic>() && SMELT_PANIC_EXCEPTION.with(|parked| parked.borrow().is_some()) => ::std::task::Poll::Ready(Err(SmeltPyException::from_panic(&*panic).into_error())),
+// @smelt:end
             Err(panic) if panic.downcast_ref::<SmeltPanic>().is_some() => ::std::task::Poll::Ready(Err(smelt_throw(smelt_panic_error_value(&*panic)))),
             Err(panic) => ::std::panic::resume_unwind(panic),
         }
