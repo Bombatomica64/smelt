@@ -27,24 +27,15 @@ pub fn reachable_blocks(blocks: &[BasicBlock], entry: BlockId) -> HashSet<BlockI
 /// `avoided`; `entry` itself always is.
 fn reached_avoiding(blocks: &[BasicBlock], entry: BlockId, avoided: Option<BlockId>) -> Vec<bool> {
     let mut reached = vec![false; blocks.len()];
-    let mut pending = Vec::new();
-    let mut enter = |target: BlockId, pending: &mut Vec<BlockId>| {
-        if let Some(seen) = reached.get_mut(target.index())
-            && !*seen
-        {
-            *seen = true;
-            pending.push(target);
-        }
-    };
-    enter(entry, &mut pending);
+    let mut pending = vec![entry];
     while let Some(id) = pending.pop() {
-        for target in blocks
-            .get(id.index())
-            .map_or_default(successors_with_yields)
-        {
-            if Some(target) != avoided {
-                enter(target, &mut pending);
-            }
+        let (Some(seen), Some(block)) = (reached.get_mut(id.index()), blocks.get(id.index()))
+        else {
+            continue;
+        };
+        if !std::mem::replace(seen, true) {
+            let targets = successors_with_yields(block).into_iter();
+            pending.extend(targets.filter(|target| Some(*target) != avoided));
         }
     }
     reached
