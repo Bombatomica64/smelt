@@ -472,9 +472,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 } else {
                     self.class_layout(class).field(field).is_some_and(shadows)
                 };
-            if !instance_storage_shadows {
-                return Some((class.name, index));
-            }
+            // The field is the nearest property then, whatever a base declares.
+            return (!instance_storage_shadows).then_some((class.name, index));
         }
         // The bases in order (the base chain under single inheritance). A
         // base no interned type names is not searched, as when the search

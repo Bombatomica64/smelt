@@ -92,6 +92,24 @@ impl ModuleBuilder<'_> {
         Ok(names)
     }
 
+    /// The type a setter takes: its one parameter's annotation, or what
+    /// TypeScript infers for it from the getter beside it.
+    pub(in crate::lowering) fn setter_value_type(
+        &mut self,
+        method: &oxc::ast::ast::MethodDefinition<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let Some(value) = method.value.params.items.first() else {
+            return Ok(self.erase(ErasureReason::MissingAnnotation));
+        };
+        if let Some(annotation) = &value.type_annotation {
+            return self.ts_type_to_hir(&annotation.type_annotation);
+        }
+        let span = value.pattern.span();
+        Ok(self
+            .checker_binding_type(span.start, span.end)
+            .unwrap_or_else(|| self.erase(ErasureReason::MissingAnnotation)))
+    }
+
     /// Whether an ABSTRACT method is lowered as a method with a throwing body
     /// that its implementations override, rather than as a virtual slot (a
     /// stored callable each subclass fills).

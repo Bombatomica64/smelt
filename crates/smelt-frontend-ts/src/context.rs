@@ -477,6 +477,9 @@ pub struct HirCtx {
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
     own_method_fields: crate::OwnMethodFields,
+    /// The abstract members subclasses answer another way than they are
+    /// declared, decided with [`Self::own_method_fields`].
+    abstract_members: crate::AbstractMembers,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -828,6 +831,7 @@ impl HirCtx {
             exported_literals: crate::lowering::ExportedLiterals::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
+            abstract_members: crate::AbstractMembers::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -931,11 +935,13 @@ impl HirCtx {
         facts: Option<&smelt_ts_model::TsTypeFacts>,
     ) {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
+        self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as
-    /// methods into methods at the same spans, before lowering.
+    /// methods into methods at the same spans, and the abstract members a
+    /// subclass answers another way, before lowering.
     pub(crate) fn rewrite_own_method_fields<'a>(
         &self,
         program: &mut oxc::ast::ast::Program<'a>,
@@ -943,6 +949,7 @@ impl HirCtx {
         path: &str,
     ) {
         self.own_method_fields.rewrite(program, allocator, path);
+        self.abstract_members.rewrite(program, allocator, path);
     }
 
     /// Whether the member declared at `start` in `path` is an arrow field
