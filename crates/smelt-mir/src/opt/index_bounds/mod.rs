@@ -99,8 +99,10 @@ impl InBoundsReads {
                 &mut function.blocks,
                 function.entry,
                 types,
-                confined_of(BodyKey::Function(function.id)),
-                HashSet::new(),
+                Reach {
+                    confined: confined_of(BodyKey::Function(function.id)),
+                    captured: HashSet::new(),
+                },
             );
         }
         for closure in closures.iter_mut() {
@@ -112,30 +114,38 @@ impl InBoundsReads {
                 &mut closure.blocks,
                 closure.entry,
                 types,
-                confined_of(BodyKey::Closure(closure.id)),
-                closure
-                    .captures
-                    .iter()
-                    .filter_map(|capture| capture.target_local)
-                    .collect(),
+                Reach {
+                    confined: confined_of(BodyKey::Closure(closure.id)),
+                    captured: closure
+                        .captures
+                        .iter()
+                        .filter_map(|capture| capture.target_local)
+                        .collect(),
+                },
             );
         }
         marked
     }
 }
 
-/// Analyses and marks one body. `confined` are the lists only reachable
-/// through their own name (`list_escape`), `captured` the locals it shares with
-/// the body that made it.
+/// What code outside a body can do to its locals.
+struct Reach {
+    /// Lists only reachable through their own name (`list_escape`).
+    confined: HashSet<LocalId>,
+    /// Locals a closure shares, so any call may write them.
+    captured: HashSet<LocalId>,
+}
+
+/// Analyses and marks one body. `reach` holds the captures the body takes from
+/// the one that made it; [`Vars::new`] adds those of the closures it makes.
 fn mark_body(
     locals: &[LocalDecl],
     blocks: &mut [BasicBlock],
     entry: BlockId,
     types: &TypeInterner,
-    confined: HashSet<LocalId>,
-    captured: HashSet<LocalId>,
+    reach: Reach,
 ) -> bool {
-    let vars = Vars::new(locals, blocks, types, confined, captured);
+    let vars = Vars::new(locals, blocks, types, reach);
     if vars.is_empty() {
         return false;
     }
