@@ -829,7 +829,7 @@ fn main() {
     _smelt_tmp_15 = routes.len();
     _smelt_tmp_16 = i < _smelt_tmp_15;
     if !(_smelt_tmp_16) { break; }
-    __smelt_spread = routes.get(i).cloned().unwrap_or_else(|| (JsString::new(), JsString::new(), 0.0));
+    __smelt_spread = routes[i].clone();
     let _smelt_tmp_17: JsString = record(__smelt_spread.0.clone(), __smelt_spread.1.clone(), __smelt_spread.2);
     let _ = { println!("{}", _smelt_tmp_17); };
     i = i + 1;

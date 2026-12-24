@@ -36,7 +36,7 @@ fn longest (FuncId(1)) -> Float
     %6 = copy %4 < move %5
     switch move %6 ? bb2 : bb4
   bb2:
-    %2 = copy %3[copy %4]
+    %2 = copy %3[copy %4]!inb
     %7 = present copy %0[copy %2] else "Cannot read properties of undefined (reading 'length')"
     %8 = len move %7
     %1 = numeric_max move %1, move %8

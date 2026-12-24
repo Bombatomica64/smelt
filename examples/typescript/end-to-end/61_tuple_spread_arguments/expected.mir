@@ -102,7 +102,7 @@ fn main (FuncId(4)) -> None
     %16 = copy %1 < move %15
     switch move %16 ? bb2 : bb4
   bb2:
-    %2 = copy %0[copy %1]
+    %2 = copy %0[copy %1]!inb
     %17 = call fn0(copy %2[0], copy %2[1], copy %2[2]) -> bb5
   bb3:
     %1 = move %1 + 1
