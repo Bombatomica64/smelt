@@ -432,8 +432,18 @@ impl RuntimeDemand {
                 self.add(Need::Typeof);
             }
             // A collection or array iterator is a generator (`smelt_live_iterator`).
-            Rvalue::CollectionIterator { .. } | Rvalue::ListIterator { .. } => {
+            Rvalue::CollectionIterator { checked, .. } => {
                 self.add(Need::IteratorResult);
+                if *checked {
+                    self.add(Need::PyWalk);
+                }
+            }
+            Rvalue::ListIterator { .. } => {
+                self.add(Need::IteratorResult);
+            }
+            // A step that raises when the walked `dict` or `set` changed size.
+            Rvalue::CheckedCollectionNext { .. } => {
+                self.add(Need::PyWalk);
             }
             Rvalue::DefineProperties { .. } => {
                 self.add(Need::DefineProperties);
@@ -718,7 +728,8 @@ impl RuntimeDemand {
             | Rvalue::DictCopy { .. }
             | Rvalue::RecordSpread { .. }
             | Rvalue::DictProjection { .. }
-            | Rvalue::CollectionLen { .. }
+            | Rvalue::WalkGoesOn { .. }
+            | Rvalue::CollectionNext { .. }
             | Rvalue::CollectionAt { .. }
             | Rvalue::StringChars { .. }
             | Rvalue::PyStrByteLen { .. }

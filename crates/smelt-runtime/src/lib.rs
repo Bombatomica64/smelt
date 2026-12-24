@@ -160,6 +160,8 @@ mod runtime {
     include!("runtime/py_collections.rs");
     include!("runtime/regexp.rs");
     include!("runtime/regexp_match.rs");
+    include!("runtime/slots.rs");
+    include!("runtime/py_walk.rs");
     include!("runtime/sqlite.rs");
     include!("runtime/string_to_number.rs");
     include!("runtime/strings.rs");
@@ -204,5 +206,19 @@ mod runtime {
         use super::*;
 
         include!("runtime_properties.rs");
+    }
+    /// Loops over a collection that changes while they run, in the same scope.
+    #[cfg(test)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        clippy::indexing_slicing,
+        reason = "the keys are small whole numbers, and a bad index is a failed test"
+    )]
+    mod collection_walks {
+        use super::*;
+
+        include!("collection_walk_tests.rs");
     }
 }

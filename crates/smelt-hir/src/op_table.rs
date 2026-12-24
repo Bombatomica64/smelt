@@ -2112,29 +2112,58 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
-            /// The live number of entries of a `Map` or members of a `Set`, as a
-            /// number: the bound a `for...of` over the collection re-reads at
-            /// every step (see `CollectionAt`).
-            CollectionLen {
-                /// Whether the collection is a `Set` rather than a `Map`.
+            /// Whether a walk over a `Map`, `Set` or `dict` is at an entry:
+            /// `CollectionNext` answered a position, not that nothing is left.
+            /// It reads only the position, never the collection.
+            WalkGoesOn {
+                /// The position the walk is at.
+                position: one,
+            }
+                => (format!("walk_goes_on {position}"));
+            /// The first position after `after` that still holds an entry, or
+            /// the first one of all without it. When there is none the answer is
+            /// a position no entry ever has (`WalkGoesOn`). A loop asks after its
+            /// body ran, so it reaches entries added while it runs. A position is the number of entries added before
+            /// this one: deleting never changes it, so a loop that holds one
+            /// skips nothing and repeats nothing when entries go away under it.
+            CollectionNext {
+                /// Whether the collection is a set rather than a map.
                 set: [bool],
                 /// The collection.
                 collection: one,
+                /// The position the walk is at.
+                after: opt,
             }
-                => (format!("collection_len set={set} {collection}"));
-            /// The key, value or `[key, value]` entry at insertion position
-            /// `index` of a `Map`, or the member of a `Set`, read live. A
-            /// `for...of` over the collection reads its items this way, below
-            /// the live `CollectionLen`, so it sees entries added while it runs,
-            /// as JavaScript's does, with no iterator object or resume call.
+                => (match after { Some(after) => format!("collection_next set={set} {collection} after {after}"), None => format!("collection_next set={set} {collection}") });
+            /// `CollectionNext` for a loop over a Python `dict` or `set`, which
+            /// raises `RuntimeError` when the collection changed size since the
+            /// loop began, or (a `dict`) offers more keys than it had then.
+            CheckedCollectionNext {
+                /// Whether the collection is a set rather than a dict.
+                set: [bool],
+                /// The collection.
+                collection: one,
+                /// The position the walk is at.
+                after: one,
+                /// The number of entries when the loop began.
+                size: one,
+                /// The number of entries the loop has visited.
+                seen: one,
+            }
+                fallible(true)
+                => (format!("checked_collection_next set={set} {collection} after {after} size={size} seen={seen}"));
+            /// The key, value or `[key, value]` entry at a position of a `Map`
+            /// or `dict`, or the member of a set, read live. A loop reads its
+            /// items this way, at a position where the walk goes on
+            /// (`WalkGoesOn`), with no iterator object or resume call.
             CollectionAt {
                 /// What the item is: a key, a value or an entry.
                 op: [$crate::DictProjectionOp],
-                /// Whether the collection is a `Set` rather than a `Map`.
+                /// Whether the collection is a set rather than a map.
                 set: [bool],
                 /// The collection.
                 collection: one,
-                /// The position, a number below the live length.
+                /// The position, one that holds an entry.
                 index: one,
             }
                 => (format!("collection_at {op} set={set} {collection}[{index}]"));
@@ -2152,11 +2181,14 @@ macro_rules! op_group_transcribed {
                 /// Whether the collection is a `Set` (its members are both its
                 /// keys and its values) rather than a `Map`.
                 set: [bool],
+                /// Whether a change of size while the iterator is in use raises,
+                /// as Python's iterators do, instead of being followed.
+                checked: [bool],
                 /// The collection.
                 collection: one,
             }
                 fresh(true)
-                => (format!("collection_iterator {op} set={set} {collection}"));
+                => (format!("collection_iterator {op} set={set} checked={checked} {collection}"));
             /// A live iterator over an array's elements (`arr[Symbol.iterator]()`),
             /// typed as a generator of the element type: it reads the array by
             /// position at each step, so it sees elements pushed after it was

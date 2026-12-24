@@ -1352,10 +1352,12 @@ impl FunctionEmitter<'_> {
     }
 
     /// Emit a live collection iterator (`Rvalue::CollectionIterator`): a
-    /// `smelt_live_iterator` generator stepping the collection's store by
-    /// insertion position through its typed accessor (`smelt_key_at`,
-    /// `smelt_value_at`, `smelt_entry_at`, `smelt_member_at`). The generator
-    /// holds a handle on the collection, so it reads it live.
+    /// `smelt_live_iterator` generator stepping over the collection's positions
+    /// (`smelt_next_position`) and reading each through its typed accessor
+    /// (`smelt_key_at`, `smelt_value_at`, `smelt_entry_at`, `smelt_member_at`).
+    /// The generator holds a handle on the collection, so it reads it live. A
+    /// `checked` one is Python's, which raises when the collection changed size
+    /// since it was made (`smelt_py_collection_iterator`).
     ///
     /// # Dynamic boundary
     ///
@@ -1378,20 +1380,21 @@ impl FunctionEmitter<'_> {
         &self,
         op: smelt_hir::DictProjectionOp,
         set: bool,
+        checked: bool,
         collection: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let accessor = match (set, op) {
-            (true, smelt_hir::DictProjectionOp::Entries)
-            | (false, smelt_hir::DictProjectionOp::Entries) => "smelt_entry_at",
-            (true, _) => "smelt_member_at",
-            (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_at",
-            (false, _) => "smelt_key_at",
-        };
+        let accessor = collection_accessor(op, set);
         let collection_text = self.operand_expr(collection)?;
-        Ok(RustExpr::chain(format!(
-            "smelt_live_iterator({{ let smelt_source = {collection}.clone(); move |smelt_index| smelt_source.{accessor}(smelt_index) }})",
-            collection = collection_text.delimited()
-        )))
+        let source = collection_text.delimited();
+        Ok(RustExpr::chain(if checked {
+            format!(
+                "{{ let smelt_source = {source}.clone(); let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
+            )
+        } else {
+            format!(
+                "smelt_live_iterator({{ let smelt_source = {source}.clone(); move |smelt_from| {{ let smelt_at = smelt_source.smelt_next_position(smelt_from); smelt_source.{accessor}(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }} }})"
+            )
+        }))
     }
 
     /// Emit a live array iterator (`Rvalue::ListIterator`): a
@@ -1401,15 +1404,53 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_iterator_expr(&self, list: &Operand) -> Result<RustExpr, EmitError> {
         let list_text = self.operand_expr(list)?;
         Ok(RustExpr::chain(format!(
-            "smelt_live_iterator({{ let smelt_source = {list}.clone(); move |smelt_index| smelt_source.get_index(smelt_index) }})",
+            "smelt_live_iterator({{ let smelt_source = {list}.clone(); move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item)) }})",
             list = list_text.delimited()
         )))
     }
 
-    /// Emit `Rvalue::CollectionAt`: the item at a position below the live
-    /// length, through the collection's typed accessor (see
-    /// [`Self::collection_iterator_expr`]). The `for...of` lowering reads it
-    /// only after testing the position against `CollectionLen`.
+    /// Emit `Rvalue::CollectionNext`: the first position at or after the start,
+    /// or after `after`, that holds an entry; `usize::MAX` when none does.
+    pub(super) fn collection_next_expr(
+        &self,
+        collection: &Operand,
+        after: Option<&Operand>,
+    ) -> Result<RustExpr, EmitError> {
+        let from = match after {
+            Some(position) => format!("{} + 1", self.operand_expr(position)?.delimited()),
+            None => "0".to_owned(),
+        };
+        Ok(self
+            .operand_borrow_expr(collection)?
+            .postfix(format!(".smelt_next_position({from})")))
+    }
+
+    /// Emit `Rvalue::CheckedCollectionNext`: [`Self::collection_next_expr`],
+    /// raising Python's `RuntimeError` when the collection changed size.
+    pub(super) fn checked_collection_next_expr(
+        &self,
+        set: bool,
+        collection: &Operand,
+        after: &Operand,
+        size: &Operand,
+        seen: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let next = self.collection_next_expr(collection, Some(after))?;
+        let source = self.operand_borrow_expr(collection)?;
+        let size_text = self.operand_expr(size)?;
+        let seen_text = self.operand_expr(seen)?;
+        Ok(RustExpr::chain(format!(
+            "smelt_py_next_position({set}, {next}, {len}, {size}, {seen})",
+            next = next.delimited(),
+            len = source.postfix(".len()").delimited(),
+            size = size_text.delimited(),
+            seen = seen_text.delimited(),
+        )))
+    }
+
+    /// Emit `Rvalue::CollectionAt`: the item at a position a walk is at, through
+    /// the collection's typed accessor (see [`Self::collection_iterator_expr`]).
+    /// The loop reads it only where the walk goes on (`Rvalue::WalkGoesOn`).
     pub(super) fn collection_at_expr(
         &self,
         op: smelt_hir::DictProjectionOp,
@@ -1418,12 +1459,12 @@ impl FunctionEmitter<'_> {
         index: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let accessor = collection_accessor(op, set);
-        let collection_text = self.operand_expr(collection)?;
+        let collection_text = self.operand_borrow_expr(collection)?;
         let index_text = self.operand_expr(index)?;
         Ok(RustExpr::chain(format!(
-            "{collection}.{accessor}({index} as usize).expect(\"for...of reads a position below the live length\")",
+            "{collection}.{accessor}({index}).expect(\"a loop reads a position that holds an entry\")",
             collection = collection_text.delimited(),
-            index = index_text.delimited()
+            index = index_text.tight()
         )))
     }
 
