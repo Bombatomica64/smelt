@@ -238,6 +238,94 @@ fn a_generic_record_is_seen_at_the_sources_own_arguments() {
     );
 }
 
+/// The field `held` of a generic record declared `field`, as the program stores
+/// it, and the function that reads it at `instance`. `rest` is more program.
+fn union_field(field: &str, instance: &str, rest: &str) -> (String, String) {
+    let source = source_for(&format!(
+        "interface Box<T> {{ v: T }}\ninterface Dog {{ age: number }}\n\
+         interface Cell<T> {{ held: {field} }}\n{rest}\n\
+         function write(b: Box<number>, d: Dog): void {{ b.v = 2; d.age = 3; }}\n\
+         function read(c: Cell<{instance}>): unknown {{ const held = c.held; return held; }}\n"
+    ));
+    let read = rust_fn(&source, "read");
+    (source, read)
+}
+
+/// A union field of a generic record is the generic enum, and a read of it at
+/// the instance converts nothing.
+#[test]
+fn a_union_field_is_stored_in_the_generic_enum() {
+    for (field, instance) in [
+        ("T | string", "number"),
+        ("T | string", "Dog"),
+        ("T | string", "number[]"),
+        ("T | string", "Box<number>"),
+        ("T | string", "Map<string, number>"),
+        ("T | string", "Set<number>"),
+        ("T | string", "Record<string, number>"),
+        ("T | string", "() => number"),
+        ("T[] | string", "number"),
+        ("(T | string)[]", "number"),
+        ("Box<T> | Map<string, T>", "number"),
+        ("T | Map<string, T>", "number"),
+        ("T | Box<number>", "string"),
+    ] {
+        let (source, read) = union_field(field, instance, "");
+        assert!(
+            source.contains("held: SmeltUnion") || source.contains("held: SmeltList<SmeltUnion"),
+            "`{field}` at `{instance}`:\n{source}"
+        );
+        assert!(
+            !read.contains("from_smelt_unknown(") && !read.contains("smelt_narrow_linked_list("),
+            "`{field}` at `{instance}`:\n{read}"
+        );
+    }
+}
+
+/// A union field that stays erased, because the program also has the record at
+/// `unknown`, where the union dissolves, is read at the instance's type only
+/// where every arm stays the object that was stored: a primitive, a record
+/// without type parameters, a list. A generic record, a `Map`, a `Set`, a
+/// dictionary and a function would be built anew for a reader that is generic
+/// itself, whether the declaration names them or the instance brings them. A list
+/// of such a union would be a copy once the typed list it came from is gone.
+#[test]
+fn an_erased_union_field_is_converted_only_where_it_stays_one_object() {
+    let converts = |field: &str, instance: &str| {
+        let (source, read) = union_field(
+            field,
+            instance,
+            "function any(c: Cell<unknown>): unknown { return c.held; }",
+        );
+        assert!(
+            source.contains("held: SmeltUnknown,")
+                || source.contains("held: SmeltList<SmeltUnknown>,"),
+            "{field}:\n{source}"
+        );
+        read.contains("from_smelt_unknown(") || read.contains("smelt_narrow_linked_list(")
+    };
+    for (field, instance) in [
+        ("T | string", "number"),
+        ("T | string", "Dog"),
+        ("T | string", "number[]"),
+    ] {
+        assert!(converts(field, instance), "`{field}` at `{instance}`");
+    }
+    for (field, instance) in [
+        ("(T | string)[]", "number"),
+        ("T | Map<string, T>", "number"),
+        ("T | Box<number>", "string"),
+        ("T | string", "Box<number>"),
+        ("T | string", "Box<number>[]"),
+        ("T | string", "Map<string, number>"),
+        ("T | string", "Set<number>"),
+        ("T | string", "Record<string, number>"),
+        ("T | string", "() => number"),
+    ] {
+        assert!(!converts(field, instance), "`{field}` at `{instance}`");
+    }
+}
+
 /// Rule: a property may hold a value of another type when a view declares it
 /// wider AND the program writes or deletes it through that view. A view that
 /// only reads, or a write at the property's own type, leaves the record with

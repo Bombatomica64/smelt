@@ -330,7 +330,7 @@ pub(crate) struct EmitContext {
     /// on first ask; see [`Self::union_instance`].
     field_unions: std::cell::OnceCell<crate::union_instances::FieldUnions>,
     /// Which union's enum stores each union asked about so far.
-    union_instances: RefCell<HashMap<TypeId, Option<std::rc::Rc<UnionInstance>>>>,
+    union_instances: elsa::FrozenMap<TypeId, Box<Option<UnionInstance>>>,
     /// Each class's flattened field layout, derived on first ask; see
     /// [`Self::class_layout`].
     class_layouts: crate::classes::ClassLayouts,
@@ -530,12 +530,16 @@ impl EmitContext {
     pub(crate) fn is_stored_union(&self, mir: &Mir, ty: TypeId) -> bool {
         let cached = self.concrete_unions.borrow().get(&ty).copied();
         cached.unwrap_or_else(|| {
-            let answer = crate::union_storage::union_is_concrete(mir, ty, &|name| {
-                self.is_union_arm_param(mir, name)
-            });
+            let answer = self.has_own_enum(mir, ty) || self.field_union(mir, ty).is_some();
             self.concrete_unions.borrow_mut().insert(ty, answer);
             answer
         })
+    }
+
+    /// Whether the arms of the union `ty` of `mir` give it an enum, with no
+    /// generic record's field to store it for.
+    pub(crate) fn has_own_enum(&self, mir: &Mir, ty: TypeId) -> bool {
+        crate::union_storage::union_is_concrete(mir, ty, &|name| self.is_union_arm_param(mir, name))
     }
 
     /// Whether a union may hold the type parameter `name` as a generic arm:
@@ -559,23 +563,40 @@ impl EmitContext {
     /// The generic union whose enum stores the union `ty` of `mir`, at the
     /// arguments it does (`crate::union_instances`); `None` for a union with an
     /// enum of its own.
-    pub(crate) fn union_instance(
-        &self,
-        mir: &Mir,
-        ty: TypeId,
-    ) -> Option<std::rc::Rc<UnionInstance>> {
-        if let Some(known) = self.union_instances.borrow().get(&ty) {
-            return known.clone();
+    pub(crate) fn union_instance(&self, mir: &Mir, ty: TypeId) -> Option<&UnionInstance> {
+        self.field_union(mir, ty)
+            .filter(|instance| instance.generic != ty)
+    }
+
+    /// The declared field union whose enum stores the union `ty` of `mir`, `ty`
+    /// itself included.
+    pub(crate) fn field_union(&self, mir: &Mir, ty: TypeId) -> Option<&UnionInstance> {
+        if let Some(known) = self.union_instances.get(&ty) {
+            return known.as_ref();
         }
         let instance = self
             .field_unions
-            .get_or_init(|| crate::union_instances::FieldUnions::of(mir))
-            .instance(mir, ty, &|generic| self.is_stored_union(mir, generic))
-            .map(std::rc::Rc::new);
-        self.union_instances
-            .borrow_mut()
-            .insert(ty, instance.clone());
-        instance
+            .get_or_init(|| {
+                crate::union_instances::FieldUnions::of(
+                    mir,
+                    &|name| self.is_union_arm_param(mir, name),
+                    self.lifting_facts.missing(mir),
+                )
+            })
+            .instance(mir, ty);
+        self.union_instances.insert(ty, Box::new(instance)).as_ref()
+    }
+
+    /// `arms`, the arms of the union `ty` of `mir`, in the order the enum that
+    /// stores it declares them.
+    pub(crate) fn arms_as_stored<'a>(
+        &'a self,
+        mir: &Mir,
+        ty: TypeId,
+        arms: &'a [TypeId],
+    ) -> &'a [TypeId] {
+        self.union_instance(mir, ty)
+            .map_or(arms, |instance| &instance.arms)
     }
 
     /// The name of the generated enum that stores the union `ty` of `mir`.
@@ -757,7 +778,7 @@ impl EmitContext {
             concrete_unions: ::std::cell::RefCell::default(),
             record_facts: crate::union_arm_fit::RecordFacts::default(),
             field_unions: std::cell::OnceCell::new(),
-            union_instances: ::std::cell::RefCell::default(),
+            union_instances: elsa::FrozenMap::new(),
             class_layouts: crate::classes::ClassLayouts::default(),
             field_descriptors: crate::classes::ClassMemberMemo::default(),
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),

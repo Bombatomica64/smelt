@@ -378,12 +378,15 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// Return canonical members when a union has fully concrete Rust storage.
+    /// The arms of a union with fully concrete Rust storage, in the order its
+    /// enum declares them: the position of an arm here is its variant's number.
     pub(super) fn concrete_union_members(&self, ty: TypeId) -> Option<&[TypeId]> {
         let Type::Union(items) = self.mir.types.get(ty)? else {
             return None;
         };
-        self.context.is_stored_union(self.mir, ty).then_some(items)
+        self.context
+            .is_stored_union(self.mir, ty)
+            .then(|| self.context.arms_as_stored(self.mir, ty, items))
     }
 
     /// The union arm `member` at the bindings of the call whose result is
@@ -624,12 +627,6 @@ impl FunctionEmitter<'_> {
             return Ok(erased);
         }
         self.rendered_at_type(&erased, carrier, target, &scope)
-    }
-
-    /// Whether a union may hold the type parameter `name` as a generic arm
-    /// ([`EmitContext::is_union_arm_param`]).
-    pub(super) fn is_union_arm_param(&self, name: Symbol) -> bool {
-        self.context.is_union_arm_param(self.mir, name)
     }
 
     /// The name of the generated enum that stores the union `ty`.
@@ -1300,6 +1297,8 @@ impl FunctionEmitter<'_> {
         }
         if let Some(target_members) = self.concrete_union_members(target) {
             let target_name = self.union_name(target);
+            let one_enum = self.context.union_instance(self.mir, source).is_some()
+                && source_name == target_name;
             let mut arms = Vec::new();
             // Arms only a free type parameter's run-time value converts, by
             // their place in `arms`: rendered once some other arm converts.
@@ -1309,6 +1308,21 @@ impl FunctionEmitter<'_> {
             let mut fitted = Vec::new();
             for (source_index, declared_member) in source_members.iter().enumerate() {
                 let member = &self.call_bound_member(*declared_member);
+                // One enum stores both unions, at two arguments: a variant stays
+                // the variant it is, and what it holds converts.
+                if one_enum && let Some(target_member) = target_members.get(source_index) {
+                    let converted = self.rendered_at_type(
+                        &RustExpr::path("value"),
+                        *member,
+                        *target_member,
+                        &self.render_scope(),
+                    )?;
+                    arms.push(format!(
+                        "{source_name}::M{source_index}(value) => {target_name}::M{source_index}({converted})",
+                        converted = converted.delimited()
+                    ));
+                    continue;
+                }
                 if let Some(target_index) = target_members
                     .iter()
                     .position(|target_member| target_member == member)
@@ -2714,11 +2728,13 @@ impl FunctionEmitter<'_> {
     /// member's typed struct-field assignment — the value is rendered at that
     /// arm's declared field type, so nothing is erased on the way in.
     ///
-    /// Returns `None` when at least one arm does not declare the property as a
-    /// named field. TypeScript only accepts such a write after narrowing the
-    /// receiver to the one arm that has it, and the tag alone cannot reproduce a
-    /// narrowing the MIR did not record, so the caller falls back to the erased
-    /// boundary adapter (documented at the call site in `control_flow`).
+    /// TypeScript accepts a write to a property only some arms declare after
+    /// narrowing the receiver to those, so a value in one of them is written in
+    /// place. The tag cannot reproduce a narrowing the MIR did not record: any
+    /// other arm goes through the erased boundary adapter
+    /// ([`Self::erased_union_field_write`]).
+    ///
+    /// Returns `None` when no arm declares the property.
     pub(super) fn concrete_union_field_assign_expr(
         &self,
         base: LocalId,
@@ -2738,13 +2754,17 @@ impl FunctionEmitter<'_> {
                     |(_, descriptor)| descriptor.setter.is_some(),
                 )
         };
-        if !members.iter().all(is_written) {
+        let written: Vec<TypeId> = members.iter().copied().filter(is_written).collect();
+        if written.is_empty() {
             return Ok(None);
         }
         let union_enum_name = self.union_name(base_ty);
         let arm = RustExpr::path("smelt_union_arm");
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
+            if !written.contains(member) {
+                continue;
+            }
             let write = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
                 let key_text = self.dict_field_key_expr(key_ty, field)?;
                 let stored = self.rvalue_expr_for_dest(value, item_ty)?;
@@ -2765,11 +2785,39 @@ impl FunctionEmitter<'_> {
                 "{union_enum_name}::M{index}(smelt_union_arm) => {{ {write} }}"
             ));
         }
+        if written.len() < members.len() {
+            arms.push(format!(
+                "_ => {}",
+                self.erased_union_field_write(base, field, value)?
+            ));
+        }
         Ok(Some(RustExpr::atom(format!(
             "match {} {{ {} }}",
-            self.union_written_receiver(base, members)?,
+            self.union_written_receiver(base, &written)?,
             arms.join(", ")
         ))))
+    }
+
+    /// The block that writes `base.field = value` for a union `base` stored in an
+    /// enum through its erased copy: erase, write, convert back and commit.
+    pub(super) fn erased_union_field_write(
+        &self,
+        base: LocalId,
+        field: Symbol,
+        value: &Rvalue,
+    ) -> Result<String, EmitError> {
+        let base_ty = self.local_decl(base)?.ty;
+        let unknown_ty = self.type_id(Type::Unknown)?;
+        let rendered_value = self.rvalue_expr_for_dest(value, unknown_ty)?;
+        let field_name = self.symbol_source_name(field)?;
+        let union_text = self.union_name(base_ty);
+        let erased = self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
+        Ok(format!(
+            "{{ let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, {field_name:?}.to_owned(), smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}",
+            self.local_mut_value(base)?.delimited(),
+            rendered_value = rendered_value.delimited(),
+            erased = erased.delimited()
+        ))
     }
 
     /// The key and value types of the union arm `member` when it is a

@@ -339,6 +339,19 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// Whether `ty` is stored in a generic enum at a type argument that holds a
+    /// typed callable, which has no conversion of its own: the enum's own one is
+    /// bounded by its parameters'.
+    fn is_enum_at_a_function(&self, ty: TypeId) -> bool {
+        self.context
+            .union_instance(self.mir, ty)
+            .is_some_and(|instance| {
+                instance
+                    .arguments()
+                    .any(|(_, argument)| self.holds_bare_function(argument))
+            })
+    }
+
     /// `__smelt_erase_value_<n>(value)`: the erasure of `value`, a union or a
     /// record, by its source type `ty`, registered on first use.
     ///
@@ -352,7 +365,7 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         value: &RustExpr,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.own_reading_differs(ty, 0) {
+        if !self.own_reading_differs(ty, 0) && !self.is_enum_at_a_function(ty) {
             return Ok(None);
         }
         let scoped_text = self.rendered_type(ty)?.into_string();

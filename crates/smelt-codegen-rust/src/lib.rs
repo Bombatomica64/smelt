@@ -67,7 +67,7 @@
 
 use smelt_mir::Mir;
 
-mod absent_properties;
+pub(crate) mod absent_properties;
 mod accessor_prelude;
 mod argument_lists;
 pub(crate) mod base_init;

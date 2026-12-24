@@ -132,7 +132,7 @@ impl WrittenKeys {
 /// dictionary: the slot's `declared` type, and the type of its values where the
 /// record is handed over.
 fn for_each_dictionary_view(mir: &Mir, mut flow: impl FnMut(Symbol, TypeId, TypeId)) {
-    let payload = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    let payload = |ty| peel_optional(&mir.types, ty).0;
     let mut see = |source: TypeId, declared: TypeId, at: TypeId| {
         let slot = payload(declared);
         if let (Some(Type::Class { name, .. }), Some(Type::Dict(_, value))) =
@@ -194,7 +194,7 @@ fn stated_parameters(mir: &Mir, callee: &Callee) -> Vec<(usize, TypeId, TypeId)>
 fn instances(mir: &Mir) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
     let mut found: HashMap<Symbol, Vec<Vec<TypeId>>> = HashMap::new();
     let mut see = |ty: TypeId| {
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        let payload = peel_optional(&mir.types, ty).0;
         if let Some(Type::Class { name, args }) = mir.types.get(payload)
             && !args.is_empty()
             && !args

@@ -26,6 +26,11 @@
 //! The answer is a superset of the conversions the generated program makes, and
 //! costs a record its by-value storage. A record no erased value reaches keeps it.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible items are shared with the class classifier and the stray storage"
+)]
+
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
@@ -38,7 +43,7 @@ use crate::structural_views::view_source_fields;
 
 /// The properties of `mir` that may be left holding a value though their type is
 /// only an absence, by record.
-pub fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
+pub(crate) fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
     let mut declared = absent_properties(mir);
     if declared.is_empty() {
         return declared;

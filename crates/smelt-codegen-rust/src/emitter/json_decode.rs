@@ -443,10 +443,11 @@ impl FunctionEmitter<'_> {
                 ))
             }
             Some(Type::Union(items)) => {
-                let concrete = self.concrete_union_members(ty).is_some();
+                let stored = self.concrete_union_members(ty);
+                let concrete = stored.is_some();
                 let mut text =
                     "let mark = path.len();\n    let mut issues = Vec::new();\n".to_owned();
-                for (index, item) in items.iter().enumerate() {
+                for (index, item) in stored.unwrap_or(&items).iter().enumerate() {
                     let item_call = self.json_decode_call(*item, &RustExpr::path("value"), deps);
                     let success = if concrete {
                         format!("return Ok({}::M{index}(decoded))", self.union_name(ty))

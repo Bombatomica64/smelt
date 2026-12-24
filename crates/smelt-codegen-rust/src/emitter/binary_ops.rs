@@ -329,6 +329,10 @@ impl FunctionEmitter<'_> {
             // Two bare absent values are loosely equal, and strictly equal
             // when they are the same absent value.
             RustExpr::path((!strict_nullish || lhs_absence == rhs_absence).to_string())
+        } else if lhs_is_none && self.is_never_absent(rhs_ty)
+            || rhs_is_none && self.is_never_absent(lhs_ty)
+        {
+            RustExpr::path("false")
         } else if lhs_is_erased && rhs_is_none {
             RustExpr::atom(format!(
                 "matches!({}, {})",
@@ -615,6 +619,19 @@ impl FunctionEmitter<'_> {
             (false, _) => RustExpr::path("true"),
             (true, true) => option_text.postfix(".is_some()"),
             (true, false) => option_text.postfix(".is_none()"),
+        })
+    }
+
+    /// Whether `ty` is a union stored in an enum none of whose arms has a value
+    /// for `null` or `undefined`. A number has one (the hole), and so may a type
+    /// parameter: those are asked at run time.
+    fn is_never_absent(&self, ty: TypeId) -> bool {
+        self.concrete_union_members(ty).is_some_and(|arms| {
+            arms.iter().all(|arm| {
+                !matches!(self.mir.types.get(*arm), Some(Type::Float))
+                    && self.static_tag_check(*arm, smelt_hir::UnknownKind::Undefined) == Some(false)
+                    && self.static_tag_check(*arm, smelt_hir::UnknownKind::Null) == Some(false)
+            })
         })
     }
 

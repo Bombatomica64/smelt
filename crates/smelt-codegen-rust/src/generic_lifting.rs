@@ -52,7 +52,7 @@ pub(crate) struct LiftingFacts {
 
 impl LiftingFacts {
     /// The program's functions that may hand back a missing value.
-    fn missing(&self, mir: &Mir) -> &MissingElements {
+    pub(crate) fn missing(&self, mir: &Mir) -> &MissingElements {
         self.missing.get_or_init(|| MissingElements::of(mir))
     }
 }
@@ -2077,11 +2077,13 @@ fn operand_type_is_erased(mir: &Mir, caller: &MirFunction, operand: &Operand) ->
         // A union with an arm typed by the caller's own parameter is one Rust
         // type whichever way the caller renders that parameter, as a bare
         // parameter of the caller is.
-        Ok(ty) => generic_bindings::actual_type_is_erased(mir, ty, &|name| {
-            caller
-                .type_params
-                .iter()
-                .any(|declared| declared.name == name)
+        Ok(ty) => generic_bindings::actual_type_is_erased(mir, ty, &|union| {
+            crate::union_storage::union_is_concrete(mir, union, &|name| {
+                caller
+                    .type_params
+                    .iter()
+                    .any(|declared| declared.name == name)
+            })
         }),
         // A missing local or a field/index projection is conservatively erased.
         Err(
