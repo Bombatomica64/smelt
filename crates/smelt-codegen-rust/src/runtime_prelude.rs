@@ -251,6 +251,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                     && demand.has(Need::Unknown)
                     && demand.has(Need::JsString)),
         ),
+        // The error of a typed read that its value does not fit.
+        "refuses_held_values" => Some(
+            demand.has(Need::Strays)
+                || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
+        ),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(
@@ -441,12 +446,6 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "json_extras" => Need::JsonExtras,
         "strays" => Need::Strays,
         "int32_values" => Need::Int32Values,
-        "refuses_held_values" => {
-            return Some(
-                demand.has(Need::Strays)
-                    || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
-            );
-        }
         "python_number_format" => Need::PythonNumberFormat,
         "number_methods" => Need::NumberMethods,
         "dep_tokio" => Need::DepTokio,
