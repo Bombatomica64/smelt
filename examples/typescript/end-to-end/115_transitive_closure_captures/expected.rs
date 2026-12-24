@@ -898,7 +898,7 @@ fn main() {
     _smelt_tmp_5 = smelt_captured_closure_arg_0.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if _smelt_tmp_6 {
-    part = smelt_captured_closure_arg_0.borrow().get(_smelt_tmp_4).cloned().unwrap_or_else(|| JsString::new());
+    part = smelt_captured_closure_arg_0.borrow()[_smelt_tmp_4].clone();
     _smelt_tmp_7 = out == "";
     if _smelt_tmp_7 {
     _smelt_tmp_8 = part;
