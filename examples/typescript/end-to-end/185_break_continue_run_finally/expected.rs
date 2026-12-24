@@ -5137,7 +5137,6 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     let mut x: f64;
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
-    let mut smelt_pending_thrown: SmeltUnknown;
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: SmeltList<JsString>;
     let mut _smelt_tmp_9: JsString;
@@ -5157,7 +5156,6 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
     x = _smelt_tmp_1[_smelt_tmp_2];
-    smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_7 = x == 2.0;
     if _smelt_tmp_7 {
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5182,7 +5180,6 @@ pub(crate) fn break_out_of_for_of() -> Result<(), Box<dyn std::error::Error>> {
 
 pub(crate) fn continue_in_while() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_1: bool;
-    let mut smelt_pending_thrown: SmeltUnknown;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: SmeltList<JsString>;
     let mut _smelt_tmp_7: JsString;
@@ -5203,7 +5200,6 @@ pub(crate) fn continue_in_while() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_1 = i < 3;
     if !(_smelt_tmp_1) { break; }
     i = i + 1;
-    smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_5 = i == 2;
     if _smelt_tmp_5 {
     _smelt_tmp_6 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5232,8 +5228,6 @@ pub(crate) fn nested_try() -> () {
     let mut x: f64;
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
-    let mut smelt_pending_thrown: SmeltUnknown;
-    let mut smelt_pending_thrown_1: SmeltUnknown;
     let mut _smelt_tmp_9: bool;
     let mut _smelt_tmp_10: SmeltList<JsString>;
     let mut _smelt_tmp_11: JsString;
@@ -5256,8 +5250,6 @@ pub(crate) fn nested_try() -> () {
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
     x = _smelt_tmp_1[_smelt_tmp_2];
-    smelt_pending_thrown = SmeltUnknown::Undefined;
-    smelt_pending_thrown_1 = SmeltUnknown::Undefined;
     _smelt_tmp_9 = x == 1.0;
     if _smelt_tmp_9 {
     _smelt_tmp_10 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5286,7 +5278,6 @@ pub(crate) fn nested_try() -> () {
 pub(crate) fn loop_inside_try() -> Result<(), Box<dyn std::error::Error>> {
     let mut i: usize;
     let mut _smelt_tmp_3: bool;
-    let mut smelt_pending_thrown_1: SmeltUnknown;
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: SmeltList<JsString>;
     let mut _smelt_tmp_8: JsString;
@@ -5300,12 +5291,10 @@ pub(crate) fn loop_inside_try() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_17: f64;
     let mut _smelt_tmp_18: f64;
     let mut _smelt_tmp_19: f64;
-    let smelt_pending_thrown: SmeltUnknown = SmeltUnknown::Undefined;
     i = 0;
     loop {
     _smelt_tmp_3 = i < 3;
     if !(_smelt_tmp_3) { break; }
-    smelt_pending_thrown_1 = SmeltUnknown::Undefined;
     _smelt_tmp_6 = i == 1;
     if _smelt_tmp_6 {
     _smelt_tmp_7 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5333,7 +5322,6 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     let mut x: f64;
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
-    let mut smelt_pending_thrown: SmeltUnknown;
     let mut _smelt_tmp_7: bool;
     let mut _smelt_tmp_8: SmeltList<JsString>;
     let mut _smelt_tmp_9: JsString;
@@ -5353,7 +5341,6 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
     x = _smelt_tmp_1[_smelt_tmp_2];
-    smelt_pending_thrown = SmeltUnknown::Undefined;
     _smelt_tmp_7 = x == 1.0;
     if _smelt_tmp_7 {
     _smelt_tmp_8 = Into::<SmeltList<_>>::into(SMELT_GLOBAL_LOG_0.with(|smelt_value| smelt_value.borrow().clone()));
@@ -5377,8 +5364,6 @@ pub(crate) fn break_from_catch() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub(crate) fn finally_throw_skips_own_catch(fail: bool) -> JsString {
-    let smelt_pending_thrown: SmeltUnknown;
-    smelt_pending_thrown = SmeltUnknown::Undefined;
     if fail {
     return JsString::from("outer catch");
     } else {

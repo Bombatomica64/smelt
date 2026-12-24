@@ -341,7 +341,6 @@ let _smelt_tmp_13: bool;
 let _smelt_tmp_14: bool;
 let _smelt_tmp_15: bool;
 let _smelt_tmp_16: i64;
-let _smelt_tmp_17: SmeltDate;
 let _smelt_tmp_20: bool;
 let _smelt_tmp_21: bool;
 let _smelt_tmp_22: SmeltList<f64>;
@@ -378,7 +377,6 @@ if _smelt_tmp_15 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", JsString::from("expect(...).toContain(...) failed: expect([1, 2, 3]).not.toContain(4) (<memory>:9:3)"))).into());
 }
 _smelt_tmp_16 = smelt_date_now();
-_smelt_tmp_17 = SmeltDate::new((_smelt_tmp_16) as f64);
 user = SmeltRecord::from([(JsString::from("name"), JsString::from("Ada"))]);
 _smelt_tmp_20 = user.contains_key(&JsString::from("name"));
 _smelt_tmp_21 = !(_smelt_tmp_20);
@@ -620,6 +618,7 @@ const mapping: Map<string, number> = new Map();
 const literal = new Map([["a", 1], ["b", 2]]);
 const has = mapping.has("a");
 const value = mapping.get("a");
+console.log(literal.size);
 "#,
     );
     assert_eq!(
@@ -629,6 +628,8 @@ let mapping: SmeltJsMap<JsString, f64> = SmeltJsMap::from([]);
 let literal: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(JsString::from("a"), 1.0), (JsString::from("b"), 2.0)]);
 let has: bool = mapping.contains_key(&JsString::from("a"));
 let value: Option<f64> = mapping.get(&JsString::from("a"));
+let _smelt_tmp_8: f64 = literal.len() as f64;
+let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_8))); };
 return;
 }"#
     );

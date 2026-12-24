@@ -360,6 +360,8 @@ pub fn optimize(mir: &mut Mir) {
 fn after_pass(mir: &mut Mir) {
     // A pass that settles a branch strands the block it no longer takes.
     crate::reachability::remove_unreachable_blocks(mir);
+    // One that drops a closure's construction strands its table entry.
+    crate::remove_unconstructed_closures(mir);
     crate::sync_capture_sources(mir);
     mir.clear_index();
 }

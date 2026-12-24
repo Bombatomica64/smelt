@@ -77,7 +77,9 @@ mod types;
 /// MIR validation and diagnostics.
 mod validate;
 
-pub use closure_sites::{ClosureSite, SiteLookup, sync_capture_sources};
+pub use closure_sites::{
+    ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
+};
 pub use compile::{CompileError, compile, compile_observed};
 pub use format::format_compact;
 pub use list_escape::{
@@ -884,9 +886,9 @@ export function groupBy<T, K extends PropertyKey>(
                 .statements
                 .push(Statement::Assign {
                     dest: extra,
-                    value: Rvalue::Unary {
-                        op: smelt_hir::UnaryOp::Neg,
-                        operand: Operand::Copy(Place::Local(probe)),
+                    value: Rvalue::ListPush {
+                        list: Operand::Copy(Place::Local(probe)),
+                        item: Operand::Copy(Place::Local(probe)),
                     },
                 });
             return probe;
@@ -1100,9 +1102,9 @@ export function countBy<T, K extends PropertyKey>(
                 .statements
                 .push(Statement::Assign {
                     dest: extra,
-                    value: Rvalue::Unary {
-                        op: smelt_hir::UnaryOp::Neg,
-                        operand: Operand::Copy(Place::Local(dest)),
+                    value: Rvalue::ListPush {
+                        list: Operand::Copy(Place::Local(dest)),
+                        item: Operand::Copy(Place::Local(dest)),
                     },
                 });
             return;

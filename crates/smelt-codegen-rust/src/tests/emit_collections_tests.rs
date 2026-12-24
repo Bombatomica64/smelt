@@ -334,12 +334,14 @@ fn emits_unknown_record_literals_with_tagged_values() {
     let source = source_for(
         r#"
 const value: Record<string, unknown> = { done: false, name: "skip" };
+console.log(value);
 "#,
     );
     assert_eq!(
         rust_items(&source, &["fn main"]),
         r#"fn main() {
 let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(JsString::from("done"), SmeltUnknown::Bool(false)), (JsString::from("name"), SmeltUnknown::String("skip".into()))]);
+let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&value))); };
 return;
 }"#
     );

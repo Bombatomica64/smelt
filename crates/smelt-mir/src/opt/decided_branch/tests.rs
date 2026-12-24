@@ -2,8 +2,14 @@
 //! the same shapes against Node is pinned by the `decided_branches` parity
 //! fixture in `smelt-transpiler`.
 
+use smelt_hir::{FileId, Span, Type, TypeInterner};
+
 use super::super::testing::{fail, optimized};
-use crate::{MirBody, Terminator, format_compact};
+use super::Tests;
+use crate::{
+    BlockId, Body, LocalDecl, LocalId, LocalInit, LocalKind, MirBody, Operand, Place, Terminator,
+    format_compact,
+};
 
 /// How many branches `body` has.
 fn branches(body: MirBody<'_>) -> usize {
@@ -141,4 +147,59 @@ fn a_getter_in_a_settled_test_stays() {
 fn a_settled_short_circuit_keeps_its_value() {
     let source = "export function f(n: number, end?: number): boolean { const ok = typeof n === \"number\" && typeof n === \"number\" && (typeof end === \"undefined\" || end > n); if (!ok) { return false; } return true; }\n";
     assert_branches(source, 2);
+}
+
+/// A test whose arms do nothing any more is not asked; one that still writes or
+/// calls in an arm is.
+#[test]
+fn a_test_with_two_empty_arms_goes() {
+    let source = |body: &str| {
+        format!(
+            "export function f(c: boolean, r: any, g: () => void): number {{ {body} return 1; }}\n"
+        )
+    };
+    for body in [
+        "let n = 0; if (c) { n = 1; } else { n = 2; }",
+        "const n = c ? 1 : 2;",
+        "if (r) {}",
+        "if (c) { if (r) {} } else {}",
+    ] {
+        assert_branches(&source(body), 0);
+    }
+    assert_branches(&source("if (c) { g(); }"), 1);
+    assert_branches(&source("if (c) { return 2; }"), 1);
+    assert_branches(&source("while (c) {}"), 1);
+}
+
+/// A test whose arms do the same goes only when asking does nothing. Python asks
+/// a value for its `__bool__` or `__len__`, unless it is a `bool`, and a name
+/// that may have no value yet raises when it is read.
+#[test]
+fn a_question_that_can_raise_stays() {
+    let mut types = TypeInterner::default();
+    let types_asked = [types.intern(Type::Bool), types.intern(Type::Int)];
+    let locals: Vec<LocalDecl> = [LocalInit::Definite, LocalInit::MaybeUnbound]
+        .into_iter()
+        .flat_map(|init| {
+            types_asked.map(|ty| LocalDecl {
+                ty,
+                kind: LocalKind::Temp,
+                span: Span::new(FileId(0), 0, 0),
+                init,
+            })
+        })
+        .collect();
+    let body = Body {
+        locals: &locals,
+        blocks: &[],
+    };
+    let tests = Tests::of(body, &types);
+    let goes = |javascript: bool| {
+        [0, 1, 2, 3].map(|local| {
+            let asked = Operand::Copy(Place::Local(LocalId(local)));
+            tests.is_pointless(&asked, [BlockId(0), BlockId(0)], javascript)
+        })
+    };
+    assert_eq!(goes(true), [true, true, false, false], "JavaScript");
+    assert_eq!(goes(false), [true, false, false, false], "Python");
 }

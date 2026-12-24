@@ -10,18 +10,19 @@ use super::*;
 fn emits_python_list_copy_method() {
     let source = source_for_py(
         r"
-def run() -> None:
+def run() -> list[int]:
     values: list[int] = [1, 2]
     copied: list[int] = values.copy()
+    return copied
 ",
     );
 
     assert_eq!(
         rust_fn(&source, "run"),
-        r"fn run() -> () {
+        r"fn run() -> SmeltList<SmeltPyInt> {
 let values: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<SmeltPyInt> = vec![SmeltPyInt::Small(1), SmeltPyInt::Small(2)]; smelt_list_items }));
 let copied: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(SmeltList::from(values.into_owned_vec()));
-return;
+return copied;
 }"
     );
 }
@@ -49,6 +50,7 @@ def run() -> None:
     coords: tuple[int, int] = (1, 2)
     coord_list: list[int] = list(coords)
     coord_set: set[int] = set(coords)
+    print(copied_values, empty_values, empty_items, empty_names)
 "#,
     );
 
@@ -74,6 +76,7 @@ let name_keys: SmeltList<String> = Into::<SmeltList<_>>::into(names.keys().colle
 let coords: (SmeltPyInt, SmeltPyInt) = (SmeltPyInt::Small(1), SmeltPyInt::Small(2));
 let coord_list: SmeltList<SmeltPyInt> = Into::<SmeltList<_>>::into(vec![coords.clone().0.clone(), coords.clone().1.clone()]);
 let coord_set: SmeltPrimSet<SmeltPyInt> = SmeltPrimSet::from([coords.0.clone(), coords.1.clone()]);
+let _ = { println!("{} {} {} {}", SmeltPyRepr::py_repr(&copied_values), SmeltPyRepr::py_repr(&empty_values), SmeltPyRepr::py_repr(&empty_items), SmeltPyRepr::py_repr(&empty_names)); };
 return;
 }"#
     );

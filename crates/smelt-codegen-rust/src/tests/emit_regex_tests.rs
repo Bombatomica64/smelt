@@ -7,6 +7,7 @@ fn coerces_string_values_to_regexp_destinations() {
     let source = source_for(
         r#"
 const pattern: RegExp = "\\d+";
+console.log(pattern.source);
 "#,
     );
 

@@ -14,7 +14,6 @@ fn main() {
     let mut no_initial: f64;
     let mut _smelt_tmp_25: usize;
     let mut _smelt_tmp_26: bool;
-    let mut _smelt_tmp_27: f64;
     let mut _smelt_tmp_28: ::std::rc::Rc<dyn Fn(f64, f64, i64, &SmeltList<f64>) -> f64>;
     let mut _smelt_tmp_30: ::std::rc::Rc<dyn Fn(f64, i64, &SmeltList<f64>) -> f64>;
     let mut _smelt_tmp_32: ::std::rc::Rc<dyn Fn(f64, f64, i64, &SmeltList<f64>) -> f64>;
@@ -73,7 +72,6 @@ fn main() {
     _smelt_tmp_26 = _smelt_tmp_24 < _smelt_tmp_25;
     if !(_smelt_tmp_26) { break; }
     value = values.borrow()[_smelt_tmp_24];
-    _smelt_tmp_27 = value + 1.0;
     _smelt_tmp_24 = _smelt_tmp_24 + 1;
     }
     total = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, closure_arg_1: f64, _arg0: i64, _arg1: &SmeltList<f64>| {
