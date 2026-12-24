@@ -275,6 +275,7 @@ impl ModuleBuilder<'_> {
             (Some(Type::Optional(inner, _)), value_ty) => {
                 value_ty.is_some_and(Type::is_bare_absent) || self.is_value_of(value, *inner) || self.has_int_at_float(value, target)
             }
+            _ if self.has_int_at_float(value, target) => true,
             (target_ty, Some(Type::Union(arms))) => arms.iter().all(|arm| {
                 let widens = self.number_part(target, *arm).is_some() && target_ty != Some(&Type::Float);
                 !widens && self.is_value_of(*arm, target)
