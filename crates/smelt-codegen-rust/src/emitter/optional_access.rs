@@ -313,7 +313,9 @@ impl FunctionEmitter<'_> {
             Ok(receiver_text.postfix(format!(
                 ".as_ref().map(|_smelt_value| _smelt_value.{method_name}({args_text}))"
             )))
-        } else {
+        } else if flattens {
+            Ok(receiver_text.postfix(format!(".{method_name}({args_text})")))
+} else {
             Ok(RustExpr::chain(format!(
                 "Some({receiver_text}.{method_name}({args_text}))",
                 receiver_text = receiver_text.tight()

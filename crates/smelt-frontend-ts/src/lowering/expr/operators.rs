@@ -5,7 +5,7 @@ use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::ValueBinding;
 use crate::lowering::{
-    BinOp, BinaryOperator, Body, Expr, ExprKind, Expression, Item, Literal, ModuleBuilder,
+    BinOp, BinaryOperator, Body, ChainElement, Expr, ExprKind, Expression, Item, Literal, ModuleBuilder,
     PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
 };
 use crate::module_graph::runs_code;
@@ -856,32 +856,74 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let (object, key) = match &unary.argument {
             Expression::ComputedMemberExpression(member) => {
-                let object = self.expression(&member.object, body)?;
-                let key = self.expression(&member.expression, body)?;
-                (object, key)
+                (&member.object, DeletedKey::Computed(&member.expression))
             }
             Expression::StaticMemberExpression(member) => {
-                let object = self.expression(&member.object, body)?;
-                let string_ty = self.ctx.krate.types.intern(Type::String);
-                let key = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::String(member.property.name.to_string())),
-                    ty: string_ty,
-                    span: self.span(member.property.span.start, member.property.span.end),
-                });
-                (object, key)
+                (&member.object, DeletedKey::Named(&member.property))
             }
-            _ => {
-                return Err(SmeltError::unsupported(
-                    self.span(unary.argument.span().start, unary.argument.span().end),
-                    "delete is only lowered for object keys",
-                ));
+            Expression::ChainExpression(chain) => match &chain.expression {
+                ChainElement::ComputedMemberExpression(member) => {
+                    (&member.object, DeletedKey::Computed(&member.expression))
+                }
+                ChainElement::StaticMemberExpression(member) => {
+                    (&member.object, DeletedKey::Named(&member.property))
+                }
+                _ => return Err(self.undeletable(&unary.argument)),
+            },
+            _ => return Err(self.undeletable(&unary.argument)),
+        };
+        if !matches!(unary.argument, Expression::ChainExpression(_)) {
+            return self.delete_key(object, key, unary.span, body);
+        }
+        // A chain that ended deletes nothing, and `delete` answers `true`.
+        let deleted = self.where_link_present(object, unary.span, body, |this, arena| {
+            this.delete_key(object, key, unary.span, arena)
+        })?;
+        let Some(deleted) = deleted else {
+            return self.delete_key(object, key, unary.span, body);
+        };
+        let ty = self.ctx.krate.types.intern(Type::Bool);
+        let kept = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Bool(false)),
+            ty,
+            span: self.span(unary.span.start, unary.span.end),
+        });
+        Ok(self.comparison_expr(BinOp::NotEq, deleted, kept, unary.span, body))
+    }
+
+    /// The error for a `delete` of anything but a property.
+    fn undeletable(&self, argument: &Expression<'_>) -> SmeltError {
+        SmeltError::unsupported(
+            self.span(argument.span().start, argument.span().end),
+            "delete is only lowered for object keys",
+        )
+    }
+
+    /// Remove `key` from the value of `object`, evaluated in that order.
+    fn delete_key(
+        &mut self,
+        object: &Expression<'_>,
+        key: DeletedKey<'_, '_>,
+        source_span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let dict = self.expression(object, body)?;
+        let key = match key {
+            DeletedKey::Computed(expression) => self.expression(expression, body)?,
+            DeletedKey::Named(property) => {
+                let ty = self.ctx.krate.types.intern(Type::String);
+                body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::String(property.name.to_string())),
+                    ty,
+                    span: self.span(property.span.start, property.span.end),
+                })
             }
         };
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(body.push_expr(Expr {
-            kind: ExprKind::DictRemoveKey { dict: object, key },
+            kind: ExprKind::DictRemoveKey { dict, key },
             ty,
-            span: self.span(unary.span.start, unary.span.end),
+            span: self.span(source_span.start, source_span.end),
         }))
     }
 
@@ -1288,4 +1330,13 @@ impl ModuleBuilder<'_> {
             ) => kinds.object = true,
         }
     }
+}
+
+/// The property a `delete` names.
+#[derive(Clone, Copy)]
+enum DeletedKey<'a, 'b> {
+    /// `delete o[key]`.
+    Computed(&'a Expression<'b>),
+    /// `delete o.name`.
+    Named(&'a oxc::ast::ast::IdentifierName<'b>),
 }

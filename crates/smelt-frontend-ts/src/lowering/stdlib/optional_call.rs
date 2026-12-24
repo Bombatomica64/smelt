@@ -619,7 +619,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         rest: &mut dyn FnMut(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some((link, tested)) = below.and_then(optional_call_link) else {
+        let Some((link, tested)) = below.and_then(|below| self.optional_call_link(below)) else {
             return Ok(None);
         };
         if let Some(lowered) = self.unless_absent(
@@ -657,7 +657,7 @@ impl ModuleBuilder<'_> {
             ChainElement::PrivateFieldExpression(member) => (&member.object, member.optional),
             ChainElement::TSNonNullExpression(non_null) => (&non_null.expression, true),
         };
-        let tested = continued_member_object(below, optional);
+        let tested = self.continued_member_object(below, optional);
         // `o?.m(x)` tests an erased `o` itself
         // ([`Self::optional_erased_receiver_call`]).
         let tests_itself = matches!((expression, tested), (ChainElement::CallExpression(call), Some(object))
@@ -713,10 +713,30 @@ impl ModuleBuilder<'_> {
         guarded.map_or_else(|| rest(self, body), Ok)
     }
 
+    /// Lower `op` where `link`, the object of the last link of an optional chain,
+    /// is present: its value is evaluated once, and `op` reads it. `None`, with
+    /// nothing lowered, for a link that is never absent.
+    pub(in crate::lowering) fn where_link_present(
+        &mut self,
+        link: &Expression<'_>,
+        source_span: oxc::span::Span,
+        body: &mut Body,
+        op: impl FnOnce(&mut Self, &mut Body) -> Result<smelt_hir::ExprId, SmeltError>,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        self.unless_absent(
+            Tested::Value(link),
+            "smelt_optional_link",
+            source_span,
+            body,
+            |this, link_ty| this.present_or_erased_type(link_ty),
+            op,
+        )
+    }
+
     /// Record that a plain link reads a member off the erased value of
     /// `object`, when `object` is the earlier part of an optional chain.
     pub(in crate::lowering) fn note_erased_chain_receiver(&mut self, object: &Expression<'_>) {
-        if continued_member_object(object, false).is_some() {
+        if self.continued_member_object(object, false).is_some() {
             self.erased_chain_receivers += 1;
         }
     }
@@ -728,7 +748,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let tested = link_below(link)
-            .and_then(|below| continued_member_object(below, link_is_optional(link)));
+            .and_then(|below| self.continued_member_object(below, link_is_optional(link)));
         let mut read = |this: &mut Self, arena: &mut Body| this.expression(link, arena);
         let mut rest = |this: &mut Self, arena: &mut Body| {
             this.after_optional_member(tested, false, link.span(), arena, &mut read)
@@ -974,28 +994,6 @@ impl<'a, 'b> Tested<'a, 'b> {
     }
 }
 
-/// The last optional call of the chain ending at `expression`, and the value its
-/// `?.` tests: `f?.(x)` and `f`, or `o?.m(x)` and `o`.
-fn optional_call_link<'a, 'b>(
-    expression: &'a Expression<'b>,
-) -> Option<(&'a Expression<'b>, Tested<'a, 'b>)> {
-    if let Expression::CallExpression(call) = expression {
-        if call.optional {
-            return Some((expression, Tested::Callee(&call.callee)));
-        }
-        let object = match &call.callee {
-            Expression::StaticMemberExpression(member) if member.optional => Some(&member.object),
-            Expression::ComputedMemberExpression(member) if member.optional => Some(&member.object),
-            Expression::PrivateFieldExpression(member) if member.optional => Some(&member.object),
-            _ => None,
-        };
-        if let Some(object) = object {
-            return Some((expression, Tested::Value(object)));
-        }
-    }
-    optional_call_link(link_below(expression)?)
-}
-
 /// The object of a member read (`o` of `o.m`, `o[k]` and `(o.m)`).
 fn member_receiver<'a>(expression: &'a Expression<'a>) -> Option<&'a Expression<'a>> {
     match peel(expression, Wrappers::Parens) {
@@ -1005,23 +1003,55 @@ fn member_receiver<'a>(expression: &'a Expression<'a>) -> Option<&'a Expression<
     }
 }
 
-/// The value the last `?.` member read of a chain tests, when a plain link
-/// follows it: `o` in `o?.a.b`. The chain is a link applied to `below`, itself
-/// written with `?.` when `optional`.
-fn continued_member_object<'a, 'b>(
-    below: &'a Expression<'b>,
-    optional: bool,
-) -> Option<&'a Expression<'b>> {
-    let mut continued = !optional;
-    let mut link = below;
-    loop {
-        let object = link_below(link)?;
-        if !link_is_optional(link) {
-            continued |= !matches!(link, Expression::TSNonNullExpression(_));
-        } else if continued && !matches!(link, Expression::CallExpression(_)) {
-            return Some(object);
+/// The links of an optional chain still to evaluate. A link whose value is
+/// already in a local (`pinned_nodes`) ends the walk: it and everything below
+/// it ran, and was present, before the links above it are lowered.
+impl ModuleBuilder<'_> {
+    /// The last optional call of the chain ending at `expression`, and the value
+    /// its `?.` tests: `f?.(x)` and `f`, or `o?.m(x)` and `o`.
+    fn optional_call_link<'a, 'b>(
+        &self,
+        expression: &'a Expression<'b>,
+    ) -> Option<(&'a Expression<'b>, Tested<'a, 'b>)> {
+        let mut link = expression;
+        loop {
+            if self.pinned_temp(link).is_some() {
+                return None;
+            }
+            if let Expression::CallExpression(call) = link {
+                if call.optional {
+                    return Some((link, Tested::Callee(&call.callee)));
+                }
+                if link_is_optional(&call.callee) {
+                    return link_below(&call.callee).map(|object| (link, Tested::Value(object)));
+                }
+            }
+            link = link_below(link)?;
         }
-        link = object;
+    }
+
+    /// The value the last `?.` member read of a chain tests, when a plain link
+    /// follows it: `o` in `o?.a.b`. The chain is a link applied to `below`,
+    /// itself written with `?.` when `optional`.
+    fn continued_member_object<'a, 'b>(
+        &self,
+        below: &'a Expression<'b>,
+        optional: bool,
+    ) -> Option<&'a Expression<'b>> {
+        let mut continued = !optional;
+        let mut link = below;
+        loop {
+            if self.pinned_temp(link).is_some() {
+                return None;
+            }
+            let object = link_below(link)?;
+            if !link_is_optional(link) {
+                continued |= !matches!(link, Expression::TSNonNullExpression(_));
+            } else if continued && !matches!(link, Expression::CallExpression(_)) {
+                return Some(object);
+            }
+            link = object;
+        }
     }
 }
 
