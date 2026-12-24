@@ -153,6 +153,8 @@ declare_needs! {
     PyRepr,
     /// `smelt_erased_pattern_call`: `.match`/`.search` on an erased receiver.
     ErasedPatternCall,
+    /// `smelt_held_regexp`: the `RegExp` an erased pattern may hold.
+    HeldRegexp,
     /// Mutable closure captures shared through the capture registry.
     SharedCaptures,
     /// `encodeURI` and friends.
@@ -487,7 +489,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // through the `&str` rule.
     (Need::JsString, &[Need::StringToNumber]),
     (Need::PyRepr, &[Need::PythonNumberFormat]),
-    (Need::ErasedPatternCall, &[Need::Unknown, Need::DepRegress]),
+    (
+        Need::ErasedPatternCall,
+        &[Need::Unknown, Need::DepRegress, Need::HeldRegexp],
+    ),
     (Need::PyException, &[Need::PyRepr]),
     (Need::Record, &[Need::ObjectIds]),
     (Need::PythonDivision, &[Need::PyException]),
@@ -1650,6 +1655,15 @@ impl RuntimeDemand {
     ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
+        if let Rvalue::StringSplit {
+            separator: pattern, ..
+        }
+        | Rvalue::StringReplace { pattern, .. } = value
+            && crate::place_types::operand_ty(mir, locals, pattern)
+                .is_some_and(|ty| pattern_may_be_erased(mir, ty))
+        {
+            self.add(Need::HeldRegexp);
+        }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
             && host_value_coerces_to_collection(mir, locals, operand, dest_ty)
@@ -2289,6 +2303,22 @@ fn class_read_with_a_runtime_key(mir: &Mir, locals: &[LocalDecl], place: &Place)
         Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
     };
     base_is_class && key_is_text
+}
+
+/// Whether a pattern of type `ty` can be an erased value, whose `RegExp` only
+/// the runtime recognizes. A text, a `RegExp` and a union with arms of its own
+/// never are.
+fn pattern_may_be_erased(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    match mir.types.get(crate::classify::strip_optionals(mir, ty)) {
+        Some(Type::Unknown | Type::TypeParam { .. }) => true,
+        Some(Type::Union(_)) => !crate::union_storage::union_is_concrete(
+            mir,
+            crate::classify::strip_optionals(mir, ty),
+            &|_| false,
+        ),
+        Some(Type::Class { name, .. }) => mir.symbols.get(*name) != Some("RegExp"),
+        _ => false,
+    }
 }
 
 /// Whether `base` is a bigint typed-array view (`BigInt64Array`,
