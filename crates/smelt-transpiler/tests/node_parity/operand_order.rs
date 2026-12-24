@@ -104,3 +104,22 @@ fn removed_targets() -> TestResult {
         format!("a written element is stored back into its list:\n{pop}"),
     )
 }
+
+/// Behaviour, against Node: a read that runs a getter runs it at its own place
+/// among the operands of a call, an operator, a template, a literal, a `new` and
+/// an assignment. The getter is a class's, an inherited one, an object literal's,
+/// or one behind an interface or `?.`, and it writes a field, a module binding, a
+/// local or a list that the operands around it read. A class getter used to stop
+/// the program ("already borrowed"), and `m?.next` did not compile.
+///
+/// Type preservation, on the same source: a getter keeps its declared type, and
+/// two side by side are read where they are used.
+#[test]
+fn getter_order() -> TestResult {
+    let program = verified_program("getter_order", &[])?;
+    let area = generated_fn(&program, "area")?;
+    ensure(
+        area.contains("-> f64") && area.contains("__smelt_get_width() * box_.__smelt_get_height()"),
+        format!("two getters side by side are not read in place:\n{area}"),
+    )
+}

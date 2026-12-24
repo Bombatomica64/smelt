@@ -33,9 +33,10 @@
 //! any receiver when the target is wholly erased). A member read of an erased
 //! value throws when the value is absent, and does so before the sibling runs, so
 //! it is snapshotted whatever its name.
-//! A property read on a string-keyed record of erased values can itself run a
-//! getter, so it counts as running code and is snapshotted ahead of a later
-//! sibling that runs code or reads a module global.
+//! A read that can run a getter ([`Getters`](crate::getters::Getters)) counts as running code. It is
+//! snapshotted ahead of a later sibling that is evaluated before the operation:
+//! `show(level.value, reads)` runs the getter, then reads the `reads` it wrote.
+//! Two such reads side by side stay in place, where they run in order.
 //!
 //! A runtime-modelled op can change its receiver's state without running source
 //! code: `re.test(s)` moves `re.lastIndex` (the op table's `updates_state`
@@ -67,6 +68,7 @@ use smelt_hir::{
 
 use super::erased_receivers::ErasedReceivers;
 use super::operand_order::{OperandGroups, Writes, expr_at, locals_read, operand_groups};
+use crate::getters::Getters;
 
 /// The volatile locals of every HIR body; see the module docs.
 #[derive(Debug, Default)]
@@ -122,29 +124,36 @@ impl VolatileLocals {
         let no_groups = OperandGroups::new();
         let groups_of = |body: &Body| groups.get(&body.id).unwrap_or(&no_groups);
         let reassigned = reassigned_globals(krate);
+        let getters = GetterReads {
+            types: &krate.types,
+            getters: Getters::of_hir(krate),
+        };
         let mut replaced = HashMap::new();
         for body in &krate.bodies {
             let volatile = by_body.entry(body.id).or_default();
-            let later = LaterWrites::of(body, &krate.types, groups_of(body), volatile, &reassigned);
+            let later = LaterWrites::of(body, &getters, groups_of(body), volatile, &reassigned);
             volatile.extend(later.locals);
             replaced.insert(body.id, later.replaced);
         }
         let assigned_fields = assigned_fields(krate);
         let erased = ErasedReceivers::of_hir(krate);
+        let no_locals = HashSet::new();
         let early_reads = krate
             .bodies
             .iter()
             .map(|body| {
-                (
-                    body.id,
-                    early_reads(body, groups_of(body), krate, &assigned_fields, &erased),
-                )
+                let siblings = Siblings {
+                    groups: groups_of(body),
+                    volatile: by_body.get(&body.id).unwrap_or(&no_locals),
+                };
+                let reads = early_reads(body, siblings, krate, &assigned_fields, &erased, &getters);
+                (body.id, reads)
             })
             .collect();
         let branches = krate
             .bodies
             .iter()
-            .map(|body| (body.id, branches(body, &krate.types, &erased)))
+            .map(|body| (body.id, branches(body, &getters, &erased)))
             .collect();
         Self {
             by_body,
@@ -190,7 +199,7 @@ impl VolatileLocals {
 }
 
 /// The `&&` and `||` of `body` whose right side can run code or throw.
-fn branches(body: &Body, types: &TypeInterner, erased: &ErasedReceivers) -> HashSet<ExprId> {
+fn branches(body: &Body, getters: &GetterReads<'_>, erased: &ErasedReceivers) -> HashSet<ExprId> {
     let mut runs_code = HashMap::new();
     let mut throws = HashMap::new();
     (0..)
@@ -208,8 +217,8 @@ fn branches(body: &Body, types: &TypeInterner, erased: &ErasedReceivers) -> Hash
             Some((id, rhs))
         })
         .filter(|(_, rhs)| {
-            can_run_code(body, types, *rhs, &mut runs_code)
-                || can_throw(body, types, erased, *rhs, &mut throws)
+            can_run_code(body, getters, *rhs, &mut runs_code)
+                || can_throw(body, getters.types, erased, *rhs, &mut throws)
         })
         .map(|(id, _)| id)
         .collect()
@@ -285,7 +294,7 @@ fn expr_kind(body: &Body, id: ExprId) -> Option<&ExprKind> {
 /// it does so itself, a child does, or it is handed a function it can call.
 fn can_run_code(
     body: &Body,
-    types: &TypeInterner,
+    getters: &GetterReads<'_>,
     id: ExprId,
     memo: &mut HashMap<ExprId, bool>,
 ) -> bool {
@@ -299,63 +308,43 @@ fn can_run_code(
         usize::try_from(child.0)
             .ok()
             .and_then(|index| body.exprs.get(index))
-            .is_some_and(|expr| matches!(types.get(expr.ty), Some(Type::Function(_))))
+            .is_some_and(|expr| matches!(getters.types.get(expr.ty), Some(Type::Function(_))))
     };
     let kids = children(kind);
     let answer = kind.runs_code_or_stores()
-        || read_may_run_accessor(body, types, kind)
+        || getters.may_run(body, kind)
         || (!matches!(
             kind,
             ExprKind::ListLit(_) | ExprKind::DictLit(_) | ExprKind::TupleLit(_)
         ) && kids.iter().any(takes_function))
         || kids
             .into_iter()
-            .any(|child| can_run_code(body, types, child, memo));
+            .any(|child| can_run_code(body, getters, child, memo));
     memo.insert(id, answer);
     answer
 }
 
-/// Whether `kind` is a property read that can run a getter: a field or element
-/// read on a string-keyed record of erased values, where an object literal
-/// stores its `get` and the read calls it. A read of a wholly erased value is
-/// not counted: an erased object rarely carries a getter, and counting it would
-/// add an erased temporary to every read ahead of one.
-fn read_may_run_accessor(body: &Body, types: &TypeInterner, kind: &ExprKind) -> bool {
-    let (ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) = kind else {
-        return false;
-    };
-    let Some(receiver_expr) = usize::try_from(receiver.0)
-        .ok()
-        .and_then(|index| body.exprs.get(index))
-    else {
-        return false;
-    };
-    match types.get(receiver_expr.ty) {
-        Some(Type::Dict(key, value)) => {
-            matches!(types.get(*key), Some(Type::String | Type::PyStr))
-                && matches!(types.get(*value), Some(Type::Unknown))
-        }
+/// Whether the operand `id` is still read by the operation itself, after its
+/// siblings: a constant, a local nothing else writes, or a member of one that is
+/// not among the `held` reads. Any other operand has its value before that.
+fn is_read_in_place(
+    body: &Body,
+    id: ExprId,
+    volatile: &HashSet<LocalId>,
+    held: &HashSet<ExprId>,
+) -> bool {
+    let is_settled = |operand: ExprId| match expr_kind(body, operand) {
+        Some(ExprKind::Local(local)) => !volatile.contains(local),
+        Some(ExprKind::Literal(_) | ExprKind::Item(..) | ExprKind::Closure(_)) => true,
         _ => false,
+    };
+    match expr_kind(body, id) {
+        Some(ExprKind::Field { receiver, .. }) => is_settled(*receiver) && !held.contains(&id),
+        Some(ExprKind::Index { receiver, index }) => {
+            is_settled(*receiver) && is_settled(*index) && !held.contains(&id)
+        }
+        _ => is_settled(id),
     }
-}
-
-/// Whether evaluating `id` reads a module global, itself or in a child.
-///
-/// `memo` holds the answer for every expression already asked, so asking it of
-/// each expression of a body visits every expression once instead of once per
-/// enclosing expression.
-fn reads_global(body: &Body, id: ExprId, memo: &mut HashMap<ExprId, bool>) -> bool {
-    if let Some(known) = memo.get(&id) {
-        return *known;
-    }
-    let answer = expr_kind(body, id).is_some_and(|kind| {
-        matches!(kind, ExprKind::GlobalGet { .. })
-            || children(kind)
-                .into_iter()
-                .any(|child| reads_global(body, child, memo))
-    });
-    memo.insert(id, answer);
-    answer
 }
 
 /// Which fields the statements of the crate can write.
@@ -485,40 +474,69 @@ fn state_updated_types(
     updated
 }
 
-/// The field and element reads of `body` followed by a sibling that can run code.
+/// The getters of the program, asked about one HIR expression.
+struct GetterReads<'hir> {
+    /// The types of the program.
+    types: &'hir TypeInterner,
+    /// The getters.
+    getters: Getters,
+}
+
+impl GetterReads<'_> {
+    /// Whether the expression `kind` of `body` is a read that can run a getter.
+    fn may_run(&self, body: &Body, kind: &ExprKind) -> bool {
+        let (receiver, member) = match kind {
+            ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field } => {
+                (*receiver, Some(*field))
+            }
+            ExprKind::Index { receiver, .. } => (*receiver, None),
+            _ => return false,
+        };
+        expr_type(body, receiver)
+            .is_some_and(|ty| self.getters.read_may_run(self.types, ty, member))
+    }
+}
+
+/// The operands of one body, and the locals of it that are volatile.
+#[derive(Clone, Copy)]
+struct Siblings<'a> {
+    /// The operands of each operation, in the order they are evaluated.
+    groups: &'a [Vec<ExprId>],
+    /// The volatile locals.
+    volatile: &'a HashSet<LocalId>,
+}
+
+/// The field and element reads of `body` followed by a sibling that can run code,
+/// and those that run a getter ahead of a sibling with a value of its own.
 fn early_reads(
     body: &Body,
-    groups: &[Vec<ExprId>],
+    siblings: Siblings<'_>,
     krate: &smelt_hir::Crate,
     assigned_fields: &FieldWrites,
     erased: &ErasedReceivers,
+    getters: &GetterReads<'_>,
 ) -> HashSet<ExprId> {
     let types = &krate.types;
     // One memo per question, each keyed by expression within this body and
-    // holding a property of that expression's subtree alone (it runs code, it
-    // reads a module global, the receiver types it updates). None depends on
+    // holding a property of that expression's subtree alone (it runs code, the
+    // receiver types it updates). None depends on
     // where the expression sits among its siblings, so an answer is the same
     // whichever sibling asks first; the ordering rules below combine them.
     let mut memo = HashMap::new();
-    let mut global_memo = HashMap::new();
     let mut state_memo = HashMap::new();
     let mut reads = HashSet::new();
-    for siblings in groups {
+    for operands in siblings.groups {
         let mut later_runs_code = false;
-        let mut later_reads_global = false;
+        let mut later_has_value = false;
         let mut later_updates_state: HashSet<smelt_hir::TypeId> = HashSet::new();
-        for &child in siblings.iter().rev() {
-            // A read that can run a getter happens where it is evaluated: ahead
-            // of a later sibling that runs code, or that reads a module global
-            // (a global read is taken at its own point, so a lazy read placed
-            // after it would run the getter too late).
-            if (later_runs_code || later_reads_global)
-                && expr_kind(body, child)
-                    .is_some_and(|kind| read_may_run_accessor(body, types, kind))
+        for &child in operands.iter().rev() {
+            // A getter runs where it is read: ahead of a later sibling that
+            // has its value before the operation reads this one.
+            if later_has_value
+                && expr_kind(body, child).is_some_and(|kind| getters.may_run(body, kind))
             {
                 reads.insert(child);
             }
-            later_reads_global |= reads_global(body, child, &mut global_memo);
             let is_lazy_read = match expr_kind(body, child) {
                 Some(ExprKind::Field { receiver, field }) => {
                     let receiver_ty = usize::try_from(receiver.0)
@@ -552,7 +570,8 @@ fn early_reads(
             {
                 reads.insert(child);
             }
-            later_runs_code |= can_run_code(body, types, child, &mut memo);
+            later_has_value |= !is_read_in_place(body, child, siblings.volatile, &reads);
+            later_runs_code |= can_run_code(body, getters, child, &mut memo);
             later_updates_state.extend(state_updated_types(body, child, &mut state_memo));
         }
     }
@@ -636,7 +655,7 @@ impl LaterWrites {
     /// locals `shared` with a closure and the `reassigned` globals.
     fn of(
         body: &Body,
-        types: &TypeInterner,
+        getters: &GetterReads<'_>,
         groups: &[Vec<ExprId>],
         shared: &HashSet<LocalId>,
         reassigned: &HashSet<ItemId>,
@@ -665,7 +684,7 @@ impl LaterWrites {
                     found.replaced.insert(operand);
                 }
                 later.extend(writes.locals(operand));
-                later_runs_code |= can_run_code(body, types, operand, &mut runs_code);
+                later_runs_code |= can_run_code(body, getters, operand, &mut runs_code);
             }
         }
         found

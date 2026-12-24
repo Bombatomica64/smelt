@@ -40,7 +40,8 @@
 //!   receiver of an in-place collection operation. Including the consumer keeps
 //!   `xs.push(xs)` from reading its receiver through a live mutable borrow.
 //! * When `s` is [shared](super::shared_locals), no statement in between can run
-//!   source code: it would be free to run a closure that writes `s`.
+//!   source code, a getter included: it would be free to run a closure that
+//!   writes `s`. Nor can the consumer read a getter beside `t`.
 //! * The consumer does not mutate `t` and is not a closure construction, which
 //!   snapshots `t` where forwarding would capture the cell of `s`.
 //!
@@ -57,6 +58,7 @@ use smelt_hir::{Type, TypeInterner};
 use super::Pass;
 use super::shared_locals::SharedLocals;
 use super::{move_to_copy, statement_moves_to_copies};
+use crate::getters::Getters;
 use crate::{
     BasicBlock, Body, LocalDecl, LocalId, Mir, Operand, Place, Read, ReadMut, Rvalue, Statement,
     Terminator,
@@ -71,15 +73,28 @@ impl Pass for TempCopyForwarding {
     /// true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
         let facts = SharedLocals::of(mir);
+        let getters = Getters::of_mir(mir);
         let empty = HashSet::new();
         let mut changed = false;
         for (index, function) in mir.functions.iter_mut().enumerate() {
             let shared = facts.of_function(index).unwrap_or(&empty);
-            changed |= forward_body(&function.locals, &mut function.blocks, shared, &mir.types);
+            changed |= forward_body(
+                &function.locals,
+                &mut function.blocks,
+                shared,
+                &getters,
+                &mir.types,
+            );
         }
         for (index, closure) in mir.closures.iter_mut().enumerate() {
             let shared = facts.of_closure(index).unwrap_or(&empty);
-            changed |= forward_body(&closure.locals, &mut closure.blocks, shared, &mir.types);
+            changed |= forward_body(
+                &closure.locals,
+                &mut closure.blocks,
+                shared,
+                &getters,
+                &mir.types,
+            );
         }
         changed
     }
@@ -99,6 +114,7 @@ fn forward_body(
     locals: &[LocalDecl],
     blocks: &mut [BasicBlock],
     shared: &HashSet<LocalId>,
+    getters: &Getters,
     types: &TypeInterner,
 ) -> bool {
     // Counted once: a forwarding only removes a temporary that is dropped from
@@ -108,6 +124,7 @@ fn forward_body(
     let facts = BodyFacts {
         shared,
         single_use: &single_use,
+        getters,
         types,
     };
     let mut changed = false;
@@ -131,6 +148,8 @@ struct BodyFacts<'a> {
     shared: &'a HashSet<LocalId>,
     /// Temporaries assigned once and read once.
     single_use: &'a HashSet<LocalId>,
+    /// The members whose read runs a getter.
+    getters: &'a Getters,
     /// The crate's types.
     types: &'a TypeInterner,
 }
@@ -169,6 +188,7 @@ fn forwardable(
     let BodyFacts {
         shared,
         single_use,
+        getters,
         types,
     } = *facts;
     let Statement::Assign {
@@ -210,19 +230,38 @@ fn forwardable(
     };
     let between = block.statements.get(after..end)?;
     let is_shared = shared.contains(&from);
+    let runs_getter = |operand: &Operand| getters.operand_may_run(types, body, operand);
     let quiet = |statement: &Statement| {
-        !writes(statement, from) && (!is_shared || !may_run_code(statement, body, types))
+        let mut runs_code = is_shared && may_run_code(statement, body, types);
+        if is_shared {
+            statement.reads(|read| {
+                runs_code |= matches!(read, Read::Operand(operand) if runs_getter(operand));
+            });
+        }
+        !writes(statement, from) && !runs_code
     };
     if !between.iter().all(quiet) {
         return None;
     }
     if let Consumer::Statement(index) = consumer {
         let statement = block.statements.get(index)?;
-        if !accepts_forwarded_read(statement, temp) || writes(statement, from) {
+        let mut beside_getter = false;
+        statement.reads(|read| {
+            beside_getter |= matches!(read, Read::Operand(operand) if runs_getter(operand));
+        });
+        if !accepts_forwarded_read(statement, temp)
+            || writes(statement, from)
+            || is_shared && beside_getter
+        {
             return None;
         }
-    } else if !terminator_reads_bare(block.terminator.as_ref()?, temp) {
-        return None;
+    } else {
+        let terminator = block.terminator.as_ref()?;
+        let mut beside_getter = false;
+        terminator.reads(|operand| beside_getter |= runs_getter(operand));
+        if !terminator_reads_bare(terminator, temp) || is_shared && beside_getter {
+            return None;
+        }
     }
     Some(Forward {
         at,
