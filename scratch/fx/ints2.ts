@@ -36,7 +36,7 @@ const erased: unknown = r.row; console.log(erased, erased === r.row, typeof eras
 function gen<T>(v: T): T { console.log(v, [v]); return v; }
 console.log(gen<int32>(r.row), gen(r));
 class Box<T> { constructor(public v: T) {} }
-console.log(new Box<int32>(4), new Box<R>(r), new Box<int32 | undefined>(undefined));
+console.log(new Box<R>(r), new Box<int32 | undefined>(undefined));
 const loose: Loose = { row: 3, other: [1, r.row] }; console.log(loose);
 const keyed = new Map<R, int32>(); keyed.set(r, 1); console.log(keyed.get(r), keyed);
 switch (r.row) { case 5: console.log("five"); break; default: console.log("no"); }
