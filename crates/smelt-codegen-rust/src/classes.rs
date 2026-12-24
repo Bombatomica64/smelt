@@ -282,24 +282,40 @@ pub(crate) enum NominalStorage {
 /// handle under both policies: `SmeltGenerator` is `Clone` and `Debug` for any
 /// element type.
 pub(crate) fn type_holds_function(mir: &Mir, ty: TypeId, nominal: NominalStorage) -> bool {
-    type_holds_function_seen(mir, ty, nominal, &mut HashSet::new())
+    let is_function = |found: &Type| matches!(found, Type::Function(_));
+    type_holds_seen(mir, ty, nominal, &is_function, &mut HashSet::new())
 }
 
-/// [`type_holds_function`] with the cycle guard the class hop needs: a class
+/// Whether a value of type `ty` holds a value of the class `is_wanted` names,
+/// by the walk of [`type_holds_function`] that follows classes.
+pub(crate) fn type_holds_class(mir: &Mir, ty: TypeId, is_wanted: impl Fn(Symbol) -> bool) -> bool {
+    let is_class = |found: &Type| matches!(found, Type::Class { name, .. } if is_wanted(*name));
+    type_holds_seen(
+        mir,
+        ty,
+        NominalStorage::Followed,
+        &is_class,
+        &mut HashSet::new(),
+    )
+}
+
+/// The storage walk, with the cycle guard the class hop needs: a class
 /// may name itself through a field (`interface Node { next: Node }`), and the
 /// type graph is otherwise acyclic.
-fn type_holds_function_seen(
+fn type_holds_seen(
     mir: &Mir,
     ty: TypeId,
     nominal: NominalStorage,
+    is_wanted: &dyn Fn(&Type) -> bool,
     seen: &mut HashSet<TypeId>,
 ) -> bool {
     if !seen.insert(ty) {
         return false;
     }
-    let mut holds = |inner: TypeId| type_holds_function_seen(mir, inner, nominal, seen);
+    let mut holds = |inner: TypeId| type_holds_seen(mir, inner, nominal, is_wanted, seen);
     match mir.types.get(ty) {
-        Some(Type::Function(_)) => true,
+        Some(found) if is_wanted(found) => true,
+        Some(Type::Function(_)) => false,
         // `Type::Class` names either a class or an interface: both emit a Rust
         // struct that owns its fields.
         Some(Type::Class { name, args }) if nominal == NominalStorage::Followed => {
