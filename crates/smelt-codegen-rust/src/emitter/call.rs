@@ -1077,10 +1077,10 @@ impl FunctionEmitter<'_> {
                 rendered.delimited()
             ))));
         }
-        return Ok(RenderedCall::propagating_if(
+        Ok(RenderedCall::propagating_if(
             rendered,
             self.call_is_throwing(function),
-        ));
+        ))
     }
 
     /// `Class.staticMethod(args)`: the receiver-free associated function

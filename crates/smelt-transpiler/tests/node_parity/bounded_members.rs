@@ -2,7 +2,7 @@
 //! bounded type parameter, and by a class off itself.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_node_parity};
 
 /// Behaviour, against Node: when the constraint is a union of objects, the
 /// member is the object's own property, in a read, a write and a destructuring;

@@ -327,7 +327,7 @@ impl FunctionEmitter<'_> {
         let result = RustExpr::path("smelt_mut_call_result");
         let result_expr = self.call_result_at(&result, callee, call.args, dest_ty)?;
         Ok(Some(
-            conversions.around(&invoked.delimited().to_string(), &result_expr),
+            conversions.around(&invoked.into_string(), &result_expr),
         ))
     }
 
@@ -362,12 +362,12 @@ impl FunctionEmitter<'_> {
                 &render_scope,
             )?;
             conversions.prelude.push_str(&format!(
-                "let mut {temp}: {temp_ty} = {}.into_iter().map(|smelt_element| {inject}).collect::<{temp_ty}>(); ",
-                read, inject = inject.delimited()
+                "let mut {temp}: {temp_ty} = {read}.into_iter().map(|smelt_element| {inject}).collect::<{temp_ty}>(); ",
+                inject = inject.delimited()
             ));
             conversions.writebacks.push_str(&format!(
-                "{}.replace_all({temp}.into_iter().map(|smelt_element| {project}).collect::<Vec<_>>()); ",
-                read, project = project.delimited()
+                "{read}.replace_all({temp}.into_iter().map(|smelt_element| {project}).collect::<Vec<_>>()); ",
+                project = project.delimited()
             ));
             return Ok(());
         }
@@ -404,7 +404,7 @@ impl FunctionEmitter<'_> {
                 self.list_element_ty(target_ty)?,
                 &self.callee_parameter_render_scope(function),
             )?;
-            let linked = self.linked_list(&RustExpr::atom(read.clone()), arg_item, &erase);
+            let linked = self.linked_list(&RustExpr::atom(read), arg_item, &erase);
             conversions.prelude.push_str(&format!(
                 "let mut {temp} = {linked}; ",
                 linked = linked.delimited()
@@ -417,8 +417,7 @@ impl FunctionEmitter<'_> {
         conversions.prelude.push_str(&self.carrier_format(
             self.carrier()?,
             format_args!(
-                "let mut {temp}: {temp_ty} = {}.into_iter().map({erase}).collect::<{temp_ty}>(); ",
-                read
+                "let mut {temp}: {temp_ty} = {read}.into_iter().map({erase}).collect::<{temp_ty}>(); "
             ),
         ));
         // The temporary is a converted copy, so the callee's
@@ -426,8 +425,7 @@ impl FunctionEmitter<'_> {
         // every alias of this JS array must observe them, which
         // rebinding the place to a new list would not do.
         conversions.writebacks.push_str(&self.carrier_format(self.carrier()?, format_args!(
-            "{}.replace_all({temp}.into_iter().map(|smelt_element| <{caller_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_element)).collect::<Vec<_>>()); ",
-            read
+            "{read}.replace_all({temp}.into_iter().map(|smelt_element| <{caller_elem} as SmeltFromUnknown>::smelt_from_unknown(smelt_element)).collect::<Vec<_>>()); "
         )));
         Ok(())
     }
