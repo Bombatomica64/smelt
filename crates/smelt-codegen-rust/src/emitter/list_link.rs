@@ -86,18 +86,18 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         Ok(match self.narrowed_link(item)? {
             Some((expected, erase)) => {
-                crate::list_links::narrowed_list_expr(list, &expected, element, &erase)
+                crate::list_links::narrowed_list_expr(list, &expected, element, erase.as_ref())
             }
             None => crate::list_links::linked_typed_list_expr(list, element),
         })
     }
 
-    /// The JavaScript kind of an `item` and the erasure of one `smelt_value`,
-    /// where a list of them read out of an erased value is linked to it.
+    /// The JavaScript kind of an `item` and the erasure of one `smelt_value`
+    /// (`None`: its own impl), where a list of them read out of an erased value is linked to it.
     pub(super) fn narrowed_link(
         &self,
         item: TypeId,
-    ) -> Result<Option<(String, RustExpr)>, EmitError> {
+    ) -> Result<Option<(String, Option<RustExpr>)>, EmitError> {
         let linked = self
             .context
             .list_links()
@@ -105,7 +105,10 @@ impl FunctionEmitter<'_> {
         if !linked {
             return Ok(None);
         }
-        let erase = self.erase_rendered(&RustExpr::path("smelt_value"), item)?;
+        let erase = match self.mir.types.get(item) {
+            Some(Type::Bool | Type::Int | Type::Float | Type::String) => None,
+            _ => Some(self.erase_rendered(&RustExpr::path("smelt_value"), item)?),
+        };
         Ok(Some((self.js_type_name(item).to_string(), erase)))
     }
 

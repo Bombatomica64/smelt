@@ -2809,6 +2809,68 @@ mod list_link_family {
         assert_eq!(narrow.to_vec(), vec![1]);
     }
 
+    /// A list left behind by a value it cannot hold still writes, at the
+    /// positions the array has, and the value stays where it is.
+    #[test]
+    fn a_view_left_behind_writes_the_array() {
+        let narrow = SmeltList::new(vec![1, 2]);
+        let wide = widened(&narrow);
+        wide.push_item(0.5);
+        narrow.push_item(4);
+        assert_eq!(wide.to_vec(), vec![1.0, 2.0, 0.5, 4.0]);
+        narrow.set_index(1, 7, || 0);
+        narrow.insert_items(0, vec![9]);
+        assert_eq!(wide.to_vec(), vec![9.0, 1.0, 7.0, 0.5, 4.0]);
+        assert_eq!((narrow.take_item(false), narrow.take_item(true)), (Some(9), Some(4)));
+        assert_eq!((wide.to_vec(), narrow.len()), (vec![1.0, 7.0, 0.5], 3));
+        ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| narrow.to_vec())).expect_err("the value is still there");
+        narrow.drop_item(true);
+        assert_eq!((wide.to_vec(), narrow.to_vec()), (vec![1.0, 7.0], vec![1, 7]));
+    }
+
+    /// The view that wrote last is the only one with the array's contents: they
+    /// outlive its lists until another view has them, and are let go then.
+    #[test]
+    fn the_last_write_outlives_the_view_that_made_it() {
+        let narrow = SmeltList::new(vec![1, 2, 3]);
+        let wide = widened(&narrow);
+        let buffer = ::std::rc::Rc::downgrade(&wide.values);
+        wide.borrow_mut().reverse();
+        drop(wide);
+        assert!(buffer.upgrade().is_some(), "nobody has the reversed list yet");
+        assert_eq!(narrow.to_vec(), vec![3, 2, 1]);
+        assert_eq!(narrow.len(), 3);
+        assert_eq!(SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get), 0);
+    }
+
+    /// A view between two wider ones that cannot hold what both can is not in
+    /// their way: the bridge carries the value, written from either end.
+    #[test]
+    fn a_narrow_view_between_two_wide_ones_blocks_neither() {
+        let narrow = SmeltList::new(vec![1]);
+        let wide = widened(&narrow);
+        let halves = smelt_list_link(narrow.clone(), |value| (f64::from(value), 'h'), |(value, _)| if value.fract() == 0.0 { format!("{value}").parse().map_err(|_| refusal()) } else { Err(refusal()) });
+        smelt_list_bridge::<f64, (f64, char), _>(&narrow, |value| Ok((value, 'h')), |(value, _)| Ok(value));
+        wide.push_item(0.5);
+        assert_eq!(halves.to_vec(), vec![(1.0, 'h'), (0.5, 'h')]);
+        halves.push_item((1.5, 'h'));
+        assert_eq!(wide.to_vec(), vec![1.0, 0.5, 1.5]);
+        assert_eq!((narrow.len(), smelt_list_item(&narrow.values, 0)), (3, Some(1)));
+    }
+
+    /// A write through one view while another is borrowed (a walk over it, a
+    /// comparator that reads) neither fails nor is lost.
+    #[test]
+    fn a_write_during_a_borrow_of_another_view_waits() {
+        let narrow = SmeltList::new(vec![1]);
+        let wide = widened(&narrow);
+        let walked = narrow.values.borrow();
+        wide.push_item(2.0);
+        assert_eq!((walked.len(), wide.len()), (1, 2));
+        drop(walked);
+        assert_eq!(narrow.to_vec(), vec![1, 2]);
+    }
+
     /// Converting one list many times makes one view of it per element type.
     #[test]
     fn many_conversions_make_one_view() {

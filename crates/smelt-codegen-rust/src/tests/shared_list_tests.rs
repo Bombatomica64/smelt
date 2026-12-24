@@ -23,7 +23,8 @@ export function sums(xs: number[], n: number): number {
 
 /// The generated function named `name` of `source`.
 fn function<'a>(source: &'a str, name: &str) -> &'a str {
-    let start = source.find(&format!("fn {name}("))
+    let start = source
+        .find(&format!("fn {name}("))
         .unwrap_or_else(|| panic!("no `{name}` in:\n{source}"));
     let rest = &source[start..];
     let end = rest.find("\n}\n").unwrap_or(rest.len());
@@ -42,7 +43,10 @@ fn a_list_of_another_element_type_pays_nothing() {
         "{DECLARATIONS}\nexport function use(xs: Dog[]): void {{ add(xs); }}"
     ));
     assert!(!plain.contains("smelt_list_link"), "{plain}");
-    assert!(linked.contains("smelt_list_link::<Dog, Animal>"), "{linked}");
+    assert!(
+        linked.contains("smelt_list_link::<Dog, Animal>"),
+        "{linked}"
+    );
     let loop_text = function(&plain, "sums");
     assert!(loop_text.contains("xs"), "no `sums` in:\n{plain}");
     assert_eq!(loop_text, function(&linked, "sums"));
@@ -78,5 +82,8 @@ export function main(dogs: Dog[]): number {
 }
 ",
     );
-    assert!(source.contains("smelt_list_link::<Dog, Animal>"), "{source}");
+    assert!(
+        source.contains("smelt_list_link::<Dog, Animal>"),
+        "{source}"
+    );
 }

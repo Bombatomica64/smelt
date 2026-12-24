@@ -611,7 +611,7 @@ impl SharedItemConversion {
 pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
-    link: Option<&(String, RustExpr)>,
+    link: Option<&(String, Option<RustExpr>)>,
     char_text: &RustExpr,
 ) -> RustExpr {
     erased_to_bounded_list_expr(text, item_text, link, char_text, None)
@@ -627,7 +627,7 @@ pub(super) fn erased_to_list_expr(
 pub(in crate::emitter) fn erased_to_bounded_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
-    link: Option<&(String, RustExpr)>,
+    link: Option<&(String, Option<RustExpr>)>,
     char_text: &RustExpr,
     limit: Option<usize>,
 ) -> RustExpr {
@@ -659,13 +659,13 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
                     &RustExpr::chain("smelt_array_list(smelt_values)"),
                     expected,
                     &RustExpr::atom(item.to_owned()),
-                    erase,
+                    erase.as_ref(),
                 )
                 .delimited()
             ),
             None => format!(
-            "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list }} }}"
-        ),
+                "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list }} }}"
+            ),
         },
     };
     // A string iterates by code point; each `ch` is the `JsString` of one.

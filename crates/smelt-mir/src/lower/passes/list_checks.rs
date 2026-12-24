@@ -846,7 +846,10 @@ fn check_sites(
     let is_read = |local: LocalId| {
         blocks.iter().any(|block| {
             let terminator = block.terminator.as_ref();
-            block.statements.iter().any(|found| found.reads_local(local))
+            block
+                .statements
+                .iter()
+                .any(|found| found.reads_local(local))
                 || terminator.is_some_and(|found| found.reads_local(local))
         })
     };

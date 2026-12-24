@@ -577,10 +577,10 @@ impl SmeltList<SmeltUnknown> {
 
 /// The erased list `list` at a typed element, whose writes `list` sees: the view
 /// of the same array with that element, a new one when it has none, each
-/// element converted by `convert`. An array nobody else holds, or one with an
+/// element converted by `convert` there and by `erase` back. An array nobody else holds, or one with an
 /// element `T` does not hold unchanged (`[1] as unknown as string[]`), is
 /// converted to a list of its own, as `smelt_narrow_linked_list` does.
-fn smelt_list_narrowed<T: SmeltFromUnknown + Clone + 'static>(list: impl Into<SmeltList<SmeltUnknown>>, expected: &'static str, convert: impl Fn(SmeltUnknown) -> T, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<T> {
+fn smelt_list_narrowed_with<T: SmeltFromUnknown + Clone + 'static>(list: impl Into<SmeltList<SmeltUnknown>>, expected: &'static str, convert: impl Fn(SmeltUnknown) -> T, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltList<T> {
     let list: SmeltList<SmeltUnknown> = list.into();
     if let Some(typed) = smelt_list_view_of::<T>(smelt_list_address(&list.values)) { return SmeltList::with_storage(list.id(), typed); }
     let whole = list.to_vec();
@@ -596,6 +596,9 @@ fn smelt_list_narrowed<T: SmeltFromUnknown + Clone + 'static>(list: impl Into<Sm
     group.settle_holds();
     typed
 }
+
+/// [`smelt_list_narrowed_with`] for an element that erases by its own impl.
+fn smelt_list_narrowed<T: SmeltFromUnknown + IntoSmeltUnknown + Clone + 'static>(list: impl Into<SmeltList<SmeltUnknown>>, expected: &'static str, convert: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> { smelt_list_narrowed_with(list, expected, convert, T::into_smelt_unknown) }
 
 /// The erased list `list` at a typed element: the view of the same array with
 /// that element, when it has one, else a list of its elements converted by

@@ -644,12 +644,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(..)) => {
                 let pop_ty =
                     self.type_id(Type::Optional(item_ty, smelt_hir::Absence::Undefined))?;
-                self.rendered_at_type(
-                    &popped,
-                    pop_ty,
-                    dest_ty,
-                    &self.render_scope(),
-                )
+                self.rendered_at_type(&popped, pop_ty, dest_ty, &self.render_scope())
             }
             _ => self.rendered_at_type(&or_missing()?, item_ty, dest_ty, &self.render_scope()),
         }

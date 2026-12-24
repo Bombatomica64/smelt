@@ -92,9 +92,13 @@ fn a_read_outside_a_try_is_not_checked() {
 /// a call.
 #[test]
 fn a_checked_list_stays_settled_until_a_call() {
-    let once = lowered("try { put(xs); return xs.indexOf(0) + xs.indexOf(1) + xs.length } catch { return 0 }");
+    let once = lowered(
+        "try { put(xs); return xs.indexOf(0) + xs.indexOf(1) + xs.length } catch { return 0 }",
+    );
     assert_eq!(checks(&once), 1, "{once}");
-    let again = lowered("try { const a = xs.indexOf(0); go(); return a + xs.indexOf(1) } catch { return 0 }");
+    let again = lowered(
+        "try { const a = xs.indexOf(0); go(); return a + xs.indexOf(1) } catch { return 0 }",
+    );
     assert_eq!(checks(&again), 2, "{again}");
 }
 
@@ -132,7 +136,8 @@ fn a_callback_before_the_try_unsettles_its_first_read() {
         "const a = xs.indexOf(0);\n[1, 2].forEach(() => go())\ntry { return a + xs.indexOf(0) } catch { return 0 }",
     );
     assert_eq!(checks(&dump), 1, "{dump}");
-    let quiet = lowered("const a = xs.indexOf(0)\ntry { return a + xs.indexOf(0) } catch { return 0 }");
+    let quiet =
+        lowered("const a = xs.indexOf(0)\ntry { return a + xs.indexOf(0) } catch { return 0 }");
     assert_eq!(checks(&quiet), 0, "{quiet}");
 }
 
@@ -234,7 +239,9 @@ fn only_the_lists_of_a_typed_pair_are_checked() {
     let read = |list: &str| {
         lowered_after(
             PAIR,
-            &format!("const dogs: Dog[] = [new Dog()]\nadd(dogs)\ntry {{ go(); return {list} }} catch {{ return 0 }}"),
+            &format!(
+                "const dogs: Dog[] = [new Dog()]\nadd(dogs)\ntry {{ go(); return {list} }} catch {{ return 0 }}"
+            ),
         )
     };
     let dogs = read("dogs[0].tricks");

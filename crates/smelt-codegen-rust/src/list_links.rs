@@ -314,11 +314,17 @@ pub(crate) fn settle(
     // callee's may be able to.
     loop {
         let grouped = settled.elements.len();
-        for (from, to) in typed_pairs(mir, &settled.holders, |item| emitter.is_grouped(&settled.elements, item))? {
+        for (from, to) in typed_pairs(mir, &settled.holders, |item| {
+            emitter.is_grouped(&settled.elements, item)
+        })? {
             if let Some(types) = emitter.linked_element_types(from, to)? {
                 settled.links |= emitter.reads_erased_arm(from)? || emitter.reads_erased_arm(to)?;
                 settled.elements.extend(types);
-                settled.typed.insert(if from.0 < to.0 { (from, to) } else { (to, from) });
+                settled.typed.insert(if from.0 < to.0 {
+                    (from, to)
+                } else {
+                    (to, from)
+                });
             }
         }
         if settled.elements.len() == grouped {
@@ -421,21 +427,26 @@ pub(crate) fn linked_list_expr(list: &RustExpr, expected: &str, element: &RustEx
 }
 
 /// The erased-element list `list` at a typed element, linked to it: `element`
-/// converts one `smelt_value` there and `erase` one back, and `expected` is the
-/// element's JavaScript kind.
+/// converts one `smelt_value` there and `erase` one back (`None`: the element's
+/// own impl does), and `expected` is the element's JavaScript kind.
 pub(crate) fn narrowed_list_expr(
     list: &RustExpr,
     expected: &str,
     element: &RustExpr,
-    erase: &RustExpr,
+    erase: Option<&RustExpr>,
 ) -> RustExpr {
-    RustExpr::atom(format!(
-        "smelt_list_narrowed({list}, \"{expected}\", |smelt_value| {element}, |smelt_value| {erase})",
-        list = list.delimited(),
-        expected = expected.escape_default(),
-        element = element.delimited(),
-        erase = erase.delimited()
-    ))
+    let list = list.delimited();
+    let expected = expected.escape_default();
+    let element = element.delimited();
+    RustExpr::atom(match erase {
+        None => {
+            format!("smelt_list_narrowed({list}, \"{expected}\", |smelt_value| {element})")
+        }
+        Some(erase) => format!(
+            "smelt_list_narrowed_with({list}, \"{expected}\", |smelt_value| {element}, |smelt_value| {erase})",
+            erase = erase.delimited()
+        ),
+    })
 }
 
 /// The erased-element list `list` at a typed element: the typed list it is

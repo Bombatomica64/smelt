@@ -158,7 +158,12 @@ fn collect_elements(
             }
             Some(Type::Class { name, args }) => {
                 work.extend(args);
-                work.extend(DeclaredRecords(mir).fields(*name).into_iter().map(|(_, ty)| ty));
+                work.extend(
+                    DeclaredRecords(mir)
+                        .fields(*name)
+                        .into_iter()
+                        .map(|(_, ty)| ty),
+                );
             }
             Some(Type::Function(_)) | None => {}
             Some(other) => work.extend(other.children()),

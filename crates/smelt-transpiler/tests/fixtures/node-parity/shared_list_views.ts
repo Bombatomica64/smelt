@@ -106,3 +106,39 @@ for (let i = 0; i < 2000; i++) {
   else maybe.push(i);
 }
 console.log("in turn", nums.length, maybe[1998], nums[1999]);
+
+// A list this function was handed goes on to a callee at another element
+// type: one that returns, one that throws, one reached from a closure.
+function append(xs: Animal[], fail: boolean): void {
+  xs.push(new Dog("p"));
+  if (fail) throw new Error("no");
+}
+function forward(xs: Dog[]): number {
+  append(xs, false);
+  return xs.length;
+}
+function caught(xs: Dog[]): number {
+  try {
+    append(xs, true);
+  } catch {
+    return xs.length;
+  }
+  return -1;
+}
+function nullable(xs: (number | null)[]): void {
+  xs.push(2);
+}
+function plain(xs: number[]): void {
+  xs.push(1);
+  nullable(xs);
+}
+function repeated(xs: Dog[]): void {
+  [1, 2].forEach(() => append(xs, false));
+  xs.push(new Dog("own"));
+}
+const handed: Dog[] = [];
+console.log("forward", forward(handed), caught(handed), handed.length);
+const given: number[] = [];
+plain(given);
+repeated(handed);
+console.log("handed on", given.join(), names(handed), handed[4].tricks);
