@@ -12,4 +12,11 @@ const move = (p: Point, by: Delta): void => { p.x += by.d; p.x++; };
 interface Delta { d: number }
 function go(): void { const p: Point = { x: 1 }; move(p, { d: 2 }); console.log(p.x); }
 go();
+// The values of an object that holds a function: the function itself, not a stand-in.
+function made(n: number): number { return n + 1; }
+const mixed = { one: 1, call: made, text: "t", list: [1, 2] };
+const parts = Object.values(mixed);
+function kinds(): string { return parts.map((part) => typeof part).join(); }
+function second(): unknown { const part = parts[1]; return typeof part === "function" ? part(4) : "lost"; }
+console.log(kinds(), second(), parts.length);
 export {};
