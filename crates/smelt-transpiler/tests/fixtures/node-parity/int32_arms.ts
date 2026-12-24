@@ -14,7 +14,8 @@ function literal(w: Loose | undefined, up: boolean) { return w || (up ? cursor :
 function absent(w: Loose | undefined, up: boolean, d?: Cursor | null) { return w || (up ? cursor : d); }
 function gone(w: Loose | undefined, up: boolean) { return w || (up ? undefined : cursor); }
 function longer(w: Loose | undefined, up: boolean) { return w || (up ? cursor : named); }
-function anything(w: { column: number } | undefined, up: boolean, o: any) { return w || (up ? cursor : o.n); }
+function anything(w: Loose | undefined, up: boolean, o: any) { return w || (up ? cursor : o.n); }
+function inPlace(w: { column: number } | undefined, up: boolean, o: any) { return w || (up ? cursor : o.n); }
 function fallback(c: Cursor | undefined, o: any): Loose { return c ?? o.l; }
 
 console.log(literal(undefined, true).column, literal(undefined, false).column, literal(wide, true).column);
@@ -23,4 +24,5 @@ console.log(gone(undefined, true), gone(undefined, false)?.column, gone(wide, tr
 console.log(longer(undefined, true).column, longer(undefined, false).column, longer(wide, false).column);
 const o: any = { n: 3, l: { column: 6.5 } };
 console.log(anything(undefined, false, o), anything(undefined, true, o).column, anything(wide, true, o).column);
+console.log(inPlace(undefined, false, o), inPlace(undefined, true, o).column);
 console.log(fallback(undefined, o).column, fallback(cursor, o).column);
