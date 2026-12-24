@@ -480,10 +480,11 @@ impl FunctionEmitter<'_> {
         let Some(own_args) = self.natural_arguments(source, *to) else {
             return Ok(None);
         };
-        let natural = self.rendered_type(self.type_id(Type::Class {
+        let own_record = self.type_id(Type::Class {
             name: *to,
             args: own_args.clone(),
-        })?)?;
+        })?;
+        let natural = self.rendered_type(own_record)?;
         let wanted = Self::type_text_for_with_scoped_type_params(
             self.mir,
             self.context,
@@ -534,8 +535,8 @@ impl FunctionEmitter<'_> {
         };
         let conversions = callables
             .into_iter()
-            .map(|(_, declared)| {
-                self.callable_conversions(declared, *to, (&own_args, args), &scope)
+            .map(|property| {
+                self.callable_conversions(property, (own_record, target), (&own_args, args), &scope)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let conversions = if conversions.is_empty() {
@@ -550,17 +551,22 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// The conversions of a function property declared at `declared` by the
-    /// record `record`, from its type at the type arguments `held` to its type
-    /// at `wanted`, and back.
+    /// The conversions of the function property `field`, declared at
+    /// `declared`: from the record `held` stores it at to the one `wanted`
+    /// does, and back.
+    ///
+    /// Each record type is one generic record at the type arguments beside it.
     fn callable_conversions(
         &self,
-        declared: TypeId,
-        record: Symbol,
-        (held, wanted): (&[TypeId], &[TypeId]),
+        (field, declared): (Symbol, TypeId),
+        (held, wanted): (TypeId, TypeId),
+        (held_args, wanted_args): (&[TypeId], &[TypeId]),
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
-        let params = crate::structural_views::record_type_params(self.mir, record);
+        let Some(Type::Class { name, .. }) = self.mir.types.get(wanted) else {
+            return Err(EmitError::new("a view's target is no record"));
+        };
+        let params = crate::structural_views::record_type_params(self.mir, *name);
         let at = |args: &[TypeId]| {
             let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
             for (param, arg) in params.iter().zip(args) {
@@ -569,14 +575,19 @@ impl FunctionEmitter<'_> {
             crate::generic_bindings::substituted_type_id_interning(self.mir, declared, &bindings)
                 .ok_or_else(|| EmitError::new("a function property has no type at its record's"))
         };
-        let (source, target) = (at(held)?, at(wanted)?);
-        let value = RustExpr::path("smelt_value");
+        let own = (held, at(held_args)?);
+        let seen = (wanted, at(wanted_args)?);
+        // A slot holds its callable at the declared ABI (`record_slot_abi`).
+        let between = |from: (TypeId, TypeId), to: (TypeId, TypeId)| {
+            let read =
+                self.slot_read_at_substituted_abi(RustExpr::path("smelt_value"), from.0, field)?;
+            let converted = self.rendered_at_type(&read, from.1, to.1, scope)?;
+            self.slot_write_at_declared_abi(converted, to.0, field)
+        };
         Ok(format!(
             "(|smelt_value| {}, |smelt_value| {})",
-            self.rendered_at_type(&value, source, target, scope)?
-                .delimited(),
-            self.rendered_at_type(&value, target, source, scope)?
-                .delimited()
+            between(own, seen)?.delimited(),
+            between(seen, own)?.delimited()
         ))
     }
 

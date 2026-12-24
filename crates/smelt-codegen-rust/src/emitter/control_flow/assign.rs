@@ -76,7 +76,12 @@ impl FunctionEmitter<'_> {
                 self.rvalue_expr_for_dest(value, dest_ty)
             }
         });
-        let rendered_value = rendered?;
+        let rendered_value = match place {
+            Place::Field { base, field } => {
+                self.slot_write_at_declared_abi(rendered?, self.local_decl(*base)?.ty, *field)?
+            }
+            _ => rendered?,
+        };
         if let Place::Local(local) = place
             && (!self.is_local_declared(*local)
                 || (matches!(self.local_decl(*local)?.kind, LocalKind::Temp)

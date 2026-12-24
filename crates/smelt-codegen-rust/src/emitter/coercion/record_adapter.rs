@@ -320,6 +320,13 @@ impl FunctionEmitter<'_> {
                         target,
                         &target_field,
                     );
+                let adapted = if value_at_slot_abi {
+                    adapted
+                } else {
+                    let read =
+                        self.slot_read_at_substituted_abi(source_value, source, source_field.name)?;
+                    self.rendered_at_type(&read, source_field.ty, target_field.ty, scope)?
+                };
                 // Narrowing a callable object to a callable interface that
                 // declares fewer members drops the source's own data fields —
                 // in JavaScript those are properties of the *function value*

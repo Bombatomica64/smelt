@@ -55,6 +55,35 @@ struct ParamAbi {
     rendered_is_reference: bool,
 }
 
+/// The callable of a slot whose declared and substituted types pass arguments
+/// differently ([`FunctionEmitter::bridged_slot`]).
+struct BridgedSlot {
+    /// The callable as the record declares it.
+    declared: TypeId,
+    /// The callable at the record's type arguments.
+    substituted: TypeId,
+    /// Whether the slot may hold none.
+    optional: bool,
+}
+
+impl BridgedSlot {
+    /// `value` of the slot with its callable run through `bridge`.
+    fn bridge(
+        &self,
+        value: &RustExpr,
+        bridge: impl FnOnce(&RustExpr) -> Result<RustExpr, EmitError>,
+    ) -> Result<RustExpr, EmitError> {
+        if !self.optional {
+            return bridge(value);
+        }
+        let bridged = bridge(&RustExpr::path("smelt_value"))?;
+        Ok(value.postfix(format!(
+            ".map(|smelt_value| {bridged})",
+            bridged = bridged.delimited()
+        )))
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// The DECLARED type of `field` on the nominal record `record_ty`, plus the
     /// bindings that instantiate the record's own type parameters.
@@ -256,16 +285,9 @@ impl FunctionEmitter<'_> {
         }
         let _declared_abi =
             self.enter_declared_slot_abi(self.record_slot_is_nested(record_ty, field.name));
-        let (Some(Type::Function(declared)), Some(Type::Function(rendered))) = (
-            self.mir.types.get(declared_ty),
-            self.mir.types.get(field.ty),
-        ) else {
+        let Some(pair) = self.bridged_slot(declared_ty, field.ty) else {
             return Ok(None);
         };
-        let (declared, rendered) = (declared.clone(), rendered.clone());
-        if !self.slot_abis_differ(&declared, &rendered) {
-            return Ok(None);
-        }
         // The slot's own Rust type: the DECLARED type rendered at the record's
         // real type arguments. That is the same rendering the generated struct
         // field got, because it is the same declaration under the same
@@ -279,11 +301,38 @@ impl FunctionEmitter<'_> {
         let caller_scope = self.current_function_type_params();
         let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(&bindings);
         let value_side = TypeSubstitution::lexical(&caller_scope);
-        Ok(Some(self.slot_abi_bridge(
-            value_text,
-            (field.ty, &value_side),
-            (declared_ty, &slot),
-        )?))
+        pair.bridge(value_text, |callable| {
+            self.slot_abi_bridge(
+                callable,
+                (pair.substituted, &value_side),
+                (pair.declared, &slot),
+            )
+        })
+        .map(Some)
+    }
+
+    /// The callable a slot of the declared type `declared` holds, `F` or
+    /// `F | undefined`, with its substituted type in `substituted`. `None` when
+    /// the slot holds something else, or both types pass arguments alike.
+    fn bridged_slot(&self, declared: TypeId, substituted: TypeId) -> Option<BridgedSlot> {
+        let types = &self.mir.types;
+        let (declared, substituted, optional) = match (types.get(declared)?, types.get(substituted)?)
+        {
+            (Type::Optional(declared, _), Type::Optional(substituted, _)) => {
+                (*declared, *substituted, true)
+            }
+            _ => (declared, substituted, false),
+        };
+        let (Type::Function(left), Type::Function(right)) =
+            (types.get(declared)?, types.get(substituted)?)
+        else {
+            return None;
+        };
+        self.slot_abis_differ(left, right).then_some(BridgedSlot {
+            declared,
+            substituted,
+            optional,
+        })
     }
 
     /// Whether two shapes of one callable slot pass any argument differently,
@@ -418,13 +467,38 @@ impl FunctionEmitter<'_> {
         } else {
             call
         };
+        let (identity_source, identity_link) = self.slot_identity_link(from_ty, from_env)?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_slot_callback = {value_text}; let smelt_slot_adapted: {slot_text} = \
+            "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
              ::std::rc::Rc::new(move |{param_decls}| {returned}); \
-             smelt_slot_adapted }}",
+             {identity_link}smelt_slot_adapted }}",
             value_text = value_text.delimited(),
             returned = returned.delimited()
         )))
+    }
+
+    /// The statements that make an adapted callable the SAME JavaScript function
+    /// (`===`, its `prototype`) as the one it wraps, as for every other
+    /// function-shape adapter: it shares the source's identity when the source
+    /// is a shared callable. One runs before the adapter takes the source, one
+    /// after it is built.
+    fn slot_identity_link(
+        &self,
+        from_ty: TypeId,
+        from_env: &TypeSubstitution<'_>,
+    ) -> Result<(&'static str, &'static str), EmitError> {
+        let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
+        let link_identity = self.context.demand().has(Need::FunctionIdentity)
+            && from_text.starts_with("::std::rc::Rc<dyn Fn")
+            && !from_text.contains('\'');
+        Ok(if link_identity {
+            (
+                "let smelt_identity_source = smelt_slot_callback.clone(); ",
+                "smelt_link_function_identity(&smelt_slot_adapted, &smelt_identity_source); ",
+            )
+        } else {
+            ("", "")
+        })
     }
 
     /// The argument tuple a function type's argument-list slot is bound to
@@ -554,21 +628,7 @@ impl FunctionEmitter<'_> {
         } else {
             call
         };
-        // The re-packed callable is the SAME JavaScript function (`===`, its
-        // `prototype`), as for every other function-shape adapter: it shares
-        // the source's identity when the source is a shared callable.
-        let from_text = self.rust_type(from_ty, false, from_env)?.into_string();
-        let link_identity = self.context.demand().has(Need::FunctionIdentity)
-            && from_text.starts_with("::std::rc::Rc<dyn Fn")
-            && !from_text.contains('\'');
-        let (identity_source, identity_link) = if link_identity {
-            (
-                "let smelt_identity_source = smelt_slot_callback.clone(); ",
-                "smelt_link_function_identity(&smelt_slot_adapted, &smelt_identity_source); ",
-            )
-        } else {
-            ("", "")
-        };
+        let (identity_source, identity_link) = self.slot_identity_link(from_ty, from_env)?;
         Ok(Some(RustExpr::atom(format!(
             "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
              ::std::rc::Rc::new(move |{param_decls}| {returned}); \
@@ -709,23 +769,20 @@ impl FunctionEmitter<'_> {
         }
         let _declared_abi =
             self.enter_declared_slot_abi(self.record_slot_is_nested(record_ty, field.name));
-        let (Some(Type::Function(declared_function)), Some(Type::Function(rendered_function))) = (
-            self.mir.types.get(declared_ty),
-            self.mir.types.get(field.ty),
-        ) else {
+        let Some(pair) = self.bridged_slot(declared_ty, field.ty) else {
             return Ok(None);
         };
-        if !self.slot_abis_differ(declared_function, rendered_function) {
-            return Ok(None);
-        }
         let caller_scope = self.current_function_type_params();
         let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(&bindings);
         let value_side = TypeSubstitution::lexical(&caller_scope);
-        Ok(Some(self.slot_abi_bridge(
-            value_text,
-            (declared_ty, &slot),
-            (field.ty, &value_side),
-        )?))
+        pair.bridge(value_text, |callable| {
+            self.slot_abi_bridge(
+                callable,
+                (pair.declared, &slot),
+                (pair.substituted, &value_side),
+            )
+        })
+        .map(Some)
     }
 
     /// `value`, a read of field `field` off a value of record type
@@ -746,11 +803,41 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(value);
         };
-        if !matches!(self.mir.types.get(slot.ty), Some(Type::Function(_))) {
-            return Ok(value);
-        }
         Ok(self
             .record_slot_read_at_substituted_abi(&value, record_ty, &slot)?
+            .unwrap_or(value))
+    }
+
+    /// Whether `operand` is a callable as a record slot stores it, whose Rust
+    /// type is not the one its type renders.
+    pub(super) fn operand_is_at_slot_abi(&self, operand: &Operand) -> Result<bool, EmitError> {
+        let Some((base, field)) = self.callee_slot_field(operand) else {
+            return Ok(false);
+        };
+        let base_ty = self.local_decl(base)?.ty;
+        let substituted = self.operand_ty(operand)?;
+        Ok(self
+            .declared_record_field_slot(base_ty, field)
+            .is_some_and(|(declared, _)| self.bridged_slot(declared, substituted).is_some()))
+    }
+
+    /// `value`, rendered at the type `field` has on `record_ty`, as the slot
+    /// holds it: a write to a property (`router.add = add`) stores what
+    /// building the record there would.
+    pub(super) fn slot_write_at_declared_abi(
+        &self,
+        value: RustExpr,
+        record_ty: TypeId,
+        field: Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(slot) = self
+            .structural_record_fields(record_ty)
+            .and_then(|fields| fields.into_iter().find(|candidate| candidate.name == field))
+        else {
+            return Ok(value);
+        };
+        Ok(self
+            .record_slot_abi_adapter(&value, record_ty, &slot)?
             .unwrap_or(value))
     }
 

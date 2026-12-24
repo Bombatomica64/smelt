@@ -39,3 +39,24 @@ fn asserted_module_views() -> TestResult {
         format!("the members are added at their own types:\n{label}"),
     )
 }
+
+/// Behaviour, against Node: a member the value lacks is `undefined` where the
+/// program only looks at it: left of `||`, in a condition or a `switch`, under
+/// `typeof`, compared, searched for in a collection, or not used at all.
+///
+/// Type preservation, on the same source: what `||` chooses has the type the
+/// member is declared at.
+#[test]
+fn asserted_member_looked_at() -> TestResult {
+    let program = verified_program("asserted_member_looked_at", &[])?;
+    for typed in [
+        "Option<Option<f64>> = { let smelt_optional_source",
+        "Option<Option<SmeltList<f64>>> = { let smelt_optional_source",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("`||` reads the member at its own type (`{typed}`)"),
+        )?;
+    }
+    Ok(())
+}

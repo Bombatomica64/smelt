@@ -5,10 +5,8 @@ or list 1
 or object 3
 or taken in
 or chain in
-and text undefined
 and taken some
 and bool true
-and guard undefined
 and right true
 in if no
 not true
@@ -19,11 +17,9 @@ switch string 4
 switch number 5
 switch taken 1
 switch falls d
-switch missing undefined case
 typeof union undefined
 typeof mixed undefined
 union equal false
-union read undefined
 union or none
 in false
 instanceof false
@@ -64,3 +60,4 @@ map delete false
 set has taken true
 map get taken 1
 receiver runs [ false, 1 ]
+function in

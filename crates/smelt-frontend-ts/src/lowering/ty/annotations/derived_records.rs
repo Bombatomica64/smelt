@@ -150,7 +150,12 @@ impl ModuleBuilder<'_> {
             .ts_facts
             .and_then(|facts| facts.type_id_at(&self.path, call.span.start, call.span.end));
         let named = self.literal_key_arguments(call);
-        let open = self.keys_left_to_run_time(call, &named);
+        let mut open = self.keys_left_to_run_time(call, &named);
+        if matches!(self.ctx.krate.types.get(result), Some(Type::Dict(..)))
+            && !id.is_some_and(|id| self.call_keeps_properties_given(call, id))
+        {
+            open.clear();
+        }
         self.shaped_by_checker_type(result, id, &named, &open, span)
     }
 
@@ -263,9 +268,9 @@ impl ModuleBuilder<'_> {
             _ => result,
         };
         // A dictionary's keys are exactly the ones the definition left: no
-        // property set to narrow. Where the call leaves some to run time, a
-        // read of one may find none, which the dictionary's value type does not
-        // say and the record of the checker's properties does.
+        // property set to narrow. Where the call left out some of those it was
+        // given, a read of one may find none, which the dictionary's value type
+        // does not say and the record of the checker's properties does.
         let base = if matches!(self.ctx.krate.types.get(base), Some(Type::Dict(..))) {
             let record = id
                 .filter(|_| open.iter().any(|key| properties.contains_key(key.as_str())))

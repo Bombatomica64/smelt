@@ -1514,6 +1514,46 @@ impl ModuleBuilder<'_> {
         open().unwrap_or_default()
     }
 
+    /// Whether each property of `result`, the checker's type of `call`, is one
+    /// of an object the call was given: `pick(obj, keys)` answers a part of
+    /// `obj`. The keys of `groupBy(items, keyOf)` are the callee's own, and its
+    /// result is a dictionary in the source too.
+    pub(in crate::lowering) fn call_keeps_properties_given(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        result: TsTypeId,
+    ) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let object = |id: TsTypeId| match facts.types.get(id).map(|ty| &ty.kind) {
+            Some(TsTypeKind::Object(object)) => Some(object),
+            _ => None,
+        };
+        let (Some(result), Some(instance)) = (
+            object(result),
+            facts.instantiation(&self.path, call.span.start, call.span.end),
+        ) else {
+            return false;
+        };
+        instance
+            .arguments
+            .iter()
+            .filter_map(|(_, given)| object(*given))
+            .any(|given| {
+                result.properties.iter().all(|kept| {
+                    let named = given.properties.iter().find(|own| own.name == kept.name);
+                    match named {
+                        Some(own) => own.ty == kept.ty,
+                        None => given
+                            .index_signatures
+                            .iter()
+                            .any(|signature| signature.value == kept.ty),
+                    }
+                })
+            })
+    }
+
     /// Whether a callee adds keys of another value type to the literal at
     /// one of `slots`, which its dictionary's one value type cannot hold:
     /// [`Self::checker_merged_keys`] answers [`MergedKeys::AddOther`]

@@ -1130,7 +1130,9 @@ impl FunctionEmitter<'_> {
                 Some(place) => self.is_function_parameter_place(place)?,
                 None => false,
             };
-            Ok(is_borrowed || self.renders_erased_function(operand)?)
+            Ok(is_borrowed
+                || self.renders_erased_function(operand)?
+                || self.operand_is_at_slot_abi(operand)?)
         };
         let both_functions = [lhs, rhs].iter().all(|operand| {
             self.operand_ty(operand)
