@@ -821,7 +821,8 @@ impl LoweringCtx<'_> {
     /// `continue` target, so a `continue` inside the body runs the update before
     /// re-testing the condition. This is the general fix for C-style `for`
     /// loops: appending the update to the body would let `continue` skip it and
-    /// spin forever. Mirrors [`Self::lower_for`]'s `update_block` wiring, but the
+    /// spin forever. A `break` in the update leaves the loop: it is how the test
+    /// of a `do`/`while`, which runs in the same place, ends it. Mirrors [`Self::lower_for`]'s `update_block` wiring, but the
     /// latch runs an arbitrary HIR block instead of a fixed index increment.
     pub(super) fn lower_while_update_block(
         &mut self,
@@ -845,18 +846,17 @@ impl LoweringCtx<'_> {
         })?;
 
         self.switch_to(body_mir);
-        self.lower_loop_body(
-            body_hir,
-            LoopTargets {
-                break_target: after,
-                continue_target: latch,
-                label: None,
-            },
-            latch,
-        )?;
+        let targets = LoopTargets {
+            break_target: after,
+            continue_target: latch,
+            label: None,
+        };
+        self.lower_loop_body(body_hir, targets, latch)?;
 
         self.switch_to(latch);
-        self.lower_block_stmts(update_hir)?;
+        self.with_scope(ControlScope::Loop(targets), |this| {
+            this.lower_block_stmts(update_hir)
+        })?;
         self.terminate_if_open(Terminator::Goto(header))?;
         self.switch_to(after);
         Ok(())

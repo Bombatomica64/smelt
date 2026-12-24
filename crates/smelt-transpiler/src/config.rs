@@ -43,9 +43,6 @@ pub struct Config {
     sources: Source,
     /// Output target configuration.
     output: Output,
-    /// Runtime options.
-    #[serde(default)]
-    runtime: Runtime,
     /// Generated-Rust options.
     #[serde(default)]
     rust: Rust,
@@ -133,16 +130,6 @@ impl Config {
         }
         if self.strict.python == Some(false) {
             return Some("strict.python=false is not supported in v1.0".to_owned());
-        }
-        if let Some(strategy) = self
-            .runtime
-            .clone_strategy
-            .as_deref()
-            .filter(|value| *value != "aggressive")
-        {
-            return Some(format!(
-                "runtime.clone-strategy={strategy:?} is not supported in v1.0"
-            ));
         }
         let (source, name) = self
             .output
@@ -682,16 +669,6 @@ pub enum Allocator {
     System,
     /// Install `mimalloc`, which suits this workload's small short-lived values.
     Mimalloc,
-}
-
-/// Runtime configuration from the [runtime] section.
-#[derive(Default, Deserialize, Debug, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Runtime {
-    /// Cloning strategy for generated code; v1.0 supports only `"aggressive"`,
-    /// which is also the default.
-    #[serde(rename = "clone-strategy")]
-    clone_strategy: Option<String>,
 }
 
 /// Strict mode configuration from the [strict] section. v1.0 is always strict, so

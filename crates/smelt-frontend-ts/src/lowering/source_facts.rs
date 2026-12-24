@@ -8,10 +8,10 @@
 use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
-    BindingPattern, Class, Declaration, Function, IdentifierReference, MethodDefinition, Program,
-    PropertyDefinition, PropertyKey, Statement, TSEnumDeclaration, TSInterfaceDeclaration,
-    TSMethodSignature, TSPropertySignature, TSTypeAliasDeclaration, VariableDeclaration,
-    VariableDeclarationKind,
+    BindingPattern, Class, Declaration, Function, IdentifierReference, MethodDefinition,
+    MethodDefinitionKind, ObjectProperty, Program, PropertyDefinition, PropertyKey, PropertyKind,
+    Statement, TSEnumDeclaration, TSInterfaceDeclaration, TSMethodSignature, TSMethodSignatureKind,
+    TSPropertySignature, TSTypeAliasDeclaration, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -33,6 +33,9 @@ pub(super) struct SourceFacts {
     types: HashSet<String>,
     /// Member names declared by classes, interfaces and object types.
     members: HashSet<String>,
+    /// Those of them a class, interface or object literal answers with a
+    /// getter; a private one under its `#name`.
+    getters: HashSet<String>,
     /// The start offset of each identifier reference, ascending per name.
     references: HashMap<String, Vec<u32>>,
     /// The parts of every loop that run once per iteration (the body, and a
@@ -187,6 +190,21 @@ impl SourceFacts {
     /// The member names this module's classes, interfaces and object types declare.
     pub(super) fn declared_members(&self) -> impl Iterator<Item = &String> {
         self.members.iter()
+    }
+
+    /// The member names this module answers with a getter somewhere.
+    pub(super) fn declared_getters(&self) -> impl Iterator<Item = &String> {
+        self.getters.iter()
+    }
+
+    /// Record the name of a getter.
+    fn record_getter(&mut self, key: &PropertyKey<'_>) {
+        if let PropertyKey::PrivateIdentifier(private) = key {
+            self.getters.insert(format!("#{}", private.name));
+        } else if let Some(name) = key.static_name() {
+            self.getters
+                .insert(crate::lowering::js_text::static_name_text(name).into_owned());
+        }
     }
 
     /// Record a statically named member.
@@ -466,6 +484,9 @@ impl<'a> Visit<'a> for SourceFacts {
 
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
         self.record_member(&method.key);
+        if method.kind == MethodDefinitionKind::Get {
+            self.record_getter(&method.key);
+        }
         walk::walk_method_definition(self, method);
     }
 
@@ -476,7 +497,17 @@ impl<'a> Visit<'a> for SourceFacts {
 
     fn visit_ts_method_signature(&mut self, signature: &TSMethodSignature<'a>) {
         self.record_member(&signature.key);
+        if signature.kind == TSMethodSignatureKind::Get {
+            self.record_getter(&signature.key);
+        }
         walk::walk_ts_method_signature(self, signature);
+    }
+
+    fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
+        if property.kind == PropertyKind::Get {
+            self.record_getter(&property.key);
+        }
+        walk::walk_object_property(self, property);
     }
 
     fn visit_ts_property_signature(&mut self, signature: &TSPropertySignature<'a>) {
