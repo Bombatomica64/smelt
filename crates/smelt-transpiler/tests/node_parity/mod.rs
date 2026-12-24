@@ -35,6 +35,7 @@ mod loops;
 mod mutating_calls;
 mod narrowed_optionals;
 mod null_type_arguments;
+mod number_text;
 mod one_type_argument_per_call;
 mod operand_order;
 mod optional_calls;
