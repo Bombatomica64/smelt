@@ -319,6 +319,8 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "js_key_order" => Some(!demand.has(Need::PyDictOrder)),
         // A Python program's tuples are set members and dict keys by value.
         "py_tuple_keys" => Some(demand.has(Need::PyDictOrder)),
+        // A key that may be absent; a Python program always has the rule.
+        "optional_keys" => Some(demand.has(Need::OptionalKeys) || demand.has(Need::PyDictOrder)),
         // Both a tuple's JSON text and its member test read items by borrow.
         "cloned_tuple_items" => Some(demand.has(Need::JsonTyped) || demand.has(Need::PyDictOrder)),
         _ => need_of_flag(name).map(|need| demand.has(need)),
@@ -334,7 +336,6 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "record_list_links" => Need::RecordListLinks,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
-        "optional_keys" => Need::OptionalKeys,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
         "panic_route" => Need::PanicRoute,
