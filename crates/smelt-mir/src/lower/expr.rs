@@ -10,7 +10,7 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Expr, ExprId, ExprKind, PrimitiveCastOp, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
@@ -18,6 +18,7 @@ use crate::{
 
 use super::context::LoweringCtx;
 use super::late_check::IndexedReceiver;
+use super::object_conversion::operator_converts_objects;
 use super::transcribe::transcribed_op_pattern;
 use super::{
     LowerError, LoweredMutationReceiver, MutationWriteback, ReadConversion, lower_literal,
@@ -106,7 +107,9 @@ impl LoweringCtx<'_> {
                 self.lower_branch(*lhs, arms, &expr)?
             }
             ExprKind::BinOp { op, lhs, rhs } => {
-                let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
+                let converts = operator_converts_objects(&self.krate.types, *op, expr.ty);
+                let [lhs_operand, rhs_operand] =
+                    self.lower_converted_pair([*lhs, *rhs], converts)?;
                 self.assign_temp(
                     expr.ty,
                     expr.span,
@@ -117,12 +120,23 @@ impl LoweringCtx<'_> {
                     },
                 )?
             }
-            // With no object that converts itself, the value is its own
-            // primitive as far as the conversion that follows can tell.
-            ExprKind::PrimitiveCast { op, operand }
-                if op.converts_objects() && !self.objects_convert_themselves =>
-            {
-                self.lower_expr(*operand)?
+            ExprKind::PrimitiveCast { op, operand } if op.converts_objects() => {
+                self.lower_object_conversion(*op, *operand, &expr)?
+            }
+            ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand,
+            } => {
+                let value = self.number_conversion_operand(*operand)?;
+                let lowered_operand = self.lower_expr(value)?;
+                self.assign_temp(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PrimitiveCast {
+                        op: PrimitiveCastOp::ToJsNumber,
+                        operand: lowered_operand,
+                    },
+                )?
             }
             ExprKind::UnaryOp { op, operand } => {
                 let lowered_operand = self.lower_expr(*operand)?;

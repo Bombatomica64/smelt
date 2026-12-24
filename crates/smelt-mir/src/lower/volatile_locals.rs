@@ -65,7 +65,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
     BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId,
-    PrimitiveCastOp, Span, Stmt, Type, TypeInterner,
+    PrimitiveCastOp, Span, Stmt, Type, TypeInterner, UnaryOp,
 };
 
 use super::erased_receivers::ErasedReceivers;
@@ -581,8 +581,12 @@ impl GetterReads<'_> {
                     | PrimitiveCastOp::ToNumericPrimitive
                     | PrimitiveCastOp::ToJsNumber,
                 ..
-            } | ExprKind::BinOp { op: BinOp::Add, .. }
-        );
+            } | ExprKind::UnaryOp {
+                op: UnaryOp::Neg,
+                ..
+            }
+        ) || matches!(kind, ExprKind::BinOp { op, .. }
+            if !op.is_equality() && !matches!(op, BinOp::And | BinOp::Or));
         self.converting
             && converts
             && kind.child_exprs().into_iter().any(|operand| {

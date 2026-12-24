@@ -144,7 +144,7 @@ impl FunctionEmitter<'_> {
             // The answer is read off the erased value, which a typed `T` that
             // is missing does not have.
             self.context.note_carrier_use();
-            return Ok(RustExpr::chain(format!(
+            let primitive = RustExpr::chain(format!(
                 "smelt_erased_to_primitive({value}, \"{hint}\")",
                 value = self.erase(operand)?.delimited(),
                 hint = if op == smelt_hir::PrimitiveCastOp::ToPrimitive {
@@ -152,7 +152,17 @@ impl FunctionEmitter<'_> {
                 } else {
                     "number"
                 },
-            )));
+            ));
+            return if self.mir.types.get(dest_ty) == Some(&Type::String) {
+                self.js_string_coercion_match_expr(&primitive, self.absent_spelling(), true)
+            } else {
+                Ok(primitive)
+            };
+        }
+        if op == smelt_hir::PrimitiveCastOp::ToJsNumber
+            && let Some(number) = self.converted_number_expr(operand)?
+        {
+            return Ok(number);
         }
         let to_js_text = self.mir.types.get(dest_ty) == Some(&Type::String);
         let operand_ty = self.operand_ty(operand)?;
@@ -636,6 +646,42 @@ pub(super) fn string_to_number_call(text: &RustExpr, js_text: bool) -> RustExpr 
 }
 
 impl FunctionEmitter<'_> {
+    /// `ToNumber` of `operand` when it may be an object of the program that
+    /// converts itself: the runtime asks it for its primitive. `None` for any
+    /// other operand, whose type says how it becomes a number.
+    pub(super) fn converted_number_expr(
+        &self,
+        operand: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.may_convert_itself(self.operand_ty(operand)?) {
+            return Ok(None);
+        }
+        let erased = self.erase(operand)?;
+        Ok(Some(RustExpr::chain(self.carrier_format(
+            self.carrier()?,
+            format_args!("smelt_unknown_to_number(&{})", erased.tight()),
+        ))))
+    }
+
+    /// Whether a value of `ty` may be an object only the running program knows
+    /// the conversion of, in a program where an object converts itself.
+    pub(super) fn may_convert_itself(&self, ty: TypeId) -> bool {
+        fn may_be_erased_object(emitter: &FunctionEmitter<'_>, ty: TypeId) -> bool {
+            match emitter.mir.types.get(emitter.mir.types.stored(ty)) {
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::IndexedAccess { .. }) => true,
+                Some(Type::Optional(inner, _)) => may_be_erased_object(emitter, *inner),
+                Some(Type::Union(arms)) => arms.iter().any(|arm| {
+                    matches!(emitter.mir.types.get(*arm), Some(Type::Class { .. }))
+                        || may_be_erased_object(emitter, *arm)
+                }),
+                _ => emitter.is_erased_class_type(ty),
+            }
+        }
+        self.mir.objects_convert_themselves
+            && self.indexes_utf16()
+            && may_be_erased_object(self, ty)
+    }
+
     /// `Number(value)` of an optional value of type `ty`: each absent layer is
     /// its own number (`null` is `0`, `undefined` is `NaN`), and the present
     /// value converts as its type does. `None` for a type that is not optional,

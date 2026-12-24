@@ -65,13 +65,19 @@ impl ModuleBuilder<'_> {
             [None, None]
         };
         let [lhs_hint, rhs_hint] = hints;
-        self.primitive_operands(
+        let concatenates = is_string(self, lhs) || is_string(self, rhs);
+        let (lhs, rhs) = self.primitive_operands(
             [
                 (lhs, lhs_hint, binary.left.span()),
                 (rhs, rhs_hint, binary.right.span()),
             ],
             body,
-        )
+        );
+        if concatenates {
+            self.read_primitive_as_text(lhs, body);
+            self.read_primitive_as_text(rhs, body);
+        }
+        (lhs, rhs)
     }
 
     /// Whether the TS7 checker has a type for the expression at `start..end`
@@ -529,18 +535,21 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
-        let mut present = read(body);
-        if dynamic {
-            present = self.dynamic_primitive(present, hint, span, body);
-        }
-        let then_expr = body.push_expr(Expr {
-            kind: ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToString,
-                operand: present,
-            },
-            ty: string_ty,
-            span,
-        });
+        let present = read(body);
+        let then_expr = if dynamic {
+            let primitive = self.dynamic_primitive(present, hint, span, body);
+            self.read_primitive_as_text(primitive, body);
+            primitive
+        } else {
+            body.push_expr(Expr {
+                kind: ExprKind::PrimitiveCast {
+                    op: PrimitiveCastOp::ToString,
+                    operand: present,
+                },
+                ty: string_ty,
+                span,
+            })
+        };
         let else_expr = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::String("null".to_owned())),
             ty: string_ty,

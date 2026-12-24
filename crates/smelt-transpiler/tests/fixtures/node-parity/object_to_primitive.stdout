@@ -58,6 +58,9 @@ numbers
 5 6 9 7 6 NaN
 true false false true
 10 6 true 7
+-5 -6 1 -7 -8 NaN 8
+true true true true false false true true false false true true
+true false true true true
 errors
 throws Error: no text
 erased throws Error: no text

@@ -114,6 +114,12 @@ console.log(Number(new Money(5)), +new Money(6), Number(amount), Number(valueOnl
 console.log(new Money(5) < new Money(6), new Money(5) >= new Money(6), amount > amount, new Point(1) < new Point(2));
 console.log((new Money(5) as any) * 2, (valueOnly as any) - 1, (erased[2] as any) < (erased[8] as any), +(erased[11] as any));
 
+console.log(-new Money(5), ~new Money(5), (new Money(9) as any) & 3, -(valueOnly as any), ~(valueOnly as any), -(plain as any), (new Money(2) as any) ** 3);
+function before(value: any, text: string): string { return `${value < text} ${text >= value}`; }
+function ordered<T>(left: T, right: T): boolean { return left < right; }
+console.log(before("a", "b"), before(3, "4"), before(3, "x"), before(new Money(3), "4"), before(both, "7"), before(arrow, "b"));
+console.log(ordered(1, 2), ordered("b", "a"), ordered(new Money(1), new Money(2)), ordered<unknown>(arrow, "b"), ordered<unknown>(valueOnly, 8));
+
 console.log("errors");
 function attempt(label: string, run: () => string): void {
   try { console.log(label, run()); } catch (error) { console.log(label, String(error)); }

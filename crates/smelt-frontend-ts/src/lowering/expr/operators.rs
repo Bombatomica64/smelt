@@ -788,7 +788,7 @@ impl ModuleBuilder<'_> {
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                 .unwrap_or(operand)
         } else {
-            operand
+            self.negated_operand(operand, body)
         };
         let ty = match op {
             UnaryOp::Not => self.ctx.krate.types.intern(Type::Bool),

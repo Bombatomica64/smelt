@@ -5,7 +5,7 @@ use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against Node: a template, `String(x)`, `+`, `+=`, `join`, an
-/// array's string, a computed key, `Number(x)`, unary `+`, arithmetic and `<`
+/// array's string, a computed key, `Number(x)`, unary `+`, `-` and `~`, arithmetic and `<`
 /// each ask an object for its primitive under their own hint. The objects are
 /// class instances (own and inherited members), interface values with and
 /// without the member they inherit, object literals, erased values, and

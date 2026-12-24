@@ -405,6 +405,21 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Make `converted`, when it is a [`Self::dynamic_primitive`], answer the
+    /// text of the primitive: the only thing a concatenation reads of it.
+    pub(in crate::lowering) fn read_primitive_as_text(
+        &mut self,
+        converted: ExprId,
+        body: &mut Body,
+    ) {
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        if let Some(node) = body.expr_at_mut(converted)
+            && matches!(node.kind, ExprKind::PrimitiveCast { op, .. } if op.converts_objects())
+        {
+            node.ty = string_ty;
+        }
+    }
+
     /// Whether a value of `ty` may be an object only the running program can
     /// convert: an erased value, a type parameter, a record, or a union or
     /// optional holding one.
@@ -451,6 +466,9 @@ impl ModuleBuilder<'_> {
         {
             let converted =
                 self.primitive_operand(right, hint, right_span.start, right_span.end, body);
+            if concatenates {
+                self.read_primitive_as_text(converted, body);
+            }
             return (target, converted);
         }
         (target, right)
@@ -558,6 +576,52 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// The span of the expression `operand`.
+    fn operand_span(&self, operand: ExprId, body: &Body) -> smelt_hir::Span {
+        body.expr_at(operand)
+            .map_or_else(|| self.span(0, 0), |expr| expr.span)
+    }
+
+    /// `operand` of an operator that reads one number (`x * y`, `-x`): an object
+    /// is the number of the primitive it converts itself to, and any other
+    /// operand is unchanged.
+    pub(in crate::lowering) fn number_of_object(
+        &mut self,
+        operand: ExprId,
+        body: &mut Body,
+    ) -> ExprId {
+        let float_ty = self.ctx.krate.types.intern(Type::Float);
+        let span = self.operand_span(operand, body);
+        let primitive = self.numeric_primitive_operand(operand, span, body);
+        let primitive_ty = Self::expr_ty(body, primitive);
+        if primitive == operand || !self.is_numeric_answer(primitive_ty) || primitive_ty == float_ty
+        {
+            return primitive;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: primitive,
+            },
+            ty: float_ty,
+            span,
+        })
+    }
+
+    /// The operand of `-x` or `~x`: an object whose type says how it converts itself is
+    /// the number it answers. The operator asks any other operand itself, and
+    /// answers at the operand's own type.
+    pub(in crate::lowering) fn negated_operand(
+        &mut self,
+        operand: ExprId,
+        body: &mut Body,
+    ) -> ExprId {
+        if self.may_convert_dynamically(Self::expr_ty(body, operand)) {
+            return operand;
+        }
+        self.number_of_object(operand, body)
+    }
+
     /// The operands of the numeric operator `op` (not `+`), an object on either
     /// side converted by [`Self::numeric_primitive_operand`]. An operator other
     /// than a comparison then takes the primitive's number; a comparison of
@@ -569,28 +633,12 @@ impl ModuleBuilder<'_> {
         rhs: ExprId,
         body: &mut Body,
     ) -> (ExprId, ExprId) {
-        let float_ty = self.ctx.krate.types.intern(Type::Float);
         let convert = |builder: &mut Self, operand: ExprId, arena: &mut Body| {
-            let span = arena
-                .expr_at(operand)
-                .map_or_else(|| builder.span(0, 0), |expr| expr.span);
-            let primitive = builder.numeric_primitive_operand(operand, span, arena);
-            let primitive_ty = Self::expr_ty(arena, primitive);
-            if primitive == operand
-                || op.is_comparison()
-                || !builder.is_numeric_answer(primitive_ty)
-                || primitive_ty == float_ty
-            {
-                return primitive;
+            if !op.is_comparison() {
+                return builder.number_of_object(operand, arena);
             }
-            arena.push_expr(Expr {
-                kind: ExprKind::PrimitiveCast {
-                    op: PrimitiveCastOp::ToJsNumber,
-                    operand: primitive,
-                },
-                ty: float_ty,
-                span,
-            })
+            let span = builder.operand_span(operand, arena);
+            builder.numeric_primitive_operand(operand, span, arena)
         };
         let hint = PrimitiveHint::Number;
         let lhs_ty = Self::expr_ty(body, lhs);

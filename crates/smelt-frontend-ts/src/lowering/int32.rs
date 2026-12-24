@@ -876,6 +876,7 @@ impl ModuleBuilder<'_> {
         if let Some(not) = self.bigint_bitwise_not(operand, span, body) {
             return Ok(not);
         }
+        let operand = self.negated_operand(operand, body);
         let float = self.ctx.krate.types.intern(Type::Float);
         let all_ones = body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::Float(-1.0)),
