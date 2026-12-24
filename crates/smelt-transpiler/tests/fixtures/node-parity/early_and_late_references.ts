@@ -10,10 +10,10 @@ function grow(depth: number): Tree {
   return depth === 0 ? new Tree(null, null) : new Tree(grow(depth - 1), grow(depth - 1));
 }
 
-interface Item { next: Item | null; label: string }
-function push(next: Item | null, label: string): Item {
-  const item: Item = { next: null, label };
-  item.next = next;
+interface Item { rest: Item | null; label: string }
+function push(rest: Item | null, label: string): Item {
+  const item: Item = { rest: null, label };
+  item.rest = rest;
   return item;
 }
 
@@ -70,8 +70,8 @@ for (const person of kept) {
   console.log(person.name, person.partner?.name, person.partner?.partner === person, person.tree.count(), person.tree === person.partner?.tree);
 }
 let length = 0;
-for (let at = list; at !== null; at = at.next) length++;
-console.log(length, list?.label, list?.next?.label, echoes);
+for (let at = list; at !== null; at = at.rest) length++;
+console.log(length, list?.label, list?.rest?.label, echoes);
 
 const shape = new Named("outer", new Named("inner", null));
 shape.size = 3;

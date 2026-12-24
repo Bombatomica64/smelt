@@ -777,7 +777,7 @@ mod tests {
         let list = |value: &serde_json::Value| value.as_array().expect("a list").clone();
         let word = |value: &serde_json::Value| value.as_str().expect("a word").to_owned();
         let cases = list(&file["cases"]);
-        assert!(!cases.is_empty());
+        assert_ne!(cases, Vec::<serde_json::Value>::new());
         for case in &cases {
             let component: HashMap<String, usize> = list(&case["components"])
                 .iter()
