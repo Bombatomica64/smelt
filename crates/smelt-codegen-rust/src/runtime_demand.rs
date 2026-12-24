@@ -116,6 +116,9 @@ declare_needs! {
     Timers,
     /// The `{ status, value | reason }` record of `Promise.allSettled`.
     AllSettled,
+    /// `ToPrimitive` through an object's own members: the program declares a
+    /// `toString`, a `valueOf` or a `[Symbol.toPrimitive]` somewhere.
+    ObjectToPrimitive,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -1005,6 +1008,9 @@ impl RuntimeDemand {
         generics: GenericsCarrier,
     ) -> Self {
         let mut demand = Self::default();
+        if mir.objects_convert_themselves {
+            demand.add(Need::ObjectToPrimitive);
+        }
         // A structural view that converts a property stores a value the
         // object's field cannot hold through the erased carrier's checked
         // extraction (`smelt_view_store`).

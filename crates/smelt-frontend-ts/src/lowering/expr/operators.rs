@@ -144,6 +144,9 @@ impl ModuleBuilder<'_> {
         if self.binary_operands_are_numeric(op, lhs, rhs, body) {
             lhs = self.number_operand_of_read(lhs, body);
             rhs = self.number_operand_of_read(rhs, body);
+            if op != BinOp::Add {
+                (lhs, rhs) = self.numeric_primitive_operands(op, lhs, rhs, body);
+            }
         }
         (lhs, rhs)
     }
@@ -767,6 +770,8 @@ impl ModuleBuilder<'_> {
             UnaryOperator::UnaryNegation => UnaryOp::Neg,
             UnaryOperator::UnaryPlus => {
                 let operand = self.expression(&unary.argument, body)?;
+                let span = self.span(unary.span.start, unary.span.end);
+                let operand = self.numeric_primitive_operand(operand, span, body);
                 let operand_ty = Self::expr_ty(body, operand);
                 if self.is_numeric_like_type(operand_ty) {
                     return Ok(operand);
@@ -829,7 +834,7 @@ impl ModuleBuilder<'_> {
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                 .unwrap_or(operand)
         } else {
-            operand
+            self.negated_operand(operand, body)
         };
         let ty = match op {
             UnaryOp::Not => self.ctx.krate.types.intern(Type::Bool),

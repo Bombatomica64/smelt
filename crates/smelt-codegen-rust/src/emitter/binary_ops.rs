@@ -210,8 +210,11 @@ impl FunctionEmitter<'_> {
                 // `SmeltUnknown::Undefined`), then `ToNumber`-extracted; a numeric
                 // optional keeps the existing unwrap-with-default extraction; a
                 // non-optional side extracts directly at its own type.
-                let side_text =
-                    |emitter: &Self, operand: &Operand, inner: Option<TypeId>| match inner {
+                let side_text = |emitter: &Self, operand: &Operand, inner: Option<TypeId>| {
+                    if let Some(number) = emitter.converted_number_expr(operand)? {
+                        return Ok(number);
+                    }
+                    match inner {
                         Some(inner_ty) if emitter.has_dynamic_shape(inner_ty) => {
                             let erased = emitter.erase(operand)?;
                             emitter.rendered_at_type(
@@ -225,7 +228,8 @@ impl FunctionEmitter<'_> {
                             emitter.option_value_as_type_expr(operand, inner_ty, float_ty)
                         }
                         None => emitter.value_at_type(operand, float_ty),
-                    };
+                    }
+                };
                 let lhs_text = side_text(self, lhs, lhs_inner)?;
                 let rhs_text = side_text(self, rhs, rhs_inner)?;
                 return Ok(Some(RustExpr::loose(format!(
@@ -808,8 +812,21 @@ impl FunctionEmitter<'_> {
         }
         let lhs_ty = self.operand_ty(lhs)?;
         let rhs_ty = self.operand_ty(rhs)?;
-        // Optional operands are handled earlier by `optional_binary_expr`; a
-        // statically `String` side is handled by the lexical / mixed arms.
+        // Beside a string, an erased value compares as text when it is one and
+        // as a number otherwise, which only the running program can tell.
+        let types = &self.mir.types;
+        let is_js_string = |ty| types.get(ty) == Some(&Type::String);
+        let is_erased = |ty| {
+            let held = self.optional_inner_ty(ty).unwrap_or(ty);
+            self.has_dynamic_shape(held)
+        };
+        let beside_string = (is_js_string(lhs_ty) && is_erased(rhs_ty))
+            || (is_js_string(rhs_ty) && is_erased(lhs_ty));
+        if beside_string {
+            return self.erased_ordering_expr(op, lhs, rhs).map(Some);
+        }
+        // Optional operands are handled earlier by `optional_binary_expr`; any
+        // other statically `String` side is handled by the lexical / mixed arms.
         if self.optional_inner_ty(lhs_ty).is_some() || self.optional_inner_ty(rhs_ty).is_some() {
             return Ok(None);
         }
@@ -845,39 +862,48 @@ impl FunctionEmitter<'_> {
         // through the runtime abstract-relational helper, which stays lexical for
         // two strings and falls back to `ToNumber` for every other pairing.
         if (lhs_erased && rhs_erased) || lhs_bigint || rhs_bigint {
-            let lhs_text = self.erase(lhs)?;
-            let rhs_text = self.erase(rhs)?;
-            // The guard at the top of this function restricts `op` to the four
-            // relational operators, so the `Gte` wildcard is the only remaining
-            // case (`match` cannot see through that earlier guard).
-            #[expect(
-                clippy::wildcard_enum_match_arm,
-                reason = "sub-dispatch: the guard at the top of this function admits only the four relational operators"
-            )]
-            let ordering_pattern = match op {
-                smelt_hir::BinOp::Lt => "::std::cmp::Ordering::Less",
-                smelt_hir::BinOp::Lte => "::std::cmp::Ordering::Less | ::std::cmp::Ordering::Equal",
-                smelt_hir::BinOp::Gt => "::std::cmp::Ordering::Greater",
-                _ => "::std::cmp::Ordering::Greater | ::std::cmp::Ordering::Equal",
-            };
-            return Ok(Some(RustExpr::atom(format!(
-                "matches!(smelt_unknown_js_relational_ordering(&({lhs_text}), &({rhs_text})), Some({ordering_pattern}))",
-                lhs_text = lhs_text.delimited(),
-                rhs_text = rhs_text.delimited()
-            ))));
+            return self.erased_ordering_expr(op, lhs, rhs).map(Some);
         }
         // Exactly one side is erased and the other is statically numeric: JS keeps
         // this on the `ToNumber` path (only the both-strings case is lexical), so
         // coerce both operands to `f64` and compare directly.
-        let float_ty = self.type_id(Type::Float)?;
-        let lhs_text = self.value_at_type(lhs, float_ty)?;
-        let rhs_text = self.value_at_type(rhs, float_ty)?;
+        let lhs_text = self.number_operand_expr(lhs)?;
+        let rhs_text = self.number_operand_expr(rhs)?;
         Ok(Some(RustExpr::loose(format!(
             "({lhs_text}) {} ({rhs_text})",
             smelt_hir::bin_op_text(op),
             lhs_text = lhs_text.delimited(),
             rhs_text = rhs_text.delimited()
         ))))
+    }
+
+    /// The relational operator `op` on two erased operands, by the runtime's
+    /// abstract relational comparison.
+    fn erased_ordering_expr(
+        &self,
+        op: smelt_hir::BinOp,
+        lhs: &Operand,
+        rhs: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let lhs_text = self.converted_operand_expr(lhs)?;
+        let rhs_text = self.converted_operand_expr(rhs)?;
+        // The callers admit only the four relational operators, so the `Gte`
+        // wildcard is the only remaining case.
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "sub-dispatch: the callers admit only the four relational operators"
+        )]
+        let ordering_pattern = match op {
+            smelt_hir::BinOp::Lt => "::std::cmp::Ordering::Less",
+            smelt_hir::BinOp::Lte => "::std::cmp::Ordering::Less | ::std::cmp::Ordering::Equal",
+            smelt_hir::BinOp::Gt => "::std::cmp::Ordering::Greater",
+            _ => "::std::cmp::Ordering::Greater | ::std::cmp::Ordering::Equal",
+        };
+        Ok(RustExpr::atom(format!(
+            "matches!(smelt_unknown_js_relational_ordering(&({lhs_text}), &({rhs_text})), Some({ordering_pattern}))",
+            lhs_text = lhs_text.delimited(),
+            rhs_text = rhs_text.delimited()
+        )))
     }
 
     /// Emits an equality or relational comparison between two statically numeric
@@ -2265,8 +2291,24 @@ impl FunctionEmitter<'_> {
                 return Ok(None);
             }
         }
-        let lhs_text = self.string_like_operand_expr(lhs, "string addition")?;
-        let rhs_borrow = self.appended_text_borrow(rhs)?;
+        // `+` converts an object under its own hint. A concatenation whose
+        // result is text says so by a conversion of the operand.
+        let own_text = |operand: &Operand| -> Result<Option<RustExpr>, EmitError> {
+            if dest_is_string || !self.may_convert_itself(self.operand_ty(operand)?) {
+                return Ok(None);
+            }
+            let string_ty = self.type_id(Type::String)?;
+            self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::ToPrimitive, operand, string_ty)
+                .map(Some)
+        };
+        let lhs_text = match own_text(lhs)? {
+            Some(text) => text,
+            None => self.string_like_operand_expr(lhs, "string addition")?,
+        };
+        let rhs_borrow = match own_text(rhs)? {
+            Some(text) => RustExpr::loose(format!("&{}", text.tight())),
+            None => self.appended_text_borrow(rhs)?,
+        };
         let text = RustExpr::loose(format!(
             "{lhs_text} + {rhs_borrow}",
             lhs_text = lhs_text.as_binary_operand(),
@@ -2374,6 +2416,32 @@ impl FunctionEmitter<'_> {
         }
         let lhs_text = self.erase(lhs)?;
         let rhs_text = self.erase(rhs)?;
+        // Both operands are evaluated before either is converted. A primitive
+        // is its own conversion.
+        let converts = self.may_convert_itself(lhs_ty) || self.may_convert_itself(rhs_ty);
+        let mut to_primitives = String::new();
+        let mut bound_name = |ty, value: &'static str, primitive: &'static str| {
+            let already_primitive = matches!(
+                self.mir.types.get(ty),
+                Some(
+                    Type::Float
+                        | Type::Int
+                        | Type::FixedInt(_)
+                        | Type::BigInt
+                        | Type::String
+                        | Type::Bool
+                )
+            );
+            if !converts || already_primitive {
+                return primitive;
+            }
+            to_primitives.push_str(&format!(
+                "let {primitive} = smelt_erased_to_primitive({value}, \"default\"); "
+            ));
+            value
+        };
+        let lhs_name = bound_name(lhs_ty, "smelt_add_left", "smelt_add_lhs");
+        let rhs_name = bound_name(rhs_ty, "smelt_add_right", "smelt_add_rhs");
         let to_text = self.js_string_coercion_match_expr(
             &RustExpr::path("smelt_add_operand"),
             self.absent_spelling(),
@@ -2384,7 +2452,7 @@ impl FunctionEmitter<'_> {
              (SmeltUnknown::BigInt(_), _) | (_, SmeltUnknown::BigInt(_)) => smelt_add_type_error(\"Cannot mix BigInt and other types, use explicit conversions\"),",
         );
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_add_lhs: SmeltUnknown = {lhs_text}; let smelt_add_rhs: SmeltUnknown = {rhs_text}; \
+            "{{ let {lhs_name}: SmeltUnknown = {lhs_text}; let {rhs_name}: SmeltUnknown = {rhs_text}; {to_primitives}\
              let smelt_add_type_error = |smelt_message: &str| -> SmeltUnknown {{ smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(::std::vec::Vec::from([(\"__smelt_error\".to_owned(), SmeltUnknown::String(\"TypeError\".into())), (\"message\".to_owned(), SmeltUnknown::String(smelt_message.into())), (\"stack\".to_owned(), SmeltUnknown::Undefined), (\"cause\".to_owned(), SmeltUnknown::Undefined)]))))) }}; \
              let smelt_add_concatenates = |smelt_value: &SmeltUnknown| matches!(smelt_value, SmeltUnknown::String(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)); \
              let smelt_add_strings = smelt_add_concatenates(&smelt_add_lhs) || smelt_add_concatenates(&smelt_add_rhs); \
@@ -2430,9 +2498,8 @@ impl FunctionEmitter<'_> {
         if !lhs_erased && !rhs_erased && !has_non_add_string {
             return Ok(None);
         }
-        let float_ty = self.type_id(Type::Float)?;
-        let lhs_text = self.value_at_type(lhs, float_ty)?;
-        let rhs_text = self.value_at_type(rhs, float_ty)?;
+        let lhs_text = self.number_operand_expr(lhs)?;
+        let rhs_text = self.number_operand_expr(rhs)?;
         // The combined `lhs <op> rhs` is a binary expression: a loose operand
         // that must be parenthesized before it becomes a cast operand
         // (`(...) as f64`) or a method receiver (`(...).to_string()`). Carrying
@@ -2890,11 +2957,13 @@ impl FunctionEmitter<'_> {
                     Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Never)
                 ) {
                     let float_ty = self.type_id(Type::Float)?;
-                    self.primitive_cast_expr(
-                        smelt_hir::PrimitiveCastOp::ToFloat,
-                        operand,
-                        float_ty,
-                    )?
+                    // `-x` is the number of `x` negated.
+                    let cast = if self.may_convert_itself(operand_ty) {
+                        smelt_hir::PrimitiveCastOp::ToJsNumber
+                    } else {
+                        smelt_hir::PrimitiveCastOp::ToFloat
+                    };
+                    self.primitive_cast_expr(cast, operand, float_ty)?
                 } else {
                     self.operand_expr(operand)?
                 };
@@ -2929,11 +2998,18 @@ impl FunctionEmitter<'_> {
         if matches!(self.mir.types.get(ty), Some(Type::Int | Type::Float)) {
             return self.operand_expr(operand);
         }
-        let float_ty = self.type_id(Type::Float)?;
         Ok(RustExpr::atom(format!(
             "({})",
-            self.value_at_type(operand, float_ty)?.delimited()
+            self.number_operand_expr(operand)?.delimited()
         )))
+    }
+
+    /// An operand of an operator that applies `ToNumber` to it, as an `f64`.
+    fn number_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+        match self.converted_number_expr(operand)? {
+            Some(number) => Ok(number),
+            None => self.value_at_type(operand, self.type_id(Type::Float)?),
+        }
     }
 }
 

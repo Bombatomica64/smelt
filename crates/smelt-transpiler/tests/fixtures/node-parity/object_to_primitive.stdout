@@ -1,0 +1,87 @@
+template
+P(1) P(2) [object Object] text H:string [object Object]
+named x [object Object] [object Object] maybe [object Object]
+own1 arrow [object Object] text sym-string [object Object] [object Object]
+null loud bang
+String
+P(1) [object Object] text H:string
+named x [object Object] [object Object] arrow sym-string text
+arrow own1 named x [object Object]
+plus
+P(1) 3 6 H:default [object Object]
+P(1)| 3| 6| H:default|
+named x [object Object] 9 maybe [object Object]
+own1 arrow 7 value sym-default [object Object]
+>4arrowvalue
+arrays
+P(7),s P(7),s
+P(1)|P(2) [object Object] text
+named x|[object Object] arrow|arrow sym-string
+P(1),P(2) named x text H:string
+P(1),P(2),P(3) named x;
+P(1),,P(3) P(1)--P(3)
+P(5),text
+absent
+[object Object] null 8 null named x null
+P(1) P(1) P(1)
+null null null
+undefined undefined undefined
+P(1)|| P(1),,
+[object Object] undefined 12 undefined 12
+erased
+P(1) P(1) P(1) P(1)!
+P(2) P(2) P(2) P(2)!
+[object Object] [object Object] 3 3!
+text text 6 6!
+H:string H:string H:default H:default!
+[object Object] [object Object] [object Object] [object Object]!
+named x named x named x named x!
+[object Object] [object Object] [object Object] [object Object]!
+[object Object] [object Object] 9 9!
+own1 own1 own1 own1!
+arrow arrow arrow arrow!
+[object Object] [object Object] 7 7!
+text text value value!
+sym-string sym-string sym-default sym-default!
+[object Object] [object Object] [object Object] [object Object]!
+null null null null!
+undefined undefined undefined undefined!
+4 4 4 4!
+s s s s!
+true true true true!
+1,2 1,2 1,2 1,2!
+P(1)|P(2)|[object Object]|text|H:string|[object Object]|named x|[object Object]|[object Object]|own1|arrow|[object Object]|text|sym-string|[object Object]|||4|s|true|1,2
+8 11 value7
+keys
+own1,P(1),[object Object],sym-string,arrow
+numbers
+5 6 9 7 6 NaN
+true false false true
+10 6 true 7
+-5 -6 1 -7 -8 NaN
+true true true true false false true true false false true true
+true false true true true
+errors
+throws Error: no text
+erased throws Error: no text
+no primitive TypeError: Cannot convert object to primitive value
+text is an object 3
+order
+P(1)right2end right,toString,valueOf,end
+P(1)middle[object Object] toString,middle
+1dynamic dynamic,valueOf
+3 t1 103 1|10 21 -58|false 4 104 104,t2,204
+254 265 206 2t33
+0 false 3 9 6 6 f
+346 41 41 40
+70|t4 undefined|undefined a|a undefined|undefined 79 NaN
+dispatch
+base override lowest square override override 4
+<base> <override> <lowest> [square]4
+base,override square 4 4
+erased errors
+loud one loud one loud one
+TypeError: two TypeError: two TypeError: two
+Error Error Error
+loud three,RangeError: four loud three,RangeError: four loud three,RangeError: four
+loud one; TypeError: two; Error; loud three,RangeError: four

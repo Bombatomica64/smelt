@@ -64,8 +64,8 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId, Span,
-    Stmt, Type, TypeInterner,
+    BinOp, BlockId, Body, BodyId, ClosureExpr, ExprId, ExprKind, ItemId, LocalId, PatternId,
+    PrimitiveCastOp, Span, Stmt, Type, TypeInterner, UnaryOp,
 };
 
 use super::erased_receivers::ErasedReceivers;
@@ -90,10 +90,12 @@ pub(super) struct VolatileLocals {
 
 impl VolatileLocals {
     /// Computes the volatile locals of every body of `krate`, whose files are in
-    /// the language `language` names.
+    /// the language `language` names. `converting` is
+    /// [`crate::Mir::objects_convert_themselves`].
     pub(super) fn of(
         krate: &smelt_hir::Crate,
         language: impl Fn(Span) -> smelt_hir::Language,
+        converting: bool,
     ) -> Self {
         let bodies: HashMap<BodyId, &Body> =
             krate.bodies.iter().map(|body| (body.id, body)).collect();
@@ -121,7 +123,12 @@ impl VolatileLocals {
         let groups: HashMap<BodyId, OperandGroups> = krate
             .bodies
             .iter()
-            .map(|body| (body.id, operand_groups(body, &language)))
+            .map(|body| {
+                (
+                    body.id,
+                    operand_groups(&krate.types, body, &language, converting),
+                )
+            })
             .collect();
         let no_groups = OperandGroups::new();
         let groups_of = |body: &Body| groups.get(&body.id).unwrap_or(&no_groups);
@@ -129,6 +136,7 @@ impl VolatileLocals {
         let getters = GetterReads {
             types: &krate.types,
             getters: Getters::of_hir(krate),
+            converting,
         };
         let mut replaced = HashMap::new();
         for body in &krate.bodies {
@@ -316,6 +324,7 @@ fn can_run_code(
     let kids = children(kind);
     let answer = kind.runs_code_or_stores()
         || getters.may_run(body, kind)
+        || getters.may_convert_object(body, kind)
         || (!matches!(
             kind,
             ExprKind::ListLit(_) | ExprKind::DictLit(_) | ExprKind::TupleLit(_)
@@ -561,9 +570,36 @@ struct GetterReads<'hir> {
     types: &'hir TypeInterner,
     /// The getters.
     getters: Getters,
+    /// Whether an object of the program may convert itself to a primitive.
+    converting: bool,
 }
 
 impl GetterReads<'_> {
+    /// Whether the expression `kind` of `body` takes a value to a primitive or
+    /// to its text, and that value may be an object with a member of the
+    /// program to call for it.
+    fn may_convert_object(&self, body: &Body, kind: &ExprKind) -> bool {
+        let converts = matches!(
+            kind,
+            ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToString
+                    | PrimitiveCastOp::ToPrimitive
+                    | PrimitiveCastOp::ToNumericPrimitive
+                    | PrimitiveCastOp::ToJsNumber,
+                ..
+            } | ExprKind::UnaryOp {
+                op: UnaryOp::Neg,
+                ..
+            }
+        ) || matches!(kind, ExprKind::BinOp { op, .. }
+            if !op.is_equality() && !matches!(op, BinOp::And | BinOp::Or));
+        self.converting
+            && converts
+            && kind.child_exprs().into_iter().any(|operand| {
+                expr_type(body, operand).is_none_or(|ty| !is_immutable(self.types, ty))
+            })
+    }
+
     /// Whether the expression `kind` of `body` is a read that can run a getter.
     fn may_run(&self, body: &Body, kind: &ExprKind) -> bool {
         let (receiver, member) = if let ExprKind::Field { receiver, field }

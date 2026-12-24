@@ -544,6 +544,7 @@ mod tests {
             names: smelt_hir::OriginalNameTable::default(),
             accessor_fields: Vec::default(),
             keyed_record_reads: Vec::default(),
+            objects_convert_themselves: false,
             presence_fields: Vec::default(),
             json_extras_records: Vec::default(),
             inherited_member_types: Vec::new(),

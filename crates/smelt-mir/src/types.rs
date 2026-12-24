@@ -121,6 +121,12 @@ pub struct Mir {
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
+    /// Whether an object of the program may convert itself to a primitive: some
+    /// class, interface or object literal declares a `toString`, a `valueOf` or
+    /// a `[Symbol.toPrimitive]`. Where none does, every object converts by the
+    /// inherited rule and the runtime carries no other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub objects_convert_themselves: bool,
     /// Optional record fields whose key presence the program observes, as
     /// `(record name, field name)`, sorted by symbol id: stored as a three-state presence
     /// value instead of an `Option`; see [`crate::presence`].
@@ -208,6 +214,7 @@ impl Mir {
             names,
             accessor_fields: Vec::new(),
             keyed_record_reads: Vec::new(),
+            objects_convert_themselves: false,
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),

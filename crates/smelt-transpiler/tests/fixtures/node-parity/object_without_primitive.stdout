@@ -1,0 +1,12 @@
+[object Object] [object Object] NaN
+[object Object] [object Object] NaN
+[object Object] [object Object] NaN
+1,2 1,2 NaN
+null null 0
+3 3 3
+s s NaN
+[object Object] [object Object] [object Object] [object Object]|[object Object]|[object Object]|1,2||3|s
+[object Object]
+TypeError: two TypeError: two
+Error Error
+RangeError: four RangeError: four

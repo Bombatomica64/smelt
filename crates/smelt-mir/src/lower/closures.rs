@@ -173,6 +173,7 @@ impl LoweringCtx<'_> {
             global_ids: self.global_ids,
             languages: self.languages,
             rebound_host_classes: self.rebound_host_classes,
+            objects_convert_themselves: self.objects_convert_themselves,
             loop_index_ty: self.loop_index_ty,
             loop_usize_ty: self.loop_usize_ty,
             loop_bool_ty: self.loop_bool_ty,

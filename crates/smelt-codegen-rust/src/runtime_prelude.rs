@@ -451,6 +451,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "structured_clone" => Need::StructuredClone,
         "structured_clone_typed" => Need::StructuredCloneTyped,
         "promise_any" => Need::PromiseAny,
+        "object_to_primitive" => Need::ObjectToPrimitive,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,

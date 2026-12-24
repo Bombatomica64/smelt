@@ -48,6 +48,7 @@ mod stdlib_dispatch;
 mod super_method;
 mod support;
 mod symbol_consts;
+mod to_primitive;
 mod tuple_rest;
 mod ty;
 mod type_args;
