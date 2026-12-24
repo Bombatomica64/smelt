@@ -375,6 +375,7 @@ pub(crate) fn looked_up_key(value: &Rvalue) -> Option<&Operand> {
         Rvalue::SetContains { item: key, .. }
         | Rvalue::SetRemove { item: key, .. }
         | Rvalue::DictContainsKey { key, .. }
+        | Rvalue::EnumeratedKeyKept { key, .. }
         | Rvalue::DictRemoveKey { key, .. }
         | Rvalue::DictGet { key, .. }
         | Rvalue::DictSetDefault { key, .. }

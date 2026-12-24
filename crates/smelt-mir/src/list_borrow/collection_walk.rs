@@ -24,7 +24,20 @@ pub struct CollectionStep {
 /// For each of `steps`, whether the code of its loop may write the collection
 /// walked, or may not be proven to leave it alone.
 pub fn collection_walks_that_write(mir: &Mir, steps: &[&CollectionStep]) -> Vec<bool> {
-    let mut analysis = Analysis::of(mir, Written::Collections);
+    loops_that_write(mir, steps, Written::Collections)
+}
+
+/// For each of `steps`, whether the code of its loop may take a property away
+/// from the object walked, or may not be proven not to. The same question,
+/// about fewer writes.
+pub fn enumerations_that_delete(mir: &Mir, steps: &[&CollectionStep]) -> Vec<bool> {
+    loops_that_write(mir, steps, Written::Removals)
+}
+
+/// For each of `steps`, whether the code of its loop may make one of the
+/// `written` writes to the collection walked.
+fn loops_that_write(mir: &Mir, steps: &[&CollectionStep], written: Written) -> Vec<bool> {
+    let mut analysis = Analysis::of(mir, written);
     analysis.solve_effects();
     // Per step, the requirements on the body's callers under which its loop
     // leaves the collection alone; `None` where nothing rules a write out.

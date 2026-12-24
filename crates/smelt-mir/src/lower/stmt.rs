@@ -95,6 +95,21 @@ enum LoopSource {
     },
 }
 
+/// The object a `for...in` lists the keys of.
+struct EnumeratedObject {
+    /// Holds the object while the loop runs.
+    local: LocalId,
+    /// The object, as an expression.
+    object: ExprId,
+    /// What the keys are listed from: the object, or a conversion of it.
+    dict: ExprId,
+    /// The conversions, from the outermost in.
+    views: Vec<ExprId>,
+    /// How many properties a record had lost when the loop began; `None` for an
+    /// object that does not count them.
+    since: Option<LocalId>,
+}
+
 impl LoopSource {
     /// The lists the loop reads, which all must have an item left.
     fn lists(&self) -> Vec<LocalId> {
@@ -1185,6 +1200,7 @@ impl LoweringCtx<'_> {
             };
             Some(self.loop_item(pat, item_ty, iter_span)?)
         };
+        let enumerated = self.enumerated_object(iter, pat, body_hir)?;
         // `enumerate(xs)` and `zip(xs, ys)` read their lists as the loop goes on.
         let source = self.loop_source(iter, pat, body_hir)?;
         // The characters of a Python `str` are walked by byte offset.
@@ -1304,7 +1320,122 @@ impl LoweringCtx<'_> {
         if let Some(tuple_ty) = target.splits {
             self.bind_tuple_pattern(pat, target.local, tuple_ty, true)?;
         }
+        if let Some(object) = enumerated {
+            self.skip_deleted_key(iter, object, target.local, update_block)?;
+        }
         self.finish_for(body_hir, &source, idx, step, header, update_block, after)
+    }
+
+    /// The object a `for...in` lists the keys of (`iter`), held in a local for
+    /// [`Self::skip_deleted_key`]; `None` for any other loop.
+    ///
+    /// The keys may be listed from a conversion of the object (an array or an
+    /// interface instance as a record of erased values), which is a copy: what
+    /// the loop deletes, it deletes from the object itself.
+    fn enumerated_object(
+        &mut self,
+        iter: ExprId,
+        pat: smelt_hir::PatternId,
+        body: smelt_hir::BlockId,
+    ) -> Result<Option<EnumeratedObject>, LowerError> {
+        let ExprKind::DictProjection {
+            op: smelt_hir::DictProjectionOp::ForInKeys,
+            dict,
+        } = self.hir_expr(iter)?.kind
+        else {
+            return Ok(None);
+        };
+        let mut views = Vec::new();
+        let mut object = dict;
+        while let ExprKind::UnknownCast { value, .. } | ExprKind::TypeAssert { value } =
+            self.hir_expr(object)?.kind
+        {
+            views.push(object);
+            object = value;
+        }
+        let local = self.iterated_local(pat, body, object)?;
+        let ty = self.mir_local(local)?.ty;
+        let counts = matches!(
+            self.krate.types.get(ty),
+            Some(smelt_hir::Type::Dict(key, _))
+                if self.krate.types.get(*key) == Some(&smelt_hir::Type::String)
+        );
+        let since = if counts {
+            let span = self.hir_expr(iter)?.span;
+            let count = Rvalue::RemovalCount {
+                object: Operand::Copy(Place::Local(local)),
+            };
+            let count = self.assign_temp(self.loop_usize_ty, span, count)?;
+            count.local()
+        } else {
+            None
+        };
+        Ok(Some(EnumeratedObject {
+            local,
+            object,
+            dict,
+            views,
+            since,
+        }))
+    }
+
+    /// Go on to the next iteration of a `for...in` when `key`, listed as the
+    /// loop began, is no longer a property of `object`: JavaScript does not
+    /// visit a property deleted before its turn, and visits one that was
+    /// deleted and added again.
+    ///
+    /// `passes::walk_checks` drops the test from a loop that cannot delete.
+    fn skip_deleted_key(
+        &mut self,
+        iter: ExprId,
+        object: EnumeratedObject,
+        key: LocalId,
+        next: BlockId,
+    ) -> Result<(), LowerError> {
+        let span = self.hir_expr(iter)?.span;
+        let held = Operand::Copy(Place::Local(object.local));
+        let erased = self.krate.types.get(self.mir_local(object.local)?.ty)
+            == Some(&smelt_hir::Type::Unknown);
+        let now = if erased || object.views.is_empty() {
+            held
+        } else {
+            // Convert the object again, as it is now; as far as an erased
+            // value, which answers for its own keys without listing them.
+            let mut viewed = object.dict;
+            for view in &object.views {
+                if self.krate.types.get(self.hir_expr(*view)?.ty) == Some(&smelt_hir::Type::Unknown)
+                {
+                    viewed = *view;
+                }
+            }
+            let saved = self.exprs.clone();
+            for view in &object.views {
+                self.exprs.remove(view);
+            }
+            self.exprs.insert(object.object, held);
+            let view = self.lower_expr(viewed);
+            self.exprs = saved;
+            view?
+        };
+        let kept = self.assign_temp(
+            self.loop_bool_ty,
+            span,
+            Rvalue::EnumeratedKeyKept {
+                object: now,
+                key: Operand::Copy(Place::Local(key)),
+                since: object
+                    .since
+                    .map(|count| Operand::Copy(Place::Local(count))),
+            },
+        )?;
+        let visit = self.function.push_block(self.block()?.span);
+        self.terminate(Terminator::Switch {
+            cond: kept,
+            then_block: visit,
+            else_block: next,
+        })?;
+        self.switch_to(visit);
+        Ok(())
     }
 
     /// The rest of a `for` loop once its item is bound: the body, then the

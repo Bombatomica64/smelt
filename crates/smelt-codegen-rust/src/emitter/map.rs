@@ -129,6 +129,10 @@ impl FunctionEmitter<'_> {
         // as `set`/`get` do via `dict_key_operand_expr`. Comparing the concrete
         // key type against the erased `key_ty` for exact equality would fold this
         // to the literal `false`, silently corrupting the lookup for object keys.
+        if let Some(property) = self.number_property_key(key, dict_ty, *key_ty)? {
+            let receiver = self.operand_borrow_expr(dict)?;
+            return Ok(receiver.postfix(format!(".contains_key(&{})", property.tight())));
+        }
         if !self.dict_key_operand_is_compatible(key, *key_ty)? {
             // An erased key probing a string-keyed record goes through
             // `ToPropertyKey` first, as JavaScript's `in` does: remeda's
@@ -169,6 +173,72 @@ impl FunctionEmitter<'_> {
                 self.dict_key_reference_expr(key, *key_ty)?.delimited()
             ))
         })
+    }
+
+    /// Emits whether a key `for...in` listed is still there
+    /// (`Rvalue::EnumeratedKeyKept`): an own property, or one inherited from a
+    /// plain prototype, which `for...in` lists too, unlike those of
+    /// `Object.prototype`.
+    pub(super) fn enumerated_key_kept_expr(
+        &self,
+        object: &Operand,
+        key: &Operand,
+        since: Option<&Operand>,
+    ) -> Result<RustExpr, EmitError> {
+        let object_ty = self.operand_ty(object)?;
+        let receiver = self.operand_borrow_expr(object)?;
+        let key_text = self.operand_expr(key)?;
+        let inherited = format!(
+            "&JsString::from(format!(\"{SMELT_PROTO}:{{}}\", {}))",
+            key_text.delimited()
+        );
+        let found = if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(object_ty) {
+            let own = self.dict_contains_key_expr(object, key, PropertyLookup::Own)?;
+            if self.mir.types.get(*key_ty).is_some_and(Type::is_text)
+                && self.records_may_hold_markers(*key_ty)
+            {
+                format!(
+                    "{} || {}.contains_key({inherited})",
+                    own.as_binary_operand(),
+                    receiver.tight()
+                )
+            } else {
+                own.as_binary_operand().to_string()
+            }
+        } else {
+            format!(
+                "smelt_has_own_property(&{receiver}, &{key_text}) || matches!(&{receiver}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({inherited}))",
+                receiver = receiver.tight(),
+                key_text = key_text.tight()
+            )
+        };
+        Ok(RustExpr::loose(match since {
+            Some(count) => format!(
+                "{}.kept_every_key({}) || {found}",
+                receiver.tight(),
+                self.operand_expr(count)?.delimited()
+            ),
+            None => found,
+        }))
+    }
+
+    /// The property a number names in a JavaScript record, `r[7]` being
+    /// `r["7"]`; `None` for any other key, and for a `Map`, whose `7` and `"7"`
+    /// are two keys.
+    fn number_property_key(
+        &self,
+        key: &Operand,
+        dict_ty: TypeId,
+        key_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let record = matches!(self.mir.types.get(dict_ty), Some(Type::Dict(..)))
+            && matches!(self.mir.types.get(key_ty), Some(Type::String));
+        let source_key = self.operand_ty(key)?;
+        if !record || !matches!(self.mir.types.get(source_key), Some(Type::Int | Type::Float)) {
+            return Ok(None);
+        }
+        self.property_key_to_string_expr(&self.operand_expr(key)?, source_key)
+            .map(Some)
     }
 
     /// The declared data field of interface/shape `ty` whose JavaScript key is
@@ -842,7 +912,8 @@ impl FunctionEmitter<'_> {
         // key type instead of dropping the removal — mirrors `dict_set_expr`.
         // `delete out[key]` lowers here with `key` erased even though `out` is
         // keyed by `String` (omit) or a union (intersection's `Map.delete`).
-        if !self.dict_key_operand_is_compatible(key, *key_ty)? {
+        let property = self.number_property_key(key, dict_ty, *key_ty)?;
+        if property.is_none() && !self.dict_key_operand_is_compatible(key, *key_ty)? {
             return Ok(RustExpr::path("false"));
         }
         if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
@@ -858,7 +929,9 @@ impl FunctionEmitter<'_> {
         };
         Ok({
             let receiver = self.assignment_place_expr(dict_place)?;
-            let (binding, key_text) = if Self::is_read_early(dict_place, key) {
+            let (binding, key_text) = if let Some(property) = property {
+                EarlyArgument::bound("smelt_key", &property).by_reference()
+            } else if Self::is_read_early(dict_place, key) {
                 let owned = self.dict_key_operand_expr(key, *key_ty)?;
                 EarlyArgument::bound("smelt_key", &owned).by_reference()
             } else {
@@ -1490,13 +1563,15 @@ impl FunctionEmitter<'_> {
         };
         let step = match op {
             smelt_hir::ListProjectionOp::Keys => {
-                "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as i64))".to_owned()
+                let number = self.position_type(*yield_ty)?;
+                format!("(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as {number}))")
             }
             smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
                 let read = if erased { "get" } else { "get_index" };
                 let element = element.delimited();
                 let item = if op == smelt_hir::ListProjectionOp::Entries {
-                    format!("(smelt_at as i64, {element})")
+                    let number = self.position_type(*yield_ty)?;
+                    format!("(smelt_at as {number}, {element})")
                 } else {
                     element.to_owned()
                 };

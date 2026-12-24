@@ -41,3 +41,8 @@ k0 k1 k2 k3 k4 k0 k1 k2 k3 k4  0
 k0 k1 k2 k3 k0 k1 k2 k3 k0+ k1+ k2+  7
 k0:4 k2:4 k3:4 k4:4 k0 k2 k3 k4  0
 nested 40 0
+yield k0 k2 k3 k5  3
+k0"json"k1"json"k2"json"k3"json" 3
+k0text k1text k2text k3text  3
+any k0 k1 k2 k4  3
+await k00 k11 k22 k44 k55 new9  4

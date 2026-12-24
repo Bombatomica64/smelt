@@ -401,6 +401,9 @@ declare_needs! {
     RecordListLinks,
     /// The link itself, whatever the two element types (`smelt_list_sync`).
     LinkedLists,
+    /// A record's count of the properties taken from it, which a `for...in`
+    /// whose loop may delete reads (`SmeltRecord::removal_count`).
+    Removals,
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
     /// `emitter::absence_policy`).
     Absences,

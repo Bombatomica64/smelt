@@ -1085,6 +1085,9 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // throwing fixpoint -- and a loop that does not write its collection walks
     // the storage.
     passes::walk_checks::settle_unwritten_walks(mir);
+    // Requires: nothing. Establishes: only a `for...in` whose loop may delete a
+    // property asks before each iteration whether its key is still there.
+    passes::walk_checks::settle_enumerations(mir);
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

@@ -341,6 +341,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "unknown" => Need::Unknown,
         "smelt_list" => Need::SmeltList,
         "linked_lists" => Need::LinkedLists,
+        "removals" => Need::Removals,
         "record_list_links" => Need::RecordListLinks,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,

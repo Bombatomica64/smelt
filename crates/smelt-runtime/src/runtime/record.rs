@@ -209,7 +209,17 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()).into_iter() }
     fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn clear(&self) { /*@if live_views*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default(); }
+    fn clear(&self) { /*@if live_views*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*//*@if removals*/let removals = self.store.borrow().removals.saturating_add(1); /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default();/*@if removals*/ self.store.borrow_mut().removals = removals;/*@end*/ }
+// @smelt:if removals
+    //~ How many keys this record has lost, for `kept_every_key`; `usize::MAX`
+    //~ when it does not know: past the count's range, or a live view, whose
+    //~ keys are another object's.
+    fn removal_count(&self) -> usize { /*@if live_views*/if self.store.is_live() { return usize::MAX; } /*@end*/match self.store.borrow().removals { u16::MAX => usize::MAX, count => count.into() } }
+    //~ Whether no key went since `removal_count` answered `since`. A key
+    //~ removed and added again counts as gone: the caller looks it up.
+    #[inline]
+    fn kept_every_key(&self, since: usize) -> bool { since != usize::MAX && self.removal_count() == since }
+// @smelt:end
 // @smelt:if js_key_order
 // @smelt:else
     //~ Remove and return the last entry (Python `dict.popitem()`); only a

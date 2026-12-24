@@ -242,6 +242,10 @@ pub struct SmeltFieldStore<K, V> {
     //~ Whether two keys ever shared one hash since the index was built: it
     //~ remembers one of them, so a removal then rebuilds it.
     collided: bool,
+// @smelt:if removals
+    //~ How many keys were removed, up to `u16::MAX`. It fits in the padding.
+    removals: u16,
+// @smelt:end
     //~ How many keys live in the runtime's internal `__smelt` namespace.
     internal: u32,
     //~ One bit per internal key's fingerprint (`smelt_fingerprint_bit`): a
@@ -270,7 +274,7 @@ impl<K, V> SmeltFieldStore<K, V> {
     fn smelt_liveness(&mut self) -> ::std::rc::Weak<()> { ::std::rc::Rc::downgrade(self.liveness.get_or_insert_with(|| ::std::rc::Rc::new(()))) }
 // @smelt:end
     //~ Build an empty store sized for `capacity` entries.
-    fn with_capacity(capacity: usize) -> Self { Self { entries: SmeltSlots::with_capacity(capacity), index: None, collided: false, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn with_capacity(capacity: usize) -> Self { Self { entries: SmeltSlots::with_capacity(capacity), index: None, collided: false/*@if removals*/, removals: 0/*@end*/, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
     #[inline]
     fn len(&self) -> usize { self.entries.len() }
     //~ The key/value pairs in JavaScript own-key order.
@@ -292,7 +296,7 @@ impl<K, V> SmeltFieldStore<K, V> {
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: SmeltSlots::new(), index: None, collided: false, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn default() -> Self { Self { entries: SmeltSlots::new(), index: None, collided: false/*@if removals*/, removals: 0/*@end*/, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
@@ -358,6 +362,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     fn remove<Q>(&mut self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         let slot = self.position(key)?;
         let (entry, moves) = self.entries.take(slot);
+        /*@if removals*/self.removals = self.removals.saturating_add(1);/*@end*/
         if entry.key.smelt_is_internal_key() { self.internal -= 1; if self.internal == 0 { self.internal_prints = 0; } }
         if let Some(index) = self.index.as_mut() {
             if self.collided || self.entries.slot_count() <= SMELT_FIELD_SCAN_LIMIT { self.reindex(); return Some(entry.value); }

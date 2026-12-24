@@ -2117,6 +2117,27 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
+            /// How many properties have been taken from an object so far, for
+            /// `EnumeratedKeyKept`.
+            RemovalCount {
+                /// The object.
+                object: one,
+            }
+                => (format!("removal_count {object}"));
+            /// Whether a key `for...in` listed when it began is still one of
+            /// the object's: JavaScript does not visit a property deleted before
+            /// its turn. Nothing was, and the key need not be looked up, while
+            /// the object's `RemovalCount` is what it was.
+            EnumeratedKeyKept {
+                /// The object, as it is now.
+                object: one,
+                /// The key.
+                key: one,
+                /// The object's `RemovalCount` when the loop began, where the
+                /// object counts them.
+                since: opt,
+            }
+                => (format!("enumerated_key_kept {object}[{key}]{}", if let Some(count) = since { format!(" since={count}") } else { String::new() }));
             /// Whether a walk over a `Map`, `Set` or `dict` is at an entry:
             /// `CollectionNext` answered a position, not that nothing is left.
             /// It reads only the position, never the collection.

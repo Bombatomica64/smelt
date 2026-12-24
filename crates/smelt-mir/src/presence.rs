@@ -222,6 +222,7 @@ impl<'a> Program<'a> {
                 };
                 observe(dict, literal, false);
             }
+            Rvalue::EnumeratedKeyKept { object, .. } => observe(object, None, false),
             Rvalue::DictProjection { op, dict } => {
                 if !matches!(op, DictProjectionOp::FromEntries) {
                     observe(dict, None, false);

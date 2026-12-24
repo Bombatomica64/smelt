@@ -215,6 +215,8 @@ impl ModuleBuilder<'_> {
             | ExprKind::SetRelation { .. }
             | ExprKind::TupleContains { .. }
             | ExprKind::DictContainsKey { .. }
+            | ExprKind::RemovalCount { .. }
+            | ExprKind::EnumeratedKeyKept { .. }
             | ExprKind::DictRemoveKey { .. }
             | ExprKind::DictClear { .. }
             | ExprKind::WalkGoesOn { .. }

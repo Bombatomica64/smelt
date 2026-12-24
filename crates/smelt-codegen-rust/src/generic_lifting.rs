@@ -801,6 +801,7 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // (a length) drops it.
             | Rvalue::Len { .. }
             | Rvalue::WalkGoesOn { .. }
+            | Rvalue::RemovalCount { .. }
             | Rvalue::CollectionNext { .. }
             | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::IsEmpty { .. }

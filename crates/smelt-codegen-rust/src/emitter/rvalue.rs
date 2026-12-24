@@ -1074,6 +1074,12 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorTake { builtin: true, .. } => {
                 self.builtin_iterator_step_expr(value, dest_ty)
             }
+            Rvalue::RemovalCount { object } => Ok(self
+                .operand_borrow_expr(object)?
+                .postfix(".removal_count()")),
+            Rvalue::EnumeratedKeyKept { object, key, since } => {
+                self.enumerated_key_kept_expr(object, key, since.as_ref())
+            }
             Rvalue::WalkGoesOn { position } => Ok(RustExpr::loose(format!(
                 "{} != usize::MAX",
                 self.operand_expr(position)?.as_binary_operand()

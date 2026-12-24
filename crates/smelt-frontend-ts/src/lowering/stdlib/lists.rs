@@ -838,7 +838,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// The live iterator over the positions, elements or pairs of the array
-    /// `list`, whose elements are typed `element_ty`.
+    /// `list`, whose elements are typed `element_ty`. A position is a `number`
+    /// like any other: a map keyed by one is a `Map<number, T>`. Only a loop
+    /// that walks the array itself counts in integers
+    /// ([`Self::list_walk`]).
     pub(in crate::lowering) fn list_iterator(
         &mut self,
         op: ListProjectionOp,
@@ -849,10 +852,10 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         let types = &mut self.ctx.krate.types;
         let yield_ty = match op {
-            ListProjectionOp::Keys => types.intern(Type::Int),
+            ListProjectionOp::Keys => types.intern(Type::Float),
             ListProjectionOp::Values => element_ty,
             ListProjectionOp::Entries => {
-                let index_ty = types.intern(Type::Int);
+                let index_ty = types.intern(Type::Float);
                 types.intern(Type::Tuple(vec![index_ty, element_ty]))
             }
         };
