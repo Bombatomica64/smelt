@@ -257,12 +257,6 @@ impl ModuleBuilder<'_> {
         argument: &Argument<'_>,
         body: &mut Body,
     ) -> Result<(Vec<smelt_hir::ExprId>, smelt_hir::TypeId), SmeltError> {
-        if op == AsyncOp::Race {
-            return Err(SmeltError::unsupported(
-                self.span(argument.span().start, argument.span().end),
-                "Promise.race over a non-literal array is not lowered yet",
-            ));
-        }
         let list = self.argument(argument, body)?;
         let list_ty = self.type_param_constraint_or_self(Self::expr_ty(body, list));
         let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
@@ -286,7 +280,12 @@ impl ModuleBuilder<'_> {
             });
             (list, item_ty)
         };
-        let output_ty = self.ctx.krate.types.intern(Type::List(output_item_ty));
+        // `race` and `any` answer one entry's value, the others every entry's.
+        let output_ty = if matches!(op, AsyncOp::Race | AsyncOp::Any) {
+            output_item_ty
+        } else {
+            self.ctx.krate.types.intern(Type::List(output_item_ty))
+        };
         Ok((vec![list], output_ty))
     }
 

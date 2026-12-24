@@ -756,6 +756,16 @@ impl FunctionEmitter<'_> {
             Some(Type::Future(item)) => Some(*item),
             _ => None,
         };
+        // An array of promises has one item type, which is the race's.
+        if let [arg] = args
+            && self.async_list_operand_item_type(arg)?.is_some()
+        {
+            let racers = self.await_operand_expr(arg)?;
+            return Ok(RustExpr::atom(format!(
+                "{combinator}(IntoIterator::into_iter({}).collect())",
+                racers.delimited()
+            )));
+        }
         let (hoisted, awaited) = self.hoisted_awaited_operands(args, false)?;
         let rendered_args = args
             .iter()

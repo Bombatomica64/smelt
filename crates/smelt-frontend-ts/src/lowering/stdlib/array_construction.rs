@@ -105,10 +105,13 @@ impl ModuleBuilder<'_> {
         let unknown_ty =
             self.erase_with(ErasureReason::UntypedBuiltin, "Array.from mapper element");
         let index_ty = self.ctx.krate.types.intern(Type::Float);
+        // not a new erasure: an `unknown` return hint means "no hint", as in
+        // `array_from_mapped`: the elements are whatever the mapper answers.
+        let no_hint = self.unknown_type(NotNewErasure::NoHint);
         let callback = self.callback_argument_with_return_hint(
             mapper_arg,
             &[unknown_ty, index_ty],
-            index_ty,
+            no_hint,
             "Array.from mapper",
             body,
         )?;
