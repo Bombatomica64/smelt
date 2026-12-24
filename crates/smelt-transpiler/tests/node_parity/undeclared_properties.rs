@@ -61,3 +61,17 @@ fn a_property_given_at_another_type_is_not_read_as_declared() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a class seen as an object, and then as a type with an optional property the
+/// class has no static for, answers that property as absent.
+///
+/// Behaviour, against Node: such a class, one that has the static, and a literal at
+/// the same types. Type preservation: the property keeps its declared type.
+#[test]
+fn a_class_seen_with_a_property_more_lacks_it() -> TestResult {
+    let program = verified_program("class_seen_with_property_more", &[])?;
+    ensure(
+        program.contains("tag: Option<JsString>,"),
+        format!("`tag` is an optional string:\n{program}"),
+    )
+}
