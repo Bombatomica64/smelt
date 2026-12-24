@@ -85,7 +85,7 @@ impl ModuleBuilder<'_> {
             let ty = Self::expr_ty(body, value);
             let name = param.parameter.name.as_str();
             // A temporary, not a Python variable: each evaluation of the
-            // lambda freezes its own value (see `python_local_reassigned_around_capture`).
+            // lambda freezes its own value (see `local_is_reassigned_around_capture`).
             let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
             let pat = body.push_pattern(HirPattern::Binding(local));
             body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });

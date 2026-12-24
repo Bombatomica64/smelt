@@ -403,6 +403,9 @@ declare_needs! {
     /// A `Set` that can hold both `null` and `undefined`
     /// (`Option<Option<T>>` members), which it tells apart by their layer.
     NestedAbsence,
+    /// `IntoSmeltUnknown::smelt_is_nullish`: whether a value of a type
+    /// parameter is `null` or `undefined`, for `??`.
+    NullishTest,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -515,6 +518,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::JsonExtras, &[Need::Unknown]),
     // The length a function was created with is on its identity.
     (Need::FunctionLengths, &[Need::FunctionIdentity]),
+    // An adapter of a function takes the name with the identity.
+    (Need::FunctionNames, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     // The carrier's own surface.
     (
@@ -1823,15 +1828,16 @@ impl RuntimeDemand {
             );
             let mut reads_prototype = false;
             value.reads(|operand| {
-                reads_prototype |= operand_reads_erased_prototype(mir, locals, operand);
+                reads_prototype |= operand_reads_erased_field(mir, locals, operand, "prototype");
             });
             if reflects || reads_prototype {
                 self.add(Need::ClassPrototypeMethods);
             }
         }
-        // A `length` read off a function value may reach it through an adapter
-        // built for another signature, so such adapters record the length of
-        // the closure they wrap. A program that never reads one pays nothing.
+        // A `length` or `name` read off a function value may reach it through an
+        // adapter built for another signature, so the closure records its own.
+        // An erased value may be a function too. A program that never reads one
+        // pays nothing.
         if let Rvalue::Len { operand } = value
             && crate::place_types::operand_ty(mir, locals, operand)
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Function(_))))
@@ -1844,6 +1850,17 @@ impl RuntimeDemand {
             && mir.symbols.get(*class) == Some("Object")
         {
             self.add(Need::InstanceOfObject);
+        }
+        let (mut reads_length, mut reads_name) = (false, false);
+        value.reads(|operand| {
+            reads_length |= operand_reads_erased_field(mir, locals, operand, "length");
+            reads_name |= operand_reads_erased_field(mir, locals, operand, "name");
+        });
+        if reads_length {
+            self.add(Need::FunctionLengths);
+        }
+        if reads_name {
+            self.add(Need::FunctionNames);
         }
         // `flat` walks erased values with `smelt_flat_erased` wherever the
         // nested shape is only known at run time (an erased receiver, a list
@@ -1867,6 +1884,14 @@ impl RuntimeDemand {
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Optional(..))))
         {
             self.add(Need::JsonStringifyValue);
+        }
+        if let Rvalue::OptionalCoalesce { optional, .. } = value
+            && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
+                let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
+                matches!(mir.types.get(base), Some(Type::TypeParam { .. }))
+            })
+        {
+            self.add(Need::NullishTest);
         }
         if let Rvalue::DictAssign { target, .. } = value
             && operand_is_erased_local(mir, locals, target)
@@ -2026,7 +2051,12 @@ fn operand_may_read_prototype_method(mir: &Mir, locals: &[LocalDecl], operand: &
 
 /// Whether `operand` reads `prototype` off an erased value (`C.prototype`
 /// once `C` is a class value), which reaches a class prototype by name.
-fn operand_reads_erased_prototype(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
+fn operand_reads_erased_field(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    operand: &Operand,
+    name: &str,
+) -> bool {
     let (Operand::Copy(Place::Field { base, field }) | Operand::Move(Place::Field { base, field })) =
         operand
     else {
@@ -2036,7 +2066,7 @@ fn operand_reads_erased_prototype(mir: &Mir, locals: &[LocalDecl], operand: &Ope
         .ok()
         .and_then(|index| locals.get(index))
         .is_some_and(|local| matches!(mir.types.get(local.ty), Some(Type::Unknown)))
-        && mir.names.get(*field).or_else(|| mir.symbols.get(*field)) == Some("prototype")
+        && mir.names.get(*field).or_else(|| mir.symbols.get(*field)) == Some(name)
 }
 
 /// The word of [`RuntimeDemand`]'s bitset that holds a [`Need`]'s bit: the
@@ -2345,7 +2375,8 @@ impl RuntimeDemand {
             Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
         };
         if let (Some(left), Some(right)) = (local_ty(lhs), local_ty(rhs))
-            && crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+            && (crate::loose_equality::is_optional_scalar_pair(mir, left, right)
+                || crate::loose_equality::is_optional_object_pair(mir, left, right))
         {
             return;
         }

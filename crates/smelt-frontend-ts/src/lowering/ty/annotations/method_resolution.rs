@@ -135,33 +135,7 @@ impl ModuleBuilder<'_> {
             }
             // A class whose own module, or declaration, lowers later: its
             // methods are predeclared by its type symbol.
-            // One declared in a body is known to this module alone.
-            let predeclared = [
-                self.types.alias_fields(name),
-                self.ctx.type_alias_fields.get(&name),
-            ]
-            .into_iter()
-            .flatten()
-            .flatten()
-            .find_map(|field| {
-                match (field.name == method).then(|| self.ctx.krate.types.get(field.ty))? {
-                    Some(Type::Function(function)) => Some(function.return_ty),
-                    _ => None,
-                }
-            });
-            if let Some(return_ty) = predeclared {
-                let type_params = self
-                    .ctx
-                    .class_type_params
-                    .get(&name)
-                    .cloned()
-                    .unwrap_or_default();
-                let substitutions = self.type_argument_substitution(
-                    &type_params,
-                    &args,
-                    self.span(span.start, span.end),
-                )?;
-                let return_ty = self.substitute_type_params(return_ty, &substitutions);
+            if let Some(return_ty) = self.predeclared_method_return(name, &args, method) {
                 return Ok((return_ty, smelt_hir::ItemId(u32::MAX)));
             }
             // The class is still being lowered and does not DECLARE this method,

@@ -817,9 +817,7 @@ impl FunctionEmitter<'_> {
                     .concrete_union_members(self.operand_ty(operand)?)
                     .is_some() =>
             {
-                Ok(smelt_owned_text.postfix(
-                    self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-                ))
+                self.erased_union(ty, &smelt_owned_text)
             }
             // A `SmeltFuture` is a shared handle, so erasing it takes another
             // handle on the same promise rather than moving the local: the
@@ -943,6 +941,13 @@ impl FunctionEmitter<'_> {
             return self.extract_rendered(&erased, target, scope);
         }
         let text = self.operand_expr(value)?;
+        // A union whose enum misreads an absent value it holds likewise erases
+        // by its source type before the extraction reads it.
+        if self.concrete_union_members(source_ty).is_some()
+            && let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())?
+        {
+            return self.extract_rendered(&erased, target, scope);
+        }
         self.extract_rendered(&text, target, scope)
     }
 
@@ -1239,7 +1244,7 @@ impl FunctionEmitter<'_> {
             // here the source is a wider (non-concrete) union still stored erased.
             Some(Type::Union(_)) if self.concrete_union_members(target).is_some() => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                 "{}::from_smelt_unknown(({text}).into_smelt_unknown())",
-                union::union_name(target), text = text.delimited()
+                self.union_name(target), text = text.delimited()
             )))),
             Some(Type::Never | Type::Union(_)) => Ok(text.to_owned()),
             Some(Type::Optional(inner, absence)) => {

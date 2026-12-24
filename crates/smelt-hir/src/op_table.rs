@@ -2048,9 +2048,11 @@ macro_rules! op_group_transcribed {
                 target: one,
                 /// Dictionaries supplying entries to copy.
                 sources: many,
+                /// How the entries are written.
+                merge: [$crate::RecordMerge],
             }
                 mutates(Some(target))
-                => (format!("dict_assign {target}, [{}]", sources.join(", ")));
+                => (format!("dict_assign {target}, [{}], {merge}", sources.join(", ")));
             /// Attach object-literal properties to a callable JavaScript value.
             CallableObjectAssign {
                 /// Callable value receiving the properties.

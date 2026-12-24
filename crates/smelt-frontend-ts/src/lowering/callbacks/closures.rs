@@ -72,18 +72,6 @@ impl ModuleBuilder<'_> {
         item_method || sidecar_method || predeclared_method
     }
 
-    /// The class `name` extends, whether it is lowered, being lowered, or
-    /// declared below the code being lowered.
-    fn known_base(&self, name: smelt_hir::Symbol) -> Option<smelt_hir::Symbol> {
-        if let Some(class) = self.class_by_symbol(name) {
-            return class.base;
-        }
-        self.classes
-            .base_of_symbol(name)
-            .or_else(|| self.types.class_base_ahead(name))
-            .map(|(base, _)| *base)
-    }
-
     /// Return whether every concrete receiver arm declares a source method.
     ///
     /// Callback migration normally treats structural callable fields as
@@ -119,7 +107,7 @@ impl ModuleBuilder<'_> {
                     if self.class_symbol_declares_method(class_name, method) {
                         return true;
                     }
-                    current = self.known_base(class_name);
+                    current = self.declared_base(class_name).map(|(base, _)| base);
                 }
                 false
             }
@@ -825,7 +813,9 @@ impl ModuleBuilder<'_> {
                 name: self.closure_name_at(function.span.start),
                 // The SOURCE parameters' length, whatever the variadic rewrite
                 // above made of the lowered signature.
-                length: Some(Self::formal_parameters_function_length(&function.params)),
+                length: Some(smelt_hir::FunctionLength::Declared(
+                    Self::formal_parameters_function_length(&function.params),
+                )),
                 function_item: None,
                 this_binding: smelt_hir::ClosureThis::Own,
                 span: self.span(function.span.start, function.span.end),

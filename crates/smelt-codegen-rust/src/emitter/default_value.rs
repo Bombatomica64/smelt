@@ -103,6 +103,10 @@ impl FunctionEmitter<'_> {
             Type::JsMap(_, _) => {
                 Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltJsMap::new()")))
             }
+            // The slot has a layer more than the type spells.
+            Type::Optional(..) if self.settled_absences(ty).is_some() => {
+                self.absent_in_every_layer(ty)
+            }
             Type::Optional(inner, absence) => Ok(RustExpr::opaque(format!(
                 "None::<{}>",
                 self.rendered_type(self.optional_payload(*inner, *absence))?
@@ -123,14 +127,12 @@ impl FunctionEmitter<'_> {
             Type::TypeParam { name } if self.current_function_has_type_param(*name) => {
                 Ok(RustExpr::atom("Default::default()").delegating_default())
             }
-            Type::Union(items) if self.concrete_union_members(ty).is_some() => {
-                let first = *items
-                    .first()
-                    .ok_or_else(|| EmitError::new("concrete union has no members"))?;
+            Type::Union(own) if let Some(arms) = self.concrete_union_members(ty) => {
+                let (index, first) = default_arm(own, arms)?;
                 let arm = self.default_value(first)?;
                 Ok(RustExpr::atom(format!(
-                    "{}::M0({arm})",
-                    union::union_name(ty),
+                    "{}::M{index}({arm})",
+                    self.union_name(ty),
                     arm = arm.delimited()
                 ))
                 .delegating_with([&arm]))
@@ -376,6 +378,27 @@ impl FunctionEmitter<'_> {
                 self.rust_type(*item, false, substitution)?
             ))
             .smelt_list()),
+            // The parts of a tuple and the arms of an enum are in the same scope.
+            Type::Tuple(items) => {
+                let item_values = items
+                    .iter()
+                    .map(|item| self.default_value_with_scoped_type_params(*item, substitution))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let items_text = item_values.join(", ");
+                let trailing = if items.len() == 1 { "," } else { "" };
+                Ok(RustExpr::atom(format!("({items_text}{trailing})"))
+                    .delegating_with(&item_values))
+            }
+            Type::Union(own) if let Some(arms) = self.concrete_union_members(ty) => {
+                let (index, first) = default_arm(own, arms)?;
+                let arm = self.default_value_with_scoped_type_params(first, substitution)?;
+                Ok(RustExpr::atom(format!(
+                    "{}::M{index}({arm})",
+                    self.union_name(ty),
+                    arm = arm.delimited()
+                ))
+                .delegating_with([&arm]))
+            }
             Type::Function(function) => self.function_default(function, None, substitution),
             _ => self.default_value(ty),
         }
@@ -567,4 +590,12 @@ impl FunctionEmitter<'_> {
             "{{ let smelt_default_callback: {function_type} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ {return_text} }}); smelt_default_callback }}"
         )))
     }
+}
+
+/// The arm a union's default is of, its first, and the number of its variant in
+/// the enum that stores it, which declares the arms as `stored`.
+fn default_arm(own: &[TypeId], stored: &[TypeId]) -> Result<(usize, TypeId), EmitError> {
+    own.first()
+        .and_then(|first| Some((stored.iter().position(|arm| arm == first)?, *first)))
+        .ok_or_else(|| EmitError::new("a union's enum has no variant for its first arm"))
 }

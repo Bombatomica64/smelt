@@ -2279,7 +2279,9 @@ impl ModuleBuilder<'_> {
                     .chain(sources.iter().map(|_| Slot::Read))
                     .collect()
             }
-            ExprKind::DictAssign { target, sources } => {
+            ExprKind::DictAssign {
+                target, sources, ..
+            } => {
                 // `Object.assign` writes the record behind its erased view.
                 let mut written = *target;
                 while let ExprKind::TypeAssert { value } = body.exprs[written.0 as usize].kind {

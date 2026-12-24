@@ -1045,9 +1045,11 @@ impl FunctionEmitter<'_> {
                 self.dict_pop_expr(dict, key, default.as_ref(), dest_ty)
             }
             Rvalue::DictUpdate { dict, other } => self.dict_update_expr(dict, other, dest_ty),
-            Rvalue::DictAssign { target, sources } => {
-                self.dict_assign_expr(target, sources, dest_ty)
-            }
+            Rvalue::DictAssign {
+                target,
+                sources,
+                merge,
+            } => self.dict_assign_expr(target, sources, merge, dest_ty),
             Rvalue::CallableObjectAssign {
                 callable,
                 props,

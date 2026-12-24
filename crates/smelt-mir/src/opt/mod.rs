@@ -387,8 +387,11 @@ fn check_after(mir: &Mir, pass: &'static str) -> Result<(), OptimizeError> {
 
 /// Propagates copies within a function. Returns true if the function was modified.
 ///
-/// `shared` are the locals a closure can write: a copy from or to one is a snapshot,
-/// not an alias, since either side can change at any later call.
+/// `shared` are the locals a closure can write: a copy of one is a snapshot, not an
+/// alias, since the source can change at any later call, and a copy into one is a
+/// variable of its own. So is a variable that starts anew on each iteration
+/// ([`Statement::StorageLive`]): closures keep the one they captured, where its
+/// source may be one variable for the whole loop.
 fn propagate_function(
     function: &mut MirFunction,
     shared: &HashSet<LocalId>,
@@ -398,6 +401,17 @@ fn propagate_function(
     let mutated = mutated_locals(function);
     let assigned_counts = function.assignment_counts();
     let unwind_written = unwind_written_locals(function);
+    let started: HashSet<LocalId> = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|stmt| match stmt {
+            Statement::StorageLive(local) => Some(*local),
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. } => None,
+        })
+        .collect();
 
     for block in &function.blocks {
         for stmt in &block.statements {
@@ -407,8 +421,9 @@ fn propagate_function(
             } = stmt
                 && !mutated.contains(dest)
                 && !mutated.contains(source)
-                && !shared.contains(dest)
                 && !shared.contains(source)
+                && !shared.contains(dest)
+                && !started.contains(dest)
                 && assigned_counts.get(dest) == Some(&1)
                 && !unwind_written.contains(dest)
                 && !function.is_temp(*source)

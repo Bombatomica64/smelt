@@ -12,6 +12,7 @@
 use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::RecordMerge;
 
 impl FunctionEmitter<'_> {
     /// Converts a dictionary key containment operation to Rust text.
@@ -1011,6 +1012,7 @@ impl FunctionEmitter<'_> {
         &self,
         target: &Operand,
         sources: &[Operand],
+        merge: &RecordMerge,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let target_ty = self.operand_ty(target)?;
@@ -1063,33 +1065,53 @@ impl FunctionEmitter<'_> {
                 "smelt_assigned".to_owned(),
             )
         };
-        for source in sources {
+        // Accessors live in a string-keyed record of erased values.
+        let holds_accessors = matches!(self.mir.types.get(target_ty), Some(Type::Dict(key_ty, _))
+            if self.map_op_uses_smelt_record(target_ty, *key_ty))
+            && self.dict_holds_erased_values(target_ty);
+        for (position, source) in sources.iter().enumerate() {
             let source_ty = self.operand_ty(source)?;
-            let source_text = if source_ty == target_ty {
-                self.operand_expr(source)?
-            } else if !matches!(self.mir.types.get(source_ty), Some(Type::Dict(_, _))) {
-                self.object_spread_unknown_source_expr(source, target_ty)?
-            } else if let Some(converted) =
-                self.dict_spread_value_conversion_expr(source, target_ty)?
+            let own_properties =
+                matches!(merge, RecordMerge::Literal { own } if own.contains(&position));
+            // The pairs to copy, as an iterator.
+            let pairs = if source_ty == target_ty {
+                let source_text = self.operand_expr(source)?;
+                // A property is read as any read of it: a getter runs, with
+                // the source as its `this`.
+                if holds_accessors && !own_properties {
+                    RustExpr::chain(format!("smelt_copied_entries(&{})", source_text.tight()))
+                } else {
+                    source_text.postfix(
+                        ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))",
+                    )
+                }
+            } else if matches!(self.mir.types.get(source_ty), Some(Type::Dict(_, _)))
+                && let Some(converted) =
+                    self.dict_spread_value_conversion_expr(source, target_ty)?
             {
                 // A record whose VALUE type differs from the target's (a
                 // `{ weight: number }` spread into an erased merge) is still
                 // copied, each value converted to the target value type.
-                steps.push(format!(
-                    "{accumulator}.extend({converted});",
-                    converted = converted.delimited()
-                ));
-                continue;
+                converted
             } else {
-                // Two records whose keys do not convert into each other's
-                // (a number-keyed source into a string-keyed target): the
-                // source still contributes its own keys, through its erased
+                // No record, or two records whose keys do not convert into each
+                // other's (a number-keyed source into a string-keyed target):
+                // the source still contributes its own keys, through its erased
                 // object form.
-                self.object_spread_unknown_source_expr(source, target_ty)?
+                self.object_spread_unknown_source_expr(source, target_ty)?.postfix(
+                    ".iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))",
+                )
             };
-            steps.push(format!(
-                "{accumulator}.extend({source_text}.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone())));", source_text = source_text.tight()
-            ));
+            steps.push(if holds_accessors && *merge == RecordMerge::Assign {
+                // An assignment to a property the target has a setter for runs
+                // the setter.
+                format!(
+                    "for (smelt_key, smelt_value) in {pairs} {{ smelt_record_put(&{accumulator}, smelt_key, smelt_value); }}",
+                    pairs = pairs.delimited()
+                )
+            } else {
+                format!("{accumulator}.extend({pairs});", pairs = pairs.delimited())
+            });
         }
         steps.push(final_value);
         Ok(RustExpr::atom(format!("{{ {} }}", steps.join(" "))))
@@ -1248,6 +1270,8 @@ impl FunctionEmitter<'_> {
             *value_ty,
             &self.render_scope(),
         )?;
+        // A spread reads each property: a getter's value is copied.
+        let read = "let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone()));";
         let source_text = self.operand_expr(source)?;
         // The spread-merge match inspects a dynamic `SmeltUnknown::Object`, so a
         // source that still carries a concrete static shape (a typed options
@@ -1275,11 +1299,11 @@ impl FunctionEmitter<'_> {
         // object's entries as they are.
         if self.context.demand().has(Need::ClassValue) {
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => {{ let smelt_copy = smelt_object_copy_record(smelt_map); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text}))) }}, SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
+                "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => {{ let smelt_copy = smelt_object_copy_record(smelt_map.clone()); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copy.iter().map(|(smelt_key, smelt_value)| {{ {read} (smelt_key, {value_text}) }})) }}, SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
             ))));
         }
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text}))), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
+            "match {scrutinee_text} {{ SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| {{ {read} (smelt_key, {value_text}) }})), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, {value_text})).collect(), _ => SmeltRecord::new() }}", value_text = value_text.delimited()
         ))))
     }
 
@@ -1339,9 +1363,9 @@ impl FunctionEmitter<'_> {
                 // A class value's rest copies its static fields
                 // (`smelt_object_copy_record`).
                 let copy = if self.context.demand().has(Need::ClassValue) {
-                    "smelt_object_copy_record(smelt_map)"
+                    "{ let smelt_copy = smelt_object_copy_record(smelt_map); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copied_entries(&smelt_copy)) }"
                 } else {
-                    "SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter())"
+                    "{ let smelt_copy = SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.into_iter()); SmeltRecord::with_id_from_entries(smelt_copy.id, smelt_copied_entries(&smelt_copy)) }"
                 };
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "match {erased} {{ SmeltUnknown::Object(smelt_map) => {copy}, _ => Default::default() }}", erased = erased.delimited()
@@ -1362,6 +1386,13 @@ impl FunctionEmitter<'_> {
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) {
             if self.dict_uses_smelt_record(*key_ty) {
                 let receiver = self.operand_borrow_expr(dict)?;
+                // `...rest` reads the properties it copies.
+                if self.dict_holds_erased_values(dict_ty) {
+                    return Ok(RustExpr::chain(format!(
+                        "smelt_copied_entries(&{}).collect::<SmeltRecord<_, _>>()",
+                        receiver.tight()
+                    )));
+                }
                 return Ok(receiver.postfix(".iter().collect::<SmeltRecord<_, _>>()"));
             }
             if self.dict_uses_js_key_map(*key_ty) {

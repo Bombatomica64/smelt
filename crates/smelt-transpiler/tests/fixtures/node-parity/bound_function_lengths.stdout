@@ -1,0 +1,6 @@
+0 1 1 1 0 1
+2 addThree 1 bound addThree 4 6
+0 bound bound addThree 6
+1 bound max 9
+2 bound addThree
+decl decl

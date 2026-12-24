@@ -136,7 +136,7 @@ fn compares_through_views(
 }
 
 /// Whether `ty` names a type parameter anywhere inside it.
-fn mentions_type_param(mir: &Mir, ty: TypeId, depth: u8) -> bool {
+pub(crate) fn mentions_type_param(mir: &Mir, ty: TypeId, depth: u8) -> bool {
     if depth > 32 {
         return true;
     }

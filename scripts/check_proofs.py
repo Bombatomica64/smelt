@@ -41,12 +41,14 @@ BUILD_PROFILE = {
 }
 
 # The files of proofs/cases, in the order `render` takes them.
-CASE_FILES = ("zones", "intervals", "calls", "int32", "integers", "cycles")
+CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
+CAPTURE_ANSWERS = ("copied", "shared")
+CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
 INT32_PAIRS = ("add", "sub", "mul", "rem", "join", "and", "larger", "smaller")
@@ -257,6 +259,26 @@ def render_calls(case):
     return f"may_write {rounds} [ {', '.join(bodies)} ] 0 {asked} ≡ {case['answer']}"
 
 
+def capture_block(block, blocks):
+    """The steps and the next blocks of one block of a body, as two AnTT lists."""
+    steps, following = block
+    if set(steps) - set(CAPTURE_STEPS) or set(following) - set(range(blocks)):
+        raise CaseError(f"{block} has an unknown step, or names no block")
+    names = ["Captures.assign" if step == "assign" else step for step in steps]
+    return [f"[ {', '.join(map(str, part))} ]" if part else "[]" for part in (names, following)]
+
+
+def render_captures(case):
+    """The AnTT type of one case of captures.json: the closure is made before block 0."""
+    only_keys(case, ("name", "blocks", "answer"))
+    if case["answer"] not in CAPTURE_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    blocks = [capture_block(block, len(case["blocks"])) for block in case["blocks"]]
+    body = ", ".join(f"({steps}, {following})" for steps, following in blocks)
+    # Each round but the last visits a block more, so this many always suffice.
+    return f"capture {len(blocks) + 1} [ {body} ] {' '.join(blocks[0])} ≡ {case['answer']}"
+
+
 def optional(value, one):
     """An AnTT option: `none` for null, or what `one` makes of the value."""
     return "none" if value is None else f"(some ({one(value)}))"
@@ -379,6 +401,8 @@ from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
 from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
+from smelt.Captures use capture, copied, other, shared, start
+use smelt.Captures
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
 from smelt.Differ use apart, steps, walked
@@ -397,16 +421,16 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Cycle.runs Differ.runs Int32.runs Integers.runs Interval.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Differ.runs Int32.runs Integers.runs Interval.runs
 """
 
 
-def render(zones, intervals, calls, int32s, integers, cycles):
+def render(zones, intervals, calls, captures, int32s, integers, cycles):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
-             ("int32", int32s, render_int32), ("integers", integers, render_integers),
+             ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle))
     for prefix, cases, one in kinds:
         if not cases:

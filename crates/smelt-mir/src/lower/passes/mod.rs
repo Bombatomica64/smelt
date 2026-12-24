@@ -18,3 +18,4 @@ pub(super) mod list_checks;
 pub(super) mod throwing;
 pub(super) mod unbound_bindings;
 pub(super) mod walk_checks;
+pub(super) mod wide_reads;

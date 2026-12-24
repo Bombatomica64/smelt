@@ -10,7 +10,7 @@ use oxc::ast::ast::{
 };
 use oxc::ast_visit::Visit;
 use oxc::span::{GetSpan, Span};
-use smelt_hir::{Field, FunctionType, Symbol, Type, Visibility};
+use smelt_hir::{Field, Symbol, Type, Visibility};
 
 impl ModuleBuilder<'_> {
     /// Predeclare instance-method member types for classes in a manifest-wide type pass.
@@ -31,7 +31,7 @@ impl ModuleBuilder<'_> {
             let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
             };
-            if let Some(fields) = self.predeclared_class_fields(class)
+            if let Some(fields) = self.predeclared_class_fields(name, class)
                 && !fields.is_empty()
             {
                 self.ctx.type_alias_fields.write().insert(name, fields);
@@ -54,26 +54,24 @@ impl ModuleBuilder<'_> {
     }
 
     /// The members of `class` its annotations type: its methods, and the fields
-    /// of [`Self::predeclared_class_member_fields`].
-    fn predeclared_class_fields(&mut self, class: &Class<'_>) -> Option<Vec<Field>> {
-        self.push_type_parameter_scope(class.type_parameters.as_deref())
+    /// of [`Self::predeclared_class_member_fields`]. Records its base and what
+    /// its methods prove of their receiver as well.
+    fn predeclared_class_fields(&mut self, name: Symbol, class: &Class<'_>) -> Option<Vec<Field>> {
+        let type_params = self
+            .push_type_parameter_scope(class.type_parameters.as_deref())
             .ok()?;
+        let enclosing_this = self.enter_this_type(name, &type_params);
         let signatures = self.class_method_signatures(&class.body.body);
         let members = self.predeclared_class_member_fields(&class.body.body);
+        self.record_receiver_predicates(&class.body.body);
+        self.predeclare_class_base(name, class);
+        self.this_type = enclosing_this;
         self.pop_type_parameter_scope();
         let mut fields = signatures
             .ok()?
             .into_iter()
             .map(|method| {
-                let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params: method.params.iter().map(|param| param.ty).collect(),
-                    rest: method.rest,
-                    required_params: method.required_params,
-                    mutable_params: Vec::new(),
-                    return_ty: method.return_ty,
-                    is_async: method.is_async,
-                    may_throw: false,
-                }));
+                let ty = self.signature_function_type(&method);
                 Field {
                     name: method.name,
                     ty,
@@ -155,7 +153,9 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let erasures = self.ctx.krate.erasures.len();
-            let annotated = self.predeclared_class_fields(class).unwrap_or_default();
+            let annotated = self
+                .predeclared_class_fields(name, class)
+                .unwrap_or_default();
             // The class's own lowering logs the erasure of its types.
             self.ctx.krate.erasures.truncate(erasures);
             self.declare_class_ahead(name, class, annotated);
@@ -165,12 +165,11 @@ impl ModuleBuilder<'_> {
     /// Record the members `annotated` of `class`, the fields its initializers
     /// type, and its base, under `name`.
     fn declare_class_ahead(&mut self, name: Symbol, class: &Class<'_>, annotated: Vec<Field>) {
-        if self
-            .push_type_parameter_scope(class.type_parameters.as_deref())
-            .is_err()
-        {
+        let Ok(type_params) = self.push_type_parameter_scope(class.type_parameters.as_deref())
+        else {
             return;
-        }
+        };
+        let enclosing_this = self.enter_this_type(name, &type_params);
         let erasures = self.ctx.krate.erasures.len();
         if let Some(heritage) = &class.heritage
             && let Expression::Identifier(identifier) = heritage.expression.without_parentheses()
@@ -182,6 +181,7 @@ impl ModuleBuilder<'_> {
         }
         let initialized = self.initialized_class_fields(&class.body.body);
         self.ctx.krate.erasures.truncate(erasures);
+        self.this_type = enclosing_this;
         self.pop_type_parameter_scope();
         let mut fields = self.types.alias_fields(name).cloned().unwrap_or_default();
         let known = fields.len();
@@ -403,7 +403,9 @@ impl ModuleBuilder<'_> {
             let Ok(name) = self.property_key_symbol(key) else {
                 continue;
             };
-            let Ok(ty) = self.ts_type_to_hir(&annotation.type_annotation) else {
+            let Ok(ty) = self.property_type_in_class(name, |class| {
+                class.ts_type_to_hir(&annotation.type_annotation)
+            }) else {
                 continue;
             };
             if matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_))) {

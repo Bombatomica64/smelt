@@ -9,6 +9,7 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod compound_operators;
 mod conditional_base;
 mod early_reads;
 mod erasure;
@@ -48,6 +49,7 @@ mod stdlib_dispatch;
 mod super_method;
 mod support;
 mod symbol_consts;
+mod this_types;
 mod to_primitive;
 mod tuple_rest;
 mod ty;
@@ -784,6 +786,7 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
@@ -1287,6 +1290,15 @@ enum EmptyLiteralLowering {
     NoFieldRecord,
 }
 
+/// Where a type is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeOrigin {
+    /// In the module being lowered.
+    Module,
+    /// In text that spells a checker type: its spans are not the module's.
+    Respelled,
+}
+
 /// Builder for lowering TypeScript module to HIR.
 ///
 /// Accumulates scoping information, items, and local variables during module construction.
@@ -1347,6 +1359,11 @@ struct ModuleBuilder<'ctx> {
     /// property value of it). Everywhere else `{}` is the open type every
     /// non-nullish value satisfies.
     empty_literal_lowering: EmptyLiteralLowering,
+    /// The object types of this module on the cycle of a recursive alias, by
+    /// where they start (`crate::recursive_aliases`).
+    recursive_literals: HashMap<u32, crate::recursive_aliases::RecursiveLiteral>,
+    /// Where the type being lowered is written.
+    type_origin: TypeOrigin,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands
@@ -1402,6 +1419,10 @@ struct ModuleBuilder<'ctx> {
     types: state::type_scope::TypeScope,
     /// Currently processing class name, if any.
     current_class: Option<String>,
+    /// What `this` names in a type annotation, inside a class ([`this_types`]).
+    this_type: Option<this_types::ThisType>,
+    /// Whether a `this` annotation has been lowered since this was last cleared.
+    this_type_read: bool,
     /// The class whose static field initializer is being lowered, if any.
     ///
     /// JavaScript evaluates a static initializer with `this` bound to the

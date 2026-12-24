@@ -126,12 +126,9 @@ fn record_declaration(mir: &Mir, name: Symbol) -> Option<(&[TypeParamDef], Vec<M
     Some((&interface.type_params, fields))
 }
 
-/// `ty` without one `Option` around it.
+/// `ty` without the `Option`s around it: the `T` of a `v?: T | null`.
 fn optional_payload(mir: &Mir, ty: TypeId) -> TypeId {
-    match mir.types.get(ty) {
-        Some(Type::Optional(inner, _)) => *inner,
-        _ => ty,
-    }
+    smelt_hir::type_normalize::peel_optional(&mir.types, ty).0
 }
 
 /// Whether `operand` reads a whole local typed as the bare type parameter

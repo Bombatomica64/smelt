@@ -180,6 +180,8 @@ impl LoweringCtx<'_> {
             closures: self.closures,
             handler_marks: self.handler_marks,
             closure_handler_marks: self.closure_handler_marks,
+            narrowed_reads: self.narrowed_reads,
+            closure_narrowed_reads: self.closure_narrowed_reads,
         }
     }
 
@@ -294,6 +296,31 @@ impl LoweringCtx<'_> {
         Ok(())
     }
 
+    /// Starts the variable `dest` a declaration is about to assign.
+    ///
+    /// A JavaScript declaration that `repeats` (in a loop's body or its head)
+    /// starts a new binding each time; a closure that captured the previous
+    /// one keeps it. See `Statement::StorageLive`. Python has one binding per
+    /// function scope, which its closures share however often the assignment
+    /// runs.
+    fn start_binding(
+        &mut self,
+        hir_local: smelt_hir::LocalId,
+        dest: LocalId,
+        repeats: bool,
+    ) -> Result<(), LowerError> {
+        let declared_at = self.block()?.span;
+        if repeats
+            && self.source_language(declared_at) == smelt_hir::Language::TypeScript
+            && self.is_captured_by_closure(hir_local)
+        {
+            self.block_mut()?
+                .statements
+                .push(Statement::StorageLive(dest));
+        }
+        Ok(())
+    }
+
     /// Lowers a single HIR statement to MIR.
     pub(super) fn lower_stmt(&mut self, stmt: &HirStmt) -> Result<(), LowerError> {
         match stmt {
@@ -311,7 +338,7 @@ impl LoweringCtx<'_> {
                             dest: source,
                             value: Rvalue::Use(lowered),
                         });
-                        return self.bind_tuple_pattern(*pat, source, *ty);
+                        return self.bind_tuple_pattern(*pat, source, *ty, self.in_loop());
                     }
                 };
                 let Some(dest) = self.locals.get(&hir_local).copied() else {
@@ -329,16 +356,7 @@ impl LoweringCtx<'_> {
                 // binding; its declaration later assigns it, and a closure read
                 // before that is checked (`passes::unbound_bindings`).
                 if value.is_none() && self.hir_body_declares_unassigned(hir_local) {
-                    let declared_at = self.block()?.span;
-                    if self.source_language(declared_at) == smelt_hir::Language::TypeScript
-                        && self.in_loop()
-                        && self.is_captured_by_closure(hir_local)
-                    {
-                        self.block_mut()?
-                            .statements
-                            .push(Statement::StorageLive(dest));
-                    }
-                    return Ok(());
+                    return self.start_binding(hir_local, dest, self.in_loop());
                 }
                 let lowered_value = match value {
                     Some(expr) => {
@@ -349,20 +367,7 @@ impl LoweringCtx<'_> {
                     }
                     None => Operand::Const(Constant::Undefined),
                 };
-                // A JavaScript declaration that runs again (inside a loop)
-                // starts a new binding each time; a closure that captured the
-                // previous one keeps it. See `Statement::StorageLive`. Python
-                // has one binding per function scope, which its closures share
-                // however often the assignment runs.
-                let declared_at = self.block()?.span;
-                if self.source_language(declared_at) == smelt_hir::Language::TypeScript
-                    && self.in_loop()
-                    && self.is_captured_by_closure(hir_local)
-                {
-                    self.block_mut()?
-                        .statements
-                        .push(Statement::StorageLive(dest));
-                }
+                self.start_binding(hir_local, dest, self.in_loop())?;
                 self.block_mut()?.statements.push(Statement::Assign {
                     dest,
                     value: Rvalue::Use(lowered_value),
@@ -576,6 +581,11 @@ impl LoweringCtx<'_> {
             .transpose()?;
         if let Some(plan) = &finally {
             plan.arm(self)?;
+        }
+        if let Some(caught) = catch_binding
+            && let Some(dest) = self.locals.get(&caught).copied()
+        {
+            self.start_binding(caught, dest, self.in_loop())?;
         }
         self.terminate(Terminator::Goto(try_block))?;
 
@@ -1052,6 +1062,9 @@ impl LoweringCtx<'_> {
             collection: collection(),
             index: Operand::Copy(Place::Local(at)),
         };
+        if let smelt_hir::Pattern::Binding(hir_local) = self.hir_pattern(pat)? {
+            self.start_binding(*hir_local, target.local, true)?;
+        }
         // A target annotated with a wider type (`const x: unknown of set`)
         // takes the item through a conversion of its own.
         let target_ty = self.mir_local(target.local)?.ty;
@@ -1066,7 +1079,7 @@ impl LoweringCtx<'_> {
             value,
         });
         if let Some(pattern_ty) = target.splits {
-            self.bind_tuple_pattern(pat, target.local, pattern_ty)?;
+            self.bind_tuple_pattern(pat, target.local, pattern_ty, true)?;
         }
         self.lower_loop_body(
             body_hir,
@@ -1259,6 +1272,9 @@ impl LoweringCtx<'_> {
             self.bind_loop_source(pat, &source, idx, iter_span)?;
             return self.finish_for(body_hir, &source, idx, step, header, update_block, after);
         };
+        if let smelt_hir::Pattern::Binding(hir_local) = self.hir_pattern(pat)? {
+            self.start_binding(*hir_local, target.local, true)?;
+        }
         // A non-empty tuple whose elements share one type is read by index
         // like an array of those elements (codegen's homogeneous-tuple read,
         // `emitter::place::homogeneous_tuple_item`); a heterogeneous or empty
@@ -1283,7 +1299,7 @@ impl LoweringCtx<'_> {
             });
         }
         if let Some(tuple_ty) = target.splits {
-            self.bind_tuple_pattern(pat, target.local, tuple_ty)?;
+            self.bind_tuple_pattern(pat, target.local, tuple_ty, true)?;
         }
         self.finish_for(body_hir, &source, idx, step, header, update_block, after)
     }
@@ -1590,6 +1606,7 @@ impl LoweringCtx<'_> {
                 let dest = self.locals.get(&hir_local).copied().ok_or_else(|| {
                     self.error("for pattern references an unknown local", Some(span))
                 })?;
+                self.start_binding(hir_local, dest, true)?;
                 self.block_mut()?
                     .statements
                     .push(Statement::Assign { dest, value });
@@ -1601,7 +1618,7 @@ impl LoweringCtx<'_> {
                 self.block_mut()?
                     .statements
                     .push(Statement::Assign { dest: item, value });
-                self.bind_tuple_pattern(pat, item, item_ty)
+                self.bind_tuple_pattern(pat, item, item_ty, true)
             }
         }
     }
@@ -1773,6 +1790,7 @@ impl LoweringCtx<'_> {
         pat: smelt_hir::PatternId,
         source: LocalId,
         source_ty: TypeId,
+        repeats: bool,
     ) -> Result<(), LowerError> {
         let smelt_hir::Pattern::Tuple(items) = self.hir_pattern(pat)?.clone() else {
             return Err(self.error("internal: a tuple binding needs a tuple pattern", None));
@@ -1794,6 +1812,7 @@ impl LoweringCtx<'_> {
                     let dest = self.locals.get(&hir_local).copied().ok_or_else(|| {
                         self.error("tuple pattern references an unknown local", None)
                     })?;
+                    self.start_binding(hir_local, dest, repeats)?;
                     self.block_mut()?
                         .statements
                         .push(Statement::Assign { dest, value });
@@ -1805,7 +1824,7 @@ impl LoweringCtx<'_> {
                         dest: nested,
                         value,
                     });
-                    self.bind_tuple_pattern(item, nested, item_ty)?;
+                    self.bind_tuple_pattern(item, nested, item_ty, repeats)?;
                 }
             }
         }

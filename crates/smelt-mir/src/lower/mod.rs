@@ -119,7 +119,15 @@ struct LoweredFunction {
     handler_marks: scope::HandlerMarks,
     /// The [`scope::HandlerMarks`] of every closure in `closures`.
     closure_handler_marks: Vec<(ClosureId, scope::HandlerMarks)>,
+    /// The [`NarrowedReads`] of the body itself.
+    narrowed_reads: NarrowedReads,
+    /// The [`NarrowedReads`] of every closure in `closures`.
+    closure_narrowed_reads: Vec<(ClosureId, NarrowedReads)>,
 }
+
+/// The temporaries of one body that hold a read of a member at a type narrower
+/// than it is declared, each with the declared type.
+type NarrowedReads = Vec<(LocalId, TypeId)>;
 
 /// What lowering knows about the bodies it produced that the MIR does not
 /// record, for the finalization passes.
@@ -127,6 +135,8 @@ struct LoweredFunction {
 struct LoweringFacts {
     /// The handler each statement of each body was lowered under.
     handler_marks: HashMap<crate::BodyOwner, scope::HandlerMarks>,
+    /// The narrowed member reads of each body (`passes::wide_reads`).
+    narrowed_reads: HashMap<crate::BodyOwner, NarrowedReads>,
     /// The functions that are module bodies (the top level of a source file).
     module_bodies: HashSet<FuncId>,
 }
@@ -145,6 +155,22 @@ impl LoweringFacts {
             closures
                 .into_iter()
                 .map(|(closure, marks)| (crate::BodyOwner::Closure(closure), marks)),
+        );
+    }
+
+    /// Keeps the narrowed reads of one lowered function and its closures.
+    fn record_narrowed(
+        &mut self,
+        id: FuncId,
+        reads: NarrowedReads,
+        closures: Vec<(ClosureId, NarrowedReads)>,
+    ) {
+        self.narrowed_reads
+            .insert(crate::BodyOwner::Function(id), reads);
+        self.narrowed_reads.extend(
+            closures
+                .into_iter()
+                .map(|(closure, own)| (crate::BodyOwner::Closure(closure), own)),
         );
     }
 }
@@ -891,6 +917,11 @@ fn lower_item_functions(
                     lowered.handler_marks,
                     lowered.closure_handler_marks,
                 );
+                facts.record_narrowed(
+                    function_id,
+                    lowered.narrowed_reads,
+                    lowered.closure_narrowed_reads,
+                );
                 if let Err(error) = slots.fill(function_id, lowered.function) {
                     errors.push(error);
                     break;
@@ -983,8 +1014,11 @@ fn lower_module_bodies(
                 closures,
                 handler_marks,
                 closure_handler_marks,
+                narrowed_reads,
+                closure_narrowed_reads,
             }) => {
                 facts.record(function_id, handler_marks, closure_handler_marks);
+                facts.record_narrowed(function_id, narrowed_reads, closure_narrowed_reads);
                 facts.module_bodies.insert(function_id);
                 // An async module body awaits, and a statement-form await is
                 // emitted as `future.await?` -- so the entry point's signature
@@ -1022,6 +1056,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // exit test of an infinite loop, so no analysis below follows an arm that
     // never runs. Block ids and statement positions stay as `facts` hold them.
     crate::reachability::settle_literal_branches(mir);
+    // Requires: every body lowered. Establishes: a narrowed member read whose
+    // uses all accept its declared type has that type, and checks nothing. It
+    // appends to blocks only, so the positions `facts` recorded still hold.
+    passes::wide_reads::keep_declared_types(mir, facts);
     // Requires: every body lowered, with the statement positions `facts`
     // recorded (nothing has rewritten a body yet). Establishes: a use of a list
     // inside a `try` that may find a foreign value is preceded by a `ListCheck`,

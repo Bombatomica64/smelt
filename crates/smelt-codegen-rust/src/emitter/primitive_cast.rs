@@ -297,6 +297,10 @@ impl FunctionEmitter<'_> {
             .types
             .get(dest_ty)
             .ok_or_else(|| EmitError::new("primitive cast destination has unknown type"))?;
+        // A test some types answer without a look at the value still reads it.
+        if matches!(op, smelt_hir::PrimitiveCastOp::ToBool) && self.reads_stray_property(operand)? {
+            return self.value_truthy_expr(&self.operand_expr(operand)?, operand_ty);
+        }
         // A concrete union stores a tagged `SmeltUnion…` enum, but the erased JS
         // coercion arms below (`Type::Union(_)`) match over `SmeltUnknown`
         // discriminants. Project a concrete-union operand back to its erased value

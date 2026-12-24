@@ -1977,6 +1977,35 @@ pub enum ListWalk {
     Iterator,
 }
 
+/// How a merge of records (`ExprKind::DictAssign`) writes what it copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RecordMerge {
+    /// An object literal with a spread, `{ ...a, b, ...c }`: every property is
+    /// defined on the new object, replacing one of the same name.
+    Literal {
+        /// The positions in `sources` of the literal's own properties. They
+        /// are defined as written, an accessor included. Any other source is a
+        /// spread, which reads its properties: a getter's value is copied.
+        own: Vec<usize>,
+    },
+    /// `Object.assign(target, a, b)`, and a merge of Python dictionaries: every
+    /// source is read, and each value is written to the target as an
+    /// assignment writes it, through a setter the target has.
+    Assign,
+}
+
+impl std::fmt::Display for RecordMerge {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Literal { own } => {
+                let own: Vec<_> = own.iter().map(ToString::to_string).collect();
+                write!(formatter, "literal with own [{}]", own.join(", "))
+            }
+            Self::Assign => formatter.write_str("assign"),
+        }
+    }
+}
+
 /// A directly lowered list projection operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ListProjectionOp {

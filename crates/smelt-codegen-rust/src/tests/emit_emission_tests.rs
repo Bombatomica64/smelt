@@ -568,6 +568,29 @@ test("nested NaN", () => {
     );
 }
 
+/// The same leaf rule when one side may be absent: the present list is compared
+/// item by item, not with `Option<SmeltList<f64>> == Some(..)`.
+#[test]
+fn emits_nan_equal_leaves_for_an_optional_against_a_literal() {
+    let source = source_for(
+        r#"
+import { test, expect } from "vitest";
+
+function numbers(found: boolean): number[] | undefined {
+  return found ? [NaN, 1] : undefined;
+}
+test("nested NaN", () => {
+  expect(numbers(true)).toEqual([NaN, 1]);
+});
+"#,
+    );
+    assert!(
+        source.contains(".as_ref().is_some_and(|smelt_present|")
+            && source.contains("smelt_left_item.is_nan() && smelt_right_item.is_nan()"),
+        "a float leaf of a present list must compare NaN-equal: {source}"
+    );
+}
+
 /// Synchronous generators must preserve their suspension points instead of
 /// eagerly collecting every yielded value before the caller can resume them.
 ///

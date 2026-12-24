@@ -107,6 +107,13 @@ impl FunctionEmitter<'_> {
         if let Some(settled) = self.settled_type_argument_layers(value, source, target, scope)? {
             return Ok(Some(settled));
         }
+        if self.settled_absences(target).is_some()
+            && matches!(self.mir.types.get(source), Some(Type::Optional(..)))
+        {
+            return self
+                .absence_by_absence(value, source, target, scope)
+                .map(Some);
+        }
         let (source_base, source_undefined, source_null) = peel_optional(&self.mir.types, source);
         let (target_base, target_undefined, target_null) = peel_optional(&self.mir.types, target);
         let layers = |undefined: bool, null: bool| match (undefined, null) {
@@ -371,8 +378,9 @@ impl FunctionEmitter<'_> {
             )
             && (matches!(
                 self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-            ) || self.is_erased_class_type(self.operand_ty(operand)?))
+                Some(Type::Unknown | Type::TypeParam { .. })
+            ) || self.is_erased_union(self.operand_ty(operand)?)
+                || self.is_erased_class_type(self.operand_ty(operand)?))
         {
             return self.extract(operand, target, scope);
         }

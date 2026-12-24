@@ -388,7 +388,7 @@ impl ModuleBuilder<'_> {
         ) {
             return Vec::new();
         }
-        let Ok(method_ty) = self.class_field_type(receiver_ty, method) else {
+        let Ok(method_ty) = self.member_type_at_receiver(receiver_ty, method) else {
             return Vec::new();
         };
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
@@ -420,7 +420,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };
@@ -539,7 +539,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let method_ty = self.class_field_type(receiver_ty, method).ok()?;
+        let method_ty = self.member_type_at_receiver(receiver_ty, method).ok()?;
         let Some(Type::Function(function)) = self.ctx.krate.types.get(method_ty).cloned() else {
             return None;
         };

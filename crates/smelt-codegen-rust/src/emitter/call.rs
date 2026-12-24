@@ -927,7 +927,8 @@ impl FunctionEmitter<'_> {
             let arguments = self.call_arguments(call)?;
             let mut rendered_args = self.render_call_arguments(&arguments, function, args, None)?;
             for param in function.params.iter().skip(args.len()) {
-                let target_ty = self.function_local_decl(function, *param)?.ty;
+                let declared_ty = self.function_local_decl(function, *param)?.ty;
+                let target_ty = self.omitted_argument_type(call, None, declared_ty)?;
                 rendered_args.push(self.missing_argument_value(target_ty)?);
             }
             let arg_values = rendered_args.join(", ");
@@ -996,17 +997,12 @@ impl FunctionEmitter<'_> {
             // `&mut T` has no value-shaped default to invent, and such a
             // parameter is only reachable through an explicit argument.
             // Same rule, same reason, as `indirect_call_args_expr`.
-            for (index, param) in function
-                .params
-                .iter()
-                .enumerate()
-                .skip(rest.len().saturating_add(1))
-            {
+            for param in function.params.iter().skip(rest.len().saturating_add(1)) {
                 if self.parameter_needs_mutable_reference_in(function, *param) {
                     break;
                 }
-                let target_ty = self.function_local_decl(function, *param)?.ty;
-                let _ = index;
+                let declared_ty = self.function_local_decl(function, *param)?.ty;
+                let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
                 rendered_args.push(self.default_value(target_ty)?);
             }
             // An argument read through a reference class's cell
