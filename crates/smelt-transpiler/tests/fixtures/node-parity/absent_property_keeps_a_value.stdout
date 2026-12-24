@@ -5,9 +5,9 @@ same object 7
 null 2{"size":2,"rest":3}
 null or undefined 2
 undefined 2
-null, stored 2{"value":7,"error":"late","size":2,"rest":3,"none":[4]}value,error,size,rest,none
-null or undefined, stored 2{"value":7,"error":"late","size":2,"rest":3,"none":[4]}
-undefined, stored 2{"value":7,"error":"late","size":2,"rest":3,"none":[4]}
+null, stored 2{"size":2,"rest":3}size,rest
+null or undefined, stored 2{"size":2,"rest":3}
+undefined, stored 2{"size":2,"none":[4]}
 other arm's value ebad
 null where undefined is v3
 in a list ebad,v1
