@@ -2774,7 +2774,7 @@ mod list_link_family {
         let (narrow, wide) = behind();
         narrow.reverse_items();
         assert_eq!(wide.to_vec(), vec![4.0, 2.5, 2.0, 1.0]);
-        assert_eq!((narrow.item(0), narrow.item(3)), (Some(4), Some(1)));
+        assert_eq!((narrow.get_index(0), narrow.get_index(3)), (Some(4), Some(1)));
         narrow.copy_items(2, 0, 2);
         assert_eq!(wide.to_vec(), vec![4.0, 2.5, 4.0, 2.5]);
         narrow.replace_items(1, 1, vec![7, 8]);

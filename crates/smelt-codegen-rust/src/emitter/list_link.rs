@@ -360,7 +360,7 @@ impl FunctionEmitter<'_> {
 
     /// The element of `list` at `index`, as an `Option`: read from its buffer,
     /// or, where the program links a list of `item_ty`s, through the group
-    /// (`item`), which asks the other views for this one element.
+    /// (`get_index`), which asks the other views for this one element.
     pub(super) fn list_item_read(
         &self,
         list: &RustExpr,
@@ -368,7 +368,7 @@ impl FunctionEmitter<'_> {
         item_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if self.writes_through_group(list, item_ty)? {
-            return Ok(list.postfix(format!(".item({index})")));
+            return Ok(list.postfix(format!(".get_index({index})")));
         }
         Ok(list_read_expr(list).postfix(format!(".get({index}).cloned()")))
     }

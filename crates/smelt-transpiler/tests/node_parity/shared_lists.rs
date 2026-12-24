@@ -94,3 +94,14 @@ fn erased_list_outlives_typed() -> TestResult {
     verified_program("erased_list_outlives_typed", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: a callback that writes the array it walks through
+/// the array's name at another element type (`map`, `filter`, `forEach`,
+/// `reduce`, `some`, `every`, `findIndex`, `Array.from`, a callee): the walk
+/// reads each element when its turn comes. A value the walked list cannot hold
+/// matters only when the walk reaches it.
+#[test]
+fn shared_list_walks() -> TestResult {
+    verified_program("shared_list_walks", &[])?;
+    Ok(())
+}
