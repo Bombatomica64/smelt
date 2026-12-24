@@ -37,3 +37,17 @@ fn generic_instance_printing() -> TestResult {
 fn parameter_property_order() -> TestResult {
     verified_program("parameter_property_order", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a property an object literal computes prints as
+/// `[Getter]` without running, and the same property of a literal that gives a
+/// plain value prints the value. Such a program did not compile.
+///
+/// Type preservation, on the same source: the property keeps its declared type.
+#[test]
+fn getter_printing() -> TestResult {
+    let program = verified_program("getter_printing", &[])?;
+    ensure(
+        program.contains("next: SmeltAccessor<f64>"),
+        format!("the computed property lost its type:\n{program}"),
+    )
+}
