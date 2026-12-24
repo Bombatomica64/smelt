@@ -323,6 +323,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "smelt_list" => Need::SmeltList,
         "function_identity" => Need::FunctionIdentity,
         "js_keyed" => Need::JsKeyed,
+        "optional_keys" => Need::OptionalKeys,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,
         "panic_route" => Need::PanicRoute,

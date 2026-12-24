@@ -529,6 +529,11 @@ impl FunctionEmitter<'_> {
         if self.key_ty_is_erased(key_ty) {
             return Ok(true);
         }
+        // A key that may be absent (`Map<Row | undefined, string>`) takes an
+        // absence and a present key, which `value_at_type` puts in the `Option`.
+        if self.is_optional_item_value(key_ty, operand_ty) {
+            return Ok(true);
+        }
         // A function key of another function type (a throwing closure at a
         // non-throwing key type) is adapted by `value_at_type`, and the
         // adapter keeps the function's identity.
