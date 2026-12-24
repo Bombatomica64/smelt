@@ -1926,6 +1926,21 @@ pub enum ListCallbackOp {
     FlatMap,
 }
 
+/// Which elements a walk over a list reaches when the code it calls changes
+/// that list.
+///
+/// Both read an element when its turn comes; they differ in where they stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ListWalk {
+    /// A JavaScript array method (`xs.map(f)`): the length is read once, at the
+    /// start, so an element added meanwhile is not visited.
+    Method,
+    /// An iterator (`Array.from(xs, f)`, Python's `map`, `filter` and
+    /// comprehensions): it goes on while there is an element at the next
+    /// index, so an element added meanwhile is visited.
+    Iterator,
+}
+
 /// A directly lowered list projection operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ListProjectionOp {

@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
-use crate::{Body, HirOrigin, Mir, Operand, Place};
+use crate::{Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator};
 
 /// The getters of one program.
 #[derive(Debug, Default)]
@@ -355,6 +355,46 @@ fn named_arms(types: &TypeInterner, ty: TypeId) -> Vec<Symbol> {
         }
     }
     names
+}
+
+/// Whether an erased record of `mir` can hold a getter: an object literal or a
+/// class of the program declares one, or the program installs property
+/// descriptors. Where this is false, a read of an erased record is only a read.
+pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
+    if mir.classes.iter().any(|class| {
+        class
+            .descriptors
+            .iter()
+            .any(|member| member.getter.is_some())
+    }) {
+        return true;
+    }
+    let marked = |operand: &Operand| {
+        matches!(operand, Operand::Const(Constant::String(text))
+            if text == smelt_stdlib::runtime_symbols::markers::SMELT_GET)
+    };
+    let functions = mir.functions.iter().map(|function| &function.blocks);
+    let closures = mir.closures.iter().map(|closure| &closure.blocks);
+    functions.chain(closures).flatten().any(|block| {
+        let mut found = false;
+        for statement in &block.statements {
+            found |= matches!(statement.value(), Some(Rvalue::DefineProperties { .. }));
+            statement.reads(|read| {
+                if let Read::Operand(operand) = read {
+                    found |= marked(operand);
+                }
+            });
+        }
+        if let Some(end) = &block.terminator {
+            found |= matches!(
+                end,
+                Terminator::Call { callee: Callee::Op(value, _), .. }
+                    if matches!(**value, Rvalue::DefineProperties { .. })
+            );
+            end.reads(|operand| found |= marked(operand));
+        }
+        found
+    })
 }
 
 /// The class named `name` with what it inherits; its own members win.
