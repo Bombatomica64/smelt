@@ -14,7 +14,7 @@ fn an_argument_enters_its_arm_of_a_generic_union() -> TestResult {
     let program = verified_program("generic_union_arguments", &[])?;
     let set = generated_fn(&program, "set")?;
     ensure(
-        set.contains("set<T") && !set.contains("SmeltUnknown::"),
+        set.starts_with("<T") && !set.contains("SmeltUnknown::"),
         format!("`set` keeps its `T`:\n{set}"),
     )?;
     let main = generated_fn(&program, "main")?;
