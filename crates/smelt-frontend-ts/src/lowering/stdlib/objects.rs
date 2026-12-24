@@ -1574,11 +1574,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             })));
         };
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Bool(is_array)),
-            ty,
-            span: self.span(call.span.start, call.span.end),
-        })))
+        Ok(Some(self.settled_test(value, is_array, call.span, body)))
     }
 
     /// Lower direct TypeScript `ArrayBuffer.isView` calls.
