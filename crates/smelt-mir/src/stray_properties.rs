@@ -700,7 +700,7 @@ impl StrayProperties {
                             .any(|kept| !self.admits(read.ty, *kept))
                     })
             };
-            (throws || added()) && view.shows(&self.types, *owner, stored)
+            (throws || added()) && view.shows(&self.types, *owner, stored, self.computed.get(owner))
         })
     }
 
