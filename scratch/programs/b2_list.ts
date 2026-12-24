@@ -1,0 +1,1 @@
+interface One { n: number; s: string; k?: One } function g(): void { const v: One = { n: 1, s: 'a' }; const l: One[] = [v]; const f = (a: number): number => { v.n = 5; return a; }; console.log(f(l[0]!.n), v.n); } g();

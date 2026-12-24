@@ -1,2 +1,0 @@
-import type { int32 } from "bun";
-function f(i: int32): number { let k: int32 = i; do { k = k + 1; } while (k < 2147483647 && k > 0); return k + 0; } console.log(f(2147483647));

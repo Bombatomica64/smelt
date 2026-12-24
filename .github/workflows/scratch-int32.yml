@@ -1,7 +1,7 @@
 name: Scratch int32 comparison
 on:
   push:
-    branches: [ scratch/int32-node-comparison ]
+    branches: [ scratch/captures-916-924 ]
 permissions:
   contents: read
   actions: read
@@ -13,9 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { who: pr904, run: "51568204665", set: programs, shard: 0, of: 3 }
-          - { who: pr904, run: "51568204665", set: programs, shard: 1, of: 3 }
-          - { who: pr904, run: "51568204665", set: programs, shard: 2, of: 3 }
+          - { who: main, run: "51611274974", set: programs, shard: 0, of: 1 }
+          - { who: pr916, run: "51593621516", set: programs, shard: 0, of: 1 }
+          - { who: pr924, run: "51612316901", set: programs, shard: 0, of: 1 }
+          - { who: pr922, run: "51617624640", set: programs, shard: 0, of: 1 }
     steps:
       - uses: actions/checkout@v4
       - id: node-pin

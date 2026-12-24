@@ -1,0 +1,1 @@
+function g(): void { const f = (a: number): string => { const r: (() => number)[] = []; for (let i = 0; i < 2; i++) { r.push(() => a); a += 1; } return r.map((x) => x()).join(); }; console.log(f(5)); } g();
