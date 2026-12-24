@@ -1,5 +1,4 @@
 // A parameter whose default is a host object: the default is what an omitted or `undefined` argument reads.
-const show = (...xs: unknown[]) => console.log(...xs);
 function a(u = new URL("http://a.b")) {
   return u.href;
 }
@@ -45,8 +44,8 @@ function n(x = Promise.resolve(1)) {
 function o(x = Symbol("s")) {
   return x.toString();
 }
-show(a(), b(), c(), d(), e(), f(), g(), h(), i(), j(), k(), l(), m(), n(), o());
-show(a(new URL("http://c.d")), b(new Headers()), g(new TypeError("t")), a(undefined));
+console.log(a(), b(), c(), d(), e(), f(), g(), h(), i(), j(), k(), l(), m(), n(), o());
+console.log(a(new URL("http://c.d")), b(new Headers()), g(new TypeError("t")), a(undefined));
 const arrow = (h = new Headers({ x: "2" }), r = new Response("t", { status: 202 })) =>
   `${h.get("x")}${r.status}`;
 class Client {
@@ -54,7 +53,7 @@ class Client {
     return `${r.url} ${body.length}`;
   }
 }
-show(
+console.log(
   arrow(),
   arrow(undefined, new Response("u")),
   new Client().send(),
