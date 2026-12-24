@@ -88,11 +88,13 @@ mod call_cases;
 mod captured_reads;
 mod element_local;
 mod method_walk;
+mod record_stores;
 
-pub use captured_reads::{CapturedReads, captured_reads, operand_base};
+pub use captured_reads::{CapturedReads, RecordRead, captured_reads, operand_base};
 pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
+use record_stores::RecordStores;
 use smelt_hir::{Symbol, Type, TypeId};
 
 use crate::getters::{Getters, makes_erased_getters};
@@ -326,6 +328,8 @@ struct Effect {
     top: BTreeSet<HazardRoute>,
     /// Whether the code calls a closure this analysis followed.
     calls_closure: bool,
+    /// The records the code may store a field into. Says nothing about lists.
+    stores: RecordStores,
 }
 
 impl Effect {
@@ -348,6 +352,7 @@ impl Effect {
         self.inv_captures.extend(other.inv_captures);
         self.top.extend(other.top);
         self.calls_closure |= other.calls_closure;
+        self.stores.merge(&other.stores);
     }
 }
 
@@ -874,6 +879,9 @@ impl<'mir> Analysis<'mir> {
                 let mut effect = Effect::default();
                 for_each_site(body.blocks, |_, statement, terminator| {
                     effect.merge(self.site_effect(frame, statement, terminator));
+                    effect
+                        .stores
+                        .merge(&self.own_store(body, statement, terminator).stores);
                 });
                 effect.mut_fresh.clear();
                 let key = body.key;
@@ -1555,6 +1563,7 @@ impl<'mir> Analysis<'mir> {
         };
         effect.top.extend(callee.top.iter().copied());
         effect.calls_closure |= callee.calls_closure;
+        effect.stores.merge(&callee.stores);
         for param in &callee.mut_params {
             // An omitted argument takes its default, which no caller names.
             if let Some(arg) = args.get(*param) {
@@ -1666,6 +1675,7 @@ impl<'mir> Analysis<'mir> {
             return;
         };
         effect.top.extend(closure.top.iter().copied());
+        effect.stores.merge(&closure.stores);
         for param in &closure.mut_params {
             match args {
                 Some(call) => {

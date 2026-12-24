@@ -75,6 +75,25 @@ fn callbacks_change_captured_variables() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a field read through one name of an object, in a
+/// statement that stores into the same object through another: in the closure,
+/// function or method it calls, or itself. The other name is a second
+/// variable or parameter, a wider type, a list's element or a field.
+///
+/// Type preservation, on the same source: the field read before the call is
+/// bound at the field's own type, in a generic record too.
+#[test]
+fn aliased_record_reads() -> TestResult {
+    let program = verified_program("aliased_record_reads", &[])?;
+    for expected in [": f64 = w.n;", ": JsString = w.held.clone();"] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A callback that cannot reach the list keeps the walk that borrows it once
 /// for the whole method, and the program carries none of the walks that do not.
 #[test]
