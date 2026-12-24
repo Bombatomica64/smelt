@@ -1036,6 +1036,10 @@ fn lower_module_bodies(
 ///
 /// The throwing fixpoint did not converge within its round cap.
 fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(), LowerError> {
+    // Requires: nothing. Establishes: no branch is on a literal, except the
+    // exit test of an infinite loop, so no analysis below follows an arm that
+    // never runs. Block ids and statement positions stay as `facts` hold them.
+    crate::reachability::settle_literal_branches(mir);
     // Requires: every body lowered. Establishes: a narrowed member read whose
     // uses all accept its declared type has that type, and checks nothing. It
     // appends to blocks only, so the positions `facts` recorded still hold.

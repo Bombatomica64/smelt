@@ -299,6 +299,19 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// The statement adding `piece` at the end of the string mutable global
+    /// `global` holds, inside its cell.
+    pub(super) fn global_text_push_statement(
+        &self,
+        global: u32,
+        piece: &Operand,
+    ) -> Result<String, EmitError> {
+        let name = crate::globals::global_static_name(self.mir, global);
+        self.text_append_statement(piece, |text| {
+            format!("{name}.with_borrow_mut(|smelt_text| smelt_text.push_str({text}))")
+        })
+    }
+
     /// The statement storing the rendered `value` (already at the global's
     /// type) into mutable global `global`'s thread-local cell; the same store
     /// [`Self::global_set_expr`] emits.
