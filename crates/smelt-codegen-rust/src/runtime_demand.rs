@@ -393,6 +393,9 @@ declare_needs! {
     /// A `Set` that can hold both `null` and `undefined`
     /// (`Option<Option<T>>` members), which it tells apart by their layer.
     NestedAbsence,
+    /// `IntoSmeltUnknown::smelt_is_nullish`: whether a value of a type
+    /// parameter is `null` or `undefined`, for `??`.
+    NullishTest,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -1854,6 +1857,14 @@ impl RuntimeDemand {
                 .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::Optional(..))))
         {
             self.add(Need::JsonStringifyValue);
+        }
+        if let Rvalue::OptionalCoalesce { optional, .. } = value
+            && crate::place_types::operand_ty(mir, locals, optional).is_none_or(|ty| {
+                let (base, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, ty);
+                matches!(mir.types.get(base), Some(Type::TypeParam { .. }))
+            })
+        {
+            self.add(Need::NullishTest);
         }
         if let Rvalue::DictAssign { target, .. } = value
             && operand_is_erased_local(mir, locals, target)

@@ -8,6 +8,7 @@ mod absent_callees;
 mod absent_instances;
 mod absent_members;
 mod absent_object_parameters;
+mod absent_type_parameters;
 mod absent_values;
 mod asserted_values;
 mod asserted_targets;

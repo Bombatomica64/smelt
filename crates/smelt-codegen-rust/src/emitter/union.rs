@@ -170,6 +170,44 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
+    /// The overrides a union with an arm that can be absent has of
+    /// `IntoSmeltUnknown`'s `smelt_is_nullish` and `smelt_is_undefined`: each
+    /// such arm is asked, and every other one is present. Empty for a union
+    /// without such an arm, and in a program that asks neither.
+    fn union_absence_tests(&self, members: &[TypeId]) -> Result<String, EmitError> {
+        let mut asked = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            let is_type_param = matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. }));
+            if is_type_param || self.can_be_absent(*member) || self.renders_erased(*member)? {
+                asked.push(index);
+            }
+        }
+        let rest = if asked.len() == members.len() {
+            ""
+        } else {
+            ", _ => false"
+        };
+        let demand = self.context.demand();
+        let mut tests = String::new();
+        for (need, test) in [
+            (Need::NullishTest, "smelt_is_nullish"),
+            (Need::NestedAbsence, "smelt_is_undefined"),
+        ] {
+            if asked.is_empty() || !demand.has(need) {
+                continue;
+            }
+            let arms = asked
+                .iter()
+                .map(|index| format!("Self::M{index}(value) => value.{test}()"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            tests.push_str(&format!(
+                "    fn {test}(&self) -> bool {{ match self {{ {arms}{rest} }} }}\n"
+            ));
+        }
+        Ok(tests)
+    }
+
     /// The bounded generics of the impls of a union enum declaring `params`
     /// (`<T: Clone + ..>`), empty without any.
     pub(super) fn union_impl_generics(&self, params: &[Symbol]) -> Result<String, EmitError> {
@@ -3925,6 +3963,7 @@ pub(crate) fn emit_union_definitions(
         if context.demand().has(Need::PyDictOrder) {
             output.push_str(&python_value::python_union_member_text(mir, members));
         }
+        output.push_str(&emitter.union_absence_tests(members)?);
         output.push_str("}\n");
         output.push_str(&format!("impl{impl_generics} {target} {{\n"));
         // Genuine dynamic boundary: recovering a union from an erased value is
