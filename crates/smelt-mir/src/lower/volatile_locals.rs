@@ -608,6 +608,7 @@ struct ReadRules<'a> {
 }
 
 /// The classes and interfaces of `krate` made of a further one of their kind.
+#[expect(clippy::wildcard_enum_match_arm, reason = "no other item has fields")]
 fn endless_records(krate: &smelt_hir::Crate) -> HashSet<Symbol> {
     let mut required: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
     for item in &krate.items {

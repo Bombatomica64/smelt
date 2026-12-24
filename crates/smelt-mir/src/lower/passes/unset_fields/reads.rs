@@ -108,8 +108,9 @@ pub(super) fn check_reads(
             }
         }
         let marks = facts.handler_marks.entry(body.owner).or_default();
-        let done = reads.check_body(&mut body, marks);
-        result = result.and(done.map_err(|error| format!("{:?}: {error}", body.owner)));
+        if let Err(error) = reads.check_body(&mut body, marks) {
+            result = Err(format!("{:?}: {error}", body.owner));
+        }
     }
     for closure in &mut closures {
         for capture in &mut closure.captures {
@@ -180,14 +181,20 @@ struct Program {
     names: HashMap<Symbol, String>,
 }
 
+/// A base class and the arguments it is extended at.
+type BaseClass = (Symbol, Vec<TypeId>);
+
+/// The type a field is stored at, and whether that is a chosen option.
+type StoredField = (TypeId, bool);
+
 /// One class or interface.
 struct Shape {
     /// Its type parameters.
     params: Vec<Symbol>,
     /// Its base classes, with the arguments it extends the first at.
-    bases: Vec<(Symbol, Vec<TypeId>)>,
+    bases: Vec<BaseClass>,
     /// Its own fields: the stored type, and whether that is a chosen option.
-    fields: HashMap<Symbol, (TypeId, bool)>,
+    fields: HashMap<Symbol, StoredField>,
 }
 
 impl Program {
@@ -264,12 +271,16 @@ impl Program {
 
     /// The type the property `field` of a value of type `receiver` is stored at,
     /// and whether it is a chosen option.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "no other type has fields stored in a record"
+    )]
     fn field(
         &self,
         types: &mut TypeInterner,
         receiver: TypeId,
         field: Symbol,
-    ) -> Option<(TypeId, bool)> {
+    ) -> Option<StoredField> {
         match types.get(receiver).cloned()? {
             Type::Optional(inner, _) | Type::Mapped(inner) => self.field(types, inner, field),
             Type::Dict(_, item) => Some((item, false)),
@@ -312,7 +323,7 @@ impl Program {
         name: Symbol,
         args: &[TypeId],
         field: Symbol,
-    ) -> Option<(TypeId, bool)> {
+    ) -> Option<StoredField> {
         let shape = self.records.get(&name)?;
         let given: HashMap<Symbol, TypeId> = shape
             .params
@@ -334,6 +345,10 @@ impl Program {
 
     /// The type of the value `value` reads when it is one of the chosen fields and
     /// unset, by the types of the `locals` of its body.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "no other value is a plain read of a field"
+    )]
     fn unset_read(
         &self,
         types: &mut TypeInterner,
@@ -368,12 +383,15 @@ impl Program {
 
 /// The type inside the option a chosen field is stored as; `None` for a field that
 /// is not chosen.
-fn present(types: &TypeInterner, (stored, unset): (TypeId, bool)) -> Option<TypeId> {
+fn present(types: &TypeInterner, (stored, unset): StoredField) -> Option<TypeId> {
     match types.get(stored) {
         Some(Type::Optional(inner, _)) if unset => Some(*inner),
         _ => None,
     }
 }
+
+/// A local of one of the program's bodies.
+type BodyLocal = (BodyOwner, LocalId);
 
 /// The locals of each body that may hold an unset field, with the type of the
 /// value they hold otherwise.
@@ -393,11 +411,11 @@ fn unset_locals(
     captures: &[Vec<MirClosureCapture>],
     languages: &HashMap<BodyOwner, Language>,
 ) -> UnsetLocals {
-    let mut kept: HashSet<(BodyOwner, LocalId)> = HashSet::new();
-    let mut found: HashMap<(BodyOwner, LocalId), TypeId> = HashMap::new();
-    let mut links: Vec<[(BodyOwner, LocalId); 2]> = Vec::new();
-    let mut copies: Vec<[(BodyOwner, LocalId); 2]> = Vec::new();
-    let mut declared: HashMap<(BodyOwner, LocalId), TypeId> = HashMap::new();
+    let mut kept: HashSet<BodyLocal> = HashSet::new();
+    let mut found: HashMap<BodyLocal, TypeId> = HashMap::new();
+    let mut links: Vec<[BodyLocal; 2]> = Vec::new();
+    let mut copies: Vec<[BodyLocal; 2]> = Vec::new();
+    let mut declared: HashMap<BodyLocal, TypeId> = HashMap::new();
     for body in bodies {
         let at = |local: LocalId| (body.owner, local);
         kept.extend(body.params.iter().copied().map(at));
@@ -530,7 +548,7 @@ impl Uses {
     }
 
     /// Adds the uses in reading `operand`.
-    fn add(&mut self, reads: &BodyReads<'_>, operand: &Operand, need: Need) {
+    fn add(&mut self, reads: &BodyReads<'_>, operand: &Operand, need: &Need) {
         match operand.place() {
             Some(Place::Local(local)) if need.accepts => {
                 self.open.insert(*local);
@@ -544,7 +562,7 @@ impl Uses {
                     accepts: false,
                     message,
                 };
-                self.add(reads, index, whole);
+                self.add(reads, index, &whole);
             }
             Some(Place::Global { .. }) | None => {}
         }
@@ -601,7 +619,7 @@ impl BodyReads<'_> {
                     Read::Base(base) => uses.need(base, &stored),
                     Read::Operand(operand) => {
                         if let Some(need) = needs.next() {
-                            uses.add(self, operand, need);
+                            uses.add(self, operand, &need);
                         }
                     }
                 });
@@ -610,7 +628,7 @@ impl BodyReads<'_> {
                 let mut needs = self.terminator_needs(body.locals, terminator).into_iter();
                 terminator.reads(|operand| {
                     if let Some(need) = needs.next() {
-                        uses.add(self, operand, need);
+                        uses.add(self, operand, &need);
                     }
                 });
             }
@@ -701,77 +719,75 @@ impl BodyReads<'_> {
             return Ok(Vec::new());
         };
         let span = found.span;
-        let mut checks = Vec::new();
         let mut failed = None;
+        let mut taken = TakenOut {
+            locals: body.locals,
+            span,
+            checks: Vec::new(),
+        };
         if let Some(statement) = found.statements.get_mut(position) {
-            let mut needs = self.statement_needs(body.locals, statement).into_iter();
+            let mut needs = self.statement_needs(taken.locals, statement).into_iter();
             let stored = self.storing(statement);
             statement.reads_mut(|read| {
                 let done = match read {
-                    ReadMut::Base(base) => {
-                        self.settle_base(body.locals, base, &stored, span, &mut checks)
-                    }
-                    ReadMut::Operand(operand) => needs.next().map_or(Ok(()), |need| {
-                        self.settle(body.locals, operand, &need, span, &mut checks)
-                    }),
+                    ReadMut::Base(base) => self.settle_base(&mut taken, base, &stored),
+                    ReadMut::Operand(operand) => needs
+                        .next()
+                        .map_or(Ok(()), |need| self.settle(&mut taken, operand, &need)),
                 };
                 if let Err(error) = done {
                     failed = Some(error);
                 }
             });
         } else if let Some(terminator) = &mut found.terminator {
-            let mut needs = self.terminator_needs(body.locals, terminator).into_iter();
+            let mut needs = self.terminator_needs(taken.locals, terminator).into_iter();
             terminator.reads_mut(|operand| {
                 if let Some(need) = needs.next()
-                    && let Err(error) = self.settle(body.locals, operand, &need, span, &mut checks)
+                    && let Err(error) = self.settle(&mut taken, operand, &need)
                 {
                     failed = Some(error);
                 }
             });
         }
-        failed.map_or(Ok(checks), Err)
+        failed.map_or(Ok(taken.checks), Err)
     }
 
     /// Takes the value out of the option local `base` a place starts at.
     fn settle_base(
-        &mut self,
-        locals: &mut Vec<LocalDecl>,
+        &self,
+        taken: &mut TakenOut<'_>,
         base: &mut LocalId,
         message: &str,
-        span: Span,
-        checks: &mut Vec<Check>,
     ) -> Result<(), String> {
         let Some(ty) = self.unset.get(base).copied() else {
             return Ok(());
         };
         let held = Operand::Copy(Place::Local(*base));
-        *base = take_out(locals, held, ty, message, span, checks)?;
+        *base = taken.take_out(held, ty, message)?;
         Ok(())
     }
 
     /// Takes the values out that reading `operand` needs.
     fn settle(
         &mut self,
-        locals: &mut Vec<LocalDecl>,
+        taken: &mut TakenOut<'_>,
         operand: &mut Operand,
         need: &Need,
-        span: Span,
-        checks: &mut Vec<Check>,
     ) -> Result<(), String> {
         let early = self.read_early(None);
         if let Operand::Copy(place) | Operand::Move(place) = operand {
             match place {
                 Place::Field { base, field } => {
                     let message = self.reading(*field);
-                    self.settle_base(locals, base, &message, span, checks)?;
+                    self.settle_base(taken, base, &message)?;
                 }
                 Place::Index { base, index, .. } => {
-                    self.settle_base(locals, base, &early, span, checks)?;
+                    self.settle_base(taken, base, &early)?;
                     let whole = Need {
                         accepts: false,
                         message: early,
                     };
-                    self.settle(locals, index, &whole, span, checks)?;
+                    self.settle(taken, index, &whole)?;
                 }
                 Place::Local(_) | Place::Global { .. } => {}
             }
@@ -781,11 +797,11 @@ impl BodyReads<'_> {
         }
         let unset = match operand.local() {
             Some(local) => self.unset.get(&local).copied(),
-            None => self.program.unset_field(self.types, locals, operand),
+            None => self.program.unset_field(self.types, taken.locals, operand),
         };
         if let Some(ty) = unset {
             let read = operand.clone();
-            let value = take_out(locals, read, ty, &need.message, span, checks)?;
+            let value = taken.take_out(read, ty, &need.message)?;
             *operand = Operand::Move(Place::Local(value));
         }
         Ok(())
@@ -880,6 +896,10 @@ impl BodyReads<'_> {
     }
 
     /// What `statement` says when the object it stores into is missing.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "no other statement stores into a field"
+    )]
     fn storing(&self, statement: &Statement) -> String {
         match statement {
             Statement::AssignPlace {
@@ -941,6 +961,10 @@ impl BodyReads<'_> {
 
     /// What `operand` of `value` needs, `slot` being the type of the place the
     /// result goes to.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other operation needs the value"
+    )]
     fn value_need(
         &mut self,
         locals: &[LocalDecl],
@@ -1113,24 +1137,29 @@ impl BodyReads<'_> {
     }
 }
 
-/// Adds the check that takes the value of type `ty` out of `read`, and answers the
-/// temporary that holds it.
-fn take_out(
-    locals: &mut Vec<LocalDecl>,
-    read: Operand,
-    ty: TypeId,
-    message: &str,
+/// The values taken out ahead of one statement or terminator.
+struct TakenOut<'a> {
+    /// The locals of the body.
+    locals: &'a mut Vec<LocalDecl>,
+    /// Where the statement is in the source.
     span: Span,
-    checks: &mut Vec<Check>,
-) -> Result<LocalId, String> {
-    let dest = push_temp(locals, ty, span)?;
-    checks.push(Check {
-        op: Rvalue::PresentValue {
-            value: read,
-            message: message.to_owned().into(),
-        },
-        ty: Some(ty),
-        dest,
-    });
-    Ok(dest)
+    /// The checks, in order.
+    checks: Vec<Check>,
+}
+
+impl TakenOut<'_> {
+    /// Adds the check that takes the value of type `ty` out of `read`, and answers
+    /// the temporary that holds it.
+    fn take_out(&mut self, read: Operand, ty: TypeId, message: &str) -> Result<LocalId, String> {
+        let dest = push_temp(self.locals, ty, self.span)?;
+        self.checks.push(Check {
+            op: Rvalue::PresentValue {
+                value: read,
+                message: message.to_owned().into(),
+            },
+            ty: Some(ty),
+            dest,
+        });
+        Ok(dest)
+    }
 }

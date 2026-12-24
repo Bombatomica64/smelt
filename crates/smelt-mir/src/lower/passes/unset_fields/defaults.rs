@@ -17,13 +17,16 @@ pub(super) struct RecordDefaults {
     needed_params: HashSet<(Symbol, usize)>,
 }
 
+/// A field, and the positions of the records its default value makes.
+type RecordField = (Symbol, Vec<usize>);
+
 /// One record: a node of the graph.
 #[derive(Debug)]
 struct Record {
     /// Its name.
     name: Symbol,
     /// Its own fields that make records, each with those records' positions.
-    fields: Vec<(Symbol, Vec<usize>)>,
+    fields: Vec<RecordField>,
 }
 
 /// How far the walk of a record has come.
@@ -253,6 +256,9 @@ fn all_fields(mir: &Mir, name: Symbol) -> Vec<&MirField> {
         .collect()
 }
 
+/// A record, its own fields, and the names of all it has.
+type RecordShape<'a> = (Symbol, &'a [MirField], HashSet<Symbol>);
+
 /// Adds the fields that show the same property as a chosen one, declared at the
 /// same type, so that a view of an object finds the storage the object has:
 ///
@@ -265,7 +271,7 @@ fn spread_to_views(mir: &Mir, chosen: &mut HashSet<(Symbol, Symbol)>) {
     if open.is_empty() {
         return;
     }
-    let shapes: Vec<(Symbol, &[MirField], HashSet<Symbol>)> = records(mir)
+    let shapes: Vec<RecordShape<'_>> = records(mir)
         .map(|(name, own)| {
             let names = all_fields(mir, name).into_iter().map(|field| field.name);
             (name, own, names.collect())

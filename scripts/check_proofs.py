@@ -220,7 +220,11 @@ def render_default(case):
     if case["field"] not in case["fields"]:
         raise CaseError("the field asked about is not one of the case's")
     place = {name: at for at, name in enumerate(case["finished"])}
+    if len(place) != len(case["finished"]):
+        raise CaseError("a record finishes twice")
     source, made = case["field"]
+    if not {source, *made} <= place.keys():
+        raise CaseError("a record of the field does not finish")
     numbers = ", ".join(str(place[name]) for name in made)
     return f"storage (field {place[source]} [ {numbers} ]) ≡ Default.{case['answer']}"
 

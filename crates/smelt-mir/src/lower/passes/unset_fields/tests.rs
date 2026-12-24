@@ -39,14 +39,23 @@ fn literal_fields(source: &str, class: &str) -> Result<usize, String> {
     made.into_iter()
         .flat_map(|function| &function.blocks)
         .flat_map(|block| &block.statements)
-        .find_map(|statement| match statement {
-            Statement::Assign {
-                value: Rvalue::Struct { fields, .. },
-                ..
-            } => Some(fields.len()),
-            _ => None,
+        .filter_map(Statement::value)
+        .find_map(|value| {
+            let Rvalue::Struct { fields, .. } = value else {
+                return None;
+            };
+            Some(fields.len())
         })
         .ok_or_else(|| format!("no literal of {class}"))
+}
+
+/// Checks that the fields of `source` stored as options are `wanted`.
+fn check_options(source: &str, wanted: &[&str]) -> Result<(), String> {
+    let found = options(source)?;
+    if found == wanted {
+        return Ok(());
+    }
+    Err(format!("{found:?} and not {wanted:?} in\n{source}"))
 }
 
 /// The field a constructor leaves unset is the option, not the one it settles,
@@ -56,7 +65,7 @@ fn the_unset_field_of_a_cycle_is_the_option() -> Result<(), String> {
     let part = "class Part { constructor(public whole: Whole) {} }";
     let whole = "class Whole { part: Part; constructor() { this.part = new Part(this); } }";
     for source in [format!("{part}\n{whole}"), format!("{whole}\n{part}")] {
-        assert_eq!(options(&source)?, ["Whole.part"], "{source}");
+        check_options(&source, &["Whole.part"])?;
     }
     Ok(())
 }
@@ -68,8 +77,7 @@ fn a_cycle_of_settled_fields_has_one_option() -> Result<(), String> {
     let source = "class A { constructor(public b: B) {} }\n\
                   class B { constructor(public c: C) {} }\n\
                   class C { constructor(public a: A) {} }";
-    assert_eq!(options(source)?, ["C.a"]);
-    Ok(())
+    check_options(source, &["C.a"])
 }
 
 /// Two cycles that share a field, and one that shares nothing with them.
@@ -79,8 +87,7 @@ fn every_cycle_is_broken() -> Result<(), String> {
                   class B { constructor(public a: A, public c: C) {} }\n\
                   class C { constructor(public b: B) {} }\n\
                   class D { constructor(public d: D) {} }";
-    assert_eq!(options(source)?, ["B.a", "C.b", "D.d"]);
-    Ok(())
+    check_options(source, &["B.a", "C.b", "D.d"])
 }
 
 /// A list, a map, a function and an optional start without a record, so they end a
@@ -90,8 +97,7 @@ fn a_default_that_ends_stays_as_it_is() -> Result<(), String> {
     let source = "class Tree { items: Tree[] = []; by = new Map<string, Tree>(); leaf!: Leaf; \
                   up: () => Tree = () => this; }\n\
                   class Leaf { n = 1; }";
-    assert_eq!(options(source)?, Vec::<String>::new());
-    Ok(())
+    check_options(source, &[])
 }
 
 /// A subclass's field is an option when the cycle goes through its base, and so is
@@ -101,8 +107,7 @@ fn a_cycle_through_a_base_class() -> Result<(), String> {
     let source = "class Base { other!: Other; }\n\
                   class Sub extends Base { }\n\
                   class Other { constructor(public sub: Sub) {} }";
-    assert_eq!(options(source)?, ["Base.other"]);
-    Ok(())
+    check_options(source, &["Base.other"])
 }
 
 /// A field every way stores before `this` is used is in the literal; with a store
@@ -126,7 +131,10 @@ fn a_settled_field_is_in_the_literal() -> Result<(), String> {
         ("if (up) this.leaf = new Leaf();", 0),
         ("const f = () => this; f(); this.leaf = new Leaf();", 0),
     ] {
-        assert_eq!(literal_fields(&class(body), "Tree")?, fields, "{body}");
+        let found = literal_fields(&class(body), "Tree")?;
+        if found != fields {
+            return Err(format!("{found} fields and not {fields} for `{body}`"));
+        }
     }
     Ok(())
 }

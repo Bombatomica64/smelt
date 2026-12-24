@@ -49,12 +49,12 @@ struct Construction {
     settled: HashSet<Symbol>,
 }
 
+/// A class and the fields its constructor settles.
+type SettledClass = (Symbol, HashSet<Symbol>);
+
 /// The class `function` constructs and the fields its constructor settles;
 /// `None` for a function that is no constructor.
-pub(super) fn settled_fields(
-    mir: &Mir,
-    function: &MirFunction,
-) -> Option<(Symbol, HashSet<Symbol>)> {
+pub(super) fn settled_fields(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
     let HirOrigin::ClassConstructor { class, .. } = function.origin else {
         return None;
     };
@@ -192,8 +192,11 @@ fn keep_stores_in(
         if let (Some(store), Some((_, dest))) = (statement, local)
             && let Statement::AssignPlace { value, .. } = store
         {
-            let value = std::mem::replace(value, Rvalue::List(Vec::new()));
-            *store = Statement::Assign { dest: *dest, value };
+            let stored = std::mem::replace(value, Rvalue::List(Vec::new()));
+            *store = Statement::Assign {
+                dest: *dest,
+                value: stored,
+            };
         }
     }
 }
@@ -248,6 +251,10 @@ fn construction(mir: &Mir, class: Symbol, function: &MirFunction) -> Option<Cons
 
 /// The field of `this` that `statement` stores, when that is all it does with
 /// `this` and the field is one of the class's `own`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other statement is a use of `this`"
+)]
 fn own_store(statement: &Statement, own: &HashSet<Symbol>) -> Option<Symbol> {
     match statement {
         Statement::AssignPlace {
