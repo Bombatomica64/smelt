@@ -219,10 +219,21 @@ impl LoweringCtx<'_> {
                 }
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
-                Operand::Copy(Place::Field {
+                let place = Place::Field {
                     base,
                     field: *field,
-                })
+                };
+                // Every read of a getter's place runs the getter. The source
+                // reads it once here, whatever this expression becomes: a
+                // number's truth test reads its operand twice, a truthy
+                // `obj.x || d` is tested and then taken.
+                if self.getter_function_of_field(*receiver, *field).is_some() {
+                    Operand::Copy(Place::Local(
+                        self.read_place_into_temp(&place, expr.ty, expr.span)?,
+                    ))
+                } else {
+                    Operand::Copy(place)
+                }
             }
             ExprKind::Index { receiver, index } => {
                 let IndexedReceiver {
