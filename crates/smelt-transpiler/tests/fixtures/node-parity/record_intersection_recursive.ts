@@ -10,7 +10,7 @@ console.log(JSON.stringify(r));
 interface A { child: A | null; x: number } interface B { child: B | null; y: number }
 type AB = A & B;
 const ab: AB = { child: { child: null, x: 3, y: 4 }, x: 1, y: 2 };
-const b: B = ab; b.y = 40;
+ab.y = 40;
 console.log(ab.child?.x, ab.y, JSON.stringify(ab));
 type M = Left & Rec; type Rec = { kids: M[] };
 const m: M = { a: 1, kids: [{ a: 2, kids: [] }] };
