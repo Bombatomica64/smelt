@@ -511,14 +511,15 @@ impl ModuleBuilder<'_> {
                 span: self.span(logical.span.start, logical.span.end),
             })));
         }
-        let fallback = match self.match_or_array_fallback_expression(logical, body, optional, ty)? {
-            MatchArrayFallback::Selected(expr) => return Ok(Some(expr)),
-            MatchArrayFallback::NotArray(fallback) => fallback,
-            MatchArrayFallback::NotMatch => {
-                let hint = self.operand_hint(&logical.right, ty);
-                self.expression_with_hint(&logical.right, body, hint)?
-            }
-        };
+        let mut fallback =
+            match self.match_or_array_fallback_expression(logical, body, optional, ty)? {
+                MatchArrayFallback::Selected(expr) => return Ok(Some(expr)),
+                MatchArrayFallback::NotArray(fallback) => fallback,
+                MatchArrayFallback::NotMatch => {
+                    let hint = self.operand_hint(&logical.right, ty);
+                    self.expression_with_hint(&logical.right, body, hint)?
+                }
+            };
         let fallback_ty = Self::expr_ty(body, fallback);
         // `||` is a TRUTHINESS test, and `OptionalCoalesce` below is a
         // PRESENCE test: the two agree only when every present value is truthy
@@ -574,6 +575,9 @@ impl ModuleBuilder<'_> {
             // An operand already holds `unknown`; a concrete other operand is
             // erased here, and recorded as such.
             self.erased_join(&[ty, fallback_ty])
+        } else if let Some(seen) = self.record_seen_as(fallback, ty, logical.right.span(), body) {
+            fallback = seen;
+            Self::expr_ty(body, seen)
         } else if let Some(joined) = self.object_join(ty, fallback_ty) {
             joined
         } else if self.is_structural_object_surface(ty) {
@@ -713,6 +717,9 @@ impl ModuleBuilder<'_> {
         if !self.is_structural_object_surface(fallback_ty) {
             return Ok(None);
         }
+        let fallback = self
+            .record_seen_as(fallback, value_ty, logical.right.span(), body)
+            .unwrap_or(fallback);
         let joined = self.object_join(value_ty, fallback_ty);
         let ty = joined
             .unwrap_or_else(|| self.erase_with(ErasureReason::DynamicOperator, "|| over objects"));
@@ -1236,6 +1243,9 @@ impl ModuleBuilder<'_> {
             && fallback_inner == ty
         {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, ty)
+        } else if let Some(seen) = self.record_seen_as(fallback, ty, logical.right.span(), body) {
+            fallback = seen;
+            Self::expr_ty(body, seen)
         } else if let Some(joined) = self.nullish_join(ty, fallback_ty, logical) {
             joined
         } else if matches!(self.ctx.krate.types.get(optional_ty), Some(Type::Optional(inner, _)) if *inner == ty)

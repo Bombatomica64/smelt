@@ -41,7 +41,9 @@ const m: More = { n: 3, extra: "e" };
 console.log("??", show(fewer(undefined, { n: 1 })), show(more(undefined, m)), show(other(undefined, { n: "s" })));
 console.log("??", show(both(undefined, { n: 1 })), show(both(undefined, null)), show(inst(undefined, new Mark())), show(chain(undefined, { n: 4 })), show(chain(undefined, undefined)));
 console.log("??", show(fewer({ kind: "k", n: 5 }, { n: 1 })), show(inst(new Kind(), undefined)), show(wider(undefined, new Kind())));
-console.log("same ??", more(undefined, m) === m);
+function moreOrNull(x: Count | undefined, y: More | null | undefined) { return x ?? y; }
+console.log("same ??", more(undefined, m) === m, moreOrNull(undefined, m) === m);
+console.log("absent ??", show(more(undefined, undefined)), show(more({ n: 1 }, undefined)), show(moreOrNull(undefined, null)), show(moreOrNull(undefined, undefined)), show(moreOrNull({ n: 1 }, null)));
 
 function fewerOr(x: Kinded | undefined, y: Count | undefined) { return x || y; }
 function moreOr(x: Count | undefined, y: More | undefined) { return x || y; }
@@ -49,7 +51,7 @@ function otherOr(x: Count | undefined, y: Text) { return x || y; }
 function instOr(x: Kind | undefined, y: Mark | null) { return x || y; }
 function chainOr(x: Kinded | undefined, y: Count | undefined) { return x || y || { n: 9 }; }
 console.log("||", show(fewerOr(undefined, { n: 1 })), show(moreOr(undefined, m)), show(otherOr(undefined, { n: "s" })), show(instOr(undefined, new Mark())), show(instOr(undefined, null)), show(chainOr(undefined, { n: 4 })), show(chainOr(undefined, undefined)));
-console.log("same ||", moreOr(undefined, m) === m);
+console.log("same ||", moreOr(undefined, m) === m, show(moreOr(undefined, undefined)), show(moreOr({ n: 1 }, undefined)));
 
 function fewerIf(up: boolean, x: Kinded, y: Count) { return up ? x : y; }
 function moreIf(up: boolean, x: Count | undefined, y: More) { return up ? x : y; }

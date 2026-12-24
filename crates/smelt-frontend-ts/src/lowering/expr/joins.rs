@@ -10,12 +10,12 @@
 
 use crate::lowering::js_text::static_name_text;
 use crate::lowering::peel::{Wrappers, peel};
-use crate::lowering::{Expression, ModuleBuilder, Type};
+use crate::lowering::{Body, Expr, ExprKind, Expression, ModuleBuilder, Type};
 use oxc::ast::ast::{LogicalExpression, ObjectExpression, ObjectPropertyKind};
 use oxc::span::{GetSpan, Span};
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_hir::{
-    Absence, Field, FunctionOwner, InterfaceHeritage, Item, Symbol, TypeId, TypeParamDef,
+    Absence, ExprId, Field, FunctionOwner, InterfaceHeritage, Item, Symbol, TypeId, TypeParamDef,
 };
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 use std::collections::HashMap;
@@ -165,6 +165,29 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The record `operand` seen as a `present`, with its own absences, where a
+    /// `present` holds it as it is: the same object at the other type.
+    /// `None` where the two are no such pair.
+    pub(in crate::lowering) fn record_seen_as(
+        &mut self,
+        operand: ExprId,
+        present: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let ty = Self::expr_ty(body, operand);
+        let base = peel_optional(&self.ctx.krate.types, ty).0;
+        if base == present || !self.are_records(present, base) || !self.holds_record(present, base)
+        {
+            return None;
+        }
+        Some(body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: operand },
+            ty: self.admitting_absences_of(present, ty),
+            span: self.span(span.start, span.end),
+        }))
+    }
+
     /// Whether every value of `left` and `right` is an object of a declared
     /// type, or of one and a record literal's.
     fn are_records(&self, left: TypeId, right: TypeId) -> bool {
@@ -177,7 +200,8 @@ impl ModuleBuilder<'_> {
     fn is_record(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_record(*arm)),
-            Some(Type::Dict(..)) => !self.type_contains_unknown(ty),
+            // Without the checker nothing says which properties a map has.
+            Some(Type::Dict(..)) => self.ts_facts.is_some() && !self.type_contains_unknown(ty),
             _ => self.declared_class_type(ty),
         }
     }
@@ -273,7 +297,7 @@ impl ModuleBuilder<'_> {
     fn record_ancestors(&mut self, name: Symbol, args: Vec<TypeId>) -> Vec<(Symbol, Vec<TypeId>)> {
         let mut found = vec![(name, args)];
         let mut next = 0;
-        while let Some((current, args)) = found.get(next).cloned() {
+        while let Some((current, given)) = found.get(next).cloned() {
             next += 1;
             let mut params = Vec::new();
             let mut parents = Vec::new();
@@ -285,7 +309,7 @@ impl ModuleBuilder<'_> {
                 params.clone_from(&interface.type_params);
                 parents.extend(interface.extends.iter().map(heritage));
             }
-            let arguments = type_arguments(&params, &args);
+            let arguments = type_arguments(&params, &given);
             for (parent, parent_args) in parents {
                 if found.iter().any(|(known, _)| *known == parent) {
                     continue;
@@ -322,8 +346,7 @@ impl ModuleBuilder<'_> {
                         .map(|sig| RecordMember::method(sig.name)),
                 );
                 own.extend(class.methods.iter().filter_map(|id| {
-                    let Some(Item::Function(function)) = self.ctx.krate.items.get(id.0 as usize)
-                    else {
+                    let Item::Function(function) = self.item_ref(*id) else {
                         return None;
                     };
                     match function.owner {
