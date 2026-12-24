@@ -1,0 +1,66 @@
+or text none
+or view none
+or number 7
+or list 1
+or object 3
+or taken in
+or chain in
+and text undefined
+and taken some
+and bool true
+and guard undefined
+and right true
+in if no
+not true
+ternary no
+while 0
+switch text 3
+switch string 4
+switch number 5
+switch taken 1
+switch falls d
+switch missing undefined case
+typeof union undefined
+typeof mixed undefined
+union equal false
+union read undefined
+union or none
+in false
+instanceof false
+isArray false
+isArray taken true
+isNaN false
+isInteger false
+isFinite true
+global isNaN true
+includes false
+includes number false
+indexOf -1
+set has false
+map get undefined
+unused past
+void undefined
+comma after
+equal members true
+less false
+plus NaN
+concat vundefined
+array item 1
+null chain undefined
+missing deep TypeError
+missing deep view TypeError
+missing deep or none
+or right missing none
+coalesce right missing none
+if right missing 2
+if and right 2
+typeof or undefined
+ternary value none
+ternary equal true
+await d
+set delete false
+map has false
+map delete false
+set has taken true
+map get taken 1
+receiver runs [ false, 1 ]

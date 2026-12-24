@@ -29,7 +29,7 @@ use smelt_hir::{
     Absence, AbsentMessage, Body, Expr, ExprKind, FileId, Literal, Span, Type, TypeId,
 };
 use smelt_ts_model::model::TsObjectType;
-use smelt_ts_model::{TsTypeId, TsTypeKind};
+use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
@@ -572,7 +572,10 @@ impl ModuleBuilder<'_> {
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if self.record_read_may_miss(body, value) || self.is_nullish_record(body, value) {
+        if self.record_read_may_miss(body, value)
+            || self.is_nullish_record(body, value)
+            || self.lacks_a_declared_property(body, value)
+        {
             self.checked_present(value, object_use, body)
         } else {
             value
@@ -588,6 +591,36 @@ impl ModuleBuilder<'_> {
         let (record, undefined, null) =
             smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
         undefined && null && matches!(types.get(record), Some(Type::Class { .. } | Type::Dict(..)))
+    }
+
+    /// Whether `value` reads a property the source's type says is there, out of
+    /// a record that may lack it: the result of `pick(user, keys)`, whose keys
+    /// only the run knows, has the property as an optional one.
+    fn lacks_a_declared_property(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+        let Some(expr) = body.expr_at(value) else {
+            return false;
+        };
+        let ExprKind::Field { receiver, field } = &expr.kind else {
+            return false;
+        };
+        if !matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) {
+            return false;
+        }
+        let (Some(facts), Some(name)) = (self.ts_facts, self.ctx.krate.symbols.get(*field)) else {
+            return false;
+        };
+        let holder = Self::body_expr_span(body, *receiver);
+        let object = facts
+            .type_id_at(&self.path, holder.start, holder.end)
+            .and_then(|id| facts.types.get(id));
+        let Some(TsTypeKind::Object(object)) = object.map(|ty| &ty.kind) else {
+            return false;
+        };
+        object.properties.iter().any(|property| {
+            property.name == name
+                && !property.optional
+                && always_present(facts, property.ty)
+        })
     }
 
     /// `value` without its absent cases, which throw the `TypeError` of
@@ -619,6 +652,27 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         })
+    }
+}
+
+/// Whether no value of checker type `id` is `null` or `undefined`, whatever a
+/// type parameter in it stands for.
+fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Union { members, .. }) => {
+            members.iter().all(|member| always_present(facts, *member))
+        }
+        Some(
+            TsTypeKind::Any
+            | TsTypeKind::Unknown
+            | TsTypeKind::Undefined
+            | TsTypeKind::Void
+            | TsTypeKind::Null
+            | TsTypeKind::TypeParameter { .. }
+            | TsTypeKind::Deferred(_),
+        )
+        | None => false,
+        Some(_) => true,
     }
 }
 
