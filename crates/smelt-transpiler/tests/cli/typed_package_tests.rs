@@ -114,9 +114,6 @@ entries = [\"src/main.ts\"]
 [output]
 target = \"./dist\"
 crate-name = \"typed_geom\"
-
-[runtime]
-clone-strategy = \"aggressive\"
 {extra_manifest}"
         ),
     )?;
